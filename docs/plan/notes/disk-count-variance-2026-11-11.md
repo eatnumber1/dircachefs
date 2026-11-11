@@ -16,12 +16,12 @@ The supplied incident reports 18030592 bytes and 756 requests on 2026-11-11.
 UNVERIFIED here: the incident's original presubmit capture was not supplied or
 read in this lane; these incident values come from the job brief.
 
-Main already sits at 751 reads, above the recorded observation range in
-`io_budgets.txt`'s `dcfs_reads 752   # observed 746..749`, and at 18001920
+The base runs sit at 751 reads, above the recorded observation range of
+746..749 in `io_budgets.txt`, and at 18001920
 bytes, the top of its recorded byte range. The unmodified lane runs below
 measure that baseline; they do not show a new regression against main.
 Source: `test/qemu/guest/io_budgets.txt:fault_ace_mixed_test_ext4` and the
-[preserved evidence](disk-count-variance-2026-11-11-evidence.md#cost-lines).
+[captured runs](#captured-runs).
 
 COMPUTED: 26.17c's request headroom is 752 + ceil(752 * 2 / 100) = 768.
 The incident's 756 requests fit that headroom; only its exact read-byte
@@ -35,10 +35,11 @@ COMPUTED: 18030592 - 18001920 = 28672 bytes above this lane's baseline.
 COMPUTED: 28672 / 4096 = seven pages above this lane's baseline.
 
 **The four pages above the ceiling are not yet attributed to specific file
-offsets.** This lane did not reproduce the incident. It did demonstrate that
+offsets.** This lane did not reproduce the incident. The new captures show that
 cache-filesystem synchronization before the existing cache drops changes dcfs's
-read bytes, and that the modified workload itself differs by two single-page
-reads between runs, entirely on the cache disk. This is not a finding that
+read bytes. Earlier runs whose logs were not captured showed two single-page
+reads of spread on the cache disk; the new pair does not reproduce that spread.
+This is not a finding that
 the original incident is necessarily WAL readahead. See the runs and the next
 discriminating run below.
 
@@ -74,63 +75,93 @@ floating patch policy are documented in
 
 ## Runs and instrumentation
 
-All tests below ran through the gate and QEMU, with the literal target
-`//test/qemu:fault_ace_mixed_test_ext4`, `--nocache_test_results`,
-`--test_output=errors`, and shell redirection at test time to lane-local
-logs. No coverage or sanitizer configuration was used. Repetitions
-used `--runs_per_test=3`; these were executed runs, not cached results.
+The new captures ran on the pre-investigation main base, commit
+`33ac1437c`, detached in this lane, then returned to the step branch. The
+branch's two existing commits change only documentation. Every run used
+the gate's `bazel test` with `--config=fast`, `--test_size_filters=`,
+`--test_output=all`, `--cache_test_results=no`, and the literal target
+`//test/qemu:fault_ace_mixed_test_ext4`. The empty size filter overrides
+`.bazelrc`'s small-only fast filter; the initial invocation without that
+override selected no tests and is not counted. No coverage or sanitizer was
+used. Each invocation ran once, not from cache.
 
-The common command prefix was
-`python3 -I tools/agents/bazel_gate.py bazel test`, with
-`--config=agent --nocache_test_results --test_output=errors`, after changing
-to this lane. The [committed evidence](disk-count-variance-2026-11-11-evidence.md)
-preserves the surviving COST lines and the differing device snapshots verbatim.
-Successful errors-only Bazel output does not include COST: the first four
-counts were read using the Read/Grep tools from their Bazel test logs before
-later invocations replaced them. Their COST lines are now unavailable, so
-those four measurements remain UNVERIFIED against a durable capture; they
-are not reconstructed here. Instrumented runs additionally captured serial
-output while the test ran. The restored run's test log still survives.
+A lane-local, uncommitted wrapper ran one command with stdout/stderr redirected
+to `.review/`, recording its command, cwd, exit status and capture-time
+`date --iso-8601=seconds` before assembling the header and unchanged output.
+These new capture files, not the old headerless logs, are committed.
 
-Temporary instrumentation, removed after the experiments:
-
-- `test/qemu/guest/fault_ace.sh:mixed_run`: print the cgroup `io.stat` before
-  each sequence, after each event, and after the final oracle and daemon kill.
-- `test/qemu/scripts/run-qemu.sh`: its existing `LOG` assignment was optionally
-  replaced by `$DCFS_INVESTIGATION_LOG_DIR/serial-$$.log`. The environment
-  variable named a lane-local log directory. This only preserved the
-  runner's existing serial capture outside Bazel's mutable testlog directory.
-- Instrumented runs used `--test_strategy=standalone`. An initial attempt
-  using `--test_strategy=local` did not run a test: Bazel reported that the
-  available strategies were `exclusive` and `standalone`. That attempt ran
-  no tests and is not counted below.
+Temporary reporting printed the cgroup `io.stat` after the existing
+`test/qemu/guest/cost_lib.sh:cost_report`. Thus the baseline workload and its
+cache-drop behavior remained plain, but reporting was instrumented: upstream
+does not print per-disk lines itself. The cache-sync diagnostic additionally
+printed snapshots before each sequence, after each event, and after the final
+oracle and daemon kill in `test/qemu/guest/fault_ace.sh:mixed_run`, and added
+`testutil syncfs /cache` immediately before each drop in `mixed_drop`.
+All these edits were removed after the captures; no runner edit was needed.
 
 These are measurement summaries, not verbatim command output:
 
-| Experiment | Runs | dcfs read bytes | dcfs reads | Outcome |
-|---|---:|---:|---:|---|
-| Unmodified baseline, first run (COST capture unavailable) | 1 | 18001920 | 751 | pass |
-| Unmodified baseline, repetitions (COST captures unavailable) | 3 | 18001920 each | 751 each | pass |
-| Instrumented baseline | 3 | 18001920 each | 751 each | pass |
-| Readahead off, instrumented | 3 | 18001920 each | 751 each | pass |
-| Cache sync, instrumented | 3 | 19005440 / 18997248 / 19005440 | 801 / 799 / 801 | bodies pass; budgets fail |
-| Restored (all diagnostic edits removed) | 1 | 18001920 | 751 | pass |
+| Experiment | Runs | dcfs read bytes | dcfs reads | Outcome | Capture |
+|---|---:|---:|---:|---|---|
+| Earlier unmodified first run, UNVERIFIED | 1 | 18001920 | 751 | pass observed | no |
+| Earlier unmodified repetitions, UNVERIFIED | 3 | 18001920 each | 751 each | pass observed | no |
+| Earlier instrumented baseline, UNVERIFIED | 3 | 18001920 each | 751 each | pass observed | no |
+| Earlier readahead off, UNVERIFIED | 3 | 18001920 each | 751 each | pass observed | no |
+| Earlier cache sync, UNVERIFIED | 3 | 19005440 / 18997248 / 19005440 | 801 / 799 / 801 | bodies pass; budgets fail observed | no |
+| Earlier restored, UNVERIFIED | 1 | 18001920 | 751 | pass observed | no |
+| New plain workload, reporting only | 2 | 18001920 each | 751 each | pass | plain-1 / plain-2 below |
+| New cache sync, instrumented | 2 | 18997248 each | 799 each | bodies pass; budgets fail | cache-sync-1 / cache-sync-2 below |
 
-The order of the cache-sync row is serial captures `serial-9611.log`,
-`serial-9613.log`, `serial-9804.log`, not Bazel run-number order.
-Baseline serial captures are `serial-4561.log`, `serial-4564.log`,
-`serial-4754.log`; zero-readahead captures are `serial-7118.log`,
-`serial-7119.log`, `serial-7311.log`; their excerpts are committed beside this
-note.
+COMPUTED: earlier runs total 1 + 3 + 3 + 3 + 3 + 1 = 14; new runs total
+2 + 2 = 4. The earlier measurements were observed in runs whose logs were
+not captured; none is upgraded to captured evidence by the new repetitions.
 
-COMPUTED: the table totals 1 + 3 + 3 + 3 + 3 + 1 = 14 runs: five
-unmodified, three instrumented baseline, three with readahead off, and three
-with cache sync. Eleven omits the cache-sync runs; the retained evidence
-supports all three instrumented groups, so they cannot be collapsed into one.
+### Captured runs
+
+The excerpts include final per-disk splits, so agreement of backing reads is
+visible rather than inferred from the aggregate. Full captures retain Bazel's
+per-target verdicts. Serial CRLF bytes are retained in the excerpts.
+
+Plain workload, first run:
+
+```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/plain-1.log
+COST cpu_us=4788792 reads=5431 writes=4495 sectors_read=72552 sectors_written=59312 flushes=1370 dcfs_reads=751 dcfs_writes=638 dcfs_read_bytes=18001920 dcfs_write_bytes=15736832
+INVESTIGATION final io.stat
+7:0 rbytes=978944 wbytes=0 rios=239 wios=4 dbytes=0 dios=0
+7:1 rbytes=17022976 wbytes=15736832 rios=512 wios=634 dbytes=0 dios=0
+```
+
+Plain workload, second run:
+
+```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/plain-2.log
+COST cpu_us=4751869 reads=5425 writes=4481 sectors_read=72504 sectors_written=59368 flushes=1353 dcfs_reads=751 dcfs_writes=636 dcfs_read_bytes=18001920 dcfs_write_bytes=15736832
+INVESTIGATION final io.stat
+7:0 rbytes=978944 wbytes=0 rios=239 wios=5 dbytes=0 dios=0
+7:1 rbytes=17022976 wbytes=15736832 rios=512 wios=631 dbytes=0 dios=0
+```
+
+Cache-sync diagnostic, first run:
+
+```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/cache-sync-1.log
+COST cpu_us=5060354 reads=5540 writes=5486 sectors_read=74984 sectors_written=68392 flushes=1574 dcfs_reads=799 dcfs_writes=947 dcfs_read_bytes=18997248 dcfs_write_bytes=17776640
+INVESTIGATION final io.stat
+7:0 rbytes=978944 wbytes=0 rios=239 wios=1 dbytes=0 dios=0
+7:1 rbytes=18018304 wbytes=17776640 rios=560 wios=946 dbytes=0 dios=0
+```
+
+Cache-sync diagnostic, second run:
+
+```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/cache-sync-2.log
+COST cpu_us=5051379 reads=5540 writes=5503 sectors_read=74984 sectors_written=68392 flushes=1591 dcfs_reads=799 dcfs_writes=950 dcfs_read_bytes=18997248 dcfs_write_bytes=17776640
+INVESTIGATION final io.stat
+7:0 rbytes=978944 wbytes=0 rios=239 wios=4 dbytes=0 dios=0
+7:1 rbytes=18018304 wbytes=17776640 rios=560 wios=946 dbytes=0 dios=0
+```
 
 ### Readahead off did not change dcfs's count
 
-One change relative to the instrumented baseline: after `fd_setup`, before
+Earlier uncaptured diagnostic: one change relative to the instrumented
+baseline was made after `fd_setup`, before
 remounting, write zero to `queue/read_ahead_kb` for loop and dm devices. The
 used loop and dm devices reported 2560 beforehand. This happened before new
 daemon file opens. In the series-base kernel, `mm/readahead.c:138-145`
@@ -140,39 +171,50 @@ backing-device setting; `mm/readahead.c:554-580` (Linux v6.18,
 This setting does not establish the absence of every filesystem metadata
 prefetch path.
 
-All three baseline device captures ended with cache disk `7:1` at 17022976
+UNVERIFIED: earlier runs whose logs were not captured ended with cache disk
+7:1 at 17022976
 read bytes / 512 reads and backing disk `7:0` at 978944 bytes / 239 reads.
-All three zero-readahead captures ended with exactly the same values.
+All three earlier zero-readahead runs ended with exactly the same values.
 Whole-disk sectors read nevertheless changed from 72440..72480 in the
 instrumented baseline to 71832..71880 with readahead disabled. Therefore
 disabling this readahead setting alone is not a demonstrated fix for the
 incident's dcfs count. Disk assignment comes from
 `test/qemu/BUILD.bazel:fault_ace_mixed_test` and the runner's serial boot lines:
 vdb is loop0/backing; vdc is loop1/cache. The dm counters duplicate their
-underlying loop reads and must not be summed again.
+underlying loop reads and must not be summed again. The new baseline final
+splits are independently captured in [Captured runs](#captured-runs).
 
 ### Cache-drop eligibility: demonstrated dependency, not a safe pin
 
 Restore default readahead; change only
 `test/qemu/guest/fault_ace.sh:mixed_drop` to run
 `testutil syncfs /cache` immediately before writing to `drop_caches`.
-All three test bodies still passed their mixed fixtures, mixed sequences and
-no-reclaim checks, but their disk budgets failed. No ceiling was changed.
+Both new test bodies passed their mixed fixtures, mixed sequences and
+no-reclaim checks, but their disk budgets failed. The full captures above
+preserve those verdicts. No ceiling was changed.
 This diagnostic was removed, not proposed as a fix.
 
-The backing disk stayed at 978944 bytes / 239 reads. The cache disk ended at
-18026496 / 562, 18018304 / 560, and 18026496 / 562 (bytes / requests).
-In the first two captures, the first differing boundary is
-`create handle lookup crash / crash`: cache totals 4214784 / 137 versus
-4210688 / 136. The second difference appears at
-`unlink listing crash3 listing / crash3`: 10543104 / 329 versus
-10534912 / 327. Backing reads still agree at the end.
+The new backing disk stayed at 978944 bytes / 239 reads; the cache disk ended
+at 18018304 bytes / 560 reads in both runs. Backing reads still agree at the
+end, with both final device splits shown in the cache-sync blocks in
+[Captured runs](#captured-runs).
 
-COMPUTED: 19005440 - 18997248 = 8192 = 2 * 4096 bytes of spread.
-COMPUTED: 801 - 799 = two requests of spread in the modified workload.
+UNVERIFIED: in earlier runs whose logs were not captured, the cache disk
+ended at 18026496 / 562, 18018304 / 560, and 18026496 / 562
+(bytes / requests). The first differing boundary was observed after the
+crash event in the create-handle-lookup-crash sequence: cache totals
+4214784 / 137 versus 4210688 / 136. A second difference was observed after
+crash3 in the unlink-listing-crash3-listing sequence: 10543104 / 329 versus
+10534912 / 327. Those old boundaries are not quoted evidence and were not
+reproduced by the new pair.
 
-This locates a real page-sized read dependency on the cache filesystem, but
-does not distinguish database pages, WAL pages, WAL-index pages, or filesystem
+COMPUTED: earlier observed spread was 19005440 - 18997248 = 8192 =
+2 * 4096 bytes and 801 - 799 = two requests; these inputs remain uncaptured.
+The new pair has no read-count spread.
+
+The new baseline-versus-sync final splits locate additional reads on the
+cache filesystem ([Captured runs](#captured-runs)), but
+do not distinguish database pages, WAL pages, WAL-index pages, or filesystem
 metadata. Nor does it prove that the original presubmit had the same cause.
 The sync experiment also changes cache durability, not just residency, so its
 additional reads cannot all be assigned to eviction alone.
@@ -194,7 +236,8 @@ filesystem's commit interval; the cache mount in
 `test/qemu/guest/fault_dcfs_lib.sh:fd_restore` uses defaults. A global sync
 before the drop is not a valid fix: it makes backing changes durable that the
 crash sequence is testing for loss. A cache-only sync is also not a neutral
-pin: the diagnostic above changed cache durability and still had a moving
+pin: the diagnostic above changed cache durability, and the earlier uncaptured
+runs showed a moving count. The new matching pair does not prove a fixed
 count. Retaining dirty pages is part of the test state, not noise to ignore.
 
 ## Proposed pins and next discriminating run
@@ -236,11 +279,11 @@ count. Retaining dirty pages is part of the test state, not noise to ignore.
    every selected-device cgroup read byte, including metadata and readahead;
    report unmatched bytes rather than dropping them. Record database, WAL
    and WAL-index inode identities at every restart because the test rebuilds
-   the database. Compare the two boundaries isolated above, then repeat on
-   the original no-sync workload. A change only in block reads with identical
-   syscall reads identifies cache/kernel work; changed WAL/database syscall
-   reads require tracing SQLite recovery/checkpoint work. Verify the actual
-   guest patch-level kernel source before selecting probe locations.
+    the database. Check the two earlier, uncaptured boundaries above, then
+    repeat on the original no-sync workload. A change only in block reads
+    with identical syscall reads identifies cache/kernel work; changed
+    WAL/database syscall reads require tracing SQLite recovery/checkpoint work.
+    Verify the actual guest patch-level kernel source before selecting probes.
 3. **Ordering pin, only if attribution calls for it.** The script already
    fixes its sequence list (`test/qemu/BUILD.bazel:fault_ace_mixed_test`) and
    uses filesystem freezes to place crash points

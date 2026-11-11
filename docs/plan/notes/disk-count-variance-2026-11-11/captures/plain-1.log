@@ -1,0 +1,102 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_size_filters= --test_output=all --cache_test_results=no //test/qemu:fault_ace_mixed_test_ext4 
+cwd: /home/russ/Sources/dircachefs/lanes/lane-20
+exit: 0
+date: 2026-11-11T10:59:19-08:00
+---
+INFO: Invocation ID: a6ac1b32-fd23-4f2c-96c1-095af4056976
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //test/qemu:fault_ace_mixed_test_ext4 (0 packages loaded, 0 targets configured)
+Analyzing: target //test/qemu:fault_ace_mixed_test_ext4 (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //test/qemu:fault_ace_mixed_test_ext4 (0 packages loaded, 0 targets configured).
+[1 / 2] Testing //test/qemu:fault_ace_mixed_test_ext4; 1s local
+[1 / 2] Testing //test/qemu:fault_ace_mixed_test_ext4; 11s local
+[1 / 2] Testing //test/qemu:fault_ace_mixed_test_ext4; 41s local
+[1 / 2] Testing //test/qemu:fault_ace_mixed_test_ext4; 44s disk-cache, local
+INFO: From Testing //test/qemu:fault_ace_mixed_test_ext4:
+==================== Test output for //test/qemu:fault_ace_mixed_test_ext4:
+run-qemu.sh: guest timeout 840 s (TEST_TIMEOUT 900, TIMEOUT unset)
+boot: kernel 6.18.60-0-virt
+init: RAM disk /dev/vdb: ext4, 335544320 bytes, /dev/loop0 over /ramdisks/vdb.img
+init: RAM disk /dev/vdc: ext4, 67108864 bytes, /dev/loop1 over /ramdisks/vdc.img
+fault_ace.sh: kernel 6.18.60-0-virt, operations: create mkdir unlink rename replace link xrename chmod append; kinds: mixedfixtures mixed
+fault_ace.sh: the fixture sequence holds untampered (21 handles)
+fault_ace.sh: a sequence with an identity violation injected is rejected
+fault_ace.sh: a file removed behind dcfs's back (a ghost) is rejected
+TEST ace-mixedfixtures PASS
+fault_ace.sh: mixedfixtures: 3 sequences, every one held
+fault_ace.sh: mixed: the sample (seed /, 22 sequences):
+create dropahead crash3 lookup
+create dropahead fail3 lookup
+replace listing crash3 listing
+create handle lookup crash
+unlink crash3 cutahead crash3
+unlink cutahead crash cutbehind
+unlink sync sync lookup
+create cutahead crash cutbehind
+unlink listing fail3 crash3
+replace dropahead cutahead crash3
+unlink dropahead dropahead crash3
+unlink listing crash3 listing
+rename sync lookup listing
+replace sync cutbehind crash3
+create handle crash3 sync
+create cutahead crash3 listing
+unlink cutbehind sync listing
+create lookup listing sync
+create sync crash3 dropahead
+rename dropahead crash3 dropahead
+create crash3 dropahead handle
+unlink cutahead lookup dropahead
+fault_ace.sh: mixed: create dropahead crash3 lookup: 23 handles checked: held
+fault_ace.sh: mixed: create dropahead fail3 lookup: 16 handles checked: held
+fault_ace.sh: mixed: replace listing crash3 listing: 17 handles checked: held
+fault_ace.sh: mixed: create handle lookup crash: 14 handles checked: held
+fault_ace.sh: mixed: unlink crash3 cutahead crash3: 23 handles checked: held
+fault_ace.sh: mixed: unlink cutahead crash cutbehind: 23 handles checked: held
+fault_ace.sh: mixed: unlink sync sync lookup: 10 handles checked: held
+fault_ace.sh: mixed: create cutahead crash cutbehind: 28 handles checked: held
+fault_ace.sh: mixed: unlink listing fail3 crash3: 12 handles checked: held
+fault_ace.sh: mixed: replace dropahead cutahead crash3: 19 handles checked: held
+fault_ace.sh: mixed: unlink dropahead dropahead crash3: 17 handles checked: held
+fault_ace.sh: mixed: unlink listing crash3 listing: 17 handles checked: held
+fault_ace.sh: mixed: rename sync lookup listing: 12 handles checked: held
+fault_ace.sh: mixed: replace sync cutbehind crash3: 15 handles checked: held
+fault_ace.sh: mixed: create handle crash3 sync: 23 handles checked: held
+fault_ace.sh: mixed: create cutahead crash3 listing: 30 handles checked: held
+fault_ace.sh: mixed: unlink cutbehind sync listing: 15 handles checked: held
+fault_ace.sh: mixed: create lookup listing sync: 14 handles checked: held
+fault_ace.sh: mixed: create sync crash3 dropahead: 23 handles checked: held
+fault_ace.sh: mixed: rename dropahead crash3 dropahead: 20 handles checked: held
+fault_ace.sh: mixed: create crash3 dropahead handle: 23 handles checked: held
+fault_ace.sh: mixed: unlink cutahead lookup dropahead: 17 handles checked: held
+fault_ace.sh: mixed: 22 of 22 sequences checked identity, 411 handles in all
+TEST ace-mixed PASS
+fault_ace.sh: mixed: 22 sequences, every one held
+TEST no-reclaim PASS
+COST cpu_us=4788792 reads=5431 writes=4495 sectors_read=72552 sectors_written=59312 flushes=1370 dcfs_reads=751 dcfs_writes=638 dcfs_read_bytes=18001920 dcfs_write_bytes=15736832
+INVESTIGATION final io.stat
+7:0 rbytes=978944 wbytes=0 rios=239 wios=4 dbytes=0 dios=0
+7:1 rbytes=17022976 wbytes=15736832 rios=512 wios=634 dbytes=0 dios=0
+MEM total=414228 min_avail=294176 peak_used=120052 peak_cached=84652 peak_anon=2748 peak_shmem=84284 peak_ramdisks=9248 peak_shmem_other=75048 peak_slab=11000 dcfs_hwm=7440 top=mount.dcfs:549:7440 samples=312 up=42.63 reclaim_scans=0 slabs_scanned=21709
+ALL-TESTS-PASSED
+[   42.967826] reboot: Restarting system
+
+run-qemu.sh: time: guest wall 43.9 s, host CPU 29.2 s (user 28.1, system 1.1), host CPU pressure 1.8 s (4% of the wall)
+run-qemu.sh: cost: dcfs CPU 4.789 s (context: budget 4.674 s)
+run-qemu.sh: cost: disk I/O 5431 reads, 4495 writes, 72552 sectors read, 59312 sectors written, 1370 flushes; dcfs caused 751 reads (18001920 bytes), 638 writes (15736832 bytes) (within the budgets in io_budgets.txt)
+run-qemu.sh: guest memory: -m 448, MemTotal 404 MiB, peak in use 117 MiB, lowest MemAvailable 287 MiB
+== RESULT: PASS ==
+================================================================================
+INFO: Found 1 test target...
+Target //test/qemu:fault_ace_mixed_test_ext4 up-to-date:
+  bazel-bin/test/qemu/fault_ace_mixed_test_ext4
+INFO: Elapsed time: 44.954s, Critical Path: 44.43s
+INFO: 2 processes: 1 internal, 2 local.
+INFO: Build completed successfully, 2 total actions
+//test/qemu:fault_ace_mixed_test_ext4                                    PASSED in 44.3s
+
+Executed 1 out of 1 test: 1 test passes.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

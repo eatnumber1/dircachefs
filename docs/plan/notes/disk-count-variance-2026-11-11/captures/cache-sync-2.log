@@ -1,0 +1,711 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_size_filters= --test_output=all --cache_test_results=no //test/qemu:fault_ace_mixed_test_ext4 
+cwd: /home/russ/Sources/dircachefs/lanes/lane-20
+exit: 3
+date: 2026-11-11T11:02:17-08:00
+---
+INFO: Invocation ID: 966d89c4-69ef-470a-8372-6939f1974276
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //test/qemu:fault_ace_mixed_test_ext4 (0 packages loaded, 0 targets configured)
+Analyzing: target //test/qemu:fault_ace_mixed_test_ext4 (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //test/qemu:fault_ace_mixed_test_ext4 (0 packages loaded, 0 targets configured).
+[1 / 2] Testing //test/qemu:fault_ace_mixed_test_ext4; 1s local
+[1 / 2] Testing //test/qemu:fault_ace_mixed_test_ext4; 11s local
+[1 / 2] Testing //test/qemu:fault_ace_mixed_test_ext4; 41s local
+[1 / 2] Testing //test/qemu:fault_ace_mixed_test_ext4; 49s disk-cache, local
+FAIL: //test/qemu:fault_ace_mixed_test_ext4 (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/de4f3c84f72879a815a584daf330354c/execroot/_main/bazel-out/k8-fastbuild/testlogs/test/qemu/fault_ace_mixed_test_ext4/test.log)
+INFO: From Testing //test/qemu:fault_ace_mixed_test_ext4:
+==================== Test output for //test/qemu:fault_ace_mixed_test_ext4:
+run-qemu.sh: guest timeout 840 s (TEST_TIMEOUT 900, TIMEOUT unset)
+boot: kernel 6.18.60-0-virt
+init: RAM disk /dev/vdb: ext4, 335544320 bytes, /dev/loop0 over /ramdisks/vdb.img
+init: RAM disk /dev/vdc: ext4, 67108864 bytes, /dev/loop1 over /ramdisks/vdc.img
+fault_ace.sh: kernel 6.18.60-0-virt, operations: create mkdir unlink rename replace link xrename chmod append; kinds: mixedfixtures mixed
+INVESTIGATION before create handle cutahead lookup
+INVESTIGATION event create handle cutahead lookup / handle
+7:1 rbytes=8192 wbytes=270336 rios=2 wios=9 dbytes=0 dios=0
+253:1 rbytes=8192 wbytes=270336 rios=2 wios=9 dbytes=0 dios=0
+INVESTIGATION event create handle cutahead lookup / cutahead
+7:0 rbytes=32768 wbytes=0 rios=8 wios=0 dbytes=0 dios=0
+253:0 rbytes=32768 wbytes=0 rios=8 wios=0 dbytes=0 dios=0
+7:1 rbytes=409600 wbytes=598016 rios=12 wios=34 dbytes=0 dios=0
+253:1 rbytes=409600 wbytes=729088 rios=12 wios=44 dbytes=0 dios=0
+INVESTIGATION event create handle cutahead lookup / lookup
+7:0 rbytes=32768 wbytes=0 rios=8 wios=0 dbytes=0 dios=0
+253:0 rbytes=32768 wbytes=0 rios=8 wios=0 dbytes=0 dios=0
+7:1 rbytes=409600 wbytes=626688 rios=12 wios=41 dbytes=0 dios=0
+253:1 rbytes=409600 wbytes=757760 rios=12 wios=51 dbytes=0 dios=0
+INVESTIGATION final create handle cutahead lookup
+7:0 rbytes=73728 wbytes=0 rios=18 wios=0 dbytes=0 dios=0
+253:0 rbytes=73728 wbytes=0 rios=18 wios=0 dbytes=0 dios=0
+7:1 rbytes=958464 wbytes=847872 rios=26 wios=65 dbytes=0 dios=0
+253:1 rbytes=958464 wbytes=1081344 rios=26 wios=83 dbytes=0 dios=0
+fault_ace.sh: the fixture sequence holds untampered (21 handles)
+INVESTIGATION before create handle tamper cutahead lookup
+7:0 rbytes=73728 wbytes=0 rios=18 wios=0 dbytes=0 dios=0
+253:0 rbytes=73728 wbytes=0 rios=18 wios=0 dbytes=0 dios=0
+7:1 rbytes=958464 wbytes=847872 rios=26 wios=65 dbytes=0 dios=0
+253:1 rbytes=958464 wbytes=1081344 rios=26 wios=83 dbytes=0 dios=0
+INVESTIGATION event create handle tamper cutahead lookup / handle
+7:0 rbytes=73728 wbytes=0 rios=18 wios=0 dbytes=0 dios=0
+253:0 rbytes=73728 wbytes=0 rios=18 wios=0 dbytes=0 dios=0
+7:1 rbytes=958464 wbytes=1150976 rios=26 wios=80 dbytes=0 dios=0
+253:1 rbytes=958464 wbytes=1384448 rios=26 wios=98 dbytes=0 dios=0
+INVESTIGATION event create handle tamper cutahead lookup / tamper
+7:0 rbytes=73728 wbytes=0 rios=18 wios=0 dbytes=0 dios=0
+253:0 rbytes=73728 wbytes=0 rios=18 wios=0 dbytes=0 dios=0
+7:1 rbytes=958464 wbytes=1150976 rios=26 wios=80 dbytes=0 dios=0
+253:1 rbytes=958464 wbytes=1384448 rios=26 wios=98 dbytes=0 dios=0
+INVESTIGATION event create handle tamper cutahead lookup / cutahead
+7:0 rbytes=106496 wbytes=0 rios=26 wios=0 dbytes=0 dios=0
+253:0 rbytes=106496 wbytes=0 rios=26 wios=0 dbytes=0 dios=0
+7:1 rbytes=1359872 wbytes=1417216 rios=37 wios=90 dbytes=0 dios=0
+253:1 rbytes=1359872 wbytes=1753088 rios=37 wios=111 dbytes=0 dios=0
+INVESTIGATION event create handle tamper cutahead lookup / lookup
+7:0 rbytes=106496 wbytes=0 rios=26 wios=0 dbytes=0 dios=0
+253:0 rbytes=106496 wbytes=0 rios=26 wios=0 dbytes=0 dios=0
+7:1 rbytes=1359872 wbytes=1433600 rios=37 wios=94 dbytes=0 dios=0
+253:1 rbytes=1359872 wbytes=1769472 rios=37 wios=115 dbytes=0 dios=0
+INVESTIGATION final create handle tamper cutahead lookup
+7:0 rbytes=147456 wbytes=0 rios=36 wios=0 dbytes=0 dios=0
+253:0 rbytes=147456 wbytes=0 rios=36 wios=0 dbytes=0 dios=0
+7:1 rbytes=1908736 wbytes=1601536 rios=52 wios=105 dbytes=0 dios=0
+253:1 rbytes=1908736 wbytes=2027520 rios=52 wios=131 dbytes=0 dios=0
+fault_ace.sh: a sequence with an identity violation injected is rejected
+fault_ace.sh: a file removed behind dcfs's back (a ghost) is rejected
+TEST ace-mixedfixtures PASS
+fault_ace.sh: mixedfixtures: 3 sequences, every one held
+fault_ace.sh: mixed: the sample (seed /, 22 sequences):
+create dropahead crash3 lookup
+create dropahead fail3 lookup
+replace listing crash3 listing
+create handle lookup crash
+unlink crash3 cutahead crash3
+unlink cutahead crash cutbehind
+unlink sync sync lookup
+create cutahead crash cutbehind
+unlink listing fail3 crash3
+replace dropahead cutahead crash3
+unlink dropahead dropahead crash3
+unlink listing crash3 listing
+rename sync lookup listing
+replace sync cutbehind crash3
+create handle crash3 sync
+create cutahead crash3 listing
+unlink cutbehind sync listing
+create lookup listing sync
+create sync crash3 dropahead
+rename dropahead crash3 dropahead
+create crash3 dropahead handle
+unlink cutahead lookup dropahead
+INVESTIGATION before create dropahead crash3 lookup
+7:0 rbytes=147456 wbytes=0 rios=36 wios=0 dbytes=0 dios=0
+253:0 rbytes=147456 wbytes=0 rios=36 wios=0 dbytes=0 dios=0
+7:1 rbytes=1908736 wbytes=1753088 rios=52 wios=117 dbytes=0 dios=0
+253:1 rbytes=1908736 wbytes=2179072 rios=52 wios=143 dbytes=0 dios=0
+INVESTIGATION event create dropahead crash3 lookup / dropahead
+7:0 rbytes=147456 wbytes=0 rios=36 wios=0 dbytes=0 dios=0
+253:0 rbytes=147456 wbytes=0 rios=36 wios=0 dbytes=0 dios=0
+7:1 rbytes=1908736 wbytes=2183168 rios=52 wios=131 dbytes=0 dios=0
+253:1 rbytes=1908736 wbytes=2609152 rios=52 wios=157 dbytes=0 dios=0
+INVESTIGATION event create dropahead crash3 lookup / crash3
+7:0 rbytes=155648 wbytes=0 rios=38 wios=0 dbytes=0 dios=0
+253:0 rbytes=155648 wbytes=0 rios=38 wios=0 dbytes=0 dios=0
+7:1 rbytes=1961984 wbytes=2486272 rios=56 wios=143 dbytes=0 dios=0
+253:1 rbytes=1961984 wbytes=2912256 rios=56 wios=169 dbytes=0 dios=0
+INVESTIGATION event create dropahead crash3 lookup / lookup
+7:0 rbytes=155648 wbytes=0 rios=38 wios=0 dbytes=0 dios=0
+253:0 rbytes=155648 wbytes=0 rios=38 wios=0 dbytes=0 dios=0
+7:1 rbytes=1961984 wbytes=2486272 rios=56 wios=143 dbytes=0 dios=0
+253:1 rbytes=1961984 wbytes=2912256 rios=56 wios=169 dbytes=0 dios=0
+INVESTIGATION final create dropahead crash3 lookup
+7:0 rbytes=184320 wbytes=0 rios=45 wios=0 dbytes=0 dios=0
+253:0 rbytes=184320 wbytes=0 rios=45 wios=0 dbytes=0 dios=0
+7:1 rbytes=2506752 wbytes=2666496 rios=69 wios=154 dbytes=0 dios=0
+253:1 rbytes=2506752 wbytes=3182592 rios=69 wios=185 dbytes=0 dios=0
+fault_ace.sh: mixed: create dropahead crash3 lookup: 23 handles checked: held
+INVESTIGATION before create dropahead fail3 lookup
+7:0 rbytes=184320 wbytes=0 rios=45 wios=0 dbytes=0 dios=0
+253:0 rbytes=184320 wbytes=0 rios=45 wios=0 dbytes=0 dios=0
+7:1 rbytes=2506752 wbytes=2666496 rios=69 wios=154 dbytes=0 dios=0
+253:1 rbytes=2506752 wbytes=3182592 rios=69 wios=185 dbytes=0 dios=0
+INVESTIGATION event create dropahead fail3 lookup / dropahead
+7:0 rbytes=184320 wbytes=0 rios=45 wios=0 dbytes=0 dios=0
+253:0 rbytes=184320 wbytes=0 rios=45 wios=0 dbytes=0 dios=0
+7:1 rbytes=2506752 wbytes=2969600 rios=69 wios=169 dbytes=0 dios=0
+253:1 rbytes=2506752 wbytes=3485696 rios=69 wios=200 dbytes=0 dios=0
+INVESTIGATION event create dropahead fail3 lookup / fail3
+7:0 rbytes=184320 wbytes=0 rios=45 wios=0 dbytes=0 dios=0
+253:0 rbytes=184320 wbytes=0 rios=45 wios=0 dbytes=0 dios=0
+7:1 rbytes=2506752 wbytes=3104768 rios=69 wios=173 dbytes=0 dios=0
+253:1 rbytes=2506752 wbytes=3620864 rios=69 wios=204 dbytes=0 dios=0
+INVESTIGATION event create dropahead fail3 lookup / lookup
+7:0 rbytes=184320 wbytes=0 rios=45 wios=0 dbytes=0 dios=0
+253:0 rbytes=184320 wbytes=0 rios=45 wios=0 dbytes=0 dios=0
+7:1 rbytes=2543616 wbytes=3104768 rios=74 wios=173 dbytes=0 dios=0
+253:1 rbytes=2543616 wbytes=3620864 rios=74 wios=204 dbytes=0 dios=0
+INVESTIGATION final create dropahead fail3 lookup
+7:0 rbytes=212992 wbytes=0 rios=52 wios=0 dbytes=0 dios=0
+253:0 rbytes=212992 wbytes=0 rios=52 wios=0 dbytes=0 dios=0
+7:1 rbytes=3010560 wbytes=3338240 rios=102 wios=183 dbytes=0 dios=0
+253:1 rbytes=3010560 wbytes=3944448 rios=102 wios=218 dbytes=0 dios=0
+fault_ace.sh: mixed: create dropahead fail3 lookup: 16 handles checked: held
+INVESTIGATION before replace listing crash3 listing
+7:0 rbytes=212992 wbytes=0 rios=52 wios=0 dbytes=0 dios=0
+253:0 rbytes=212992 wbytes=0 rios=52 wios=0 dbytes=0 dios=0
+7:1 rbytes=3010560 wbytes=3338240 rios=102 wios=183 dbytes=0 dios=0
+253:1 rbytes=3010560 wbytes=3944448 rios=102 wios=218 dbytes=0 dios=0
+INVESTIGATION event replace listing crash3 listing / listing
+7:0 rbytes=212992 wbytes=0 rios=52 wios=0 dbytes=0 dios=0
+253:0 rbytes=212992 wbytes=0 rios=52 wios=0 dbytes=0 dios=0
+7:1 rbytes=3014656 wbytes=3710976 rios=103 wios=203 dbytes=0 dios=0
+253:1 rbytes=3014656 wbytes=4317184 rios=103 wios=238 dbytes=0 dios=0
+INVESTIGATION event replace listing crash3 listing / crash3
+7:0 rbytes=221184 wbytes=0 rios=54 wios=0 dbytes=0 dios=0
+253:0 rbytes=221184 wbytes=0 rios=54 wios=0 dbytes=0 dios=0
+7:1 rbytes=3350528 wbytes=3923968 rios=113 wios=215 dbytes=0 dios=0
+253:1 rbytes=3350528 wbytes=4530176 rios=113 wios=250 dbytes=0 dios=0
+INVESTIGATION event replace listing crash3 listing / listing
+7:0 rbytes=221184 wbytes=0 rios=54 wios=0 dbytes=0 dios=0
+253:0 rbytes=221184 wbytes=0 rios=54 wios=0 dbytes=0 dios=0
+7:1 rbytes=3350528 wbytes=3923968 rios=113 wios=215 dbytes=0 dios=0
+253:1 rbytes=3350528 wbytes=4530176 rios=113 wios=250 dbytes=0 dios=0
+INVESTIGATION final replace listing crash3 listing
+7:0 rbytes=249856 wbytes=0 rios=61 wios=0 dbytes=0 dios=0
+253:0 rbytes=249856 wbytes=0 rios=61 wios=0 dbytes=0 dios=0
+7:1 rbytes=3862528 wbytes=4108288 rios=127 wios=226 dbytes=0 dios=0
+253:1 rbytes=3862528 wbytes=4804608 rios=127 wios=265 dbytes=0 dios=0
+fault_ace.sh: mixed: replace listing crash3 listing: 17 handles checked: held
+INVESTIGATION before create handle lookup crash
+7:0 rbytes=249856 wbytes=0 rios=61 wios=0 dbytes=0 dios=0
+253:0 rbytes=249856 wbytes=0 rios=61 wios=0 dbytes=0 dios=0
+7:1 rbytes=3862528 wbytes=4108288 rios=127 wios=226 dbytes=0 dios=0
+253:1 rbytes=3862528 wbytes=4804608 rios=127 wios=265 dbytes=0 dios=0
+INVESTIGATION event create handle lookup crash / handle
+7:0 rbytes=249856 wbytes=0 rios=61 wios=0 dbytes=0 dios=0
+253:0 rbytes=249856 wbytes=0 rios=61 wios=0 dbytes=0 dios=0
+7:1 rbytes=3862528 wbytes=4403200 rios=127 wios=240 dbytes=0 dios=0
+253:1 rbytes=3862528 wbytes=5099520 rios=127 wios=279 dbytes=0 dios=0
+INVESTIGATION event create handle lookup crash / lookup
+7:0 rbytes=249856 wbytes=0 rios=61 wios=0 dbytes=0 dios=0
+253:0 rbytes=249856 wbytes=0 rios=61 wios=0 dbytes=0 dios=0
+7:1 rbytes=3862528 wbytes=4513792 rios=127 wios=244 dbytes=0 dios=0
+253:1 rbytes=3862528 wbytes=5210112 rios=127 wios=283 dbytes=0 dios=0
+INVESTIGATION event create handle lookup crash / crash
+7:0 rbytes=258048 wbytes=0 rios=63 wios=0 dbytes=0 dios=0
+253:0 rbytes=258048 wbytes=0 rios=63 wios=0 dbytes=0 dios=0
+7:1 rbytes=4210688 wbytes=4673536 rios=136 wios=252 dbytes=0 dios=0
+253:1 rbytes=4210688 wbytes=5369856 rios=136 wios=291 dbytes=0 dios=0
+INVESTIGATION final create handle lookup crash
+7:0 rbytes=258048 wbytes=0 rios=63 wios=0 dbytes=0 dios=0
+253:0 rbytes=258048 wbytes=0 rios=63 wios=0 dbytes=0 dios=0
+7:1 rbytes=4214784 wbytes=4673536 rios=137 wios=252 dbytes=0 dios=0
+253:1 rbytes=4214784 wbytes=5369856 rios=137 wios=291 dbytes=0 dios=0
+fault_ace.sh: mixed: create handle lookup crash: 14 handles checked: held
+INVESTIGATION before unlink crash3 cutahead crash3
+7:0 rbytes=258048 wbytes=0 rios=63 wios=0 dbytes=0 dios=0
+253:0 rbytes=258048 wbytes=0 rios=63 wios=0 dbytes=0 dios=0
+7:1 rbytes=4214784 wbytes=4673536 rios=137 wios=252 dbytes=0 dios=0
+253:1 rbytes=4214784 wbytes=5369856 rios=137 wios=291 dbytes=0 dios=0
+INVESTIGATION event unlink crash3 cutahead crash3 / crash3
+7:0 rbytes=266240 wbytes=0 rios=65 wios=0 dbytes=0 dios=0
+253:0 rbytes=266240 wbytes=0 rios=65 wios=0 dbytes=0 dios=0
+7:1 rbytes=4268032 wbytes=5218304 rios=141 wios=278 dbytes=0 dios=0
+253:1 rbytes=4268032 wbytes=5914624 rios=141 wios=317 dbytes=0 dios=0
+INVESTIGATION event unlink crash3 cutahead crash3 / cutahead
+7:0 rbytes=290816 wbytes=0 rios=71 wios=0 dbytes=0 dios=0
+253:0 rbytes=290816 wbytes=0 rios=71 wios=0 dbytes=0 dios=0
+7:1 rbytes=4767744 wbytes=5398528 rios=156 wios=288 dbytes=0 dios=0
+253:1 rbytes=4767744 wbytes=6184960 rios=156 wios=331 dbytes=0 dios=0
+INVESTIGATION event unlink crash3 cutahead crash3 / crash3
+7:0 rbytes=303104 wbytes=0 rios=74 wios=0 dbytes=0 dios=0
+253:0 rbytes=303104 wbytes=0 rios=74 wios=0 dbytes=0 dios=0
+7:1 rbytes=5345280 wbytes=5607424 rios=171 wios=301 dbytes=0 dios=0
+253:1 rbytes=5345280 wbytes=6393856 rios=171 wios=344 dbytes=0 dios=0
+INVESTIGATION final unlink crash3 cutahead crash3
+7:0 rbytes=303104 wbytes=0 rios=74 wios=0 dbytes=0 dios=0
+253:0 rbytes=303104 wbytes=0 rios=74 wios=0 dbytes=0 dios=0
+7:1 rbytes=5345280 wbytes=5607424 rios=171 wios=301 dbytes=0 dios=0
+253:1 rbytes=5345280 wbytes=6393856 rios=171 wios=344 dbytes=0 dios=0
+fault_ace.sh: mixed: unlink crash3 cutahead crash3: 23 handles checked: held
+INVESTIGATION before unlink cutahead crash cutbehind
+7:0 rbytes=303104 wbytes=0 rios=74 wios=0 dbytes=0 dios=0
+253:0 rbytes=303104 wbytes=0 rios=74 wios=0 dbytes=0 dios=0
+7:1 rbytes=5345280 wbytes=5607424 rios=171 wios=301 dbytes=0 dios=0
+253:1 rbytes=5345280 wbytes=6393856 rios=171 wios=344 dbytes=0 dios=0
+INVESTIGATION event unlink cutahead crash cutbehind / cutahead
+7:0 rbytes=335872 wbytes=0 rios=82 wios=0 dbytes=0 dios=0
+253:0 rbytes=335872 wbytes=0 rios=82 wios=0 dbytes=0 dios=0
+7:1 rbytes=5709824 wbytes=6123520 rios=182 wios=326 dbytes=0 dios=0
+253:1 rbytes=5709824 wbytes=7012352 rios=182 wios=372 dbytes=0 dios=0
+INVESTIGATION event unlink cutahead crash cutbehind / crash
+7:0 rbytes=356352 wbytes=0 rios=87 wios=0 dbytes=0 dios=0
+253:0 rbytes=356352 wbytes=0 rios=87 wios=0 dbytes=0 dios=0
+7:1 rbytes=6139904 wbytes=6275072 rios=195 wios=334 dbytes=0 dios=0
+253:1 rbytes=6139904 wbytes=7163904 rios=195 wios=380 dbytes=0 dios=0
+INVESTIGATION event unlink cutahead crash cutbehind / cutbehind
+7:0 rbytes=389120 wbytes=0 rios=95 wios=0 dbytes=0 dios=0
+253:0 rbytes=389120 wbytes=0 rios=95 wios=0 dbytes=0 dios=0
+7:1 rbytes=6668288 wbytes=6422528 rios=208 wios=342 dbytes=0 dios=0
+253:1 rbytes=6668288 wbytes=7327744 rios=208 wios=392 dbytes=0 dios=0
+INVESTIGATION final unlink cutahead crash cutbehind
+7:0 rbytes=389120 wbytes=0 rios=95 wios=0 dbytes=0 dios=0
+253:0 rbytes=389120 wbytes=0 rios=95 wios=0 dbytes=0 dios=0
+7:1 rbytes=6668288 wbytes=6422528 rios=208 wios=342 dbytes=0 dios=0
+253:1 rbytes=6668288 wbytes=7327744 rios=208 wios=392 dbytes=0 dios=0
+fault_ace.sh: mixed: unlink cutahead crash cutbehind: 23 handles checked: held
+INVESTIGATION before unlink sync sync lookup
+7:0 rbytes=389120 wbytes=0 rios=95 wios=0 dbytes=0 dios=0
+253:0 rbytes=389120 wbytes=0 rios=95 wios=0 dbytes=0 dios=0
+7:1 rbytes=6668288 wbytes=6422528 rios=208 wios=342 dbytes=0 dios=0
+253:1 rbytes=6668288 wbytes=7327744 rios=208 wios=392 dbytes=0 dios=0
+INVESTIGATION event unlink sync sync lookup / sync
+7:0 rbytes=389120 wbytes=0 rios=95 wios=1 dbytes=0 dios=0
+253:0 rbytes=389120 wbytes=0 rios=95 wios=1 dbytes=0 dios=0
+7:1 rbytes=6668288 wbytes=6754304 rios=208 wios=359 dbytes=0 dios=0
+253:1 rbytes=6668288 wbytes=7659520 rios=208 wios=409 dbytes=0 dios=0
+INVESTIGATION event unlink sync sync lookup / sync
+7:0 rbytes=389120 wbytes=0 rios=95 wios=1 dbytes=0 dios=0
+253:0 rbytes=389120 wbytes=0 rios=95 wios=1 dbytes=0 dios=0
+7:1 rbytes=6668288 wbytes=6754304 rios=208 wios=359 dbytes=0 dios=0
+253:1 rbytes=6668288 wbytes=7659520 rios=208 wios=409 dbytes=0 dios=0
+INVESTIGATION event unlink sync sync lookup / lookup
+7:0 rbytes=389120 wbytes=0 rios=95 wios=1 dbytes=0 dios=0
+253:0 rbytes=389120 wbytes=0 rios=95 wios=1 dbytes=0 dios=0
+7:1 rbytes=6668288 wbytes=6787072 rios=208 wios=360 dbytes=0 dios=0
+253:1 rbytes=6668288 wbytes=7692288 rios=208 wios=410 dbytes=0 dios=0
+INVESTIGATION final unlink sync sync lookup
+7:0 rbytes=401408 wbytes=0 rios=98 wios=1 dbytes=0 dios=0
+253:0 rbytes=401408 wbytes=0 rios=98 wios=1 dbytes=0 dios=0
+7:1 rbytes=7012352 wbytes=6938624 rios=220 wios=370 dbytes=0 dios=0
+253:1 rbytes=7012352 wbytes=7933952 rios=220 wios=424 dbytes=0 dios=0
+fault_ace.sh: mixed: unlink sync sync lookup: 10 handles checked: held
+INVESTIGATION before create cutahead crash cutbehind
+7:0 rbytes=401408 wbytes=0 rios=98 wios=1 dbytes=0 dios=0
+253:0 rbytes=401408 wbytes=0 rios=98 wios=1 dbytes=0 dios=0
+7:1 rbytes=7012352 wbytes=6938624 rios=220 wios=370 dbytes=0 dios=0
+253:1 rbytes=7012352 wbytes=7933952 rios=220 wios=424 dbytes=0 dios=0
+INVESTIGATION event create cutahead crash cutbehind / cutahead
+7:0 rbytes=434176 wbytes=0 rios=106 wios=1 dbytes=0 dios=0
+253:0 rbytes=434176 wbytes=0 rios=106 wios=1 dbytes=0 dios=0
+7:1 rbytes=7413760 wbytes=7503872 rios=230 wios=394 dbytes=0 dios=0
+253:1 rbytes=7413760 wbytes=8601600 rios=230 wios=451 dbytes=0 dios=0
+INVESTIGATION event create cutahead crash cutbehind / crash
+7:0 rbytes=454656 wbytes=0 rios=111 wios=1 dbytes=0 dios=0
+253:0 rbytes=454656 wbytes=0 rios=111 wios=1 dbytes=0 dios=0
+7:1 rbytes=7892992 wbytes=7651328 rios=242 wios=403 dbytes=0 dios=0
+253:1 rbytes=7892992 wbytes=8749056 rios=242 wios=460 dbytes=0 dios=0
+INVESTIGATION event create cutahead crash cutbehind / cutbehind
+7:0 rbytes=487424 wbytes=0 rios=119 wios=1 dbytes=0 dios=0
+253:0 rbytes=487424 wbytes=0 rios=119 wios=1 dbytes=0 dios=0
+7:1 rbytes=8466432 wbytes=7794688 rios=255 wios=411 dbytes=0 dios=0
+253:1 rbytes=8466432 wbytes=8908800 rios=255 wios=472 dbytes=0 dios=0
+INVESTIGATION final create cutahead crash cutbehind
+7:0 rbytes=487424 wbytes=0 rios=119 wios=1 dbytes=0 dios=0
+253:0 rbytes=487424 wbytes=0 rios=119 wios=1 dbytes=0 dios=0
+7:1 rbytes=8466432 wbytes=7794688 rios=255 wios=411 dbytes=0 dios=0
+253:1 rbytes=8466432 wbytes=8908800 rios=255 wios=472 dbytes=0 dios=0
+fault_ace.sh: mixed: create cutahead crash cutbehind: 28 handles checked: held
+INVESTIGATION before unlink listing fail3 crash3
+7:0 rbytes=487424 wbytes=0 rios=119 wios=1 dbytes=0 dios=0
+253:0 rbytes=487424 wbytes=0 rios=119 wios=1 dbytes=0 dios=0
+7:1 rbytes=8466432 wbytes=7794688 rios=255 wios=411 dbytes=0 dios=0
+253:1 rbytes=8466432 wbytes=8908800 rios=255 wios=472 dbytes=0 dios=0
+INVESTIGATION event unlink listing fail3 crash3 / listing
+7:0 rbytes=487424 wbytes=0 rios=119 wios=1 dbytes=0 dios=0
+253:0 rbytes=487424 wbytes=0 rios=119 wios=1 dbytes=0 dios=0
+7:1 rbytes=8470528 wbytes=8159232 rios=256 wios=430 dbytes=0 dios=0
+253:1 rbytes=8470528 wbytes=9273344 rios=256 wios=491 dbytes=0 dios=0
+INVESTIGATION event unlink listing fail3 crash3 / fail3
+7:0 rbytes=491520 wbytes=0 rios=120 wios=1 dbytes=0 dios=0
+253:0 rbytes=491520 wbytes=0 rios=120 wios=1 dbytes=0 dios=0
+7:1 rbytes=8478720 wbytes=8208384 rios=257 wios=435 dbytes=0 dios=0
+253:1 rbytes=8478720 wbytes=9322496 rios=257 wios=496 dbytes=0 dios=0
+INVESTIGATION event unlink listing fail3 crash3 / crash3
+7:0 rbytes=503808 wbytes=0 rios=123 wios=1 dbytes=0 dios=0
+253:0 rbytes=503808 wbytes=0 rios=123 wios=1 dbytes=0 dios=0
+7:1 rbytes=8798208 wbytes=8458240 rios=273 wios=447 dbytes=0 dios=0
+253:1 rbytes=8798208 wbytes=9572352 rios=273 wios=508 dbytes=0 dios=0
+INVESTIGATION final unlink listing fail3 crash3
+7:0 rbytes=503808 wbytes=0 rios=123 wios=1 dbytes=0 dios=0
+253:0 rbytes=503808 wbytes=0 rios=123 wios=1 dbytes=0 dios=0
+7:1 rbytes=8802304 wbytes=8458240 rios=274 wios=447 dbytes=0 dios=0
+253:1 rbytes=8802304 wbytes=9572352 rios=274 wios=508 dbytes=0 dios=0
+fault_ace.sh: mixed: unlink listing fail3 crash3: 12 handles checked: held
+INVESTIGATION before replace dropahead cutahead crash3
+7:0 rbytes=503808 wbytes=0 rios=123 wios=1 dbytes=0 dios=0
+253:0 rbytes=503808 wbytes=0 rios=123 wios=1 dbytes=0 dios=0
+7:1 rbytes=8802304 wbytes=8458240 rios=274 wios=447 dbytes=0 dios=0
+253:1 rbytes=8802304 wbytes=9572352 rios=274 wios=508 dbytes=0 dios=0
+INVESTIGATION event replace dropahead cutahead crash3 / dropahead
+7:0 rbytes=503808 wbytes=0 rios=123 wios=1 dbytes=0 dios=0
+253:0 rbytes=503808 wbytes=0 rios=123 wios=1 dbytes=0 dios=0
+7:1 rbytes=8802304 wbytes=8749056 rios=274 wios=461 dbytes=0 dios=0
+253:1 rbytes=8802304 wbytes=9863168 rios=274 wios=522 dbytes=0 dios=0
+INVESTIGATION event replace dropahead cutahead crash3 / cutahead
+7:0 rbytes=536576 wbytes=0 rios=131 wios=1 dbytes=0 dios=0
+253:0 rbytes=536576 wbytes=0 rios=131 wios=1 dbytes=0 dios=0
+7:1 rbytes=9175040 wbytes=8978432 rios=284 wios=471 dbytes=0 dios=0
+253:1 rbytes=9175040 wbytes=10194944 rios=284 wios=535 dbytes=0 dios=0
+INVESTIGATION event replace dropahead cutahead crash3 / crash3
+7:0 rbytes=548864 wbytes=0 rios=134 wios=1 dbytes=0 dios=0
+253:0 rbytes=548864 wbytes=0 rios=134 wios=1 dbytes=0 dios=0
+7:1 rbytes=9650176 wbytes=9195520 rios=297 wios=484 dbytes=0 dios=0
+253:1 rbytes=9650176 wbytes=10412032 rios=297 wios=548 dbytes=0 dios=0
+INVESTIGATION final replace dropahead cutahead crash3
+7:0 rbytes=548864 wbytes=0 rios=134 wios=1 dbytes=0 dios=0
+253:0 rbytes=548864 wbytes=0 rios=134 wios=1 dbytes=0 dios=0
+7:1 rbytes=9650176 wbytes=9195520 rios=297 wios=484 dbytes=0 dios=0
+253:1 rbytes=9650176 wbytes=10412032 rios=297 wios=548 dbytes=0 dios=0
+fault_ace.sh: mixed: replace dropahead cutahead crash3: 19 handles checked: held
+INVESTIGATION before unlink dropahead dropahead crash3
+7:0 rbytes=548864 wbytes=0 rios=134 wios=1 dbytes=0 dios=0
+253:0 rbytes=548864 wbytes=0 rios=134 wios=1 dbytes=0 dios=0
+7:1 rbytes=9650176 wbytes=9195520 rios=297 wios=484 dbytes=0 dios=0
+253:1 rbytes=9650176 wbytes=10412032 rios=297 wios=548 dbytes=0 dios=0
+INVESTIGATION event unlink dropahead dropahead crash3 / dropahead
+7:0 rbytes=548864 wbytes=0 rios=134 wios=1 dbytes=0 dios=0
+253:0 rbytes=548864 wbytes=0 rios=134 wios=1 dbytes=0 dios=0
+7:1 rbytes=9650176 wbytes=9490432 rios=297 wios=499 dbytes=0 dios=0
+253:1 rbytes=9650176 wbytes=10706944 rios=297 wios=563 dbytes=0 dios=0
+INVESTIGATION event unlink dropahead dropahead crash3 / dropahead
+7:0 rbytes=548864 wbytes=0 rios=134 wios=1 dbytes=0 dios=0
+253:0 rbytes=548864 wbytes=0 rios=134 wios=1 dbytes=0 dios=0
+7:1 rbytes=9650176 wbytes=9490432 rios=297 wios=499 dbytes=0 dios=0
+253:1 rbytes=9650176 wbytes=10706944 rios=297 wios=563 dbytes=0 dios=0
+INVESTIGATION event unlink dropahead dropahead crash3 / crash3
+7:0 rbytes=557056 wbytes=0 rios=136 wios=1 dbytes=0 dios=0
+253:0 rbytes=557056 wbytes=0 rios=136 wios=1 dbytes=0 dios=0
+7:1 rbytes=9703424 wbytes=9740288 rios=301 wios=511 dbytes=0 dios=0
+253:1 rbytes=9703424 wbytes=10956800 rios=301 wios=575 dbytes=0 dios=0
+INVESTIGATION final unlink dropahead dropahead crash3
+7:0 rbytes=581632 wbytes=0 rios=142 wios=1 dbytes=0 dios=0
+253:0 rbytes=581632 wbytes=0 rios=142 wios=1 dbytes=0 dios=0
+7:1 rbytes=10203136 wbytes=9920512 rios=316 wios=521 dbytes=0 dios=0
+253:1 rbytes=10203136 wbytes=11227136 rios=316 wios=589 dbytes=0 dios=0
+fault_ace.sh: mixed: unlink dropahead dropahead crash3: 17 handles checked: held
+INVESTIGATION before unlink listing crash3 listing
+7:0 rbytes=581632 wbytes=0 rios=142 wios=1 dbytes=0 dios=0
+253:0 rbytes=581632 wbytes=0 rios=142 wios=1 dbytes=0 dios=0
+7:1 rbytes=10203136 wbytes=9920512 rios=316 wios=521 dbytes=0 dios=0
+253:1 rbytes=10203136 wbytes=11227136 rios=316 wios=589 dbytes=0 dios=0
+INVESTIGATION event unlink listing crash3 listing / listing
+7:0 rbytes=581632 wbytes=0 rios=142 wios=1 dbytes=0 dios=0
+253:0 rbytes=581632 wbytes=0 rios=142 wios=1 dbytes=0 dios=0
+7:1 rbytes=10207232 wbytes=10280960 rios=317 wios=541 dbytes=0 dios=0
+253:1 rbytes=10207232 wbytes=11587584 rios=317 wios=609 dbytes=0 dios=0
+INVESTIGATION event unlink listing crash3 listing / crash3
+7:0 rbytes=589824 wbytes=0 rios=144 wios=1 dbytes=0 dios=0
+253:0 rbytes=589824 wbytes=0 rios=144 wios=1 dbytes=0 dios=0
+7:1 rbytes=10534912 wbytes=10489856 rios=327 wios=553 dbytes=0 dios=0
+253:1 rbytes=10534912 wbytes=11796480 rios=327 wios=621 dbytes=0 dios=0
+INVESTIGATION event unlink listing crash3 listing / listing
+7:0 rbytes=589824 wbytes=0 rios=144 wios=1 dbytes=0 dios=0
+253:0 rbytes=589824 wbytes=0 rios=144 wios=1 dbytes=0 dios=0
+7:1 rbytes=10534912 wbytes=10489856 rios=327 wios=553 dbytes=0 dios=0
+253:1 rbytes=10534912 wbytes=11796480 rios=327 wios=621 dbytes=0 dios=0
+INVESTIGATION final unlink listing crash3 listing
+7:0 rbytes=618496 wbytes=0 rios=151 wios=1 dbytes=0 dios=0
+253:0 rbytes=618496 wbytes=0 rios=151 wios=1 dbytes=0 dios=0
+7:1 rbytes=11034624 wbytes=10670080 rios=342 wios=563 dbytes=0 dios=0
+253:1 rbytes=11034624 wbytes=12066816 rios=342 wios=635 dbytes=0 dios=0
+fault_ace.sh: mixed: unlink listing crash3 listing: 17 handles checked: held
+INVESTIGATION before rename sync lookup listing
+7:0 rbytes=618496 wbytes=0 rios=151 wios=1 dbytes=0 dios=0
+253:0 rbytes=618496 wbytes=0 rios=151 wios=1 dbytes=0 dios=0
+7:1 rbytes=11034624 wbytes=10670080 rios=342 wios=563 dbytes=0 dios=0
+253:1 rbytes=11034624 wbytes=12066816 rios=342 wios=635 dbytes=0 dios=0
+INVESTIGATION event rename sync lookup listing / sync
+7:0 rbytes=618496 wbytes=0 rios=151 wios=2 dbytes=0 dios=0
+253:0 rbytes=618496 wbytes=0 rios=151 wios=2 dbytes=0 dios=0
+7:1 rbytes=11034624 wbytes=11005952 rios=342 wios=582 dbytes=0 dios=0
+253:1 rbytes=11034624 wbytes=12402688 rios=342 wios=654 dbytes=0 dios=0
+INVESTIGATION event rename sync lookup listing / lookup
+7:0 rbytes=618496 wbytes=0 rios=151 wios=2 dbytes=0 dios=0
+253:0 rbytes=618496 wbytes=0 rios=151 wios=2 dbytes=0 dios=0
+7:1 rbytes=11034624 wbytes=11038720 rios=342 wios=583 dbytes=0 dios=0
+253:1 rbytes=11034624 wbytes=12435456 rios=342 wios=655 dbytes=0 dios=0
+INVESTIGATION event rename sync lookup listing / listing
+7:0 rbytes=618496 wbytes=0 rios=151 wios=2 dbytes=0 dios=0
+253:0 rbytes=618496 wbytes=0 rios=151 wios=2 dbytes=0 dios=0
+7:1 rbytes=11038720 wbytes=11038720 rios=343 wios=583 dbytes=0 dios=0
+253:1 rbytes=11038720 wbytes=12435456 rios=343 wios=655 dbytes=0 dios=0
+INVESTIGATION final rename sync lookup listing
+7:0 rbytes=634880 wbytes=0 rios=155 wios=2 dbytes=0 dios=0
+253:0 rbytes=634880 wbytes=0 rios=155 wios=2 dbytes=0 dios=0
+7:1 rbytes=11382784 wbytes=11190272 rios=354 wios=593 dbytes=0 dios=0
+253:1 rbytes=11382784 wbytes=12677120 rios=354 wios=669 dbytes=0 dios=0
+fault_ace.sh: mixed: rename sync lookup listing: 12 handles checked: held
+INVESTIGATION before replace sync cutbehind crash3
+7:0 rbytes=634880 wbytes=0 rios=155 wios=2 dbytes=0 dios=0
+253:0 rbytes=634880 wbytes=0 rios=155 wios=2 dbytes=0 dios=0
+7:1 rbytes=11382784 wbytes=11190272 rios=354 wios=593 dbytes=0 dios=0
+253:1 rbytes=11382784 wbytes=12677120 rios=354 wios=669 dbytes=0 dios=0
+INVESTIGATION event replace sync cutbehind crash3 / sync
+7:0 rbytes=634880 wbytes=0 rios=155 wios=2 dbytes=0 dios=0
+253:0 rbytes=634880 wbytes=0 rios=155 wios=2 dbytes=0 dios=0
+7:1 rbytes=11382784 wbytes=11534336 rios=354 wios=611 dbytes=0 dios=0
+253:1 rbytes=11382784 wbytes=13021184 rios=354 wios=687 dbytes=0 dios=0
+INVESTIGATION event replace sync cutbehind crash3 / cutbehind
+7:0 rbytes=634880 wbytes=0 rios=155 wios=2 dbytes=0 dios=0
+253:0 rbytes=634880 wbytes=0 rios=155 wios=2 dbytes=0 dios=0
+7:1 rbytes=11726848 wbytes=11595776 rios=363 wios=618 dbytes=0 dios=0
+253:1 rbytes=11726848 wbytes=13123584 rios=363 wios=697 dbytes=0 dios=0
+INVESTIGATION event replace sync cutbehind crash3 / crash3
+7:0 rbytes=647168 wbytes=0 rios=158 wios=2 dbytes=0 dios=0
+253:0 rbytes=647168 wbytes=0 rios=158 wios=2 dbytes=0 dios=0
+7:1 rbytes=12087296 wbytes=11800576 rios=383 wios=630 dbytes=0 dios=0
+253:1 rbytes=12087296 wbytes=13328384 rios=383 wios=709 dbytes=0 dios=0
+INVESTIGATION final replace sync cutbehind crash3
+7:0 rbytes=647168 wbytes=0 rios=158 wios=2 dbytes=0 dios=0
+253:0 rbytes=647168 wbytes=0 rios=158 wios=2 dbytes=0 dios=0
+7:1 rbytes=12091392 wbytes=11800576 rios=384 wios=630 dbytes=0 dios=0
+253:1 rbytes=12091392 wbytes=13328384 rios=384 wios=709 dbytes=0 dios=0
+fault_ace.sh: mixed: replace sync cutbehind crash3: 15 handles checked: held
+INVESTIGATION before create handle crash3 sync
+7:0 rbytes=647168 wbytes=0 rios=158 wios=2 dbytes=0 dios=0
+253:0 rbytes=647168 wbytes=0 rios=158 wios=2 dbytes=0 dios=0
+7:1 rbytes=12091392 wbytes=11800576 rios=384 wios=630 dbytes=0 dios=0
+253:1 rbytes=12091392 wbytes=13328384 rios=384 wios=709 dbytes=0 dios=0
+INVESTIGATION event create handle crash3 sync / handle
+7:0 rbytes=647168 wbytes=0 rios=158 wios=2 dbytes=0 dios=0
+253:0 rbytes=647168 wbytes=0 rios=158 wios=2 dbytes=0 dios=0
+7:1 rbytes=12091392 wbytes=12091392 rios=384 wios=644 dbytes=0 dios=0
+253:1 rbytes=12091392 wbytes=13619200 rios=384 wios=723 dbytes=0 dios=0
+INVESTIGATION event create handle crash3 sync / crash3
+7:0 rbytes=655360 wbytes=0 rios=160 wios=2 dbytes=0 dios=0
+253:0 rbytes=655360 wbytes=0 rios=160 wios=2 dbytes=0 dios=0
+7:1 rbytes=12144640 wbytes=12394496 rios=388 wios=656 dbytes=0 dios=0
+253:1 rbytes=12144640 wbytes=13922304 rios=388 wios=735 dbytes=0 dios=0
+INVESTIGATION event create handle crash3 sync / sync
+7:0 rbytes=655360 wbytes=0 rios=160 wios=3 dbytes=0 dios=0
+253:0 rbytes=655360 wbytes=0 rios=160 wios=3 dbytes=0 dios=0
+7:1 rbytes=12148736 wbytes=12402688 rios=389 wios=658 dbytes=0 dios=0
+253:1 rbytes=12148736 wbytes=13930496 rios=389 wios=737 dbytes=0 dios=0
+INVESTIGATION final create handle crash3 sync
+7:0 rbytes=663552 wbytes=0 rios=162 wios=3 dbytes=0 dios=0
+253:0 rbytes=663552 wbytes=0 rios=162 wios=3 dbytes=0 dios=0
+7:1 rbytes=12668928 wbytes=12541952 rios=401 wios=669 dbytes=0 dios=0
+253:1 rbytes=12668928 wbytes=14159872 rios=401 wios=753 dbytes=0 dios=0
+fault_ace.sh: mixed: create handle crash3 sync: 23 handles checked: held
+INVESTIGATION before create cutahead crash3 listing
+7:0 rbytes=663552 wbytes=0 rios=162 wios=3 dbytes=0 dios=0
+253:0 rbytes=663552 wbytes=0 rios=162 wios=3 dbytes=0 dios=0
+7:1 rbytes=12668928 wbytes=12541952 rios=401 wios=669 dbytes=0 dios=0
+253:1 rbytes=12668928 wbytes=14159872 rios=401 wios=753 dbytes=0 dios=0
+INVESTIGATION event create cutahead crash3 listing / cutahead
+7:0 rbytes=696320 wbytes=0 rios=170 wios=3 dbytes=0 dios=0
+253:0 rbytes=696320 wbytes=0 rios=170 wios=3 dbytes=0 dios=0
+7:1 rbytes=13070336 wbytes=13119488 rios=412 wios=694 dbytes=0 dios=0
+253:1 rbytes=13070336 wbytes=14839808 rios=412 wios=781 dbytes=0 dios=0
+INVESTIGATION event create cutahead crash3 listing / crash3
+7:0 rbytes=708608 wbytes=0 rios=173 wios=3 dbytes=0 dios=0
+253:0 rbytes=708608 wbytes=0 rios=173 wios=3 dbytes=0 dios=0
+7:1 rbytes=13582336 wbytes=13328384 rios=429 wios=707 dbytes=0 dios=0
+253:1 rbytes=13582336 wbytes=15048704 rios=429 wios=794 dbytes=0 dios=0
+INVESTIGATION event create cutahead crash3 listing / listing
+7:0 rbytes=708608 wbytes=0 rios=173 wios=3 dbytes=0 dios=0
+253:0 rbytes=708608 wbytes=0 rios=173 wios=3 dbytes=0 dios=0
+7:1 rbytes=13582336 wbytes=13344768 rios=429 wios=711 dbytes=0 dios=0
+253:1 rbytes=13582336 wbytes=15065088 rios=429 wios=798 dbytes=0 dios=0
+INVESTIGATION final create cutahead crash3 listing
+7:0 rbytes=745472 wbytes=0 rios=182 wios=3 dbytes=0 dios=0
+253:0 rbytes=745472 wbytes=0 rios=182 wios=3 dbytes=0 dios=0
+7:1 rbytes=14254080 wbytes=13520896 rios=444 wios=721 dbytes=0 dios=0
+253:1 rbytes=14254080 wbytes=15331328 rios=444 wios=812 dbytes=0 dios=0
+fault_ace.sh: mixed: create cutahead crash3 listing: 30 handles checked: held
+INVESTIGATION before unlink cutbehind sync listing
+7:0 rbytes=745472 wbytes=0 rios=182 wios=3 dbytes=0 dios=0
+253:0 rbytes=745472 wbytes=0 rios=182 wios=3 dbytes=0 dios=0
+7:1 rbytes=14254080 wbytes=13520896 rios=444 wios=721 dbytes=0 dios=0
+253:1 rbytes=14254080 wbytes=15331328 rios=444 wios=812 dbytes=0 dios=0
+INVESTIGATION event unlink cutbehind sync listing / cutbehind
+7:0 rbytes=770048 wbytes=0 rios=188 wios=3 dbytes=0 dios=0
+253:0 rbytes=770048 wbytes=0 rios=188 wios=3 dbytes=0 dios=0
+7:1 rbytes=14553088 wbytes=13983744 rios=452 wios=743 dbytes=0 dios=0
+253:1 rbytes=14553088 wbytes=15859712 rios=452 wios=838 dbytes=0 dios=0
+INVESTIGATION event unlink cutbehind sync listing / sync
+7:0 rbytes=770048 wbytes=0 rios=188 wios=3 dbytes=0 dios=0
+253:0 rbytes=770048 wbytes=0 rios=188 wios=3 dbytes=0 dios=0
+7:1 rbytes=14557184 wbytes=13991936 rios=453 wios=745 dbytes=0 dios=0
+253:1 rbytes=14557184 wbytes=15867904 rios=453 wios=840 dbytes=0 dios=0
+INVESTIGATION event unlink cutbehind sync listing / listing
+7:0 rbytes=770048 wbytes=0 rios=188 wios=3 dbytes=0 dios=0
+253:0 rbytes=770048 wbytes=0 rios=188 wios=3 dbytes=0 dios=0
+7:1 rbytes=14557184 wbytes=14000128 rios=453 wios=747 dbytes=0 dios=0
+253:1 rbytes=14557184 wbytes=15876096 rios=453 wios=842 dbytes=0 dios=0
+INVESTIGATION final unlink cutbehind sync listing
+7:0 rbytes=790528 wbytes=0 rios=193 wios=3 dbytes=0 dios=0
+253:0 rbytes=790528 wbytes=0 rios=193 wios=3 dbytes=0 dios=0
+7:1 rbytes=14987264 wbytes=14139392 rios=468 wios=757 dbytes=0 dios=0
+253:1 rbytes=14987264 wbytes=16105472 rios=468 wios=856 dbytes=0 dios=0
+fault_ace.sh: mixed: unlink cutbehind sync listing: 15 handles checked: held
+INVESTIGATION before create lookup listing sync
+7:0 rbytes=790528 wbytes=0 rios=193 wios=3 dbytes=0 dios=0
+253:0 rbytes=790528 wbytes=0 rios=193 wios=3 dbytes=0 dios=0
+7:1 rbytes=14987264 wbytes=14139392 rios=468 wios=757 dbytes=0 dios=0
+253:1 rbytes=14987264 wbytes=16105472 rios=468 wios=856 dbytes=0 dios=0
+INVESTIGATION event create lookup listing sync / lookup
+7:0 rbytes=790528 wbytes=0 rios=193 wios=3 dbytes=0 dios=0
+253:0 rbytes=790528 wbytes=0 rios=193 wios=3 dbytes=0 dios=0
+7:1 rbytes=14987264 wbytes=14544896 rios=468 wios=776 dbytes=0 dios=0
+253:1 rbytes=14987264 wbytes=16510976 rios=468 wios=875 dbytes=0 dios=0
+INVESTIGATION event create lookup listing sync / listing
+7:0 rbytes=790528 wbytes=0 rios=193 wios=3 dbytes=0 dios=0
+253:0 rbytes=790528 wbytes=0 rios=193 wios=3 dbytes=0 dios=0
+7:1 rbytes=14991360 wbytes=14544896 rios=469 wios=776 dbytes=0 dios=0
+253:1 rbytes=14991360 wbytes=16510976 rios=469 wios=875 dbytes=0 dios=0
+INVESTIGATION event create lookup listing sync / sync
+7:0 rbytes=794624 wbytes=0 rios=194 wios=3 dbytes=0 dios=0
+253:0 rbytes=794624 wbytes=0 rios=194 wios=3 dbytes=0 dios=0
+7:1 rbytes=14991360 wbytes=14557184 rios=469 wios=778 dbytes=0 dios=0
+253:1 rbytes=14991360 wbytes=16523264 rios=469 wios=877 dbytes=0 dios=0
+INVESTIGATION final create lookup listing sync
+7:0 rbytes=806912 wbytes=0 rios=197 wios=3 dbytes=0 dios=0
+253:0 rbytes=806912 wbytes=0 rios=197 wios=3 dbytes=0 dios=0
+7:1 rbytes=15384576 wbytes=14712832 rios=481 wios=788 dbytes=0 dios=0
+253:1 rbytes=15384576 wbytes=16769024 rios=481 wios=891 dbytes=0 dios=0
+fault_ace.sh: mixed: create lookup listing sync: 14 handles checked: held
+INVESTIGATION before create sync crash3 dropahead
+7:0 rbytes=806912 wbytes=0 rios=197 wios=3 dbytes=0 dios=0
+253:0 rbytes=806912 wbytes=0 rios=197 wios=3 dbytes=0 dios=0
+7:1 rbytes=15384576 wbytes=14712832 rios=481 wios=788 dbytes=0 dios=0
+253:1 rbytes=15384576 wbytes=16769024 rios=481 wios=891 dbytes=0 dios=0
+INVESTIGATION event create sync crash3 dropahead / sync
+7:0 rbytes=806912 wbytes=0 rios=197 wios=4 dbytes=0 dios=0
+253:0 rbytes=806912 wbytes=0 rios=197 wios=4 dbytes=0 dios=0
+7:1 rbytes=15384576 wbytes=15097856 rios=481 wios=806 dbytes=0 dios=0
+253:1 rbytes=15384576 wbytes=17154048 rios=481 wios=909 dbytes=0 dios=0
+INVESTIGATION event create sync crash3 dropahead / crash3
+7:0 rbytes=815104 wbytes=0 rios=199 wios=4 dbytes=0 dios=0
+253:0 rbytes=815104 wbytes=0 rios=199 wios=4 dbytes=0 dios=0
+7:1 rbytes=15446016 wbytes=15335424 rios=486 wios=817 dbytes=0 dios=0
+253:1 rbytes=15446016 wbytes=17391616 rios=486 wios=920 dbytes=0 dios=0
+INVESTIGATION event create sync crash3 dropahead / dropahead
+7:0 rbytes=815104 wbytes=0 rios=199 wios=4 dbytes=0 dios=0
+253:0 rbytes=815104 wbytes=0 rios=199 wios=4 dbytes=0 dios=0
+7:1 rbytes=15446016 wbytes=15335424 rios=486 wios=817 dbytes=0 dios=0
+253:1 rbytes=15446016 wbytes=17391616 rios=486 wios=920 dbytes=0 dios=0
+INVESTIGATION final create sync crash3 dropahead
+7:0 rbytes=839680 wbytes=0 rios=205 wios=4 dbytes=0 dios=0
+253:0 rbytes=839680 wbytes=0 rios=205 wios=4 dbytes=0 dios=0
+7:1 rbytes=15998976 wbytes=15515648 rios=500 wios=827 dbytes=0 dios=0
+253:1 rbytes=15998976 wbytes=17661952 rios=500 wios=935 dbytes=0 dios=0
+fault_ace.sh: mixed: create sync crash3 dropahead: 23 handles checked: held
+INVESTIGATION before rename dropahead crash3 dropahead
+7:0 rbytes=839680 wbytes=0 rios=205 wios=4 dbytes=0 dios=0
+253:0 rbytes=839680 wbytes=0 rios=205 wios=4 dbytes=0 dios=0
+7:1 rbytes=15998976 wbytes=15515648 rios=500 wios=827 dbytes=0 dios=0
+253:1 rbytes=15998976 wbytes=17661952 rios=500 wios=935 dbytes=0 dios=0
+INVESTIGATION event rename dropahead crash3 dropahead / dropahead
+7:0 rbytes=839680 wbytes=0 rios=205 wios=4 dbytes=0 dios=0
+253:0 rbytes=839680 wbytes=0 rios=205 wios=4 dbytes=0 dios=0
+7:1 rbytes=15998976 wbytes=15826944 rios=500 wios=842 dbytes=0 dios=0
+253:1 rbytes=15998976 wbytes=17973248 rios=500 wios=950 dbytes=0 dios=0
+INVESTIGATION event rename dropahead crash3 dropahead / crash3
+7:0 rbytes=847872 wbytes=0 rios=207 wios=4 dbytes=0 dios=0
+253:0 rbytes=847872 wbytes=0 rios=207 wios=4 dbytes=0 dios=0
+7:1 rbytes=16052224 wbytes=16076800 rios=504 wios=854 dbytes=0 dios=0
+253:1 rbytes=16052224 wbytes=18223104 rios=504 wios=962 dbytes=0 dios=0
+INVESTIGATION event rename dropahead crash3 dropahead / dropahead
+7:0 rbytes=847872 wbytes=0 rios=207 wios=4 dbytes=0 dios=0
+253:0 rbytes=847872 wbytes=0 rios=207 wios=4 dbytes=0 dios=0
+7:1 rbytes=16052224 wbytes=16076800 rios=504 wios=854 dbytes=0 dios=0
+253:1 rbytes=16052224 wbytes=18223104 rios=504 wios=962 dbytes=0 dios=0
+INVESTIGATION final rename dropahead crash3 dropahead
+7:0 rbytes=872448 wbytes=0 rios=213 wios=4 dbytes=0 dios=0
+253:0 rbytes=872448 wbytes=0 rios=213 wios=4 dbytes=0 dios=0
+7:1 rbytes=16556032 wbytes=16257024 rios=518 wios=864 dbytes=0 dios=0
+253:1 rbytes=16556032 wbytes=18493440 rios=518 wios=976 dbytes=0 dios=0
+fault_ace.sh: mixed: rename dropahead crash3 dropahead: 20 handles checked: held
+INVESTIGATION before create crash3 dropahead handle
+7:0 rbytes=872448 wbytes=0 rios=213 wios=4 dbytes=0 dios=0
+253:0 rbytes=872448 wbytes=0 rios=213 wios=4 dbytes=0 dios=0
+7:1 rbytes=16556032 wbytes=16257024 rios=518 wios=864 dbytes=0 dios=0
+253:1 rbytes=16556032 wbytes=18493440 rios=518 wios=976 dbytes=0 dios=0
+INVESTIGATION event create crash3 dropahead handle / crash3
+7:0 rbytes=880640 wbytes=0 rios=215 wios=4 dbytes=0 dios=0
+253:0 rbytes=880640 wbytes=0 rios=215 wios=4 dbytes=0 dios=0
+7:1 rbytes=16609280 wbytes=16859136 rios=522 wios=891 dbytes=0 dios=0
+253:1 rbytes=16609280 wbytes=19095552 rios=522 wios=1003 dbytes=0 dios=0
+INVESTIGATION event create crash3 dropahead handle / dropahead
+7:0 rbytes=880640 wbytes=0 rios=215 wios=4 dbytes=0 dios=0
+253:0 rbytes=880640 wbytes=0 rios=215 wios=4 dbytes=0 dios=0
+7:1 rbytes=16609280 wbytes=16859136 rios=522 wios=891 dbytes=0 dios=0
+253:1 rbytes=16609280 wbytes=19095552 rios=522 wios=1003 dbytes=0 dios=0
+INVESTIGATION event create crash3 dropahead handle / handle
+7:0 rbytes=880640 wbytes=0 rios=215 wios=4 dbytes=0 dios=0
+253:0 rbytes=880640 wbytes=0 rios=215 wios=4 dbytes=0 dios=0
+7:1 rbytes=16609280 wbytes=16859136 rios=522 wios=891 dbytes=0 dios=0
+253:1 rbytes=16609280 wbytes=19095552 rios=522 wios=1003 dbytes=0 dios=0
+INVESTIGATION final create crash3 dropahead handle
+7:0 rbytes=905216 wbytes=0 rios=221 wios=4 dbytes=0 dios=0
+253:0 rbytes=905216 wbytes=0 rios=221 wios=4 dbytes=0 dios=0
+7:1 rbytes=17154048 wbytes=17039360 rios=536 wios=902 dbytes=0 dios=0
+253:1 rbytes=17154048 wbytes=19365888 rios=536 wios=1019 dbytes=0 dios=0
+fault_ace.sh: mixed: create crash3 dropahead handle: 23 handles checked: held
+INVESTIGATION before unlink cutahead lookup dropahead
+7:0 rbytes=905216 wbytes=0 rios=221 wios=4 dbytes=0 dios=0
+253:0 rbytes=905216 wbytes=0 rios=221 wios=4 dbytes=0 dios=0
+7:1 rbytes=17154048 wbytes=17039360 rios=536 wios=902 dbytes=0 dios=0
+253:1 rbytes=17154048 wbytes=19365888 rios=536 wios=1019 dbytes=0 dios=0
+INVESTIGATION event unlink cutahead lookup dropahead / cutahead
+7:0 rbytes=937984 wbytes=0 rios=229 wios=4 dbytes=0 dios=0
+253:0 rbytes=937984 wbytes=0 rios=229 wios=4 dbytes=0 dios=0
+7:1 rbytes=17518592 wbytes=17559552 rios=546 wios=927 dbytes=0 dios=0
+253:1 rbytes=17518592 wbytes=19988480 rios=546 wios=1047 dbytes=0 dios=0
+INVESTIGATION event unlink cutahead lookup dropahead / lookup
+7:0 rbytes=937984 wbytes=0 rios=229 wios=4 dbytes=0 dios=0
+253:0 rbytes=937984 wbytes=0 rios=229 wios=4 dbytes=0 dios=0
+7:1 rbytes=17518592 wbytes=17575936 rios=546 wios=931 dbytes=0 dios=0
+253:1 rbytes=17518592 wbytes=20004864 rios=546 wios=1051 dbytes=0 dios=0
+INVESTIGATION event unlink cutahead lookup dropahead / dropahead
+7:0 rbytes=937984 wbytes=0 rios=229 wios=4 dbytes=0 dios=0
+253:0 rbytes=937984 wbytes=0 rios=229 wios=4 dbytes=0 dios=0
+7:1 rbytes=17518592 wbytes=17575936 rios=546 wios=931 dbytes=0 dios=0
+253:1 rbytes=17518592 wbytes=20004864 rios=546 wios=1051 dbytes=0 dios=0
+INVESTIGATION final unlink cutahead lookup dropahead
+7:0 rbytes=978944 wbytes=0 rios=239 wios=4 dbytes=0 dios=0
+253:0 rbytes=978944 wbytes=0 rios=239 wios=4 dbytes=0 dios=0
+7:1 rbytes=18018304 wbytes=17747968 rios=560 wios=941 dbytes=0 dios=0
+253:1 rbytes=18018304 wbytes=20267008 rios=560 wios=1065 dbytes=0 dios=0
+fault_ace.sh: mixed: unlink cutahead lookup dropahead: 17 handles checked: held
+fault_ace.sh: mixed: 22 of 22 sequences checked identity, 411 handles in all
+TEST ace-mixed PASS
+fault_ace.sh: mixed: 22 sequences, every one held
+TEST no-reclaim PASS
+COST cpu_us=5051379 reads=5540 writes=5503 sectors_read=74984 sectors_written=68392 flushes=1591 dcfs_reads=799 dcfs_writes=950 dcfs_read_bytes=18997248 dcfs_write_bytes=17776640
+INVESTIGATION final io.stat
+7:0 rbytes=978944 wbytes=0 rios=239 wios=4 dbytes=0 dios=0
+7:1 rbytes=18018304 wbytes=17776640 rios=560 wios=946 dbytes=0 dios=0
+MEM total=414228 min_avail=292920 peak_used=121308 peak_cached=84616 peak_anon=2744 peak_shmem=84308 peak_ramdisks=9284 peak_shmem_other=75048 peak_slab=10880 dcfs_hwm=7436 top=mount.dcfs:553:7436 samples=334 up=47.18 reclaim_scans=0 slabs_scanned=21347
+ALL-TESTS-PASSED
+[   47.492022] reboot: Restarting system
+
+run-qemu.sh: time: guest wall 48.7 s, host CPU 35.0 s (user 32.1, system 2.9), host CPU pressure 2.4 s (5% of the wall)
+run-qemu.sh: cost: dcfs CPU 5.051 s (context: budget 4.674 s)
+run-qemu.sh: cost: disk I/O 5540 reads, 5503 writes, 74984 sectors read, 68392 sectors written, 1591 flushes; dcfs caused 799 reads (18997248 bytes), 950 writes (17776640 bytes) (past the budgets in io_budgets.txt)
+run-qemu.sh: guest memory: -m 448, MemTotal 404 MiB, peak in use 118 MiB, lowest MemAvailable 286 MiB
+run-qemu.sh: ERROR: over its cost budget:
+//test/qemu:fault_ace_mixed_test_ext4 dcfs_write_bytes: count rose from 15790080 to 17776640; raising a budget is a deliberate edit of io_budgets.txt whose commit says why
+//test/qemu:fault_ace_mixed_test_ext4 dcfs_reads: count rose from 752 to 799, past the 2% headroom (at least 1); raising a budget is a deliberate edit of io_budgets.txt whose commit says why
+//test/qemu:fault_ace_mixed_test_ext4 sectors_written: count rose from 59520 to 68392, past the 2% headroom (at least 1); raising a budget is a deliberate edit of io_budgets.txt whose commit says why
+//test/qemu:fault_ace_mixed_test_ext4 dcfs_read_bytes: count rose from 18014208 to 18997248; raising a budget is a deliberate edit of io_budgets.txt whose commit says why
+//test/qemu:fault_ace_mixed_test_ext4 writes: count rose from 4505 to 5503, past the 2% headroom (at least 1); raising a budget is a deliberate edit of io_budgets.txt whose commit says why
+//test/qemu:fault_ace_mixed_test_ext4 dcfs_writes: count rose from 649 to 950, past the 2% headroom (at least 1); raising a budget is a deliberate edit of io_budgets.txt whose commit says why
+//test/qemu:fault_ace_mixed_test_ext4 flushes: count rose from 1400 to 1591; raising a budget is a deliberate edit of io_budgets.txt whose commit says why
+//test/qemu:fault_ace_mixed_test_ext4 sectors_read: count rose from 72936 to 74984, past the 2% headroom (at least 1); raising a budget is a deliberate edit of io_budgets.txt whose commit says why
+== RESULT: FAIL (over its cost budget; see /home/russ/.cache/bazel/_bazel_russ/de4f3c84f72879a815a584daf330354c/execroot/_main/bazel-out/k8-fastbuild/testlogs/test/qemu/fault_ace_mixed_test_ext4/test.outputs/serial.log; host CPU pressure 2.4 s (5% of the wall), IO pressure 15.8 s (32% of the wall)) ==
+================================================================================
+INFO: Found 1 test target...
+Target //test/qemu:fault_ace_mixed_test_ext4 up-to-date:
+  bazel-bin/test/qemu/fault_ace_mixed_test_ext4
+INFO: Elapsed time: 49.798s, Critical Path: 49.29s
+INFO: 2 processes: 1 internal, 2 local.
+INFO: Build completed, 1 test FAILED, 2 total actions
+//test/qemu:fault_ace_mixed_test_ext4                                    FAILED in 49.2s
+  /home/russ/.cache/bazel/_bazel_russ/de4f3c84f72879a815a584daf330354c/execroot/_main/bazel-out/k8-fastbuild/testlogs/test/qemu/fault_ace_mixed_test_ext4/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
