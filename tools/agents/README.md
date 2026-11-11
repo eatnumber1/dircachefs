@@ -6172,7 +6172,10 @@ unresolved and prints main's line, the commit's and what to do. The
 resolution is stated, not guessed: stage the row merged by hand (or leave
 main's) and rerun with `--resolved ID`, or take a number from
 `f-number allocate` and rerun with `--renumber ID=NEW`, which also sends
-that row's changes in the branch's later commits to NEW.
+that row's changes in the branch's later commits to NEW. A renumber is kept
+in the merge backend's `rebase-merge/` (so not under `git rebase --apply`)
+and stays one-to-one: a later commit's own row under NEW is refused until
+it is renumbered too.
 
 A trigger is one of these forms, each optionally followed by a note in
 parentheses (`merged:25.27 (the benchmark note lands)`), or free text:

@@ -23,7 +23,9 @@ rows, leaves the file unresolved and prints both lines and what to do. The
 operator then states the resolution on a rerun: `--resolved ID` takes row
 ID's staged file as it stands (merged by hand, or main's as it is), and
 `--renumber ID=NEW` moves the commit's row to a new number for the rest of
-the rebase.
+the rebase (kept in the merge backend's rebase-merge/, so not under
+`git rebase --apply`); a later commit's own row under NEW is refused until
+it is renumbered too.
 
 A trigger is one of three forms, each optionally followed by a parenthesised
 note, or free text, which never fires:
@@ -514,12 +516,16 @@ RENUMBER_STATE = "rebase-merge/followups-renumber"
 
 
 def renumbered(rows, renumbers):
-    """{id: line} with each renumbered row under its new id."""
-    out = {}
+    """({id: line} with each renumbered row under its new id, the ids two
+    rows would share): a renumber must stay one-to-one at every stop, or
+    one row would overwrite another."""
+    out, shared = {}, []
     for row_id, line in rows.items():
         new = renumbers.get(row_id, row_id)
+        if new in out:
+            shared.append(new)
         out[new] = new + line[len(row_id):]
-    return out
+    return out, shared
 
 
 def migrate_command(repo, stdout, stderr, resolved=(), renumber=()):
@@ -555,10 +561,18 @@ def migrate_command(repo, stdout, stderr, resolved=(), renumber=()):
             "rev-parse", "--git-path", RENUMBER_STATE).strip())
         renumbers, refusal = stated_renumbers(
             run_git, state, renumber, set(base) | set(theirs))
+        (base_rows, shared), (theirs_rows, more) = (
+            renumbered(base, renumbers), renumbered(theirs, renumbers))
+        if refusal is None and shared + more:
+            refusal = ("%s would hold two of the branch's rows, a renumber's "
+                       "and one of this commit: renumber the other too "
+                       "(`--renumber %s=F<n>`)" % (
+                           ", ".join(sorted(set(shared + more),
+                                            key=number_order)),
+                           sorted(set(shared + more), key=number_order)[0]))
         if refusal is None:
             written, clashes, refusal = migrate_rows(
-                run_git, top, renumbered(base, renumbers),
-                renumbered(theirs, renumbers), set(resolved))
+                run_git, top, base_rows, theirs_rows, set(resolved))
         if refusal is not None:
             stderr.write("followups: migrate: nothing written: %s\n"
                          % refusal)
@@ -609,6 +623,8 @@ def stated_renumbers(run_git, state, renumber, commit_ids):
         if not (ID_RE.match(old) and ID_RE.match(new)):
             return renumbers, "--renumber %s is not OLD=NEW, two F<n> ids" % (
                 pair)
+        if renumbers.get(old) == new:
+            continue
         taken = (new in commit_ids or new in renumbers
                  or new in renumbers.values())
         if taken or head_row(run_git, new) is not None:
