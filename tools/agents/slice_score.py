@@ -179,7 +179,8 @@ def read_answer(path):
     if not starts or verdicts[-1] is None:
         return None, []
     verdict = verdicts[-1]
-    after = lines[starts[-1] + 1:]
+    after = review_findings.finding_lines(lines[starts[-1] + 1:],
+                                          SEVERITIES)
     if any(finding(line) or FINDINGS.match(line) for line in after):
         answer = lines[starts[-1]:]
     else:

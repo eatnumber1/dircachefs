@@ -93,35 +93,44 @@ def finding_fields(line, count):
   """The fields of a finding line, at most `count`, the severity lowercased.
 
   Fields are split at " | " first, so a "|" inside a field stays in it, and
-  at a bare "|" when that does not give `count` (adjacent empty fields,
-  "none | | | | summary | no | open"). The last field keeps any further
-  "|": a caller that wants exactly `count` fields checks it.
+  at a bare "|" when that does not give `count` fields, or gives one that
+  starts or ends with "|" (an empty field: "none | | | | summary | no |
+  open"). The last field keeps any further "|": a caller that wants
+  exactly `count` fields checks it.
   """
   body = FINDING_PREFIX.sub("", line.strip(), count=1)
   for split in (lambda: body.split(" | ", count - 1),
                 lambda: FIELD_SEPARATOR.split(body, count - 1)):
     fields = [field.strip() for field in split()]
-    if len(fields) == count and "|" not in fields[-1]:
+    if (len(fields) == count and "|" not in fields[-1]
+        and not any(f.startswith("|") or f.endswith("|") for f in fields)):
       break
   fields[0] = fields[0].lower()
   return fields
 
 
-def finding_lines(lines, severities):
+def finding_lines(lines, severities, count=None):
   """`lines` with each finding's wrapped lines joined to it.
 
   A finding starts on a line whose first field is one of `severities`. A
   line after it that starts with white space, is not blank and starts no
-  finding continues it: models wrap a long finding so.
+  finding continues it: models wrap a long finding so. With `count`, a
+  finding that has its `count` fields is complete and takes no more lines;
+  without, its last field is free text and takes every one.
   """
   def starts(line):
     return "|" in line and finding_fields(line, 2)[0] in severities
+
+  def complete(line):
+    fields = finding_fields(line, count)
+    return len(fields) == count and "|" not in fields[-1]
 
   joined = []
   open_finding = False
   for line in lines:
     if (open_finding and line[:1].isspace() and line.strip()
-        and not starts(line)):
+        and not starts(line)
+        and not (count and complete(joined[-1]))):
       joined[-1] = joined[-1].rstrip() + " " + line.strip()
       continue
     joined.append(line)
@@ -136,9 +145,11 @@ def parse_finding_line(line, line_num):
 
   parts = finding_fields(line, 7)
   if len(parts) != 7 or "|" in parts[-1]:
+    got = len(FIELD_SEPARATOR.split(
+        FINDING_PREFIX.sub("", line.strip(), count=1)))
     raise ValueError(
         f"Line {line_num}: expected 7 fields separated by ' | ', got"
-        f" {len(parts)}: {line.strip()}"
+        f" {got}: {line.strip()}"
     )
 
   severity, category, rule, file_loc, summary, mechanizable, outcome = parts
@@ -195,7 +206,7 @@ def cmd_add(args, stdin=sys.stdin, stderr=sys.stderr):
   # A wrapped finding is one line here, so a line number after it counts
   # joined lines; the error quotes the line too.
   lines = finding_lines([raw.rstrip("\r\n") for raw in stdin],
-                        ALLOWED_SEVERITIES)
+                        ALLOWED_SEVERITIES, 7)
   for line_num, line in enumerate(lines, start=1):
     if not line.strip():
       continue
