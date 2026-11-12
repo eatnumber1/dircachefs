@@ -5909,18 +5909,26 @@ does not list is refused before each unit; opencode would answer
 `--wake SESSION` tells a foreman session when the run ends.
 
 A result names the model's identity, never its family alone (russ, 2026-11-11,
-Main msg 693): `ENTRY [SIZE; QUANTIZATION; route ROUTE; effort EFFORT]`, where
-SIZE is `N dense` or `N total, M active`. The identity comes from
-`config/model_identity.tsv`, in the `--tools` checkout. It has one row per
-entry, with the columns `entry total active quantization route effort source`.
-`active` is `dense` for a dense model. A field may say `undisclosed` when
-nothing published names it, and `source` cites where each value was read: the
-provider's model page, the model card or, for Yubaba, the GGUF header. A start
-whose entry has no row, two rows, or a row with a blank field, is refused (exit
-2) before any unit is claimed. A resume goes on and names the identity as off
-the record. The start writes `identity: ...` to `run.log`. The stop-now line and
-the `--wake` notice `screen_driver ended (TAG, IDENTITY, RESULT): see RUN_LOG`
-name it too (F862).
+Main msgs 693 and 694):
+`ENTRY [SIZE; precision P; context C; effort E; route R]`, where SIZE is
+`N dense` or `N total, M active`. A route matters only through what it decides,
+so the identity holds the serving variables that change the output: the
+precision or quantization as served, the context limit the route enforces, and
+the reasoning-effort setting with how it maps to the model's own. The route is
+only the label of where it ran. The identity comes from
+`config/model_identity.tsv`, in the `--tools` checkout, one row per entry, with
+the columns `entry total active size_source precision precision_source` and
+`context context_source effort effort_source route`. `active` is `dense` for a
+dense model. Each value cites its source in the column beside it: the provider's
+model or endpoint page, OpenRouter's per-provider quantization field, the model
+card or, for Yubaba, the GGUF header and `/props`. A value nobody publishes is
+`unknown`, never a guess, and `undisclosed` is refused. A model served two ways
+is two entries. A start whose entry has no row, two rows, or a blank or
+`undisclosed` field, is refused (exit 2) before any unit is claimed. A resume
+goes on and names the identity as off the record. The start writes
+`identity: ...` to `run.log`. The stop-now line and the `--wake` notice
+`screen_driver ended (TAG, IDENTITY, RESULT): see RUN_LOG` name it too (F862,
+F864).
 
 `--chain --keys KEYS` keeps one unit in flight and returns at once (F832).
 The driver records its arguments in `RUNS/TAG.chain.json`, claims and builds

@@ -785,9 +785,13 @@ def link_cleans(keys, runs, tag):
 
 # A model's identity: what a screen's result names besides the entry
 # (russ, 2026-11-11, Main msg 693: "you need to track the model's size in
-# addition to its name when doing the testing").
-IDENTITY_FIELDS = ("total", "active", "quantization", "route", "effort",
-                   "source")
+# addition to its name when doing the testing"). A route matters only
+# through what it decides (Main msg 694): the identity holds the model's
+# size, the serving variables that change its output, each value with its
+# source, and the route only as the label of where it ran.
+IDENTITY_FIELDS = ("total", "active", "size_source", "precision",
+                   "precision_source", "context", "context_source", "effort",
+                   "effort_source", "route")
 
 
 def identity_table(tools):
@@ -800,11 +804,14 @@ def model_identity(path, entry):
     """(identity, None) for `entry` on record in the table at `path`.
 
     The table is tab-separated with a header naming IDENTITY_FIELDS after
-    `entry`. `active` is "dense" for a dense model; a field may say
-    "undisclosed" when its source says so, but none may be blank, and an
-    entry has one row. The identity is one line: `ENTRY [SIZE;
-    QUANTIZATION; route ROUTE; effort EFFORT]`. Without one it is (None,
-    why).
+    `entry`. `active` is "dense" for a dense model. `precision` is the
+    precision or quantization as served, `context` the context limit the
+    route enforces, and `effort` the reasoning-effort setting and how it
+    maps to the model's own. A value nobody publishes is "unknown", never
+    "undisclosed" or a guess; none may be blank, and an entry has one row:
+    a model served two ways is two entries. The identity is one line:
+    `ENTRY [SIZE; precision P; context C; effort E; route R]`. Without one
+    it is (None, why).
     """
     try:
         with open(path, encoding="utf-8", newline="") as f:
@@ -818,15 +825,18 @@ def model_identity(path, entry):
     if len(found) > 1:
         return None, (f"{entry} has {len(found)} rows in the identity "
                       f"table {path}")
-    row = found[0]
+    row = {k: (v or "").strip() for k, v in found[0].items() if k}
     for field in IDENTITY_FIELDS:
-        if not (row.get(field) or "").strip():
+        if not row.get(field):
             return None, f"{entry} has no {field} in the identity table {path}"
-    total, active = row["total"].strip(), row["active"].strip()
-    size = (f"{total} dense" if active == "dense"
-            else f"{total} total, {active} active")
-    return (f"{entry} [{size}; {row['quantization'].strip()}; route "
-            f"{row['route'].strip()}; effort {row['effort'].strip()}]"), None
+        if re.search(r"\bundisclosed\b", row[field], re.I):
+            return None, (f"{entry}'s {field} says undisclosed: write "
+                          f"unknown (identity table {path})")
+    size = (f"{row['total']} dense" if row["active"] == "dense"
+            else f"{row['total']} total, {row['active']} active")
+    return (f"{entry} [{size}; precision {row['precision']}; context "
+            f"{row['context']}; effort {row['effort']}; route "
+            f"{row['route']}]"), None
 
 
 def end_notice(tag, identity, result, run_log):
