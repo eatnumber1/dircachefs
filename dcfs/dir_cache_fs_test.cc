@@ -5307,6 +5307,27 @@ TEST_F(DirCacheFSTest, DestroyReconcilesWrittenFiles) {
 // the descriptor the record holds, and every read of it goes to that
 // descriptor, so nothing cached can be stale after one.
 
+// A SETATTR of a removed object reads the object's ids from its kept
+// descriptor first (for the caller's namespaced CAP_FSETID); a failed read
+// is the SETATTR's error, and nothing is changed.
+TEST_F(DirCacheFSTest,
+       SetattrOfARemovedFileFailsWhenItsDescriptorCannotBeRead) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held_fd,
+                       backing::Openat(DirFd::Cwd(), Path("f"), O_PATH));
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+
+  StatxFailure() = EIO;
+  EXPECT_EQ(Chmod(f, S_IFREG | 0600).error, -EIO);
+  StatxFailure() = 0;
+  ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstat(held_fd));
+  EXPECT_NE(st.st_mode & 07777, 0600u);
+}
+
 TEST_F(DirCacheFSTest, RemovedFileCanBeChanged) {
   WriteFile(Path("f"));
   AppendToFile(Path("f"), "hello");
