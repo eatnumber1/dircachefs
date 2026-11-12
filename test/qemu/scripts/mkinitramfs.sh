@@ -274,8 +274,7 @@ else
       # binaries under /kernel_bugs/<dir>/ (guest/kernel_bug_repro.sh);
       # checked before the generic *.sh pattern below, which would put
       # reproduce.sh in /tests.
-      rel=${f#*tools/kernel_bugs/}
-      dest="$ROOT/kernel_bugs/$rel"
+      dest="$ROOT/kernel_bugs/${f#*tools/kernel_bugs/}"
       mkdir -p "$(dirname "$dest")"
       cp "$f" "$dest"
       copy_deps "$dest"
@@ -297,14 +296,15 @@ else
       cp "$f" "$ROOT/sibylfs/test-suite.tar.gz"
       ;;
     */tests/*)
-      rel=${f#*/tests/}
-      dest="$ROOT/pjdfstest/tests/$rel"
+      dest="$ROOT/pjdfstest/tests/${f#*/tests/}"
       mkdir -p "$(dirname "$dest")"
       cp "$f" "$dest"
       ;;
     */pjdfstest) cp "$f" "$ROOT/pjdfstest/pjdfstest" ;;
-    */fsstress | */fsx | */replay-log | */crash_states | */flight_recorder | \
-    */golden_expand | */qemu/cost_* | */cost_attribution)
+    *xfstests*/fsstress | *xfstests*/fsx | *xfstests*/replay-log | \
+    */test/qemu/crash_states | */test/qemu/cost_report | \
+    */qemu/flight_recorder | */golden_expand | */test/qemu/cost_bpf_*.bin | \
+    */cost_attribution/cost_attribution)
       # step 11.2b: xfstests' fsstress and fsx (//third_party/xfstests);
       # step 12.14: its replay-log and our crash_states; our golden_expand
       # (guest/golden.h).

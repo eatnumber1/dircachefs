@@ -11,6 +11,7 @@
 #include "absl/container/flat_hash_set.h"
 #include "absl/status/status_macros.h"
 #include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
@@ -105,8 +106,7 @@ absl::Status Run(int argc, char **argv) {
   const bool attribute = helper.ok() && !devices.empty();
   ASSIGN_OR_RETURN(auto cmdline,
                    dcfs::testonly::ReadFileToString("/proc/cmdline"));
-  const bool reads_only =
-      cmdline.find("dcfs_read_attribution=1") != std::string::npos;
+  bool reads_only = absl::StrContains(cmdline, "dcfs_read_attribution=1");
   if (std::string_view(argv[1]) == "counts") {
     if (attribute) {
       ASSIGN_OR_RETURN(auto st,
@@ -130,8 +130,8 @@ absl::Status Run(int argc, char **argv) {
     ASSIGN_OR_RETURN(auto ledger,
                      dcfs::testonly::ReadFileToString("/tmp/cost-file-writes"));
     ASSIGN_OR_RETURN(auto result, dcfs::cost::ReadCostLedger(ledger));
+    RETURN_IF_ERROR(dcfs::cost::ReconcileWrites(result, io["wbytes"]));
     if (!reads_only) {
-      RETURN_IF_ERROR(dcfs::cost::ReconcileWrites(result, io["wbytes"]));
       excluded = result.excluded_bytes;
     }
     absl::FPrintF(

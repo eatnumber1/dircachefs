@@ -333,7 +333,7 @@ absl::Status Finish(Maps &maps, std::vector<dcfs::FileDescriptor> &events,
     RETURN_IF_ERROR(status.status());
     CostSum sum = {};
     RETURN_IF_ERROR(Lookup(maps[3], &next, &sum));
-    const uint64_t bytes = sum.bytes;
+    uint64_t bytes = sum.bytes;
     if (next.inode == 0) {
       if (next.read) {
         raw_reads.bytes += bytes;
@@ -345,17 +345,16 @@ absl::Status Finish(Maps &maps, std::vector<dcfs::FileDescriptor> &events,
       CostName named = {};
       CostKey name_key = next;
       name_key.read = 0;
-      const absl::Status found = Lookup(maps[2], &name_key, &named);
+      absl::Status found = Lookup(maps[2], &name_key, &named);
       if (!found.ok() && !absl::IsNotFound(found)) return found;
-      const std::string file = absl::StrCat(
+      std::string file = absl::StrCat(
           next.dev >> 20, ":", next.dev & ((1U << 20) - 1), "/", next.inode,
           "/", next.generation, "/",
           found.ok() ? dcfs::EscapeBytes(named.name) : "<unknown>");
       if (next.read) {
         // Inode identity survives rename and disconnected handle opens. The
         // basename is diagnostic only, never a path used to reopen the file.
-        dcfs::cost::AddReadBio(result, found.ok() ? file : "", bytes, false,
-                               sum.count);
+        dcfs::cost::AddReadBio(result, file, bytes, sum.count);
         file_reads.bytes += bytes;
         file_reads.count += sum.count;
       } else {
@@ -371,7 +370,7 @@ absl::Status Finish(Maps &maps, std::vector<dcfs::FileDescriptor> &events,
     previous = next;
     first = false;
   }
-  dcfs::cost::AddReadBio(result, "", raw_reads.bytes - file_reads.bytes, false,
+  dcfs::cost::AddReadBio(result, "", raw_reads.bytes - file_reads.bytes,
                          raw_reads.count - file_reads.count);
   std::string reads = absl::StrCat("raw_read_bytes=", raw_reads.bytes,
                                    " raw_reads=", raw_reads.count, "\n");

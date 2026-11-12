@@ -61,6 +61,9 @@ struct CostName {
   unsigned long long shm;
   // Diagnostic basename cap, including NUL. The complete device/inode/
   // generation identity is independent of this possibly truncated label.
+  // Collector policy: 128 bytes leaves room for CostKey and probe temporaries
+  // within BPF's 512-byte stack (Linux v6.18.60,
+  // Documentation/bpf/bpf_design_QA.rst:224, "How much stack space").
   char name[128];
 };
 

@@ -32,9 +32,9 @@ struct Attribution {
   absl::flat_hash_map<std::string, ReadCounts> reads;
 };
 
-// Empty identity and metadata never acquire a file attribution.
+// Empty identity is the residual raw I/O without a regular-file attribution.
 void AddReadBio(Attribution &result, std::string_view file, uint64_t bytes,
-                bool metadata = false, uint64_t count = 1);
+                uint64_t count);
 
 // Fail closed: a partial attribution must never reduce a budget counter.
 absl::Status CheckProbeProfile(std::string_view profile);

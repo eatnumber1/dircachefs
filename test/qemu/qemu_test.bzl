@@ -140,7 +140,28 @@ def resolve_mem(mem, asan_mem, default, asan_default):
         fail(refusal)
     return mem, asan_mem
 
-def qemu_test(name, guest_script, size = None, timeout = None, disks = [], rootfs = None, mem = None, asan_mem = None, modules = [], kernel_failure = None, plain_dcfs = False, power_cut = [], cmdline = "", checked_dcfs = False, tags = [], cpus = E2E_CPUS, systemd_image = None, boots = 1, ram_disks = False, target_compatible_with = [], read_attribution = False):
+def qemu_test(
+        name,
+        guest_script,
+        size = None,
+        timeout = None,
+        disks = [],
+        rootfs = None,
+        mem = None,
+        asan_mem = None,
+        modules = [],
+        kernel_failure = None,
+        plain_dcfs = False,
+        power_cut = [],
+        cmdline = "",
+        checked_dcfs = False,
+        tags = [],
+        cpus = E2E_CPUS,
+        systemd_image = None,
+        boots = 1,
+        ram_disks = False,
+        target_compatible_with = [],
+        read_attribution = False):
     """Declares a QEMU end-to-end test.
 
     Args:
@@ -149,6 +170,8 @@ def qemu_test(name, guest_script, size = None, timeout = None, disks = [], rootf
             guest (must already be baked into :initramfs, i.e. matched by
             the guest/*.sh glob in this package's initramfs genrule).
         read_attribution: report per-file ext4 reads without changing budgets.
+            Always boots the checked daemon, overriding tier, plain_dcfs and
+            checked_dcfs selection with :initramfs_read_attribution.
         disks: list of (device, fstype, size) tuples, e.g.
             ("vdb", "ext4", "256M"). device is a /dev/vd<letter> name
             (a virtio-blk disk) or a /dev/sd<letter> one (a SCSI disk
@@ -323,7 +346,7 @@ def qemu_test(name, guest_script, size = None, timeout = None, disks = [], rootf
     # Under `bazel coverage`, the dcfs that wrote the profiles: the one this
     # guest boots.
     cov_objects = [
-        "//dcfs:main_static_checked" if o == "//dcfs:main_static" and initramfs == ":initramfs_checked" else o
+        "//dcfs:main_static_checked" if o == "//dcfs:main_static" and initramfs in (":initramfs_checked", ":initramfs_read_attribution") else o
         for o in E2E_COVERAGE_OBJECTS
     ]
     sh_test(

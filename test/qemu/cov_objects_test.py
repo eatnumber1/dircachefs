@@ -17,6 +17,7 @@ import unittest
 
 MACRO = ""  # set from the command line: macro=<qemu_cc_test.bzl>
 AGENTS_BUILD = ""  # set from the command line: agents_build=<BUILD.bazel>
+QEMU_MACRO = ""  # set from the command line: qemu_macro=<qemu_test.bzl>
 
 LAUNCHER = ":lane_sandbox_launcher_static"
 
@@ -29,6 +30,13 @@ def read(path):
 class CovObjectsTest(unittest.TestCase):
     # The macro file is long: a failure says what is missing, not the file.
     longMessage = False
+
+    def test_read_attribution_coverage_uses_checked_daemon(self):
+        # Coverage object selection is macro-local, unavailable to bazel query.
+        macro = read(QEMU_MACRO)
+        self.assertIn(
+            'initramfs in (":initramfs_checked", '
+            '":initramfs_read_attribution")', macro)
 
     def test_macro_takes_cov_objects(self):
         self.assertRegex(
@@ -66,12 +74,14 @@ class CovObjectsTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    for prefix in ("macro=", "agents_build="):
+    for prefix in ("macro=", "agents_build=", "qemu_macro="):
         value = next(a for a in sys.argv if a.startswith(prefix))
         if prefix == "macro=":
             MACRO = value[len(prefix):]
-        else:
+        elif prefix == "agents_build=":
             AGENTS_BUILD = value[len(prefix):]
+        else:
+            QEMU_MACRO = value[len(prefix):]
     sys.argv = [a for a in sys.argv
-                if not a.startswith(("macro=", "agents_build="))]
+                if not a.startswith(("macro=", "agents_build=", "qemu_macro="))]
     unittest.main()

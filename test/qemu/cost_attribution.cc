@@ -267,10 +267,8 @@ absl::Status CheckAggregationErrors(uint64_t errors) {
 }
 
 void AddReadBio(Attribution &result, std::string_view file, uint64_t bytes,
-                bool metadata, uint64_t count) {
-  auto &sum =
-      result
-          .reads[std::string(metadata || file.empty() ? "unattributed" : file)];
+                uint64_t count) {
+  auto &sum = result.reads[std::string(file.empty() ? "unattributed" : file)];
   sum.bytes += bytes;
   sum.count += count;
 }

@@ -139,8 +139,8 @@ config_setting(
         "//tools/kernel_bugs:guest_files",  # step 26.15: /kernel_bugs/
     ] + ([
         ":cost_attribution",
-        ":cost_bpf_file_open.bin",
         ":cost_bpf_bio_queue.bin",
+        ":cost_bpf_file_open.bin",
     ] if name == "initramfs_read_attribution" else []) +
            GUEST_SHELL_SCRIPTS + glob(["guest/pjdfstest.*_failures"]) +
            glob(["guest/sibylfs.*_divergences"]) + [
@@ -185,8 +185,8 @@ qemu_cc_test(
     timeout = "short",
     srcs = ["guest/sync_point_counts_test.cc"],
     deps = [
-        ":sync_point_counts",
         ":guest",
+        ":sync_point_counts",
         "//dcfs:backing_syscalls",
         "//dcfs:syscalls",
         "//dcfs/testonly:files",
@@ -239,8 +239,8 @@ cc_library(
         "@absl//absl/algorithm:container",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
-        "@absl//absl/status:statusor",
         "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
     ],
@@ -275,16 +275,16 @@ qemu_cc_test(
     size = "small",
     timeout = "short",
     srcs = ["cost_collection_test.cc"],
-    data = [":cost_attribution", ":cost_bpf_file_open.bin", ":cost_bpf_bio_queue.bin"],
+    data = [":cost_attribution", ":cost_bpf_bio_queue.bin", ":cost_bpf_file_open.bin"],
     disks = [("vdb", "ext4", "32M")],
     deps = [
         "//dcfs:backing_syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
         "//dcfs/testonly:process",
-        "@absl//absl/status:status_matchers",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
@@ -3045,9 +3045,11 @@ py_test(
     args = [
         "macro=$(rootpath qemu_cc_test.bzl)",
         "agents_build=$(rootpath //tools/agents:BUILD.bazel)",
+        "qemu_macro=$(rootpath qemu_test.bzl)",
     ],
     data = [
         "qemu_cc_test.bzl",
+        "qemu_test.bzl",
         "//tools/agents:BUILD.bazel",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,

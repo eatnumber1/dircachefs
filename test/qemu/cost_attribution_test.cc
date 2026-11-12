@@ -187,8 +187,8 @@ TEST(CostCollectionTest, ReadsOnlyCompleteNumericLedgerHeaders) {
 
 TEST(CostCollectionTest, AttributesReadBioToKnownFile) {
   Attribution result;
-  AddReadBio(result, "database", 8192);
-  AddReadBio(result, "database", 4096);
+  AddReadBio(result, "database", 8192, 1);
+  AddReadBio(result, "database", 4096, 1);
   EXPECT_EQ(result.reads.at("database").bytes, 12288);
   EXPECT_EQ(result.reads.at("database").count, 2);
   EXPECT_EQ(result.raw_bytes, 0);
@@ -197,14 +197,14 @@ TEST(CostCollectionTest, AttributesReadBioToKnownFile) {
 
 TEST(CostCollectionTest, KeepsUnknownReadBioUnattributed) {
   Attribution result;
-  AddReadBio(result, "", 4096);
+  AddReadBio(result, "", 4096, 1);
   EXPECT_EQ(result.reads.at("unattributed").bytes, 4096);
   EXPECT_EQ(result.reads.at("unattributed").count, 1);
 }
 
-TEST(CostCollectionTest, KeepsMetadataReadBioUnattributed) {
+TEST(CostCollectionTest, KeepsResidualReadBioUnattributed) {
   Attribution result;
-  AddReadBio(result, "database", 4096, true);
+  AddReadBio(result, "", 4096, 1);
   EXPECT_EQ(result.reads.at("unattributed").bytes, 4096);
   EXPECT_EQ(result.reads.at("unattributed").count, 1);
   EXPECT_FALSE(result.reads.contains("database"));

@@ -146,6 +146,63 @@ void WriteControl(const std::string &path, const std::string &value) {
   ASSERT_EQ(n, value.size());
 }
 
+TEST(CostCollectionGuestTest, ReportsNamedAndUnnamedFileReads) {
+  ASSERT_OK_AND_ASSIGN(auto device,
+                       dcfs::testonly::ReadFileToString("/sys/block/vdb/dev"));
+  ASSERT_OK_AND_ASSIGN(
+      auto st,
+      dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), std::getenv("COST_CGROUP")));
+  std::string root = std::getenv("TEST_TMPDIR");
+  std::string page(4096, 'r');
+  for (std::string_view name : {"named-read", "unnamed-read"}) {
+    ASSERT_OK_AND_ASSIGN(
+        auto fd,
+        dcfs::backing::Openat(dcfs::DirFd::Cwd(), absl::StrCat(root, "/", name),
+                              O_RDWR | O_CREAT | O_TRUNC, 0600));
+    ASSERT_OK_AND_ASSIGN(auto n,
+                         dcfs::backing::Write(fd, page.data(), page.size()));
+    ASSERT_EQ(n, page.size());
+    ASSERT_THAT(dcfs::backing::Fsync(fd), IsOk());
+  }
+  // Open before collection so the probe sees the inode but no basename.
+  ASSERT_OK_AND_ASSIGN(auto unnamed,
+                       dcfs::backing::Openat(dcfs::DirFd::Cwd(),
+                                             root + "/unnamed-read", O_RDONLY));
+  WriteControl("/proc/sys/vm/drop_caches", "3");
+  ASSERT_THAT(
+      dcfs::testonly::RunCommand(
+          {kHelper, "start", std::string(absl::StripAsciiWhitespace(device)),
+           absl::StrCat(st.st_ino)}),
+      IsOk());
+  ASSERT_OK_AND_ASSIGN(auto named,
+                       dcfs::backing::Openat(dcfs::DirFd::Cwd(),
+                                             root + "/named-read", O_RDONLY));
+  for (const auto *fd : {&named, &unnamed}) {
+    ASSERT_OK_AND_ASSIGN(
+        auto n, dcfs::backing::Pread(*fd, page.data(), page.size(), 0));
+    EXPECT_EQ(n, page.size());
+  }
+  ASSERT_THAT(dcfs::testonly::RunCommand({kHelper, "finish"}), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      auto report, dcfs::testonly::ReadFileToString("/tmp/cost-file-reads"));
+  for (std::string_view name : {"named-read", "unnamed-read"}) {
+    ASSERT_OK_AND_ASSIGN(auto info,
+                         dcfs::backing::Fstatat(dcfs::DirFd::Cwd(),
+                                                absl::StrCat(root, "/", name)));
+    std::string identity = absl::StrCat("/", info.st_ino, "/");
+    bool found = false;
+    for (std::string_view line : absl::StrSplit(report, '\n')) {
+      if (!absl::StrContains(line, identity)) continue;
+      found = true;
+      EXPECT_TRUE(absl::StrContains(
+          line, absl::StrCat("/", name == "named-read" ? name : "<unknown>",
+                             " bytes=4096 count=1")))
+          << line;
+    }
+    EXPECT_TRUE(found) << name << ": " << report;
+  }
+}
+
 TEST(CostCollectionGuestTest, StalledReaderAndMinimumBufferPreserveCount) {
   const char *cgroup = std::getenv("COST_CGROUP");
   ASSERT_NE(cgroup, nullptr);
