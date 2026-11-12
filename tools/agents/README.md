@@ -995,6 +995,11 @@ cannot take, so the pick only gates the sweep and foreman runs the sweeps'
 named Gemini Flash, never Claude Max; the summary says so. A pick that fails
 (exit 3, chain exhausted) skips the jobs and says so. Foreman's own
 `--min-weekly-pct 5` check refuses a job when the Gemini week is nearly spent.
+The `stale-state` job reads its facts from its prompt (its sandbox binds only
+its out dir) and proves it: the prompt carries a `Facts id`, and a `report.md`
+without a `FACTS-READ: ID` line, or without a report, is a failed job, loud in
+`summary.md` and in the line to Lamport's inbox (F866), and its findings are
+not taken.
 
 The script itself acts in `stale-state`, and only on what it proves
 finished; everything else is reported. Every action checks its conditions
