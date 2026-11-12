@@ -276,7 +276,7 @@ class LandTest(LandFixture):
         return git(self.lane, "log", "-1", "--format=%B", rev)
 
     def land(self, fail=None, move=0, lines=0, lane="3", gate=False,
-             move_path=None, grandchild=None):
+             move_path=None, grandchild=None, dry_run=False):
         wanted = {"LAND_FAKE_CALLS": self.calls, "LAND_FAKE_OUT": self.out,
                   "LAND_FAKE_LANE": self.lane}
         if fail:
@@ -297,7 +297,8 @@ class LandTest(LandFixture):
         out, err = io.StringIO(), io.StringIO()
         self.execs = []
         try:
-            code = land.main(["--lane", lane, "--branch", "step-1"],
+            code = land.main(["--lane", lane, "--branch", "step-1"]
+                             + (["--dry-run"] if dry_run else []),
                              env=self.env, stdout=out, stderr=err,
                              reexec=self.reexec)
         except HandedOver:
@@ -480,6 +481,35 @@ class LandTest(LandFixture):
         self.assertEqual(code, 1)
         self.assertIn("deletes", err)
         self.assertEqual(self.ran(), [])
+
+    def test_a_dry_run_reports_what_step_1_refuses(self):
+        # F867: the checks of main's land that need no review, run before
+        # one is asked for: the F853 deletion of the ledger, found at step 1.
+        self.followup_rows(["F5"], ["F6"])
+        self.issue("F6")
+        git(self.lane, "rm", "-q", "docs/plan/followups.tsv")
+        git(self.lane, "commit", "-q", "-m", "1.4: delete the ledger")
+        tip = git(self.lane, "rev-parse", "HEAD")
+
+        code, out, err = self.land(dry_run=True)
+
+        self.assertEqual(code, 1)
+        self.assertIn("deletes", err)
+        self.assertEqual(self.ran(), [])
+        self.assertEqual(git(self.lane, "rev-parse", "HEAD"), tip)
+
+    def test_a_dry_run_of_a_clean_branch_runs_nothing_and_changes_nothing(
+            self):
+        self.forget_reviews()
+        tip = git(self.lane, "rev-parse", "HEAD")
+
+        code, out, err = self.land(dry_run=True)
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("dry run", out)
+        self.assertEqual(self.ran(), [])
+        self.assertEqual(git(self.lane, "rev-parse", "HEAD"), tip)
+        self.assertFalse(self.lock_is_taken())
 
     def row_files(self, repo, ids, what="z"):
         """One file per row under docs/plan/followups/ (F853)."""
