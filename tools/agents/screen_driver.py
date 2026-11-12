@@ -1475,9 +1475,10 @@ def main(argv, environ=os.environ):
     tools = args.tools
     identity, why = model_identity(identity_table(tools), args.entry)
     if why and resume is None:
-        print(f"screen_driver: not starting {args.tag}: {why}; add the "
-              "model's size, quantization, route, effort and its source "
-              "there", file=sys.stderr)
+        print(f"screen_driver: not starting {args.tag}: {why}; the entry "
+              "needs one row with the columns entry, "
+              f"{', '.join(IDENTITY_FIELDS)}, each a value or unknown",
+              file=sys.stderr)
         return 2
     identity = identity or f"{args.entry} [identity off the record: {why}]"
     flags = args.flags
