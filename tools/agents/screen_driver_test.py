@@ -1700,10 +1700,15 @@ class ModelIdentityTest(unittest.TestCase):
         self.assertIn("precision unknown; context unknown", identity)
 
     def test_undisclosed_is_written_as_unknown(self):
-        identity, why = screen_driver.model_identity(
-            self.table(identity_row(precision="undisclosed")), "o/m")
-        self.assertIsNone(identity)
-        self.assertIn("precision says undisclosed: write unknown", why)
+        for field, value in (("precision", "undisclosed"),
+                             ("precision_source", "Undisclosed by MiniMax"),
+                             ("context", "UNDISCLOSED")):
+            with self.subTest(field=field):
+                identity, why = screen_driver.model_identity(
+                    self.table(identity_row(**{field: value})), "o/m")
+                self.assertIsNone(identity)
+                self.assertIn(f"{field} says undisclosed: write unknown",
+                              why)
 
     def test_a_model_off_the_record_has_no_identity(self):
         path = self.table(identity_row())
@@ -1834,6 +1839,9 @@ class MainIdentityTest(unittest.TestCase):
         self.assertEqual(2, code)
         self.assertEqual([], calls)
         self.assertIn("o/unknown is not in", err.getvalue())
+        # The hint names the row's columns (Main msg 694).
+        for column in IDENTITY_COLUMNS:
+            self.assertIn(column, err.getvalue())
         self.assertFalse(os.path.exists(self.runs))
 
     def test_a_start_on_record_names_the_identity_everywhere(self):
