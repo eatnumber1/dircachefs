@@ -1715,14 +1715,15 @@ alias(
 # the setid cross product, by every caller, on every file state, held or
 # not, warm or cold, on each backing file system, native as the oracle
 # (docs/plan/phases/17-xfstests-subset.md, the setid step). A library, so
-# that one source builds three tests; alwayslink, because the tests'
+# that one source builds each operation's tests; alwayslink, because the tests'
 # environment registers itself with a static initializer.
-cc_library(
-    name = "setid_diff_lib",
+[cc_library(
+    name = "setid_diff_lib_" + op,
     testonly = 1,
     srcs = ["guest/setid_diff.cc"],
     hdrs = ["guest/setid_diff.h"],
     alwayslink = True,
+    local_defines = ["SETID_DIFF_OP=OpKind::k" + kind],
     deps = [
         ":guest",
         "//dcfs:backing_syscalls",
@@ -1743,20 +1744,35 @@ cc_library(
         "@absl//absl/strings:str_format",
         "@googletest//:gtest",
     ],
-)
+) for op, kind in [
+    ("write", "Write"),
+    ("fallocate", "Fallocate"),
+    ("punch", "PunchHole"),
+    ("zero", "ZeroRange"),
+    ("copy_file_range", "CopyFileRange"),
+]]
+
+_SETID_DIFF_OPS = ["write", "fallocate", "punch", "zero", "copy_file_range"]
+
+_SETID_DIFF_FILESYSTEMS = ["ext4", "xfs", "btrfs"]
 
 [qemu_cc_test(
-    name = "setid_diff_test_" + fstype,
-    size = "small" if fstype == "ext4" else "medium",
+    name = "setid_diff_test_" + fs + "_" + op,
+    size = "small" if fs == "ext4" else "medium",
     timeout = "moderate",
     srcs = [],
     dcfs = True,
-    disks = [("vdb", fstype, "320M")],
+    disks = [("vdb", fs, "320M")],
     deps = [
-        ":setid_diff_lib",
+        ":setid_diff_lib_" + op,
         "@googletest//:gtest_main",
     ],
-) for fstype in ["ext4", "xfs", "btrfs"]]
+) for fs in _SETID_DIFF_FILESYSTEMS for op in _SETID_DIFF_OPS]
+
+[test_suite(
+    name = "setid_diff_test_" + fs,
+    tests = [":setid_diff_test_" + fs + "_" + op for op in _SETID_DIFF_OPS],
+) for fs in _SETID_DIFF_FILESYSTEMS]
 
 alias(
     name = "setid_diff_test",

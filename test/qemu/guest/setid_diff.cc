@@ -18,6 +18,7 @@
 
 #include <fcntl.h>
 #include <linux/capability.h>
+#include <linux/falloc.h>
 #include <linux/prctl.h>
 #include <sched.h>
 #include <sys/socket.h>
@@ -367,6 +368,28 @@ absl::StatusOr<std::string> WriteOutcome(std::string_view path) {
   return Outcome(backing::Write(*fd, "x\n", 2).status());
 }
 
+// The ported credentials.sh sgid_ops cases mutate the first 4096 bytes.
+constexpr off_t kAllocationBytes = 4096;
+
+absl::StatusOr<std::string> FallocateOutcome(std::string_view path, int mode) {
+  absl::StatusOr<FileDescriptor> fd = syscalls::open(path, O_WRONLY);
+  if (!fd.ok()) return Outcome(fd.status());
+  return Outcome(backing::Fallocate(*fd, mode, 0, kAllocationBytes));
+}
+
+constexpr std::string_view kCopySourceData = "source\n";
+
+absl::StatusOr<std::string> CopyFileRangeOutcome(std::string_view path) {
+  absl::StatusOr<FileDescriptor> dst = syscalls::open(path, O_WRONLY);
+  if (!dst.ok()) return Outcome(dst.status());
+  absl::StatusOr<FileDescriptor> src =
+      syscalls::open(absl::StrCat(path, ".source"), O_RDONLY);
+  if (!src.ok()) return Outcome(src.status());
+  return Outcome(
+      backing::CopyFileRange(*src, 0, *dst, 0, kCopySourceData.size(), 0)
+          .status());
+}
+
 // A version 2 file capability granting CAP_NET_RAW (struct vfs_cap_data,
 // include/uapi/linux/capability.h:74-80 (Linux v7.3-rc7)), the one
 // credentials.sh sets.
@@ -386,12 +409,10 @@ absl::Status SetFileCapability(std::string_view path) {
       0);
 }
 
-// The cells credentials.sh's case table pins for the write family (its
-// write, held, capwrite and chmodheld operations), by every axis of a case,
+// The cells credentials.sh's case table pins, by every axis of a case,
 // with the check name each logs; file_uid is nullopt except where a pinned
 // cell's file belongs to someone other than its caller's default. The
-// table's rows not about the write family stay in credentials.sh for their
-// own slices.
+// table's remaining operations stay in credentials.sh for their own slices.
 struct PortedCase {
   // A constructor, so the table below reads as one row per line of axes.
   constexpr PortedCase(CallerKind caller_in, OpKind op_in, mode_t mode_in,
@@ -645,9 +666,8 @@ constexpr CallerKind kProductCallers[] = {
     CallerKind::kUserNsMapped, CallerKind::kFsetid,
 };
 
-constexpr OpKind kProductOps[] = {OpKind::kWrite, OpKind::kFallocate,
-                                  OpKind::kPunchHole, OpKind::kZeroRange,
-                                  OpKind::kCopyFileRange};
+// Each target compiles one operation so the full product stays in small tests.
+constexpr OpKind kProductOps[] = {SETID_DIFF_OP};
 
 // Why a combination of the axes is not a case, or nullopt where it is one.
 // The product is every combination of the axes minus these; the reasons are
@@ -699,6 +719,15 @@ void AddAxesOf(OpKind op, CallerKind caller, mode_t mode,
   }
 }
 
+void AddPortedAxesOf(const PortedCase &p,
+                     absl::FunctionRef<void(const CaseSpec &)> add) {
+  if (!absl::c_contains(kProductOps, p.op)) return;
+  for (CacheKind cache : {CacheKind::kWarm, CacheKind::kCold}) {
+    add(MakeCase(p.caller, p.op, p.mode, p.held, p.file_capability, p.setup,
+                 cache, p.file_uid));
+  }
+}
+
 std::vector<CaseSpec> BuildCases() {
   std::vector<CaseSpec> cases;
   auto add = [&](const CaseSpec &c) {
@@ -717,10 +746,7 @@ std::vector<CaseSpec> BuildCases() {
   // The cells a credentials.sh row pins that the product does not hold: a
   // mode or file owner beyond it.
   for (const PortedCase &p : kPorted) {
-    for (CacheKind cache : {CacheKind::kWarm, CacheKind::kCold}) {
-      add(MakeCase(p.caller, p.op, p.mode, p.held, p.file_capability, p.setup,
-                   cache, p.file_uid));
-    }
+    AddPortedAxesOf(p, add);
   }
   return cases;
 }
@@ -778,6 +804,11 @@ constexpr PendingDivergence kPendingChownRows[] = {
      .reason = "root without CAP_FSETID keeps setgid on a chown of a file "
                "without group execute whose group it is not in, where the "
                "native file system clears it"},
+};
+
+struct OperationDivergence {
+  OpKind op;
+  Divergence row;
 };
 
 }  // namespace
@@ -841,7 +872,7 @@ absl::Status MakeCaseFile(const CaseSpec &c, std::string_view path,
   if (c.op == OpKind::kCopyFileRange) {
     // The source is not under test: root owns it and every caller can read it.
     std::string source = absl::StrCat(path, ".source");
-    RETURN_IF_ERROR(WriteFile(source, "source\n"));
+    RETURN_IF_ERROR(WriteFile(source, kCopySourceData));
     RETURN_IF_ERROR(backing::Fchownat(DirFd::Cwd(), source, 0, 0, 0));
     RETURN_IF_ERROR(syscalls::chmod(source, 0644));
   }
@@ -996,10 +1027,20 @@ absl::StatusOr<std::string> RunOpOnSide(const CaseSpec &c, const Sides &sides) {
     case OpKind::kWrite:
       return RunAsCaller(c.caller, [&] { return WriteOutcome(sides.op_path); });
     case OpKind::kFallocate:
+      return RunAsCaller(c.caller,
+                         [&] { return FallocateOutcome(sides.op_path, 0); });
     case OpKind::kPunchHole:
+      return RunAsCaller(c.caller, [&] {
+        return FallocateOutcome(sides.op_path,
+                                FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE);
+      });
     case OpKind::kZeroRange:
+      return RunAsCaller(c.caller, [&] {
+        return FallocateOutcome(sides.op_path, FALLOC_FL_ZERO_RANGE);
+      });
     case OpKind::kCopyFileRange:
-      return InternalErrorBuilder() << "operation not implemented";
+      return RunAsCaller(c.caller,
+                         [&] { return CopyFileRangeOutcome(sides.op_path); });
   }
   return InternalErrorBuilder() << "no such operation";
 }

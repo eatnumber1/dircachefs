@@ -349,35 +349,19 @@ chmod 0777 "$NAT" "$MNT/pub/sgid_ops"
 # (uid 1001) with group 2000 (which bob is not in). Under UNIX / Linux
 # semantics, an unprivileged owner outside the file's group drops the setgid bit
 # on modification.
-for op in fallocate punch zero copy_file_range truncate; do
+for op in truncate; do
   echo "test-data-for-setgid-drop" >"$NAT/f_$op"
   echo "test-data-for-setgid-drop" >"$MNT/pub/sgid_ops/f_$op"
   chown 1001:2000 "$NAT/f_$op" "$MNT/pub/sgid_ops/f_$op"
   chmod 02666 "$NAT/f_$op" "$MNT/pub/sgid_ops/f_$op"
 done
-echo "source" >"$NAT/f_src"
-echo "source" >"$MNT/pub/sgid_ops/f_src"
-chown 1001:2000 "$NAT/f_src" "$MNT/pub/sgid_ops/f_src"
-chmod 0666 "$NAT/f_src" "$MNT/pub/sgid_ops/f_src"
 
 # Execute operations as unprivileged bob (outside group 2000).
-expect_ok sgid-op-fallocate bob "$TESTUTIL" fallocate "$MNT/pub/sgid_ops/f_fallocate" 0 0 4096
-bob "$TESTUTIL" fallocate "$NAT/f_fallocate" 0 0 4096
-
-expect_ok sgid-op-punch bob "$TESTUTIL" fallocate "$MNT/pub/sgid_ops/f_punch" punch_hole 0 4096
-bob "$TESTUTIL" fallocate "$NAT/f_punch" punch_hole 0 4096
-
-expect_ok sgid-op-zero bob "$TESTUTIL" fallocate "$MNT/pub/sgid_ops/f_zero" zero 0 4096
-bob "$TESTUTIL" fallocate "$NAT/f_zero" zero 0 4096
-
-expect_ok sgid-op-copy bob "$TESTUTIL" copyrange-into "$MNT/pub/sgid_ops/f_src" "$MNT/pub/sgid_ops/f_copy_file_range"
-bob "$TESTUTIL" copyrange-into "$NAT/f_src" "$NAT/f_copy_file_range"
-
 expect_ok sgid-op-truncate bob "$TESTUTIL" truncate "$MNT/pub/sgid_ops/f_truncate" 4
 bob "$TESTUTIL" truncate "$NAT/f_truncate" 4
 
 # Compare each operation against native directory and backing tree.
-for op in fallocate punch zero copy_file_range truncate; do
+for op in truncate; do
   nat_mode=$(stat -c '%a' "$NAT/f_$op")
   mnt_mode=$(stat -c '%a' "$MNT/pub/sgid_ops/f_$op")
   src_mode=$(stat -c '%a' "$SRC/pub/sgid_ops/f_$op")
@@ -390,7 +374,7 @@ done
 
 # Cold cache: recheck after drop_caches.
 drop_caches_quiesced
-for op in fallocate punch zero copy_file_range truncate; do
+for op in truncate; do
   nat_mode=$(stat -c '%a' "$NAT/f_$op")
   cold_mode=$(stat -c '%a' "$MNT/pub/sgid_ops/f_$op")
   if [ "$cold_mode" = "$nat_mode" ]; then
@@ -444,7 +428,8 @@ done
 # Each case runs twice: on files made warm, and on files made at the same
 # time whose operation runs after the caches are dropped.
 #
-# The write, held, capwrite and chmodheld operations moved to the C++ harness
+# The write, held, capwrite, chmodheld, allocation and copy operations moved to
+# the C++ harness
 # (guest/setid_diff.cc), which runs them against native for every caller and
 # file state; the rows of the other operations stay here until their slices
 # move them.
@@ -453,9 +438,6 @@ NAT2=/src/native2b
 P2=pub/sgid2b
 mkdir -p "$NAT2" "$MNT/$P2"
 chmod 0777 "$NAT2" "$MNT/$P2"
-echo "source" >"$NAT2/src"
-echo "source" >"$MNT/$P2/src"
-chmod 0666 "$NAT2/src" "$MNT/$P2/src"
 # A version 2 file capability: cap_net_raw permitted.
 CAPHEX=0000000200200000000000000000000000000000
 
@@ -480,8 +462,6 @@ sgid_op() {
   dir=$3
   file=$4
   case $op in
-  fallocate) $who "$TESTUTIL" fallocate "$dir/$file" 0 0 4096 ;;
-  copy) $who "$TESTUTIL" copyrange-into "$dir/src" "$dir/$file" ;;
   truncate) $who "$TESTUTIL" truncate "$dir/$file" 4 ;;
   otrunc) $who sh -c ": >'$dir/$file'" ;;
   chown) $who "$TESTUTIL" lchown "$dir/$file" -1 -1 ;;
@@ -522,31 +502,18 @@ sgid_check() {
 
 # name owner mode user op want
 SGID2B_CASES="
-suid-other-fallocate 0:2000 6666 bob fallocate 0:666
-suid-other-copy 0:2000 6666 bob copy 0:666
 suid-other-truncate 0:2000 6666 bob truncate 0:666
-sgid-other-fallocate 0:2000 2666 bob fallocate 0:666
-sgid-other-copy 0:2000 2666 bob copy 0:666
 sgid-other-truncate 0:2000 2666 bob truncate 0:666
 sgid-other-chown 0:2000 2666 bob chown 1:2666
-setuid-other-fallocate 0:2000 4666 bob fallocate 0:666
-setuid-other-copy 0:2000 4666 bob copy 0:666
 setuid-other-truncate 0:2000 4666 bob truncate 0:666
 setuid-other-otrunc 0:2000 4666 bob otrunc 0:666
 setuid-root-otrunc 0:2000 4666 root otrunc 0:4666
 suid-other-otrunc 0:2000 6666 bob otrunc 0:666
 sgid-gx-member-otrunc 0:2000 2776 alice otrunc 0:776
-suid-gx-member-fallocate 0:2000 6776 alice fallocate 0:776
-setuid-nofsetid-fallocate 0:2000 4666 nofsetid fallocate 0:666
-setuid-nofsetid-copy 0:2000 4666 nofsetid copy 0:666
 setuid-nofsetid-truncate 0:2000 4666 nofsetid truncate 0:666
 sgid-nofsetid-otrunc 0:2000 2666 nofsetid otrunc 0:666
-suid-fsetid-fallocate 0:2000 6666 fsetid fallocate 0:6666
-suid-fsetid-copy 0:2000 6666 fsetid copy 0:6666
 suid-fsetid-truncate 0:2000 6666 fsetid truncate 0:6666
 suid-fsetid-otrunc 0:2000 6666 fsetid otrunc 0:6666
-sgid-fsetid-fallocate 0:2000 2666 fsetid fallocate 0:2666
-sgid-fsetid-copy 0:2000 2666 fsetid copy 0:2666
 sgid-fsetid-truncate 0:2000 2666 fsetid truncate 0:2666
 setuid-root-chownheld 0:2000 4666 root chownheld 0:666
 sgid-gx-root-chownheld 0:2000 2776 root chownheld 0:776
