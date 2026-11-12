@@ -325,10 +325,10 @@ TEST(CallerCapabilitiesTest, MountDcfsRefusesADaemonWithoutCapFsetid) {
 // outside that group, holds CAP_FSETID there but not in the init namespace.
 // Natively its truncate and write keep setgid (in_group_or_capable's
 // capable_wrt_inode_uidgid, fs/attr.c:42 and fs/inode.c:3040 (Linux
-// v7.3-rc7)) and lose setuid; through dcfs, which learns only that it lacks
-// CAP_FSETID in the init namespace, they lose both: a price on the safe side
-// (docs/design.md, "Caller credentials", the truncate's FATTR_KILL_SUIDGID).
-TEST(CallerCapabilitiesTest, ANamespacedCapFsetidHolderLosesSetgidThroughDcfs) {
+// v7.3-rc7)) and lose setuid; through dcfs they must do the same (F846, russ,
+// 2026-11-10: "Fix dcfs to match"), though the kernel's FUSE flag and dcfs's
+// /proc check see only the init namespace's CAP_FSETID.
+TEST(CallerCapabilitiesTest, ANamespacedCapFsetidHolderKeepsSetgidThroughDcfs) {
   for (std::string_view dir : {std::string_view(Native()), kMnt}) {
     ASSERT_THAT(MakeFile(Path(dir, "userns-truncate"), 0, 2000, 02666), IsOk());
     ASSERT_THAT(MakeFile(Path(dir, "userns-write"), 0, 2000, 06666), IsOk());
@@ -349,8 +349,8 @@ TEST(CallerCapabilitiesTest, ANamespacedCapFsetidHolderLosesSetgidThroughDcfs) {
       IsOkAndHolds("ok ok ok ok "));
   for (std::string_view name : {"userns-truncate", "userns-write"}) {
     EXPECT_EQ(ModeAndCapability(Path(Native(), name)), "2666 ENODATA") << name;
-    EXPECT_EQ(ModeAndCapability(Path(kMnt, name)), "666 ENODATA") << name;
-    EXPECT_EQ(ModeAndCapability(Path(Src(), name)), "666 ENODATA") << name;
+    EXPECT_EQ(ModeAndCapability(Path(kMnt, name)), "2666 ENODATA") << name;
+    EXPECT_EQ(ModeAndCapability(Path(Src(), name)), "2666 ENODATA") << name;
   }
 }
 

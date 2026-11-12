@@ -741,31 +741,10 @@ const std::vector<CaseSpec> &AllCases() {
 }
 
 const std::vector<Divergence> &Divergences() {
-  // The write family's one bug, KNOWN-FAILING: russ ruled (F846, 2026-11-10)
-  // that dcfs is to match native, so these rows are not approved prices.
-  // They pin today's divergence so the branch lands green; F846's fix
-  // deletes them. A namespaced root mapping the file's owner and group
-  // holds CAP_FSETID there: native keeps setgid on its write, dcfs drops it.
-  // Row 1 is the 6666 file's write; row 2 the 2666 file's, which the kernel
-  // sends to dcfs only to remove security.capability. The chown family's
-  // prices are kPendingChownRows above.
-  static const absl::NoDestructor<std::vector<Divergence>> kDivergences(
-      std::vector<Divergence>{
-          {.pattern = "6666-usernsmapped-write*",
-           .native = "ok 0:2000 2666 -",
-           .dcfs = "ok 0:2000 666 -",
-           .reason = "a namespaced CAP_FSETID holder loses setgid through dcfs "
-                     "where native keeps it",
-           .approval = "russ: fix, not approve (F846, 2026-11-10, 'Fix dcfs "
-                       "to match'); KNOWN-FAILING until F846 lands"},
-          {.pattern = "2666-usernsmapped-write-cap*",
-           .native = "ok 0:2000 2666 -",
-           .dcfs = "ok 0:2000 666 -",
-           .reason = "the same, for a file with security.capability, whose "
-                     "removal makes the kernel send dcfs the SETATTR",
-           .approval = "russ: fix, not approve (F846, 2026-11-10, 'Fix dcfs "
-                       "to match'); KNOWN-FAILING until F846 lands"},
-      });
+  // No row: every difference this build finds is a finding. The chown
+  // family's prices are kPendingChownRows above.
+  static const absl::NoDestructor<std::vector<Divergence>> kDivergences{
+      std::vector<Divergence>{}};
   return *kDivergences;
 }
 
