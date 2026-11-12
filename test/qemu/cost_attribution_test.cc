@@ -185,6 +185,31 @@ TEST(CostCollectionTest, ReadsOnlyCompleteNumericLedgerHeaders) {
                 StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
+TEST(CostCollectionTest, AttributesReadBioToKnownFile) {
+  Attribution result;
+  AddReadBio(result, "database", 8192);
+  AddReadBio(result, "database", 4096);
+  EXPECT_EQ(result.reads.at("database").bytes, 12288);
+  EXPECT_EQ(result.reads.at("database").count, 2);
+  EXPECT_EQ(result.raw_bytes, 0);
+  EXPECT_EQ(result.excluded_bytes, 0);
+}
+
+TEST(CostCollectionTest, KeepsUnknownReadBioUnattributed) {
+  Attribution result;
+  AddReadBio(result, "", 4096);
+  EXPECT_EQ(result.reads.at("unattributed").bytes, 4096);
+  EXPECT_EQ(result.reads.at("unattributed").count, 1);
+}
+
+TEST(CostCollectionTest, KeepsMetadataReadBioUnattributed) {
+  Attribution result;
+  AddReadBio(result, "database", 4096, true);
+  EXPECT_EQ(result.reads.at("unattributed").bytes, 4096);
+  EXPECT_EQ(result.reads.at("unattributed").count, 1);
+  EXPECT_FALSE(result.reads.contains("database"));
+}
+
 // A report only reads io.stat sums: formatting must not insert the counters a
 // cgroup lacks (an insertion rehashes the map and frees the slots of the
 // references already passed on, a heap-use-after-free under ASan), and a
