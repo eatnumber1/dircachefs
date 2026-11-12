@@ -867,6 +867,7 @@ class ChainTest(Fixture):
         self.asked = 0
         self.meter = None
         self.readings = []
+        self.release = None
         self.holds = []
         self.deferred = []
 
@@ -896,6 +897,7 @@ class ChainTest(Fixture):
             runs=self.runs, trees=os.path.join(self.root, "trees"),
             tag="t1", units=list(units), launch=self.launch, guards=(),
             stop_now=self.stop_now, log=lambda line: None, meter=self.meter,
+            release=self.release,
             hold=lambda why, until: self.holds.append((why, until)))
 
     def finish(self, unit, text="VERDICT: FIX\n"):
@@ -1077,8 +1079,17 @@ class ChainTest(Fixture):
         self.defer("s01")
         self.deferral_wake()
         append(os.path.join(self.runs, "t1", "s01", "run.log"),
-               "foreman: provider.quota: usage limit reached; not starting.\n")
+               "foreman: the lane is gone; not starting.\n")
         self.assertEqual(self.step(resume=True), "quota")
+
+    def test_a_quota_refusal_after_a_deferral_waits_again(self):
+        self.step()
+        self.defer("s01")
+        self.deferral_wake()
+        append(os.path.join(self.runs, "t1", "s01", "run.log"),
+               "foreman: provider.quota: usage limit reached; not starting.\n")
+        self.assertEqual(self.step(resume=True), "waiting")
+        self.assertEqual([u for u, _, _ in self.deferred], ["s01"])
 
     def test_a_wake_for_another_step_is_ignored(self):
         # Only the unit in flight's run may end it.
@@ -1234,13 +1245,103 @@ class ChainTest(Fixture):
         self.how = "started"
         self.assertEqual(self.step(), "queued")  # the chain is free again
 
-    def test_a_refused_unit_stops_the_chain(self):
+    def test_a_refusal_that_is_no_quota_stops_the_chain(self):
         self.step()
         out = os.path.join(self.runs, "t1", "s01")
         write(os.path.join(out, "run.log"),
-              "provider.quota: usage limit reached\n")
+              "foreman: the lane is gone; not starting.\n")
         self.assertEqual(self.step(resume=True), "quota")
         self.assertEqual(len(self.launched), 1)
+
+    # What foreman left of c3-mm-m3 s13's refusal on 2026-11-11: the error
+    # in summary.md, and run.log saying from-error marked nothing.
+    MINIMAX_REFUSAL = (
+        "opencode error provider.quota: Token Plan usage limit reached: "
+        "Upgrade your Token Plan or purchase Credits for more usage. (2056)")
+
+    def quota_refusal(self, unit="s01", error=MINIMAX_REFUSAL):
+        out = os.path.join(self.runs, "t1", unit)
+        write(os.path.join(out, "run.log"),
+              "foreman: availability: not an availability error\n")
+        write(os.path.join(out, "summary.md"),
+              f"# knuth-t1-{unit}\n\n## error\n{error}\n")
+
+    def test_the_other_plans_quotas_defer_once(self):
+        # Go, ChatGPT Plus and agy refuse on their quotas too (model_chain's
+        # "go-reset" and "codex-reset" rows, foreman's AGY_QUOTA_PREFIX).
+        # The driver reads no meter of theirs, so it holds nothing; foreman's
+        # from-error marks them to their meter's reset, and admission keeps
+        # the deferred unit until then.
+        for error in (
+                "opencode error provider.quota: Go usage limit exceeded",
+                "opencode error provider.quota: The usage limit has been "
+                "reached",
+                "agy quota spent: error: Individual quota reached. Resets in "
+                "4h45m45s."):
+            with self.subTest(error=error):
+                self.setUp()
+                self.step()
+                self.quota_refusal(error=error)
+                self.assertEqual(self.step(resume=True), "waiting")
+                self.assertEqual(self.holds, [])
+                self.assertEqual([u for u, _, _ in self.deferred], ["s01"])
+
+    def test_a_quota_refusal_waits_for_the_meters_release(self):
+        # MiniMax refused c3-mm-m3 s13 at 20:34Z on 2026-11-11 and the
+        # chain stopped; its five-hour window reset hours later with
+        # nothing to restart it (Main msg 682).
+        reset = "2026-11-12T04:48:02Z"
+        self.release = lambda: (100.0, reset)
+        self.step()
+        tree = self.launched[0][1]
+        self.quota_refusal()
+        self.assertEqual(self.step(resume=True), "waiting")
+        self.assertEqual([u for u, _, _ in self.deferred], ["s01"])
+        self.assertEqual([until for _, until in self.holds], [reset])
+        self.assertTrue(os.path.isdir(tree))
+        self.assertTrue(os.path.isdir(os.path.join(
+            self.runs, "t1", "s01.quota-limit-1")))
+        self.finish("s01")
+        self.assertEqual(self.step(resume=True), "queued")
+
+    def test_a_quota_refusal_the_meter_contradicts_holds_nothing(self):
+        self.release = lambda: (31.0, "2026-11-12T04:48:02Z")
+        self.step()
+        self.quota_refusal()
+        self.assertEqual(self.step(resume=True), "waiting")
+        self.assertEqual(self.holds, [])
+        self.assertEqual([u for u, _, _ in self.deferred], ["s01"])
+
+    def test_a_quota_refusal_with_no_meter_holds_nothing(self):
+        # No meter gives no release, and no guess stands in for one: the
+        # sweep's next re-run asks the provider again.
+        self.step()
+        self.quota_refusal()
+        self.assertEqual(self.step(resume=True), "waiting")
+        self.assertEqual(self.holds, [])
+        self.assertEqual([u for u, _, _ in self.deferred], ["s01"])
+
+    def test_a_second_quota_refusal_with_no_meter_stops_the_chain(self):
+        # Nothing says when the quota ends, so the unit is not re-run blind
+        # every sweep (style 1.12): the second refusal stops the chain, as
+        # any refusal did before F860.
+        self.step()
+        self.quota_refusal()
+        self.assertEqual(self.step(resume=True), "waiting")
+        self.quota_refusal()
+        self.assertEqual(self.step(resume=True), "quota")
+        self.assertEqual(self.holds, [])
+
+    def test_a_second_quota_refusal_the_meter_contradicts_holds(self):
+        reset = "2026-11-12T04:48:02Z"
+        self.release = lambda: (31.0, reset)
+        self.step()
+        self.quota_refusal()
+        self.assertEqual(self.step(resume=True), "waiting")
+        self.assertEqual(self.holds, [])
+        self.quota_refusal()
+        self.assertEqual(self.step(resume=True), "waiting")
+        self.assertEqual([until for _, until in self.holds], [reset])
 
     def test_stop_now_ends_the_chain_after_a_unit(self):
         self.step()
@@ -1400,6 +1501,49 @@ class ChainMeterTest(unittest.TestCase):
     def test_other_entries_have_no_meter(self):
         for entry in ("openrouter/qwen/paid", "yubaba/q", "nvidia/m"):
             self.assertIsNone(self.meter(entry))
+
+
+class MinimaxReleaseTest(unittest.TestCase):
+
+    def release(self, text):
+        return screen_driver.minimax_release(lambda: text)()
+
+    def test_a_used_up_window_gives_its_reset(self):
+        self.assertEqual(self.release(
+            "five-hour  100.0% used  resets 2026-11-12T04:48:02Z\n"
+            "week  14.0% used  resets 2026-11-18T18:27:52Z\n"),
+            (100.0, "2026-11-12T04:48:02Z"))
+
+    def test_the_later_of_two_used_up_windows_holds(self):
+        self.assertEqual(self.release(
+            "five-hour  100.0% used  resets 2026-11-12T04:48:02Z\n"
+            "week  100.0% used  resets 2026-11-18T18:27:52Z\n"),
+            (100.0, "2026-11-18T18:27:52Z"))
+
+    def test_room_gives_the_fullest_window(self):
+        self.assertEqual(self.release(
+            "five-hour  31.0% used  resets 2026-11-12T04:48:02Z\n"
+            "week  14.0% used  resets 2026-11-18T18:27:52Z\n"),
+            (31.0, "2026-11-12T04:48:02Z"))
+
+    def test_no_reading_is_none(self):
+        self.assertIsNone(self.release(""))
+
+
+class ChainReleaseTest(unittest.TestCase):
+
+    def test_a_minimax_entry_reads_the_token_plan(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        write(os.path.join(d.name, "tools", "agents", "minimax_meter.py"),
+              "print('five-hour  100.0% used  resets R5')\n")
+        self.assertEqual(
+            screen_driver.chain_release("minimax-coding-plan/m", d.name)(),
+            (100.0, "R5"))
+
+    def test_other_entries_have_no_release(self):
+        for entry in ("cloudflare-workers-ai/@cf/m", "openrouter/n:free"):
+            self.assertIsNone(screen_driver.chain_release(entry, "/nowhere"))
 
 
 class CleanLinksTest(unittest.TestCase):
