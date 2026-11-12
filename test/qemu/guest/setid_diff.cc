@@ -805,11 +805,6 @@ constexpr PendingDivergence kPendingChownRows[] = {
                "native file system clears it"},
 };
 
-struct OperationDivergence {
-  OpKind op;
-  Divergence row;
-};
-
 }  // namespace
 
 const std::vector<CaseSpec> &AllCases() {
