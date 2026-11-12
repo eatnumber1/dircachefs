@@ -4393,6 +4393,12 @@ The findings block format has one finding per line, separated by ` | `:
 severity | category | rule | file | summary | mechanizable | outcome
 ```
 
+`add` reads it with the grammar `slice_score` uses (F847): the severity in
+any case, after a list marker (`- `, `1. `, `* `) if there is one, and a
+finding wrapped over indented lines as one line until it has its seven
+fields. A field that starts or ends with a bare `|` is not a split, and an
+indented line after a complete finding is an error.
+
 - `severity`: `blocker`, `should`, `nit`, `none` ('none' records a review
   that found nothing).
 - `category`: `correctness`, `test-gap`, `model-gap`, `dead-code`,

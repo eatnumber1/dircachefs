@@ -94,9 +94,9 @@ def finding_fields(line, count):
 
   Fields are split at " | " first, so a "|" inside a field stays in it, and
   at a bare "|" when that does not give `count` fields, or gives one that
-  starts or ends with "|" (an empty field: "none | | | | summary | no |
-  open"). The last field keeps any further "|": a caller that wants
-  exactly `count` fields checks it.
+  starts or ends with "|": an empty field ("docs | | b.md" splits at " | "
+  into "docs" and "| b.md"). The last field keeps any further "|": a
+  caller that wants exactly `count` fields checks it.
   """
   body = FINDING_PREFIX.sub("", line.strip(), count=1)
   for split in (lambda: body.split(" | ", count - 1),
