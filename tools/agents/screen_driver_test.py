@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 from tools.agents import foreman
 from tools.agents import screen_driver
@@ -1612,7 +1613,7 @@ class StopNowCheckTest(unittest.TestCase):
         os.makedirs(os.path.join(d.name, "runs", "t1"))
         return screen_driver.stop_now_check(d.name, keys,
                                             os.path.join(d.name, "runs"),
-                                            "t1")()
+                                            "t1", identity="o/m [1B]")()
 
     def test_exit_3_is_stop_with_the_why(self):
         self.assertIn("recall: at best 37 of 41", self.check(STOP_SCORE))
@@ -1692,11 +1693,26 @@ class ModelIdentityTest(unittest.TestCase):
                 self.assertIsNone(identity)
                 self.assertIn(f"no {field}", why)
 
+    def test_a_duplicate_row_is_no_identity(self):
+        # Two rows of one entry would be two identities for one result.
+        path = self.table(
+            "o/m\t428B\t23B\tBF16\tminimax\thigh\tcard\n"
+            "o/m\t428B\t23B\tFP8\tminimax\thigh\tcard\n")
+        identity, why = screen_driver.model_identity(path, "o/m")
+        self.assertIsNone(identity)
+        self.assertIn("o/m has 2 rows in", why)
+
     def test_a_missing_table_is_no_identity(self):
         identity, why = screen_driver.model_identity("/nonexistent/t.tsv",
                                                      "o/m")
         self.assertIsNone(identity)
         self.assertIn("/nonexistent/t.tsv", why)
+
+
+# The checked-in table, a data file of this test: the checkout's root is
+# two directories up in the runfiles.
+CHECKED_IN_TABLE = screen_driver.identity_table(
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 
 
 class CheckedInIdentityTest(unittest.TestCase):
@@ -1722,13 +1738,13 @@ class CheckedInIdentityTest(unittest.TestCase):
         for entry in self.SCREENED:
             with self.subTest(entry=entry):
                 identity, why = screen_driver.model_identity(
-                    screen_driver.identity_table(), entry)
+                    CHECKED_IN_TABLE, entry)
                 self.assertIsNone(why)
                 self.assertTrue(identity.startswith(entry + " ["))
 
     def test_yubabas_qwen_is_the_27b_q4_gguf(self):
         identity, _ = screen_driver.model_identity(
-            screen_driver.identity_table(), "yubaba/qwen3.8-27b#medium")
+            CHECKED_IN_TABLE, "yubaba/qwen3.8-27b#medium")
         self.assertIn("27.32B dense", identity)
         self.assertIn("Q4_K_M", identity)
         self.assertIn("effort medium", identity)
@@ -1736,27 +1752,87 @@ class CheckedInIdentityTest(unittest.TestCase):
 
 class MainIdentityTest(unittest.TestCase):
 
-    def test_a_chain_off_the_record_refuses_to_start(self):
+    IDENTITY = "o/m [1B dense; BF16; route o; effort high]"
+
+    def setUp(self):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
-        write(os.path.join(d.name, "tools", "tools", "agents", "config",
+        self.d = d.name
+        self.tools = os.path.join(d.name, "tools")
+        write(os.path.join(self.tools, "tools", "agents", "config",
                            "model_identity.tsv"),
               IDENTITY_HEADER + "o/m\t1B\tdense\tBF16\to\thigh\tcard\n")
+        # A foreman session that keeps the notice --wake sends it.
+        self.notice = os.path.join(d.name, "notice.txt")
+        write(os.path.join(self.tools, "tools", "agents",
+                           "foreman_session.py"),
+              "import sys\n"
+              f"open({self.notice!r}, 'w').write(sys.argv[2])\n")
         write(os.path.join(d.name, "corpus", "units.tsv"), "")
-        runs = os.path.join(d.name, "runs")
-        argv = ["o/unknown", "t1", "s01", "--repo", d.name,
-                "--tools", os.path.join(d.name, "tools"),
-                "--corpus", os.path.join(d.name, "corpus"),
-                "--narrow-map", os.path.join(d.name, "map.tsv"),
-                "--runs", runs, "--trees", os.path.join(d.name, "trees"),
+        self.runs = os.path.join(d.name, "runs")
+
+    def argv(self, entry):
+        return [entry, "t1", "s01", "--repo", self.d, "--tools", self.tools,
+                "--corpus", os.path.join(self.d, "corpus"),
+                "--narrow-map", os.path.join(self.d, "map.tsv"),
+                "--runs", self.runs, "--trees", os.path.join(self.d, "trees"),
                 "--flags", "--backend opencode", "--chain",
-                "--keys", os.path.join(d.name, "KEYS.tsv")]
+                "--keys", os.path.join(self.d, "KEYS.tsv"),
+                "--wake", "SESSION"]
+
+    def main(self, argv):
+        """main with chain_step a stub that stops; (code, step kwargs)."""
+        calls = []
+
+        def chain_step(**kwargs):
+            calls.append(kwargs)
+            return "stop"
+        stop_now_check = screen_driver.stop_now_check
+
+        def check(*args, **kwargs):
+            calls.append({"identity": kwargs.get("identity")})
+            return stop_now_check(*args, **kwargs)
+        with mock.patch.object(screen_driver, "chain_step", chain_step), \
+                mock.patch.object(screen_driver, "stop_now_check", check):
+            code = screen_driver.main(argv, {"HOME": self.d})
+        return code, calls
+
+    def read(self, path):
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+
+    def test_a_chain_off_the_record_refuses_to_start(self):
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            code = screen_driver.main(argv, {"HOME": d.name})
+            code, calls = self.main(self.argv("o/unknown"))
         self.assertEqual(2, code)
+        self.assertEqual([], calls)
         self.assertIn("o/unknown is not in", err.getvalue())
-        self.assertFalse(os.path.exists(runs))
+        self.assertFalse(os.path.exists(self.runs))
+
+    def test_a_start_on_record_names_the_identity_everywhere(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            code, calls = self.main(self.argv("o/m"))
+        self.assertEqual(0, code)
+        run_log = os.path.join(self.runs, "t1", "run.log")
+        self.assertIn(f"identity: {self.IDENTITY}", self.read(run_log))
+        self.assertEqual({"identity": self.IDENTITY}, calls[0])
+        self.assertEqual(
+            screen_driver.end_notice("t1", self.IDENTITY, "stop", run_log),
+            self.read(self.notice))
+
+    def test_a_resume_off_the_record_goes_on(self):
+        # The chain started while the entry was on record; a resume that
+        # stopped there would strand its unit in flight.
+        state = os.path.join(self.d, "t1.chain.json")
+        write(state, json.dumps({"argv": self.argv("o/gone"), "cwd": self.d,
+                                 "environ": {"HOME": self.d}}))
+        with contextlib.redirect_stdout(io.StringIO()):
+            code, calls = self.main(["--resume", state, "s01 finished: ok"])
+        self.assertEqual(0, code)
+        self.assertEqual(2, len(calls))
+        self.assertIn("o/gone [identity off the record: o/gone is not in",
+                      self.read(self.notice))
 
 
 class EndNoticeTest(unittest.TestCase):

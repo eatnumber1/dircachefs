@@ -979,6 +979,7 @@ py_test(
     size = "small",
     timeout = "short",
     srcs = ["screen_driver_test.py"],
+    data = ["config/model_identity.tsv"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":foreman_lib",
