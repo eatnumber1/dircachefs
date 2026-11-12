@@ -592,11 +592,13 @@ def chain_step(*, state_path, resume, wake="", repo, corpus, narrow_map,
     """One step of a chain: at most one unit of the tag in flight.
 
     A start (resume false) queues the first unit still to screen. A resume
-    (the unit's foreman ran the driver as its --wake-cmd) finishes the unit
-    in flight, asks `stop_now` whether the screen has failed, and queues the
-    next. So a deferred launch holds one unit, not the whole screen:
-    deferred_launch.py starts records oldest first, and a queue of every
-    unit would stand ahead of each launch made after it.
+    (the unit's foreman ran the driver as its --wake-cmd, or
+    deferred_launch.py's notify command told it that the unit's deferred
+    record ended) finishes the unit in flight, asks `stop_now` whether the
+    screen has failed, and queues the next. So a deferred launch holds one
+    unit, not the whole screen: deferred_launch.py starts records oldest
+    first, and a queue of every unit would stand ahead of each launch made
+    after it.
 
     When the deferred launch that held the unit ends without starting it
     (cancelled, or its entry gone from the chains), the chain pauses: the

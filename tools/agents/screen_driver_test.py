@@ -945,29 +945,32 @@ class ChainTest(Fixture):
         self.assertEqual(self.step(), "busy")
         self.assertEqual(len(self.launched), 1)
 
-    def test_a_deferral_that_ends_unstarted_pauses_the_chain(self):
+    def assert_the_deferral_ending_pauses(self, wake):
         # A deferred record that was cancelled, or ended without starting
         # (deferred_launch.py's notices), wakes the launcher (the driver)
         # with no worker output in --out. A deferral is a wait, not a
         # failure (Main msg 690: Argon's s16, cancelled to pause the chain
         # on 2026-11-10, was recorded as a LAUNCH FAILURE): the chain
-        # pauses, the run is kept aside unscored, and a start resumes at
-        # the same unit.
-        for wake in ("deferred launch dl-1 cancelled",
-                     "deferred launch dl-1 ended: agy/m is on no model "
-                     "chain"):
-            with self.subTest(wake=wake):
-                self.setUp()
-                self.step()
-                self.assertEqual(self.step(resume=True, wake=wake),
-                                 "paused")
-                self.assertTrue(os.path.isdir(os.path.join(
-                    self.runs, "t1", "s01.deferral-ended-1")))
-                self.assertFalse(os.path.exists(os.path.join(
-                    self.runs, "t1", "s01.launch-fail-1")))
-                self.assertEqual(self.step(), "queued")
-                self.assertEqual([u for u, *_ in self.launched],
-                                 ["s01", "s01"])
+        # pauses, the unit's tree is removed, the run is kept aside
+        # unscored, and a start resumes at the same unit.
+        self.step()
+        tree = self.launched[0][1]
+        self.assertEqual(self.step(resume=True, wake=wake), "paused")
+        self.assertFalse(os.path.exists(tree))
+        self.assertTrue(os.path.isdir(os.path.join(
+            self.runs, "t1", "s01.deferral-ended-1")))
+        self.assertFalse(os.path.exists(os.path.join(
+            self.runs, "t1", "s01.launch-fail-1")))
+        self.assertEqual(self.step(), "queued")
+        self.assertEqual([u for u, *_ in self.launched], ["s01", "s01"])
+
+    def test_a_cancelled_deferral_pauses_the_chain(self):
+        self.assert_the_deferral_ending_pauses(
+            "deferred launch dl-1 cancelled")
+
+    def test_a_deferral_whose_entry_left_the_chains_pauses_the_chain(self):
+        self.assert_the_deferral_ending_pauses(
+            "deferred launch dl-1 ended: agy/m is on no model chain")
 
     def test_a_deferral_wake_leaves_the_unit_waiting(self):
         # The detached run found the pool full: foreman left a deferred
@@ -987,9 +990,10 @@ class ChainTest(Fixture):
         self.assertEqual([c[0] for c in self.launched], ["s01", "k01"])
         self.assertFalse(os.path.exists(tree))
 
-    def test_a_cancelled_deferral_is_a_launch_failure(self):
-        # deferred_launch tells the launcher when a record ends without
-        # starting; the unit's run.log holds only the first deferral.
+    def test_a_deferral_that_cannot_start_is_a_launch_failure(self):
+        # deferred_launch tells the launcher when a record cannot start (its
+        # script gone): a launch that failed, unlike a cancelled record. The
+        # unit's run.log holds only the first deferral.
         self.step()
         self.defer("s01")
         self.deferral_wake()
