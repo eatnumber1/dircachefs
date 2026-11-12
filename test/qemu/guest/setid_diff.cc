@@ -111,6 +111,14 @@ std::string_view OpName(OpKind op) {
   switch (op) {
     case OpKind::kWrite:
       return "write";
+    case OpKind::kFallocate:
+      return "fallocate";
+    case OpKind::kPunchHole:
+      return "punch";
+    case OpKind::kZeroRange:
+      return "zero";
+    case OpKind::kCopyFileRange:
+      return "copy_file_range";
   }
   return "unknown";
 }
@@ -410,6 +418,32 @@ struct PortedCase {
 };
 
 constexpr PortedCase kPorted[] = {
+    {CallerKind::kOther, OpKind::kFallocate, 06666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-suid-other-fallocate"},
+    {CallerKind::kOther, OpKind::kCopyFileRange, 06666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-suid-other-copy"},
+    {CallerKind::kOther, OpKind::kFallocate, 02666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-other-fallocate"},
+    {CallerKind::kOther, OpKind::kCopyFileRange, 02666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-other-copy"},
+    {CallerKind::kOther, OpKind::kFallocate, 04666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-other-fallocate"},
+    {CallerKind::kOther, OpKind::kCopyFileRange, 04666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-other-copy"},
+    {CallerKind::kMember, OpKind::kFallocate, 06776, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-suid-gx-member-fallocate"},
+    {CallerKind::kNoFsetid, OpKind::kFallocate, 04666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-nofsetid-fallocate"},
+    {CallerKind::kNoFsetid, OpKind::kCopyFileRange, 04666, HeldKind::kNone,
+     false, SetupKind::kPlain, std::nullopt, "sgid2b-setuid-nofsetid-copy"},
+    {CallerKind::kFsetid, OpKind::kFallocate, 06666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-suid-fsetid-fallocate"},
+    {CallerKind::kFsetid, OpKind::kCopyFileRange, 06666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-suid-fsetid-copy"},
+    {CallerKind::kFsetid, OpKind::kFallocate, 02666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-fsetid-fallocate"},
+    {CallerKind::kFsetid, OpKind::kCopyFileRange, 02666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-fsetid-copy"},
     {CallerKind::kOwner, OpKind::kWrite, 06666, HeldKind::kNone, false,
      SetupKind::kPlain, std::nullopt, "sgid2b-suid-owner-write"},
     {CallerKind::kOther, OpKind::kWrite, 06666, HeldKind::kNone, false,
@@ -512,6 +546,18 @@ struct AliasedCase {
 // instance, which runs the write after the drop and compares everything, a
 // stronger check than the old re-read; the old name keeps its place.
 constexpr AliasedCase kAliased[] = {
+    {CallerKind::kOwner, OpKind::kFallocate, 02666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid-op-fallocate",
+     "sgid-fallocate-matches-native", "sgid-fallocate-cold-cache"},
+    {CallerKind::kOwner, OpKind::kPunchHole, 02666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid-op-punch",
+     "sgid-punch-matches-native", "sgid-punch-cold-cache"},
+    {CallerKind::kOwner, OpKind::kZeroRange, 02666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid-op-zero",
+     "sgid-zero-matches-native", "sgid-zero-cold-cache"},
+    {CallerKind::kOwner, OpKind::kCopyFileRange, 02666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid-op-copy",
+     "sgid-copy_file_range-matches-native", "sgid-copy_file_range-cold-cache"},
     {CallerKind::kOwner, OpKind::kWrite, 02666, HeldKind::kNone, false,
      SetupKind::kPlain, std::nullopt, "sgid-op-write",
      "sgid-write-matches-native", "sgid-write-cold-cache"},
@@ -599,7 +645,9 @@ constexpr CallerKind kProductCallers[] = {
     CallerKind::kUserNsMapped, CallerKind::kFsetid,
 };
 
-constexpr OpKind kProductOps[] = {OpKind::kWrite};
+constexpr OpKind kProductOps[] = {OpKind::kWrite, OpKind::kFallocate,
+                                  OpKind::kPunchHole, OpKind::kZeroRange,
+                                  OpKind::kCopyFileRange};
 
 // Why a combination of the axes is not a case, or nullopt where it is one.
 // The product is every combination of the axes minus these; the reasons are
@@ -790,6 +838,13 @@ Sides MountSides(const CaseSpec &c) {
 // backing file and the passthrough were set up while it was 0666.
 absl::Status MakeCaseFile(const CaseSpec &c, std::string_view path,
                           uid_t owner) {
+  if (c.op == OpKind::kCopyFileRange) {
+    // The source is not under test: root owns it and every caller can read it.
+    std::string source = absl::StrCat(path, ".source");
+    RETURN_IF_ERROR(WriteFile(source, "source\n"));
+    RETURN_IF_ERROR(backing::Fchownat(DirFd::Cwd(), source, 0, 0, 0));
+    RETURN_IF_ERROR(syscalls::chmod(source, 0644));
+  }
   RETURN_IF_ERROR(WriteFile(path, "test-data\n"));
   RETURN_IF_ERROR(
       backing::Fchownat(DirFd::Cwd(), path, owner, kSharedGroup, 0));
@@ -940,6 +995,11 @@ absl::StatusOr<std::string> RunOpOnSide(const CaseSpec &c, const Sides &sides) {
   switch (c.op) {
     case OpKind::kWrite:
       return RunAsCaller(c.caller, [&] { return WriteOutcome(sides.op_path); });
+    case OpKind::kFallocate:
+    case OpKind::kPunchHole:
+    case OpKind::kZeroRange:
+    case OpKind::kCopyFileRange:
+      return InternalErrorBuilder() << "operation not implemented";
   }
   return InternalErrorBuilder() << "no such operation";
 }
@@ -1011,7 +1071,7 @@ bool HasRow(std::string_view name) {
   });
 }
 
-TEST(SetidDiffTest, EveryWriteMatchesTheBackingNativelyAndThroughTheMount) {
+TEST(SetidDiffTest, EveryOperationMatchesTheBackingNativelyAndThroughTheMount) {
   for (const CaseSpec &c : AllCases()) {
     SCOPED_TRACE(c.base);
     // The files of both cache kinds are made now, so the cache holds the

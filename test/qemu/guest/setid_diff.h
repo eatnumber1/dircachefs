@@ -73,6 +73,10 @@ uid_t CallerFileUid(CallerKind kind);
 // rest of CaseSpec, and a new operation reuses their product.
 enum class OpKind {
   kWrite,  // open(O_WRONLY | O_APPEND) and write "x\n"
+  kFallocate,
+  kPunchHole,
+  kZeroRange,
+  kCopyFileRange,
 };
 
 // The name a case logs for its operation.
