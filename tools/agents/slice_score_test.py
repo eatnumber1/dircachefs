@@ -108,6 +108,15 @@ class ScoreTest(unittest.TestCase):
         result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
         self.assertEqual(result["tests"].hits, 1)
 
+    def test_a_finding_wrapped_before_its_text_follows_the_verdict(self):
+        # The answer is the findings after the last VERDICT line when one
+        # follows it, wrapped or not: here the only one is wrapped before
+        # its second "|".
+        self.worker("m", "c10", FIX + "should | test/a.bzl:3\n"
+                    "       | the rule has no timeout\n")
+        result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
+        self.assertEqual(result["tests"].hits, 1)
+
     def test_a_draft_finding_before_the_last_verdict_is_not_a_hit(self):
         # Only the final answer counts: the findings after its VERDICT line.
         self.worker("m", "c10", "should | test/a.bzl:3 | no timeout\n" + FIX

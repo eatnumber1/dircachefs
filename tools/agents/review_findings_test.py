@@ -295,6 +295,37 @@ class ReviewFindingsTest(unittest.TestCase):
     self.assertEqual([r[4] for r in rows],
                      ["the forwarder is left up", "stale"])
 
+  def test_add_keeps_an_indented_line_after_a_complete_finding_apart(self):
+    # A finding with all seven fields is closed: an indented line after it
+    # is no part of its outcome, and fails as a line of its own.
+    exit_code, rows = self._add_block(
+        "nit | docs | | b.md:1 | stale | no | open\n"
+        "   (see also c.md)\n")
+    self.assertEqual(exit_code, 1)
+    self.assertEqual(rows, [])
+
+  def test_add_takes_a_list_marker_before_the_severity(self):
+    # One grammar with slice_score (F847): a list marker is no part of
+    # the severity.
+    for marker in ("- ", "1. ", "* "):
+      with self.subTest(marker=marker):
+        if os.path.exists(self.tsv_path):
+          os.remove(self.tsv_path)
+        exit_code, rows = self._add_block(
+            marker + "should | correctness | | a.py:1 | x | no | open\n")
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(rows[0][0], "should")
+
+  def test_add_counts_every_field_of_a_line_with_too_many(self):
+    stderr = io.StringIO()
+    exit_code = review_findings.main(
+        ["add", "--step", "F847", "--round", "1", "--reviewer", "rev",
+         "--date", "2026-11-11", "--repo", self.repo_dir],
+        stdin=io.StringIO("nit | docs | | b.md:1 | stale | no | open | x\n"),
+        stdout=io.StringIO(), stderr=stderr)
+    self.assertEqual(exit_code, 1)
+    self.assertIn("got 8", stderr.getvalue())
+
   def _checkouts(self):
     """Makes <tmp>/main and <tmp>/lane as git checkouts; returns both."""
     main = os.path.join(self.repo_dir, "main")
