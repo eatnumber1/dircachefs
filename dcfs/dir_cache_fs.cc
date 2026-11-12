@@ -835,7 +835,10 @@ namespace {
 // the caller's write would, which depends on CAP_FSETID in the caller's own
 // user namespace too: setgid stays for a holder over the inode's owner and
 // group, as natively (docs/design.md, "Caller credentials"). An
-// unverifiable caller is taken as lacking it, the safe side.
+// unverifiable caller is taken as lacking it, the safe side. `st` is the
+// cached owner and group; SetAttrFd decides on a fresh read of the group, so
+// a backing chown in between could make them disagree, which only keeps or
+// clears setgid by the older ids, as the kernel's own check races a chown.
 absl::Status SetCapFsetidOverInode(const FuseRequest &req, int to_set,
                                    const struct stat &st, Credentials &caller) {
   if ((to_set & FUSE_SET_ATTR_KILL_PRIV) == 0) return absl::OkStatus();

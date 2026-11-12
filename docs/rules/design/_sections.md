@@ -1662,7 +1662,8 @@ kernel sends with it:
   `O_TRUNC` open is covered too: dcfs leaves `FUSE_CAP_ATOMIC_O_TRUNC`
   off, so the open arrives as the truncate's SETATTR, with the flag
   (`ANamespacedCapFsetidHolderKeepsSetgidOnAnOTruncOpen`), and so is a
-  write to a removed object. dcfs obeys the flag both ways, whatever the
+  truncate of a removed object
+  (`ANamespacedHolderKeepsSetgidOnATruncateOfARemovedObject`). dcfs obeys the flag both ways, whatever the
   uid: the ftruncate, keeping `CAP_FSETID`, clears nothing, and with the
   flag dcfs then clears,
   as root, what that caller's write clears (`FUSE_SET_ATTR_KILL_PRIV`,

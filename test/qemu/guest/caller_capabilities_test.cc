@@ -413,10 +413,44 @@ TEST(CallerCapabilitiesTest,
       IsOkAndHolds("ok ok "));
   EXPECT_EQ(ModeAndCapability(Path(Native(), "userns-otrunc")), "2666 ENODATA");
   EXPECT_EQ(ModeAndCapability(Path(kMnt, "userns-otrunc")), "2666 ENODATA");
+  EXPECT_EQ(ModeAndCapability(Path(Src(), "userns-otrunc")), "2666 ENODATA");
 }
 
-// A file unlinked while root holds it open is still served by nodeid
-// (dcfs's removed objects): the namespaced holder's write through the
+// An object unlinked with no open file, held only by an O_PATH descriptor
+// (which sends no OPEN), is one of dcfs's removed objects; a truncate of it
+// by path through /proc/self/fd arrives as a SETATTR by nodeid, which dcfs
+// serves through the descriptor it kept. The namespaced holder keeps setgid
+// there as natively.
+TEST(CallerCapabilitiesTest,
+     ANamespacedHolderKeepsSetgidOnATruncateOfARemovedObject) {
+  std::vector<FileDescriptor> held;
+  for (std::string_view dir : {std::string_view(Native()), kMnt}) {
+    std::string path = Path(dir, "userns-removed");
+    ASSERT_THAT(MakeFile(path, 0, 2000, 06666), IsOk());
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd, syscalls::open(path, O_PATH));
+    held.push_back(std::move(fd));
+    ASSERT_THAT(syscalls::unlink(path), IsOk());
+  }
+  EXPECT_THAT(
+      InUserNamespace("0 0 1\n2000 2000 1\n",
+                      [&]() -> absl::StatusOr<std::string> {
+                        std::string done;
+                        for (const FileDescriptor &fd : held) {
+                          done += Outcome(backing::Truncate(ProcFdPath(fd), 4));
+                          done += " ";
+                        }
+                        return done;
+                      }),
+      IsOkAndHolds("ok ok "));
+  for (const FileDescriptor &fd : held) {
+    ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstat(fd));
+    EXPECT_EQ(st.st_mode & kModeBits, 02666u);
+  }
+}
+
+// A file unlinked while root holds it open stays a live inode with open
+// files, so it is served like any other (it retires to dcfs's removed objects
+// only at its last release): the namespaced holder's ftruncate through the
 // inherited descriptor keeps setgid there as well.
 TEST(CallerCapabilitiesTest, ANamespacedHolderKeepsSetgidOnAnUnlinkedOpenFile) {
   std::vector<FileDescriptor> held;

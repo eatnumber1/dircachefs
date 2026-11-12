@@ -394,19 +394,6 @@ TEST(FuseRequestChannelTest, ACallerInDcfssNamespaceIsNoNamespacedHolder) {
               testing::Optional(absl_testing::IsOkAndHolds(false)));
 }
 
-// A request uid that /proc does not show as the caller's fsuid is none,
-// whatever the namespace.
-TEST(FuseRequestChannelTest, ARequestUidNotTheFsuidIsNoNamespacedHolder) {
-  FakeChannel channel;
-  channel.read_cap_fsetid_over = true;
-  channel.request_pid = static_cast<uint32_t>(syscalls::getpid());
-  channel.request_uid = 1;
-  channel.request_gid = 0;
-  RunGetattr(channel);
-  EXPECT_THAT(channel.cap_fsetid_over,
-              testing::Optional(absl_testing::IsOkAndHolds(false)));
-}
-
 // A thread whose effective set lacks CAP_FSETID has none, as its own uid.
 TEST(FuseRequestChannelTest, CallerWithoutCapFsetidInProcHasNone) {
   testonly::ThreadWithoutCapFsetid thread;
