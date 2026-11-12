@@ -5,6 +5,7 @@ repositories and directories are real ones under a temporary HOME."""
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -40,6 +41,7 @@ class FakeHost:
         self.processes_ = []
         self.pick_result = (0, "yubaba/qwen3.8-27b#medium\n", "")
         self.foreman_rc = 0
+        self.reads_facts = True  # the worker echoes its prompt's Facts id
         self.reports = dict(SEEDED)
         self.shutdown_rc = 0
         self.failing_git = set()  # git subcommands that exit 1
@@ -82,11 +84,17 @@ class FakeHost:
             out = argv[argv.index("--out") + 1]
             os.makedirs(out, exist_ok=True)
             if self.foreman_rc == 0:
+                with open(argv[5], encoding="utf-8") as f:
+                    prompt = f.read()
+                proof = ""
+                match = re.search(r"^Facts id: (\w+)$", prompt, re.M)
+                if match and self.reads_facts:
+                    proof = "FACTS-READ: %s\n" % match.group(1)
                 for name, text in self.reports.items():
                     if step.endswith(name):
                         lane_fixture.write(
                             os.path.join(out, "report.md"),
-                            "notes\n%s\nJOB-COMPLETE\n" % text)
+                            "%snotes\n%s\nJOB-COMPLETE\n" % (proof, text))
             err = "foreman said no" if self.foreman_rc else ""
             return self.foreman_rc, "", err
         return 0, "", ""
@@ -231,6 +239,27 @@ class SweepsTest(lane_fixture.LaneFixture):
         self.assertIn("# Left, to decide", prompt)
         self.assertNotIn("stale-state-facts.md", prompt)
 
+    def test_the_stale_state_worker_must_prove_it_read_its_facts(self):
+        # F866: the worker once judged "missing" input and wrote a report
+        # anyway, and the sweep took its findings for real. The prompt
+        # carries an id of the facts; a report without the same id on a
+        # FACTS-READ line is a failed job, loud, and its findings are not
+        # taken.
+        self.host.reads_facts = False
+        shutil.rmtree(self.scratch)
+
+        self.sweep("daily")
+
+        self.assertIn("did not read its facts", self.summary("daily"))
+        self.assertEqual(self.host.commands("clerk-queue"), [])
+        self.assertIn("job failed", self.lamport_messages()[0][0][-1])
+
+    def test_a_worker_that_echoes_the_facts_id_stands(self):
+        self.sweep("daily")
+
+        self.assertNotIn("did not read", self.summary("daily"))
+        self.assertNotIn("job failed", self.lamport_messages()[0][0][-1])
+
     def test_a_job_end_notice_goes_to_lamports_inbox(self):
         # A cron launch sets no DCFS_DISPATCHER, so the notice went to Main.
         self.sweep("daily")
@@ -358,13 +387,24 @@ class SweepsTest(lane_fixture.LaneFixture):
         self.assertIn("stale-state", " ".join(queued[0][0]))
 
     def test_a_foreman_job_that_wrote_no_report_has_no_findings(self):
+        # A weekly job has no facts to prove it read; the stale-state job
+        # without a report is a failed one (F866, the test below).
+        self.host.reports = {}
+        shutil.rmtree(self.scratch)
+
+        self.sweep("weekly")
+
+        self.assertIn("Job: ok", self.summary("weekly"))
+        self.assertEqual(self.host.commands("clerk-queue"), [])
+
+    def test_a_stale_state_job_that_wrote_no_report_is_a_failed_job(self):
         self.host.reports = {}
         shutil.rmtree(self.scratch)
 
         self.sweep("daily")
 
-        self.assertIn("Job: ok", self.summary("daily"))
-        self.assertEqual(self.host.commands("clerk-queue"), [])
+        self.assertIn("did not read its facts", self.summary("daily"))
+        self.assertIn("job failed", self.lamport_messages()[0][0][-1])
 
     def test_a_recent_foreman_run_is_not_listed(self):
         recent = os.path.join(self.runs, "25.70")
