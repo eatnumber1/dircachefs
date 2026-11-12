@@ -459,17 +459,18 @@ TEST(FuseRequestChannelTest, CapFsetidOfPidZeroIsNoneAndIsWarnedAbout) {
 }
 
 // A caller that exited before dcfs read its /proc entry has none: no groups,
-// no CAP_FSETID, and the administrator is told of each (once per 60 s, so no
-// other test in this binary may send a request of an exited thread). The
-// kernel hands pids out cyclically (alloc_pid's idr_alloc_cyclic,
-// kernel/pid.c:262 (Linux v7.3-rc7)), so the joined thread's tid names no
-// task for the rest of the test.
+// no CAP_FSETID (namespaced or not), and the administrator is told of each
+// (once per 60 s, so no other test in this binary may send a request of an
+// exited thread). The kernel hands pids out cyclically (alloc_pid's
+// idr_alloc_cyclic, kernel/pid.c:262 (Linux v7.3-rc7)), so the joined thread's
+// tid names no task for the rest of the test.
 TEST(FuseRequestChannelTest, ACallerThatExitedHasNoGroupsNorCapFsetid) {
   std::promise<pid_t> tid;
   std::thread([&] { tid.set_value(syscalls::gettid()); }).join();
   FakeChannel channel;
   channel.read_caller = true;
   channel.read_cap_fsetid = true;
+  channel.read_cap_fsetid_over = true;
   channel.request_pid = static_cast<uint32_t>(tid.get_future().get());
   channel.request_uid = 0;
   channel.request_gid = 0;
@@ -478,6 +479,8 @@ TEST(FuseRequestChannelTest, ACallerThatExitedHasNoGroupsNorCapFsetid) {
   EXPECT_THAT(channel.caller,
               testing::Optional(absl_testing::IsOkAndHolds(
                   testing::Field(&Credentials::groups, testing::IsEmpty()))));
+  EXPECT_THAT(channel.cap_fsetid_over,
+              testing::Optional(absl_testing::IsOkAndHolds(false)));
   EXPECT_THAT(channel.cap_fsetid,
               testing::Optional(absl_testing::IsOkAndHolds(false)));
   EXPECT_THAT(
