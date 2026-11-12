@@ -387,6 +387,8 @@ absl::StatusOr<std::string> CopyFileRangeOutcome(std::string_view path) {
       syscalls::open(absl::StrCat(path, ".source"), O_RDONLY);
   if (!src.ok()) return Outcome(src.status());
 
+  // dcfs/backing_syscalls.h:CopyFileRange copies up to len bytes at explicit
+  // offsets without moving either descriptor's offset.
   return Outcome(
       backing::CopyFileRange(*src, 0, *dst, 0, kCopySourceData.size(), 0)
           .status());
@@ -1023,6 +1025,9 @@ absl::StatusOr<std::string> RunOpOnSide(const CaseSpec &c, const Sides &sides) {
   switch (c.op) {
     case OpKind::kWrite:
       return RunAsCaller(c.caller, [&] { return WriteOutcome(sides.op_path); });
+    // fallocate(2), "Allocating disk space", "Deallocating file space" and
+    // "Zeroing file space": mode 0 allocates; punching must keep the size.
+    // https://man7.org/linux/man-pages/man2/fallocate.2.html
     case OpKind::kFallocate:
       return RunAsCaller(c.caller,
                          [&] { return FallocateOutcome(sides.op_path, 0); });
