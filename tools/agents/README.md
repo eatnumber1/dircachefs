@@ -5923,10 +5923,12 @@ and wakes the driver again. While another launch waits deferred on the
 entry's pool, the driver writes the unit's deferred launch itself, behind
 it, without running foreman: a pool that freed between two sweeps would
 otherwise admit the unit first. A deferred launch that ends without starting
-runs the same resume: the unit has no worker output, so it is kept as
-`UNIT.launch-fail-N` and the chain stops. So is a unit whose re-run found
-its record cancelled ("the deferred launch ID was cancelled; not
-starting."). A wake from a run of another step is ignored. One unit at a
+(cancelled, or its entry gone from the chains), or whose re-run found its
+record cancelled ("the deferred launch ID was cancelled; not starting."), is a
+wait, not a failure (F861): the unit is kept as `UNIT.deferral-ended-N`,
+unscored, the chain pauses, and a start runs the unit again. One that cannot
+start (a script gone) is a launch that failed: `UNIT.launch-fail-N`, and the
+chain stops. A wake from a run of another step is ignored. One unit at a
 time is the point:
 `deferred_launch.py` starts records oldest first, so a queue of every unit
 would stand ahead of each launch made after it. A second start while a unit

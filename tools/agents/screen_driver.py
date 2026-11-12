@@ -235,7 +235,7 @@ def _read(path):
 
 DEFERRED_AS = re.compile(r"^foreman: deferred as ", re.M)
 # A sweep's re-run whose record was cancelled meanwhile (foreman.py,
-# refuse_capacity): the launch failed, the provider refused nothing.
+# refuse_capacity): the provider refused nothing.
 CANCELLED = re.compile(r"the deferred launch \S+ was cancelled")
 
 
@@ -251,6 +251,18 @@ def _last_attempt(log):
         return log
     end = log.find("\n", marks[-1].start())
     return "" if end < 0 else log[end + 1:]
+
+
+def deferral_ended(wake, out):
+    """Whether the unit's deferred launch ended without starting it.
+
+    deferred_launch.py's notice says so (cancelled, or its entry gone from
+    the chains), or the sweep's re-run found its record cancelled and
+    refused. An answer is an answer whatever it quotes.
+    """
+    if DEFERRAL_ENDED.match(wake):
+        return True
+    return not answered(out) and bool(CANCELLED.search(refusal(out) or ""))
 
 
 def refusal(out):
@@ -561,6 +573,11 @@ def _save(path, state):
 # foreman's wake message after a detached run deferred the launch (its
 # outcome's verdict is "deferred: WHY"; wake_orchestrator).
 DEFERRAL_WAKE = re.compile(r"\S+ finished: deferred: ")
+# deferred_launch.py's notice that a record ended without starting its job
+# and without failing: cancelled, or its entry left the chains. A record
+# that "cannot start" (a script gone) is a launch that failed.
+DEFERRAL_ENDED = re.compile(
+    r"deferred launch \S+ (?:cancelled|ended: .* is on no model chain)")
 FINISHED_WAKE = re.compile(r"(\S+) finished: ")
 
 
@@ -575,12 +592,16 @@ def chain_step(*, state_path, resume, wake="", repo, corpus, narrow_map,
     """One step of a chain: at most one unit of the tag in flight.
 
     A start (resume false) queues the first unit still to screen. A resume
-    (the unit's foreman ran the driver as its --wake-cmd, or the deferred
-    launch that held it ended without starting) finishes the unit in
-    flight, asks `stop_now` whether the screen has failed, and queues the
+    (the unit's foreman ran the driver as its --wake-cmd) finishes the unit
+    in flight, asks `stop_now` whether the screen has failed, and queues the
     next. So a deferred launch holds one unit, not the whole screen:
     deferred_launch.py starts records oldest first, and a queue of every
     unit would stand ahead of each launch made after it.
+
+    When the deferred launch that held the unit ends without starting it
+    (cancelled, or its entry gone from the chains), the chain pauses: the
+    run is kept as UNIT.deferral-ended-N, unscored, and a start runs the
+    unit again (Main msg 690).
 
     The unit's record is saved in STATE before its launch, under a lock
     the resume also takes, so the unit's end cannot be read first. A
@@ -607,8 +628,8 @@ def chain_step(*, state_path, resume, wake="", repo, corpus, narrow_map,
     gives no reading starts nothing.
 
     Returns "queued", "busy" (a unit is in flight), "idle" (a resume with
-    none), "waiting" (the unit was deferred), or as run() does, "stop"
-    (stop_now's answer).
+    none), "waiting" (the unit was deferred), "paused" (its deferral ended
+    unstarted), or as run() does, "stop" (stop_now's answer).
     """
     rows = read_corpus(corpus)
     slices = {row[0]: row[1] for row in _tsv(narrow_map) if len(row) > 1}
@@ -636,6 +657,18 @@ def chain_step(*, state_path, resume, wake="", repo, corpus, narrow_map,
         if pending and DEFERRAL_WAKE.match(wake):
             log(f"{pending['unit']} deferred: {wake}")
             return "waiting"
+        if pending and deferral_ended(wake, pending["out"]):
+            # A deferral is a wait, not a failure (Main msg 690): the unit
+            # never started, so it is not scored, and a start runs it again.
+            unit = pending["unit"]
+            shutil.rmtree(pending["tree"], ignore_errors=True)
+            kept = _set_aside(pending["out"], "deferral-ended")
+            state.pop("pending")
+            _save(state_path, state)
+            log(f"{unit}: its deferred launch ended unstarted ({wake}); "
+                f"kept as {kept}, not scored; the chain pauses, and a start "
+                f"resumes at {unit}")
+            return "paused"
         kind, limit, fallback = "daily limit", None, "next-utc-midnight"
         if pending:
             limit = daily_limit(pending["out"])
@@ -675,8 +708,7 @@ def chain_step(*, state_path, resume, wake="", repo, corpus, narrow_map,
         if pending:
             out = pending["out"]
             why = refusal(out)
-            started = _worker_ran(out) or (
-                why is not None and not CANCELLED.search(why))
+            started = _worker_ran(out) or why is not None
             result = _finish(pending, started, log)
             state.pop("pending")
             _save(state_path, state)
