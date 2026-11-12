@@ -34,9 +34,16 @@ import deferred_launch  # noqa: E402
 
 LEDGER = "docs/plan/review-findings.tsv"
 VERDICT = re.compile(r"VERDICT\W{0,20}(MERGE|FIX|BLOCK)")
-# What a refused launch leaves in foreman's run.log or summary.md.
-REFUSED = re.compile(r"not starting|provider\.quota|usage limit reached|"
-                     r"agy quota spent|Individual quota reached")
+# A provider's quota, spent: what foreman's refusal line says when the
+# provider refused for its plan's limit, as against a refusal for any other
+# reason: OpenCode's provider.quota (MiniMax's Token Plan, 2026-11-11; Go
+# and ChatGPT Plus, model_chain's "go-reset" and "codex-reset" rows) and
+# agy's spent quota (foreman.AGY_QUOTA_PREFIX).
+QUOTA_LIMIT = re.compile(r"provider\.quota|usage limit reached|"
+                         r"agy quota spent|Individual quota reached")
+# What a refused launch leaves in foreman's run.log or summary.md: a quota,
+# or foreman's own "not starting".
+REFUSED = re.compile(r"not starting|" + QUOTA_LIMIT.pattern)
 # Reads that may name a step's findings, inside or outside the tree.
 RECORDS = re.compile(r'"[^"]*(?:review-findings\.tsv|docs/plan/notes/|'
                      r'screen-keys|dispatch-ledger)[^"]*"')
@@ -297,25 +304,36 @@ DAILY_LIMIT = re.compile(
     r"used up your daily free allocation|free usage limit reached", re.I)
 
 
-def limit_reset(meter, stale_before=False):
-    """Returns until when a daily limit holds the entry, or None.
+def limit_reset(meter, fallback="next-utc-midnight", unheld_before=False):
+    """Returns until when a spent limit holds the entry, or None.
 
-    The meter's reset when it shows the day used up. A meter that shows
+    The meter's reset when it shows the window used up. A meter that shows
     room means the refusal is stale (Workers AI refused while its meter
     read 0% on 2026-11-11, Main msg 667), so nothing holds the entry and
     the meter read before the unit's re-run decides; but when the unit's
-    last refusal was stale too (`stale_before`), the provider is refusing
-    whatever its meter says (it did from 03:09Z to 09:05Z that day), and
-    the meter's reset holds, so that the sweep does not re-run the unit
-    into the same refusal every round (style 1.12). With no meter, or no
-    reading, the next UTC midnight, the documented reset.
+    last refusal held nothing either (`unheld_before`), the provider is
+    refusing whatever its meter says (it did from 03:09Z to 09:05Z that
+    day), and the meter's reset holds, so that the sweep does not re-run
+    the unit into the same refusal every round (style 1.12). With no meter,
+    or no reading, `fallback`: the next UTC midnight, a daily limit's
+    documented reset, and None for a quota, whose reset only its meter
+    knows.
     """
     reading = meter() if meter else None
     if reading is None:
-        return "next-utc-midnight"
-    if reading[0] < 100 and not stale_before:
+        return fallback
+    if reading[0] < 100 and not unheld_before:
         return None
     return reading[1]
+
+
+def quota_limit(out):
+    """Returns the line saying the last attempt hit a provider's quota, or
+    None. An answer is an answer whatever it quotes."""
+    if answered(out):
+        return None
+    why = refusal(out)
+    return why.strip() if why and QUOTA_LIMIT.search(why) else None
 
 
 def daily_limit(out):
@@ -553,7 +571,7 @@ def unit_step(tag, unit):
 
 def chain_step(*, state_path, resume, wake="", repo, corpus, narrow_map,
                runs, trees, tag, units, launch, guards, stop_now, log,
-               meter=None, hold=None):
+               meter=None, release=None, hold=None):
     """One step of a chain: at most one unit of the tag in flight.
 
     A start (resume false) queues the first unit still to screen. A resume
@@ -572,11 +590,13 @@ def chain_step(*, state_path, resume, wake="", repo, corpus, narrow_map,
     the deferred launch runs it and wakes the driver again. A unit with
     no worker output and no refusal never started. `launch` returns
     "started", "deferred" or "failed".
-    A unit whose last attempt hit a provider's daily limit runs again
-    after the reset (Main msg 603): its run is kept as UNIT.daily-limit-N,
-    `hold(why, until)` marks the entry until the reset limit_reset reads,
-    if any, and the unit is filed as a deferred launch (`launch(...,
-    defer=WHY)`) that the sweep starts once admission admits it.
+    A unit whose last attempt hit a provider's daily limit (Main msg 603)
+    or its quota (Main msg 682) runs again after the reset: its run is
+    kept as UNIT.daily-limit-N or UNIT.quota-limit-N, `hold(why, until)`
+    marks the entry until the reset limit_reset reads from `release` (it
+    returns (percent used, reset) or None), else from `meter`, if any, and
+    the unit is filed as a deferred launch (`launch(..., defer=WHY)`) that
+    the sweep starts once admission admits it.
 
     With `meter` (it returns (percent of the day used, reset) or None), a
     unit's cost is the meter's rise over its run, and a unit starts only
@@ -616,23 +636,37 @@ def chain_step(*, state_path, resume, wake="", repo, corpus, narrow_map,
         if pending and DEFERRAL_WAKE.match(wake):
             log(f"{pending['unit']} deferred: {wake}")
             return "waiting"
-        if pending and daily_limit(pending["out"]):
+        kind, limit, fallback = "daily limit", None, "next-utc-midnight"
+        if pending:
+            limit = daily_limit(pending["out"])
+            if not limit:
+                kind, limit, fallback = (
+                    "quota limit", quota_limit(pending["out"]), None)
+        if limit:
+            unheld = pending.get("unheld", False)
+            until = limit_reset(release or meter, fallback, unheld)
+            if until is None and unheld:
+                # A quota no meter reads, refused twice: nothing says when it
+                # ends, so the unit is not re-run blind (style 1.12); the
+                # chain stops as on any other refusal.
+                log(f"{pending['unit']} hit a {kind} again ({limit}), and no "
+                    "meter says when it ends")
+                limit = None
+        if limit:
             out, unit = pending["out"], pending["unit"]
-            limit = daily_limit(out)
-            kept = _set_aside(out, "daily-limit")
+            kept = _set_aside(out, kind.replace(" ", "-"))
             os.mkdir(out)
             shutil.copy(os.path.join(top, kept, "prompt.md"), pending["prompt"])
-            log(f"{unit} hit a daily limit ({limit}); kept as {kept}; it "
-                "runs again after the reset")
-            why = f"daily limit: {limit[:200]}"
-            until = limit_reset(meter, pending.get("stale", False))
-            pending["stale"] = until is None
+            log(f"{unit} hit a {kind} ({limit}); kept as {kept}; it runs "
+                "again after the reset")
+            why = f"{kind}: {limit[:200]}"
+            # Refused with nothing held: the next refusal is held or stops.
+            pending["unheld"] = until is None
             if hold and until:
                 hold(why, until)
             elif until is None:
-                log(f"{unit}: the meter shows room; the refusal is stale, "
-                    "so the entry is not held unless the re-run is refused "
-                    "too")
+                log(f"{unit}: no meter shows the limit spent, so the entry "
+                    "is not held unless the re-run is refused too")
             pending["meter_before"] = None
             _save(state_path, state)
             log(f"{unit} " + launch(unit, pending["tree"], out,
@@ -1138,6 +1172,40 @@ def chain_meter(entry, tools):
     return None
 
 
+MINIMAX_WINDOW = re.compile(
+    r"^(?:five-hour|week)\s+([0-9]+(?:\.[0-9]+)?)% used\s+resets (\S+)", re.M)
+
+
+def minimax_release(read):
+    """Returns a release reader for chain_step from minimax_meter.py's
+    output.
+
+    It returns (percent used, reset) of the window that holds the plan: of
+    the windows used up, the one that resets last, else the fullest; None
+    with no reading.
+    """
+    def release():
+        windows = [(float(p), r) for p, r in MINIMAX_WINDOW.findall(read())]
+        used = [w for w in windows if w[0] >= 100]
+        if used:
+            return max(used, key=lambda w: w[1])
+        return max(windows) if windows else None
+    return release
+
+
+def chain_release(entry, tools):
+    """Returns chain_step's release reader for the entry's quota, or None.
+
+    A minimax-coding-plan entry reads its Token Plan's windows with
+    minimax_meter.py (Main msg 682).
+    """
+    if entry.startswith("minimax-coding-plan/"):
+        return minimax_release(_command(
+            [sys.executable, "-I", os.path.join(
+                tools, "tools", "agents", "minimax_meter.py")], 60))
+    return None
+
+
 def hold_entry(tools, entry, log):
     """Returns a hold for chain_step that marks ENTRY exhausted.
 
@@ -1349,6 +1417,7 @@ def main(argv, environ=os.environ):
             guards=guards,
             stop_now=stop_now_check(tools, args.keys, args.runs, args.tag),
             meter=chain_meter(args.entry, tools),
+            release=chain_release(args.entry, tools),
             hold=hold_entry(tools, args.entry, log),
             log=log)
         print(f"screen_driver: {args.tag}: {result}")

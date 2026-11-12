@@ -5934,16 +5934,25 @@ is in flight is refused as busy. `--wake` is told when the chain ends. The
 tests are `//tools/agents:screen_driver_test`.
 
 A unit whose last attempt hit a provider's daily limit (Workers AI's "used up
-your daily free allocation", OpenCode's "Free usage limit reached") runs again
-after the reset (F835). Its run is kept as `UNIT.daily-limit-N`, the entry is
-marked exhausted (`model_chain.py exhausted`) until the meter's reset when the
-meter shows the day used up, and until the next UTC midnight with no meter or no
-reading, and the unit is filed as a deferred launch, which the sweep starts once
-admission admits it. When the meter shows room, the refusal is stale (Workers AI
-refused while its meter read 0% on 2026-11-11; F848): nothing is marked, by the
-driver or by foreman's `from-error`, unless the unit's last refusal was stale
-too, when the driver marks the entry until the meter's reset, so that the sweep
-does not re-run the unit into the same refusal every round. For a
+your daily free allocation", OpenCode's "Free usage limit reached") or its
+plan's quota (OpenCode's `provider.quota`: MiniMax's Token Plan, as on
+2026-11-11, F860, Go and ChatGPT Plus; and agy's spent quota) runs again after
+the reset (F835). Its run is kept as `UNIT.daily-limit-N` or
+`UNIT.quota-limit-N`, the entry is marked exhausted (`model_chain.py exhausted`)
+until the reset of the window the provider's meter shows used up
+(`cloudflare_meter.py`, or for a `minimax-coding-plan/` entry
+`minimax_meter.py`'s five-hour window or week), and a daily limit with no meter
+or no reading until the next UTC midnight, and the unit is filed as a deferred
+launch, which the sweep starts once admission admits it. When the Workers AI or
+MiniMax meter shows room, the refusal is stale (Workers AI refused while its
+meter read 0% on 2026-11-11; F848), and the driver marks nothing; nor does it
+for a quota no meter of its reads (Go, ChatGPT Plus, agy). Foreman's
+`from-error` marks nothing on a stale Workers AI refusal, but marks Go and
+ChatGPT Plus to their meter's reset (the week's, when the meter shows room) and
+agy to the reset its refusal names; it does not know MiniMax's refusal. If the
+re-run is refused with nothing held either, the driver marks the entry until the
+meter's reset, or, with no reading, stops the chain, so that the sweep does not
+re-run the unit into the same refusal every round. For a
 `cloudflare-workers-ai/` entry the driver reads `cloudflare_meter.py` before and
 after each unit: a unit's cost is the rise, and the next unit starts only when
 the day's rest covers the largest of the last three costs. Otherwise the entry
