@@ -960,6 +960,8 @@ py_test(
 py_library(
     name = "screen_driver_lib",
     srcs = ["screen_driver.py"],
+    # The models' identities a screen records (Main msg 693).
+    data = ["config/model_identity.tsv"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":deferred_launch_lib"],
 )

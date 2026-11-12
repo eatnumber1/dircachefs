@@ -10,6 +10,7 @@ this directory, "screen_driver".
 """
 
 import argparse
+import csv
 import ctypes
 import dataclasses
 import errno
@@ -782,7 +783,54 @@ def link_cleans(keys, runs, tag):
             os.symlink(os.path.join("..", tag, unit), link)
 
 
-def stop_now_check(tools, keys, runs, tag):
+# A model's identity: what a screen's result names besides the entry
+# (russ, 2026-11-11, Main msg 693: "you need to track the model's size in
+# addition to its name when doing the testing").
+IDENTITY_FIELDS = ("total", "active", "quantization", "route", "effort",
+                   "source")
+
+
+def identity_table(tools=None):
+    """The identity table in the checkout `tools`, else the one beside us."""
+    here = (os.path.join(tools, "tools", "agents") if tools
+            else os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(here, "config", "model_identity.tsv")
+
+
+def model_identity(path, entry):
+    """(identity, None) for `entry` on record in the table at `path`.
+
+    The table is tab-separated with a header naming IDENTITY_FIELDS after
+    `entry`. `active` is "dense" for a dense model; a field may say
+    "undisclosed" when its source says so, but none may be blank. The
+    identity is one line: `ENTRY [SIZE; QUANTIZATION; route ROUTE; effort
+    EFFORT]`. Without one it is (None, why).
+    """
+    try:
+        with open(path, encoding="utf-8", newline="") as f:
+            rows = list(csv.DictReader(f, delimiter="\t",
+                                       quoting=csv.QUOTE_NONE))
+    except OSError as e:
+        return None, f"cannot read the identity table {path}: {e.strerror}"
+    row = next((r for r in rows if r.get("entry") == entry), None)
+    if row is None:
+        return None, f"{entry} is not in the identity table {path}"
+    for field in IDENTITY_FIELDS:
+        if not (row.get(field) or "").strip():
+            return None, f"{entry} has no {field} in the identity table {path}"
+    total, active = row["total"].strip(), row["active"].strip()
+    size = (f"{total} dense" if active == "dense"
+            else f"{total} total, {active} active")
+    return (f"{entry} [{size}; {row['quantization'].strip()}; route "
+            f"{row['route'].strip()}; effort {row['effort'].strip()}]"), None
+
+
+def end_notice(tag, identity, result, run_log):
+    """The message --wake gets when a run or a chain ends."""
+    return f"screen_driver ended ({tag}, {identity}, {result}): see {run_log}"
+
+
+def stop_now_check(tools, keys, runs, tag, identity=None):
     """A stop_now for chain_step: `slice_score.py --stop-now` on the tag.
 
     It exits 3 for stop and 0 for go. Any other exit is no answer, and
@@ -800,8 +848,10 @@ def stop_now_check(tools, keys, runs, tag):
             return None
         text = (res.stdout + res.stderr).strip()
         if res.returncode == 3:
-            return text.splitlines()[-1] if text else "stop"
-        return f"slice_score gave no answer (exit {res.returncode}): {text}"
+            why = text.splitlines()[-1] if text else "stop"
+        else:
+            why = f"slice_score gave no answer (exit {res.returncode}): {text}"
+        return f"{identity}: {why}" if identity else why
     return stop_now
 
 
@@ -1409,6 +1459,13 @@ def main(argv, environ=os.environ):
     else:
         args = parse_args(argv, environ)
     tools = args.tools
+    identity, why = model_identity(identity_table(tools), args.entry)
+    if why and resume is None:
+        print(f"screen_driver: not starting {args.tag}: {why}; add the "
+              "model's size, quantization, route, effort and its source "
+              "there", file=sys.stderr)
+        return 2
+    identity = identity or f"{args.entry} [identity off the record: {why}]"
     flags = args.flags
     if flags is None:
         res = subprocess.run(
@@ -1429,6 +1486,8 @@ def main(argv, environ=os.environ):
         with open(os.path.join(top, "run.log"), "a", encoding="utf-8") as f:
             f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} "
                     f"{line}\n")
+    if resume is None:
+        log(f"identity: {identity}")
     units = args.units or list(read_corpus(args.corpus))
     guards = production_guards(args.entry, tools, top, args)
     model = opencode_model(flags.split())
@@ -1449,7 +1508,8 @@ def main(argv, environ=os.environ):
             launch=chain_launcher(tools, args.entry, args.tag, flags.split(),
                                   wake_cmd),
             guards=guards,
-            stop_now=stop_now_check(tools, args.keys, args.runs, args.tag),
+            stop_now=stop_now_check(tools, args.keys, args.runs, args.tag,
+                                    identity=identity),
             meter=chain_meter(args.entry, tools),
             release=chain_release(args.entry, tools),
             hold=hold_entry(tools, args.entry, log),
@@ -1471,8 +1531,8 @@ def main(argv, environ=os.environ):
         subprocess.run(
             [sys.executable, "-I",
              os.path.join(tools, "tools", "agents", "foreman_session.py"),
-             args.wake, f"screen_driver ended ({args.tag}, {result}): see "
-             f"{os.path.join(top, 'run.log')}"],
+             args.wake, end_notice(args.tag, identity, result,
+                                   os.path.join(top, "run.log"))],
             stdin=subprocess.DEVNULL, capture_output=True, check=False)
     return 0
 

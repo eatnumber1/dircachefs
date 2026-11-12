@@ -5908,6 +5908,20 @@ does not list is refused before each unit; opencode would answer
 
 `--wake SESSION` tells a foreman session when the run ends.
 
+A result names the model's identity, never its family alone (russ, 2026-11-11,
+Main msg 693): `ENTRY [SIZE; QUANTIZATION; route ROUTE; effort EFFORT]`, where
+SIZE is `N dense` or `N total, M active`. The identity comes from
+`config/model_identity.tsv`, in the `--tools` checkout. It has one row per
+entry, with the columns `entry total active quantization route effort source`.
+`active` is `dense` for a dense model. A field may say `undisclosed` when
+nothing published names it, and `source` cites where each value was read: the
+provider's model page, the model card or, for Yubaba, the GGUF header. A start
+whose entry has no row, or a row with a blank field, is refused (exit 2) before
+any unit is claimed. A resume goes on and names the identity as off the record.
+The start writes `identity: ...` to `run.log`. The stop-now line and the
+`--wake` notice `screen_driver ended (TAG, IDENTITY, RESULT)` name it too
+(F862).
+
 `--chain --keys KEYS` keeps one unit in flight and returns at once (F832).
 The driver records its arguments in `RUNS/TAG.chain.json`, claims and builds
 the next unit, saves it there and launches it detached. The unit's foreman
