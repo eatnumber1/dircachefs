@@ -235,8 +235,8 @@ absl::StatusOr<bool> CapFsetidShown(const absl::StatusOr<ProcCredentials> &proc,
 
 // Whether `proc` shows CAP_FSETID for `uid` in a user namespace of its own,
 // not dcfs's, that maps the inode's owner and group: what
-// capable_wrt_inode_uidgid (fs/inode.c:3035-3043 (Linux v7.3-rc7)) counts
-// beyond the init namespace's capability (CapFsetidShown). A caller in
+// capable_wrt_inode_uidgid (kernel/capability.c:490-497 (Linux v7.3-rc7))
+// counts beyond the init namespace's capability (CapFsetidShown). A caller in
 // dcfs's own namespace is false here: the kernel's flag has already said it
 // lacks the capability there.
 absl::StatusOr<bool> NamespacedCapFsetidShownOver(
@@ -287,6 +287,16 @@ absl::StatusOr<Credentials> FuseRequest::Caller() const {
 }
 
 absl::StatusOr<bool> FuseRequest::CallerHasCapFsetid() const {
+  return CallerCapFsetid(std::nullopt);
+}
+
+absl::StatusOr<bool> FuseRequest::CallerHasNamespacedCapFsetidOver(
+    uid_t file_uid, gid_t file_gid) const {
+  return CallerCapFsetid(std::make_pair(file_uid, file_gid));
+}
+
+absl::StatusOr<bool> FuseRequest::CallerCapFsetid(
+    std::optional<std::pair<uid_t, gid_t>> over_owner_group) const {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
   // The request carries no capabilities (fuse_ctx has the ids, the pid and
   // the umask), so only /proc can vouch for CAP_FSETID; a kernel that sent
@@ -301,26 +311,19 @@ absl::StatusOr<bool> FuseRequest::CallerHasCapFsetid() const {
            "taken as absent";
     return false;
   }
+  const absl::StatusOr<ProcCredentials> &proc = CallerProcCredentials(*pid);
   absl::StatusOr<bool> shown =
-      CapFsetidShown(CallerProcCredentials(*pid), *pid, ctx->uid);
+      over_owner_group.has_value()
+          ? NamespacedCapFsetidShownOver(proc, *pid, ctx->uid,
+                                         over_owner_group->first,
+                                         over_owner_group->second)
+          : CapFsetidShown(proc, *pid, ctx->uid);
   if (shown.ok()) return *shown;
   // Rate limited: one per request while it lasts.
   LOG_EVERY_N_SEC(WARNING, 60)
       << "pid " << *pid << ": CAP_FSETID unverifiable (" << shown.status()
       << "); taken as absent";
   return false;
-}
-
-absl::StatusOr<bool> FuseRequest::CallerHasNamespacedCapFsetidOver(
-    uid_t file_uid, gid_t file_gid) const {
-  RET_CHECK(req_.has_value()) << "FuseRequest already replied";
-  std::optional<pid_t> pid = CallerPid(*fuse_req_ctx(*req_));
-  // A caller outside dcfs's pid namespace is unverifiable, as in
-  // CallerHasCapFsetid (which logs it).
-  if (!pid.has_value()) return false;
-  return NamespacedCapFsetidShownOver(CallerProcCredentials(*pid), *pid,
-                                      fuse_req_ctx(*req_)->uid, file_uid,
-                                      file_gid);
 }
 
 absl::Status FuseRequest::ReplyErrno(int errnum) {

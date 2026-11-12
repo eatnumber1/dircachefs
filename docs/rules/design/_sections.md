@@ -1645,12 +1645,12 @@ kernel sends with it:
   rule asks: a caller holding `CAP_FSETID` only in a user namespace of its
   own that maps the file's owner and group keeps setgid natively, outside
   the group too (`setattr_should_drop_sgid`'s `in_group_or_capable`,
-  fs/attr.c:42, asks `capable_wrt_inode_uidgid`, fs/inode.c:3040, which is
-  `ns_capable` in the caller's namespace with the inode's ids mapped there,
-  kernel/capability.c:493-496 (Linux v7.3-rc7)). The flag cannot say so,
+  fs/attr.c:42, asks `capable_wrt_inode_uidgid`, which is `ns_capable` in the
+  caller's namespace with the inode's ids mapped there,
+  kernel/capability.c:490-497 (Linux v7.3-rc7)). The flag cannot say so,
   so dcfs asks /proc itself when it applies the removal
-  (`FuseRequest::CallerHasNamespacedCapFsetidOver`): the caller's `CapEff` is its
-  capability in its own user namespace, and that namespace's `uid_map` and
+  (`FuseRequest::CallerHasNamespacedCapFsetidOver`): the caller's `CapEff` is
+  its capability in its own user namespace, and that namespace's `uid_map` and
   `gid_map` must map the inode's owner and group. Then setgid stays, as
   natively, on a truncate and on a write whose removal the kernel sends for
   setuid (`Credentials::cap_fsetid_over_inode`, read by
@@ -1659,11 +1659,12 @@ kernel sends with it:
   `usernsmapped` cases; F846, russ, 2026-11-10: "Fix dcfs to match"). The
   setuid bit still goes: it needs `CAP_FSETID` in the init namespace. An
   unreadable or unverifiable answer is "no capability", the safe side. An
-  `O_TRUNC` open's removal is not covered (dcfs leaves
-  `FUSE_CAP_ATOMIC_O_TRUNC` off, so the
-  kernel strips `O_TRUNC` from the OPEN, and `FUSE_OPEN_KILL_SUIDGID` with
-  it). dcfs obeys the flag both ways, whatever the uid: the ftruncate,
-  keeping `CAP_FSETID`, clears nothing, and with the flag dcfs then clears,
+  `O_TRUNC` open is covered too: dcfs leaves `FUSE_CAP_ATOMIC_O_TRUNC`
+  off, so the open arrives as the truncate's SETATTR, with the flag
+  (`ANamespacedCapFsetidHolderKeepsSetgidOnAnOTruncOpen`), and so is a
+  write to a removed object. dcfs obeys the flag both ways, whatever the
+  uid: the ftruncate, keeping `CAP_FSETID`, clears nothing, and with the
+  flag dcfs then clears,
   as root, what that caller's write clears (`FUSE_SET_ATTR_KILL_PRIV`,
   `SuidgidClearedByWrite`, below), making no chmod where neither bit is
   set, as every truncate by such a caller carries the flag. A chown of a

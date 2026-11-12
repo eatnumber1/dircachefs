@@ -101,10 +101,9 @@ class FuseRequest {
   // Whether the caller holds CAP_FSETID in a user namespace of its own, not
   // dcfs's, that maps an inode's owner `file_uid` and group `file_gid`: what
   // the kernel's capable_wrt_inode_uidgid counts beyond CallerHasCapFsetid's
-  // init-namespace capability. False for a caller in dcfs's namespace or
-  // outside its pid namespace; an unreadable /proc is an error (the caller
-  // takes it as false, the safe side). Does not consume the request; must
-  // be called before a Reply*.
+  // init-namespace capability. False for a caller in dcfs's namespace, one
+  // outside its pid namespace, or an unreadable /proc (logged, the safe
+  // side). Does not consume the request; must be called before a Reply*.
   absl::StatusOr<bool> CallerHasNamespacedCapFsetidOver(uid_t file_uid,
                                                         gid_t file_gid) const;
 
@@ -183,6 +182,11 @@ class FuseRequest {
   void ReplyFailureAndLogIfNotOk(const absl::Status &status);
 
  private:
+  // CallerHasCapFsetid, or with `over_owner_group` set, the namespaced
+  // variant over that owner and group; the one place either is logged.
+  absl::StatusOr<bool> CallerCapFsetid(
+      std::optional<std::pair<uid_t, gid_t>> over_owner_group) const;
+
   // Sends `param` via fuse_reply_entry(); shared by ReplyEntry and
   // ReplyNegativeEntry.
   absl::Status ReplyEntryParam(const fuse_entry_param &param);

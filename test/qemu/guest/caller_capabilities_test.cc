@@ -23,6 +23,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "absl/base/no_destructor.h"
 #include "absl/functional/function_ref.h"
@@ -351,6 +352,95 @@ TEST(CallerCapabilitiesTest, ANamespacedCapFsetidHolderKeepsSetgidThroughDcfs) {
     EXPECT_EQ(ModeAndCapability(Path(Native(), name)), "2666 ENODATA") << name;
     EXPECT_EQ(ModeAndCapability(Path(kMnt, name)), "2666 ENODATA") << name;
     EXPECT_EQ(ModeAndCapability(Path(Src(), name)), "2666 ENODATA") << name;
+  }
+}
+
+// The kernel's rule needs the inode's owner mapped as well as its group
+// (capable_wrt_inode_uidgid, kernel/capability.c:490-497 (Linux v7.3-rc7)):
+// a namespace that maps only group 2000 and root has no CAP_FSETID over a
+// file of uid 1000, natively or through dcfs, and loses setgid on both.
+TEST(CallerCapabilitiesTest, ANamespaceNotMappingTheOwnerLosesSetgid) {
+  for (std::string_view dir : {std::string_view(Native()), kMnt}) {
+    ASSERT_THAT(MakeFile(Path(dir, "userns-owner-truncate"), 1000, 2000, 02777),
+                IsOk());
+    ASSERT_THAT(MakeFile(Path(dir, "userns-owner-write"), 1000, 2000, 06777),
+                IsOk());
+  }
+  EXPECT_THAT(
+      InUserNamespace(
+          "0 0 1\n2000 2000 1\n",
+          [&]() -> absl::StatusOr<std::string> {
+            std::string done;
+            for (std::string_view dir : {std::string_view(Native()), kMnt}) {
+              absl::StrAppend(
+                  &done,
+                  Outcome(
+                      backing::Truncate(Path(dir, "userns-owner-truncate"), 4)),
+                  " ", Outcome(Append(Path(dir, "userns-owner-write"))), " ");
+            }
+            return done;
+          }),
+      IsOkAndHolds("ok ok ok ok "));
+  for (std::string_view name :
+       {"userns-owner-truncate", "userns-owner-write"}) {
+    EXPECT_EQ(ModeAndCapability(Path(Native(), name)), "777 ENODATA") << name;
+    EXPECT_EQ(ModeAndCapability(Path(kMnt, name)), "777 ENODATA") << name;
+    EXPECT_EQ(ModeAndCapability(Path(Src(), name)), "777 ENODATA") << name;
+  }
+}
+
+// An O_TRUNC open reaches dcfs as the truncate's SETATTR (dcfs leaves
+// FUSE_CAP_ATOMIC_O_TRUNC off), so the namespaced holder keeps setgid there
+// too.
+TEST(CallerCapabilitiesTest,
+     ANamespacedCapFsetidHolderKeepsSetgidOnAnOTruncOpen) {
+  for (std::string_view dir : {std::string_view(Native()), kMnt}) {
+    ASSERT_THAT(MakeFile(Path(dir, "userns-otrunc"), 0, 2000, 02666), IsOk());
+  }
+  EXPECT_THAT(
+      InUserNamespace(
+          "0 0 1\n2000 2000 1\n",
+          [&]() -> absl::StatusOr<std::string> {
+            std::string done;
+            for (std::string_view dir : {std::string_view(Native()), kMnt}) {
+              done += Outcome(
+                  syscalls::open(Path(dir, "userns-otrunc"), O_WRONLY | O_TRUNC)
+                      .status());
+              done += " ";
+            }
+            return done;
+          }),
+      IsOkAndHolds("ok ok "));
+  EXPECT_EQ(ModeAndCapability(Path(Native(), "userns-otrunc")), "2666 ENODATA");
+  EXPECT_EQ(ModeAndCapability(Path(kMnt, "userns-otrunc")), "2666 ENODATA");
+}
+
+// A file unlinked while root holds it open is still served by nodeid
+// (dcfs's removed objects): the namespaced holder's write through the
+// inherited descriptor keeps setgid there as well.
+TEST(CallerCapabilitiesTest, ANamespacedHolderKeepsSetgidOnAnUnlinkedOpenFile) {
+  std::vector<FileDescriptor> held;
+  for (std::string_view dir : {std::string_view(Native()), kMnt}) {
+    std::string path = Path(dir, "userns-unlinked");
+    ASSERT_THAT(MakeFile(path, 0, 2000, 06666), IsOk());
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                         syscalls::open(path, O_WRONLY | O_APPEND));
+    held.push_back(std::move(fd));
+    ASSERT_THAT(syscalls::unlink(path), IsOk());
+  }
+  EXPECT_THAT(InUserNamespace("0 0 1\n2000 2000 1\n",
+                              [&]() -> absl::StatusOr<std::string> {
+                                std::string done;
+                                for (const FileDescriptor &fd : held) {
+                                  done += Outcome(backing::Ftruncate(fd, 4));
+                                  done += " ";
+                                }
+                                return done;
+                              }),
+              IsOkAndHolds("ok ok "));
+  for (const FileDescriptor &fd : held) {
+    ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstat(fd));
+    EXPECT_EQ(st.st_mode & kModeBits, 02666u);
   }
 }
 

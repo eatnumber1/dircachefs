@@ -298,7 +298,7 @@ dcfs/fuse_ops.cc|Serve|const_local_value|1
 dcfs/fuse_ops_test.cc|TEST|const_local_value|1
 dcfs/fuse_ops_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|6
 dcfs/fuse_request.cc|FuseRequest::Caller|const_local_value|2
-dcfs/fuse_request.cc|FuseRequest::CallerHasCapFsetid|const_local_value|2
+dcfs/fuse_request.cc|FuseRequest::CallerCapFsetid|const_local_value|2
 dcfs/fuse_request.cc|FuseRequest::FuseRequest|performance-move-const-arg|1
 dcfs/fuse_request.cc|FuseRequest::~FuseRequest|misc-include-cleaner|1
 dcfs/fuse_request_channel_test.cc|<file scope>|misc-include-cleaner|2

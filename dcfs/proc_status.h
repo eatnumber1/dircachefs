@@ -54,8 +54,8 @@ absl::StatusOr<bool> IdMapMaps(std::string_view map_text, uint32_t outer_id);
 // Whether the user namespace of thread `tid` maps both `uid` and `gid` (ids
 // of this process's namespace, the init one): the inode ids are mapped
 // there, which, with a capability held in that namespace, is the kernel's
-// capable_wrt_inode_uidgid (fs/inode.c:3035-3043 (Linux v7.3-rc7)). Reads
-// /proc/<tid>/task/<tid>/uid_map and gid_map, which any reader may open.
+// capable_wrt_inode_uidgid (kernel/capability.c:490-497 (Linux v7.3-rc7)).
+// Reads /proc/<tid>/task/<tid>/uid_map and gid_map, which any reader may open.
 absl::StatusOr<bool> TaskMapsUidAndGid(pid_t tid, uid_t uid, gid_t gid);
 
 // Whether this process runs in the init user namespace: its

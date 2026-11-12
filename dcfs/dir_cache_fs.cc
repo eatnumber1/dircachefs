@@ -829,6 +829,23 @@ absl::Status DirCacheFS::Getattr(FuseRequest &req, fuse_ino_t ino,
                        AttrTimeoutFor(static_cast<InodeId>(entry.ino)));
 }
 
+namespace {
+
+// A SETATTR that removes privilege (FUSE_SET_ATTR_KILL_PRIV) clears what
+// the caller's write would, which depends on CAP_FSETID in the caller's own
+// user namespace too: setgid stays for a holder over the inode's owner and
+// group, as natively (docs/design.md, "Caller credentials"). An
+// unverifiable caller is taken as lacking it, the safe side.
+absl::Status SetCapFsetidOverInode(const FuseRequest &req, int to_set,
+                                   const struct stat &st, Credentials &caller) {
+  if ((to_set & FUSE_SET_ATTR_KILL_PRIV) == 0) return absl::OkStatus();
+  ASSIGN_OR_RETURN(caller.cap_fsetid_over_inode,
+                   req.CallerHasNamespacedCapFsetidOver(st.st_uid, st.st_gid));
+  return absl::OkStatus();
+}
+
+}  // namespace
+
 absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
                                  struct stat *attr, int to_set,
                                  fuse_file_info *fi) {
@@ -878,6 +895,8 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
     // or in the record (whose every read goes to the descriptor), so there
     // is nothing to mark unknown or record, and a crash loses nothing that
     // could be stale (the record is in memory only).
+    ASSIGN_OR_RETURN(cache::CachedAttr before, RequireAttrOrRemoved(id));
+    RETURN_IF_ERROR(SetCapFsetidOverInode(req, to_set, before.st, caller));
     BackingCall("SetAttrFd");
     RETURN_IF_ERROR(backing::SetAttrFd(caller, it->second.fd, *attr, to_set));
     ASSIGN_OR_RETURN(cache::CachedAttr fresh, RequireAttrOrRemoved(id));
@@ -891,16 +910,7 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
   // handle for whatever access each change needs (even when this inode has
   // a shared, possibly O_RDWR, backing fd open).
   ASSIGN_OR_RETURN(cache::CachedAttr current, RequireAttr(id));
-  if ((to_set & FUSE_SET_ATTR_KILL_PRIV) != 0) {
-    // What the removal clears depends on CAP_FSETID in the caller's own
-    // user namespace too (setgid stays for a holder over this inode's
-    // owner and group, as natively): docs/design.md, "Caller credentials".
-    // (A removed object, above, keeps the init namespace's rule.)
-    // An unverifiable caller is taken as lacking it: the safe side.
-    caller.cap_fsetid_over_inode = req.CallerHasNamespacedCapFsetidOver(
-                                          current.st.st_uid, current.st.st_gid)
-                                       .value_or(false);
-  }
+  RETURN_IF_ERROR(SetCapFsetidOverInode(req, to_set, current.st, caller));
 
   // Phase 1 of the write-through rule (see backing.cc's file comment):
   // mark the cached attributes, and the xattrs the backing filesystem

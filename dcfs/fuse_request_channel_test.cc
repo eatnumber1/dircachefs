@@ -105,6 +105,10 @@ struct FakeChannel {
   // in `cap_fsetid`.
   bool read_cap_fsetid = false;
   std::optional<absl::StatusOr<bool>> cap_fsetid;
+  // If set, FakeGetattr stores CallerHasNamespacedCapFsetidOver(0, 0)'s
+  // result in `cap_fsetid_over`.
+  bool read_cap_fsetid_over = false;
+  std::optional<absl::StatusOr<bool>> cap_fsetid_over;
   // If set, FakeGetattr runs it after Caller() and before
   // CallerHasCapFsetid().
   absl::AnyInvocable<void()> between_reads;
@@ -144,6 +148,9 @@ void FakeGetattr(fuse_req_t req, fuse_ino_t, struct fuse_file_info *) {
   if (channel->read_caller) channel->caller = fr.Caller();
   if (channel->between_reads) channel->between_reads();
   if (channel->read_cap_fsetid) channel->cap_fsetid = fr.CallerHasCapFsetid();
+  if (channel->read_cap_fsetid_over) {
+    channel->cap_fsetid_over = fr.CallerHasNamespacedCapFsetidOver(0, 0);
+  }
   if (channel->reply_attr_then_fail) {
     struct stat st = {};
     absl::Status sent = fr.ReplyAttr(st, absl::Seconds(1));
@@ -370,6 +377,34 @@ TEST(FuseRequestChannelTest, CallerHasCapFsetidWhereProcShowsItForItsUid) {
                 testing::Optional(absl_testing::IsOkAndHolds(uid == 0)))
         << uid;
   }
+}
+
+// A caller in dcfs's own user namespace is no namespaced holder: the
+// kernel's flag has already said it lacks CAP_FSETID there. (A pid-0 request
+// shares its warning with CapFsetidOfPidZeroIsNoneAndIsWarnedAbout, which
+// owns it.)
+TEST(FuseRequestChannelTest, ACallerInDcfssNamespaceIsNoNamespacedHolder) {
+  FakeChannel channel;
+  channel.read_cap_fsetid_over = true;
+  channel.request_pid = static_cast<uint32_t>(syscalls::getpid());
+  channel.request_uid = 0;
+  channel.request_gid = 0;
+  RunGetattr(channel);
+  EXPECT_THAT(channel.cap_fsetid_over,
+              testing::Optional(absl_testing::IsOkAndHolds(false)));
+}
+
+// A request uid that /proc does not show as the caller's fsuid is none,
+// whatever the namespace.
+TEST(FuseRequestChannelTest, ARequestUidNotTheFsuidIsNoNamespacedHolder) {
+  FakeChannel channel;
+  channel.read_cap_fsetid_over = true;
+  channel.request_pid = static_cast<uint32_t>(syscalls::getpid());
+  channel.request_uid = 1;
+  channel.request_gid = 0;
+  RunGetattr(channel);
+  EXPECT_THAT(channel.cap_fsetid_over,
+              testing::Optional(absl_testing::IsOkAndHolds(false)));
 }
 
 // A thread whose effective set lacks CAP_FSETID has none, as its own uid.

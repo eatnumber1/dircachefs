@@ -102,12 +102,11 @@ absl::StatusOr<bool> SharesMyUserNamespace(pid_t tid) {
   return theirs.st_dev == mine.st_dev && theirs.st_ino == mine.st_ino;
 }
 
-// The columns of an id map line: inside, outside, count.
-constexpr size_t kMapColumns = 3;
-constexpr size_t kOutsideColumn = 1;
-constexpr size_t kCountColumn = 2;
-
 absl::StatusOr<bool> IdMapMaps(std::string_view map_text, uint32_t outer_id) {
+  // The columns of an id map line: inside, outside, count.
+  constexpr size_t kMapColumns = 3;
+  constexpr size_t kOutsideColumn = 1;
+  constexpr size_t kCountColumn = 2;
   for (std::string_view line :
        absl::StrSplit(map_text, '\n', absl::SkipWhitespace())) {
     ASSIGN_OR_RETURN(std::vector<uint32_t> fields, Numbers(line));

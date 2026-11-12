@@ -170,6 +170,7 @@ TEST(FuseRequestTest, CapFsetidAfterTheReplyIsRefused) {
   FuseRequest req(reinterpret_cast<fuse_req_t>(0x1));
   req.ReplyNone();
   EXPECT_FALSE(req.CallerHasCapFsetid().ok());
+  EXPECT_FALSE(req.CallerHasNamespacedCapFsetidOver(0, 0).ok());
 }
 
 // A request its op did not reply to (a bug) is answered with ECOMM when it
