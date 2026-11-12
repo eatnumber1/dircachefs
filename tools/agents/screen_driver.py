@@ -790,11 +790,10 @@ IDENTITY_FIELDS = ("total", "active", "quantization", "route", "effort",
                    "source")
 
 
-def identity_table(tools=None):
-    """The identity table in the checkout `tools`, else the one beside us."""
-    here = (os.path.join(tools, "tools", "agents") if tools
-            else os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(here, "config", "model_identity.tsv")
+def identity_table(tools):
+    """The identity table in the checkout `tools`."""
+    return os.path.join(tools, "tools", "agents", "config",
+                        "model_identity.tsv")
 
 
 def model_identity(path, entry):
@@ -802,9 +801,10 @@ def model_identity(path, entry):
 
     The table is tab-separated with a header naming IDENTITY_FIELDS after
     `entry`. `active` is "dense" for a dense model; a field may say
-    "undisclosed" when its source says so, but none may be blank. The
-    identity is one line: `ENTRY [SIZE; QUANTIZATION; route ROUTE; effort
-    EFFORT]`. Without one it is (None, why).
+    "undisclosed" when its source says so, but none may be blank, and an
+    entry has one row. The identity is one line: `ENTRY [SIZE;
+    QUANTIZATION; route ROUTE; effort EFFORT]`. Without one it is (None,
+    why).
     """
     try:
         with open(path, encoding="utf-8", newline="") as f:
@@ -812,9 +812,13 @@ def model_identity(path, entry):
                                        quoting=csv.QUOTE_NONE))
     except OSError as e:
         return None, f"cannot read the identity table {path}: {e.strerror}"
-    row = next((r for r in rows if r.get("entry") == entry), None)
-    if row is None:
+    found = [r for r in rows if r.get("entry") == entry]
+    if not found:
         return None, f"{entry} is not in the identity table {path}"
+    if len(found) > 1:
+        return None, (f"{entry} has {len(found)} rows in the identity "
+                      f"table {path}")
+    row = found[0]
     for field in IDENTITY_FIELDS:
         if not (row.get(field) or "").strip():
             return None, f"{entry} has no {field} in the identity table {path}"
@@ -830,7 +834,7 @@ def end_notice(tag, identity, result, run_log):
     return f"screen_driver ended ({tag}, {identity}, {result}): see {run_log}"
 
 
-def stop_now_check(tools, keys, runs, tag, identity=None):
+def stop_now_check(tools, keys, runs, tag, identity):
     """A stop_now for chain_step: `slice_score.py --stop-now` on the tag.
 
     It exits 3 for stop and 0 for go. Any other exit is no answer, and
@@ -851,7 +855,7 @@ def stop_now_check(tools, keys, runs, tag, identity=None):
             why = text.splitlines()[-1] if text else "stop"
         else:
             why = f"slice_score gave no answer (exit {res.returncode}): {text}"
-        return f"{identity}: {why}" if identity else why
+        return f"{identity}: {why}"
     return stop_now
 
 

@@ -5916,11 +5916,11 @@ entry, with the columns `entry total active quantization route effort source`.
 `active` is `dense` for a dense model. A field may say `undisclosed` when
 nothing published names it, and `source` cites where each value was read: the
 provider's model page, the model card or, for Yubaba, the GGUF header. A start
-whose entry has no row, or a row with a blank field, is refused (exit 2) before
-any unit is claimed. A resume goes on and names the identity as off the record.
-The start writes `identity: ...` to `run.log`. The stop-now line and the
-`--wake` notice `screen_driver ended (TAG, IDENTITY, RESULT)` name it too
-(F862).
+whose entry has no row, two rows, or a row with a blank field, is refused (exit
+2) before any unit is claimed. A resume goes on and names the identity as off
+the record. The start writes `identity: ...` to `run.log`. The stop-now line and
+the `--wake` notice `screen_driver ended (TAG, IDENTITY, RESULT): see RUN_LOG`
+name it too (F862).
 
 `--chain --keys KEYS` keeps one unit in flight and returns at once (F832).
 The driver records its arguments in `RUNS/TAG.chain.json`, claims and builds
