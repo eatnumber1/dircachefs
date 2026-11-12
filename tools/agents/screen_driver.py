@@ -297,6 +297,27 @@ DAILY_LIMIT = re.compile(
     r"used up your daily free allocation|free usage limit reached", re.I)
 
 
+def limit_reset(meter, stale_before=False):
+    """Returns until when a daily limit holds the entry, or None.
+
+    The meter's reset when it shows the day used up. A meter that shows
+    room means the refusal is stale (Workers AI refused while its meter
+    read 0% on 2026-11-11, Main msg 667), so nothing holds the entry and
+    the meter read before the unit's re-run decides; but when the unit's
+    last refusal was stale too (`stale_before`), the provider is refusing
+    whatever its meter says (it did from 03:09Z to 09:05Z that day), and
+    the meter's reset holds, so that the sweep does not re-run the unit
+    into the same refusal every round (style 1.12). With no meter, or no
+    reading, the next UTC midnight, the documented reset.
+    """
+    reading = meter() if meter else None
+    if reading is None:
+        return "next-utc-midnight"
+    if reading[0] < 100 and not stale_before:
+        return None
+    return reading[1]
+
+
 def daily_limit(out):
     """Returns the line saying the last attempt hit a daily limit, or None.
 
@@ -553,9 +574,9 @@ def chain_step(*, state_path, resume, wake="", repo, corpus, narrow_map,
     "started", "deferred" or "failed".
     A unit whose last attempt hit a provider's daily limit runs again
     after the reset (Main msg 603): its run is kept as UNIT.daily-limit-N,
-    `hold(why, until)` marks the entry until the next UTC midnight, and
-    the unit is filed as a deferred launch (`launch(..., defer=WHY)`) that
-    the sweep starts once admission admits it.
+    `hold(why, until)` marks the entry until the reset limit_reset reads,
+    if any, and the unit is filed as a deferred launch (`launch(...,
+    defer=WHY)`) that the sweep starts once admission admits it.
 
     With `meter` (it returns (percent of the day used, reset) or None), a
     unit's cost is the meter's rise over its run, and a unit starts only
@@ -604,8 +625,14 @@ def chain_step(*, state_path, resume, wake="", repo, corpus, narrow_map,
             log(f"{unit} hit a daily limit ({limit}); kept as {kept}; it "
                 "runs again after the reset")
             why = f"daily limit: {limit[:200]}"
-            if hold:
-                hold(why, "next-utc-midnight")
+            until = limit_reset(meter, pending.get("stale", False))
+            pending["stale"] = until is None
+            if hold and until:
+                hold(why, until)
+            elif until is None:
+                log(f"{unit}: the meter shows room; the refusal is stale, "
+                    "so the entry is not held unless the re-run is refused "
+                    "too")
             pending["meter_before"] = None
             _save(state_path, state)
             log(f"{unit} " + launch(unit, pending["tree"], out,

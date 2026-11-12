@@ -5284,7 +5284,11 @@ Commands:
   `docs/plan/notes/agy-quota-2026-11-01.md`). The rest go by the table
   `ERROR_PATTERNS` in the
   source (each row says where its text comes from): the free usage cap
-  (provider, to the next UTC midnight), "Credit balance is too low"
+  (provider, to the next UTC midnight), Workers AI's "used up your daily
+  free allocation" (provider, to the reset of the day `cloudflare_meter.py`
+  shows used up; nothing when it shows room, since foreman reads that
+  meter before each Workers AI job; the next UTC midnight when it cannot be
+  read), "Credit balance is too low"
   (provider, until cleared), "Invalid API Key" (provider, one hour: OpenCode
   prints it for client faults too), OpenCode's transport timeout "Timed out
   waiting for response headers" (the model, 30 minutes: a transport
@@ -5301,8 +5305,10 @@ Commands:
   one). Without `--model` it only prints what it would mark, "would exhaust
   ... (pass --model to mark)", and exits 0. With `--model` it marks the model
   or its provider. Exit 4 with `not an availability error` for any other text
-  (a bare `429` in a line number does not count), and exit 4 for a `local`
-  provider, which queues instead of running out.
+  (a bare `429` in a line number does not count), exit 4 with
+  `not marked: the meter shows room` for a Workers AI refusal its meter
+  contradicts, and exit 4 for a `local` provider, which queues instead of
+  running out.
 
 ### Cost-based pick
 
@@ -5927,21 +5933,25 @@ would stand ahead of each launch made after it. A second start while a unit
 is in flight is refused as busy. `--wake` is told when the chain ends. The
 tests are `//tools/agents:screen_driver_test`.
 
-A unit whose last attempt hit a provider's daily limit (Workers AI's "used
-up your daily free allocation", OpenCode's "Free usage limit reached") runs
-again after the reset (F835). Its run is kept as `UNIT.daily-limit-N`, the
-entry is marked exhausted until the next UTC midnight
-(`model_chain.py exhausted`; foreman's `from-error` marks it too), and the
-unit is filed as a deferred launch, which the sweep starts once admission
-admits it. For a `cloudflare-workers-ai/` entry the driver reads
-`cloudflare_meter.py` before and after each unit: a unit's cost is the rise,
-and the next unit starts only when the day's rest covers the largest of the
-last three costs. Otherwise the entry is marked until the meter's reset and
-the unit waits as a deferred launch, so a unit is unlikely to die partway;
-the cost is an estimate, and a unit that hits the limit anyway takes the
-daily-limit path. A meter that gives no reading starts nothing. A chain does
-not stop on the entry's exhausted mark or on the Workers AI day's
-percentage: foreman's admission defers the unit until then.
+A unit whose last attempt hit a provider's daily limit (Workers AI's "used up
+your daily free allocation", OpenCode's "Free usage limit reached") runs again
+after the reset (F835). Its run is kept as `UNIT.daily-limit-N`, the entry is
+marked exhausted (`model_chain.py exhausted`) until the meter's reset when the
+meter shows the day used up, and until the next UTC midnight with no meter or no
+reading, and the unit is filed as a deferred launch, which the sweep starts once
+admission admits it. When the meter shows room, the refusal is stale (Workers AI
+refused while its meter read 0% on 2026-11-11; F848): nothing is marked, by the
+driver or by foreman's `from-error`, unless the unit's last refusal was stale
+too, when the driver marks the entry until the meter's reset, so that the sweep
+does not re-run the unit into the same refusal every round. For a
+`cloudflare-workers-ai/` entry the driver reads `cloudflare_meter.py` before and
+after each unit: a unit's cost is the rise, and the next unit starts only when
+the day's rest covers the largest of the last three costs. Otherwise the entry
+is marked until the meter's reset and the unit waits as a deferred launch, so a
+unit is unlikely to die partway; the cost is an estimate, and a unit that hits
+the limit anyway takes the daily-limit path. A meter that gives no reading
+starts nothing. A chain does not stop on the entry's exhausted mark or on the
+Workers AI day's percentage: foreman's admission defers the unit until then.
 
 ## slice_score
 

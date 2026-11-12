@@ -488,8 +488,9 @@ py_test(
 )
 
 # The Cloudflare Workers AI neuron meter (GraphQL Analytics), read by
-# quota_reading and dashboard_lanes through its command line. Its test uses a
-# fake opener; nothing in Bazel reaches the network.
+# quota_reading and dashboard_lanes through its command line, and by
+# model_chain's from-error as a library. Its test uses a fake opener; nothing
+# in Bazel reaches the network.
 py_library(
     name = "cloudflare_meter_lib",
     srcs = ["cloudflare_meter.py"],
@@ -836,6 +837,7 @@ py_library(
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":cloudflare_meter_lib",
         ":codex_meter_lib",
         ":opencode_go_lib",
         ":pick_cost_lib",

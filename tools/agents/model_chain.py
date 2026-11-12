@@ -29,6 +29,11 @@ five-hour window or week is used up, read from the Codex usage endpoint at that
 moment (codex_meter.py), and `from-error` marks `openai` until the reset that
 meter gives for "The usage limit has been reached", which carries none.
 
+Workers AI's daily-limit refusal marks its provider until the reset of the
+day's neurons when the Workers AI meter (cloudflare_meter.py) shows them used
+up, and marks nothing when the meter shows room, since foreman reads that
+meter before every Workers AI job anyway.
+
 The cost figures `pick` weighs are the dashboard's, cached in its state.json
 (`plan.facts`); when they cannot be read `pick` says so on stderr and goes by
 the chain order. A role without `tiers` is decided by its order and does not
@@ -52,6 +57,7 @@ import tomllib
 
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cloudflare_meter as neuron_meter  # noqa: E402
 import codex_meter as plus_meter  # noqa: E402
 import opencode_go  # noqa: E402
 import pick_cost  # noqa: E402
@@ -134,7 +140,8 @@ ErrorClass = collections.namedtuple("ErrorClass", ["scope", "until", "reason"])
 # One table of the error messages that mean "this model or provider cannot be
 # used now". `until` is "midnight" (next UTC midnight), "cleared" (until the
 # user clears it), "go-reset" (the reset of the Go window the meter shows
-# used up), "codex-reset" (the same for the ChatGPT Plus windows) or a
+# used up), "codex-reset" (the same for the ChatGPT Plus windows),
+# "cloudflare-reset" (the Workers AI day's, read the same way) or a
 # timedelta. `uses_retry_after` lets the provider's own wait,
 # when the error carries one, replace a timedelta. The first matching row
 # wins.
@@ -155,13 +162,14 @@ ERROR_PATTERNS = (
     ErrorPattern(
         re.compile(r"used up your daily free allocation", re.I),
         "provider",
-        "midnight",
+        "cloudflare-reset",
         "Workers AI daily free neurons used up",
         # Workers AI's answer once the account's 10,000 free neurons of the
         # day are spent, as c3-cf-glm-4.7-flash s05 got it on 2026-11-10
         # (an error event of type provider.rate-limit). The allowance resets
         # at 00:00 UTC (cloudflare_meter.py's docstring, which cites
-        # Cloudflare's Workers AI pricing page).
+        # Cloudflare's Workers AI pricing page), but the refusal can outlive
+        # the day it was spent in, so the meter decides (cloudflare_reset).
         'Workers AI, "you have used up your daily free allocation of '
         '10,000 neurons", 2026-11-10 (c3-cf-glm-4.7-flash s05); the reset: '
         "cloudflare_meter.py, citing "
@@ -820,6 +828,35 @@ def codex_window_reset(read, now):
             or status.windows[plus_meter.WINDOWS[-1]].resets)
 
 
+def cloudflare_reset(read, now):
+    """The time the Workers AI daily-limit refusal marks, from the meter.
+
+    The meter's reset when the day's neurons are used up. A meter that
+    shows room means the refusal is stale: on 2026-11-11 Workers AI refused
+    at 00:02Z and 03:09Z while the meter read 0 neurons of the day (Main
+    msg 667). It returns now then, which cmd_from_error takes as nothing to
+    mark; foreman reads the meter before every Workers AI job
+    (foreman.cloudflare_refusal), and that newer reading decides. Unlike
+    go_window_reset and codex_window_reset, which mark a stale refusal to
+    the week's reset for `clear` to lift, this does not mark to the day's
+    reset: nothing clears a Workers AI mark when the meter shows room, and
+    a stale refusal would idle the pool for the rest of the day (Main msg
+    667). A refusal that goes on is held by screen_driver (limit_reset). A
+    meter that cannot be read (or is not given) leaves the next UTC
+    midnight, the documented reset.
+    """
+    if read is None:
+        return next_utc_midnight(now)
+    try:
+        status = read()
+    except Exception:
+        # As in go_window_reset: the mark must not fail with the reader.
+        return next_utc_midnight(now)
+    if status.percent < 100:
+        return now
+    return parse_time(status.resets)
+
+
 # agy's spent-quota line: "error: Individual quota reached. ... Resets in
 # 4h45m45s." The wait is the reset_time of the pool's five-hour bucket in
 # `agy -p /usage` (docs/plan/notes/agy-quota-2026-11-01.md), so the mark
@@ -862,7 +899,7 @@ def agy_quota_class(text, now):
 
 
 def classify_error(text, now, retry_after_ms=None, go_meter=None,
-                   codex_meter_read=None):
+                   codex_meter_read=None, cloudflare_read=None):
     """Returns an ErrorClass for an availability error message, else None.
 
     `retry_after_ms` is OpenCode's retryAfterMs, if the error had one. A row
@@ -870,7 +907,9 @@ def classify_error(text, now, retry_after_ms=None, go_meter=None,
     wait is not a reset time, so the row's own time stands. `go_meter` is
     the Go meter reader (main's); the Go row reads it for the reset of the
     window the refusal used up (go_window_reset); `codex_meter_read` is the
-    Plus reader, which the "codex-reset" row reads the same way.
+    Plus reader, which the "codex-reset" row reads the same way, and
+    `cloudflare_read` the Workers AI reader, for "cloudflare-reset"
+    (cloudflare_reset).
     """
     agy = agy_quota_class(text, now)
     if agy:
@@ -885,6 +924,8 @@ def classify_error(text, now, retry_after_ms=None, go_meter=None,
                 until = go_window_reset(go_meter, now)
             elif pattern.until == "codex-reset":
                 until = codex_window_reset(codex_meter_read, now)
+            elif pattern.until == "cloudflare-reset":
+                until = cloudflare_reset(cloudflare_read, now)
             elif pattern.uses_retry_after and (retry_after_ms or 0) > 0:
                 wait_ms = min(retry_after_ms, MAX_RETRY_AFTER_MS)
                 until = now + datetime.timedelta(milliseconds=wait_ms)
@@ -1032,6 +1073,13 @@ def default_codex_reader(environ):
     return lambda: plus_meter.read_status(
         plus_meter.db_path(environ.get("HOME", "/"))
     )
+
+
+def default_cloudflare_reader(environ, now):
+    """The reader of the Workers AI meter, with the config under $HOME."""
+    config = os.path.join(environ.get("HOME", "/"),
+                          neuron_meter.CONFIG.removeprefix("~/"))
+    return lambda: neuron_meter.read_status(config, now)
 
 
 def meter_blocking(gates, model):
@@ -1206,10 +1254,12 @@ def cmd_foreman_args(args, out, err, review_pick=None):
 
 
 def cmd_from_error(
-    args, chains, avail, now, out, go_meter, codex_meter_read
+    args, chains, avail, now, out, go_meter, codex_meter_read,
+    cloudflare_read
 ):
     found = classify_error(
-        args.text, now, args.retry_after_ms, go_meter, codex_meter_read)
+        args.text, now, args.retry_after_ms, go_meter, codex_meter_read,
+        cloudflare_read)
     if found is None:
         out.write("not an availability error\n")
         return EXIT_NOTHING_MARKED
@@ -1225,6 +1275,12 @@ def cmd_from_error(
     provider = provider_of(args.model)
     if chains.providers.get(provider) == "local":
         out.write(f"{provider} is local and queues: not marked\n")
+        return EXIT_NOTHING_MARKED
+    if found.until is not None and found.until <= now:
+        # A refusal its meter contradicts (cloudflare_reset): a mark ending
+        # now would only replace a mark that stands.
+        out.write("not marked: the meter shows room, so the refusal is "
+                  f"stale: {found.reason}\n")
         return EXIT_NOTHING_MARKED
     target = args.model if found.scope == "model" else provider
     avail.mark(target, found.until, found.reason)
@@ -1297,14 +1353,16 @@ def build_parser():
 
 def main(
     argv, stdout=None, stderr=None, clock=None, environ=None, go_meter=None,
-    codex_meter=None
+    codex_meter=None, cloudflare_meter=None
 ):
     """Runs the tool; returns the exit code.
 
     `go_meter` returns an opencode_go.GoStatus or raises GoMeterError; by
     default it reads the console, with the credential under $HOME.
     `codex_meter` is the same for the ChatGPT Plus windows: it returns a
-    codex_meter.CodexStatus or raises CodexMeterError.
+    codex_meter.CodexStatus or raises CodexMeterError. `cloudflare_meter`
+    returns a cloudflare_meter.Status or raises CloudflareMeterError; by
+    default it reads the Workers AI meter with the config under $HOME.
     """
     out = stdout or sys.stdout
     err = stderr or sys.stderr
@@ -1321,6 +1379,8 @@ def main(
         )
     )
     codex_read = codex_meter or default_codex_reader(environ)
+    cloudflare_read = cloudflare_meter or default_cloudflare_reader(
+        environ, now)
     # foreman-args maps one entry and reads neither file, so a broken state
     # or chain file cannot stop a dispatch, unless --review asks for a pick.
     if args.command == "foreman-args" and args.review is None:
@@ -1346,7 +1406,8 @@ def main(
         if args.command == "show":
             return cmd_show(chains, avail, now, out)
         return cmd_from_error(
-            args, chains, avail, now, out, go_meter, codex_read
+            args, chains, avail, now, out, go_meter, codex_read,
+            cloudflare_read
         )
     except ChainError as e:
         err.write(f"{e}\n")
