@@ -2639,14 +2639,16 @@ absl::Status ApplyMode(const FileDescriptor &opath_fd, mode_t type,
 }
 
 // The setuid and setgid bits that a write by `caller`, who lacks
-// CAP_FSETID, clears from a regular file of mode `mode` whose group is
-// `gid` (setattr_should_drop_suidgid, fs/attr.c:63-77 (Linux v7.3-rc7),
-// which decides by capability, never by uid): setuid, and setgid if the
-// file is group-executable or the caller is outside its group.
+// CAP_FSETID in the init user namespace, clears from a regular file of mode
+// `mode` whose group is `gid` (setattr_should_drop_suidgid, fs/attr.c:63-77
+// (Linux v7.3-rc7), which decides by capability, never by uid): setuid, and
+// setgid if the file is group-executable or the caller is outside its group
+// and holds no CAP_FSETID over the inode in its own user namespace
+// (Credentials::cap_fsetid_over_inode; in_group_or_capable, fs/inode.c:3035).
 mode_t SuidgidClearedByWrite(const Credentials &caller, mode_t mode,
                              gid_t gid) {
-  bool in_group =
-      caller.gid == gid || absl::c_linear_search(caller.groups, gid);
+  bool in_group = caller.cap_fsetid_over_inode || caller.gid == gid ||
+                  absl::c_linear_search(caller.groups, gid);
   bool clears_setgid = (mode & S_IXGRP) != 0 || !in_group;
   return S_ISUID | (clears_setgid ? S_ISGID : 0);
 }

@@ -25,6 +25,13 @@ struct Credentials {
   // syscall, so that the backing filesystem applies it, or does not where
   // the parent directory has a default ACL, exactly as for a local create.
   mode_t umask = 0;
+  // Whether the caller holds CAP_FSETID in its own user namespace, which
+  // maps the owner and group of the inode a SETATTR changes: the kernel's
+  // capable_wrt_inode_uidgid (fs/inode.c:3035-3043 (Linux v7.3-rc7)), which
+  // keeps setgid for it on a write, where the FUSE flag and dcfs's init
+  // namespace check see no CAP_FSETID. Only the privilege removal of a
+  // SETATTR consults it (SuidgidClearedByWrite); false everywhere else.
+  bool cap_fsetid_over_inode = false;
 };
 
 }  // namespace dcfs

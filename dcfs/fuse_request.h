@@ -98,6 +98,16 @@ class FuseRequest {
   // called before a Reply*.
   absl::StatusOr<bool> CallerHasCapFsetid() const;
 
+  // Whether the caller holds CAP_FSETID in a user namespace of its own, not
+  // dcfs's, that maps an inode's owner `file_uid` and group `file_gid`: what
+  // the kernel's capable_wrt_inode_uidgid counts beyond CallerHasCapFsetid's
+  // init-namespace capability. False for a caller in dcfs's namespace or
+  // outside its pid namespace; an unreadable /proc is an error (the caller
+  // takes it as false, the safe side). Does not consume the request; must
+  // be called before a Reply*.
+  absl::StatusOr<bool> CallerHasNamespacedCapFsetidOver(uid_t file_uid,
+                                                        gid_t file_gid) const;
+
   // Fills in a fuse_entry_param from `attr` and replies with it.
   absl::Status ReplyEntry(fuse_ino_t nodeid, uint64_t generation,
                           const struct stat &attr, absl::Duration attr_timeout,

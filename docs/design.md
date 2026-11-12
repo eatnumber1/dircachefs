@@ -2809,12 +2809,19 @@ kernel sends with it:
   fs/attr.c:42, asks `capable_wrt_inode_uidgid`, fs/inode.c:3040, which is
   `ns_capable` in the caller's namespace with the inode's ids mapped there,
   kernel/capability.c:493-496 (Linux v7.3-rc7)). The flag cannot say so,
-  and dcfs clears setgid for it as for any caller outside the group, on a
-  truncate and on a write whose removal the kernel sends for setuid
-  (`caller_capabilities_test`'s
-  `ANamespacedCapFsetidHolderLosesSetgidThroughDcfs`: native 2666, mount
-  666): a price on the safe side. So does an
-  `O_TRUNC` open's (dcfs leaves `FUSE_CAP_ATOMIC_O_TRUNC` off, so the
+  so dcfs asks /proc itself when it applies the removal
+  (`FuseRequest::CallerHasNamespacedCapFsetidOver`): the caller's `CapEff` is its
+  capability in its own user namespace, and that namespace's `uid_map` and
+  `gid_map` must map the inode's owner and group. Then setgid stays, as
+  natively, on a truncate and on a write whose removal the kernel sends for
+  setuid (`Credentials::cap_fsetid_over_inode`, read by
+  `SuidgidClearedByWrite`; `caller_capabilities_test`'s
+  `ANamespacedCapFsetidHolderKeepsSetgidThroughDcfs` and `setid_diff`'s
+  `usernsmapped` cases; F846, russ, 2026-11-10: "Fix dcfs to match"). The
+  setuid bit still goes: it needs `CAP_FSETID` in the init namespace. An
+  unreadable or unverifiable answer is "no capability", the safe side. An
+  `O_TRUNC` open's removal is not covered (dcfs leaves
+  `FUSE_CAP_ATOMIC_O_TRUNC` off, so the
   kernel strips `O_TRUNC` from the OPEN, and `FUSE_OPEN_KILL_SUIDGID` with
   it). dcfs obeys the flag both ways, whatever the uid: the ftruncate,
   keeping `CAP_FSETID`, clears nothing, and with the flag dcfs then clears,

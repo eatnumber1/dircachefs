@@ -4,10 +4,12 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/status/status_macros.h"
@@ -98,6 +100,40 @@ absl::StatusOr<bool> SharesMyUserNamespace(pid_t tid) {
       syscalls::stat(absl::StrCat("/proc/", tid, "/task/", tid, "/ns/user")));
   ASSIGN_OR_RETURN(struct stat mine, syscalls::stat("/proc/self/ns/user"));
   return theirs.st_dev == mine.st_dev && theirs.st_ino == mine.st_ino;
+}
+
+// The columns of an id map line: inside, outside, count.
+constexpr size_t kMapColumns = 3;
+constexpr size_t kOutsideColumn = 1;
+constexpr size_t kCountColumn = 2;
+
+absl::StatusOr<bool> IdMapMaps(std::string_view map_text, uint32_t outer_id) {
+  for (std::string_view line :
+       absl::StrSplit(map_text, '\n', absl::SkipWhitespace())) {
+    ASSIGN_OR_RETURN(std::vector<uint32_t> fields, Numbers(line));
+    if (fields.size() != kMapColumns) {
+      return InvalidArgumentErrorBuilder()
+             << "Not three numbers in an id map line: " << line;
+    }
+    // [outside, outside + count) in 64 bits: a range may end at 2^32.
+    uint64_t first = fields[kOutsideColumn];
+    uint64_t end = first + fields[kCountColumn];
+    if (outer_id >= first && outer_id < end) return true;
+  }
+  return false;
+}
+
+absl::StatusOr<bool> TaskMapsUidAndGid(pid_t tid, uid_t uid, gid_t gid) {
+  for (auto [file, id] :
+       {std::pair<std::string_view, uint32_t>("uid_map", uid),
+        std::pair<std::string_view, uint32_t>("gid_map", gid)}) {
+    ASSIGN_OR_RETURN(
+        std::string map,
+        ReadProcFile(absl::StrCat("/proc/", tid, "/task/", tid, "/", file)));
+    ASSIGN_OR_RETURN(bool maps, IdMapMaps(map, id));
+    if (!maps) return false;
+  }
+  return true;
 }
 
 absl::StatusOr<bool> InInitUserNamespace() {

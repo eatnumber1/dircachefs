@@ -682,8 +682,7 @@ std::vector<CaseSpec> BuildCases() {
 // records, with what native and the mount answered when they were pinned:
 // K2d moves each into Divergences() with the exact results.
 //
-// Not here: the write family's namespaced CAP_FSETID price is already a row
-// of Divergences(), and the prices of callers needing setup (a daemon
+// Not here: the prices of callers needing setup (a daemon
 // without CAP_SYS_PTRACE, a caller outside the pid namespace, an io_uring
 // worker) are K2e's.
 struct PendingDivergence {

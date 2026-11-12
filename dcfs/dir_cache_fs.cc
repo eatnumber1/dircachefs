@@ -890,7 +890,17 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
   // kernel happened to pass, and backing::SetAttr reopens the inode by
   // handle for whatever access each change needs (even when this inode has
   // a shared, possibly O_RDWR, backing fd open).
-  RETURN_IF_ERROR(RequireAttr(id).status());
+  ASSIGN_OR_RETURN(cache::CachedAttr current, RequireAttr(id));
+  if ((to_set & FUSE_SET_ATTR_KILL_PRIV) != 0) {
+    // What the removal clears depends on CAP_FSETID in the caller's own
+    // user namespace too (setgid stays for a holder over this inode's
+    // owner and group, as natively): docs/design.md, "Caller credentials".
+    // (A removed object, above, keeps the init namespace's rule.)
+    // An unverifiable caller is taken as lacking it: the safe side.
+    caller.cap_fsetid_over_inode = req.CallerHasNamespacedCapFsetidOver(
+                                          current.st.st_uid, current.st.st_gid)
+                                       .value_or(false);
+  }
 
   // Phase 1 of the write-through rule (see backing.cc's file comment):
   // mark the cached attributes, and the xattrs the backing filesystem
