@@ -1645,8 +1645,24 @@ class StopNowIdentityTest(unittest.TestCase):
         self.assertIn("recall: at best 37 of 41", why)
 
 
-IDENTITY_HEADER = ("entry\ttotal\tactive\tquantization\troute\teffort\t"
-                   "source\n")
+# The identity's columns (Main msgs 693, 694): the model, the serving
+# variables that change its output, each with its source, and the route
+# only as a label.
+IDENTITY_COLUMNS = ("entry", "total", "active", "size_source", "precision",
+                    "precision_source", "context", "context_source",
+                    "effort", "effort_source", "route")
+IDENTITY_HEADER = "\t".join(IDENTITY_COLUMNS) + "\n"
+
+
+def identity_row(entry="o/m", **values):
+    """A table row for `entry`: complete unless `values` says otherwise."""
+    row = {"total": "428B", "active": "23B", "size_source": "model card",
+           "precision": "BF16", "precision_source": "endpoint page",
+           "context": "131072", "context_source": "model page",
+           "effort": "high", "effort_source": "the entry's variant",
+           "route": "o"}
+    row.update(entry=entry, **values)
+    return "\t".join(row[c] for c in IDENTITY_COLUMNS) + "\n"
 
 
 class ModelIdentityTest(unittest.TestCase):
@@ -1659,45 +1675,56 @@ class ModelIdentityTest(unittest.TestCase):
         return path
 
     def test_a_dense_model_on_record(self):
-        path = self.table(
-            "y/q#medium\t27.32B\tdense\tQ4_K_M GGUF\tyubaba llama.cpp\t"
-            "medium\tGGUF header\n")
+        path = self.table(identity_row(
+            "y/q#medium", total="27.32B", active="dense",
+            precision="Q4_K_M GGUF", context="131072", effort="medium",
+            route="yubaba llama.cpp"))
         identity, why = screen_driver.model_identity(path, "y/q#medium")
         self.assertIsNone(why)
-        self.assertEqual("y/q#medium [27.32B dense; Q4_K_M GGUF; "
-                         "route yubaba llama.cpp; effort medium]", identity)
+        self.assertEqual("y/q#medium [27.32B dense; precision Q4_K_M GGUF; "
+                         "context 131072; effort medium; route yubaba "
+                         "llama.cpp]", identity)
 
     def test_a_mixture_of_experts_names_its_active_parameters(self):
-        path = self.table(
-            "o/m\t428B\t23B\tBF16\tminimax\tdefault\tmodel card\n")
-        identity, why = screen_driver.model_identity(path, "o/m")
+        identity, why = screen_driver.model_identity(
+            self.table(identity_row()), "o/m")
         self.assertIsNone(why)
         self.assertIn("428B total, 23B active", identity)
 
+    def test_an_unknown_value_is_on_record_as_unknown(self):
+        # Unknown is written as unknown, never guessed (Main msg 694).
+        identity, why = screen_driver.model_identity(
+            self.table(identity_row(precision="unknown",
+                                    context="unknown")), "o/m")
+        self.assertIsNone(why)
+        self.assertIn("precision unknown; context unknown", identity)
+
+    def test_undisclosed_is_written_as_unknown(self):
+        identity, why = screen_driver.model_identity(
+            self.table(identity_row(precision="undisclosed")), "o/m")
+        self.assertIsNone(identity)
+        self.assertIn("precision says undisclosed: write unknown", why)
+
     def test_a_model_off_the_record_has_no_identity(self):
-        path = self.table(
-            "o/m\t428B\t23B\tBF16\tminimax\tdefault\tmodel card\n")
+        path = self.table(identity_row())
         identity, why = screen_driver.model_identity(path, "o/other")
         self.assertIsNone(identity)
         self.assertIn("o/other is not in", why)
         self.assertIn(path, why)
 
     def test_a_blank_field_is_no_identity(self):
-        for field, row in (
-                ("quantization", "o/m\t428B\t23B\t\tminimax\thigh\tcard\n"),
-                ("source", "o/m\t428B\t23B\tBF16\tminimax\thigh\t\n"),
-                ("effort", "o/m\t428B\t23B\tBF16\tminimax\t \tcard\n")):
+        # Every value cites its source (Main msg 694).
+        for field in IDENTITY_COLUMNS[1:]:
             with self.subTest(field=field):
                 identity, why = screen_driver.model_identity(
-                    self.table(row), "o/m")
+                    self.table(identity_row(**{field: " "})), "o/m")
                 self.assertIsNone(identity)
                 self.assertIn(f"no {field}", why)
 
     def test_a_duplicate_row_is_no_identity(self):
-        # Two rows of one entry would be two identities for one result.
-        path = self.table(
-            "o/m\t428B\t23B\tBF16\tminimax\thigh\tcard\n"
-            "o/m\t428B\t23B\tFP8\tminimax\thigh\tcard\n")
+        # Two rows of one entry would be two identities for one result;
+        # a model served two ways is two entries (Main msg 694).
+        path = self.table(identity_row() + identity_row(precision="FP8"))
         identity, why = screen_driver.model_identity(path, "o/m")
         self.assertIsNone(identity)
         self.assertIn("o/m has 2 rows in", why)
@@ -1746,13 +1773,15 @@ class CheckedInIdentityTest(unittest.TestCase):
         identity, _ = screen_driver.model_identity(
             CHECKED_IN_TABLE, "yubaba/qwen3.8-27b#medium")
         self.assertIn("27.32B dense", identity)
-        self.assertIn("Q4_K_M", identity)
+        self.assertIn("precision Q4_K_M", identity)
+        self.assertIn("context 131072", identity)
         self.assertIn("effort medium", identity)
 
 
 class MainIdentityTest(unittest.TestCase):
 
-    IDENTITY = "o/m [1B dense; BF16; route o; effort high]"
+    IDENTITY = ("o/m [1B dense; precision BF16; context 131072; effort "
+                "high; route o]")
 
     def setUp(self):
         d = tempfile.TemporaryDirectory()
@@ -1761,7 +1790,7 @@ class MainIdentityTest(unittest.TestCase):
         self.tools = os.path.join(d.name, "tools")
         write(os.path.join(self.tools, "tools", "agents", "config",
                            "model_identity.tsv"),
-              IDENTITY_HEADER + "o/m\t1B\tdense\tBF16\to\thigh\tcard\n")
+              IDENTITY_HEADER + identity_row(total="1B", active="dense"))
         # A foreman session that keeps the notice --wake sends it.
         self.notice = os.path.join(d.name, "notice.txt")
         write(os.path.join(self.tools, "tools", "agents",
