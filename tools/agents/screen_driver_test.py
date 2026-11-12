@@ -1767,7 +1767,8 @@ class MainIdentityTest(unittest.TestCase):
         write(os.path.join(self.tools, "tools", "agents",
                            "foreman_session.py"),
               "import sys\n"
-              f"open({self.notice!r}, 'w').write(sys.argv[2])\n")
+              f"open({self.notice!r}, 'w', encoding='utf-8')"
+              ".write(sys.argv[2])\n")
         write(os.path.join(d.name, "corpus", "units.tsv"), "")
         self.runs = os.path.join(d.name, "runs")
 
@@ -1792,14 +1793,10 @@ class MainIdentityTest(unittest.TestCase):
         def check(*args, **kwargs):
             calls.append({"identity": kwargs.get("identity")})
             return stop_now_check(*args, **kwargs)
-        with mock.patch.object(screen_driver, "chain_step", chain_step), \
-                mock.patch.object(screen_driver, "stop_now_check", check):
+        with (mock.patch.object(screen_driver, "chain_step", chain_step),
+              mock.patch.object(screen_driver, "stop_now_check", check)):
             code = screen_driver.main(argv, {"HOME": self.d})
         return code, calls
-
-    def read(self, path):
-        with open(path, encoding="utf-8") as f:
-            return f.read()
 
     def test_a_chain_off_the_record_refuses_to_start(self):
         err = io.StringIO()
@@ -1815,11 +1812,11 @@ class MainIdentityTest(unittest.TestCase):
             code, calls = self.main(self.argv("o/m"))
         self.assertEqual(0, code)
         run_log = os.path.join(self.runs, "t1", "run.log")
-        self.assertIn(f"identity: {self.IDENTITY}", self.read(run_log))
+        self.assertIn(f"identity: {self.IDENTITY}", read(run_log))
         self.assertEqual({"identity": self.IDENTITY}, calls[0])
         self.assertEqual(
             screen_driver.end_notice("t1", self.IDENTITY, "stop", run_log),
-            self.read(self.notice))
+            read(self.notice))
 
     def test_a_resume_off_the_record_goes_on(self):
         # The chain started while the entry was on record; a resume that
@@ -1832,7 +1829,7 @@ class MainIdentityTest(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertEqual(2, len(calls))
         self.assertIn("o/gone [identity off the record: o/gone is not in",
-                      self.read(self.notice))
+                      read(self.notice))
 
 
 class EndNoticeTest(unittest.TestCase):
