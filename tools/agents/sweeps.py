@@ -36,6 +36,7 @@ import argparse
 import collections
 import dataclasses
 import datetime
+import hashlib
 import os
 import re
 import shlex
@@ -117,6 +118,11 @@ sweep's script already did and what it left because it could not prove it
 finished. For each item left, say what you can tell about whether it is
 finished (a last commit, a log, a summary.md) and whether to keep it. Also
 read the old foreman run directories it lists.
+
+Facts id: {facts_id}
+Start report.md with the line `FACTS-READ: {facts_id}` once you have read
+the facts below, and with no such line if you could not: a report without
+it is thrown away.
 
 {facts}
 """,
@@ -616,6 +622,15 @@ def findings_of(path):
         return [line.strip() for line in f if line.startswith("FINDING:")]
 
 
+def has_line(path, wanted):
+    """Whether the file at `path` has `wanted` as a whole line."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return any(line.strip() == wanted for line in f)
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
 def write_file(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
@@ -675,8 +690,9 @@ def run_foreman(config, host, run_dir, name, facts, route, lane):
     so a path to the file was "missing" to it (2026-11-08). The job's end
     notice goes to Lamport's inbox, where the run's summary goes: a cron
     launch sets no DCFS_DISPATCHER, and the notice went to the orchestrator."""
+    facts_id = hashlib.sha256(facts.encode("utf-8")).hexdigest()[:12]
     prompt = PREAMBLE.format(repo=config.repo) + TASKS[name].format(
-        facts=facts)
+        facts=facts, facts_id=facts_id)
     prompt_path = os.path.join(run_dir, name + ".prompt.md")
     out_dir = os.path.join(run_dir, name)
     write_file(prompt_path, prompt)
@@ -690,8 +706,15 @@ def run_foreman(config, host, run_dir, name, facts, route, lane):
     rc, _, err = host.run(argv, cwd=lane)
     if rc != 0:
         return True, "foreman exited %d: %s" % (rc, err.strip()[-300:]), []
-    return False, "ok (%s)" % out_dir, findings_of(
-        os.path.join(out_dir, "report.md"))
+    report = os.path.join(out_dir, "report.md")
+    if "{facts_id}" in TASKS[name] and not has_line(
+            report, "FACTS-READ: " + facts_id):
+        # The worker judged input it could not read (F866): its findings
+        # are about nothing, and a quiet "ok" hid that for days.
+        return True, ("the worker did not read its facts (no FACTS-READ: "
+                      "%s line in %s): its report is not taken" % (
+                          facts_id, report)), []
+    return False, "ok (%s)" % out_dir, findings_of(report)
 
 
 def dry_run_listing(names, plan, out):
@@ -739,6 +762,7 @@ def run_set(config, host, which, dry_run, out):
     lines = ["# Sweeps %s %s" % (which, config.today), "",
              "Pool: " + pool_line, ""]
     total = 0
+    failures = 0
     for name in names:
         lines.append("## " + name)
         if no_lane:
@@ -755,6 +779,7 @@ def run_set(config, host, which, dry_run, out):
                       + ["Left because busy (the next sweep looks again):"]
                       + ["- " + b for b in busy] + [""])
         lines += ["Job: " + status, ""] + found + mine + [""]
+        failures += bool(failed)
         total += len(found) + len(mine)
         # The script's own findings do not depend on the job having run.
         if found or mine:
@@ -769,7 +794,10 @@ def run_set(config, host, which, dry_run, out):
     # hears only exceptions.
     host.run(["python3", "-I", os.path.join(HERE, "foreman_session.py"),
               config.lamport_state,
-              "%s: %d findings, summary %s" % (which, total, summary)])
+              "%s: %d findings%s, summary %s" % (
+                  which, total,
+                  ", %d job failed" % failures if failures else "",
+                  summary)])
 
 
 def parse_args(argv):
