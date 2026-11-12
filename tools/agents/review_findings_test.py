@@ -316,6 +316,19 @@ class ReviewFindingsTest(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         self.assertEqual(rows[0][0], "should")
 
+  def test_add_keeps_a_bare_bar_in_its_field_when_nothing_is_empty(self):
+    exit_code, rows = self._add_block(
+        "nit | docs | none | b.md:1 | a|b | no | open\n")
+    self.assertEqual(exit_code, 0)
+    self.assertEqual(rows[0][4], "a|b")
+
+  def test_add_splits_a_bare_bar_on_a_line_with_an_empty_field(self):
+    # "| |" makes every "|" a split, so "a|b" is two fields: eight in all.
+    exit_code, rows = self._add_block(
+        "nit | docs | | b.md:1 | a|b | no | open\n")
+    self.assertEqual(exit_code, 1)
+    self.assertEqual(rows, [])
+
   def test_add_counts_every_field_of_a_line_with_too_many(self):
     stderr = io.StringIO()
     exit_code = review_findings.main(

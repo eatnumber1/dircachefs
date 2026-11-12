@@ -4396,10 +4396,11 @@ severity | category | rule | file | summary | mechanizable | outcome
 
 `add` reads it with the grammar `slice_score` uses (F847): the severity in any
 case, after a list marker (`- `, `1. `, `* `) if there is one, and a finding
-wrapped over indented lines as one line until it has its seven fields. A bare
-`|` inside a field stays in it; `| |` is an empty field (`docs | | b.md` has an
-empty field between `docs` and `b.md`). An indented line after a complete
-finding is an error.
+wrapped over indented lines as one line until it has its seven fields. Fields
+split at ` | `; a bare `|` stays in its field only if that gives seven fields
+and none is empty. Otherwise every `|` is a split, so `| |` is an empty field
+and a bare `|` elsewhere on that line splits too. An indented line after a
+complete finding is an error.
 
 - `severity`: `blocker`, `should`, `nit`, `none` ('none' records a review
   that found nothing).
