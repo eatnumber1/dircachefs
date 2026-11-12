@@ -442,9 +442,9 @@ TEST(CallerCapabilitiesTest,
                         return done;
                       }),
       IsOkAndHolds("ok ok "));
-  for (const FileDescriptor &fd : held) {
-    ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstat(fd));
-    EXPECT_EQ(st.st_mode & kModeBits, 02666u);
+  for (size_t i = 0; i < held.size(); ++i) {
+    ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstat(held[i]));
+    EXPECT_EQ(st.st_mode & kModeBits, 02666u) << (i == 0 ? "native" : "mount");
   }
 }
 
@@ -472,9 +472,9 @@ TEST(CallerCapabilitiesTest, ANamespacedHolderKeepsSetgidOnAnUnlinkedOpenFile) {
                                 return done;
                               }),
               IsOkAndHolds("ok ok "));
-  for (const FileDescriptor &fd : held) {
-    ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstat(fd));
-    EXPECT_EQ(st.st_mode & kModeBits, 02666u);
+  for (size_t i = 0; i < held.size(); ++i) {
+    ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstat(held[i]));
+    EXPECT_EQ(st.st_mode & kModeBits, 02666u) << (i == 0 ? "native" : "mount");
   }
 }
 

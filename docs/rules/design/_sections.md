@@ -1663,10 +1663,10 @@ kernel sends with it:
   off, so the open arrives as the truncate's SETATTR, with the flag
   (`ANamespacedCapFsetidHolderKeepsSetgidOnAnOTruncOpen`), and so is a
   truncate of a removed object
-  (`ANamespacedHolderKeepsSetgidOnATruncateOfARemovedObject`). dcfs obeys the flag both ways, whatever the
-  uid: the ftruncate, keeping `CAP_FSETID`, clears nothing, and with the
-  flag dcfs then clears,
-  as root, what that caller's write clears (`FUSE_SET_ATTR_KILL_PRIV`,
+  (`ANamespacedHolderKeepsSetgidOnATruncateOfARemovedObject`). dcfs
+  obeys the flag both ways, whatever the uid: the ftruncate, keeping
+  `CAP_FSETID`, clears nothing, and with the flag dcfs then clears, as
+  root, what that caller's write clears (`FUSE_SET_ATTR_KILL_PRIV`,
   `SuidgidClearedByWrite`, below), making no chmod where neither bit is
   set, as every truncate by such a caller carries the flag. A chown of a
   non-directory that changes its owner or group arrives with
