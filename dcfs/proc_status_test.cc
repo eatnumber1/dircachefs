@@ -118,5 +118,37 @@ TEST(ProcStatusTest, AThreadThatExitedIsUnreadable) {
   EXPECT_THAT(SharesMyUserNamespace(gone), Not(IsOk()));
 }
 
+// The ids of a user namespace's map file that are ids of the reader's
+// namespace ("inside outside count", user_namespaces(7)): the outside column.
+TEST(ProcStatusTest, AnIdMapMapsTheOutsideIdsOfItsRanges) {
+  constexpr char kMap[] =
+      "         0          0          1\n      2000       2000          1\n";
+  EXPECT_THAT(IdMapMaps(kMap, 0), IsOkAndHolds(true));
+  EXPECT_THAT(IdMapMaps(kMap, 2000), IsOkAndHolds(true));
+  EXPECT_THAT(IdMapMaps(kMap, 1), IsOkAndHolds(false));
+  EXPECT_THAT(IdMapMaps(kMap, 2001), IsOkAndHolds(false));
+  constexpr char kShifted[] = "0 100000 65536\n";
+  EXPECT_THAT(IdMapMaps(kShifted, 100000), IsOkAndHolds(true));
+  EXPECT_THAT(IdMapMaps(kShifted, 165535), IsOkAndHolds(true));
+  EXPECT_THAT(IdMapMaps(kShifted, 165536), IsOkAndHolds(false));
+  EXPECT_THAT(IdMapMaps(kShifted, 0), IsOkAndHolds(false));
+  // The init namespace's own map, to the last id.
+  constexpr char kInit[] = "0 0 4294967295\n";
+  EXPECT_THAT(IdMapMaps(kInit, 4294967294u), IsOkAndHolds(true));
+  EXPECT_THAT(IdMapMaps("", 0), IsOkAndHolds(false));
+  EXPECT_THAT(IdMapMaps("0 zero 1\n", 0), Not(IsOk()));
+  EXPECT_THAT(IdMapMaps("0 0\n", 0), Not(IsOk()));
+}
+
+// This process's user namespace is the init one: it maps every id. A thread
+// that exited has no map files.
+TEST(ProcStatusTest, ATaskMapsIdsThroughItsMapFiles) {
+  EXPECT_THAT(TaskMapsUidAndGid(syscalls::getpid(), 0, 2000),
+              IsOkAndHolds(true));
+  std::promise<pid_t> tid;
+  std::thread([&] { tid.set_value(syscalls::gettid()); }).join();
+  EXPECT_THAT(TaskMapsUidAndGid(tid.get_future().get(), 0, 0), Not(IsOk()));
+}
+
 }  // namespace
 }  // namespace dcfs

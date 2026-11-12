@@ -4,6 +4,7 @@
 
 #include <sys/types.h>
 
+#include <cstdint>
 #include <string_view>
 #include <vector>
 
@@ -43,6 +44,19 @@ absl::StatusOr<ProcCredentials> ReadProcCredentials(pid_t tid);
 // (cap_ptrace_access_check, security/commoncap.c:164 (Linux v7.3-rc7)); then
 // this fails.
 absl::StatusOr<bool> SharesMyUserNamespace(pid_t tid);
+
+// Whether `outer_id` is an id of the reader's user namespace that the map
+// `map_text` (a uid_map or gid_map file's contents: lines of "inside outside
+// count", user_namespaces(7)) maps into its namespace: that is, whether it
+// lies in the outside column's range of some line.
+absl::StatusOr<bool> IdMapMaps(std::string_view map_text, uint32_t outer_id);
+
+// Whether the user namespace of thread `tid` maps both `uid` and `gid` (ids
+// of this process's namespace, the init one): the inode ids are mapped
+// there, which, with a capability held in that namespace, is the kernel's
+// capable_wrt_inode_uidgid (fs/inode.c:3035-3043 (Linux v7.3-rc7)). Reads
+// /proc/<tid>/task/<tid>/uid_map and gid_map, which any reader may open.
+absl::StatusOr<bool> TaskMapsUidAndGid(pid_t tid, uid_t uid, gid_t gid);
 
 // Whether this process runs in the init user namespace: its
 // /proc/self/ns/user is the nsfs inode USER_NS_INIT_INO
