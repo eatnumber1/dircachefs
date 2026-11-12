@@ -18,6 +18,7 @@ cc_binary(
         "//dcfs:backing_syscalls",
         "//dcfs:status",
         "//dcfs:fd_raw",
+        "//dcfs:escape",
         "//dcfs/testonly:status_wire",
         "//dcfs/testonly:files",
         "@absl//absl/status",

@@ -140,7 +140,7 @@ def resolve_mem(mem, asan_mem, default, asan_default):
         fail(refusal)
     return mem, asan_mem
 
-def qemu_test(name, guest_script, size = None, timeout = None, disks = [], rootfs = None, mem = None, asan_mem = None, modules = [], kernel_failure = None, plain_dcfs = False, power_cut = [], cmdline = "", checked_dcfs = False, tags = [], cpus = E2E_CPUS, systemd_image = None, boots = 1, ram_disks = False, target_compatible_with = []):
+def qemu_test(name, guest_script, size = None, timeout = None, disks = [], rootfs = None, mem = None, asan_mem = None, modules = [], kernel_failure = None, plain_dcfs = False, power_cut = [], cmdline = "", checked_dcfs = False, tags = [], cpus = E2E_CPUS, systemd_image = None, boots = 1, ram_disks = False, target_compatible_with = [], read_attribution = False):
     """Declares a QEMU end-to-end test.
 
     Args:
@@ -148,6 +148,7 @@ def qemu_test(name, guest_script, size = None, timeout = None, disks = [], rootf
         guest_script: label of the guest/*.sh script to run inside the
             guest (must already be baked into :initramfs, i.e. matched by
             the guest/*.sh glob in this package's initramfs genrule).
+        read_attribution: report per-file ext4 reads without changing budgets.
         disks: list of (device, fstype, size) tuples, e.g.
             ("vdb", "ext4", "256M"). device is a /dev/vd<letter> name
             (a virtio-blk disk) or a /dev/sd<letter> one (a SCSI disk
@@ -255,6 +256,8 @@ def qemu_test(name, guest_script, size = None, timeout = None, disks = [], rootf
 
     kernel_failure_args = ["--expect-kernel-failure", guest_script.split("/")[-1]] if kernel_failure else []
     power_cut_args = ["--power-cut", ",".join(power_cut)] if power_cut else []
+    if read_attribution:
+        cmdline += " dcfs_read_attribution=1"
     power_cut_args += ["--cmdline", "'" + cmdline + "'"] if cmdline else []
 
     ram_disks_data = ["//test/qemu:fstools_cpio"] if ram_disks else []
@@ -315,6 +318,8 @@ def qemu_test(name, guest_script, size = None, timeout = None, disks = [], rootf
     resource_tags = ["cpu:%d" % cpus, "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB)]
 
     initramfs = initramfs_for(size, plain_dcfs, checked_dcfs)
+    if read_attribution:
+        initramfs = ":initramfs_read_attribution"
     # Under `bazel coverage`, the dcfs that wrote the profiles: the one this
     # guest boots.
     cov_objects = [
@@ -376,7 +381,8 @@ def qemu_test_matrix(
         checked_dcfs = False,
         tags = [],
         cpus = E2E_CPUS,
-        ram_disks = False):
+        ram_disks = False,
+        read_attribution = False):
     """Declares one qemu_test per backing filesystem in `fstypes`.
 
     Args:
@@ -404,6 +410,7 @@ def qemu_test_matrix(
         cpus: same as qemu_test.
         tags: same as qemu_test.
         ram_disks: same as qemu_test.
+        read_attribution: enable read diagnostics on the ext4 variant only.
         fstypes: filesystems to generate variants for, in order; the first
             is what plain "<name>" aliases to.
     """
@@ -434,6 +441,7 @@ def qemu_test_matrix(
             tags = tags,
             cpus = cpus,
             ram_disks = ram_disks,
+            read_attribution = read_attribution and fstype == "ext4",
         )
     native.alias(
         name = name,

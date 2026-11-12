@@ -25,6 +25,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/escape.h"
 #include "dcfs/fd_raw.h"
 #include "dcfs/status.h"
 #include "dcfs/testonly/files.h"
@@ -215,7 +216,10 @@ absl::Status Start(std::string_view devices, std::string_view cgroup,
       "dentry.d_name",       "qstr.name",
       "qstr.name",           "enum.BIO_CGROUP_ACCT",
       "enum.REQ_OP_DISCARD", "enum.__REQ_META",
-      "ext4_io_end.inode"};
+      "ext4_io_end.inode",   "bio.bi_io_vec",
+      "bio_vec.bv_page",     "page.mapping",
+      "address_space.host",  "inode.i_mode",
+      "page.compound_head"};
   for (size_t i = 0; i < fields.size(); ++i) {
     if (!layout.contains(fields[i]))
       return dcfs::InvalidArgumentErrorBuilder()
@@ -243,9 +247,9 @@ absl::Status Start(std::string_view devices, std::string_view cgroup,
   ASSIGN_OR_RETURN(maps[1], Map(BPF_MAP_TYPE_HASH, sizeof(uint32_t),
                                 sizeof(uint64_t), entries));
   ASSIGN_OR_RETURN(maps[2], Map(BPF_MAP_TYPE_HASH, sizeof(CostKey),
-                                sizeof(uint64_t), entries));
+                                sizeof(CostName), entries));
   ASSIGN_OR_RETURN(maps[3], Map(BPF_MAP_TYPE_HASH, sizeof(CostKey),
-                                sizeof(uint64_t), entries));
+                                sizeof(CostSum), entries));
   ASSIGN_OR_RETURN(
       maps[4], Map(BPF_MAP_TYPE_ARRAY, sizeof(uint32_t), sizeof(uint64_t), 1));
   const uint32_t zero = 0;
@@ -313,6 +317,9 @@ absl::Status Finish(Maps &maps, std::vector<dcfs::FileDescriptor> &events,
                                      kTracing, "/kprobe_profile")));
   RETURN_IF_ERROR(dcfs::cost::CheckProbeProfile(profile));
   dcfs::cost::Attribution result;
+  CostSum raw_reads = {};
+  CostSum file_reads = {};
+  std::string writes;
   CostKey previous = {};
   bool first = true;
   while (true) {
@@ -324,23 +331,55 @@ absl::Status Finish(Maps &maps, std::vector<dcfs::FileDescriptor> &events,
     auto status = Bpf(BPF_MAP_GET_NEXT_KEY, attr);
     if (!status.ok() && dcfs::StatusToErrno(status.status()) == ENOENT) break;
     RETURN_IF_ERROR(status.status());
-    uint64_t bytes = 0;
-    RETURN_IF_ERROR(Lookup(maps[3], &next, &bytes));
+    CostSum sum = {};
+    RETURN_IF_ERROR(Lookup(maps[3], &next, &sum));
+    const uint64_t bytes = sum.bytes;
     if (next.inode == 0) {
-      result.raw_bytes += bytes;
+      if (next.read) {
+        raw_reads.bytes += bytes;
+        raw_reads.count += sum.count;
+      } else {
+        result.raw_bytes += bytes;
+      }
     } else {
-      uint64_t named = 0;
-      const absl::Status found = Lookup(maps[2], &next, &named);
+      CostName named = {};
+      CostKey name_key = next;
+      name_key.read = 0;
+      const absl::Status found = Lookup(maps[2], &name_key, &named);
       if (!found.ok() && !absl::IsNotFound(found)) return found;
-      if (found.ok()) result.excluded_bytes += bytes;
-      absl::StrAppend(&result.ledger, next.dev >> 20, ":",
-                      next.dev & ((1U << 20) - 1), "\t", next.inode, "\t",
-                      next.generation, "\t", found.ok() ? "-shm" : "<counted>",
-                      "\t", bytes, "\n");
+      const std::string file = absl::StrCat(
+          next.dev >> 20, ":", next.dev & ((1U << 20) - 1), "/", next.inode,
+          "/", next.generation, "/",
+          found.ok() ? dcfs::EscapeBytes(named.name) : "<unknown>");
+      if (next.read) {
+        // Inode identity survives rename and disconnected handle opens. The
+        // basename is diagnostic only, never a path used to reopen the file.
+        dcfs::cost::AddReadBio(result, found.ok() ? file : "", bytes, false,
+                               sum.count);
+        file_reads.bytes += bytes;
+        file_reads.count += sum.count;
+      } else {
+        absl::StrAppend(&writes, "COST-FILE-WRITE file=", file,
+                        " bytes=", bytes, " count=", sum.count, "\n");
+        if (found.ok() && named.shm) result.excluded_bytes += bytes;
+        absl::StrAppend(&result.ledger, next.dev >> 20, ":",
+                        next.dev & ((1U << 20) - 1), "\t", next.inode, "\t",
+                        next.generation, "\t", named.shm ? "-shm" : "<counted>",
+                        "\t", bytes, "\n");
+      }
     }
     previous = next;
     first = false;
   }
+  dcfs::cost::AddReadBio(result, "", raw_reads.bytes - file_reads.bytes, false,
+                         raw_reads.count - file_reads.count);
+  std::string reads = absl::StrCat("raw_read_bytes=", raw_reads.bytes,
+                                   " raw_reads=", raw_reads.count, "\n");
+  for (const auto &[file, sum] : result.reads)
+    absl::StrAppend(&reads, "COST-FILE-READ file=", file, " bytes=", sum.bytes,
+                    " count=", sum.count, "\n");
+  RETURN_IF_ERROR(Write("/tmp/cost-file-reads", reads, O_CREAT | O_TRUNC));
+  RETURN_IF_ERROR(Write("/tmp/cost-file-details", writes, O_CREAT | O_TRUNC));
   RETURN_IF_ERROR(Write("/tmp/cost-file-writes",
                         absl::StrCat("raw_bytes=", result.raw_bytes,
                                      "\nexcluded_bytes=", result.excluded_bytes,

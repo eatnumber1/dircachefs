@@ -10,6 +10,8 @@ static void *(*const lookup)(void *, const void *) = (void *)1;
 static long (*const update)(void *, const void *, const void *,
                             u64) = (void *)2;
 static long (*const read_kernel)(void *, u32, const void *) = (void *)113;
+static long (*const read_string)(void *, u32, const void *) = (void *)115;
+static u64 (*const current_cgroup)(void) = (void *)80;
 
 #define INLINE static __attribute__((always_inline)) inline
 
@@ -35,6 +37,15 @@ INLINE u32 word(u64 base, u32 offset) {
   return value;
 }
 
+// Read-side ownership is best effort: an unavailable mapping is explicitly
+// unattributed, never an error in the existing write-budget collector.
+INLINE u64 read_pointer(u64 base, u32 offset) {
+  u64 value = 0;
+  if (!base || read_kernel(&value, sizeof(value), (void *)(base + offset)))
+    return 0;
+  return value;
+}
+
 INLINE struct CostConfig *config(void) {
   u32 zero = 0;
   return lookup((void *)kCostMapConfig, &zero);
@@ -43,19 +54,22 @@ INLINE struct CostConfig *config(void) {
 INLINE void add(struct CostKey *key, u64 bytes) {
   // Documentation/bpf/map_hash.rst, "Examples": atomic sums, no LRU
   // eviction. Unlike the illustrative example, handle *every* insert error.
-  u64 *value = lookup((void *)kCostMapSums, key);
+  struct CostSum *value = lookup((void *)kCostMapSums, key);
   if (value) {
-    __sync_fetch_and_add(value, bytes);
+    __sync_fetch_and_add(&value->bytes, bytes);
+    __sync_fetch_and_add(&value->count, 1);
     return;
   }
-  long error = update((void *)kCostMapSums, key, &bytes, 1);  // BPF_NOEXIST
+  struct CostSum initial = {bytes, 1};
+  long error = update((void *)kCostMapSums, key, &initial, 1);  // BPF_NOEXIST
   if (!error) return;
   // EEXIST means another CPU initialized the entry. Entries are never deleted
   // during collection; one lookup resolves that race, without a retry loop.
   if (error == -17) {
     value = lookup((void *)kCostMapSums, key);
     if (value) {
-      __sync_fetch_and_add(value, bytes);
+      __sync_fetch_and_add(&value->bytes, bytes);
+      __sync_fetch_and_add(&value->count, 1);
       return;
     }
   }
@@ -78,17 +92,17 @@ __attribute__((section("file_open"))) int on_file_open(u64 *regs) {
   }
   // Linux arch/x86/include/asm/ptrace.h, pt_regs: di is the 15th u64.
   u64 file = regs[14];
+  if (current_cgroup() != c->cgroup) return 0;
   struct CostKey key = identity(pointer(file, c->offsets[kFileInode]), c);
-  if (!lookup((void *)kCostMapDevices, &key.dev)) return 0;
   u64 name = pointer(file, c->offsets[kFileDentry]) + c->offsets[kDentryName];
   u32 length = word(name, c->offsets[kNameLength]);
   // Four literal bytes in SQLite's '-shm' suffix, independent of filename
   // delimiters, locale or the trace formatter's string truncation.
-  if (length < 4) return 0;
-  u32 suffix = word(pointer(name, c->offsets[kNamePointer]) + length - 4, 0);
-  if (suffix != 0x6d68732d) return 0;
-  u64 one = 1;
-  if (update((void *)kCostMapNames, &key, &one, 0)) lost();  // BPF_ANY
+  struct CostName value = {};
+  u64 text = pointer(name, c->offsets[kNamePointer]);
+  if (length >= 4) value.shm = word(text + length - 4, 0) == 0x6d68732d;
+  if (read_string(value.name, sizeof(value.name), (void *)text) < 0) lost();
+  if (update((void *)kCostMapNames, &key, &value, 0)) lost();  // BPF_ANY
   return 0;
 }
 
@@ -101,7 +115,8 @@ __attribute__((section("bio_queue"))) int on_bio_queue(u64 *regs) {
   u64 bio = regs[14];
   u32 op = word(bio, c->offsets[kBioOp]);
   // Linux blk-cgroup.c, blk_cgroup_io_type: discard, then op_is_write.
-  if (!(op & 1) || (op & 255) == c->offsets[kDiscardOp]) return 0;
+  if ((op & 255) != 0 && (!(op & 1) || (op & 255) == c->offsets[kDiscardOp]))
+    return 0;
   u16 flags = 0;
   if (read_kernel(&flags, sizeof(flags),
                   (void *)(bio + c->offsets[kBioFlags]))) {
@@ -116,11 +131,41 @@ __attribute__((section("bio_queue"))) int on_bio_queue(u64 *regs) {
       c->cgroup)
     return 0;
   struct CostKey key = {};
+  key.read = (op & 255) == 0;
   key.dev =
       word(pointer(bio, c->offsets[kBioDevice]), c->offsets[kDeviceNumber]);
   if (!lookup((void *)kCostMapDevices, &key.dev)) return 0;
   u64 bytes = word(bio, c->offsets[kBioSize]);
   add(&key, bytes);  // inode zero is the raw per-device io.stat charge.
+  if (key.read) {
+    // ext4_mpage_readpages (Linux v6.18.60 fs/ext4/readpage.c:351-371)
+    // builds a bio from one inode's folios. DM's __map_bio replaces end_io
+    // (drivers/md/dm.c:1413), so use page ownership, not the callback.
+    if ((op & (1U << c->offsets[kMetadataBit])) || !bytes) return 0;
+    u64 page = read_pointer(read_pointer(bio, c->offsets[kBioVectors]),
+                            c->offsets[kVectorPage]);
+    // include/linux/page-flags.h:282 (Linux v6.18.60), _compound_head:
+    // tail pointers have bit 0 set.
+    u64 head = read_pointer(page, c->offsets[kPageHead]);
+    if (head & 1) page = head - 1;
+    u64 mapping = read_pointer(page, c->offsets[kPageMapping]);
+    // include/linux/page-flags.h:717 (Linux v6.18.60), FOLIO_MAPPING_FLAGS:
+    // anonymous/KSM mappings are tagged, not address_space pointers.
+    if (!mapping || (mapping & 3)) return 0;
+    u64 inode = read_pointer(mapping, c->offsets[kMappingHost]);
+    u16 mode = 0;
+    if (read_kernel(&mode, sizeof(mode),
+                    (void *)(inode + c->offsets[kInodeMode]))) {
+      return 0;
+    }
+    // UAPI stat.h S_IFMT/S_IFREG: block-device page cache is metadata,
+    // not the backing or database file whose lookup caused that I/O.
+    if ((mode & 0170000) != 0100000) return 0;
+    key = identity(inode, c);
+    key.read = 1;
+    add(&key, bytes);
+    return 0;
+  }
   if ((op & (1U << c->offsets[kMetadataBit])) ||
       pointer(bio, c->offsets[kBioEndIo]) != c->ext4_end_io)
     return 0;

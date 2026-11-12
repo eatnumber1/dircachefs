@@ -29,6 +29,12 @@ enum CostOffset {
   kDiscardOp,
   kMetadataBit,
   kExt4IoEndInode,
+  kBioVectors,
+  kVectorPage,
+  kPageMapping,
+  kMappingHost,
+  kInodeMode,
+  kPageHead,
   kOffsetCount
 };
 
@@ -42,6 +48,20 @@ struct CostKey {
   unsigned int dev;
   unsigned int generation;
   unsigned long long inode;
+  unsigned int read;
+  unsigned int reserved;
+};
+
+struct CostSum {
+  unsigned long long bytes;
+  unsigned long long count;
+};
+
+struct CostName {
+  unsigned long long shm;
+  // Diagnostic basename cap, including NUL. The complete device/inode/
+  // generation identity is independent of this possibly truncated label.
+  char name[128];
 };
 
 // LD_IMM64 placeholders relocated to BPF_PSEUDO_MAP_FD by the small loader.

@@ -118,7 +118,8 @@ absl::StatusOr<Layout> ReadLayout(std::string_view btf, std::string_view base) {
       "bio",      "bvec_iter",   "block_device",
       "blkcg_gq", "blkcg",       "cgroup_subsys_state",
       "cgroup",   "kernfs_node", "path",
-      "dentry",   "qstr",        "ext4_io_end"};
+      "dentry",   "qstr",        "ext4_io_end",
+      "bio_vec",  "page",        "address_space"};
   absl::flat_hash_set<std::string_view> enums = {
       "BIO_CGROUP_ACCT", "REQ_OP_DISCARD", "__REQ_META"};
   Layout result;
@@ -263,6 +264,15 @@ absl::Status CheckAggregationErrors(uint64_t errors) {
     return absl::StatusBuilder(absl::StatusCode::kDataLoss)
            << "cost aggregation kernel errors: " << errors;
   return absl::OkStatus();
+}
+
+void AddReadBio(Attribution &result, std::string_view file, uint64_t bytes,
+                bool metadata, uint64_t count) {
+  auto &sum =
+      result
+          .reads[std::string(metadata || file.empty() ? "unattributed" : file)];
+  sum.bytes += bytes;
+  sum.count += count;
 }
 
 absl::StatusOr<Attribution> ReadCostLedger(std::string_view ledger) {

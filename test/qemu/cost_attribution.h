@@ -25,7 +25,16 @@ struct Attribution {
   // Per-file sums: device, inode, generation, exclusion class, bytes.
   // Shared filesystem metadata remains in raw_bytes, never excluded.
   std::string ledger;
+  struct ReadCounts {
+    uint64_t bytes = 0;
+    uint64_t count = 0;
+  };
+  absl::flat_hash_map<std::string, ReadCounts> reads;
 };
+
+// Empty identity and metadata never acquire a file attribution.
+void AddReadBio(Attribution &result, std::string_view file, uint64_t bytes,
+                bool metadata = false, uint64_t count = 1);
 
 // Fail closed: a partial attribution must never reduce a budget counter.
 absl::Status CheckProbeProfile(std::string_view profile);

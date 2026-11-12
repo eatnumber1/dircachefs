@@ -103,6 +103,10 @@ absl::Status Run(int argc, char **argv) {
   if (!helper.ok() && !absl::IsNotFound(helper.status()))
     return helper.status();
   const bool attribute = helper.ok() && !devices.empty();
+  ASSIGN_OR_RETURN(auto cmdline,
+                   dcfs::testonly::ReadFileToString("/proc/cmdline"));
+  const bool reads_only =
+      cmdline.find("dcfs_read_attribution=1") != std::string::npos;
   if (std::string_view(argv[1]) == "counts") {
     if (attribute) {
       ASSIGN_OR_RETURN(auto st,
@@ -126,12 +130,22 @@ absl::Status Run(int argc, char **argv) {
     ASSIGN_OR_RETURN(auto ledger,
                      dcfs::testonly::ReadFileToString("/tmp/cost-file-writes"));
     ASSIGN_OR_RETURN(auto result, dcfs::cost::ReadCostLedger(ledger));
-    RETURN_IF_ERROR(dcfs::cost::ReconcileWrites(result, io["wbytes"]));
-    excluded = result.excluded_bytes;
+    if (!reads_only) {
+      RETURN_IF_ERROR(dcfs::cost::ReconcileWrites(result, io["wbytes"]));
+      excluded = result.excluded_bytes;
+    }
     absl::FPrintF(
         stderr,
         "COST-ATTRIBUTION raw_write_bytes=%u sqlite_wal_index_bytes=%u\n",
         result.raw_bytes, excluded);
+    ASSIGN_OR_RETURN(auto reads,
+                     dcfs::testonly::ReadFileToString("/tmp/cost-file-reads"));
+    absl::FPrintF(stderr, "%s", reads);
+    ASSIGN_OR_RETURN(auto writes, dcfs::testonly::ReadFileToString(
+                                      "/tmp/cost-file-details"));
+    absl::FPrintF(stderr, "%s", writes);
+    absl::FPrintF(stderr, "COST-READ-CGROUP bytes=%u count=%u\n", io["rbytes"],
+                  io["rios"]);
   }
   ASSIGN_OR_RETURN(auto counts, Counts(disks));
   std::vector<std::string_view> before =
