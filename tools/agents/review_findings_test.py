@@ -265,6 +265,36 @@ class ReviewFindingsTest(unittest.TestCase):
     self.assertNotEqual(exit_code, 0)
     self.assertIn("fields", stderr.getvalue().lower())
 
+  def _add_block(self, block):
+    """Adds `block` in self.repo_dir; returns the exit code and the rows."""
+    exit_code = review_findings.main(
+        ["add", "--step", "F847", "--round", "1", "--reviewer", "rev",
+         "--date", "2026-11-11", "--repo", self.repo_dir],
+        stdin=io.StringIO(block), stdout=io.StringIO(),
+        stderr=io.StringIO())
+    if not os.path.exists(self.tsv_path):
+      return exit_code, []
+    with open(self.tsv_path, encoding="utf-8") as f:
+      return exit_code, [line.split("\t")[4:] for line in f.readlines()[1:]]
+
+  def test_add_takes_a_severity_in_capitals(self):
+    # Qwen writes "BLOCKER |" (corpus-3, c3-qwen3.8-27b s13).
+    exit_code, rows = self._add_block(
+        "BLOCKER | correctness | | a.py:75 | always true | no | open\n")
+    self.assertEqual(exit_code, 0)
+    self.assertEqual(rows[0][0], "blocker")
+
+  def test_add_joins_a_finding_wrapped_over_lines(self):
+    # inkling wraps a finding, its next lines indented (corpus-3,
+    # c3-or-inkling-2-small s08).
+    exit_code, rows = self._add_block(
+        "should | correctness | | a.py:117 | the forwarder is\n"
+        "       left up | no | open\n"
+        "nit | docs | | b.md:1 | stale | no | open\n")
+    self.assertEqual(exit_code, 0)
+    self.assertEqual([r[4] for r in rows],
+                     ["the forwarder is left up", "stale"])
+
   def _checkouts(self):
     """Makes <tmp>/main and <tmp>/lane as git checkouts; returns both."""
     main = os.path.join(self.repo_dir, "main")
