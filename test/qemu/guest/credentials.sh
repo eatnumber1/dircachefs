@@ -337,9 +337,10 @@ expect_stat acl-umask-dir-mode '%a' pub/umd 750
 #
 # On a file without group execute (mode 02666), an unprivileged caller outside
 # the file's group drops the setgid bit (02666 -> 0666) on any write-family
-# mutation: fallocate, punch hole, zero range, write, copy_file_range,
-# truncate. Each operation is compared against the same operation on a native
-# directory (/tmp/native), and rechecked through the mount after drop_caches.
+# mutation. The write, fallocate, punch hole, zero range and copy_file_range
+# cases are in setid_diff (compared against native); this block keeps the
+# rest, truncate among them, each compared against the same operation on a
+# native directory (/tmp/native) and rechecked after drop_caches.
 
 NAT=/src/native
 mkdir -p "$NAT" "$MNT/pub/sgid_ops"

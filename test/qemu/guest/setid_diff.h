@@ -18,8 +18,9 @@
 // well as a vanished one -- or a finding, which enters the table with the
 // reason "finding, F???" until the orchestrator issues its row id.
 //
-// The case registry, the check names and the tests live in setid_diff.cc; a
-// slice adds its operation family to the registry there and nothing else.
+// The case registry, the check names and the tests live in setid_diff.cc; an
+// operation family adds its cells to the registry there and its selector
+// source (setid_diff_<op>.cc).
 // The types here are what a case is made of and what the tests run.
 
 #include <sys/types.h>
@@ -66,17 +67,17 @@ std::optional<Identity> CallerIdentity(CallerKind kind);
 // case's file_uid overrides it.
 uid_t CallerFileUid(CallerKind kind);
 
-// One operation of the cross product. The write is the first; a later
-// 17.2f slice adds its operation here and to the registry in setid_diff.cc,
-// and nothing else: the rest of a case (the caller, the file state, the
-// hold, the file capability, the chmod-while-held setup and the cache) is the
-// rest of CaseSpec, and a new operation reuses their product.
+// One operation of the cross product; a new one is added here, to the
+// registry in setid_diff.cc and as a selector source: the rest of a case (the
+// caller, the file state, the hold, the file capability, the chmod-while-held
+// setup and the cache) is the rest of CaseSpec, and a new operation reuses
+// their product.
 enum class OpKind {
-  kWrite,  // open(O_WRONLY | O_APPEND) and write "x\n"
-  kFallocate,
-  kPunchHole,
-  kZeroRange,
-  kCopyFileRange,
+  kWrite,          // open(O_WRONLY | O_APPEND) and write "x\n"
+  kFallocate,      // fallocate(2) mode 0 on the first 4096 bytes
+  kPunchHole,      // FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE
+  kZeroRange,      // FALLOC_FL_ZERO_RANGE | FALLOC_FL_KEEP_SIZE
+  kCopyFileRange,  // copy_file_range(2) of a source file into the target
 };
 
 // Each operation target links exactly one selector implementation.

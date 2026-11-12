@@ -11,8 +11,9 @@
 //
 // A difference between the sides is a divergence-table row or a finding;
 // both are handled in CheckCase and judged against the table in the last
-// test. The tables are data: a slice adds its operation family to
-// BuildCases and, when a price is approved, a row to Divergences().
+// test. The tables are data: an operation family has its cells in kPorted
+// and kAliased and one source of its own (setid_diff_<op>.cc) that selects
+// it; a row in Divergences() records an approved price.
 
 #include "test/qemu/guest/setid_diff.h"
 
@@ -534,8 +535,9 @@ constexpr PortedCase kPorted[] = {
 };
 
 // The checks of credentials.sh's setgid block that a product cell subsumes,
-// by every axis (and the file's owner): bob's append to his own 02666 file,
-// and alice's to it, whose results the same cell's comparison answers.
+// by every axis (and the file's owner): bob's mutation (write, fallocate,
+// punch, zero or copy_file_range) of his own 02666 file, and alice's, whose
+// results the same cell's comparison answers.
 struct AliasedCase {
   constexpr AliasedCase(CallerKind caller_in, OpKind op_in, mode_t mode_in,
                         HeldKind held_in, bool file_capability_in,
@@ -566,10 +568,11 @@ struct AliasedCase {
   std::string_view cold;
 };
 
-// credentials.sh's setgid block checked the write's mode once, and re-read it
-// after the caches dropped. "sgid-write-cold-cache" now answers the cold
-// instance, which runs the write after the drop and compares everything, a
-// stronger check than the old re-read; the old name keeps its place.
+// credentials.sh's setgid block checked each operation's mode once, and
+// re-read it after the caches dropped. "sgid-<op>-cold-cache" now answers the
+// cold instance, which runs the operation after the drop and compares
+// everything, a stronger check than the old re-read; the old names keep their
+// place.
 constexpr AliasedCase kAliased[] = {
     {CallerKind::kOwner, OpKind::kFallocate, 02666, HeldKind::kNone, false,
      SetupKind::kPlain, std::nullopt, "sgid-op-fallocate",
@@ -1021,7 +1024,9 @@ absl::StatusOr<std::string> RunOpOnSide(const CaseSpec &c, const Sides &sides) {
     case OpKind::kWrite:
       return RunAsCaller(c.caller, [&] { return WriteOutcome(sides.op_path); });
     // fallocate(2), "Allocating disk space", "Deallocating file space" and
-    // "Zeroing file space": mode 0 allocates; punching must keep the size.
+    // "Zeroing file space": mode 0 allocates; punching and zeroing keep the
+    // size, as credentials.sh's testutil fallocate cases did (FALLOC_FL_
+    // ZERO_RANGE | FALLOC_FL_KEEP_SIZE, tools/testutil.c).
     // https://man7.org/linux/man-pages/man2/fallocate.2.html
     case OpKind::kFallocate:
       return RunAsCaller(c.caller,
@@ -1033,7 +1038,8 @@ absl::StatusOr<std::string> RunOpOnSide(const CaseSpec &c, const Sides &sides) {
       });
     case OpKind::kZeroRange:
       return RunAsCaller(c.caller, [&] {
-        return FallocateOutcome(sides.op_path, FALLOC_FL_ZERO_RANGE);
+        return FallocateOutcome(sides.op_path,
+                                FALLOC_FL_ZERO_RANGE | FALLOC_FL_KEEP_SIZE);
       });
     case OpKind::kCopyFileRange:
       return RunAsCaller(c.caller,

@@ -1711,6 +1711,8 @@ alias(
     actual = ":kernel_facts_test_ext4",
 )
 
+_SETID_DIFF_OPS = ["write", "fallocate", "punch", "zero", "copy_file_range"]
+
 # The differential setid harness (guest/setid_diff.h): every operation of
 # the setid cross product, by every caller, on every file state, held or
 # not, warm or cold, on each backing file system, native as the oracle
@@ -1746,15 +1748,7 @@ alias(
         "@absl//absl/strings:str_format",
         "@googletest//:gtest",
     ],
-) for op in [
-    "write",
-    "fallocate",
-    "punch",
-    "zero",
-    "copy_file_range",
-]]
-
-_SETID_DIFF_OPS = ["write", "fallocate", "punch", "zero", "copy_file_range"]
+) for op in _SETID_DIFF_OPS]
 
 _SETID_DIFF_FILESYSTEMS = ["ext4", "xfs", "btrfs"]
 
@@ -1775,11 +1769,6 @@ _SETID_DIFF_FILESYSTEMS = ["ext4", "xfs", "btrfs"]
     name = "setid_diff_test_" + fs,
     tests = [":setid_diff_test_" + fs + "_" + op for op in _SETID_DIFF_OPS],
 ) for fs in _SETID_DIFF_FILESYSTEMS]
-
-alias(
-    name = "setid_diff_test",
-    actual = ":setid_diff_test_ext4",
-)
 
 # A golden that depends on the kernel, as data (guest/golden.h), and the
 # program that prints it for the running kernel, which guest/syscall_traces.sh
