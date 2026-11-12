@@ -4388,16 +4388,18 @@ clerk to turn into entries of the mechanizable-checks list. A row whose
 hand-written `mechanizable: could`) is not listed; one stderr line names it
 and its line number, so the clerk can correct the cell.
 
-The findings block format has one finding per line, separated by ` | `:
+The findings block format has one finding per line (or wrapped, below),
+separated by ` | `:
 ```text
 severity | category | rule | file | summary | mechanizable | outcome
 ```
 
-`add` reads it with the grammar `slice_score` uses (F847): the severity in
-any case, after a list marker (`- `, `1. `, `* `) if there is one, and a
-finding wrapped over indented lines as one line until it has its seven
-fields. A field that starts or ends with a bare `|` is not a split, and an
-indented line after a complete finding is an error.
+`add` reads it with the grammar `slice_score` uses (F847): the severity in any
+case, after a list marker (`- `, `1. `, `* `) if there is one, and a finding
+wrapped over indented lines as one line until it has its seven fields. A bare
+`|` inside a field stays in it; `| |` is an empty field (`docs | | b.md` has an
+empty field between `docs` and `b.md`). An indented line after a complete
+finding is an error.
 
 - `severity`: `blocker`, `should`, `nit`, `none` ('none' records a review
   that found nothing).
