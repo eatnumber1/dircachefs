@@ -1,0 +1,264 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=all --cache_test_results=no //dcfs:backing_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-20
+exit: 0
+date: 2026-11-12T00:31:49-08:00
+---
+INFO: Invocation ID: 03ad28d6-fcd5-452b-80f1-33b8dae6c84a
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //dcfs:backing_test (0 packages loaded, 0 targets configured)
+Analyzing: target //dcfs:backing_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //dcfs:backing_test (0 packages loaded, 0 targets configured).
+[1 / 5] Compiling test/qemu/cost_attribution_main.cc; 1s disk-cache, linux-sandbox
+[2 / 5] [Prepa] Linking test/qemu/cost_attribution/cost_attribution
+[3 / 5] Executing genrule //dcfs:backing_test_initramfs; 0s disk-cache, linux-sandbox
+[5 / 6] Testing //dcfs:backing_test; 1s local
+[5 / 6] Testing //dcfs:backing_test; 4s disk-cache, local
+INFO: From Testing //dcfs:backing_test:
+==================== Test output for //dcfs:backing_test:
+run-qemu.sh: guest timeout 60 s (TEST_TIMEOUT 60, TIMEOUT unset)
+boot: kernel 6.18.60-0-virt
+Running main() from gmock_main.cc
+[==========] Running 64 tests from 7 test suites.
+[----------] Global test environment set-up.
+[----------] 46 tests from BackingTest
+[ RUN      ] BackingTest.PopulatedDirectoryIsServedFromTheCache
+[       OK ] BackingTest.PopulatedDirectoryIsServedFromTheCache (11 ms)
+[ RUN      ] BackingTest.MissingNameIsCachedAsNegative
+[       OK ] BackingTest.MissingNameIsCachedAsNegative (8 ms)
+[ RUN      ] BackingTest.RepopulationTracksChangesOnDisk
+[       OK ] BackingTest.RepopulationTracksChangesOnDisk (10 ms)
+[ RUN      ] BackingTest.RecycledInodeNumberGetsANewRow
+[       OK ] BackingTest.RecycledInodeNumberGetsANewRow (19 ms)
+[ RUN      ] BackingTest.OpenNodeRejectsARecycledInode
+[       OK ] BackingTest.OpenNodeRejectsARecycledInode (9 ms)
+[ RUN      ] BackingTest.OpenNodeReportsItsIdentityCheck
+WARNING: All log messages before absl::InitializeLog() is called are written to STDERR
+W0000 00:00:1794472316.831819     465 backing.cc:953] inode 3: out-of-band change on the backing filesystem (unsupported): its handle now reaches a different object (inode number 14 -> 14, generation 3032510037 -> 3032510036, birth time 1794472316.825000000 -> 1794472316.825000000); forgetting it (ESTALE)
+[       OK ] BackingTest.OpenNodeReportsItsIdentityCheck (33 ms)
+[ RUN      ] BackingTest.BackingReadsByInode
+[       OK ] BackingTest.BackingReadsByInode (8 ms)
+[ RUN      ] BackingTest.ReadGeneration
+[       OK ] BackingTest.ReadGeneration (4 ms)
+[ RUN      ] BackingTest.ReadGenerationOnTmpfsFileIsZero
+[       OK ] BackingTest.ReadGenerationOnTmpfsFileIsZero (4 ms)
+[ RUN      ] BackingTest.ReopenFdReopensAnOPathDescriptorForReal
+[       OK ] BackingTest.ReopenFdReopensAnOPathDescriptorForReal (10 ms)
+[ RUN      ] BackingTest.ListXattrsFdSizedListsTheObjectNotTheSymlinkTarget
+[       OK ] BackingTest.ListXattrsFdSizedListsTheObjectNotTheSymlinkTarget (4 ms)
+[ RUN      ] BackingTest.XattrsAreReadIntoTheRoomOffered
+[       OK ] BackingTest.XattrsAreReadIntoTheRoomOffered (4 ms)
+[ RUN      ] BackingTest.ReadSymlinkFdReadsALongTarget
+[       OK ] BackingTest.ReadSymlinkFdReadsALongTarget (4 ms)
+[ RUN      ] BackingTest.ReadSymlinkFdReadsALinkThatReportsSizeZero
+[       OK ] BackingTest.ReadSymlinkFdReadsALinkThatReportsSizeZero (4 ms)
+[ RUN      ] BackingTest.StartupPurgeForgetsAFilesystemNoLongerMounted
+I0000 00:00:1794472317.000280     465 backing.cc:2351] forgetting filesystem 5a5a5a5a-5a5a-5a5a-5a5a-5a5a5a5a5a5a (fstype 0x1234) mounted on inode 1 name dir: submounts are no longer supported (see README)
+[       OK ] BackingTest.StartupPurgeForgetsAFilesystemNoLongerMounted (19 ms)
+[ RUN      ] BackingTest.StartupPurgeForgetsAFilesystemWhoseMountPointIsGone
+I0000 00:00:1794472317.028779     465 backing.cc:2351] forgetting filesystem 5a5a5a5a-5a5a-5a5a-5a5a-5a5a5a5a5a5a (fstype 0x1234) mounted on inode 1 name mnt: submounts are no longer supported (see README)
+[       OK ] BackingTest.StartupPurgeForgetsAFilesystemWhoseMountPointIsGone (37 ms)
+[ RUN      ] BackingTest.InitRootRejectsACacheForAnotherFilesystem
+[       OK ] BackingTest.InitRootRejectsACacheForAnotherFilesystem (7 ms)
+[ RUN      ] BackingTest.InitRootTwiceKeepsTheFirstMountFd
+[       OK ] BackingTest.InitRootTwiceKeepsTheFirstMountFd (4 ms)
+[ RUN      ] BackingTest.FsyncDirFdReportsTheFsyncsFailure
+[       OK ] BackingTest.FsyncDirFdReportsTheFsyncsFailure (10 ms)
+[ RUN      ] BackingTest.RefreshAttrsFromFdMarksValid
+[       OK ] BackingTest.RefreshAttrsFromFdMarksValid (7 ms)
+[ RUN      ] BackingTest.AttrsOfAFileOpenForWriteStayUnknown
+[       OK ] BackingTest.AttrsOfAFileOpenForWriteStayUnknown (9 ms)
+[ RUN      ] BackingTest.AttrsWithNoLinksLeftStayUnknown
+[       OK ] BackingTest.AttrsWithNoLinksLeftStayUnknown (17 ms)
+[ RUN      ] BackingTest.OpenNodeDetectsOutOfBandChmod
+W0000 00:00:1794472317.228517     465 backing.cc:879] inode 3: out-of-band change on the backing filesystem (unsupported): mode 0100644 -> 0100600, ctime 1794472317.192000000 -> 1794472317.228000000; adopting the new attributes, rereading its xattrs
+[       OK ] BackingTest.OpenNodeDetectsOutOfBandChmod (52 ms)
+[ RUN      ] BackingTest.OpenNodeDetectsOutOfBandAppend
+W0000 00:00:1794472317.289121     465 backing.cc:879] inode 3: out-of-band change on the backing filesystem (unsupported): size 5 -> 11, mtime 1794472317.251000000 -> 1794472317.288000000, ctime 1794472317.251000000 -> 1794472317.288000000; adopting the new attributes, rereading its xattrs
+[       OK ] BackingTest.OpenNodeDetectsOutOfBandAppend (67 ms)
+[ RUN      ] BackingTest.OpenNodeDetectsOutOfBandTouch
+W0000 00:00:1794472317.334120     465 backing.cc:879] inode 3: out-of-band change on the backing filesystem (unsupported): mtime 1794472317.328000000 -> 1000000000.000000000, ctime 1794472317.328000000 -> 1794472317.333000000; adopting the new attributes, rereading its xattrs
+[       OK ] BackingTest.OpenNodeDetectsOutOfBandTouch (22 ms)
+[ RUN      ] BackingTest.OpenNodeDetectsANewFileInADirectory
+W0000 00:00:1794472317.396851     465 backing.cc:879] inode 2: out-of-band change on the backing filesystem (unsupported): mtime 1794472317.358000000 -> 1794472317.396000000, ctime 1794472317.358000000 -> 1794472317.396000000; adopting the new attributes, relisting the directory, rereading its xattrs
+[       OK ] BackingTest.OpenNodeDetectsANewFileInADirectory (57 ms)
+[ RUN      ] BackingTest.OpenNodeDetectsAnOutOfBandXattr
+W0000 00:00:1794472317.480412     465 backing.cc:879] inode 3: out-of-band change on the backing filesystem (unsupported): ctime 1794472317.442000000 -> 1794472317.479000000; adopting the new attributes, rereading its xattrs
+[       OK ] BackingTest.OpenNodeDetectsAnOutOfBandXattr (54 ms)
+[ RUN      ] BackingTest.RepopulationDetectsAnOutOfBandChangeOnce
+W0000 00:00:1794472317.548768     465 backing.cc:879] inode 3: out-of-band change on the backing filesystem (unsupported): mode 0100644 -> 0100600, ctime 1794472317.506000000 -> 1794472317.542000000; adopting the new attributes, rereading its xattrs
+[       OK ] BackingTest.RepopulationDetectsAnOutOfBandChangeOnce (71 ms)
+[ RUN      ] BackingTest.UnchangedNodesReportNothing
+[       OK ] BackingTest.UnchangedNodesReportNothing (44 ms)
+[ RUN      ] BackingTest.ListingReconcilesARowWithAnUnknownBirthTime
+W0000 00:00:1794472317.679090     465 backing.cc:879] inode 2: out-of-band change on the backing filesystem (unsupported): mtime 1794472317.641000000 -> 1794472317.678000000, ctime 1794472317.641000000 -> 1794472317.678000000; adopting the new attributes, relisting the directory, rereading its xattrs
+[       OK ] BackingTest.ListingReconcilesARowWithAnUnknownBirthTime (70 ms)
+[ RUN      ] BackingTest.RecordNewLinkLeavesASourceAnotherMutationOwns
+[       OK ] BackingTest.RecordNewLinkLeavesASourceAnotherMutationOwns (8 ms)
+[ RUN      ] BackingTest.SyncBackingClearsTheDirtySetExceptOpenWriters
+I0000 00:00:1794472317.759668     465 backing.cc:2442] sync point: cleared 2 of 3 dirty rows in 11.583412ms
+I0000 00:00:1794472317.768678     465 backing.cc:2442] sync point: cleared 1 of 1 dirty rows in 2.776052ms
+[       OK ] BackingTest.SyncBackingClearsTheDirtySetExceptOpenWriters (35 ms)
+[ RUN      ] BackingTest.SyncPointKeepsAMutationInFlightDirty
+I0000 00:00:1794472317.800442     465 backing.cc:2442] sync point: cleared 0 of 0 dirty rows in 9.283225ms
+I0000 00:00:1794472317.809435     465 backing.cc:2442] sync point: cleared 0 of 1 dirty rows in 9.664156ms
+I0000 00:00:1794472317.838230     465 backing.cc:2442] sync point: cleared 2 of 2 dirty rows in 5.433825ms
+[       OK ] BackingTest.SyncPointKeepsAMutationInFlightDirty (59 ms)
+[ RUN      ] BackingTest.StartRefusesARootWithAnotherBirthTime
+[       OK ] BackingTest.StartRefusesARootWithAnotherBirthTime (5 ms)
+[ RUN      ] BackingTest.StartRunRecoversTheDirtySetAfterAnUncleanShutdown
+I0000 00:00:1794472317.879068     465 backing.cc:2553] recovery: the last run ended cleanly; 0 dirty entries made unknown, 0 rows of unnamed or unlinked files forgotten
+I0000 00:00:1794472317.891192     465 backing.cc:2553] recovery: the last run ended uncleanly; 2 dirty entries made unknown, 0 rows of unnamed or unlinked files forgotten
+W0000 00:00:1794472317.900637     465 backing.cc:2560] the last run did not shut down cleanly (the machine rebooted meanwhile: a crash or power loss); recovered 2 dirty cache entries (their cached state will be re-read from the backing filesystem)
+[       OK ] BackingTest.StartRunRecoversTheDirtySetAfterAnUncleanShutdown (43 ms)
+[ RUN      ] BackingTest.TheLifecycleIsLoggedAtInfo
+I0000 00:00:1794472317.928706     465 backing.cc:2553] recovery: the last run ended cleanly; 0 dirty entries made unknown, 0 rows of unnamed or unlinked files forgotten
+I0000 00:00:1794472317.952191     465 backing.cc:2442] sync point: cleared 0 of 0 dirty rows in 14.318157ms
+I0000 00:00:1794472317.960888     465 backing.cc:2611] shutdown: clean (the dirty set is empty and the clean-shutdown flag is committed)
+[       OK ] BackingTest.TheLifecycleIsLoggedAtInfo (44 ms)
+[ RUN      ] BackingTest.FinishRunMarksACleanShutdown
+I0000 00:00:1794472317.985019     465 backing.cc:2553] recovery: the last run ended cleanly; 0 dirty entries made unknown, 0 rows of unnamed or unlinked files forgotten
+I0000 00:00:1794472318.007422     465 backing.cc:2442] sync point: cleared 0 of 1 dirty rows in 11.012052ms
+I0000 00:00:1794472318.015776     465 backing.cc:2442] sync point: cleared 1 of 1 dirty rows in 2.105047ms
+I0000 00:00:1794472318.021887     465 backing.cc:2611] shutdown: clean (the dirty set is empty and the clean-shutdown flag is committed)
+I0000 00:00:1794472318.029914     465 backing.cc:2553] recovery: the last run ended cleanly; 0 dirty entries made unknown, 0 rows of unnamed or unlinked files forgotten
+[       OK ] BackingTest.FinishRunMarksACleanShutdown (62 ms)
+[ RUN      ] BackingTest.ReresolvingOneUnknownNameProbesOnlyThatName
+[       OK ] BackingTest.ReresolvingOneUnknownNameProbesOnlyThatName (8 ms)
+[ RUN      ] BackingTest.ParentOfAnUnknownDentryIsResolvedFromTheBacking
+[       OK ] BackingTest.ParentOfAnUnknownDentryIsResolvedFromTheBacking (9 ms)
+[ RUN      ] BackingTest.CreateFamilyRunsAsTheCaller
+[       OK ] BackingTest.CreateFamilyRunsAsTheCaller (5 ms)
+[ RUN      ] BackingTest.CallerGetsNoFilesystemCapabilities
+[       OK ] BackingTest.CallerGetsNoFilesystemCapabilities (5 ms)
+[ RUN      ] BackingTest.CallerSupplementaryGroupsApply
+[       OK ] BackingTest.CallerSupplementaryGroupsApply (5 ms)
+[ RUN      ] BackingTest.SetgidParentGroupIsInherited
+[       OK ] BackingTest.SetgidParentGroupIsInherited (5 ms)
+[ RUN      ] BackingTest.CallerIdentityThatDoesNotTakeIsRefused
+[       OK ] BackingTest.CallerIdentityThatDoesNotTakeIsRefused (5 ms)
+[ RUN      ] BackingTest.UnlinkAndRenameHonorTheStickyBit
+W0000 00:00:1794472318.189981     465 backing.cc:879] inode 7: out-of-band change on the backing filesystem (unsupported): mtime 1794472318.182000000 -> 1794472318.189000000, ctime 1794472318.182000000 -> 1794472318.189000000; adopting the new attributes, relisting the directory, rereading its xattrs
+[       OK ] BackingTest.UnlinkAndRenameHonorTheStickyBit (43 ms)
+[ RUN      ] BackingTest.NameBeyondTheBackingsLimitGetsItsEnametoolong
+[       OK ] BackingTest.NameBeyondTheBackingsLimitGetsItsEnametoolong (7 ms)
+[----------] 46 tests from BackingTest (1542 ms total)
+
+[----------] 8 tests from RootCheckTest
+[ RUN      ] RootCheckTest.GenerationsOfZeroAgreeWithAnything
+[       OK ] RootCheckTest.GenerationsOfZeroAgreeWithAnything (4 ms)
+[ RUN      ] RootCheckTest.KnownGenerationsMustBeEqual
+[       OK ] RootCheckTest.KnownGenerationsMustBeEqual (5 ms)
+[ RUN      ] RootCheckTest.ARootRowWithoutAHandleIsAccepted
+[       OK ] RootCheckTest.ARootRowWithoutAHandleIsAccepted (4 ms)
+[ RUN      ] RootCheckTest.AnotherHandleIsRefused
+[       OK ] RootCheckTest.AnotherHandleIsRefused (5 ms)
+[ RUN      ] RootCheckTest.ARefusalNamesAnUnknownBirthTime
+[       OK ] RootCheckTest.ARefusalNamesAnUnknownBirthTime (12 ms)
+[ RUN      ] RootCheckTest.AMissingRootRowIsAnError
+[       OK ] RootCheckTest.AMissingRootRowIsAnError (4 ms)
+[ RUN      ] RootCheckTest.AHandleThatCannotBeQueriedIsAnError
+[       OK ] RootCheckTest.AHandleThatCannotBeQueriedIsAnError (6 ms)
+[ RUN      ] RootCheckTest.ASourceThatCannotNameHandlesIsAnError
+[       OK ] RootCheckTest.ASourceThatCannotNameHandlesIsAnError (4 ms)
+[----------] 8 tests from RootCheckTest (128 ms total)
+
+[----------] 1 test from FileDbBackingTest
+[ RUN      ] FileDbBackingTest.FinishRunWithAReaderOpenFailsAtOnceAndEndsUnclean
+I0000 00:00:1794472318.424864     465 backing.cc:2553] recovery: the last run ended cleanly; 0 dirty entries made unknown, 0 rows of unnamed or unlinked files forgotten
+I0000 00:00:1794472318.448837     465 backing.cc:2442] sync point: cleared 0 of 0 dirty rows in 8.835658ms
+I0000 00:00:1794472318.470762     465 backing.cc:2553] recovery: the last run ended uncleanly; 0 dirty entries made unknown, 0 rows of unnamed or unlinked files forgotten
+W0000 00:00:1794472318.479661     465 backing.cc:2560] the last run did not shut down cleanly (the daemon died; same boot); recovered 0 dirty cache entries (their cached state will be re-read from the backing filesystem)
+[       OK ] FileDbBackingTest.FinishRunWithAReaderOpenFailsAtOnceAndEndsUnclean (103 ms)
+[----------] 1 test from FileDbBackingTest (114 ms total)
+
+[----------] 1 test from StoppedExt4Test
+[ RUN      ] StoppedExt4Test.ASyncPointKeepsTheDirtySetAndTheRunEndsUnclean
+I0000 00:00:1794472318.534446     465 backing.cc:2553] recovery: the last run ended cleanly; 0 dirty entries made unknown, 0 rows of unnamed or unlinked files forgotten
+[    3.146502] EXT4-fs error (device vdc): trigger_test_error:129: comm run: backing_test: stop
+[    3.151021] EXT4-fs error (device vdc): ext4_journal_check_start:87: comm kworker/u4:3: Detected aborted journal
+[    3.162441] EXT4-fs (vdc): Remounting filesystem read-only
+[       OK ] StoppedExt4Test.ASyncPointKeepsTheDirtySetAndTheRunEndsUnclean (45 ms)
+[----------] 1 test from StoppedExt4Test (61 ms total)
+
+[----------] 4 tests from BoundaryTest
+[ RUN      ] BoundaryTest.BoundaryIsListedAsItsStub
+E0000 00:00:1794472318.601117     465 backing.cc:619] refusing to cache boundary under inode 1: it is a mount point or subvolume boundary; it is shown as an empty stub directory, and anything inside it gets ENOTSUP (one dcfs serves one filesystem: mount another instance there; see README)
+[       OK ] BoundaryTest.BoundaryIsListedAsItsStub (26 ms)
+[ RUN      ] BoundaryTest.LookupOfABoundaryReturnsItsStubWithoutCachingNegative
+E0000 00:00:1794472318.636211     465 backing.cc:619] refusing to cache boundary under inode 1: it is a mount point or subvolume boundary; it is shown as an empty stub directory, and anything inside it gets ENOTSUP (one dcfs serves one filesystem: mount another instance there; see README)
+[       OK ] BoundaryTest.LookupOfABoundaryReturnsItsStubWithoutCachingNegative (25 ms)
+[ RUN      ] BoundaryTest.BoundaryRefusalPersistsAcrossRestart
+E0000 00:00:1794472318.671641     465 backing.cc:619] refusing to cache boundary under inode 1: it is a mount point or subvolume boundary; it is shown as an empty stub directory, and anything inside it gets ENOTSUP (one dcfs serves one filesystem: mount another instance there; see README)
+[       OK ] BoundaryTest.BoundaryRefusalPersistsAcrossRestart (24 ms)
+[ RUN      ] BoundaryTest.BoundaryDoesNotRegisterAFilesystem
+E0000 00:00:1794472318.718685     465 backing.cc:619] refusing to cache boundary under inode 1: it is a mount point or subvolume boundary; it is shown as an empty stub directory, and anything inside it gets ENOTSUP (one dcfs serves one filesystem: mount another instance there; see README)
+[       OK ] BoundaryTest.BoundaryDoesNotRegisterAFilesystem (40 ms)
+[----------] 4 tests from BoundaryTest (154 ms total)
+
+[----------] 1 test from BackingCredentialsTest
+[ RUN      ] BackingCredentialsTest.SetgroupsIsPerThread
+[       OK ] BackingCredentialsTest.SetgroupsIsPerThread (0 ms)
+[----------] 1 test from BackingCredentialsTest (9 ms total)
+
+[----------] 3 tests from NameLimitTest
+[ RUN      ] NameLimitTest.NamesWithinTheLimitAreAnsweredFromTheCache
+[       OK ] NameLimitTest.NamesWithinTheLimitAreAnsweredFromTheCache (9 ms)
+[ RUN      ] NameLimitTest.LongerNamesGoToTheBackingEveryTime
+[       OK ] NameLimitTest.LongerNamesGoToTheBackingEveryTime (9 ms)
+[ RUN      ] NameLimitTest.ALongNameInAnIncompleteDirectoryIsResolvedAlone
+[       OK ] NameLimitTest.ALongNameInAnIncompleteDirectoryIsResolvedAlone (7 ms)
+[----------] 3 tests from NameLimitTest (61 ms total)
+
+[----------] Global test environment tear-down
+[==========] 64 tests from 7 test suites ran. (2162 ms total)
+[  PASSED  ] 64 tests.
+INVESTIGATION name_map_entries=357 cap=2048
+COST-ATTRIBUTION raw_write_bytes=598016 sqlite_wal_index_bytes=36864
+raw_read_bytes=168960 raw_reads=42
+COST-FILE-READ file=unattributed bytes=168960 count=42
+COST-FILE-WRITE file=253:16/19/1275883112/hl1 bytes=4096 count=1
+COST-FILE-WRITE file=253:16/19/2178794471/hl1 bytes=4096 count=1
+COST-FILE-WRITE file=253:16/14/1968181586/file bytes=4096 count=1
+COST-FILE-WRITE file=253:16/19/2563311435/hl2 bytes=4096 count=1
+COST-FILE-WRITE file=253:16/16/1816035189/inner bytes=4096 count=1
+COST-FILE-WRITE file=253:16/19/2228337505/hl2 bytes=4096 count=1
+COST-FILE-WRITE file=253:16/14/2541211991/file bytes=4096 count=1
+COST-FILE-WRITE file=253:16/14/3884652689/file bytes=4096 count=1
+COST-FILE-WRITE file=253:16/21/2337019988/finish_run.sqlite-journal bytes=8192 count=2
+COST-FILE-WRITE file=253:16/16/1185696715/inner bytes=4096 count=1
+COST-FILE-WRITE file=253:16/21/2982027299/finish_run.sqlite-wal bytes=122880 count=5
+COST-FILE-WRITE file=253:16/16/4181881549/inner bytes=4096 count=1
+COST-FILE-WRITE file=253:16/14/2961549684/file bytes=4096 count=1
+COST-FILE-WRITE file=253:16/20/2574640058/finish_run.sqlite bytes=98304 count=3
+COST-FILE-WRITE file=253:16/22/3157351676/finish_run.sqlite-shm bytes=36864 count=2
+COST-FILE-WRITE file=253:16/16/589642333/inner bytes=4096 count=1
+COST-FILE-WRITE file=253:16/14/3305218056/file bytes=4096 count=1
+COST-FILE-WRITE file=253:16/19/4268663478/hl1 bytes=4096 count=1
+COST-FILE-WRITE file=253:32/14/3219218267/file bytes=4096 count=1
+COST-FILE-WRITE file=253:16/14/2964827784/file bytes=4096 count=1
+COST-FILE-WRITE file=253:16/16/3757508113/inner bytes=4096 count=1
+COST-FILE-WRITE file=253:16/14/1445746683/file bytes=4096 count=1
+COST-READ-CGROUP bytes=168960 count=42
+COST cpu_us=713129 reads=42 writes=257 sectors_read=330 sectors_written=2440 flushes=49 dcfs_reads=42 dcfs_writes=97 dcfs_read_bytes=168960 dcfs_write_bytes=561152
+MEM total=156568 min_avail=58904 peak_used=97664 peak_cached=42036 peak_anon=23580 peak_shmem=41884 peak_ramdisks=0 peak_shmem_other=41884 peak_slab=10636 dcfs_hwm=0 top=cost_attributio:451:26184 samples=26 up=3.71 reclaim_scans=0 slabs_scanned=0
+DCFS-TEST-EXIT=0
+[    3.980258] reboot: Restarting system
+
+run-qemu.sh: time: guest wall 4.3 s, host CPU 3.9 s (user 3.1, system 0.8), host CPU pressure 0.3 s (7% of the wall)
+run-qemu.sh: cost: dcfs CPU 0.713 s (context: budget 0.509 s)
+run-qemu.sh: cost: disk I/O 42 reads, 257 writes, 330 sectors read, 2440 sectors written, 49 flushes; dcfs caused 42 reads (168960 bytes), 97 writes (561152 bytes) (within the budgets in io_budgets.txt)
+run-qemu.sh: guest memory: -m 192, MemTotal 152 MiB, peak in use 95 MiB, lowest MemAvailable 57 MiB
+== RESULT: PASS (4.324s) ==
+================================================================================
+INFO: Found 1 test target...
+Target //dcfs:backing_test up-to-date:
+  bazel-bin/dcfs/backing_test
+INFO: Elapsed time: 10.449s, Critical Path: 9.97s
+INFO: 6 processes: 2 internal, 3 linux-sandbox, 2 local.
+INFO: Build completed successfully, 6 total actions
+//dcfs:backing_test                                                      PASSED in 4.7s
+
+Executed 1 out of 1 test: 1 test passes.

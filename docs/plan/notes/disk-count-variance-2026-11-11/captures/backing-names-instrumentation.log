@@ -1,0 +1,32 @@
+command: git diff -- test/qemu/cost_attribution_main.cc
+cwd: /home/russ/Sources/dircachefs/lanes/lane-20
+exit: 0
+date: 2026-11-12T00:32:14-08:00
+---
+diff --git a/test/qemu/cost_attribution_main.cc b/test/qemu/cost_attribution_main.cc
+index ae268dc4d..cace93fed 100644
+--- a/test/qemu/cost_attribution_main.cc
++++ b/test/qemu/cost_attribution_main.cc
+@@ -316,6 +316,22 @@ absl::Status Finish(Maps &maps, std::vector<dcfs::FileDescriptor> &events,
+   ASSIGN_OR_RETURN(auto profile, dcfs::testonly::ReadFileToString(absl::StrCat(
+                                      kTracing, "/kprobe_profile")));
+   RETURN_IF_ERROR(dcfs::cost::CheckProbeProfile(profile));
++  uint32_t name_count = 0;
++  CostKey name_previous = {};
++  while (true) {
++    CostKey next = {};
++    union bpf_attr attr = {};
++    attr.map_fd = dcfs::FdAccess::Get(maps[2]);
++    attr.key = name_count == 0 ? 0 : reinterpret_cast<uintptr_t>(&name_previous);
++    attr.next_key = reinterpret_cast<uintptr_t>(&next);
++    auto status = Bpf(BPF_MAP_GET_NEXT_KEY, attr);
++    if (!status.ok() && dcfs::StatusToErrno(status.status()) == ENOENT) break;
++    RETURN_IF_ERROR(status.status());
++    ++name_count;
++    name_previous = next;
++  }
++  absl::FPrintF(stderr, "INVESTIGATION name_map_entries=%u cap=2048\n",
++               name_count);
+   dcfs::cost::Attribution result;
+   CostSum raw_reads = {};
+   CostSum file_reads = {};

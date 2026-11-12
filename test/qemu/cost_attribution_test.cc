@@ -202,14 +202,6 @@ TEST(CostCollectionTest, KeepsUnknownReadBioUnattributed) {
   EXPECT_EQ(result.reads.at("unattributed").count, 1);
 }
 
-TEST(CostCollectionTest, KeepsResidualReadBioUnattributed) {
-  Attribution result;
-  AddReadBio(result, "", 4096, 1);
-  EXPECT_EQ(result.reads.at("unattributed").bytes, 4096);
-  EXPECT_EQ(result.reads.at("unattributed").count, 1);
-  EXPECT_FALSE(result.reads.contains("database"));
-}
-
 // A report only reads io.stat sums: formatting must not insert the counters a
 // cgroup lacks (an insertion rehashes the map and frees the slots of the
 // references already passed on, a heap-use-after-free under ASan), and a

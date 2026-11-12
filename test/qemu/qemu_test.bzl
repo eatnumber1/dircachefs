@@ -345,8 +345,11 @@ def qemu_test(
         initramfs = ":initramfs_read_attribution"
     # Under `bazel coverage`, the dcfs that wrote the profiles: the one this
     # guest boots.
+    checked_initramfs = (":initramfs_checked", ":initramfs_read_attribution")
     cov_objects = [
-        "//dcfs:main_static_checked" if o == "//dcfs:main_static" and initramfs in (":initramfs_checked", ":initramfs_read_attribution") else o
+        ("//dcfs:main_static_checked"
+         if o == "//dcfs:main_static" and initramfs in checked_initramfs
+         else o)
         for o in E2E_COVERAGE_OBJECTS
     ]
     sh_test(

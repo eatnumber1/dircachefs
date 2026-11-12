@@ -321,13 +321,20 @@ v6.18.60, `fs/ext4/readpage.c:351-371` (`ext4_mpage_readpages`),
 source layouts. Both captures identify the guest as 6.18.60-0-virt; Alpine's
 additional patch set was not independently compared with upstream stable.
 
-The two plain-build runs used the unchanged workload, without cache-only
+The two round-2 plain-build runs on `58af29a9b` used the unchanged workload,
+without cache-only
 synchronization, coverage, sanitizers, or `--config=fast`. Reporting is the
 only instrumentation. Both ran uncached and passed. Their capture-time
 headers record command, cwd, exit and date:
 
-- [Attribution run 1](disk-count-variance-2026-11-11/captures/attribution-1.log)
-- [Attribution run 2](disk-count-variance-2026-11-11/captures/attribution-2.log)
+- [Round-2 attribution run 1](disk-count-variance-2026-11-11/captures/attribution-r2-1.log)
+- [Round-2 attribution run 2](disk-count-variance-2026-11-11/captures/attribution-r2-2.log)
+
+These supersede the pre-round-1 attribution captures linked in the history.
+Round 1 changed unnamed regular-file reads from unattributed to per-identity
+`<unknown>` rows (`test/qemu/cost_attribution_main.cc:Finish`). Neither new
+run emitted such a row; the table explicitly shows their zero aggregate,
+not an assumption that unknown identities are unattributable.
 
 COMPUTED from each capture's `COST-FILE-READ` records, grouping successive
 inode generations by basename (the full per-inode ledger is in each capture):
@@ -335,21 +342,26 @@ inode generations by basename (the full per-inode ledger is in each capture):
 | File/category | Run 1 read bytes | Run 1 bios | Run 2 read bytes | Run 2 bios |
 |---|---:|---:|---:|---:|
 | Backing regular files, mapped | 0 | 0 | 0 | 0 |
+| Unnamed regular files (`<unknown>`), mapped | 0 | 0 | 0 | 0 |
 | Cache database (`dcfs.db`) | 159744 | 39 | 159744 | 39 |
-| WAL (`dcfs.db-wal`) | 16695296 | 432 | 16695296 | 432 |
+| WAL (`dcfs.db-wal`) | 16687104 | 431 | 16687104 | 431 |
 | WAL index (`dcfs.db-shm`) | 69632 | 17 | 69632 | 17 |
 | Unattributed, including metadata | 1077248 | 263 | 1077248 | 263 |
-| Total | 18001920 | 751 | 18001920 | 751 |
+| Total | 17993728 | 750 | 17993728 | 750 |
 
-The zero backing-file row means no read was mapped to a regular backing
-file; it does not mean the backing filesystem performed no metadata reads.
-COMPUTED: 159744 + 16695296 + 69632 + 1077248 = 18001920 and
-39 + 432 + 17 + 263 = 751. Both equal the raw BPF header and the independently
+In these two runs, no read was mapped to a regular backing file, named or
+unnamed; this does not exclude backing filesystem metadata reads. The
+unattributed row is the residual after all inode rows, including any unknown
+basenames, not a bucket for unnamed regular files.
+COMPUTED: 159744 + 16687104 + 69632 + 1077248 = 17993728 and
+39 + 431 + 17 + 263 = 750. Both equal the raw BPF header and the independently
 printed cgroup read counters, as well as the existing COST read fields.
 
 **No file is demonstrated to hold the earlier variable bytes.** These runs
-reproduce the earlier plain baseline exactly, not its incident or cache-sync
-spread. The WAL holds most of the mapped bytes, but volume alone cannot
+are 8192 bytes / one bio below the earlier plain baseline, with that
+difference in the WAL aggregate relative to the pre-round-1 captures. They
+reproduce neither the incident nor the cache-sync spread. The WAL holds most
+of the mapped bytes, but volume alone cannot
 assign the earlier extra pages to it. Per-event tracing, syscall attribution,
 and the discriminating cache-sync experiment remain outside this slice.
 
@@ -358,5 +370,36 @@ report-only opt-in. The COST line's fields and formatting, all budgets,
 headroom and verdict comparisons remain unchanged. Existing write-attributing
 guests retain their prior exclusion path. The read unit cases failed first
 on the missing API, then passed; the guest collection, report and initramfs
-checks also passed. This does not complete the syscall meter required by
-26.41 (6), nor justify removing or increasing any budget.
+checks also passed. Round 1 additionally ran the new
+`CostCollectionGuestTest.ReportsNamedAndUnnamedFileReads`, the reads-only
+report path with `ReconcileWrites` still enabled, and
+`//test/qemu:fault_ace_mixed_test_ext4`; its lane-local
+`.review/round1-green.log` records passing collection, attribution, backing,
+coverage-object and mixed-ext4 targets. That older log has no capture-time
+header and is not promoted to committed quoted evidence. The round-2
+mixed-ext4 captures above freshly exercise that reads-only reconciliation
+path (`test/qemu/cost_report.cc:Run`). This does not complete the syscall
+meter required by 26.41 (6), nor justify removing or increasing any budget.
+
+### Name-map capacity check
+
+`on_file_open` records all opened inode identities in the test cgroup,
+without a device filter (`test/qemu/cost_bpf.c:on_file_open`). The name map
+has 2048 entries by default (`test/qemu/cost_attribution_main.cc:Run`);
+failed inserts still fail collection closed. Its entries are not deleted
+during collection, so its final occupancy is also its peak occupancy.
+
+The unchanged-tip plain-build `//dcfs:backing_test` passed uncached:
+[capture](disk-count-variance-2026-11-11/captures/backing-r2.log).
+A second uncached run passed all 64 cases and measured **357 names / 2048**:
+[name-count capture](disk-count-variance-2026-11-11/captures/backing-names-r2.log).
+COMPUTED: 2048 - 357 = 1691 unused entries in this run; this is not a
+guarantee for other workloads or permission to raise the cap.
+
+The second run temporarily counted keys in `maps[2]` with
+`BPF_MAP_GET_NEXT_KEY` in `Finish`, after disabling the probes and before
+writing the reports. It changed only reporting, not name collection or the
+workload. The exact temporary patch is retained in the
+[instrumentation capture](disk-count-variance-2026-11-11/captures/backing-names-instrumentation.log)
+and was removed after measurement. No budget, headroom, cap, or collection
+filter changed. The block-until-fixed decision remains in force.

@@ -275,7 +275,11 @@ qemu_cc_test(
     size = "small",
     timeout = "short",
     srcs = ["cost_collection_test.cc"],
-    data = [":cost_attribution", ":cost_bpf_bio_queue.bin", ":cost_bpf_file_open.bin"],
+    data = [
+        ":cost_attribution",
+        ":cost_bpf_bio_queue.bin",
+        ":cost_bpf_file_open.bin",
+    ],
     disks = [("vdb", "ext4", "32M")],
     deps = [
         "//dcfs:backing_syscalls",

@@ -1,0 +1,167 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=all --cache_test_results=no //test/qemu:fault_ace_mixed_test_ext4
+cwd: /home/russ/Sources/dircachefs/lanes/lane-20
+exit: 0
+date: 2026-11-12T00:30:11-08:00
+---
+INFO: Invocation ID: ac9dd8f9-deef-444f-b6c4-b2a384067786
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //test/qemu:fault_ace_mixed_test_ext4 (0 packages loaded, 0 targets configured)
+Analyzing: target //test/qemu:fault_ace_mixed_test_ext4 (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //test/qemu:fault_ace_mixed_test_ext4 (0 packages loaded, 0 targets configured).
+[1 / 2] Testing //test/qemu:fault_ace_mixed_test_ext4; 1s local
+[1 / 2] Testing //test/qemu:fault_ace_mixed_test_ext4; 11s local
+[1 / 2] Testing //test/qemu:fault_ace_mixed_test_ext4; 41s disk-cache, local
+INFO: From Testing //test/qemu:fault_ace_mixed_test_ext4:
+==================== Test output for //test/qemu:fault_ace_mixed_test_ext4:
+run-qemu.sh: guest timeout 840 s (TEST_TIMEOUT 900, TIMEOUT unset)
+boot: kernel 6.18.60-0-virt
+init: RAM disk /dev/vdb: ext4, 335544320 bytes, /dev/loop0 over /ramdisks/vdb.img
+init: RAM disk /dev/vdc: ext4, 67108864 bytes, /dev/loop1 over /ramdisks/vdc.img
+fault_ace.sh: kernel 6.18.60-0-virt, operations: create mkdir unlink rename replace link xrename chmod append; kinds: mixedfixtures mixed
+fault_ace.sh: the fixture sequence holds untampered (21 handles)
+fault_ace.sh: a sequence with an identity violation injected is rejected
+fault_ace.sh: a file removed behind dcfs's back (a ghost) is rejected
+TEST ace-mixedfixtures PASS
+fault_ace.sh: mixedfixtures: 3 sequences, every one held
+fault_ace.sh: mixed: the sample (seed /, 22 sequences):
+create dropahead crash3 lookup
+create dropahead fail3 lookup
+replace listing crash3 listing
+create handle lookup crash
+unlink crash3 cutahead crash3
+unlink cutahead crash cutbehind
+unlink sync sync lookup
+create cutahead crash cutbehind
+unlink listing fail3 crash3
+replace dropahead cutahead crash3
+unlink dropahead dropahead crash3
+unlink listing crash3 listing
+rename sync lookup listing
+replace sync cutbehind crash3
+create handle crash3 sync
+create cutahead crash3 listing
+unlink cutbehind sync listing
+create lookup listing sync
+create sync crash3 dropahead
+rename dropahead crash3 dropahead
+create crash3 dropahead handle
+unlink cutahead lookup dropahead
+fault_ace.sh: mixed: create dropahead crash3 lookup: 23 handles checked: held
+fault_ace.sh: mixed: create dropahead fail3 lookup: 16 handles checked: held
+fault_ace.sh: mixed: replace listing crash3 listing: 17 handles checked: held
+fault_ace.sh: mixed: create handle lookup crash: 14 handles checked: held
+fault_ace.sh: mixed: unlink crash3 cutahead crash3: 23 handles checked: held
+fault_ace.sh: mixed: unlink cutahead crash cutbehind: 23 handles checked: held
+fault_ace.sh: mixed: unlink sync sync lookup: 10 handles checked: held
+fault_ace.sh: mixed: create cutahead crash cutbehind: 28 handles checked: held
+fault_ace.sh: mixed: unlink listing fail3 crash3: 12 handles checked: held
+fault_ace.sh: mixed: replace dropahead cutahead crash3: 19 handles checked: held
+fault_ace.sh: mixed: unlink dropahead dropahead crash3: 17 handles checked: held
+fault_ace.sh: mixed: unlink listing crash3 listing: 17 handles checked: held
+fault_ace.sh: mixed: rename sync lookup listing: 12 handles checked: held
+fault_ace.sh: mixed: replace sync cutbehind crash3: 15 handles checked: held
+fault_ace.sh: mixed: create handle crash3 sync: 23 handles checked: held
+fault_ace.sh: mixed: create cutahead crash3 listing: 30 handles checked: held
+fault_ace.sh: mixed: unlink cutbehind sync listing: 15 handles checked: held
+fault_ace.sh: mixed: create lookup listing sync: 14 handles checked: held
+fault_ace.sh: mixed: create sync crash3 dropahead: 23 handles checked: held
+fault_ace.sh: mixed: rename dropahead crash3 dropahead: 20 handles checked: held
+fault_ace.sh: mixed: create crash3 dropahead handle: 23 handles checked: held
+fault_ace.sh: mixed: unlink cutahead lookup dropahead: 17 handles checked: held
+fault_ace.sh: mixed: 22 of 22 sequences checked identity, 411 handles in all
+TEST ace-mixed PASS
+fault_ace.sh: mixed: 22 sequences, every one held
+TEST no-reclaim PASS
+COST-ATTRIBUTION raw_write_bytes=15704064 sqlite_wal_index_bytes=0
+raw_read_bytes=17993728 raw_reads=750
+COST-FILE-READ file=253:1/14/2055756261/dcfs.db-wal bytes=532480 count=12
+COST-FILE-READ file=253:1/15/184673955/dcfs.db-shm bytes=4096 count=1
+COST-FILE-READ file=253:1/14/2232822462/dcfs.db-wal bytes=552960 count=11
+COST-FILE-READ file=253:1/14/1736936919/dcfs.db-wal bytes=921600 count=17
+COST-FILE-READ file=253:1/13/1204413247/dcfs.db bytes=8192 count=2
+COST-FILE-READ file=253:1/14/3577370562/dcfs.db-wal bytes=528384 count=13
+COST-FILE-READ file=253:1/13/1379366259/dcfs.db bytes=8192 count=2
+COST-FILE-READ file=253:1/13/2345144444/dcfs.db bytes=12288 count=3
+COST-FILE-READ file=253:1/13/71176822/dcfs.db bytes=8192 count=2
+COST-FILE-READ file=253:1/15/3562585086/dcfs.db-shm bytes=4096 count=1
+COST-FILE-READ file=253:1/13/1061223664/dcfs.db bytes=4096 count=1
+COST-FILE-READ file=253:1/13/469495325/dcfs.db bytes=4096 count=1
+COST-FILE-READ file=253:1/14/3868215476/dcfs.db-wal bytes=757760 count=18
+COST-FILE-READ file=253:1/14/2831982218/dcfs.db-wal bytes=1089536 count=29
+COST-FILE-READ file=253:1/15/765568266/dcfs.db-shm bytes=4096 count=1
+COST-FILE-READ file=253:1/13/1107374499/dcfs.db bytes=12288 count=3
+COST-FILE-READ file=253:1/13/289620139/dcfs.db bytes=4096 count=1
+COST-FILE-READ file=253:1/13/1293211523/dcfs.db bytes=4096 count=1
+COST-FILE-READ file=253:1/14/21515786/dcfs.db-wal bytes=1040384 count=24
+COST-FILE-READ file=253:1/13/3475068234/dcfs.db bytes=4096 count=1
+COST-FILE-READ file=253:1/14/1660704934/dcfs.db-wal bytes=491520 count=30
+COST-FILE-READ file=253:1/15/712125450/dcfs.db-shm bytes=4096 count=1
+COST-FILE-READ file=253:1/13/2254631551/dcfs.db bytes=8192 count=2
+COST-FILE-READ file=253:1/14/3640529142/dcfs.db-wal bytes=679936 count=26
+COST-FILE-READ file=253:1/14/1540118105/dcfs.db-wal bytes=921600 count=19
+COST-FILE-READ file=253:1/14/1822597538/dcfs.db-wal bytes=335872 count=9
+COST-FILE-READ file=253:1/14/3979325230/dcfs.db-wal bytes=262144 count=8
+COST-FILE-READ file=253:1/15/2135076170/dcfs.db-shm bytes=4096 count=1
+COST-FILE-READ file=253:1/13/473840393/dcfs.db bytes=4096 count=1
+COST-FILE-READ file=253:1/14/369159503/dcfs.db-wal bytes=835584 count=19
+COST-FILE-READ file=253:1/14/3960194718/dcfs.db-wal bytes=331776 count=9
+COST-FILE-READ file=unattributed bytes=1077248 count=263
+COST-FILE-READ file=253:1/13/3097529163/dcfs.db bytes=8192 count=2
+COST-FILE-READ file=253:1/13/2503798857/dcfs.db bytes=8192 count=2
+COST-FILE-READ file=253:1/14/1079891298/dcfs.db-wal bytes=573440 count=12
+COST-FILE-READ file=253:1/14/387111615/dcfs.db-wal bytes=1490944 count=32
+COST-FILE-READ file=253:1/13/896955969/dcfs.db bytes=4096 count=1
+COST-FILE-READ file=253:1/15/3632926635/dcfs.db-shm bytes=4096 count=1
+COST-FILE-READ file=253:1/13/617996403/dcfs.db bytes=4096 count=1
+COST-FILE-READ file=253:1/13/3429260233/dcfs.db bytes=4096 count=1
+COST-FILE-READ file=253:1/14/1098152435/dcfs.db-wal bytes=573440 count=11
+COST-FILE-READ file=253:1/13/659946661/dcfs.db bytes=4096 count=1
+COST-FILE-READ file=253:1/14/3557987705/dcfs.db-wal bytes=786432 count=17
+COST-FILE-READ file=253:1/13/4193084017/dcfs.db bytes=4096 count=1
+COST-FILE-READ file=253:1/15/3979091642/dcfs.db-shm bytes=4096 count=1
+COST-FILE-READ file=253:1/14/3114243160/dcfs.db-wal bytes=774144 count=20
+COST-FILE-READ file=253:1/15/2969267385/dcfs.db-shm bytes=4096 count=1
+COST-FILE-READ file=253:1/15/2164846461/dcfs.db-shm bytes=4096 count=1
+COST-FILE-READ file=253:1/13/2832930478/dcfs.db bytes=8192 count=2
+COST-FILE-READ file=253:1/14/1544436735/dcfs.db-wal bytes=708608 count=35
+COST-FILE-READ file=253:1/13/891504049/dcfs.db bytes=4096 count=1
+COST-FILE-READ file=253:1/13/991522208/dcfs.db bytes=8192 count=2
+COST-FILE-READ file=253:1/14/2373528792/dcfs.db-wal bytes=294912 count=12
+COST-FILE-READ file=253:1/13/3182517117/dcfs.db bytes=8192 count=2
+COST-FILE-READ file=253:1/13/1875108995/dcfs.db bytes=12288 count=3
+COST-FILE-READ file=253:1/14/3596162475/dcfs.db-wal bytes=581632 count=12
+COST-FILE-READ file=253:1/14/67114108/dcfs.db-wal bytes=1241088 count=26
+COST-FILE-READ file=253:1/15/335989540/dcfs.db-shm bytes=4096 count=1
+COST-FILE-READ file=253:1/15/1764837660/dcfs.db-shm bytes=4096 count=1
+COST-FILE-READ file=253:1/15/3444687838/dcfs.db-shm bytes=4096 count=1
+COST-FILE-READ file=253:1/15/2486391090/dcfs.db-shm bytes=4096 count=1
+COST-FILE-READ file=253:1/15/1970417565/dcfs.db-shm bytes=4096 count=1
+COST-FILE-READ file=253:1/15/1127070924/dcfs.db-shm bytes=4096 count=1
+COST-FILE-READ file=253:1/14/3943891490/dcfs.db-wal bytes=380928 count=10
+COST-FILE-READ file=253:1/15/660685751/dcfs.db-shm bytes=4096 count=1
+COST-FILE-READ file=253:1/15/3203464097/dcfs.db-shm bytes=4096 count=1
+COST-READ-CGROUP bytes=17993728 count=750
+COST cpu_us=4515452 reads=5413 writes=4511 sectors_read=72400 sectors_written=59448 flushes=1380 dcfs_reads=750 dcfs_writes=627 dcfs_read_bytes=17993728 dcfs_write_bytes=15704064
+MEM total=414228 min_avail=261712 peak_used=152516 peak_cached=100000 peak_anon=23632 peak_shmem=99560 peak_ramdisks=9244 peak_shmem_other=90316 peak_slab=11908 dcfs_hwm=7444 top=cost_attributio:479:26252 samples=308 up=40.29 reclaim_scans=0 slabs_scanned=19576
+ALL-TESTS-PASSED
+[   40.735947] reboot: Restarting system
+
+run-qemu.sh: time: guest wall 41.1 s, host CPU 26.3 s (user 25.3, system 1.0), host CPU pressure 1.7 s (4% of the wall)
+run-qemu.sh: cost: dcfs CPU 4.515 s (context: budget 4.674 s)
+run-qemu.sh: cost: disk I/O 5413 reads, 4511 writes, 72400 sectors read, 59448 sectors written, 1380 flushes; dcfs caused 750 reads (17993728 bytes), 627 writes (15704064 bytes) (within the budgets in io_budgets.txt)
+run-qemu.sh: guest memory: -m 448, MemTotal 404 MiB, peak in use 148 MiB, lowest MemAvailable 255 MiB
+== RESULT: PASS ==
+================================================================================
+INFO: Found 1 test target...
+Target //test/qemu:fault_ace_mixed_test_ext4 up-to-date:
+  bazel-bin/test/qemu/fault_ace_mixed_test_ext4
+INFO: Elapsed time: 42.235s, Critical Path: 41.62s
+INFO: 2 processes: 1 internal, 2 local.
+INFO: Build completed successfully, 2 total actions
+//test/qemu:fault_ace_mixed_test_ext4                                    PASSED in 41.6s
+
+Executed 1 out of 1 test: 1 test passes.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

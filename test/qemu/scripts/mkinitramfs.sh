@@ -307,7 +307,7 @@ else
     */cost_attribution/cost_attribution)
       # step 11.2b: xfstests' fsstress and fsx (//third_party/xfstests);
       # step 12.14: its replay-log and our crash_states; our golden_expand
-      # (guest/golden.h).
+      # (guest/golden.h); cost_report, cost_bpf_*.bin and cost_attribution.
       cp "$f" "$ROOT/bin/$(basename "$f")"
       copy_deps "$ROOT/bin/$(basename "$f")"
       ;;

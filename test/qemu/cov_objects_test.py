@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Self-check of qemu_cc_test's cov_objects on the host.
+"""Host self-check of coverage objects in qemu_cc_test.bzl and qemu_test.bzl.
 
 Under `bazel coverage` the guest's profile of a binary the test starts is
 exported only if that binary is named among the objects of the run
@@ -8,7 +8,8 @@ must take the binaries as `cov_objects` and pass them on, and a test that runs
 lane_sandbox_launcher_static must list it there. Without that, the launcher's
 lines are in no coverage report.
 
-The files are given on the command line as macro=<path> agents_build=<path>.
+The files are given on the command line as macro=<path>, agents_build=<path>
+and qemu_macro=<path> (qemu_test.bzl).
 """
 
 import re
@@ -32,11 +33,19 @@ class CovObjectsTest(unittest.TestCase):
     longMessage = False
 
     def test_read_attribution_coverage_uses_checked_daemon(self):
-        # Coverage object selection is macro-local, unavailable to bazel query.
+        # A sandboxed host py_test cannot run bazel query, so match text here.
+        # The generated sh_test's select() exposes coverage data and arguments
+        # to bazel query --output=build outside this test.
         macro = read(QEMU_MACRO)
-        self.assertIn(
-            'initramfs in (":initramfs_checked", '
-            '":initramfs_read_attribution")', macro)
+        self.assertRegex(
+            macro,
+            r'checked_initramfs\s*=\s*\(\s*":initramfs_checked",\s*'
+            r'":initramfs_read_attribution"\s*,?\s*\)')
+        self.assertRegex(
+            macro,
+            r'"//dcfs:main_static_checked"\s+if\s+'
+            r'o\s*==\s*"//dcfs:main_static"\s+and\s+'
+            r'initramfs\s+in\s+checked_initramfs\s+else\s+o')
 
     def test_macro_takes_cov_objects(self):
         self.assertRegex(
