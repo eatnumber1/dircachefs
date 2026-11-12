@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Tests for screen_driver: blind model-screen runs on git-archive snapshots."""
 
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -1621,6 +1623,151 @@ class StopNowCheckTest(unittest.TestCase):
     def test_no_answer_stops_too(self):
         # A check that fails gives no answer; spending on goes unscored.
         self.assertIn("no rows", self.check(BAD_SCORE))
+
+
+class StopNowIdentityTest(unittest.TestCase):
+
+    def test_the_stop_names_the_models_identity(self):
+        # A result never names a model family alone (Main msg 693).
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        write(os.path.join(d.name, "tools", "agents", "slice_score.py"),
+              STOP_SCORE)
+        keys = os.path.join(d.name, "KEYS.tsv")
+        write(keys, "unit\tslice\tkind\tfile_re\ttext_re\tnote\n")
+        os.makedirs(os.path.join(d.name, "runs", "t1"))
+        why = screen_driver.stop_now_check(
+            d.name, keys, os.path.join(d.name, "runs"), "t1",
+            identity="y/q#medium [27B dense; Q4; route y; effort medium]")()
+        self.assertIn("y/q#medium [27B dense; Q4; route y; effort medium]",
+                      why)
+        self.assertIn("recall: at best 37 of 41", why)
+
+
+IDENTITY_HEADER = ("entry\ttotal\tactive\tquantization\troute\teffort\t"
+                   "source\n")
+
+
+class ModelIdentityTest(unittest.TestCase):
+
+    def table(self, rows):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        path = os.path.join(d.name, "model_identity.tsv")
+        write(path, IDENTITY_HEADER + rows)
+        return path
+
+    def test_a_dense_model_on_record(self):
+        path = self.table(
+            "y/q#medium\t27.32B\tdense\tQ4_K_M GGUF\tyubaba llama.cpp\t"
+            "medium\tGGUF header\n")
+        identity, why = screen_driver.model_identity(path, "y/q#medium")
+        self.assertIsNone(why)
+        self.assertEqual("y/q#medium [27.32B dense; Q4_K_M GGUF; "
+                         "route yubaba llama.cpp; effort medium]", identity)
+
+    def test_a_mixture_of_experts_names_its_active_parameters(self):
+        path = self.table(
+            "o/m\t428B\t23B\tBF16\tminimax\tdefault\tmodel card\n")
+        identity, why = screen_driver.model_identity(path, "o/m")
+        self.assertIsNone(why)
+        self.assertIn("428B total, 23B active", identity)
+
+    def test_a_model_off_the_record_has_no_identity(self):
+        path = self.table(
+            "o/m\t428B\t23B\tBF16\tminimax\tdefault\tmodel card\n")
+        identity, why = screen_driver.model_identity(path, "o/other")
+        self.assertIsNone(identity)
+        self.assertIn("o/other is not in", why)
+        self.assertIn(path, why)
+
+    def test_a_blank_field_is_no_identity(self):
+        for field, row in (
+                ("quantization", "o/m\t428B\t23B\t\tminimax\thigh\tcard\n"),
+                ("source", "o/m\t428B\t23B\tBF16\tminimax\thigh\t\n"),
+                ("effort", "o/m\t428B\t23B\tBF16\tminimax\t \tcard\n")):
+            with self.subTest(field=field):
+                identity, why = screen_driver.model_identity(
+                    self.table(row), "o/m")
+                self.assertIsNone(identity)
+                self.assertIn(f"no {field}", why)
+
+    def test_a_missing_table_is_no_identity(self):
+        identity, why = screen_driver.model_identity("/nonexistent/t.tsv",
+                                                     "o/m")
+        self.assertIsNone(identity)
+        self.assertIn("/nonexistent/t.tsv", why)
+
+
+class CheckedInIdentityTest(unittest.TestCase):
+    """The checked-in table holds every entry screened by 2026-11-12."""
+
+    SCREENED = (
+        "yubaba/qwen3.8-27b#medium",
+        "openrouter/thinkingmachines/inkling-2-small:free",
+        "cloudflare-workers-ai/@cf/zai-org/glm-4.7-flash",
+        "cloudflare-workers-ai/@cf/nvidia/nemotron-3-120b-a12b",
+        "openrouter/nvidia/nemotron-3.5-super-vl:free",
+        "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free",
+        "nvidia/z-ai/glm-5.3-flash",
+        "agy/gemini-4-argon-high",
+        "opencode/deepseek-v4.1-flash-free",
+        "minimax-coding-plan/MiniMax-M3",
+        "minimax-coding-plan/MiniMax-M3.1-Flash",
+        "openrouter/baidu/ernie-5.5-flash-preview:free",
+        "opencode-go/qwen3.8-max",
+    )
+
+    def test_every_screened_entry_is_on_record(self):
+        for entry in self.SCREENED:
+            with self.subTest(entry=entry):
+                identity, why = screen_driver.model_identity(
+                    screen_driver.identity_table(), entry)
+                self.assertIsNone(why)
+                self.assertTrue(identity.startswith(entry + " ["))
+
+    def test_yubabas_qwen_is_the_27b_q4_gguf(self):
+        identity, _ = screen_driver.model_identity(
+            screen_driver.identity_table(), "yubaba/qwen3.8-27b#medium")
+        self.assertIn("27.32B dense", identity)
+        self.assertIn("Q4_K_M", identity)
+        self.assertIn("effort medium", identity)
+
+
+class MainIdentityTest(unittest.TestCase):
+
+    def test_a_chain_off_the_record_refuses_to_start(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        write(os.path.join(d.name, "tools", "tools", "agents", "config",
+                           "model_identity.tsv"),
+              IDENTITY_HEADER + "o/m\t1B\tdense\tBF16\to\thigh\tcard\n")
+        write(os.path.join(d.name, "corpus", "units.tsv"), "")
+        runs = os.path.join(d.name, "runs")
+        argv = ["o/unknown", "t1", "s01", "--repo", d.name,
+                "--tools", os.path.join(d.name, "tools"),
+                "--corpus", os.path.join(d.name, "corpus"),
+                "--narrow-map", os.path.join(d.name, "map.tsv"),
+                "--runs", runs, "--trees", os.path.join(d.name, "trees"),
+                "--flags", "--backend opencode", "--chain",
+                "--keys", os.path.join(d.name, "KEYS.tsv")]
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = screen_driver.main(argv, {"HOME": d.name})
+        self.assertEqual(2, code)
+        self.assertIn("o/unknown is not in", err.getvalue())
+        self.assertFalse(os.path.exists(runs))
+
+
+class EndNoticeTest(unittest.TestCase):
+
+    def test_the_end_notice_names_the_identity(self):
+        self.assertEqual(
+            "screen_driver ended (t1, o/m [1B dense; BF16; route o; "
+            "effort high], stop): see /r/t1/run.log",
+            screen_driver.end_notice(
+                "t1", "o/m [1B dense; BF16; route o; effort high]", "stop",
+                "/r/t1/run.log"))
 
 
 class WaitTest(unittest.TestCase):
