@@ -79,6 +79,9 @@ enum class OpKind {
   kCopyFileRange,
 };
 
+// Each operation target links exactly one selector implementation.
+OpKind SelectedOperation();
+
 // The name a case logs for its operation.
 std::string_view OpName(OpKind op);
 

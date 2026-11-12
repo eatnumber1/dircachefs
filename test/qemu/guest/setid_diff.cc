@@ -382,9 +382,11 @@ constexpr std::string_view kCopySourceData = "source\n";
 absl::StatusOr<std::string> CopyFileRangeOutcome(std::string_view path) {
   absl::StatusOr<FileDescriptor> dst = syscalls::open(path, O_WRONLY);
   if (!dst.ok()) return Outcome(dst.status());
+
   absl::StatusOr<FileDescriptor> src =
       syscalls::open(absl::StrCat(path, ".source"), O_RDONLY);
   if (!src.ok()) return Outcome(src.status());
+
   return Outcome(
       backing::CopyFileRange(*src, 0, *dst, 0, kCopySourceData.size(), 0)
           .status());
@@ -666,9 +668,6 @@ constexpr CallerKind kProductCallers[] = {
     CallerKind::kUserNsMapped, CallerKind::kFsetid,
 };
 
-// Each target compiles one operation so the full product stays in small tests.
-constexpr OpKind kProductOps[] = {SETID_DIFF_OP};
-
 // Why a combination of the axes is not a case, or nullopt where it is one.
 // The product is every combination of the axes minus these; the reasons are
 // logged by the last test.
@@ -721,7 +720,7 @@ void AddAxesOf(OpKind op, CallerKind caller, mode_t mode,
 
 void AddPortedAxesOf(const PortedCase &p,
                      absl::FunctionRef<void(const CaseSpec &)> add) {
-  if (!absl::c_contains(kProductOps, p.op)) return;
+  if (p.op != SelectedOperation()) return;
   for (CacheKind cache : {CacheKind::kWarm, CacheKind::kCold}) {
     add(MakeCase(p.caller, p.op, p.mode, p.held, p.file_capability, p.setup,
                  cache, p.file_uid));
@@ -736,11 +735,9 @@ std::vector<CaseSpec> BuildCases() {
     }
     cases.push_back(c);
   };
-  for (OpKind op : kProductOps) {
-    for (CallerKind caller : kProductCallers) {
-      for (mode_t mode : kProductModes) {
-        AddAxesOf(op, caller, mode, add);
-      }
+  for (CallerKind caller : kProductCallers) {
+    for (mode_t mode : kProductModes) {
+      AddAxesOf(SelectedOperation(), caller, mode, add);
     }
   }
   // The cells a credentials.sh row pins that the product does not hold: a

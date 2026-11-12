@@ -1720,10 +1720,12 @@ alias(
 [cc_library(
     name = "setid_diff_lib_" + op,
     testonly = 1,
-    srcs = ["guest/setid_diff.cc"],
+    srcs = [
+        "guest/setid_diff.cc",
+        "guest/setid_diff_" + op + ".cc",
+    ],
     hdrs = ["guest/setid_diff.h"],
     alwayslink = True,
-    local_defines = ["SETID_DIFF_OP=OpKind::k" + kind],
     deps = [
         ":guest",
         "//dcfs:backing_syscalls",
@@ -1744,12 +1746,12 @@ alias(
         "@absl//absl/strings:str_format",
         "@googletest//:gtest",
     ],
-) for op, kind in [
-    ("write", "Write"),
-    ("fallocate", "Fallocate"),
-    ("punch", "PunchHole"),
-    ("zero", "ZeroRange"),
-    ("copy_file_range", "CopyFileRange"),
+) for op in [
+    "write",
+    "fallocate",
+    "punch",
+    "zero",
+    "copy_file_range",
 ]]
 
 _SETID_DIFF_OPS = ["write", "fallocate", "punch", "zero", "copy_file_range"]
