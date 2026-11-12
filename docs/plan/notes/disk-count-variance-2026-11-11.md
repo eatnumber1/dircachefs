@@ -300,3 +300,63 @@ No evidence here assigns the original four over-budget pages to a dcfs timer,
 background thread, or concurrent request. Those remain UNVERIFIED hypotheses,
 not exclusions. The existing crash tests and original ceilings must stay
 intact; removing interim headroom awaits a demonstrated deterministic meter.
+
+## Per-file read attribution (report-only slice)
+
+The existing collector now follows a read bio's page-cache mapping to its
+inode, rather than reusing the write-only completion identity. This matters
+for this test: device-mapper replaces completion callbacks, and the filesystem
+identities name DM devices while the charged devices are the underlying loop
+disks. `test/qemu/cost_bpf.c:on_bio_queue` still selects only the test cgroup
+and disks. Metadata, non-file mappings and ownership the probe cannot resolve
+remain explicitly unattributed. Readahead with a file mapping is attributed
+to that file. The ledger retains device/inode/generation identities across
+database rebuilds; diagnostic basenames are escaped and capped at 127 bytes.
+
+Source checked before choosing this read path: upstream stable Linux
+v6.18.60, `fs/ext4/readpage.c:351-371` (`ext4_mpage_readpages`),
+`drivers/md/dm.c:1405-1413` (`__map_bio`), and
+`include/linux/page-flags.h:282-288,717-720` (`_compound_head`,
+`FOLIO_MAPPING_FLAGS`). Runtime offsets come from the guest's BTF, not those
+source layouts. Both captures identify the guest as 6.18.60-0-virt; Alpine's
+additional patch set was not independently compared with upstream stable.
+
+The two plain-build runs used the unchanged workload, without cache-only
+synchronization, coverage, sanitizers, or `--config=fast`. Reporting is the
+only instrumentation. Both ran uncached and passed. Their capture-time
+headers record command, cwd, exit and date:
+
+- [Attribution run 1](disk-count-variance-2026-11-11/captures/attribution-1.log)
+- [Attribution run 2](disk-count-variance-2026-11-11/captures/attribution-2.log)
+
+COMPUTED from each capture's `COST-FILE-READ` records, grouping successive
+inode generations by basename (the full per-inode ledger is in each capture):
+
+| File/category | Run 1 read bytes | Run 1 bios | Run 2 read bytes | Run 2 bios |
+|---|---:|---:|---:|---:|
+| Backing regular files, mapped | 0 | 0 | 0 | 0 |
+| Cache database (`dcfs.db`) | 159744 | 39 | 159744 | 39 |
+| WAL (`dcfs.db-wal`) | 16695296 | 432 | 16695296 | 432 |
+| WAL index (`dcfs.db-shm`) | 69632 | 17 | 69632 | 17 |
+| Unattributed, including metadata | 1077248 | 263 | 1077248 | 263 |
+| Total | 18001920 | 751 | 18001920 | 751 |
+
+The zero backing-file row means no read was mapped to a regular backing
+file; it does not mean the backing filesystem performed no metadata reads.
+COMPUTED: 159744 + 16695296 + 69632 + 1077248 = 18001920 and
+39 + 432 + 17 + 263 = 751. Both equal the raw BPF header and the independently
+printed cgroup read counters, as well as the existing COST read fields.
+
+**No file is demonstrated to hold the earlier variable bytes.** These runs
+reproduce the earlier plain baseline exactly, not its incident or cache-sync
+spread. The WAL holds most of the mapped bytes, but volume alone cannot
+assign the earlier extra pages to it. Per-event tracing, syscall attribution,
+and the discriminating cache-sync experiment remain outside this slice.
+
+`test/qemu/cost_report.cc:Run` leaves WAL-index subtraction disabled for this
+report-only opt-in. The COST line's fields and formatting, all budgets,
+headroom and verdict comparisons remain unchanged. Existing write-attributing
+guests retain their prior exclusion path. The read unit cases failed first
+on the missing API, then passed; the guest collection, report and initramfs
+checks also passed. This does not complete the syscall meter required by
+26.41 (6), nor justify removing or increasing any budget.
