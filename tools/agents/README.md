@@ -1102,6 +1102,12 @@ merge_lane's, which never pushes either. Its writes to the branch are the
 tip's message in step 2 and the regate's rebase (undone when it cannot carry
 the verdicts).
 
+`--dry-run` runs step 1 and stops (F867): the fetch, the clean tree, the
+ancestor check and the follow-ups rows, which need no review. It changes
+nothing: no regate (a main that moved is a refusal that says so), no tip
+rewrite, no presubmit, no lock, no merge. A foreman runs it before a review
+is asked for, so that a refusal main's land would give is found first.
+
 1. **ancestor**: `git fetch -q origin`, then the tree must be clean
    (`git status --porcelain` empty; else step 1 fails naming "rebase onto
    origin/main in the lane and run land again") and origin/main an ancestor

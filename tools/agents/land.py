@@ -856,7 +856,7 @@ def land_lock(env, stdout, flock):
 
 
 def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
-         flock=fcntl.flock):
+         flock=fcntl.flock, dry_run=False):
     """The five steps in order (2 to 5 again after a regate); 0, or 1 at the
     first failure. A main that moved before step 1 passed is the regate too.
     The land lock is held from the check of step 4 to the merge."""
@@ -864,6 +864,14 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
     ancestor_log = os.path.join(lane_dir, STEP_LOG % ANCESTOR)
     merge_log = os.path.join(lane_dir, STEP_LOG % MERGE)
     try:
+        if dry_run:
+            # F867: the checks of step 1 and nothing else, for a branch not
+            # yet reviewed: no regate, no rewrite, no presubmit, no merge.
+            step(1, ANCESTOR, run_ancestor, stdout, lane_dir, ancestor_log,
+                 branch, env)
+            stdout.write("land: dry run: step 1 passed; the review, the "
+                         "presubmit and the merge were not run\n")
+            return 0
         try:
             step(1, ANCESTOR, run_ancestor, stdout, lane_dir, ancestor_log,
                  branch, env)
@@ -918,10 +926,12 @@ def main(argv, env=None, stdout=sys.stdout, stderr=sys.stderr,
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--lane", required=True, help="the lane's number")
     parser.add_argument("--branch", required=True, help="the step branch")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="run step 1 only, and change nothing")
     args = parser.parse_args(argv)
     env = env or dashboard_lanes.Env.from_environ(os.environ)
     return land(env, args.lane, args.branch, stdout, stderr, argv, reexec,
-                flock)
+                flock, args.dry_run)
 
 
 if __name__ == "__main__":
