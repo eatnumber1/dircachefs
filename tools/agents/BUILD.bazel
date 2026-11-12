@@ -858,6 +858,7 @@ py_test(
     data = glob(["testdata/*"]),
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":cloudflare_meter_lib",
         ":codex_meter_lib",
         ":foreman_lib",
         ":model_chain_lib",

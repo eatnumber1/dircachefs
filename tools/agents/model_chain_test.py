@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+import cloudflare_meter
 import codex_meter
 import foreman
 import model_chain
@@ -191,6 +192,10 @@ class ModelChainTest(unittest.TestCase):
         # The ChatGPT Plus meter reader: None leaves main to read the real
         # one, which no test reaches (no test names an openai entry then).
         self.codex_meter = None
+        # The Workers AI meter reader: None leaves main to read the real
+        # one, whose config is under `environ`'s HOME, which tests leave
+        # empty, so it gives no reading.
+        self.cloudflare_meter = None
 
     def write_chains(self, text):
         path = os.path.join(self.dir, "chains.toml")
@@ -213,6 +218,8 @@ class ModelChainTest(unittest.TestCase):
             go_meter=self.go_meter,
             **({} if self.codex_meter is None
                else {"codex_meter": self.codex_meter}),
+            **({} if self.cloudflare_meter is None
+               else {"cloudflare_meter": self.cloudflare_meter}),
         )
         return code, out.getvalue(), err.getvalue()
 
@@ -620,23 +627,65 @@ class ModelChainTest(unittest.TestCase):
         )
         self.assertEqual(self.pick("dcfs-reviewer")[1], "pa/big#high\n")
 
-    def test_from_error_workers_ai_daily_allocation_marks_the_provider(self):
+    WORKERS_AI_REFUSAL = (
+        "AiError: AiError: you have used up your daily free allocation of "
+        "10,000 neurons, please upgrade to Cloudflare's Workers Paid plan "
+        "if you would like to continue usage.")
+
+    def workers_ai_refusal(self, used, resets="2026-10-21T18:30:00Z"):
+        """from-error on Workers AI's refusal, the meter reading `used`
+        neurons of the day, reset at `resets` (None: the meter cannot be
+        read). The reset is not the next midnight, so a mark to it is told
+        apart from the fallback."""
+        def read():
+            if used is None:
+                raise cloudflare_meter.CloudflareMeterError("HTTP 503")
+            return cloudflare_meter.Status(
+                used, cloudflare_meter.ALLOWANCE, resets)
+        self.cloudflare_meter = read
+        return self.run_tool("from-error", "--model", "free-host/free-model",
+                             self.WORKERS_AI_REFUSAL)
+
+    def test_from_error_workers_ai_marks_to_the_meters_reset_when_spent(self):
         # Workers AI's answer once the day's free neurons are spent
-        # (c3-cf-glm-4.7-flash s05, 2026-11-10); they reset at 00:00 UTC.
-        code, out, _ = self.run_tool(
-            "from-error",
-            "--model",
-            "free-host/free-model",
-            "AiError: AiError: you have used up your daily free allocation "
-            "of 10,000 neurons, please upgrade to Cloudflare's Workers Paid "
-            "plan if you would like to continue usage.",
-        )
+        # (c3-cf-glm-4.7-flash s05, 2026-11-10).
+        code, out, _ = self.workers_ai_refusal(10000)
         self.assertEqual(code, 0)
         self.assertEqual(
             out,
-            "exhausted free-host until 2026-10-22T00:00:00Z: Workers AI "
+            "exhausted free-host until 2026-10-21T18:30:00Z: Workers AI "
             "daily free neurons used up\n",
         )
+
+    def test_from_error_workers_ai_refusal_the_meter_contradicts_lapses(self):
+        # On 2026-11-11 Workers AI refused at 00:02Z and 03:09Z while the
+        # meter read 0 neurons of the day (Main msg 667): the provider is
+        # not marked, and the meter foreman reads before the next job
+        # decides.
+        code, out, _ = self.workers_ai_refusal(0)
+        self.assertEqual(code, model_chain.EXIT_NOTHING_MARKED)
+        self.assertEqual(
+            out,
+            "not marked: the meter shows room, so the refusal is stale: "
+            "Workers AI daily free neurons used up\n",
+        )
+        self.assertIn("non-deciding free-host/free-model",
+                      self.pick("dcfs-reviewer")[1])
+
+    def test_a_stale_workers_ai_refusal_keeps_a_live_mark(self):
+        # A mark already standing (a credit refusal, until cleared) is not
+        # replaced by a stale refusal's.
+        self.mark("free-host", "cleared", "credit")
+        self.workers_ai_refusal(0)
+        with open(self.state, encoding="utf-8") as f:
+            marks = json.load(f)["marks"]
+        self.assertEqual(marks["free-host"],
+                         {"until": None, "reason": "credit"})
+
+    def test_from_error_workers_ai_with_no_meter_marks_to_midnight(self):
+        code, out, _ = self.workers_ai_refusal(None)
+        self.assertEqual(code, 0)
+        self.assertIn("exhausted free-host until 2026-10-22T00:00:00Z", out)
 
     def test_from_error_rate_limit_marks_only_the_model(self):
         code, out, _ = self.run_tool(

@@ -1120,6 +1120,59 @@ class ChainTest(Fixture):
         self.finish("s01")
         self.assertEqual(self.step(resume=True), "queued")
 
+    CF_REFUSAL = ("AiError: AiError: you have used up your daily free "
+                  "allocation of 10,000 neurons")
+
+    def test_a_daily_limit_the_meter_contradicts_holds_nothing(self):
+        # On 2026-11-11 Workers AI refused s05 at 00:02Z and 03:09Z while
+        # the meter read 0% of the day (Main msg 667): the entry is not
+        # held to the next midnight; the unit is deferred, and the meter
+        # read before its re-run decides.
+        self.meter = self.read_meter
+        reset = "2026-11-12T00:00:00Z"
+        self.readings = [(0.0, reset), (0.0, reset)]
+        self.step()
+        self.daily_limit("s01", self.CF_REFUSAL)
+        self.assertEqual(self.step(resume=True), "waiting")
+        self.assertEqual(self.holds, [])
+        self.assertEqual([u for u, _, _ in self.deferred], ["s01"])
+
+    def test_a_second_stale_refusal_holds_to_the_meters_reset(self):
+        # Workers AI went on refusing at 0% from 03:09Z to 09:05Z on
+        # 2026-11-11. The first stale refusal holds nothing; a second of the
+        # same unit holds the entry to the meter's reset, so the sweep does
+        # not re-run it into the same refusal every round (style 1.12).
+        self.meter = self.read_meter
+        reset = "2026-11-11T21:00:00Z"
+        self.readings = [(0.0, reset), (0.0, reset), (0.0, reset)]
+        self.step()
+        self.daily_limit("s01", self.CF_REFUSAL)
+        self.assertEqual(self.step(resume=True), "waiting")
+        self.assertEqual(self.holds, [])
+        self.daily_limit("s01", self.CF_REFUSAL)
+        self.assertEqual(self.step(resume=True), "waiting")
+        self.assertEqual([until for _, until in self.holds], [reset])
+        self.assertTrue(os.path.isdir(os.path.join(
+            self.runs, "t1", "s01.daily-limit-2")))
+
+    def test_a_daily_limit_the_meter_confirms_holds_to_its_reset(self):
+        self.meter = self.read_meter
+        reset = "2026-11-12T00:00:00Z"
+        self.readings = [(80.0, reset), (100.0, reset)]
+        self.step()
+        self.daily_limit("s01", self.CF_REFUSAL)
+        self.assertEqual(self.step(resume=True), "waiting")
+        self.assertEqual([until for _, until in self.holds], [reset])
+
+    def test_a_daily_limit_with_no_reading_holds_to_midnight(self):
+        self.meter = self.read_meter
+        self.readings = [(80.0, "2026-11-12T00:00:00Z")]
+        self.step()
+        self.daily_limit("s01", self.CF_REFUSAL)
+        self.assertEqual(self.step(resume=True), "waiting")
+        self.assertEqual([until for _, until in self.holds],
+                         ["next-utc-midnight"])
+
     def test_an_answer_quoting_a_daily_limit_is_an_answer(self):
         self.step()
         quote = ("VERDICT: FIX\nThe meter text 'used up your daily free "
