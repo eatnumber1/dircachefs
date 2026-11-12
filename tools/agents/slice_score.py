@@ -60,11 +60,16 @@ import os
 import re
 import sys
 
-# A finding row of the review format: "should | path:line | text", optionally
-# after a list marker ("-", "1.", "2)") and markup. \W skips markup but never
-# a word.
-FINDING = re.compile(
-    r"^\W*(?:\d+[.)]\W*)?(blocker|must|should)\s*\|\s*([^|]*)\|(.*)$")
+# python3 -I does not put the script's directory on sys.path.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import review_findings  # noqa: E402
+
+# A finding is read by review_findings' grammar, the one the ledger reads
+# (F847): "should | path:line | text", in any case, wrapped over indented
+# lines. Only these severities are hits; a nit is read so that the lines
+# after it are not joined to the finding before it.
+HITS = ("blocker", "must", "should")
+SEVERITIES = frozenset(HITS + ("nit",))
 VERDICT = re.compile(r"VERDICT\W*(MERGE|FIX|BLOCK)")
 # A heading that holds no verdict, "## 1. VERDICT" or "**Verdict:**": the
 # verdict is the first word of the next line that is neither blank nor a code
@@ -175,12 +180,23 @@ def read_answer(path):
         return None, []
     verdict = verdicts[-1]
     after = lines[starts[-1] + 1:]
-    if any(FINDING.match(line) or FINDINGS.match(line) for line in after):
+    if any(finding(line) or FINDINGS.match(line) for line in after):
         answer = lines[starts[-1]:]
     else:
         answer = lines[starts[-2] + 1 if len(starts) > 1 else 0:starts[-1] + 1]
-    return verdict, [(m[2].strip(), m[3].strip())
-                     for m in map(FINDING.match, answer) if m]
+    found = map(finding,
+                review_findings.finding_lines(answer, SEVERITIES))
+    return verdict, [f for f in found if f]
+
+
+def finding(line):
+    """A hit's (place, text) when `line` is one, else None."""
+    if "|" not in line:
+        return None
+    fields = review_findings.finding_fields(line, 3)
+    if len(fields) != 3 or fields[0] not in HITS:
+        return None
+    return fields[1], fields[2]
 
 
 def names_defect(findings, row):

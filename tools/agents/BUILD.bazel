@@ -934,6 +934,7 @@ py_library(
     name = "slice_score_lib",
     srcs = ["slice_score.py"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":review_findings_lib"],
 )
 
 py_binary(

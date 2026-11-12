@@ -80,20 +80,62 @@ def ensure_tsv_file(tsv_path):
       f.write(TSV_HEADER)
 
 
+# The finding grammar: the one reading of a reviewer's finding lines, for the
+# ledger here (seven fields) and for the screens' scorer, slice_score.py
+# (three), so that a screen scores an answer as it is recorded (F847, Main
+# msg 662). A list marker or markup before the severity ("- ", "1. ", "`")
+# is not part of it; \W skips markup but never a word.
+FINDING_PREFIX = re.compile(r"^\W*(?:\d+[.)]\W*)?")
+FIELD_SEPARATOR = re.compile(r"\s*\|\s*")
+
+
+def finding_fields(line, count):
+  """The fields of a finding line, at most `count`, the severity lowercased.
+
+  Fields are split at " | " first, so a "|" inside a field stays in it, and
+  at a bare "|" when that does not give `count` (adjacent empty fields,
+  "none | | | | summary | no | open"). The last field keeps any further
+  "|": a caller that wants exactly `count` fields checks it.
+  """
+  body = FINDING_PREFIX.sub("", line.strip(), count=1)
+  for split in (lambda: body.split(" | ", count - 1),
+                lambda: FIELD_SEPARATOR.split(body, count - 1)):
+    fields = [field.strip() for field in split()]
+    if len(fields) == count and "|" not in fields[-1]:
+      break
+  fields[0] = fields[0].lower()
+  return fields
+
+
+def finding_lines(lines, severities):
+  """`lines` with each finding's wrapped lines joined to it.
+
+  A finding starts on a line whose first field is one of `severities`. A
+  line after it that starts with white space, is not blank and starts no
+  finding continues it: models wrap a long finding so.
+  """
+  def starts(line):
+    return "|" in line and finding_fields(line, 2)[0] in severities
+
+  joined = []
+  open_finding = False
+  for line in lines:
+    if (open_finding and line[:1].isspace() and line.strip()
+        and not starts(line)):
+      joined[-1] = joined[-1].rstrip() + " " + line.strip()
+      continue
+    joined.append(line)
+    open_finding = starts(line)
+  return joined
+
+
 def parse_finding_line(line, line_num):
   """Parses and validates a single finding line separated by ' | '."""
   if "\t" in line:
     raise ValueError(f"Line {line_num}: contains forbidden tab character")
 
-  # Support standard ' | ' separation, falling back to regex pipe split
-  # so adjacent empty fields (e.g. 'none | | | | summary | no | open') work.
-  parts = [p.strip() for p in line.strip().split(" | ")]
-  if len(parts) != 7:
-    alt_parts = [p.strip() for p in re.split(r"\s*\|\s*", line.strip())]
-    if len(alt_parts) == 7:
-      parts = alt_parts
-
-  if len(parts) != 7:
+  parts = finding_fields(line, 7)
+  if len(parts) != 7 or "|" in parts[-1]:
     raise ValueError(
         f"Line {line_num}: expected 7 fields separated by ' | ', got"
         f" {len(parts)}: {line.strip()}"
@@ -150,10 +192,11 @@ def cmd_add(args, stdin=sys.stdin, stderr=sys.stderr):
       return 1
 
   findings = []
-  line_num = 0
-  for raw_line in stdin:
-    line_num += 1
-    line = raw_line.rstrip("\r\n")
+  # A wrapped finding is one line here, so a line number after it counts
+  # joined lines; the error quotes the line too.
+  lines = finding_lines([raw.rstrip("\r\n") for raw in stdin],
+                        ALLOWED_SEVERITIES)
+  for line_num, line in enumerate(lines, start=1):
     if not line.strip():
       continue
     try:
