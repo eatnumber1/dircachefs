@@ -83,6 +83,18 @@ fd_setup() {
 fd_start() {
   fd_log=$1
   shift
+  # WALFRAMES: the WAL the daemon is about to recover, frame by frame (a
+  # frame is 4120 bytes after the 32-byte header), for the mixed runs.
+  # Gated on the kernel command-line word dcfs_walframes=1 (run-qemu.sh
+  # turns DCFS_WALFRAMES=1 into it), off by default: the stat(2) below
+  # warms the WAL's metadata pages in the page cache, and the VFS meter
+  # (test/qemu/cost_bpf.c) counts those warmed reads, so an un-gated
+  # print would move the counted read bytes it is meant to measure.
+  case " $(cat /proc/cmdline) " in *" dcfs_walframes=1 "*)
+    [ -n "${MIXED_SEQ:-}" ] && [ -f "$CACHE_DIR/dcfs.db-wal" ] \
+      && wf_s=$(stat -c %s "$CACHE_DIR/dcfs.db-wal") \
+      && echo "WALFRAMES frames=$(( (wf_s - 32) / 4120 )) size=$wf_s seq=$MIXED_SEQ"
+    ;; esac
   start_daemon "$fd_log" "$@"
 }
 
@@ -108,25 +120,17 @@ fd_umount_disks() {
 
 fd_restore() {
   fd_umount_disks
-  fault_mode "$FD_BACK" healthy || return 1
-  fault_mode "$FD_CACHE" healthy || return 1
-  fd_mount_backing || return 1
-  mount "$(fault_dev "$FD_CACHE")" "$CACHE_DIR" || return 1
+  fault_mode "$FD_BACK" healthy && fault_mode "$FD_CACHE" healthy || return 1
+  fd_mount_backing && mount "$(fault_dev "$FD_CACHE")" "$CACHE_DIR" || return 1
 }
 
 fd_freeze() {
-  case "$1" in
-  back) fd_dir=$SRC ;;
-  cache) fd_dir=$CACHE_DIR ;;
-  esac
+  case "$1" in back) fd_dir=$SRC ;; cache) fd_dir=$CACHE_DIR ;; esac
   "$TESTUTIL" fsfreeze "$fd_dir" freeze
 }
 
 fd_thaw() {
-  case "$1" in
-  back) fd_dir=$SRC ;;
-  cache) fd_dir=$CACHE_DIR ;;
-  esac
+  case "$1" in back) fd_dir=$SRC ;; cache) fd_dir=$CACHE_DIR ;; esac
   "$TESTUTIL" fsfreeze "$fd_dir" thaw
 }
 
@@ -163,9 +167,7 @@ fd_blocked() {
 fd_where() {
   fw_sys=$(cut -d' ' -f1,2 "/proc/$1/syscall" 2>/dev/null)
   fw_fd=$(echo "$fw_sys" | cut -d' ' -f2)
-  case "$fw_fd" in
-  0x*) fw_fd=$((fw_fd)) ;;
-  esac
+  [ "${fw_fd#0x}" != "$fw_fd" ] && fw_fd=$((fw_fd))
   echo "syscall ${fw_sys%% *}, fd -> $(readlink "/proc/$1/fd/$fw_fd" 2>/dev/null)"
 }
 

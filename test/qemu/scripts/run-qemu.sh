@@ -930,8 +930,7 @@ case "${DCFS_SEED:-}" in
 '') ;;
 *[!0-9]*)
 	echo "run-qemu.sh: DCFS_SEED='$DCFS_SEED' is not a number" >&2
-	exit 1
-	;;
+  exit 1 ;;
 *) NOISY_APPEND=" dcfs_seed=$DCFS_SEED" ;;
 esac
 if [ "${DCFS_NOISY:-0}" = 1 ]; then
@@ -940,6 +939,14 @@ if [ "${DCFS_NOISY:-0}" = 1 ]; then
 		SMP=2
 	fi
 fi
+# DCFS_WALFRAMES=1 (bazel test --test_env=DCFS_WALFRAMES=1): the kernel
+# command-line word dcfs_walframes=1, which guest/fault_dcfs_lib.sh's
+# fd_start reads to print the WAL's frame count and size. Off by default:
+# the print's stat(2) warms the WAL's metadata pages in the page cache,
+# and the VFS meter (test/qemu/cost_bpf.c) counts those warmed reads, so
+# an un-gated print would move the counted read bytes it is meant to
+# measure.
+[ "${DCFS_WALFRAMES:-0}" = 1 ] && NOISY_APPEND="$NOISY_APPEND dcfs_walframes=1"
 
 # The flight recorder's channel (docs/plan/notes/kernel-tracing-2026-10-31.md,
 # S1.1): with --flight-check the check binary prints the QEMU arguments of a
