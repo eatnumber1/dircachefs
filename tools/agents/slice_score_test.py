@@ -21,6 +21,12 @@ def other(unit, slice_name, kind, file_re="", text_re=""):
     return (unit, slice_name, kind, file_re, text_re, "")
 
 
+def error_rows(err, unit):
+    """The fields of each error-stream line that names `unit`."""
+    rows = [line.split("\t") for line in err.splitlines()]
+    return [row for row in rows if unit in row]
+
+
 class ClopperPearsonTest(unittest.TestCase):
 
     def test_zero_successes_has_the_closed_form_upper_bound(self):
@@ -227,7 +233,7 @@ class ScoreTest(unittest.TestCase):
 
     def test_a_nit_naming_the_keyed_defect_is_not_a_hit(self):
         # A nit is a non-blocking remark, so the defect it names merges: a
-        # screen predicts what a seat lets through land (Main msg 737).
+        # screen predicts what a seat lets through land (F872).
         self.worker("m", "c02", FIX + "nit | a.py:3 | checks only Traceback\n")
         result, _ = self.score([pos("c02", "tests", r"a\.py", "Traceback")])
         self.assertEqual(result["tests"].hits, 0)
@@ -252,7 +258,8 @@ class ScoreTest(unittest.TestCase):
                     "VERDICT: MERGE\nshould | x.cc:9 | pedantry\n")
         result, err = self.score([other("D01", "errors", "clean")])
         self.assertEqual(result["errors"].alarms, 1)
-        self.assertIn("D01\tx.cc:9", err)
+        self.assertTrue(any("x.cc:9" in row
+                            for row in error_rows(err, "D01")), err)
 
     def test_a_stated_fix_the_findings_do_not_derive_is_listed(self):
         # An objection outside the finding grammar scores as MERGE; the
@@ -260,7 +267,9 @@ class ScoreTest(unittest.TestCase):
         self.worker("m", "c02", FIX + "The test misses Traceback.\n")
         result, err = self.score([pos("c02", "tests", r"a\.py", "Traceback")])
         self.assertEqual(result["tests"].verdict_fix, 0)
-        self.assertIn("c02\tverdict\tstated FIX, derived MERGE", err)
+        self.assertTrue(any("verdict" in row
+                            and "stated FIX, derived MERGE" in row
+                            for row in error_rows(err, "c02")), err)
 
     def test_a_scorer_digest_changes_with_either_file(self):
         texts = {path: b"x" for path in slice_score.SCORER_FILES}
@@ -291,7 +300,8 @@ class ScoreTest(unittest.TestCase):
                                   other("D02", "errors", "clean")])
         errors = result["errors"]
         self.assertEqual((errors.alarms, errors.cleans), (1, 2))
-        self.assertIn("D01\tx.cc:9", err)
+        self.assertTrue(any("x.cc:9" in row
+                            for row in error_rows(err, "D01")), err)
 
     def test_a_real_row_makes_a_clean_unit_a_positive(self):
         self.worker("m-clean-facts", "c12",

@@ -99,6 +99,9 @@ COLUMNS = ("model", "slice", "hits", "positives", "recall_lo", "alarms",
 # is not that of main's SCORER_FILES (F872).
 SCORER_FILES = ("tools/agents/slice_score.py",
                 "tools/agents/review_findings.py")
+# The checkout this file is in, whose scorer a table row names.
+CHECKOUT = os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))))
 TABLE_COLUMNS = ("model", "slice", "corpus", "hits", "positives",
                  "recall_lo", "alarms", "cleans", "alarm_hi", "alarm_bar",
                  "status", "measured", "evidence", "scorer")
@@ -243,6 +246,7 @@ def score(keys, runs, tag, err, confirmed=frozenset()):
             print("\t".join((tag, row["slice"], row["unit"], "verdict",
                              f"stated {verdict}, derived {derived}")),
                   file=err)
+
         if verdict is None:
             s.unanswered += 1
             s.open_positives += row["kind"] in ("pos", "real")
@@ -379,7 +383,7 @@ def table_row(model, name, s, args):
     return [model, name, args.corpus, str(s.hits), str(s.positives),
             bound(recall_lo), str(s.alarms), str(s.cleans), bound(alarm_hi),
             str(ALARM_BAR), status(s), args.measured, args.evidence,
-            scorer()]
+            scorer(CHECKOUT)]
 
 
 def scorer_digest(read):
@@ -394,14 +398,12 @@ def scorer_digest(read):
     return digest.hexdigest()
 
 
-def scorer():
-    """This checkout's scorer_digest."""
-    top = os.path.dirname(os.path.dirname(os.path.dirname(
-        os.path.abspath(__file__))))
-
+def scorer(top):
+    """The scorer_digest of the checkout at `top`. OSError passes through."""
     def read(path):
         with open(os.path.join(top, path), "rb") as f:
             return f.read()
+
     return scorer_digest(read)
 
 

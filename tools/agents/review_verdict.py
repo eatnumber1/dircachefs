@@ -879,6 +879,7 @@ def deciding_slices(repo, main):
         seen.add(tuple(row[:2]))
         if row[column] == "deciding":
             held.setdefault(row[0], set()).add(row[1])
+
     if len(rows) > 1:
         stale_check(repo, main, rows, no_answer)
     return held
@@ -897,6 +898,7 @@ def stale_check(repo, main, rows, no_answer):
         if status != 0:
             raise no_answer("has no %s on %s to check it by" % (path, main))
         return data
+
     digest = slice_score.scorer_digest(read)
     column = rows[0].index("scorer")
     if any(len(row) <= column or row[column] != digest for row in rows[1:]):

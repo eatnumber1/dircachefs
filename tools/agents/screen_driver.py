@@ -857,18 +857,15 @@ def stop_now_check(tools, keys, runs, tag, identity):
     """
     score = os.path.join(tools, "tools", "agents", "slice_score.py")
 
-    def read(path):
-        with open(os.path.join(tools, path), "rb") as f:
-            return f.read()
-
     def stop_now():
         try:
             # Twelve hex digits name a scorer in a log line a person reads;
             # the table and judge compare the whole digest.
-            name = f"scorer {slice_score.scorer_digest(read)[:12]}"
+            name = f"scorer {slice_score.scorer(tools)[:12]}"
         except OSError as e:
             return (f"{identity}: slice_score gave no answer (its scorer "
                     f"cannot be read: {e})")
+
         link_cleans(keys, runs, tag)
         res = subprocess.run(
             [sys.executable, "-I", score, keys, runs, tag, "--stop-now"],
@@ -880,9 +877,12 @@ def stop_now_check(tools, keys, runs, tag, identity):
             # stdout has a row per slice (model, slice, answer, why); the
             # reason is each stopping slice's. stderr holds alarms and
             # verdict disagreements, which name no stop rule.
+            # It exits 3 only when a row says stop; the header's answer is
+            # "answer".
             rows = [line.split("\t") for line in res.stdout.splitlines()]
-            why = "; ".join(f"{row[1]}: {row[3]}" for row in rows[1:]
-                            if len(row) == 4 and row[2] == "stop") or "stop"
+            why = "; ".join(f"{name}: {reason}"
+                            for _, name, answer, reason in rows
+                            if answer == "stop")
         else:
             text = (res.stdout + res.stderr).strip()
             why = f"slice_score gave no answer (exit {res.returncode}): {text}"
