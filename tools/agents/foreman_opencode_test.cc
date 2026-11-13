@@ -172,7 +172,7 @@ TEST(OpencodeCommandTest, TheOnlyBashPermissionIsTheCatchAllAllow) {
                          .at("bash")
                          .struct_value()
                          .fields();
-  ASSERT_EQ(bash.size(), 1);
+  EXPECT_EQ(bash.size(), 1);
   EXPECT_EQ(bash.at("*").string_value(), "allow");
 }
 

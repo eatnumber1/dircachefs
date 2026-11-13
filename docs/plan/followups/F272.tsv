@@ -1,1 +1,1 @@
-F272	2026-10-29	Hopper (tooling)	none	bash_guard refuses a Bash command that reads, copies or searches under ~/.cache/bazel or bazel-testlogs (Read or Grep only), test first	deleted (russ, 2026-11-13: "Yes" to deleting rule-no-bash-bazel-cache, F857)
+F272	2026-10-29	Hopper (tooling)	none	bash_guard refuses a Bash command that reads, copies or searches under ~/.cache/bazel or bazel-testlogs (Read or Grep only), test first	done (deleted: russ, 2026-11-13 "Yes" to deleting rule-no-bash-bazel-cache, F857)
