@@ -95,21 +95,25 @@ check the network and the mirror, or to fetch again. There is no retry loop.
 call shapes of `alpine.bzl` (blocking for the index, `block = False` for the
 apks), is fetched again within one fetch (it passes, and fails when a sha256 is
 given: captures in the design note). Why that stands for `https://`, and what is
-not known: design note, "The cache invariant" (unverified; it rests on a model's
-reading of Bazel 9.2.0's `DownloadManager.downloadInExecutor`).
-
-CI does not restore the Alpine package trees: `ci.yml` restores a disk cache
-(with `~/.cache/bazelisk`), a repository cache and the extracted
-`+llvm_distribution+dcfs_llvm`, none of them the unpacked Alpine repositories
-(the docs say caching uses the checksum and do not say whether it keeps a
-download made with no sha256; the design note, "The cache invariant", has the
-source's answer). It tests the branch's current packages. A developer and CI may
-therefore differ within the series. On the weekly schedule `fast` and the jobs
-that need it are skipped (`ci.yml`: the `fast` job has its `if:` on the event
-name (not `schedule`) and each of the others has `needs: fast`); the comments of
-the `osv` and `noisy` jobs in `ci.yml` say what each does with a failure, and an
-Alpine update that breaks a test may show only on the next push, in `noisy`'s
-report or in `sanitizers-weekly`.
+not known: design note, "The cache invariant". Bazel 9.2.0's
+`downloader/DownloadManager.java`, `downloadInExecutor` (:191), has every cache
+read inside `if (checksum.isPresent())` (:240-322) and no scheme test; the test
+covers a `file://` URL only, and `UrlRewriter` and the `Downloader`
+implementations were not read.CI does not restore the Alpine package trees:
+`ci.yml` restores a disk cache (with `~/.cache/bazelisk`), a repository cache
+and the extracted `+llvm_distribution+dcfs_llvm`, none of them the unpacked
+Alpine repositories (the docs say caching uses the checksum and do not say
+whether it keeps a download made with no sha256; the design note, "The cache
+invariant", says what Bazel 9.2.0's `DownloadManager.java` does). It tests the
+branch's current packages. A developer and CI may therefore differ within the
+series. On the weekly schedule `fast` and the jobs that need it are skipped
+(`ci.yml`: the `fast` job has its `if:` on the event name; presubmit, coverage,
+reproducible, mutation-changed, full, xfstests, asan and ubsan have `needs:
+fast`; `osv`, `noisy` and `sanitizers-weekly` have neither, so they run on the
+schedule, and `osv` fetches the Alpine packages, see its comment); the comments
+of the `osv` and `noisy` jobs in `ci.yml` say what each does with a failure, and
+an Alpine update that breaks a test may show on the next push, in `osv`, in
+`noisy`'s report or in `sanitizers-weekly`.
 
 Nothing here is recorded in `MODULE.bazel.lock` (`--lockfile_mode=error`): the
 rules are `use_repo_rule` repositories, and the build runs with

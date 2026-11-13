@@ -6,9 +6,11 @@ Bazel not serving such a download from its repository cache by URL. The
 repository @download_probe downloads one file:// URL twice in one fetch,
 changing the file between, in both call shapes of alpine.bzl, and records what
 it read. Why this stands for https URLs: design note
-docs/plan/notes/alpine-pin-design-2026-11-13.md, "The cache invariant"
-(unverified; it rests on a model's reading of Bazel 9.2.0's
-DownloadManager.downloadInExecutor).
+docs/plan/notes/alpine-pin-design-2026-11-13.md, "The cache invariant".
+Bazel 9.2.0's downloader/DownloadManager.java (sha256 b596549a...), in
+downloadInExecutor (:191), has every cache read inside `if
+(checksum.isPresent())` (:240-322) and no scheme test. This test covers a
+file:// URL only; UrlRewriter and the Downloader implementations were not read.
 
 Usage: download_cache_test.py OBSERVED
 """
