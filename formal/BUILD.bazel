@@ -1993,6 +1993,82 @@ tlc_test(
     spec = "lane_containment.tla",
 )
 
+# The agents' sandboxes (S7, S8; deploy note 8b): no sandboxed process
+# reaches the user systemd or D-Bus under /run/user/UID; every agent kind on
+# every harness is sandboxed but Main's session; workers and reviews have no
+# session socket; a foreman's one route to Main is Main's socket and never
+# the cc-socks directory. One control for the five known bugs (the same
+# constants), and a witness that Launch is reached. Explicit, beside the
+# generators, for the reason given above the no_worker_kvm blocks.
+tlc_test(
+    name = "lane_containment_agents_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_lane_containment_agents.cfg",
+    spec = "lane_containment.tla",
+)
+
+tlc_test(
+    name = "lane_containment_reach_launched_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_lane_containment_reach_launched.cfg",
+    expect_violation = "Invariant ReachLaneLaunched is violated",
+    spec = "lane_containment.tla",
+)
+
+tlc_test(
+    name = "known_bug_lane_containment_run_user_bound_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/lane_containment_run_user_bound.cfg",
+    expect_violation = "Invariant NoUserSystemdFromSandbox is violated",
+    spec = "lane_containment.tla",
+)
+
+tlc_test(
+    name = "known_bug_lane_containment_run_user_not_hidden_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/lane_containment_run_user_not_hidden.cfg",
+    expect_violation = "Invariant NoUserSystemdFromSandbox is violated",
+    spec = "lane_containment.tla",
+)
+
+tlc_test(
+    name = "known_bug_lane_containment_agy_unwrapped_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/lane_containment_agy_unwrapped.cfg",
+    expect_violation = "Invariant AllAgentsSandboxedExceptMain is violated",
+    spec = "lane_containment.tla",
+)
+
+tlc_test(
+    name = "known_bug_lane_containment_worker_socket_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/lane_containment_worker_socket.cfg",
+    expect_violation = "Invariant WorkersHaveNoSessionSocket is violated",
+    spec = "lane_containment.tla",
+)
+
+tlc_test(
+    name = "known_bug_lane_containment_foreman_cc_socks_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/lane_containment_foreman_cc_socks.cfg",
+    expect_violation = "Invariant ForemanOneRouteToMain is violated",
+    spec = "lane_containment.tla",
+)
+
 LANE_CONTAINMENT_KNOWN_BUGS = {
     "undeclared_rw_bind": "Invariant WritesOnlyDeclared is violated",
     "write_main_checkout": "Invariant NoCrossWrite is violated",
