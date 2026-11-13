@@ -57,6 +57,21 @@ CanLaunch(j, p) ==
     /\ Observed(p) < Ceiling[p]
     /\ IF Policy = "current" THEN BudgetAllows(j, p) ELSE TRUE
 
+ReserveAllows(j, p) ==
+    /\ now < Horizon
+    /\ Ready(j)
+    /\ p \in Eligible[j]
+    /\ Count(starts, routes, p, now) < Slots[p][now]
+    /\ Used(starts, routes, p, now) + Cost[j][p] <= Ceiling[p]
+EffectiveExempt(j) == \E k \in Exempt : j \in Blockers(k, {})
+Higher(k, j) ==
+    \/ EffectiveClass(k) < EffectiveClass(j)
+    \/ /\ EffectiveClass(k) = EffectiveClass(j)
+       /\ EffectiveExempt(k) /\ ~EffectiveExempt(j)
+PriorityAllows(j) ==
+    ~\E k \in Jobs, p \in Pools : Higher(k, j) /\ ReserveAllows(k, p)
+Expiry(p, t) == (Epoch(p, t) + 1) * Period[p]
+
 (* All physical schedules, including deferral and future arrivals. This    *)
 (* is a bounded specification oracle, NOT a proposed production solver.   *)
 Schedules == [Jobs -> [at : {-1} \cup Times, pool : Pools]]
@@ -86,7 +101,6 @@ CandidateAllows(j, p) ==
     /\ Ready(j)
     /\ \E s \in plans : s[j].at = now /\ s[j].pool = p
 CandidateReady == {j \in Jobs : \E p \in Pools : CandidateAllows(j, p)}
-EffectiveExempt(j) == \E k \in Exempt : j \in Blockers(k, {})
 CandidateFirst(j) ==
     /\ \A k \in CandidateReady : EffectiveClass(j) <= EffectiveClass(k)
     /\ EffectiveExempt(j) \/ ~\E k \in CandidateReady :
@@ -146,6 +160,12 @@ Inheritance == \A j \in Done : dispatchedClass[j] = EffectiveClass(j)
 BoundedWait == DemandFeasible =>
     \A j \in Jobs : now >= RequiredBy[j] => j \in Done
 EventuallyServed == DemandFeasible => (\A j \in Jobs : <> (j \in Done))
+ClassPrecedence == [] [\A j \in Jobs :
+    (starts[j] = -1 /\ starts'[j] = now) => PriorityAllows(j)]_vars
+SurplusAware == [] [\A j \in Jobs :
+    (starts[j] = -1 /\ starts'[j] = now) =>
+        \A p \in Pools : CandidateAllows(j, p) =>
+            Expiry(routes'[j], now) <= Expiry(p, now)]_vars
 
 (* "Unused eligible capacity" means avoidably unserved work under the     *)
 (* same arrivals, eligibility, dependencies, slots and period ceilings.    *)

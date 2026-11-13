@@ -9,19 +9,23 @@ J == IF Case = "quantization" THEN {"a"} ELSE {"a", "b", "c"}
 P == {"local", "quota"}
 H == 3
 E == [j \in J |-> CASE Case = "inheritance" -> {"local"}
+    [] Case = "precedence" -> {"quota"}
+    [] Case = "surplus" -> P
     [] Case \in {"reset", "shared"} -> {"quota"}
     [] j = "c" -> {"quota"} [] OTHER -> P]
 A == [j \in J |-> IF Case = "placement" /\ j = "c" THEN 2 ELSE 0]
-C == [j \in J |-> IF Case = "inheritance" /\ j # "c" THEN 3 ELSE 1]
+C == [j \in J |-> IF Case \in {"inheritance", "precedence"} /\ j # "c"
+    THEN 3 ELSE 1]
 D == [j \in J |-> IF Case = "inheritance" THEN
     CASE j = "c" -> {"b"} [] j = "b" -> {"a"} [] OTHER -> {}
     ELSE {}]
 X == IF Case = "shared" THEN {"c"} ELSE {}
 K == [j \in J |-> [p \in P |->
-    IF Case = "quantization" THEN 2 ELSE 1]]
+    IF Case = "quantization" \/ (Case = "precedence" /\ j = "c")
+    THEN 2 ELSE 1]]
 I == [p \in P |-> 0]
 L == [p \in P |-> IF p = "local" THEN 3
-    ELSE IF Case = "shared" THEN 2 ELSE 1]
+    ELSE IF Case \in {"shared", "precedence"} THEN 2 ELSE 1]
 R == [p \in P |-> IF p = "local" \/ Case = "reset" THEN 1 ELSE H]
 S == [p \in P |-> [t \in 0..(H-1) |->
     IF p = "local" /\ ((Case = "placement" /\ t = 0)
@@ -46,4 +50,6 @@ EventuallyServed == model!EventuallyServed
 HorizonReached == <> (now = H)
 ExemptFirst == (\E j \in J \ X : starts[j] >= 0) => starts["c"] >= 0
 Inheritance == model!Inheritance
+ClassPrecedence == model!ClassPrecedence
+SurplusAware == model!SurplusAware
 =============================================================================

@@ -43,7 +43,7 @@ MODEL = [
         spec = "MC_admission_placement.tla",
         srcs = ["admission_placement.tla"],
     )
-    for suffix in ["", "_quantization", "_inheritance", "_reset", "_shared"]
+    for suffix in ["", "_quantization", "_inheritance", "_reset", "_shared", "_precedence", "_surplus"]
 ]
 
 tlc_test(
