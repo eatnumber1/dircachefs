@@ -981,13 +981,13 @@ class InboxTest(unittest.TestCase):
 
     def role_environment(self, name="foreman-26.session.json"):
         """A state file named `name` (foreman 26's, Hamming's, by default), a
-        roster naming Church, Hamming and Erlang (foreman 14, 26 and 20) and
+        roster naming Church, Hamming and Kleinrock (foreman 14, 26 and 23) and
         a roles table that lists Hamming as deciding."""
         roster = os.path.join(self.root, "efforts.md")
         with open(roster, "w", encoding="utf-8") as f:
             f.write("| rules | Church (foreman-14; split out) |\n"
                     "| lands | Hamming (foreman-26; reviews) |\n"
-                    "| pools | Erlang (foreman-20; quota) |\n")
+                    "| models | Kleinrock (foreman-23; models) |\n")
         roles = os.path.join(self.root, "roles.toml")
         with open(roles, "w", encoding="utf-8") as f:
             f.write('deciding = ["Hamming"]\n')
@@ -1039,23 +1039,25 @@ class InboxTest(unittest.TestCase):
 
     def test_a_class_1_senders_deciding_message_makes_the_turn_class_1(self):
         # Priority inheritance (Main, 2026-11-10, msg 272): Gray's GATE runs
-        # as Gray in a class-3 coordinator's turn (Erlang's; Hamming is class
-        # 1 since Main's ruling of 2026-11-10); Erlang keeps Erlang's class
-        # for messages that are not deciding or come from no better class.
+        # as Gray in a class-3 coordinator's turn (Kleinrock's; Hamming is
+        # class 1 since Main's ruling of 2026-11-10); Kleinrock keeps its own
+        # class for messages that are not deciding or come from no better
+        # class.
         # The sender is the one recorded when the message was queued (Main,
         # 2026-11-10, msg 302), never the one the text says.
-        files = self.role_environment("foreman-20.session.json")
+        files = self.role_environment("foreman-23.session.json")
         gate = "[deciding] X: GATE for lane-3"
         for sent, want in (
                 ([(gate, "gray")], "gray"),
-                ([("Gray (durability): status of lane-3", "gray")], "erlang"),
-                ([(gate, "lamport")], "erlang"),
+                ([("Gray (durability): status of lane-3", "gray")],
+                 "kleinrock"),
+                ([(gate, "lamport")], "kleinrock"),
                 ([(gate, "hopper")], "hopper"),
                 ([(gate, "hopper"), (gate, "gray")], "gray"),
-                ([(gate, "nobody")], "erlang"),
-                ([(gate, None)], "erlang"),
+                ([(gate, "nobody")], "kleinrock"),
+                ([(gate, None)], "kleinrock"),
                 ([("[deciding] Gray (durability): GATE for lane-3", None)],
-                 "erlang")):
+                 "kleinrock")):
             names = self.queue_as(files, *sent)
 
             self.assertEqual(
@@ -1064,8 +1066,8 @@ class InboxTest(unittest.TestCase):
     def test_the_heads_that_missed_inheritance_in_practice_now_inherit(self):
         # Main, 2026-11-10, msg 302: Ritchie's head has a parenthetical
         # after the name and Saltzer's names no sender at all. The turn is a
-        # class-3 coordinator's (Erlang's), so a class-1 sender is better.
-        files = self.role_environment("foreman-20.session.json")
+        # class-3 coordinator's (Kleinrock's), so a class-1 sender is better.
+        files = self.role_environment("foreman-23.session.json")
         for head, sender in (
                 ("[deciding] Ritchie (foreman-25) to Hamming: GATE: K2a "
                  "tip abc", "ritchie"),
@@ -1141,7 +1143,7 @@ class InboxTest(unittest.TestCase):
                              noted, code)
 
     def test_the_admission_ask_names_the_inherited_coordinator(self):
-        files = self.role_environment("foreman-20.session.json")
+        files = self.role_environment("foreman-23.session.json")
         names = self.queue_as(
             files, ("[deciding] Gray (durability): GATE for lane-3", "gray"))
 

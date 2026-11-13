@@ -1877,10 +1877,10 @@ class QuotaCommandTest(Fixture):
         self.assertIsNone(self.stalled())
 
     def test_the_deferred_coordinators_are_swept_by_class_then_age(self):
-        # Hoare and Knuth are class 1, Hopper class 2, Erlang class 3
+        # Hoare and Knuth are class 1, Hopper class 2, Lamport class 3
         # (config/priority_classes.toml); within a class the coordinator
         # deferred first goes first (`since`, kept over its later refusals).
-        for name, since in (("foreman-20", 1), ("foreman-13", 5),
+        for name, since in (("foreman-11", 1), ("foreman-13", 5),
                             ("foreman-5", 3), ("foreman-8", 2)):
             state = self.deferred_coordinator(name)
             self.write(state + ".deferred",
@@ -1891,7 +1891,7 @@ class QuotaCommandTest(Fixture):
         sweeps = [c[-1] for c in launched if "foreman_session.py" in c[-2]]
         self.assertEqual(
             [os.path.basename(s).split(".")[0] for s in sweeps],
-            ["foreman-8", "foreman-13", "foreman-5", "foreman-20"])
+            ["foreman-8", "foreman-13", "foreman-5", "foreman-11"])
 
     def test_a_deferral_with_no_since_is_ranked_by_its_last_refusal(self):
         state = self.deferred_coordinator("foreman-8")

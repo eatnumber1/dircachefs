@@ -15,12 +15,15 @@
 # Main, 2026-11-10 21:47 PST: Hamming to class 1, the land queue starves as
 # class 3. Main is in no list: its own admission asks name no coordinator and
 # get the whole budget.
+# Main, 2026-11-13 (F888): Erlang to class 1, since admission starved the
+# owner of its own starvation fix; back to class 3 when that fix lands.
 
-# Tests and product correctness, and the queue that reviews and lands them.
+# Tests and product correctness, the queue that reviews and lands them,
+# and, until the admission starvation fix lands, the owner of that fix.
 class1 = ["Hoare", "McKeeman", "Knuth", "Brooks", "Liskov", "Gray",
-          "Saltzer", "Ritchie", "Hamming"]
+          "Saltzer", "Ritchie", "Hamming", "Erlang"]
 # Product tooling and quality machinery.
 class2 = ["Hopper", "Backus", "Church", "Fagan", "Dijkstra", "Floyd",
           "Milner"]
 # Coordination and pools.
-class3 = ["Lamport", "Toueg", "Corbato", "Erlang", "Kleinrock"]
+class3 = ["Lamport", "Toueg", "Corbato", "Kleinrock"]

@@ -63,21 +63,21 @@ class DeferredLaunchTest(unittest.TestCase):
         self.assertEqual([r["id"] for r in self.started], [early])
 
     def test_a_class_1_launch_goes_before_an_older_launch_of_class_3(self):
-        # foreman-20 is Erlang (class 3), foreman-13 Knuth (class 1).
+        # foreman-23 is Kleinrock (class 3), foreman-13 Knuth (class 1).
         late = self.defer(at=NOW + 5, environ={
             "DCFS_DISPATCHER_STATE": "/s/foreman-13.session.json"})
         early = self.defer(at=NOW, environ={
-            "DCFS_DISPATCHER_STATE": "/s/foreman-20.session.json"})
+            "DCFS_DISPATCHER_STATE": "/s/foreman-23.session.json"})
 
         result = self.sweep()
 
         self.assertEqual(result, [(late, "tried"), (early, "waits")])
 
     def test_a_launch_has_the_class_it_inherited_from_its_sender(self):
-        # A class-3 coordinator's (Erlang's) launch for Gray's GATE runs as
+        # A class-3 coordinator's (Kleinrock's) launch for Gray's GATE runs as
         # Gray (Main, 2026-11-10, msg 272); the record keeps the name it
         # inherited. The other launch is class 3 and inherits nothing.
-        environ = {"DCFS_DISPATCHER_STATE": "/s/foreman-20.session.json",
+        environ = {"DCFS_DISPATCHER_STATE": "/s/foreman-23.session.json",
                    "DCFS_COORDINATOR": "gray", "PATH": "/bin"}
         late = self.defer(at=NOW + 5, environ=environ)
         early = self.defer(at=NOW, environ={
@@ -97,7 +97,7 @@ class DeferredLaunchTest(unittest.TestCase):
 
     def test_the_class_of_a_launch_is_its_launchers(self):
         for state, want in (("foreman-13", 1), ("foreman-5", 2),
-                            ("foreman-20", 3), ("somebody", 3), (None, 3)):
+                            ("foreman-23", 3), ("somebody", 3), (None, 3)):
             env = ({} if state is None else {
                 "DCFS_DISPATCHER_STATE": "/s/%s.session.json" % state})
             self.assertEqual(
