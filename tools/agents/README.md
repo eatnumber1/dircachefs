@@ -1552,6 +1552,9 @@ python3 -I tools/agents/review_verdict.py record --commit ID --model MODEL \
 python3 -I tools/agents/review_verdict.py record --commit ID \
     --rebased-from ID [--main REV]
 python3 -I tools/agents/review_verdict.py show --commit REV [--main REV]
+python3 -I tools/agents/review_verdict.py note-run --run DIR --commit HEAD \
+    --role ROLE --model MODEL
+python3 -I tools/agents/review_verdict.py record-run --run DIR [--main REV]
 ```
 
 `record` writes `review/<tree>/<role>-<round>.json` in the dashboard
@@ -1571,6 +1574,35 @@ refused, as a round's verdict is never rewritten: a new verdict is a new
 round. `show` prints what land would make of a commit (any ref) merged
 into `--main` (default `origin/main`): the trailers, exit 0, or the
 refusal, exit 1.
+
+**A run records its own verdict.** The launcher of a deciding review runs
+three commands in one task that runs in the background, and `foreman.py`
+is unchanged (`docs/rules/process/foreman-py-freeze.md`). First
+`review_verdict.py note-run --run DIR --commit HEAD --role ROLE --model M`
+writes `review-run.json` into the run's directory (the commit and tree the
+lane holds, the role, the model as the slice table names it). The note
+is made with `--commit HEAD`: `record-run` compares the lane's HEAD tree
+with the note's. `foreman.py` binds `DIR` read-write, so a reviewer can reach
+the note: a read-only reviewer is kept off it only by
+having no write tool (provenance of a record: row F877, F452). Then
+`foreman.py` runs the review in the foreground into `DIR`. When it exits
+with status 0, `review_verdict.py record-run --run DIR` reads the verdict
+from the last line of `report.md`, `VERDICT: MERGE|FIX|BLOCK`, and
+records it as the next round of that role for the tree. A report whose
+last line is not exactly that, or in which another line says a verdict
+through marks and punctuation (`**VERDICT: FIX**`, `> Verdict: FIX`;
+not words between, as in `the verdict is FIX`, nor a heading or table
+header holding the word alone with the value on the next line: the last
+line alone decides; a heading `## Verdict:` with its colon does count),
+a report that is not UTF-8, a note that is missing, or a lane tree that
+moved since the note records nothing and says why. A review brief
+therefore asks for the verdict last only. When the record completes what
+the tree needs (`judge`), `record-run` also prints
+`tree T may merge: land BRANCH`: the launcher lands with no message from
+anyone (Main, 2026-11-11). Nothing in the run is typed by a person or
+copied by a model. `record` stays for rounds typed by hand and for passes
+no launcher ran; `record-run` is the launcher's path, and no program
+checked where a hand-typed verdict came from.
 
 **Roles.** `--role` is one of the reviewer roles as `.claude/agents/` names
 them: `dcfs-reviewer`, `dcfs-style-reviewer` and `dcfs-fact-checker`. A

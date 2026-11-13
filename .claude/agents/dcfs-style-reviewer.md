@@ -61,9 +61,9 @@ would add as a rule file under `docs/rules/style/` if russ picks each way.
 Number them. Do not pad: five sharp questions teach more than twenty. Do not
 ask what the guide already answers; cite it instead.
 
-**Report** in this order: a one-line verdict (merge as is / merge after
-the listed rewrites / hold for answers, and which questions block), the
-findings, the numbered questions, then what you checked and found clean.
+**Report** in this order: the findings, the numbered questions (say which
+block), what you checked and found clean, then the report's ending that
+`.claude/skills/dcfs-review-briefs/SKILL.md` gives, verdict last.
 The orchestrator answers the questions from the guide and prior rulings
 and writes each answer as a new or changed rule file under
 `docs/rules/style/` (then `bazel run //tools:rules_gen -- --write`); it

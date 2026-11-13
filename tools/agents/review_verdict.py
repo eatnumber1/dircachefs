@@ -7,6 +7,10 @@
     python3 -I tools/agents/review_verdict.py record --commit ID \\
         --rebased-from ID [--main REV]
     python3 -I tools/agents/review_verdict.py show --commit REV [--main REV]
+    python3 -I tools/agents/review_verdict.py note-run --run DIR \\
+        --commit HEAD --role ROLE --model MODEL
+    python3 -I tools/agents/review_verdict.py record-run --run DIR \\
+        [--main REV]
 
 A step merges after its review (docs/rules/process/step-review.md). A
 foreman records each review round's verdict here, by the git tree of the
@@ -1108,11 +1112,19 @@ def entries_to_record(repo, args, directory, now):
                        args.main, args.route)]
 
 
-def cmd_record(args, environ, stdout, stderr, now):
-    repo = repo_of(args.repo)
+def checkout_of(path, stderr):
+    """The checkout of `path` (default: the current directory); None, after
+    saying so on `stderr`, when it is in none."""
+    repo = repo_of(path)
     if repo is None:
         stderr.write("review_verdict: %s is no git checkout\n" %
-                     (args.repo or os.getcwd()))
+                     (path or os.getcwd()))
+    return repo
+
+
+def cmd_record(args, environ, stdout, stderr, now):
+    repo = checkout_of(args.repo, stderr)
+    if repo is None:
         return 1
     directory = premerge.dashboard_dir(environ)
     try:
@@ -1162,6 +1174,152 @@ def cmd_show(args, environ, stdout, stderr):
     return 0
 
 
+# A review run writes its own record (Main, 2026-11-11: the hand-typed MERGE
+# of 2026-11-08): `note-run` writes RUN_NOTE before the review, `record-run`
+# reads the verdict from the report after it, never from a person or a model
+# that copies it. How the launcher runs them is in tools/agents/README.md,
+# under `record-run`; the note is made with `--commit HEAD`, which the
+# tree check of cmd_record_run reads.
+RUN_NOTE = "review-run.json"
+# The verdicts a run records: those of a round, not the NITS-FIXED of a fix.
+RUN_VERDICTS = tuple(v for v in VERDICTS if v != NITS_FIXED)
+VERDICT_LINE = re.compile(r"VERDICT: (%s)" % "|".join(RUN_VERDICTS))
+
+
+def run_model(entry):
+    """The chain entry as the records and the slice table name it: every run
+    of characters outside `[A-Za-z0-9._-]` is one `-`."""
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", entry).strip("-")
+
+
+def write_run_note(directory, repo, commit, role, model):
+    """Writes the note of a review run on `commit` (the role is one of
+    ROLES: the parser of `note-run` sees to it); RecordError when it names
+    no commit or a model that no record can hold."""
+    full, tree = resolve(repo, commit, "commit"), resolve(repo, commit, "tree")
+    if full is None:
+        raise RecordError("%s is no commit of %s" % (commit, repo))
+    if MODEL.match(run_model(model)) is None:
+        raise RecordError("--model %r names no model the records can "
+                          "hold: fails now, not after the review" % model)
+    return premerge.write_json(
+        os.path.join(directory, RUN_NOTE),
+        {"commit": full, "tree": tree, "role": role,
+         "model": run_model(model)})
+
+
+def verdict_dressed(line):
+    """Whether `line` says a verdict through marks and punctuation:
+    Markdown emphasis, heading, list, table or quote marks, backticks, any
+    case or indent (`**VERDICT: FIX**`, `> Verdict: FIX`, `1. VERDICT: FIX`,
+    `Overall __verdict__: FIX`). Words between the two, as in
+    `the verdict is FIX`, are not counted, nor is a heading or table
+    header that holds the word alone with the value on another line, nor
+    a plural or a word mid-line (`Verdicts`, `Final verdict (round 5)`):
+    the last line alone decides. A report that opens with such a line
+    and ends `VERDICT: MERGE` is ambiguous, not a MERGE."""
+    bare = re.sub(r"[*_#>`]", "", line).strip(" \t-")
+    return (re.match(r"verdict\W", bare, re.IGNORECASE) is not None or
+            re.search(r"\bverdict\b\W*(%s)\b" % "|".join(RUN_VERDICTS),
+                      bare, re.IGNORECASE) is not None)
+
+
+def report_verdict(text):
+    """The verdict of a reviewer's report, from its last line alone: that
+    line is `VERDICT: ` and MERGE, FIX or BLOCK, and no other line says a
+    verdict through marks (`verdict_dressed`). RecordError otherwise: a
+    report that says it twice, or not last, has no verdict
+    (docs/rules/process/fail-no-answer.md)."""
+    lines = [line.rstrip() for line in text.splitlines() if line.strip()]
+    said = [line for line in lines if verdict_dressed(line)]
+    if len(said) != 1 or lines[-1] != said[0]:
+        raise RecordError(
+            "the report has no verdict: its last line must be `VERDICT: ` "
+            "and %s, and be the only line that says a verdict through "
+            "marks (%d lines do)" % (", ".join(RUN_VERDICTS), len(said)))
+    found = VERDICT_LINE.fullmatch(said[0])
+    if found is None:
+        raise RecordError("the report's last line %r is no `VERDICT: ` and "
+                          "%s" % (said[0], ", ".join(RUN_VERDICTS)))
+    return found.group(1)
+
+
+def cmd_note_run(args, stderr):
+    repo = checkout_of(args.repo, stderr)
+    if repo is None:
+        return 1
+    try:
+        write_run_note(args.run, repo, args.commit, args.role, args.model)
+    except (RecordError, OSError) as error:
+        stderr.write("review_verdict: %s\n" % error)
+        return 1
+    return 0
+
+
+def read_run(run, repo):
+    """The note of the run in `run` and the verdict of its report, as
+    (commit, tree, role, model, verdict); RecordError when either cannot be
+    read, a field of the note is no string, or the lane's tree is no longer
+    the one the note names."""
+    try:
+        with open(os.path.join(run, RUN_NOTE), encoding="utf-8") as f:
+            note = json.load(f)
+        commit, tree = note["commit"], note["tree"]
+        role, model = note["role"], note["model"]
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise RecordError("the run's %s cannot be read: %s" % (
+            RUN_NOTE, error))
+    if not all(isinstance(field, str) for field in (commit, tree, role,
+                                                    model)):
+        raise RecordError("the run's %s has a field that is no string" %
+                          RUN_NOTE)
+
+    try:
+        with open(os.path.join(run, "report.md"), encoding="utf-8") as f:
+            verdict = report_verdict(f.read())
+    except (OSError, ValueError) as error:
+        raise RecordError("the run's report.md cannot be read: %s" % error)
+
+    if resolve(repo, "HEAD", "tree") != tree:
+        raise RecordError(
+            "the tree moved while the run read it (it read %s): no "
+            "verdict is recorded for a tree no reviewer read" % tree[:12])
+    return commit, tree, role, model, verdict
+
+
+def cmd_record_run(args, environ, stdout, stderr, now):
+    repo = checkout_of(args.repo, stderr)
+    if repo is None:
+        return 1
+    directory = premerge.dashboard_dir(environ)
+    try:
+        commit, tree, role, model, verdict = read_run(args.run, repo)
+        taken = [entry["round"] for entry in read_entries(directory, tree)
+                 if entry["role"] == role]
+    except RecordError as error:
+        stderr.write("review_verdict: %s\n" % error)
+        return 1
+
+    code = main(["record", "--repo", repo, "--commit", commit,
+                 "--model", model, "--role", role, "--verdict", verdict,
+                 "--round", str(max(taken, default=0) + 1),
+                 "--main", args.main],
+                environ, stdout, stderr, now)
+    if code != 0:
+        return code
+
+    # The record that completes what the tree needs is the event that
+    # starts its land (Main, 2026-11-11): the launcher runs record-run after
+    # foreman.py returns, and its output is this line.
+    problem, _ = judge(repo, directory, commit, args.main)
+    if problem is None:
+        # A detached HEAD has no branch name: land HEAD.
+        _, branch = git(repo, "branch", "--show-current")
+        stdout.write("tree %s may merge: land %s\n" % (
+            tree[:12], branch or "HEAD"))
+    return 0
+
+
 def main(argv, environ=None, stdout=sys.stdout, stderr=sys.stderr,
          now=premerge.utc_now):
     environ = os.environ if environ is None else environ
@@ -1186,17 +1344,36 @@ def main(argv, environ=None, stdout=sys.stdout, stderr=sys.stderr,
                         help="instead of a round: the id of the commit "
                         "--commit rebases, keeping its patch, whose "
                         "records are carried")
+    run = commands.add_parser(
+        "record-run", help="record the verdict a review run's report ends "
+        "with, for the commit its note names")
+    run.add_argument("--run", required=True,
+                     help="the run's directory: its %s and report.md" %
+                     RUN_NOTE)
+    note = commands.add_parser(
+        "note-run", help="at a review run's launch: note the commit and "
+        "tree it reads, its role and model, in the run's directory")
+    note.add_argument("--run", required=True, help="the run's directory")
+    note.add_argument("--commit", required=True, help="a commit or ref")
+    note.add_argument("--role", required=True, choices=ROLES)
+    note.add_argument("--model", required=True,
+                      help="the chain entry the run uses")
     show = commands.add_parser("show", help="what land makes of a commit")
     show.add_argument("--commit", required=True, help="a commit or ref")
-    for command in (record, show):
+    for command in (record, run, note, show):
         command.add_argument("--repo", default=None,
                              help="the checkout (default: the current one)")
+    for command in (record, run, show):
         command.add_argument("--main", default=DEFAULT_MAIN,
                              help="the branch the step merges into "
                              "(default: %s)" % DEFAULT_MAIN)
     args = parser.parse_args(argv)
     if args.command == "record":
         return cmd_record(args, environ, stdout, stderr, now)
+    if args.command == "note-run":
+        return cmd_note_run(args, stderr)
+    if args.command == "record-run":
+        return cmd_record_run(args, environ, stdout, stderr, now)
     return cmd_show(args, environ, stdout, stderr)
 
 

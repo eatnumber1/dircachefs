@@ -2036,5 +2036,342 @@ class ShowTest(Repo):
         self.assertIn("no review verdict is recorded", err)
 
 
+class RecordRunTest(Repo):
+    """A review run records its own verdict from the reviewer's last line
+    (Main, 2026-11-11: the hand-typed MERGE of 2026-11-08 must not recur)."""
+
+    def run_dir(self, report, model=OPUS, role=REVIEWER, commit_id=None):
+        """A finished run: the note `note-run` wrote at launch, and the report
+        the reviewer left."""
+        directory = os.path.join(os.path.dirname(self.dashboard), "run")
+        os.makedirs(directory, exist_ok=True)
+        review_verdict.write_run_note(
+            directory, self.repo, commit_id or self.second, role, model)
+        if report is not None:
+            with open(os.path.join(directory, "report.md"), "w",
+                      encoding="utf-8") as f:
+                f.write(report)
+        return directory
+
+    def record_run(self, directory):
+        return self.run_main(["record-run", "--run", directory,
+                              "--repo", self.repo, "--main", "main"])
+
+    def entries(self):
+        return review_verdict.read_entries(self.dashboard, self.tree)
+
+    def test_the_last_line_records_the_verdict_of_the_run(self):
+        # One role per word, so that each is round 1 of its own.
+        for word, role in zip(("MERGE", "FIX", "BLOCK"),
+                              review_verdict.ROLES):
+            with self.subTest(word):
+                directory = self.run_dir("Findings: none.\n\nVERDICT: %s\n"
+                                         % word, role=role)
+
+                code, _, err = self.record_run(directory)
+
+                self.assertEqual((code, err), (0, ""))
+                entry, = [e for e in self.entries() if e["role"] == role]
+                self.assertEqual(
+                    (entry["verdict"], entry["model"], entry["round"],
+                     entry["commit"]),
+                    (word, OPUS, 1, self.second))
+
+    def test_the_model_is_the_chain_entry_as_the_table_names_it(self):
+        directory = self.run_dir("VERDICT: MERGE\n",
+                                 model="yubaba/qwen3.8-27b#medium")
+
+        self.assertEqual(self.record_run(directory)[0], 0)
+
+        self.assertEqual(self.entries()[0]["model"],
+                         "yubaba-qwen3.8-27b-medium")
+
+    def test_a_report_without_a_verdict_line_records_nothing(self):
+        directory = self.run_dir("The change looks right to me.\n")
+
+        code, _, err = self.record_run(directory)
+
+        self.assertEqual(code, 1)
+        self.assertIn("VERDICT", err)
+        self.assertEqual(self.entries(), [])
+
+    def test_a_verdict_line_that_is_not_the_last_records_nothing(self):
+        directory = self.run_dir("VERDICT: MERGE\nOne more thing.\n")
+
+        self.assertEqual(self.record_run(directory)[0], 1)
+        self.assertEqual(self.entries(), [])
+
+    def test_two_verdict_lines_record_nothing(self):
+        directory = self.run_dir(
+            "The diff quotes: VERDICT: MERGE\nVERDICT: MERGE\n"
+            "VERDICT: FIX\n")
+
+        self.assertEqual(self.record_run(directory)[0], 1)
+        self.assertEqual(self.entries(), [])
+
+    def test_an_earlier_verdict_in_marks_makes_the_report_ambiguous(self):
+        for first in ("**VERDICT: FIX**", "## VERDICT: FIX",
+                      "- VERDICT: FIX", "> VERDICT: FIX", "Verdict: FIX",
+                      " VERDICT: FIX", "verdict - fix", "`VERDICT: FIX`",
+                      "__Verdict__: BLOCK", "1. VERDICT: FIX",
+                      "+ VERDICT: FIX", "| VERDICT: FIX |",
+                      "Overall verdict: FIX", "[VERDICT: FIX]",
+                      "[ ] VERDICT: FIX", "+ __VERDICT__: FIX",
+                      "1. __Verdict__: FIX", "Overall __verdict__: FIX",
+                      "## Verdict:"):
+            with self.subTest(first):
+                directory = self.run_dir(
+                    "%s\n\nThe findings follow.\n\nVERDICT: MERGE\n" % first)
+
+                code, _, err = self.record_run(directory)
+
+                self.assertEqual(code, 1)
+                self.assertIn("VERDICT", err)
+                self.assertEqual(self.entries(), [])
+
+    def test_a_last_line_in_marks_is_no_verdict(self):
+        for last in ("**VERDICT: MERGE**", "Verdict: MERGE", "- VERDICT: FIX"):
+            with self.subTest(last):
+                directory = self.run_dir("Findings: none.\n\n%s\n" % last)
+
+                self.assertEqual(self.record_run(directory)[0], 1)
+                self.assertEqual(self.entries(), [])
+
+    def test_a_note_that_is_truncated_or_lacks_a_key_records_nothing(self):
+        for name, text in (("truncated", '{"commit": "abc'),
+                           ("a missing key", '{"commit": "abc"}'),
+                           ("not an object", "[]")):
+            with self.subTest(name):
+                directory = self.run_dir("VERDICT: MERGE\n")
+                with open(os.path.join(directory, review_verdict.RUN_NOTE),
+                          "w", encoding="utf-8") as f:
+                    f.write(text)
+
+                code, _, err = self.record_run(directory)
+
+                self.assertEqual(code, 1)
+                self.assertIn(review_verdict.RUN_NOTE, err)
+                self.assertEqual(self.entries(), [])
+
+    def test_an_unreadable_record_of_the_tree_records_nothing_more(self):
+        self.style()
+        directory = self.run_dir("VERDICT: MERGE\n")
+        broken = os.path.join(self.dashboard, "review", self.tree,
+                              "dcfs-fact-checker-1.json")
+        with open(broken, "w", encoding="utf-8") as f:
+            f.write("{")
+
+        code, out, _ = self.record_run(directory)
+
+        self.assertEqual(code, 1)
+        self.assertNotIn("may merge", out)
+        self.assertFalse(os.path.exists(self.entry_path()))
+
+    def test_a_note_with_a_field_that_is_not_a_string_records_nothing(self):
+        for field in ("commit", "tree", "role", "model"):
+            with self.subTest(field):
+                directory = self.run_dir("VERDICT: MERGE\n")
+                path = os.path.join(directory, review_verdict.RUN_NOTE)
+                with open(path, encoding="utf-8") as f:
+                    note = json.load(f)
+                note[field] = None
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(note, f)
+
+                code, _, err = self.record_run(directory)
+
+                self.assertEqual(code, 1)
+                self.assertIn(review_verdict.RUN_NOTE, err)
+                self.assertEqual(self.entries(), [])
+
+    def test_a_report_that_is_not_utf8_records_nothing(self):
+        directory = self.run_dir(None)
+        with open(os.path.join(directory, "report.md"), "wb") as f:
+            f.write(b"caf\xe9\nVERDICT: MERGE\n")
+
+        code, _, err = self.record_run(directory)
+
+        self.assertEqual(code, 1)
+        self.assertIn("report.md", err)
+        self.assertEqual(self.entries(), [])
+
+    def test_only_merge_fix_and_block_are_verdicts_of_a_run(self):
+        for word in ("NITS-FIXED", "merge", "MERGE with nits", "PASS", ""):
+            with self.subTest(word):
+                directory = self.run_dir("VERDICT: %s\n" % word)
+
+                self.assertEqual(self.record_run(directory)[0], 1)
+                self.assertEqual(self.entries(), [])
+
+    def test_a_run_with_no_report_records_nothing(self):
+        directory = self.run_dir(None)
+
+        code, _, err = self.record_run(directory)
+
+        self.assertEqual(code, 1)
+        self.assertIn("report.md", err)
+        self.assertEqual(self.entries(), [])
+
+    def test_a_run_with_no_note_records_nothing(self):
+        directory = os.path.join(os.path.dirname(self.dashboard), "bare")
+        os.makedirs(directory)
+        with open(os.path.join(directory, "report.md"), "w",
+                  encoding="utf-8") as f:
+            f.write("VERDICT: MERGE\n")
+
+        code, _, err = self.record_run(directory)
+
+        self.assertEqual(code, 1)
+        self.assertIn("review-run.json", err)
+        self.assertEqual(self.entries(), [])
+
+    def test_a_tree_that_moved_during_the_run_records_nothing(self):
+        directory = self.run_dir("VERDICT: MERGE\n")
+        commit(self.repo, "1.2: third", text="3\n")
+
+        code, _, err = self.record_run(directory)
+
+        self.assertEqual(code, 1)
+        self.assertIn("moved", err)
+        self.assertEqual(self.entries(), [])
+
+    def test_a_second_run_on_the_tree_is_the_next_round(self):
+        self.recorded(model=OPUS, verdict="FIX")
+        directory = self.run_dir("VERDICT: MERGE\n")
+
+        self.assertEqual(self.record_run(directory)[0], 0)
+
+        self.assertEqual([e["round"] for e in self.entries()
+                          if e["role"] == REVIEWER], [1, 2])
+
+    def test_note_run_writes_the_note_the_record_reads(self):
+        directory = os.path.join(os.path.dirname(self.dashboard), "noted")
+        os.makedirs(directory)
+
+        code, _, err = self.run_main([
+            "note-run", "--run", directory, "--repo", self.repo,
+            "--commit", "HEAD", "--role", REVIEWER, "--model",
+            "max/claude-opus-5-5#high"])
+
+        self.assertEqual((code, err), (0, ""))
+        with open(os.path.join(directory, review_verdict.RUN_NOTE),
+                  encoding="utf-8") as f:
+            note = json.load(f)
+        self.assertEqual(
+            note, {"commit": self.second, "tree": self.tree,
+                   "role": REVIEWER,
+                   "model": "max-claude-opus-5-5-high"})
+
+    def test_note_run_of_no_commit_writes_nothing(self):
+        directory = os.path.join(os.path.dirname(self.dashboard), "noted")
+        os.makedirs(directory)
+
+        code, _, err = self.run_main([
+            "note-run", "--run", directory, "--repo", self.repo,
+            "--commit", "no-such-ref", "--role", REVIEWER,
+            "--model", OPUS])
+
+        self.assertEqual(code, 1)
+        self.assertIn("no-such-ref", err)
+        self.assertEqual(os.listdir(directory), [])
+
+    def test_note_run_refuses_a_model_no_record_can_hold(self):
+        directory = os.path.join(os.path.dirname(self.dashboard), "nomodel")
+        os.makedirs(directory)
+
+        code, _, err = self.run_main([
+            "note-run", "--run", directory, "--repo", self.repo,
+            "--commit", "HEAD", "--role", REVIEWER, "--model", "###"])
+
+        self.assertEqual(code, 1)
+        self.assertIn("--model", err)
+        self.assertEqual(os.listdir(directory), [])
+
+    def test_note_run_into_a_path_it_cannot_make_says_so(self):
+        blocker = os.path.join(os.path.dirname(self.dashboard), "file")
+        with open(blocker, "w", encoding="utf-8") as f:
+            f.write("not a directory\n")
+
+        code, _, err = self.run_main([
+            "note-run", "--run", os.path.join(blocker, "run"), "--repo",
+            self.repo, "--commit", "HEAD", "--role", REVIEWER, "--model",
+            OPUS])
+
+        self.assertEqual(code, 1)
+        self.assertIn("review_verdict:", err)
+
+    def test_a_note_the_record_refuses_records_nothing_and_says_why(self):
+        directory = self.run_dir("VERDICT: MERGE\n")
+        path = os.path.join(directory, review_verdict.RUN_NOTE)
+        with open(path, encoding="utf-8") as f:
+            note = json.load(f)
+        note["model"] = "two words"
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(note, f)
+
+        code, _, err = self.record_run(directory)
+
+        self.assertEqual(code, 1)
+        self.assertIn("--model", err)
+        self.assertEqual(self.entries(), [])
+
+    def test_the_land_line_of_a_detached_head_says_land_head(self):
+        self.style()
+        directory = self.run_dir("VERDICT: MERGE\n")
+        git(self.repo, "checkout", "-q", "--detach")
+
+        code, out, _ = self.record_run(directory)
+
+        self.assertEqual(code, 0)
+        self.assertIn("may merge: land HEAD\n", out)
+
+    def test_note_run_and_record_run_refuse_a_directory_that_is_no_repo(self):
+        directory = self.run_dir("VERDICT: MERGE\n")
+        for argv in (["note-run", "--commit", "HEAD", "--role", REVIEWER,
+                      "--model", OPUS],
+                     ["record-run"]):
+            with self.subTest(argv[0]):
+                code, _, err = self.run_main(
+                    argv + ["--run", directory, "--repo", "/nonexistent"])
+
+                self.assertEqual(code, 1)
+                self.assertIn("is no git checkout", err)
+                self.assertEqual(self.entries(), [])
+
+    def test_the_record_that_completes_the_tree_says_to_land_it(self):
+        self.style()
+        directory = self.run_dir("VERDICT: MERGE\n")
+
+        code, out, _ = self.record_run(directory)
+
+        self.assertEqual(code, 0)
+        self.assertIn("may merge: land step", out)
+
+    def test_a_record_that_leaves_the_tree_incomplete_does_not(self):
+        directory = self.run_dir("VERDICT: MERGE\n")
+
+        code, out, _ = self.record_run(directory)
+
+        self.assertEqual(code, 0)
+        self.assertNotIn("may merge", out)
+
+    def test_a_fix_does_not_say_to_land(self):
+        self.style()
+        directory = self.run_dir("VERDICT: FIX\n")
+
+        code, out, _ = self.record_run(directory)
+
+        self.assertEqual(code, 0)
+        self.assertNotIn("may merge", out)
+
+    def test_the_record_stands_in_judge_like_a_typed_one(self):
+        self.style()
+        directory = self.run_dir("VERDICT: MERGE\n")
+
+        self.assertEqual(self.record_run(directory)[0], 0)
+
+        self.assertIsNone(self.judge()[0])
+
+
 if __name__ == "__main__":
     unittest.main()
