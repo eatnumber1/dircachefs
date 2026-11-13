@@ -78,6 +78,8 @@ enum class OpKind {
   kPunchHole,      // FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE
   kZeroRange,      // FALLOC_FL_ZERO_RANGE | FALLOC_FL_KEEP_SIZE
   kCopyFileRange,  // copy_file_range(2) of a source file into the target
+  kTruncate,       // truncate(2) to 4 bytes
+  kOTrunc,         // open(O_WRONLY | O_TRUNC) and close
 };
 
 // Each operation target links exactly one selector implementation.

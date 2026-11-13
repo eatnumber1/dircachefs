@@ -121,6 +121,10 @@ std::string_view OpName(OpKind op) {
       return "zero";
     case OpKind::kCopyFileRange:
       return "copy_file_range";
+    case OpKind::kTruncate:
+      return "truncate";
+    case OpKind::kOTrunc:
+      return "otrunc";
   }
   return "unknown";
 }
@@ -470,6 +474,30 @@ constexpr PortedCase kPorted[] = {
      SetupKind::kPlain, std::nullopt, "sgid2b-sgid-fsetid-fallocate"},
     {CallerKind::kFsetid, OpKind::kCopyFileRange, 02666, HeldKind::kNone, false,
      SetupKind::kPlain, std::nullopt, "sgid2b-sgid-fsetid-copy"},
+    {CallerKind::kOther, OpKind::kTruncate, 06666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-suid-other-truncate"},
+    {CallerKind::kOther, OpKind::kTruncate, 02666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-other-truncate"},
+    {CallerKind::kOther, OpKind::kTruncate, 04666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-other-truncate"},
+    {CallerKind::kOther, OpKind::kOTrunc, 04666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-other-otrunc"},
+    {CallerKind::kRoot, OpKind::kOTrunc, 04666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-root-otrunc"},
+    {CallerKind::kOther, OpKind::kOTrunc, 06666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-suid-other-otrunc"},
+    {CallerKind::kMember, OpKind::kOTrunc, 02776, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-gx-member-otrunc"},
+    {CallerKind::kNoFsetid, OpKind::kTruncate, 04666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-nofsetid-truncate"},
+    {CallerKind::kNoFsetid, OpKind::kOTrunc, 02666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-nofsetid-otrunc"},
+    {CallerKind::kFsetid, OpKind::kTruncate, 06666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-suid-fsetid-truncate"},
+    {CallerKind::kFsetid, OpKind::kOTrunc, 06666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-suid-fsetid-otrunc"},
+    {CallerKind::kFsetid, OpKind::kTruncate, 02666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-fsetid-truncate"},
     {CallerKind::kOwner, OpKind::kWrite, 06666, HeldKind::kNone, false,
      SetupKind::kPlain, std::nullopt, "sgid2b-suid-owner-write"},
     {CallerKind::kOther, OpKind::kWrite, 06666, HeldKind::kNone, false,
@@ -536,8 +564,8 @@ constexpr PortedCase kPorted[] = {
 
 // The checks of credentials.sh's setgid block that a product cell subsumes,
 // by every axis (and the file's owner): bob's mutation (write, fallocate,
-// punch, zero or copy_file_range) of his own 02666 file, and alice's, whose
-// results the same cell's comparison answers.
+// punch, zero, copy_file_range or truncate) of his own 02666 file, and
+// alice's, whose results the same cell's comparison answers.
 struct AliasedCase {
   constexpr AliasedCase(CallerKind caller_in, OpKind op_in, mode_t mode_in,
                         HeldKind held_in, bool file_capability_in,
@@ -586,6 +614,9 @@ constexpr AliasedCase kAliased[] = {
     {CallerKind::kOwner, OpKind::kCopyFileRange, 02666, HeldKind::kNone, false,
      SetupKind::kPlain, std::nullopt, "sgid-op-copy",
      "sgid-copy_file_range-matches-native", "sgid-copy_file_range-cold-cache"},
+    {CallerKind::kOwner, OpKind::kTruncate, 02666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid-op-truncate",
+     "sgid-truncate-matches-native", "sgid-truncate-cold-cache"},
     {CallerKind::kOwner, OpKind::kWrite, 02666, HeldKind::kNone, false,
      SetupKind::kPlain, std::nullopt, "sgid-op-write",
      "sgid-write-matches-native", "sgid-write-cold-cache"},
@@ -1044,6 +1075,9 @@ absl::StatusOr<std::string> RunOpOnSide(const CaseSpec &c, const Sides &sides) {
     case OpKind::kCopyFileRange:
       return RunAsCaller(c.caller,
                          [&] { return CopyFileRangeOutcome(sides.op_path); });
+    case OpKind::kTruncate:
+    case OpKind::kOTrunc:
+      return InternalErrorBuilder() << "operation not implemented";
   }
   return InternalErrorBuilder() << "no such operation";
 }
