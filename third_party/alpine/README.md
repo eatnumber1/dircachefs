@@ -6,23 +6,24 @@ holds the repository rules that fetch them and the keys that check them.
 
 ## The pin is the branch
 
-`MODULE.bazel` names one Alpine release branch (`ALPINE_BRANCH = "v3.24"`,
-the `branch` of every `alpine_package`). russ's reason (2026-11-13): "The
-reason for the rule is because Alpine does not have long-lived versions so if
-we don't move with it we will break when our pinned version drops out". So no
-stored state of ours may hold an Alpine version longer than Alpine keeps it;
-an index kept between fetches is such state (F895, below). A stable branch
-carries one kernel series and one major.minor of each tool for its life
-(v3.24: kernel 6.18, QEMU 11.0, e2fsprogs
-1.47, xfsprogs 7.0, btrfs-progs 6.17, busybox 1.37), so the branch is the
-series. Alpine publishing a new build inside the branch (a kernel 6.18.56, a
-tool's patch release) is taken as it comes and must never fail a test or a
-job: no package version appears in our tree, and nothing compares versions.
+`MODULE.bazel` names one Alpine release branch (`ALPINE_BRANCH = "v3.24"`, the
+`branch` of every `alpine_package`). russ's reason (relayed by Main,
+2026-11-13): "The reason for the rule is because Alpine does not have long-lived
+versions so if we don't move with it we will break when our pinned version drops
+out". So no stored state of ours may hold an Alpine version longer than Alpine
+keeps it; an index kept between fetches is such state (F895, below). A stable
+branch carries one kernel series and one major.minor of each tool for its life
+(v3.24: kernel 6.18, QEMU 11.0, e2fsprogs 1.47, xfsprogs 7.0, btrfs-progs 6.17,
+busybox 1.37), so the branch is the series. Alpine publishing a new build inside
+the branch (a kernel 6.18.56, a tool's patch release) is taken as it comes and
+must never fail a test or a job: no package version appears in our tree, and
+nothing compares versions.
 
 What each fetched repository took is in its `resolved.json` (name, origin,
 version, branch, repository); the SBOM and the logs use it. Bazel's output
 base has them: `bazel cquery --output=files @alpine_linux_virt//:resolved.json`
-prints the path relative to `bazel info output_base`.
+prints a path under Bazel's output base (the form is not
+verified here; Bazel's docs say relative to the execroot).
 
 ## What the rules check
 
@@ -75,7 +76,8 @@ namespaces; the launcher's own test does.
 
 ## Fetching, and getting a newer build
 
-Bazel re-runs a repository rule only when its inputs change, and the rules
+Bazel re-runs a repository rule only when its inputs change (an unforced
+fetch ran no rule in the experiment of the design note), and the rules
 read the network, so a developer keeps the tree they fetched until they ask
 for a newer build, one repository at a time:
 
@@ -92,14 +94,16 @@ loop. `download_cache_test` shows that a download with no sha256 is fetched
 again for a `file://` URL within one fetch; an `https://` URL and an unforced
 re-fetch are not shown.
 
-CI starts with no fetched repositories (the external directory is not in its
-cache) and so tests the branch's current packages. A developer and CI may
-therefore differ within the series. The weekly scheduled run keeps running
-the whole suite, so an Alpine update that breaks something surfaces there.
+CI does not restore the Alpine package trees (`ci.yml` restores a repository
+cache, not those repositories) and so tests the branch's current packages. A
+developer and CI may therefore differ within the series. The weekly scheduled
+run keeps running the whole suite, so an Alpine update that breaks something
+surfaces there.
 
 Nothing here is recorded in `MODULE.bazel.lock` (`--lockfile_mode=error`):
 the rules are `use_repo_rule` repositories, which the lock file never holds.
-Alpine removes superseded packages from its mirror within days, so there is
+Alpine removes superseded packages from its mirror (the time is
+unmeasured: a week was once assumed), so there is
 no way to fetch an old build; that is why the pin is the branch and not a
 version, in russ's words above.
 
@@ -109,12 +113,14 @@ The test for each store is russ's reason: does it hold a version longer than
 Alpine keeps it, and does a fetch depend on it?
 
 - The package repositories in Bazel's output base hold unpacked trees. A tree
-  needs no mirror once fetched, and a refetch resolves again, so it never
-  asks the mirror for a dropped build.
+  needs no mirror once fetched, and a refetch resolves again, so it never asks
+  the mirror for a dropped build.
 - `index.json` and `resolved.json` in each package repository record what that
-  fetch resolved. No fetch reads either: `bwrap_test` and the SBOM and logs
-  read them afterwards.
-- CI starts with no fetched repositories (above), and the weekly run fetches
+  fetch resolved. `resolved.json` is written and never read by a fetch. A fetch
+  writes `index.json` and reads it in the same fetch to resolve; no later fetch
+  reads a stored one, each writes its own first. `bwrap_test` and the SBOM and
+  logs read them afterwards.
+- CI does not restore the package trees (above), and the weekly run fetches
   fresh ones.
 
 ## Changing the branch
@@ -122,7 +128,8 @@ Alpine keeps it, and does a fetch depend on it?
 Edit `ALPINE_BRANCH` in `MODULE.bazel` (a release is listed at
 <https://alpinelinux.org/releases/>; Alpine supports a branch for two
 years, so a branch change is due about every year or two). Then run the
-suite: changing the attribute refetches every package repository.
+suite: changing the attribute should refetch every package repository
+(expected from Bazel's rule inputs, not shown here).
 
 ## The keys
 

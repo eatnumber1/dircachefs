@@ -26,8 +26,9 @@ a job. No version of any package appears in our tree.
    (russ, 2026-10-07: all three existed only to serve each other). Bazel
    re-runs a repository rule only when its inputs change, so a developer
    keeps what they fetched until `bazel fetch --force --repo=@alpine_...`
-   (documented in third_party/alpine/README.md); CI fetches fresh each run
-   (externals are not in its restored cache) and so tests the branch's
+   (documented in third_party/alpine/README.md); CI fetches the Alpine
+   repositories fresh each run (it restores a repository cache, not those
+   repositories) and so tests the branch's
    current packages. Dev and CI may differ within the series. The weekly
    schedule keeps running the suite, so a bump that breaks something
    surfaces there first; that is the tests on a fresh fetch, not a version

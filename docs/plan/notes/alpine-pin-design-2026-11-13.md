@@ -21,10 +21,10 @@ I proposed pinning content (a checked-in lock of index records with sha256, a
 mirror of our own). russ kept the branch pin: his 2026-10-07 ruling stands, "no
 alpine.lock, no exact-version escape hatch, no drift test", and "Alpine
 advancing within the series must never fail a test or job". His reason for the
-rule: "The reason for the rule is because Alpine does not have long-lived
-versions so if we don't move with it we will break when our pinned version drops
-out". The lock design is kept on the unmerged branch
-`keep-f895-alpine-lock` and not used.
+rule (relayed by Main in a message of 2026-11-13; no file here holds it): "The
+reason for the rule is because Alpine does not have long-lived versions so if we
+don't move with it we will break when our pinned version drops out". The lock
+design is kept on the unmerged branch `keep-f895-alpine-lock` and not used.
 
 ## Intent and requirements
 
@@ -69,12 +69,15 @@ the series, and russ's rule accepts the series moving.
 
 - Package repositories in Bazel's output base: unpacked trees, needing no mirror
   after the fetch; a refetch resolves again.
-- `index.json` and `resolved.json` in a package repository: written, never read
-  by a fetch (`bwrap_test` and the logs read them).
+- `index.json` and `resolved.json` in a package repository: `resolved.json`
+  is written and never read by a fetch; `index.json` is written and read in
+  the same fetch to resolve, and no later fetch reads a stored one (each
+  writes its own first). `bwrap_test` and the logs read them.
 - CI: `.github/workflows/ci.yml` caches Bazel's disk and repository caches
   (read its cache comments); an `alpine_package` fetch there re-resolves
-  against the live index, so a cached repository cache holds only apks that a
-  fetch asked for by URL, not an index of ours. The freshness of the
+  against the live index, so, as I infer (`ci.yml` says only "what the test jobs
+  download"), a cached repository cache holds only apks that a fetch asked
+  for by URL, not an index of ours. The freshness of the
   fix depends on Bazel not serving the APKINDEX or an apk from the repository
   cache by URL when no sha256 is given (see "The cache invariant").
 
@@ -90,12 +93,14 @@ the page: my fetch was refused by the quota admission. The style review of
 this change read it and gave the quote; the fact check verifies it. In that
 reading the page does not say what happens with no checksum.
 
-What was tried: Bazel 9.3.2, a throwaway workspace under `.review/` of lane-17
-(not committed). A repository rule downloads `file://.../data.txt` with no
-checksum. One capture per command, `download-no-checksum-1-one.txt` to
-`-4-plain-http.txt` in the `captures/` directory next to this note, each with
-its command, working directory and exit status. With the file `one`, a forced
-fetch read `one`; with `two`, a forced fetch read `two`:
+What was tried: Bazel 9.2.0 (the pin in `.bazelversion`; the capture
+`download-no-checksum-0-version.txt` records it), a throwaway workspace under
+`.review/` of lane-17 (not committed). A repository rule downloads
+`file://.../data.txt` with no checksum. One capture per command,
+`download-no-checksum-1-one.txt` to `-4-plain-http.txt` in the `captures/`
+directory next to this note, each with its command, working directory and exit
+status. With the file `one`, a forced fetch read `one`; with `two`, a forced
+fetch read `two`:
 
 ```capture=docs/plan/notes/alpine-pin-design-2026-11-13/captures/download-no-checksum-2-two.txt
 DEBUG: /home/russ/Sources/dircachefs/lanes/lane-17/.review/dl_exp/ws/r.bzl:3:10: DOWNLOADED: two
@@ -110,24 +115,23 @@ failure's cause and why the index is now fetched inside the rule. A plain
 Error in download: java.io.IOException: No URLs left after removing plain http URLs due to missing checksum. Please provide either a checksum or an https download location.
 ```
 
-The guard: `//third_party/alpine:download_cache_test` (red before
-`@download_probe` existed) reads `@download_probe//:observed.txt`, which
-downloads one `file://` URL twice in one fetch with the content changed
-between, and must read `one` then `two`. It is also red when the
-probe is made to pass the sha256 of `one` to both downloads (a one-off edit,
-not committed), the second download served from the cache
-(capture `download-cache-test-red-2026-11-13.txt`, same directory):
+The guard: `//third_party/alpine:download_cache_test` reads
+`@download_probe//:observed.txt`, which downloads one `file://` URL twice in one
+fetch with the content changed between, and must read `one` then `two`. It is
+also red when the probe is made to pass the sha256 of `one` to both downloads (a
+one-off edit, not committed), the second download served from the cache (capture
+`download-cache-test-red-2026-11-13.txt`, same directory):
 
 ```capture=docs/plan/notes/alpine-pin-design-2026-11-13/captures/download-cache-test-red-2026-11-13.txt
 AssertionError: 'one\none\n' != 'one\ntwo\n'
 ```
 
-`@download_probe` is registered with
-`dev_dependency = True` (the keyword of the repo-rule call; `use_repo_rule`
-refuses it, Bazel's own error). The probe uses blocking downloads; the
-production rule uses `block = False`, not shown. Not shown: an `https://`
-URL and an unforced re-fetch. F896 keeps the fixture-mirror test of the
-rule itself.
+`@download_probe` is registered with `dev_dependency = True` (the keyword of the
+repo-rule call; when I passed it to `use_repo_rule`, Bazel refused it, and the
+docs list no such parameter there). The red run above used the lane's pinned
+Bazel (`.bazelversion`, 9.2.0). The probe uses blocking downloads; the
+production rule uses `block = False`, not shown. Not shown: an `https://` URL
+and an unforced re-fetch. F896 keeps the fixture-mirror test of the rule itself.
 
 ## Tests, first
 

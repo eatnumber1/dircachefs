@@ -1,7 +1,7 @@
 command: bazel fetch --force --repo=@r
 cwd: /home/russ/Sources/dircachefs/lanes/lane-17/.review/dl_exp/ws
 exit: 8
-date: 2026-11-13T08:50:28-08:00
+date: 2026-11-13T11:38:08-08:00
 ---
 Computing main repo mapping: 
 INFO: Repo +r+r defined by rule r in @@//:r.bzl
