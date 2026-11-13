@@ -20,20 +20,20 @@ a job. No version of any package appears in our tree.
    verifies its signature and data hash. The resolution lives in the repository
    rule (its result is not recorded in MODULE.bazel.lock, which is in `error`
    mode), or in a module extension marked `reproducible`. The rule writes a
-   small `resolved.json` (origin, version) into each repo for the SBOM and for
-   `osv.sh`. No lock file, no exact-version or sha256 escape hatch, no expiry,
-   no drift test (russ, 2026-10-07: all three existed only to serve each other).
+   small `resolved.json` (origin, version) into each repo for the SBOM and other
+   tools. No lock file, no exact-version or sha256 escape hatch, no expiry, no
+   drift test (russ, 2026-10-07: all three existed only to serve each other).
    Bazel re-runs a repository rule only when its inputs change, so a developer
    keeps what they fetched until `bazel fetch --force --repo=@alpine_...`
    (documented in third_party/alpine/README.md); CI fetches the Alpine
    repositories fresh each run (it restores a repository cache, not those
    repositories) and so tests the branch's current packages. Dev and CI may
    differ within the series. The weekly schedule skips `fast` and the jobs that
-   need it (`ci.yml`, the comment above `schedule:`), so a bump that breaks a
-   test may show only on the next push or in `noisy`'s report; there is no
-   version check. Tests of the rule: a tampered index and a tampered apk are
-   refused (signature), a package missing from the branch fails with a clear
-   message.
+   need it (`fast` has `if: github.event_name != 'schedule'` and each of them
+   `needs: fast`, in `ci.yml`), so a bump that breaks a test may show only on
+   the next push or in `noisy`'s report; there is no version check. Tests of the
+   rule: a tampered index and a tampered apk are refused (signature), a package
+   missing from the branch fails with a clear message.
 2. Kernel: `linux-virt` of the series; each test declares the modules it
    needs (`modules = [...]` on the test macros), decompressed at initramfs
    build time and loaded by `guest/init` (add insmod/modprobe to the

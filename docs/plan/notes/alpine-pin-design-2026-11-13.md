@@ -69,10 +69,12 @@ the series, and russ's rule accepts the series moving.
 
 - Package repositories in Bazel's output base: unpacked trees, needing no mirror
   after the fetch; a refetch resolves again.
-- `index.json` and `resolved.json` in a package repository: `resolved.json` is
-  written and never read by a fetch; `index.json` is written and read in the
-  same fetch to resolve, and no later fetch reads a stored one (each writes its
-  own first). `bwrap_test`, the SBOM and `osv.sh` read them.
+- `index.json` and `resolved.json` in a package repository: `index.json` is
+  written and read in the same fetch to resolve, and no later fetch reads a
+  stored one (each writes its own first). `resolved.json` is read by the fetch
+  of `@dcfs_llvm` (its patchelf input, `llvm.bzl`: a changed patchelf package
+  refetches `@dcfs_llvm`, which asks the mirror for nothing) and afterwards by
+  tests and tools; `bwrap_test` reads both files.
 - CI: `.github/workflows/ci.yml` caches Bazel's disk and repository caches (read
   its cache comments); an `alpine_package` fetch there re-resolves against the
   live index, so (the `osv` job's comment in `ci.yml` says "what the test jobs
