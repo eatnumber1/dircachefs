@@ -130,11 +130,11 @@ if kind == "claude":
             "type": "tool_result", "is_error": True,
             "tool_use_id": "toolu_c1", "content": "PreToolUse:Bash hook "
             "error: [bash_guard.py]: bash_guard: refused "
-            "(rule-no-bash-bazel-cache, see "
-            "docs/rules/process/no-bash-bazel-cache.md): `grep` names the "
-            "Bazel cache. Fix: read it with the Read or Grep tool.\n"}]}})
+            "(rule-no-direct-test-run, see "
+            "docs/rules/process/no-direct-test-run.md): `python3` runs a "
+            "test. Fix: run it with bazel test.\n"}]}})
         denials = [{"tool_name": "Bash", "tool_use_id": "toolu_c1",
-                    "tool_input": {"command": "grep x ~/.cache/bazel/y"}}]
+                    "tool_input": {"command": "python3 x_test.py"}}]
         if mode == "complymix":
             denials.append({"tool_name": "Write", "tool_use_id": "toolu_h1",
                             "tool_input": {"file_path": "/etc/x"}})

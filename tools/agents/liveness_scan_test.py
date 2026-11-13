@@ -25,7 +25,7 @@ MAIN_MTIME = 1000.0
 LAMPORT = "foreman-11"
 DENIED = ('foreman_session: message(s) 7: permission denied: Bash '
           '{"command": "cat x"}; read, so not sent again')
-COMPLY = "foreman_session: comply refusal rule-no-bash-bazel-cache, " \
+COMPLY = "foreman_session: comply refusal rule-no-direct-test-run, " \
          "turn continues"
 
 

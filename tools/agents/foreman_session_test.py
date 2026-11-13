@@ -642,8 +642,8 @@ class InboxTest(unittest.TestCase):
             "tool_use_id": tool_use_id,
             "content": text or "PreToolUse:Bash hook error: "
             "[bash_guard.py]: bash_guard: refused "
-            "(rule-no-bash-bazel-cache, see x.md): no. Fix: use the Read "
-            "tool.\n"}]}}
+            "(rule-no-direct-test-run, see x.md): no. Fix: use bazel "
+            "test.\n"}]}}
 
     def hard_after(self, event):
         """Whether the result event after `event` ends the turn."""
@@ -724,7 +724,7 @@ class InboxTest(unittest.TestCase):
         fixture.wait_drained(state)
         log = fixture.drain_log(state)
         self.assertIn(
-            "comply refusal rule-no-bash-bazel-cache, turn continues", log)
+            "comply refusal rule-no-direct-test-run, turn continues", log)
         self.assertNotIn("permission denied", log)
         self.assertEqual(fixture.inbox_names(state), [])
         self.assertEqual(len(fixture.calls(fake)), 1)
@@ -740,7 +740,7 @@ class InboxTest(unittest.TestCase):
         self.assertIn("permission denied: Write", log)
         self.assertNotIn("permission denied: Bash", log)
         self.assertIn(
-            "comply refusal rule-no-bash-bazel-cache, turn continues", log)
+            "comply refusal rule-no-direct-test-run, turn continues", log)
 
     def drain(self, files, lock, bins, batches=1):
         """Runs foreman_session.drain, which loops while messages wait, and

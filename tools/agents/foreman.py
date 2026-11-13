@@ -738,8 +738,7 @@ BASH_RULES_INSTRUCTION = (
 # Said to every worker and fix round: how to capture test evidence. Four
 # workers in one week were denied a Bash command that copied a test log out of
 # bazel-testlogs and had to stop (F256); a hand-written brief can leave the
-# line out. How to read the Bazel cache is bash_guard's rule-no-bash-bazel-
-# cache (F272), in BASH_RULES_INSTRUCTION.
+# line out.
 EVIDENCE_INSTRUCTION = (
     "Evidence: capture it at test time with `bazel test --test_output=errors "
     "TARGET >| .review/NAME.log 2>&1` (a literal TARGET).")

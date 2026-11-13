@@ -2584,7 +2584,6 @@ the one-line fix.
 | `bazel run` with `--config=fast` before `--` | [`rule-no-bazel-run-fast`](/docs/rules/process/no-bazel-run-fast.md) |
 | `git reset --hard` where `git status` shows changes to tracked files, unless an earlier `git commit`, `stash` or the like in the command may clean the tree | [`rule-no-reset-hard-dirty`](/docs/rules/process/no-reset-hard-dirty.md) |
 | `bazel ... \| tail`, `\| head` or `\| grep` when an `&&` follows it, unless `set -o pipefail` came first | [`rule-no-pipe-bazel`](/docs/rules/process/no-pipe-bazel.md) |
-| any command (`cat`, `cp`, `find`, `grep`, `ls` ...) with an argument or redirection that names a path at or under `~/.cache/bazel` (`~`, `$HOME`, `${HOME}` or `/home/<user>` forms) or a `bazel-testlogs` path component, in a pipeline or `&&` chain too, in the script of `sh -c`/`bash -c`/`eval`, with a glob that can reach it or a `~name` home; the arguments of `echo` and `printf` count in a pipeline; not `bazel`/`bazelisk` (the gate wrapper too), `cd`, the arguments of `echo` and `printf` outside a pipeline, the `-m`/`--message`/`-b`/`--body`/`-t`/`--title` value of `git` and `gh`, or an argument with white space that does not start like a path (text); a redirection on a `bazel` command is still checked; a command run with its directory inside the cache is refused as well | [`rule-no-bash-bazel-cache`](/docs/rules/process/no-bash-bazel-cache.md) |
 | a test run outside Bazel: `python3 x_test.py` (any python, options, `time`/`nohup`/`env`, pipelines, `sh -c` scripts), `bash x_test.sh`, `./x_test.py`, a test binary (`./bazel-bin/.../x_test`), `pytest`, `python3 -m unittest`/`-m pytest`/`-m ..._test`; not reading, editing or committing a test file, `bazel`, or a script not named `*_test` | [`rule-no-direct-test-run`](/docs/rules/process/no-direct-test-run.md) |
 | `kill`, `pkill` or `killall` of a process that is not yours: its working directory is not under your lane (or its `.gate` tree) and it was not started by your agent (the nearest agent CLI above the hook, or a descendant of it); the refusal names the owner's lane. `kill $VAR`, process groups and `pkill` selectors other than a name (`-u`, `-P`, `-t` ...) cannot be checked and are refused; so is a `/proc` entry that cannot be read. An orphan (its owner provably gone: session leader dead or reparented to init or a subreaper, no live agent above it, in its session or with its lane as directory, same user) may be killed, and the hook says which case applied | [`rule-kill-only-your-own`](/docs/rules/process/kill-only-your-own.md) |
 
@@ -2592,8 +2591,7 @@ It parses with `shlex` and allows what it cannot parse (an unbalanced quote, a
 here-document, a `cd` into a variable, an invalid regex; a `kill`, `pkill` or
 `killall` with a pattern it cannot read is refused instead). It looks inside
 the script of `sh -c`/`bash -c`/`zsh -c`/`dash -c` and `eval` for
-`rule-no-bash-bazel-cache`, `rule-no-direct-test-run` and
-`rule-kill-only-your-own`, not inside `python -c` code or here-documents.
+`rule-no-direct-test-run` and `rule-kill-only-your-own`, not inside `python -c` code or here-documents.
 A hook input it cannot read (not JSON, nested or large beyond what it can
 hold, not an object), one with no `tool_name` string (the hook is registered
 for Bash and Monitor only, so the key was renamed), a Bash or Monitor call
@@ -3508,10 +3506,7 @@ CLI is how it is spent.
   single mode on all three backends, carries `EVIDENCE_INSTRUCTION` (in the
   preamble, which follows the lane's read boundary and scratch home): capture
   test evidence with
-  `bazel test --test_output=errors TARGET > .review/NAME.log 2>&1`. The
-  sentence that anything under `~/.cache/bazel` or `bazel-testlogs` is read only
-  with Read or Grep is not in this block: it is `rule-no-bash-bazel-cache`'s
-  summary, in the shell-rules block (`BASH_RULES_INSTRUCTION`).
+  `bazel test --test_output=errors TARGET > .review/NAME.log 2>&1`.
   Only the brief decides: a brief that already contains the block verbatim is
   not given it again, and review text quoted in a fix prompt does not count;
   a continued fix prompt, which does not repeat the brief, always gets it.

@@ -150,8 +150,6 @@ What every agent that works a step does, wherever its brief is silent:
 
 <!-- rules: worker-readable-scratch -->
 
-<!-- rules: no-bash-bazel-cache -->
-
 <!-- rules: no-direct-test-run -->
 
 <!-- rules: kill-only-your-own -->

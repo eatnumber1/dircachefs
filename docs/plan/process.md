@@ -999,40 +999,6 @@ directory keeps temporary downloads readable without a shared allowlisted
 directory where lanes could see and clobber each other's files and leave
 unowned files behind. The incident and ruling are recorded in F190.
 
-**No Bash on the Bazel cache** (Main's ruling of 2026-10-28 in
-[F272](/docs/plan/followups/F272.tsv)): a Bash command whose arguments or
-redirections name a path at or under `~/.cache/bazel` or a path component
-`bazel-testlogs` is refused, after `~`, `~name`, `$HOME`, `..` and the
-command's directory are resolved and a glob is taken to match
-(`cd ~/.cache && cat bazel/x` is refused), whatever the command (`cat`,
-`cp`, `mv`, `find`, `grep`, `rg`, `ls`, `head`, `tail`, `less`, `sed`,
-`awk`, `tar`, `wc`, `diff` and the rest), inside pipelines and `&&` chains
-too, and in the script of `sh -c`,
-`bash -c` and `eval`. Read such a file with the Read or Grep tool; to keep a
-test log, capture it at test time with
-`bazel test --test_output=errors TARGET >| .review/NAME.log 2>&1`.
-
-Not refused: `bazel` and `bazelisk`, run through `bazel_gate.py` or not, which
-take such paths as flags such as `--output_base` (a redirection on them is
-still checked); `cd`; the arguments of `echo` and `printf`, unless they are in
-a pipeline; the message of `git` and `gh` (`-m`, `--message`, `-b`, `--body`,
-`-t`, `--title`); and any argument with white space in it that does not start
-like a path (`/`, `~`, `$HOME`, `${HOME}`, `./`, `../` or `bazel-testlogs/`),
-which is text. A quoted word without white space, such as `"bazel-testlogs"`,
-cannot be told from a path and is refused; use the Grep tool. A different
-directory (`~/.cache/bazelisk`, `my-bazel-testlogs-notes.txt`) is not the
-cache: the check compares whole path components.
-
-`tools/agents/bash_guard.py` enforces it and `//tools/agents:bash_guard_test`
-covers it. Foreman puts the rule's one sentence (bash_guard's `RULE_SUMMARY`)
-in every worker prompt.
-
-A worker ran `cp` on `_coverage_report.dat` under `~/.cache/bazel` and then a
-Bash `find` over it (F207-cov), the second denial of this kind since F256 put
-the sentence in every prompt; four workers in one week were denied for copying
-a test log out of `bazel-testlogs` (F256). A prompt line was not enough, so
-the hook refuses the command before it runs, with the fix in the message.
-
 **No direct test run** (Main's ruling of 2026-11-07 in
 [F796](/docs/plan/followups/F796.tsv), on the stray row `api_credit_test` wrote to
 the real `~/.cache/dcfs` ledger): a Bash or Monitor command that runs a test
@@ -1154,12 +1120,10 @@ puts the rule's one sentence (`RULE_SUMMARY`) in every worker prompt.
   used again."). Why: the root filesystem ran out of inodes that day, one lane's
   output base holding 6.4 million of them, while Main waited to ask before
   deleting. First check that no build or run uses the output base. Cleaning goes
-  through Bazel, since a Bash command may not name the cache ([no Bash on the
-  Bazel cache](/docs/rules/process/no-bash-bazel-cache.md)). A live lane's
-  output base is not cleaned, as russ advised: the next agent there pays a full
-  rebuild; inode pressure in a live lane goes to russ, since no command the
-  guard allows removes only the waste. This covers Bazel output bases only, not
-  other caches or working trees.
+  through Bazel. A live lane's output base is not cleaned, as russ advised: the
+  next agent there pays a full rebuild; inode pressure in a live lane goes to
+  russ, since no command removes only the waste. This covers Bazel output bases
+  only, not other caches or working trees.
 
 - A design decision you make inside a step that has a real alternative (one
   russ might choose differently) goes in your report for the step's As built
@@ -1199,10 +1163,9 @@ puts the rule's one sentence (`RULE_SUMMARY`) in every worker prompt.
     reporting, not after each edit: uncached it cost 8 to 10 minutes, and the
     17.2e final round ran it about 12 times in its edit loop.
   - Read a test log by capturing it to `.review/NAME.log` and using `grep` or
-    `tail` on that copy, or search it under `bazel-testlogs` with the Grep tool
-    (Bash is refused there: `rule-no-bash-bazel-cache`); read a CI log with
-    `grep` or `tail` on the failing target. Never `cat` a whole `test.log`, the
-    `bazel-testlogs` tree or a `gh run log`
+    `tail` on that copy, or search it under `bazel-testlogs` with the Grep
+    tool; read a CI log with `grep` or `tail` on the failing target. Never
+    `cat` a whole `test.log`, the `bazel-testlogs` tree or a `gh run log`
     (`gh run view --log-failed | grep ...`).
   - Never pipe Bazel through `tail` or `head` in an `&&` chain
     ([`rule-no-pipe-bazel`](/docs/rules/process/no-pipe-bazel.md)).

@@ -81,10 +81,6 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   and scratch belong under the lane's .review/, and foreman gives every worker a
   lane-local TMPDIR (russ, 2026-10-25, approved "OK" in F190).
   [process](/docs/rules/process/worker-readable-scratch.md)
-- Read anything under ~/.cache/bazel or bazel-testlogs only with the Read or
-  Grep tool, never with a Bash command (cp, cat, find, grep, ls ...);
-  `tools/agents/bash_guard.py` refuses it (Main's ruling in F272, 2026-10-28).
-  [process](/docs/rules/process/no-bash-bazel-cache.md)
 - Main may clean, without asking, the Bazel output base of a checkout that will
   never be used again, once no build or run uses it, through Bazel; russ advised
   against cleaning a live lane's (russ, 2026-10-25).

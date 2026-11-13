@@ -20,8 +20,6 @@ directory for the hook configuration.
     rule-no-pipe-bazel        bazel piped into tail, head or grep in an &&
                               chain without pipefail
     rule-parallelism-and-budget heavy Bazel outside bazel_gate.py
-    rule-no-bash-bazel-cache  a command that names a path under ~/.cache/bazel
-                              or a bazel-testlogs component
     rule-no-direct-test-run   a test run outside Bazel: a *_test script or
                               binary, pytest, python -m unittest
     rule-kill-only-your-own   kill, pkill or killall of a process that is
@@ -36,9 +34,7 @@ a `cd` into a variable, an invalid regex).
 
 import dataclasses
 import json
-import fnmatch
 import os
-import pwd
 import re
 import shlex
 import subprocess
@@ -58,7 +54,6 @@ RULE_FILE = {
     "rule-no-pipe-bazel": "docs/rules/process/no-pipe-bazel.md",
     "rule-parallelism-and-budget":
         "docs/rules/process/parallelism-and-budget.md",
-    "rule-no-bash-bazel-cache": "docs/rules/process/no-bash-bazel-cache.md",
     "rule-no-direct-test-run": "docs/rules/process/no-direct-test-run.md",
     "rule-kill-only-your-own": "docs/rules/process/kill-only-your-own.md",
 }
@@ -88,9 +83,6 @@ RULE_SUMMARY = {
     "rule-parallelism-and-budget":
         "Run heavy Bazel commands as `python3 -I %s bazel ...`." %
         "tools/agents/bazel_gate.py",
-    "rule-no-bash-bazel-cache":
-        "Read anything under ~/.cache/bazel or bazel-testlogs only with the "
-        "Read or Grep tool, never cp, cat or any Bash command.",
     "rule-no-direct-test-run":
         "Run a test only through Bazel, as `python3 -I %s bazel test "
         "//pkg:target`; never run a *_test.py, *_test.sh or test binary "
@@ -112,8 +104,6 @@ BAZEL_GATE = "tools/agents/bazel_gate.py"
 PAGERS = {"tail", "head", "grep"}
 # Shells whose -c option runs a script string.
 SHELLS = {"sh", "bash", "zsh", "dash"}
-# Options of git and gh whose value is a message, not a path.
-TEXT_OPTIONS = {"-m", "--message", "-b", "--body", "-t", "--title"}
 # Subcommands that leave tracked files clean for a later `git reset --hard`;
 # `add`, `merge`, `pull` and the like leave the changes in the tree.
 GIT_CLEANERS = {"checkout", "commit", "reset", "restore", "stash", "switch"}
@@ -1023,72 +1013,6 @@ def check_pipe_bazel(pipeline, following, pipefail_before):
         "read it in a separate command, or `set -o pipefail` first.")
 
 
-# A word with white space is a path only if it starts like one; any other is
-# text, such as a message.
-PATH_START = re.compile(r"^(/|~|\$HOME|\$\{HOME\}|\./|\.\./|bazel-testlogs/)")
-
-
-def home_of(part, home):
-    """Resolves a leading `~`, `~name`, `$HOME` or `${HOME}` in a path."""
-    match = re.match(r"^~([^/]*)", part)
-    if match:
-        if match.group(1):
-            try:
-                user_home = pwd.getpwnam(match.group(1)).pw_dir
-            except KeyError:
-                user_home = "/home/" + match.group(1)
-        else:
-            user_home = home
-        return user_home + part[match.end():]
-    return re.sub(r"^\$(\{HOME\}|HOME)", lambda m: home, part)
-
-
-def glob_matches(pattern, name, min_prefix):
-    """Whether a path component, as a shell glob, can expand to name. A glob
-    needs a literal prefix of min_prefix characters, so `ls *` is not a
-    read of the cache."""
-    if not re.search(r"[*?\[]", pattern):
-        return pattern == name
-    prefix = re.split(r"[*?\[]", pattern, maxsplit=1)[0]
-    return len(prefix) >= min_prefix and fnmatch.fnmatchcase(name, pattern)
-
-
-def names_bazel_cache(word, home, cwd=None):
-    """Returns whether a word is a path at or under ~/.cache/bazel or with a
-    bazel-testlogs component, once `~`, `$HOME` and `..` are resolved, a
-    relative path is joined to cwd and a glob is taken to match. Whole
-    components are compared, so `~/.cache/bazelisk` and
-    `my-bazel-testlogs-notes.txt` are other names."""
-    if any(c.isspace() for c in word) and not PATH_START.match(word):
-        return False  # text, not a path
-    for part in (word, word.split("=", 1)[-1]):
-        part = home_of(part, home)
-        if cwd is not None and not os.path.isabs(part):
-            part = os.path.join(cwd, part)
-        parts = [c for c in os.path.normpath(part).split("/")
-                 if c not in ("", ".")]
-        if any(glob_matches(c, "bazel-testlogs", 5) for c in parts) or any(
-                glob_matches(a, ".cache", 2) and glob_matches(b, "bazel", 0)
-                for a, b in zip(parts, parts[1:])):
-            return True
-    return False
-
-
-def text_argument_indexes(args):
-    """Returns the indexes of the values of a message option, `-m` and the
-    like, which are text."""
-    indexes = set()
-    for i, arg in enumerate(args):
-        if arg in TEXT_OPTIONS and i + 1 < len(args):
-            indexes.add(i + 1)
-        elif arg.startswith("--") and arg.split("=", 1)[0] in TEXT_OPTIONS:
-            indexes.add(i)
-        elif (len(arg) > 2 and arg[0] == "-" and arg[1] != "-"
-              and arg.endswith("m") and i + 1 < len(args)):
-            indexes.add(i + 1)  # a cluster ending in -m, as in `-am`
-    return indexes
-
-
 def shell_script(name, args):
     """Returns the script text of `sh -c` and the like, or of `eval`."""
     if name == "eval":
@@ -1098,43 +1022,6 @@ def shell_script(name, args):
             if arg.startswith("-") and not arg.startswith("--") and (
                     "c" in arg):
                 return args[i + 1]
-    return None
-
-
-def check_bazel_cache(simple, cwd, home, in_pipeline=False):
-    """rule-no-bash-bazel-cache: a path under the Bazel cache in a command.
-
-    Bazel itself takes such paths as flags and `cd` is not a read, so those
-    are allowed; so is a git or gh message. The arguments of echo and printf
-    are text unless they sit in a pipeline, where they feed the next
-    command. A redirection to or from such a path is always refused, even on
-    a Bazel command. The script of `sh -c` and `eval` is checked as commands.
-    """
-    name = name_of(simple)
-    args = args_of(simple) if name else []
-    script = shell_script(name, args)
-    for inner in (parse(script) if script else None) or []:
-        found = check_bazel_cache(inner, cwd, home, in_pipeline)
-        if found:
-            return found
-    skip = (text_argument_indexes(args) if name in ("git", "gh") else set())
-    text = name in ("echo", "printf") and not in_pipeline
-    candidates = [] if name == "cd" or text or is_bazel(simple) else [
-        a for i, a in enumerate(args) if i not in skip]
-    candidates += simple.redirects
-    if (cwd is not None and names_bazel_cache(cwd, home)
-            and not (name == "cd" or is_bazel(simple))):
-        candidates.append(cwd)
-    for word in candidates:
-        if names_bazel_cache(word, home, cwd):
-            return refuse(
-                "rule-no-bash-bazel-cache",
-                "`%s` names %s, under the Bazel cache or bazel-testlogs, "
-                "which a Bash command must not read, copy or search." %
-                (name, word),
-                "read it with the Read or Grep tool; to keep a test log, "
-                "capture it at test time with `bazel test --test_output="
-                "errors TARGET > .review/NAME.log 2>&1`.")
     return None
 
 
@@ -1281,9 +1168,6 @@ def decide(hook, project_dir, home, tree_is_dirty, procs=None):
             pipefail_before = pipefail
         if name == "set":
             pipefail = pipefail_after_set(simple.words, pipefail)
-        in_pipeline = simple.op_before in PIPES or (
-            index + 1 < len(simples) and simples[index + 1].op_before in PIPES)
-        refusals.append(check_bazel_cache(simple, cwd, home, in_pipeline))
         refusals.append(check_direct_test(simple))
         refusals.append(check_kill(simple, procs, project_dir))
         if name == "cd":

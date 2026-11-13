@@ -63,18 +63,6 @@ constexpr std::array<std::string_view, 4> kReadTools = {"read", "grep", "glob",
 // tools/agents/README.md). Text fetched from the web is untrusted data.
 constexpr std::array<std::string_view, 2> kWebTools = {"webfetch", "websearch"};
 
-// Shell commands that name the Bazel cache are denied to a write run (four
-// workers copied a log out of bazel-testlogs;
-// docs/rules/process/no-bash-bazel-cache.md): the patterns are bash_guard's
-// two subjects, `~/.cache/bazel` and a `bazel-testlogs` component, as the
-// substring of a command (opencode's `*` matches any characters,
-// https://opencode.ai/docs/permissions/, so `~/.cache/bazel`, `$HOME/...` and
-// an absolute path all match). They are the mechanical half of the rule; a
-// command that reaches the cache without naming it (`cd ~/.cache && cat
-// bazel/x`) is bash_guard's to refuse on the claude backend.
-constexpr std::array<std::string_view, 2> kBashCachePatterns = {
-    "*.cache/bazel*", "*bazel-testlogs*"};
-
 // Read-only trees a write run may read: Bazel's cache and these source
 // trees, including QEMU (russ approved them on 2026-10-25).
 constexpr std::array<std::string_view, 8> kExternalTrees = {
@@ -182,14 +170,8 @@ std::string TreeRules(std::string_view catch_all, std::string_view action) {
   return absl::StrCat("{", absl::StrJoin(rules, ","), "}");
 }
 
-// Shell commands are allowed except those that name the Bazel cache.
-std::string BashRules() {
-  std::vector<std::string> rules = {Rule("*", "allow")};
-  for (std::string_view pattern : kBashCachePatterns) {
-    rules.push_back(Rule(pattern, "deny"));
-  }
-  return absl::StrCat("{", absl::StrJoin(rules, ","), "}");
-}
+// Shell commands are allowed (F857: the Bazel cache is no rule's business).
+std::string BashRules() { return absl::StrCat("{", Rule("*", "allow"), "}"); }
 
 // OPENCODE_CONFIG_CONTENT: the fixed permissions of a run. A write run may
 // edit and run shell commands, and read inside its directory and the approved
