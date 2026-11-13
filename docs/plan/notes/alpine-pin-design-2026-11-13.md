@@ -17,15 +17,14 @@ Unblock for a lane (done; the old command, `@alpine_index` no longer exists):
 
 ## russ's ruling, 2026-11-13
 
-The author proposed pinning content (a checked-in lock of index records with
-sha256, a mirror of our own). russ kept the branch pin: his 2026-10-07 ruling
-stands, "no alpine.lock, no exact-version escape hatch, no drift test", and
-"Alpine advancing within the series must never fail a test or job". His reason
-for the rule (russ, 2026-11-13, to Main): "The reason for the rule is because
-Alpine does not have long-lived versions so if we don't move with it we will
-break when our pinned version drops out". The lock design is kept on the
-unmerged branch `keep-f895-alpine-lock` (a ref in lane-3's clone, never pushed)
-and not used.
+Hoare proposed pinning content (a checked-in lock of index records with sha256,
+a mirror of our own). russ kept the branch pin: his 2026-10-07 ruling stands,
+"no alpine.lock, no exact-version escape hatch, no drift test", and "Alpine
+advancing within the series must never fail a test or job". His reason for the
+rule (russ, 2026-11-13, to Main): "The reason for the rule is because Alpine
+does not have long-lived versions so if we don't move with it we will break when
+our pinned version drops out". The lock design is kept on the unmerged branch
+`keep-f895-alpine-lock` (a ref in lane-3's clone, never pushed) and not used.
 
 ## Intent and requirements
 
@@ -165,9 +164,8 @@ capture of the unforced fetch shows the rule did not run). F896 keeps the
 fixture-mirror test of the rule itself.
 
 The source: Bazel 9.2.0,
-`.../lib/bazel/repository/downloader/DownloadManager.java` (under
-`src/main/java/com/google/devtools/build/`; fetched from
-raw.githubusercontent.com at tag 9.2.0, 22396 bytes, sha256
+`src/main/java/com/google/devtools/build/lib/bazel/repository/downloader/DownloadManager.java`
+(fetched from raw.githubusercontent.com at tag 9.2.0, 22396 bytes, sha256
 `b596549ab960002609c5240e7dd2908abf343ca8e6ee11b2fe1872bf7f669d2d`), read by the
 land foreman (Hamming) on 2026-11-13. The cache decision was read from the file
 at that tag. In `downloadInExecutor` (:191), `rewriter.amend(originalUrls)`
@@ -206,10 +204,10 @@ cache is enabled), and nothing reads it by URL, so a stored index is state no
 later fetch reads. Omitting the sha256 is what the design depends on, and the
 `repository_ctx.download` docs warn about it (the page says it is a security
 risk to omit the SHA-256 as remote files can change, and that the build is at
-best non-hermetic). Hoare's reading, 2026-11-13, of russ's ruling of the same
-day: the index is verified against the checked-in Alpine keys and each apk
-against its signature and the index's checksums, and being non-hermetic within
-the branch is what russ's rule asks for.
+best non-hermetic). The index is verified against the checked-in Alpine keys and
+each apk against its signature and the index's checksums; being non-hermetic
+within the branch is what russ's rule asks for (Hoare's reading, 2026-11-13, of
+russ's ruling of the same day).
 
 ## Tests, first
 

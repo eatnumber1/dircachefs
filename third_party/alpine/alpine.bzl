@@ -205,10 +205,10 @@ def _alpine_package_impl(rctx):
     # Bazel's downloader fetches the apks, in parallel. No sha256 is passed (the
     # index and the apk's signature are what we trust). The F895 fix relies on
     # Bazel never serving such a download from its repository cache by URL. Read
-    # in Bazel 9.2.0, downloader/DownloadManager.java, downloadInExecutor
-    # (:191): every cache read is inside `if (checksum.isPresent())` (:240-322).
-    # download_cache_test covers a file:// URL only; design note, "The cache
-    # invariant".
+    # in Bazel 9.2.0, DownloadManager.java (path in the note),
+    # downloadInExecutor (:191): every cache read is inside
+    # `if (checksum.isPresent())` (:240-322). download_cache_test covers a
+    # file:// URL only; design note, "The cache invariant".
     pending = []
     for package in selected:
         url = "%s/%s/%s/%s/%s" % (
