@@ -2,6 +2,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -125,6 +126,8 @@ absl::Status Run(int argc, char **argv) {
   dcfs::syscalls::sync();
   ASSIGN_OR_RETURN(auto io, Counters(argv[2], devices));
   uint64_t excluded = 0;
+  // Absent (nullopt) when attribution is off: the meter's keys print ?, not 0.
+  std::optional<dcfs::cost::VfsCounts> vfs;
   if (attribute) {
     RETURN_IF_ERROR(dcfs::testonly::RunCommand({kHelper, "finish"}));
     ASSIGN_OR_RETURN(auto ledger,
@@ -144,6 +147,10 @@ absl::Status Run(int argc, char **argv) {
     ASSIGN_OR_RETURN(auto writes, dcfs::testonly::ReadFileToString(
                                       "/tmp/cost-file-details"));
     absl::FPrintF(stderr, "%s", writes);
+    ASSIGN_OR_RETURN(auto vfs_file,
+                     dcfs::testonly::ReadFileToString("/tmp/cost-file-vfs"));
+    ASSIGN_OR_RETURN(vfs, dcfs::cost::ReadVfsCounts(vfs_file));
+    absl::FPrintF(stderr, "%s", vfs_file);
     absl::FPrintF(stderr, "COST-READ-CGROUP bytes=%u count=%u\n", io["rbytes"],
                   io["rios"]);
   }
@@ -169,7 +176,8 @@ absl::Status Run(int argc, char **argv) {
   }
   if (!found)
     return dcfs::InvalidArgumentErrorBuilder() << "missing usage_usec";
-  absl::PrintF("%s\n", dcfs::cost::FormatCostLine(usage, counts, io, excluded));
+  absl::PrintF("%s\n",
+               dcfs::cost::FormatCostLine(usage, counts, io, excluded, vfs));
   return absl::OkStatus();
 }
 

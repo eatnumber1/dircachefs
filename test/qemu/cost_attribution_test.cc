@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <initializer_list>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -150,11 +151,20 @@ TEST(CostBtfTest, ResolvesModuleNamesAndTypeIdsAgainstTheBase) {
 TEST(CostCollectionTest, FailsClosedOnKernelAggregationErrorsAndMissedProbes) {
   EXPECT_THAT(CheckAggregationErrors(0), IsOk());
   EXPECT_THAT(CheckAggregationErrors(1), StatusIs(absl::StatusCode::kDataLoss));
-  EXPECT_THAT(CheckProbeProfile("file_open 42 0\nbio_queue 100 0\n"), IsOk());
+  EXPECT_THAT(
+      CheckProbeProfile(
+          "file_open 42 0\nbio_queue 100 0\nvfs_read_entry 1 0\n"
+          "vfs_write_entry 2 0\nvfs_readv_entry 3 0\nvfs_writev_entry 4 0\n"
+          "vfs_read_return 5 0\nvfs_write_return 6 0\n"
+          "vfs_readv_return 7 0\nvfs_writev_return 8 0\n"),
+      IsOk());
   for (std::string_view profile : {"", "file_open 42", "file_open 42 invalid"})
     EXPECT_THAT(CheckProbeProfile(profile),
                 StatusIs(absl::StatusCode::kInvalidArgument));
-  for (std::string_view probe : {"file_open", "bio_queue"})
+  for (std::string_view probe :
+       {"file_open", "bio_queue", "vfs_read_entry", "vfs_write_entry",
+        "vfs_readv_entry", "vfs_writev_entry", "vfs_read_return",
+        "vfs_write_return", "vfs_readv_return", "vfs_writev_return"})
     EXPECT_THAT(CheckProbeProfile(absl::StrCat(probe, " 42 1\n")),
                 StatusIs(absl::StatusCode::kDataLoss));
 }
@@ -185,6 +195,25 @@ TEST(CostCollectionTest, ReadsOnlyCompleteNumericLedgerHeaders) {
                 StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
+TEST(CostCollectionTest, ReadsOnlyCompleteVfsMeterHeaders) {
+  ASSERT_OK_AND_ASSIGN(
+      auto result,
+      ReadVfsCounts("vfs_reads=10 vfs_read_bytes=40960 vfs_writes=2 "
+                    "vfs_write_bytes=8192\nCOST-FILE-VFS-READ file=x\n"));
+  EXPECT_EQ(result.reads, 10);
+  EXPECT_EQ(result.read_bytes, 40960);
+  EXPECT_EQ(result.writes, 2);
+  EXPECT_EQ(result.write_bytes, 8192);
+  for (std::string_view invalid :
+       {"", "vfs_reads=10",
+        "vfs_reads=bad vfs_read_bytes=0 vfs_writes=0 "
+        "vfs_write_bytes=0",
+        "vfs_read_bytes=0 vfs_reads=0 vfs_writes=0 vfs_write_bytes=0",
+        "vfs_reads=10 vfs_read_bytes=0 vfs_writes=0"})
+    EXPECT_THAT(ReadVfsCounts(invalid),
+                StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
 TEST(CostCollectionTest, AttributesReadBioToKnownFile) {
   Attribution result;
   AddReadBio(result, "database", 8192, 1);
@@ -205,13 +234,26 @@ TEST(CostCollectionTest, KeepsUnknownReadBioUnattributed) {
 // A report only reads io.stat sums: formatting must not insert the counters a
 // cgroup lacks (an insertion rehashes the map and frees the slots of the
 // references already passed on, a heap-use-after-free under ASan), and a
-// counter the cgroup lacks reads 0.
+// counter the cgroup lacks reads 0. An absent meter (attribution off) prints ?
+// for its four keys, not 0, so a missing meter does not read as a measured
+// "no I/O"; a present meter prints its counts.
 TEST(CostReportTest, FormatCostLineReadsWithoutInserting) {
   absl::flat_hash_map<std::string, uint64_t> io;
-  EXPECT_EQ(FormatCostLine(7, {1, 2, 3, 4, 5}, io, 0),
+  EXPECT_EQ(FormatCostLine(7, {1, 2, 3, 4, 5}, io, 0, std::nullopt),
             "COST cpu_us=7 reads=1 writes=2 sectors_read=3 sectors_written=4 "
             "flushes=5 dcfs_reads=0 dcfs_writes=0 dcfs_read_bytes=0 "
-            "dcfs_write_bytes=0");
+            "dcfs_write_bytes=0 dcfs_vfs_reads=? dcfs_vfs_read_bytes=? "
+            "dcfs_vfs_writes=? dcfs_vfs_write_bytes=?");
+  EXPECT_TRUE(io.empty());
+  EXPECT_EQ(FormatCostLine(7, {1, 2, 3, 4, 5}, io, 0,
+                           VfsCounts{.reads = 3,
+                                     .read_bytes = 12288,
+                                     .writes = 2,
+                                     .write_bytes = 8192}),
+            "COST cpu_us=7 reads=1 writes=2 sectors_read=3 sectors_written=4 "
+            "flushes=5 dcfs_reads=0 dcfs_writes=0 dcfs_read_bytes=0 "
+            "dcfs_write_bytes=0 dcfs_vfs_reads=3 dcfs_vfs_read_bytes=12288 "
+            "dcfs_vfs_writes=2 dcfs_vfs_write_bytes=8192");
   EXPECT_TRUE(io.empty());
 }
 

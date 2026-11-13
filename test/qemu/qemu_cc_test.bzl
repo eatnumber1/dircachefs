@@ -204,6 +204,9 @@ def qemu_cc_test(
             "//test/qemu:cost_attribution",
             "//test/qemu:cost_bpf_file_open.bin",
             "//test/qemu:cost_bpf_bio_queue.bin",
+            "//test/qemu:cost_bpf_vfs_entry.bin",
+            "//test/qemu:cost_bpf_vfs_read_return.bin",
+            "//test/qemu:cost_bpf_vfs_write_return.bin",
         ]
         for label in attribution_data:
             data_pairs.append(

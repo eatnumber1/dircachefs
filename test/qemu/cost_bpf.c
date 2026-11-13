@@ -2,6 +2,7 @@
 #include "cost_bpf.h"
 
 typedef unsigned long long u64;
+typedef long long s64;
 typedef unsigned int u32;
 typedef unsigned short u16;
 
@@ -9,9 +10,11 @@ typedef unsigned short u16;
 static void *(*const lookup)(void *, const void *) = (void *)1;
 static long (*const update)(void *, const void *, const void *,
                             u64) = (void *)2;
+static long (*const delete_elem)(void *, const void *) = (void *)3;
 static long (*const read_kernel)(void *, u32, const void *) = (void *)113;
 static long (*const read_string)(void *, u32, const void *) = (void *)115;
 static u64 (*const current_cgroup)(void) = (void *)80;
+static u64 (*const current_pid_tgid)(void) = (void *)14;
 
 #define INLINE static __attribute__((always_inline)) inline
 
@@ -74,6 +77,32 @@ INLINE void add(struct CostKey *key, u64 bytes) {
     }
   }
   lost();  // Including E2BIG (full map), ENOMEM and failed race resolution.
+}
+
+// The VFS meter's rows use the same atomic-sum logic but their own map, so a
+// full bio map cannot crowd out a VFS row and vice versa. The map id is a
+// literal in each lookup/update: the loader relocates only a direct LD_IMM64,
+// so it cannot be passed as a parameter.
+INLINE void add_vfs(struct CostKey *key, u64 bytes) {
+  struct CostSum *value = lookup((void *)kCostMapVfsSums, key);
+  if (value) {
+    __sync_fetch_and_add(&value->bytes, bytes);
+    __sync_fetch_and_add(&value->count, 1);
+    return;
+  }
+  struct CostSum initial = {bytes, 1};
+  long error =
+      update((void *)kCostMapVfsSums, key, &initial, 1);  // BPF_NOEXIST
+  if (!error) return;
+  if (error == -17) {
+    value = lookup((void *)kCostMapVfsSums, key);
+    if (value) {
+      __sync_fetch_and_add(&value->bytes, bytes);
+      __sync_fetch_and_add(&value->count, 1);
+      return;
+    }
+  }
+  lost();
 }
 
 INLINE struct CostKey identity(u64 inode, const struct CostConfig *c) {
@@ -176,5 +205,99 @@ __attribute__((section("bio_queue"))) int on_bio_queue(u64 *regs) {
                          c->offsets[kExt4IoEndInode]),
                  c);
   add(&key, bytes);
+  return 0;
+}
+
+// include/uapi/linux/bpf.h:5885 (Linux v6.18), BPF_FUNC_get_current_pid_tgid
+// packs tgid:u32, pid:u32; the stash is keyed by the thread's pid alone.
+static const u64 kPidMask = 0xFFFFFFFFULL;
+
+// The VFS meter counts what the syscall returned, not what it asked for: a
+// short read is its actual bytes, and a negative (error) return is none. The
+// total row is the meter's own key (no device, no inode); the per-file row
+// reuses the bio attribution's (dev, inode, generation) identity.
+INLINE void vfs_add(u64 *regs, struct CostTask *task, u64 pid, u32 read) {
+  s64 ret = (s64)regs[10];  // arch/x86/include/asm/ptrace.h:121 (Linux v6.18),
+                            // pt_regs ax, the 11th u64.
+  u64 bytes = ret < 0 ? 0 : (u64)ret;
+  struct CostKey total = {};
+  total.read = read;
+  total.vfs = 1;
+  add_vfs(&total, bytes);
+  if (task->inode != 0) {
+    struct CostKey key = {};
+    key.dev = task->dev;
+    key.generation = task->generation;
+    key.inode = task->inode;
+    key.read = read;
+    key.vfs = 1;
+    add_vfs(&key, bytes);
+  }
+  if (delete_elem((void *)kCostMapPerTask, &pid)) lost();
+}
+
+// One entry probe on vfs_read/vfs_write and their vectored twins: the four
+// syscalls' common funnel (Linux v6.18 fs/read_write.c:552-1160), reached
+// exactly once per call. read_code (fs/exec.c:830) also calls vfs_read but
+// compiles only for BINFMT_FLAT/ELF_FDPIC, neither set in the x86_64 guest.
+// It stashes the file identity per thread: a thread's calls are the only
+// nesting the pair follows and it cannot exit between entry and return, so
+// its pid is unique among the stashes. BPF_ANY overwrites a stale stash (a
+// task in the cgroup at entry but gone by return), so a leftover entry never
+// fails the meter; the return probe skips a missing stash for the same reason.
+__attribute__((section("vfs_entry"))) int on_vfs_entry(u64 *regs) {
+  struct CostConfig *c = config();
+  if (!c) {
+    lost();
+    return 0;
+  }
+  u64 file = regs[14];  // arch/x86/include/asm/ptrace.h:125 (Linux v6.18),
+                        // pt_regs di, the 15th u64.
+  if (current_cgroup() != c->cgroup) return 0;
+  struct CostKey key = identity(pointer(file, c->offsets[kFileInode]), c);
+  struct CostTask task = {};
+  task.dev = key.dev;
+  task.inode = key.inode;
+  task.generation = key.generation;
+  u64 pid = current_pid_tgid() & kPidMask;
+  if (update((void *)kCostMapPerTask, &pid, &task, 0)) lost();  // BPF_ANY
+  return 0;
+}
+
+// The return probes read the return value and drop the stashed entry. The
+// cgroup check precedes the lookup so a return from outside the cgroup is
+// skipped, not a missed-entry error. A missing stash is not an error either:
+// the entry probe stashes only for a task already in the cgroup, so a task
+// that migrates in mid-call (the cgroup.procs write that starts the test)
+// returns with none, and its call is not the cgroup's to count. A real miss
+// is caught where it happens: a full stash map at entry, a kprobe the kernel
+// could not install. mmap'd access (SQLite -shm) is not a read or write call
+// and is never counted here.
+__attribute__((section("vfs_read_return"))) int on_vfs_read_return(u64 *regs) {
+  struct CostConfig *c = config();
+  if (!c) {
+    lost();
+    return 0;
+  }
+  if (current_cgroup() != c->cgroup) return 0;
+  u64 pid = current_pid_tgid() & kPidMask;
+  struct CostTask *task = lookup((void *)kCostMapPerTask, &pid);
+  if (!task) return 0;  // The entry was outside the cgroup; nothing to count.
+  vfs_add(regs, task, pid, 1);
+  return 0;
+}
+
+__attribute__((section("vfs_write_return"))) int on_vfs_write_return(
+    u64 *regs) {
+  struct CostConfig *c = config();
+  if (!c) {
+    lost();
+    return 0;
+  }
+  if (current_cgroup() != c->cgroup) return 0;
+  u64 pid = current_pid_tgid() & kPidMask;
+  struct CostTask *task = lookup((void *)kCostMapPerTask, &pid);
+  if (!task) return 0;  // The entry was outside the cgroup; nothing to count.
+  vfs_add(regs, task, pid, 0);
   return 0;
 }

@@ -1564,6 +1564,31 @@ transfer an old name. Ext4 data bios identify their inode through `bi_private`
 when their completion function is `ext4_end_bio`; shared filesystem metadata
 and already-accounted split bios are never subtracted.
 
+The helper's VFS meter (26.41 (6)) adds four keys to the `COST` line,
+reported, not yet budgeted: `dcfs_vfs_reads`, `dcfs_vfs_read_bytes`,
+`dcfs_vfs_writes` and `dcfs_vfs_write_bytes`, the read and write calls the
+cgroup's processes issued and the bytes those calls returned. It counts at
+the return of `vfs_read`, `vfs_write` and their vectored twins, the four
+syscalls' common funnel (Linux v6.18 `fs/read_write.c:552-1160`:
+`ksys_read` and `ksys_pread64` into `vfs_read`, `ksys_write` and
+`ksys_pwrite64` into `vfs_write`, `do_readv` and `do_preadv` into
+`vfs_readv`, `do_writev` and `do_pwritev` into `vfs_writev`), reached
+exactly once per call, so the meter sees every one of them and nothing
+twice. The one other caller of `vfs_read`, `read_code`
+(`fs/exec.c:829-838`), compiles only for `BINFMT_FLAT` or
+`BINFMT_ELF_FDPIC`, neither set in the x86_64 guest, and reads the loaded
+executable, not dcfs data, so it cannot reach the meter. `kernel_read` and
+`kernel_write` take their own path (`__kernel_read` and `__kernel_write`)
+and are not counted. A short read is its actual bytes and an error is none,
+because the return probe reads the return value, not the argument. The
+per-file rows of `/tmp/cost-file-vfs` carry the same (device, inode,
+generation) identity as the bio attribution's. The meter does not count the
+paths that move bytes without one of the four calls: `copy_file_range`
+(dcfs implements it), `splice`, `sendfile` and io_uring's read and write;
+mmap'd access (SQLite's `-shm`) is not a read or write call at all and is
+not counted. No target has a line for these keys in `io_budgets.txt` yet,
+so a count that is not budgeted passes everything.
+
 After sync the helper synchronously disables the perf events that run the
 BPF programs, checks the kernel-owned aggregation-error counter and the kprobe
 missed-hit counters and BPF's `recursion_misses`, and writes the sums to
@@ -1571,8 +1596,14 @@ missed-hit counters and BPF's `recursion_misses`, and writes the sums to
 failed map insertion or kernel read increments that error counter, including
 map exhaustion; non-LRU maps never evict an existing sum. The reporter
 requires the raw map sum to equal
-`io.stat` before subtracting anything. A full map fails closed; ring overruns
-are irrelevant to the count. `cost_collection_test` deliberately overruns a
+`io.stat` before subtracting anything. The sums live in two maps, the bio
+attribution's and the VFS meter's own, and the per-task identity in a third
+(the stash); each holds 2048 entries, and a run fills 66 bio-read rows and
+619-621 VFS rows of the two sums maps, so a full sums map or a full stash map
+is a bug, not a load, and fails the run through the error counter. A missed
+kprobe hit, including a return probe that outgrew its `r64:` MAXACTIVE, fails
+it through the missed-hit count. Ring overruns are irrelevant to the count.
+`cost_collection_test` deliberately overruns a
 minimum-sized ring without a reader and checks the same repeated page-zero
 write count as with a large ring. It also forces a one-entry map to overflow
 and requires failure. No elapsed time or dirty-page count decides

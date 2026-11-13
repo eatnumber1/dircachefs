@@ -39,7 +39,18 @@ constexpr std::string_view kTracing = "/sys/kernel/tracing";
 constexpr std::string_view kInstance =
     "/sys/kernel/tracing/instances/dcfs_cost";
 constexpr char kSocket[] = "/tmp/cost-attribution.sock";
-using Maps = std::array<dcfs::FileDescriptor, 5>;
+// Seven maps: the config, the device allow-list, the names, the bio sums, the
+// error counter, the per-task stash, and the VFS sums (the meter's own map).
+using Maps = std::array<dcfs::FileDescriptor, 7>;
+// Documentation/trace/kprobetrace.rst:32,43-45 (Linux v6.18): r[MAXACTIVE]
+// caps simultaneous return probes; 0 leaves the kernel default, max(10,
+// 2*NR_CPUS) (Documentation/trace/kprobes.rst:107, "How Does a Return
+// Probe Work?"), which is 10 on the guest's 1-2 vCPUs. A burst of blocked
+// vfs_reads, each holding its slot until it returns, can exhaust that, and
+// every exhausted entry is a missed hit that CheckProbeProfile fails the run
+// on, so the cap is a safe bound with headroom over the guest's in-flight
+// read/write calls.
+constexpr int kReturnProbeMaxActive = 64;
 
 struct TracingState {
   bool mounted = false;
@@ -125,8 +136,8 @@ absl::StatusOr<uint64_t> Symbol(std::string_view name) {
   return dcfs::NotFoundErrorBuilder() << "missing kernel symbol " << name;
 }
 
-absl::StatusOr<dcfs::FileDescriptor> Program(
-    const std::string &path, const std::array<dcfs::FileDescriptor, 5> &maps) {
+absl::StatusOr<dcfs::FileDescriptor> Program(const std::string &path,
+                                             const Maps &maps) {
   ASSIGN_OR_RETURN(auto bytes, dcfs::testonly::ReadFileToString(path));
   if (bytes.empty() || bytes.size() % sizeof(bpf_insn) != 0)
     return dcfs::InvalidArgumentErrorBuilder() << "invalid BPF instructions";
@@ -137,7 +148,7 @@ absl::StatusOr<dcfs::FileDescriptor> Program(
     const uint64_t value =
         static_cast<uint32_t>(code[i].imm) |
         (static_cast<uint64_t>(static_cast<uint32_t>(code[i + 1].imm)) << 32);
-    if (value >= kCostMapConfig && value <= kCostMapErrors) {
+    if (value >= kCostMapConfig && value <= kCostMapVfsSums) {
       code[i].src_reg = BPF_PSEUDO_MAP_FD;
       code[i].imm = dcfs::FdAccess::Get(maps[value - kCostMapConfig]);
       code[i + 1].imm = 0;
@@ -252,6 +263,12 @@ absl::Status Start(std::string_view devices, std::string_view cgroup,
                                 sizeof(CostSum), entries));
   ASSIGN_OR_RETURN(
       maps[4], Map(BPF_MAP_TYPE_ARRAY, sizeof(uint32_t), sizeof(uint64_t), 1));
+  ASSIGN_OR_RETURN(maps[5], Map(BPF_MAP_TYPE_HASH, sizeof(uint64_t),
+                                sizeof(CostTask), entries));
+  // The VFS meter's sums get their own map so a full bio map cannot crowd out
+  // a VFS row and vice versa; both are bounded by the same entries capacity.
+  ASSIGN_OR_RETURN(maps[6], Map(BPF_MAP_TYPE_HASH, sizeof(CostKey),
+                                sizeof(CostSum), entries));
   const uint32_t zero = 0;
   RETURN_IF_ERROR(Update(maps[0], &zero, &config));
   for (std::string_view dev : absl::StrSplit(devices, ' ', absl::SkipEmpty())) {
@@ -266,9 +283,20 @@ absl::Status Start(std::string_view devices, std::string_view cgroup,
     RETURN_IF_ERROR(Update(maps[1], &encoded, &one));
   }
   for (std::string_view definition :
-       {"file_open security_file_open", "bio_queue blk_cgroup_bio_start"}) {
+       {"file_open security_file_open", "bio_queue blk_cgroup_bio_start",
+        "vfs_read_entry vfs_read", "vfs_write_entry vfs_write",
+        "vfs_readv_entry vfs_readv", "vfs_writev_entry vfs_writev"}) {
     RETURN_IF_ERROR(Write(absl::StrCat(kTracing, "/kprobe_events"),
                           absl::StrCat("p:dcfs_cost/", definition), O_APPEND));
+    state.probes.emplace_back(definition.substr(0, definition.find(' ')));
+  }
+  for (std::string_view definition :
+       {"vfs_read_return vfs_read", "vfs_write_return vfs_write",
+        "vfs_readv_return vfs_readv", "vfs_writev_return vfs_writev"}) {
+    RETURN_IF_ERROR(Write(
+        absl::StrCat(kTracing, "/kprobe_events"),
+        absl::StrCat("r", kReturnProbeMaxActive, ":dcfs_cost/", definition),
+        O_APPEND));
     state.probes.emplace_back(definition.substr(0, definition.find(' ')));
   }
   RETURN_IF_ERROR(dcfs::backing::Mkdirat(dcfs::DirFd::Cwd(), kInstance, 0755));
@@ -283,7 +311,56 @@ absl::Status Start(std::string_view devices, std::string_view cgroup,
     RETURN_IF_ERROR(Attach(program, event, events));
     programs.push_back(std::move(program));
   }
+  // One program per section, attached to every event it serves: the entry
+  // probe to all four funnels, each return probe to its read or write pair.
+  ASSIGN_OR_RETURN(
+      auto vfs_entry,
+      Program(absl::StrCat(directory, "/cost_bpf_vfs_entry.bin"), maps));
+  for (std::string_view event : {"vfs_read_entry", "vfs_write_entry",
+                                 "vfs_readv_entry", "vfs_writev_entry"})
+    RETURN_IF_ERROR(Attach(vfs_entry, event, events));
+  programs.push_back(std::move(vfs_entry));
+  ASSIGN_OR_RETURN(
+      auto vfs_read_return,
+      Program(absl::StrCat(directory, "/cost_bpf_vfs_read_return.bin"), maps));
+  for (std::string_view event : {"vfs_read_return", "vfs_readv_return"})
+    RETURN_IF_ERROR(Attach(vfs_read_return, event, events));
+  programs.push_back(std::move(vfs_read_return));
+  ASSIGN_OR_RETURN(
+      auto vfs_write_return,
+      Program(absl::StrCat(directory, "/cost_bpf_vfs_write_return.bin"), maps));
+  for (std::string_view event : {"vfs_write_return", "vfs_writev_return"})
+    RETURN_IF_ERROR(Attach(vfs_write_return, event, events));
+  programs.push_back(std::move(vfs_write_return));
   return absl::OkStatus();
+}
+
+// The per-file label both meters share: the bio attribution's (dev, inode,
+// generation) identity plus the file_open probe's diagnostic basename.
+struct NamedFile {
+  std::string label;
+  bool found = false;
+  bool shm = false;
+};
+
+absl::StatusOr<NamedFile> NameFile(const dcfs::FileDescriptor &names,
+                                   const CostKey &key) {
+  NamedFile result;
+  CostName named = {};
+  CostKey name_key = key;
+  name_key.read = 0;
+  name_key.vfs = 0;
+  absl::Status found = Lookup(names, &name_key, &named);
+  if (!found.ok() && !absl::IsNotFound(found)) return found;
+  result.found = found.ok();
+  result.shm = found.ok() && named.shm;
+  // include/linux/kdev_t.h:7-11 (Linux v6.18), MAJOR and MINOR: dev_t is
+  // major:u12, minor:u20.
+  result.label =
+      absl::StrCat(key.dev >> 20, ":", key.dev & ((1U << 20) - 1), "/",
+                   key.inode, "/", key.generation, "/",
+                   found.ok() ? dcfs::EscapeBytes(named.name) : "<unknown>");
+  return result;
 }
 
 absl::Status Finish(Maps &maps, std::vector<dcfs::FileDescriptor> &events,
@@ -320,56 +397,86 @@ absl::Status Finish(Maps &maps, std::vector<dcfs::FileDescriptor> &events,
   CostSum raw_reads = {};
   CostSum file_reads = {};
   std::string writes;
-  CostKey previous = {};
-  bool first = true;
-  while (true) {
-    CostKey next = {};
-    union bpf_attr attr = {};
-    attr.map_fd = dcfs::FdAccess::Get(maps[3]);
-    attr.key = first ? 0 : reinterpret_cast<uintptr_t>(&previous);
-    attr.next_key = reinterpret_cast<uintptr_t>(&next);
-    auto status = Bpf(BPF_MAP_GET_NEXT_KEY, attr);
-    if (!status.ok() && dcfs::StatusToErrno(status.status()) == ENOENT) break;
-    RETURN_IF_ERROR(status.status());
-    CostSum sum = {};
-    RETURN_IF_ERROR(Lookup(maps[3], &next, &sum));
-    uint64_t bytes = sum.bytes;
-    if (next.inode == 0) {
-      if (next.read) {
-        raw_reads.bytes += bytes;
-        raw_reads.count += sum.count;
-      } else {
-        result.raw_bytes += bytes;
-      }
-    } else {
-      CostName named = {};
-      CostKey name_key = next;
-      name_key.read = 0;
-      absl::Status found = Lookup(maps[2], &name_key, &named);
-      if (!found.ok() && !absl::IsNotFound(found)) return found;
-      std::string file = absl::StrCat(
-          next.dev >> 20, ":", next.dev & ((1U << 20) - 1), "/", next.inode,
-          "/", next.generation, "/",
-          found.ok() ? dcfs::EscapeBytes(named.name) : "<unknown>");
-      if (next.read) {
-        // Inode identity survives rename and disconnected handle opens. The
-        // basename is diagnostic only, never a path used to reopen the file.
-        dcfs::cost::AddReadBio(result, file, bytes, sum.count);
-        file_reads.bytes += bytes;
-        file_reads.count += sum.count;
-      } else {
-        absl::StrAppend(&writes, "COST-FILE-WRITE file=", file,
-                        " bytes=", bytes, " count=", sum.count, "\n");
-        if (found.ok() && named.shm) result.excluded_bytes += bytes;
-        absl::StrAppend(&result.ledger, next.dev >> 20, ":",
-                        next.dev & ((1U << 20) - 1), "\t", next.inode, "\t",
-                        next.generation, "\t", named.shm ? "-shm" : "<counted>",
-                        "\t", bytes, "\n");
-      }
+  std::string vfs_rows;
+  dcfs::cost::VfsCounts vfs;
+  // The bio rows and the VFS meter's rows live in separate maps (maps[3] and
+  // maps[6]); each is the same GET_NEXT_KEY scan.
+  const auto walk = [&](const dcfs::FileDescriptor &map,
+                        const auto &handle) -> absl::Status {
+    CostKey previous = {};
+    bool first = true;
+    while (true) {
+      CostKey next = {};
+      union bpf_attr attr = {};
+      attr.map_fd = dcfs::FdAccess::Get(map);
+      attr.key = first ? 0 : reinterpret_cast<uintptr_t>(&previous);
+      attr.next_key = reinterpret_cast<uintptr_t>(&next);
+      auto status = Bpf(BPF_MAP_GET_NEXT_KEY, attr);
+      if (!status.ok() && dcfs::StatusToErrno(status.status()) == ENOENT) break;
+      RETURN_IF_ERROR(status.status());
+      CostSum sum = {};
+      RETURN_IF_ERROR(Lookup(map, &next, &sum));
+      RETURN_IF_ERROR(handle(next, sum));
+      previous = next;
+      first = false;
     }
-    previous = next;
-    first = false;
-  }
+    return absl::OkStatus();
+  };
+  // maps[3] holds only bio rows: the meter's rows carry vfs=1 and go to
+  // maps[6], so a full bio map cannot crowd out a VFS row and vice versa.
+  RETURN_IF_ERROR(walk(
+      maps[3], [&](const CostKey &next, const CostSum &sum) -> absl::Status {
+        uint64_t bytes = sum.bytes;
+        if (next.inode == 0) {
+          if (next.read) {
+            raw_reads.bytes += bytes;
+            raw_reads.count += sum.count;
+          } else {
+            result.raw_bytes += bytes;
+          }
+        } else {
+          ASSIGN_OR_RETURN(auto named, NameFile(maps[2], next));
+          if (next.read) {
+            // Inode identity survives rename and disconnected handle opens. The
+            // basename is diagnostic only, never a path used to reopen the
+            // file.
+            dcfs::cost::AddReadBio(result, named.label, bytes, sum.count);
+            file_reads.bytes += bytes;
+            file_reads.count += sum.count;
+          } else {
+            absl::StrAppend(&writes, "COST-FILE-WRITE file=", named.label,
+                            " bytes=", bytes, " count=", sum.count, "\n");
+            if (named.shm) result.excluded_bytes += bytes;
+            absl::StrAppend(&result.ledger, next.dev >> 20, ":",
+                            next.dev & ((1U << 20) - 1), "\t", next.inode, "\t",
+                            next.generation, "\t",
+                            named.shm ? "-shm" : "<counted>", "\t", bytes,
+                            "\n");
+          }
+        }
+        return absl::OkStatus();
+      }));
+  // maps[6]: the meter's total row (no inode) feeds the report header, each
+  // stashed identity one COST-FILE-VFS row.
+  RETURN_IF_ERROR(walk(
+      maps[6], [&](const CostKey &next, const CostSum &sum) -> absl::Status {
+        uint64_t bytes = sum.bytes;
+        if (next.inode == 0) {
+          if (next.read) {
+            vfs.reads += sum.count;
+            vfs.read_bytes += bytes;
+          } else {
+            vfs.writes += sum.count;
+            vfs.write_bytes += bytes;
+          }
+        } else {
+          ASSIGN_OR_RETURN(auto named, NameFile(maps[2], next));
+          absl::StrAppend(&vfs_rows, "COST-FILE-VFS-",
+                          next.read ? "READ" : "WRITE", " file=", named.label,
+                          " bytes=", bytes, " count=", sum.count, "\n");
+        }
+        return absl::OkStatus();
+      }));
   dcfs::cost::AddReadBio(result, "", raw_reads.bytes - file_reads.bytes,
                          raw_reads.count - file_reads.count);
   std::string reads = absl::StrCat("raw_read_bytes=", raw_reads.bytes,
@@ -377,8 +484,13 @@ absl::Status Finish(Maps &maps, std::vector<dcfs::FileDescriptor> &events,
   for (const auto &[file, sum] : result.reads)
     absl::StrAppend(&reads, "COST-FILE-READ file=", file, " bytes=", sum.bytes,
                     " count=", sum.count, "\n");
+  std::string vfs_file =
+      absl::StrCat("vfs_reads=", vfs.reads, " vfs_read_bytes=", vfs.read_bytes,
+                   " vfs_writes=", vfs.writes,
+                   " vfs_write_bytes=", vfs.write_bytes, "\n", vfs_rows);
   RETURN_IF_ERROR(Write("/tmp/cost-file-reads", reads, O_CREAT | O_TRUNC));
   RETURN_IF_ERROR(Write("/tmp/cost-file-details", writes, O_CREAT | O_TRUNC));
+  RETURN_IF_ERROR(Write("/tmp/cost-file-vfs", vfs_file, O_CREAT | O_TRUNC));
   RETURN_IF_ERROR(Write("/tmp/cost-file-writes",
                         absl::StrCat("raw_bytes=", result.raw_bytes,
                                      "\nexcluded_bytes=", result.excluded_bytes,

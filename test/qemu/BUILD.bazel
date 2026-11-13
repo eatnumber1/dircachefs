@@ -141,6 +141,9 @@ config_setting(
         ":cost_attribution",
         ":cost_bpf_bio_queue.bin",
         ":cost_bpf_file_open.bin",
+        ":cost_bpf_vfs_entry.bin",
+        ":cost_bpf_vfs_read_return.bin",
+        ":cost_bpf_vfs_write_return.bin",
     ] if name == "initramfs_read_attribution" else []) +
            GUEST_SHELL_SCRIPTS + glob(["guest/pjdfstest.*_failures"]) +
            glob(["guest/sibylfs.*_divergences"]) + [
@@ -279,6 +282,9 @@ qemu_cc_test(
         ":cost_attribution",
         ":cost_bpf_bio_queue.bin",
         ":cost_bpf_file_open.bin",
+        ":cost_bpf_vfs_entry.bin",
+        ":cost_bpf_vfs_read_return.bin",
+        ":cost_bpf_vfs_write_return.bin",
     ],
     disks = [("vdb", "ext4", "32M")],
     deps = [
@@ -311,13 +317,25 @@ exports_files(
 genrule(
     name = "cost_bpf",
     srcs = ["cost_bpf.c", "cost_bpf.h"],
-    outs = ["cost_bpf_file_open.bin", "cost_bpf_bio_queue.bin"],
+    outs = [
+        "cost_bpf_file_open.bin",
+        "cost_bpf_bio_queue.bin",
+        "cost_bpf_vfs_entry.bin",
+        "cost_bpf_vfs_read_return.bin",
+        "cost_bpf_vfs_write_return.bin",
+    ],
     cmd = "$(location @dcfs_llvm//:bin/clang) -target bpfel -O2 -Wall -Werror " +
           "-c $(location cost_bpf.c) -o $(@D)/cost_bpf.o && " +
           "$(location @dcfs_llvm//:bin/llvm-objcopy) -O binary " +
           "--only-section=file_open $(@D)/cost_bpf.o $(location cost_bpf_file_open.bin) && " +
           "$(location @dcfs_llvm//:bin/llvm-objcopy) -O binary " +
-          "--only-section=bio_queue $(@D)/cost_bpf.o $(location cost_bpf_bio_queue.bin)",
+          "--only-section=bio_queue $(@D)/cost_bpf.o $(location cost_bpf_bio_queue.bin) && " +
+          "$(location @dcfs_llvm//:bin/llvm-objcopy) -O binary " +
+          "--only-section=vfs_entry $(@D)/cost_bpf.o $(location cost_bpf_vfs_entry.bin) && " +
+          "$(location @dcfs_llvm//:bin/llvm-objcopy) -O binary " +
+          "--only-section=vfs_read_return $(@D)/cost_bpf.o $(location cost_bpf_vfs_read_return.bin) && " +
+          "$(location @dcfs_llvm//:bin/llvm-objcopy) -O binary " +
+          "--only-section=vfs_write_return $(@D)/cost_bpf.o $(location cost_bpf_vfs_write_return.bin)",
     tools = ["@dcfs_llvm//:bin/clang", "@dcfs_llvm//:bin/llvm-objcopy"],
     visibility = ["//visibility:public"],
 )

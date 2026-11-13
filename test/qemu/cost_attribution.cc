@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -230,7 +231,11 @@ absl::StatusOr<Layout> ReadLayout(std::string_view btf, std::string_view base) {
 
 absl::Status CheckProbeProfile(std::string_view profile) {
   // Documentation/trace/kprobetrace.rst: name, hits, missed hits.
-  absl::flat_hash_set<std::string_view> required = {"file_open", "bio_queue"};
+  absl::flat_hash_set<std::string_view> required = {
+      "file_open",        "bio_queue",        "vfs_read_entry",
+      "vfs_write_entry",  "vfs_readv_entry",  "vfs_writev_entry",
+      "vfs_read_return",  "vfs_write_return", "vfs_readv_return",
+      "vfs_writev_return"};
   for (std::string_view line : absl::StrSplit(profile, '\n')) {
     std::vector<std::string_view> fields =
         absl::StrSplit(line, absl::ByAsciiWhitespace(), absl::SkipEmpty());
@@ -284,22 +289,50 @@ absl::StatusOr<Attribution> ReadCostLedger(std::string_view ledger) {
   return result;
 }
 
+absl::StatusOr<VfsCounts> ReadVfsCounts(std::string_view vfs) {
+  VfsCounts result;
+  std::vector<std::string_view> lines = absl::StrSplit(vfs, '\n');
+  if (lines.empty() || lines[0].empty())
+    return InvalidArgumentErrorBuilder() << "invalid vfs meter";
+  std::vector<std::string_view> fields = absl::StrSplit(lines[0], ' ');
+  if (fields.size() != 4 || !fields[0].starts_with("vfs_reads=") ||
+      !fields[1].starts_with("vfs_read_bytes=") ||
+      !fields[2].starts_with("vfs_writes=") ||
+      !fields[3].starts_with("vfs_write_bytes="))
+    return InvalidArgumentErrorBuilder() << "invalid vfs meter";
+  ASSIGN_OR_RETURN(result.reads, Number(fields[0].substr(10)));
+  ASSIGN_OR_RETURN(result.read_bytes, Number(fields[1].substr(15)));
+  ASSIGN_OR_RETURN(result.writes, Number(fields[2].substr(11)));
+  ASSIGN_OR_RETURN(result.write_bytes, Number(fields[3].substr(16)));
+  return result;
+}
+
 std::string FormatCostLine(uint64_t usage, const DiskCounts &counts,
                            const absl::flat_hash_map<std::string, uint64_t> &io,
-                           uint64_t excluded) {
+                           uint64_t excluded,
+                           const std::optional<VfsCounts> &vfs) {
   // find, never operator[]: an insertion rehashes and frees the slots of the
   // references the other counters were passed by.
   auto counter = [&io](const char *name) -> uint64_t {
     auto it = io.find(name);
     return it == io.end() ? 0 : it->second;
   };
-  return absl::StrFormat(
+  const std::string base = absl::StrFormat(
       "COST cpu_us=%u reads=%u writes=%u sectors_read=%u sectors_written=%u "
       "flushes=%u dcfs_reads=%u dcfs_writes=%u dcfs_read_bytes=%u "
       "dcfs_write_bytes=%u",
       usage, counts[0], counts[1], counts[2], counts[3], counts[4],
       counter("rios"), counter("wios"), counter("rbytes"),
       counter("wbytes") - excluded);
+  // An absent meter prints ?, not 0: a 0 would read as a measured "no I/O".
+  if (!vfs.has_value())
+    return absl::StrCat(base,
+                        " dcfs_vfs_reads=? dcfs_vfs_read_bytes=? "
+                        "dcfs_vfs_writes=? dcfs_vfs_write_bytes=?");
+  return absl::StrCat(base, " dcfs_vfs_reads=", vfs->reads,
+                      " dcfs_vfs_read_bytes=", vfs->read_bytes,
+                      " dcfs_vfs_writes=", vfs->writes,
+                      " dcfs_vfs_write_bytes=", vfs->write_bytes);
 }
 
 }  // namespace dcfs::cost

@@ -23,8 +23,16 @@
 #       that may have been started and killed several times, which /proc/<pid>/io
 #       (gone with the process) cannot give; its syscr and syscw are not counted
 #       (strace_op's counts of the daemon's syscalls are the budgets for those).
+#   dcfs_vfs_reads dcfs_vfs_read_bytes dcfs_vfs_writes dcfs_vfs_write_bytes
+#       reported, not yet budgeted (26.41 (6)): the read and write calls the
+#       cgroup's processes issued and the bytes those calls returned, counted by
+#       the VFS meter (test/qemu/cost_bpf.c) at the return of vfs_read,
+#       vfs_write and their vectored twins; a short read is its actual bytes, an
+#       error is none. They ride the COST line beside the others and the
+#       per-file rows of /tmp/cost-file-vfs, but no target has a line for them,
+#       so a count that is not budgeted passes everything (below).
 #
-# A count that is below its budget passes, so a count that is not measured
+# A count that is below its budget passes, so a count that is not budgeted
 # passes everything: run-qemu.sh fails a target with a budget for reads of more
 # than 0 whose guest counted no read, and guest/cost_lib.sh's cost_selfcheck
 # (boot_test, ram_disks_test) fails if a write of 1 MiB does not show.

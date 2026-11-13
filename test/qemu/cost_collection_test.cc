@@ -303,9 +303,9 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
       // A pread across EOF: 4096 requested at offset 30720 of the 32768-byte
       // target returns the 2048 bytes that remain. The meter counts the bytes
       // the syscall actually returned, not the count it asked for.
-      ASSERT_OK_AND_ASSIGN(
-          auto n, dcfs::backing::Pread(fd, scratch.data(), page.size(),
-                                       7 * page.size() + 2048));
+      ASSERT_OK_AND_ASSIGN(auto n,
+                           dcfs::backing::Pread(fd, scratch.data(), page.size(),
+                                                7 * page.size() + 2048));
       ASSERT_EQ(n, 2048);
     } else {
       // A read on the O_WRONLY fd fails with EBADF. The meter still counts the
@@ -332,15 +332,15 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
   // no other file issues those syscalls, so a probe that cannot attach or is
   // inlined away would drop one of these two counts.
   const auto ballast_rows = [&](const std::string &report) {
-    EXPECT_THAT(absl::StrSplit(report, '\n'),
-                Contains(AllOf(
-                    HasSubstr("COST-FILE-VFS-READ " + ballast_identity),
-                    HasSubstr("/vfs-ballast bytes=8192 count=2"))))
+    EXPECT_THAT(
+        absl::StrSplit(report, '\n'),
+        Contains(AllOf(HasSubstr("COST-FILE-VFS-READ " + ballast_identity),
+                       HasSubstr("/vfs-ballast bytes=8192 count=2"))))
         << report;
-    EXPECT_THAT(absl::StrSplit(report, '\n'),
-                Contains(AllOf(
-                    HasSubstr("COST-FILE-VFS-WRITE " + ballast_identity),
-                    HasSubstr("/vfs-ballast bytes=8192 count=2"))))
+    EXPECT_THAT(
+        absl::StrSplit(report, '\n'),
+        Contains(AllOf(HasSubstr("COST-FILE-VFS-WRITE " + ballast_identity),
+                       HasSubstr("/vfs-ballast bytes=8192 count=2"))))
         << report;
   };
   // The header totals are a whole-cgroup sum: the target plus the ballast,
@@ -350,7 +350,8 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
   // per-file rows above pin the exact per-file counts and are what catch a
   // missing or inlined vfs_readv/vfs_writev return probe.
   const auto header_at_least = [&](const std::string &report, int reads,
-                                   int read_bytes, int writes, int write_bytes) {
+                                   int read_bytes, int writes,
+                                   int write_bytes) {
     int r = 0, rb = 0, w = 0, wb = 0;
     bool found = false;
     for (const std::string_view line : absl::StrSplit(report, '\n')) {
@@ -362,10 +363,14 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
         int n = 0;
         if (!absl::SimpleAtoi(kv.substr(eq + 1), &n)) continue;
         const std::string_view key = kv.substr(0, eq);
-        if (key == "vfs_reads") r = n;
-        else if (key == "vfs_read_bytes") rb = n;
-        else if (key == "vfs_writes") w = n;
-        else if (key == "vfs_write_bytes") wb = n;
+        if (key == "vfs_reads")
+          r = n;
+        else if (key == "vfs_read_bytes")
+          rb = n;
+        else if (key == "vfs_writes")
+          w = n;
+        else if (key == "vfs_write_bytes")
+          wb = n;
       }
     }
     EXPECT_TRUE(found) << report;
@@ -379,9 +384,8 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
   // 2 writes (8192).
   for (const std::string &report : {warm, cold}) {
     EXPECT_THAT(absl::StrSplit(report, '\n'),
-                Contains(AllOf(
-                    HasSubstr("COST-FILE-VFS-READ " + identity),
-                    HasSubstr("/vfs-target bytes=34816 count=9"))))
+                Contains(AllOf(HasSubstr("COST-FILE-VFS-READ " + identity),
+                               HasSubstr("/vfs-target bytes=34816 count=9"))))
         << report;
     ballast_rows(report);
     header_at_least(report, 11, 43008, 2, 8192);

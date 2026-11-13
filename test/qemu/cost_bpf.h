@@ -49,7 +49,19 @@ struct CostKey {
   unsigned int generation;
   unsigned long long inode;
   unsigned int read;
-  unsigned int reserved;
+  // One for the syscall (VFS) meter's rows, zero for the block-layer (bio)
+  // rows: the field names the meter, and the VFS rows live in kCostMapVfsSums
+  // while the bio rows live in kCostMapSums.
+  unsigned int vfs;
+};
+
+// The file identity a VFS entry probe stashes until the matching return probe
+// fires, keyed by the thread's pid. The return probe knows read/write from
+// which event it is attached to, so only the file identity is carried.
+struct CostTask {
+  unsigned int dev;
+  unsigned int generation;
+  unsigned long long inode;
 };
 
 struct CostSum {
@@ -74,5 +86,9 @@ static const unsigned long long kCostMapDevices = 0x1122334455660002ULL;
 static const unsigned long long kCostMapNames = 0x1122334455660003ULL;
 static const unsigned long long kCostMapSums = 0x1122334455660004ULL;
 static const unsigned long long kCostMapErrors = 0x1122334455660005ULL;
+static const unsigned long long kCostMapPerTask = 0x1122334455660006ULL;
+// The VFS meter's rows get their own sums map so a full bio map cannot crowd
+// out a VFS row and vice versa; the two meters no longer share kCostMapSums.
+static const unsigned long long kCostMapVfsSums = 0x1122334455660007ULL;
 
 #endif  // TEST_QEMU_COST_BPF_H_
