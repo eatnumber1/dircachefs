@@ -365,6 +365,10 @@ of the mapped bytes, but volume alone cannot
 assign the earlier extra pages to it. Per-event tracing, syscall attribution,
 and the discriminating cache-sync experiment remain outside this slice.
 
+The attribution of that WAL difference, and which SQLite operation reads the
+WAL, is in [Which SQLite operation reads the WAL, and what moved between
+rounds](#which-sqlite-operation-reads-the-wal-and-what-moved-between-rounds).
+
 `test/qemu/cost_report.cc:Run` leaves WAL-index subtraction disabled for this
 report-only opt-in. The COST line's fields and formatting, all budgets,
 headroom and verdict comparisons remain unchanged. Existing write-attributing
@@ -403,3 +407,153 @@ workload. The exact temporary patch is retained in the
 [instrumentation capture](disk-count-variance-2026-11-11/captures/backing-names-instrumentation.log)
 and was removed after measurement. No budget, headroom, cap, or collection
 filter changed. The block-until-fixed decision remains in force.
+
+## Which SQLite operation reads the WAL, and what moved between rounds
+
+The "Per-file read attribution" section left open which SQLite operation
+reads the WAL and what moved between the round-1 and round-2 captures. This
+section answers both from the committed captures and the pinned SQLite
+source, 3.53.4 (BCR `sqlite3`, pinned in `MODULE.bazel`), source file
+`sqlite3.c`.
+
+### The WAL is read by open-recovery and frame lookups, not a checkpoint
+
+A checkpoint is the obvious candidate but does not run in this test. dcfs
+checkpoints only on a clean shutdown: `dcfs/backing.cc:FinishRun` calls
+`dcfs/sqlite.cc:Checkpoint`, which issues `SQLITE_CHECKPOINT_TRUNCATE`. The
+test never takes that path: the daemon is always SIGKILLed
+(`test/qemu/guest/fault_dcfs_lib.sh:fd_crash`) or power-cut, so there is no
+clean close and no close-time checkpoint. `dcfs/sqlite.cc:ApplyOpenPragmas`
+sets only `journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON` and
+`temp_store=MEMORY`; it never sets `wal_autocheckpoint`, so the
+autocheckpoint threshold stays at SQLite's default of 1000 frames
+(sqlite3.c:14858-14859). Every WAL generation in the captures holds far
+fewer than 1000 frames, so no autocheckpoint fires and `walCheckpoint`
+(sqlite3.c:69717) is never reached.
+
+The WAL is in fact read by two operations, both on the reader side:
+
+- **Open-recovery.** After every power cut or SIGKILL the daemon reopens the
+  on-disk database with its WAL still present:
+  `test/qemu/guest/fault_ace.sh:cut_and_restart` runs fd_cut, fd_crash,
+  fd_restore and then `fd_start` over the existing db, and
+  `test/qemu/guest/fault_ace.sh:mixed_restart_daemon` runs `fd_start` over
+  the existing db. Only `test/qemu/guest/fault_ace.sh:begin` (through
+  `test/qemu/guest/fault_ace.sh:ace_rebuild`, which removes `dcfs.db*`)
+  starts from a fresh database with no WAL to recover. The page cache is
+  lost on the cut and `mixed_drop` drops it after each event, so the
+  on-disk `-shm` is stale and SQLite must rebuild the wal-index from the WAL
+  file: `walTryBeginRead` (sqlite3.c:70538) calls `walIndexReadHdr`
+  (sqlite3.c:70178), `walIndexTryHdr` fails, and `walIndexRecover`
+  (sqlite3.c:68908, called at sqlite3.c:70248) runs. `walIndexRecover` reads
+  the 32-byte WAL header (sqlite3.c:68953), sets
+  `szFrame = szPage + WAL_FRAME_HDRSIZE` (sqlite3.c:68996) and the last
+  frame (sqlite3.c:69007), then reads every frame: for frame i it reads
+  `szFrame` bytes at offset `walFrameOffset(i, szPage)`
+  (sqlite3.c:69021-69026). With `WAL_FRAME_HDRSIZE` 24 (sqlite3.c:67995),
+  `WAL_HDRSIZE` 32 (sqlite3.c:67998) and a 4096-byte page, each recovery
+  frame read is 4120 bytes at offset 32 + (i-1)*4120.
+
+- **Reader frame lookups.** A reader that finds a page in the WAL reads it
+  through `readDbPage` (sqlite3.c:62702), which calls
+  `sqlite3WalFindFrame` (sqlite3.c:62713, a shm-only lookup with no WAL I/O)
+  and then `sqlite3WalReadFrame` (sqlite3.c:62717, defined at
+  sqlite3.c:71176). That reads 4096 bytes at offset
+  `walFrameOffset(i, sz) + WAL_FRAME_HDRSIZE` = 56 + (i-1)*4120
+  (sqlite3.c:71188-71190). Because `test/qemu/guest/fault_ace.sh:mixed_drop`
+  (`echo 3 > /proc/sys/vm/drop_caches`) runs after each event, lookup WAL
+  re-reads after a drop are fresh block I/O. A per-inode WAL row is
+  therefore recovery reads plus post-drop lookup re-reads, not simply the WAL
+  file size, so the aggregate cannot be decomposed into the two from the
+  captures alone.
+
+### The round-1-to-round-2 difference is one WAL read, not one generation
+
+The brief's "one WAL generation fewer" is imprecise. Both rounds have
+exactly 24 WAL inode generations, and the per-generation (bytes, bios)
+multisets are identical except for one row, which shrank from 589824 bytes /
+13 bios in round 1 to 581632 bytes / 12 bios in round 2:
+
+```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/attribution-1.log
+COST-FILE-READ file=253:1/14/717765148/dcfs.db-wal bytes=589824 count=13
+```
+
+```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/attribution-r2-1.log
+COST-FILE-READ file=253:1/14/413416475/dcfs.db-wal bytes=581632 count=12
+```
+
+The same single row appears in the second capture of each round:
+
+```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/attribution-2.log
+COST-FILE-READ file=253:1/14/3770085090/dcfs.db-wal bytes=589824 count=13
+```
+
+```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/attribution-r2-2.log
+COST-FILE-READ file=253:1/14/3596162475/dcfs.db-wal bytes=581632 count=12
+```
+
+COMPUTED: 589824 - 581632 = 8192 bytes and 13 - 12 = 1 bio; 8192 / 4096 =
+2 pages, so the row shrank by two pages (589824 / 4096 = 144 pages to
+581632 / 4096 = 142 pages).
+COMPUTED: the WAL aggregate moved by the same one row, 16695296 - 16687104 =
+8192 bytes and 432 - 431 = 1 bio.
+
+The 8192-byte / 1-bio move matches the frame geometry above. A recovery
+frame read is 4120 bytes at offset 32 + (i-1)*4120 and a lookup page read is
+4096 bytes at offset 56 + (i-1)*4120; each crosses a 4096-byte page boundary,
+so each page-rounds to two pages = 8192 bytes. The move is therefore exactly
+one 4120-byte recovery frame read (page-rounded to two pages) or two 4096-byte
+lookup page reads coalesced into one bio. The COST lines show the same read
+move and a correlated write move:
+
+```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/attribution-1.log
+COST cpu_us=5853307 reads=5420 writes=4491 sectors_read=72464 sectors_written=59408 flushes=1361 dcfs_reads=751 dcfs_writes=633 dcfs_read_bytes=18001920 dcfs_write_bytes=15736832
+```
+
+```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/attribution-r2-1.log
+COST cpu_us=4551223 reads=5428 writes=4457 sectors_read=72520 sectors_written=59288 flushes=1332 dcfs_reads=750 dcfs_writes=628 dcfs_read_bytes=17993728 dcfs_write_bytes=15704064
+```
+
+COMPUTED: the read fields moved 18001920 - 17993728 = 8192 bytes and
+751 - 750 = 1 bio, the WAL row above; the write fields moved 15736832 -
+15704064 = 32768 bytes (4 x 8192) and 633 - 628 = 5 bios (634 - 627 = 7 in the
+second pair of captures), so the write byte count is stable within a round
+while its bio count is not.
+
+Best-effort attribution: one extra committed WAL frame in round 1, read back
+during post-cut open-recovery. The alternative (two extra post-drop lookup
+page reads) is not excluded by the aggregate data, because the bio layer can
+coalesce adjacent page reads and the per-inode row sums both read types.
+
+### Proposed pin
+
+For 26.41 (6) "count something deterministic" - replace the disk count
+budgets with syscall-layer counts so a verdict never depends on page-cache,
+readahead or journal-commit timing - the discriminating meter here is a
+syscall-layer count of WAL reads by (length, offset), not a disk-bio budget.
+The two read types have distinct, stable signatures on the WAL file:
+
+- recovery frame read: length 4120, offset 32 + (i-1)*4120;
+- lookup page read: length 4096, offset 56 + (i-1)*4120.
+
+They differ in both length (4120 vs 4096) and offset within the 4120-byte
+frame stride (32 vs 56), so a (length, offset) meter separates them and
+attributes any round-to-round move to a specific read type deterministically,
+which is what removing 26.17c's +2% headroom requires. A lighter test-only
+alternative is to have the WAL report its frame count (mxFrame) at the end of
+`walIndexRecover`, so a recovery reads exactly that many 4120-byte frames and
+the remainder of the WAL row is lookup. Either is reporting-only; neither
+changes a budget, headroom, or the workload.
+
+### Capture commits
+
+The committed captures' headers record command, cwd, exit and date but not
+the commit; the captures are byte-exact evidence and are not modified, so the
+run commit of each is recorded here. The round-1 attribution captures ran on
+the read-attribution implementation `f5ed78a13` and were recorded by
+`8512c6dcc`, which added only the note and the two captures, no code. The
+round-2 attribution captures ran on `58af29a9b` (a "fold round 1" commit
+parallel to, not an ancestor of, the in-branch `08f873120`) and were recorded
+by `76f1177f0`. The plain and cache-sync captures ran on `33ac1437c`. No
+gitignored log is cited as evidence in this section; every quoted line is
+from a committed capture under `docs/plan/notes/disk-count-variance-2026-11-11/captures/`.
