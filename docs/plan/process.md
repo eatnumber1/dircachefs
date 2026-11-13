@@ -1801,16 +1801,17 @@ its observability merged.
   (2026-11-12 and 2026-11-13, messages 449 and 468):
 
   - The only two words are finding and remark. No grade is written (blocker,
-    should, nit, severity, suggestion, optional, advisory), and no praise or
-    summary of the change.
+    must, should, nit, severity, suggestion, optional, advisory), and no praise
+    or summary of the change.
   - A finding is a rule the change breaks, a defect in behaviour (code that
     does not do what its contract, its test or the backing says; Main's ruling
     for the screens, 2026-11-13, row F872), or a comment the reviewer marks
     blocking. Every finding blocks and carries its fix, on one line of three
-    fields separated by ` | `: file:line, then the rule it breaks, the wrong
-    behaviour or the comment, then the fix. A blocking comment no rule covers
-    is a candidate rule: the reviewer also asks russ, so that his answer
-    becomes one.
+    fields separated by ` | ` and no leading word: file:line (the file alone
+    where the finding has no line, such as a missing test), then the rule it
+    breaks, the wrong behaviour or the comment, then the fix. A blocking
+    comment no rule covers is a candidate rule: the reviewer also asks russ,
+    so that his answer becomes one.
   - A remark is a comment the reviewer decides does not block. It never names
     a broken rule and needs no fix: `remark | file:line | the remark`.
   - The reviewer states no verdict. The tooling derives it: MERGE exactly when
