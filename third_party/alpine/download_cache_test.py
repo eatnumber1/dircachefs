@@ -9,11 +9,12 @@ downloads one file:// URL twice in one fetch, changing the file between the
 downloads, and records what it read. Bazel's docs say "By default caching uses
 the checksum (`sha256` or `integrity`)"
 (https://bazel.build/rules/lib/builtins/repository_ctx#download) but not what
-happens with none; this test is the guard against a Bazel upgrade changing it.
-It guards only a file:// URL within one fetch, downloaded in both call shapes
-of alpine.bzl (no sha256; blocking and `block = False`): an https URL and a
-re-fetch without --force are not guarded
-(docs/plan/notes/alpine-pin-design-2026-11-13.md, "The cache invariant").
+happens with none; for a file:// URL this test is the guard against a Bazel
+upgrade changing it; for https there is none. It guards only a file:// URL
+within one fetch, downloaded in both call shapes of alpine.bzl (no sha256;
+blocking and `block = False`): an https URL and a re-fetch without --force are
+not guarded (docs/plan/notes/alpine-pin-design-2026-11-13.md, "The cache
+invariant").
 
 Usage: download_cache_test.py OBSERVED
 """

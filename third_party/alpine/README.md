@@ -100,13 +100,14 @@ and a re-fetch without `--force` are not guarded.
 CI does not restore the Alpine package trees: `ci.yml` restores a disk cache
 (with `~/.cache/bazelisk`), a repository cache and the extracted
 `+llvm_distribution+dcfs_llvm`, none of them the unpacked Alpine repositories
-(the repository cache may hold the apks: whether it does, with no sha256 on
-them, is not known). It tests the branch's current packages. A developer and
-CI may therefore differ within the series. On the weekly schedule `fast` and the
-jobs that need it are skipped (`ci.yml`, `if: github.event_name != 'schedule'`);
-the comments of the `osv` and `noisy` jobs in `ci.yml` say what each does with a
-failure, and an Alpine update that breaks a test may show only on the next push
-or in `noisy`'s report.
+(the docs say caching uses the checksum; whether the repository cache keeps an
+apk or an index downloaded with no sha256 they do not say). It tests the
+branch's current packages. A developer and CI may therefore differ within the
+series. On the weekly schedule `fast` and the jobs that need it are skipped
+(`ci.yml`, `if: github.event_name != 'schedule'`); the comments of the `osv` and
+`noisy` jobs in `ci.yml` say what each does with a failure, and an Alpine update
+that breaks a test may show only on the next push, in `noisy`'s report or in
+`sanitizers-weekly`.
 
 Nothing here is recorded in `MODULE.bazel.lock` (`--lockfile_mode=error`): the
 rules are `use_repo_rule` repositories, and the build runs with
@@ -135,8 +136,9 @@ Alpine keeps it, and does a fetch depend on it?
   afterwards by tests and tools; `bwrap_test` reads both files.
 - CI does not restore the package trees (above). `ci.yml` keys its repository
   cache by `MODULE.bazel.lock` alone and restores the newest older copy on a
-  miss, so that cache carries state across commits; whether it holds an APKINDEX
-  is not known.
+  miss, so that cache carries state across commits; the docs say caching uses
+  the checksum, and do not say whether an index downloaded with no sha256 is
+  kept there.
 
 ## Changing the branch
 

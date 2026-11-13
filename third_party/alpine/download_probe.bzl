@@ -5,9 +5,9 @@
 twice in one fetch, with no sha256 and a different content each time, in both
 call shapes of alpine.bzl (which uses https URLs): blocking, as the APKINDEX
 downloads are, and `block = False` then `wait()`, as the apk downloads are,
-both with allow_fail = True as there. It
-records all four reads in observed.txt: if Bazel served a second download from
-its repository cache by URL, the record would say `one` twice in a pair.
+both with allow_fail = True, as alpine.bzl passes it. It records all four reads
+in observed.txt: if Bazel served a second download from its repository cache by
+URL, the record would say `one` twice in a pair.
 MODULE.bazel marks the repository dev_dependency = True, so a consumer of the
 module never sees it.
 """

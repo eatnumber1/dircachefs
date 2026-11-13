@@ -88,12 +88,13 @@ the series, and russ's rule accepts the series moving.
   live index, so (the `osv` job's comment in `ci.yml` says "what the test jobs
   download: the Alpine packages among them" and the cache comment at its top
   says "Alpine packages, the kernel sources"), a cached repository cache holds
-  only what the fetch downloads; I do not know whether it holds an APKINDEX.
-  `ci.yml` also says the repository cache is keyed by `MODULE.bazel.lock` alone
-  and that a lock-file change restores the newest older copy, so it carries
-  state across commits. The freshness of the fix depends on Bazel not serving
-  the APKINDEX or an apk from the repository cache by URL when no sha256 is
-  given (see "The cache invariant").
+  only what the fetch downloads; the page cited below ties caching to the
+  checksum and does not say whether an index downloaded with no sha256 is kept
+  there. `ci.yml` also says the repository cache is keyed by `MODULE.bazel.lock`
+  alone and that a lock-file change restores the newest older copy, so it
+  carries state across commits. The freshness of the fix depends on Bazel not
+  serving the APKINDEX or an apk from the repository cache by URL when no sha256
+  is given (see "The cache invariant").
 
 ## The cache invariant
 
@@ -141,10 +142,17 @@ order: the edit (`cache-red-1-edit.txt`, a diff), the forced fetch of
 `@download_probe` with it (`-2-fetch.txt`), the `bazel test` run (`-3-test.txt`:
 FAILED, but Bazel's own output does not show the log) and the test's log, read
 by `cat` (`-4-log.txt`); `cache-0-version.txt` is `bazel --version`, 9.2.0, run
-after them in the same lane. Each capture is the command's whole output (a
-`bash` function that records the command, the directory, the exit status and the
-date, then the output unfiltered). The probe guards a `file://` URL only; an
-`https://` URL is not guarded. The log of the red run says:
+after them in the same lane. Each capture is the command's whole output as the
+lane's `user.bazelrc` lets Bazel print it
+(`--ui_event_filters=-info,-debug,-progress`, `--show_result=0` and
+`--test_summary=terse`, so no INFO lines and no per-target PASSED line: a
+passing test shows only Bazel's `Executed` summary line, and
+`cache-red-2-fetch.txt` is empty because a fetch printed nothing else), under a
+header made by a `bash` function that records the command, the directory, the
+exit status and the date; nothing is filtered (a `bash` function that records
+the command, the directory, the exit status and the date, then the output
+unfiltered). The probe guards a `file://` URL only; an `https://` URL is not
+guarded. The log of the red run says:
 
 ```capture=docs/plan/notes/alpine-pin-design-2026-11-13/captures/cache-red-4-log.txt
 AssertionError: 'one\none\none\none\n' != 'one\ntwo\none\ntwo\n'
