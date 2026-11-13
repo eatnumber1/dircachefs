@@ -373,7 +373,7 @@ absl::StatusOr<std::string> WriteOutcome(std::string_view path) {
   return Outcome(backing::Write(*fd, "x\n", 2).status());
 }
 
-// The ported credentials.sh sgid_ops cases mutate the first 4096 bytes.
+// The allocation cases mutate the first 4096 bytes.
 constexpr off_t kAllocationBytes = 4096;
 
 absl::StatusOr<std::string> FallocateOutcome(std::string_view path, int mode) {
@@ -399,16 +399,16 @@ absl::StatusOr<std::string> CopyFileRangeOutcome(std::string_view path) {
           .status());
 }
 
-// The truncate(2) of the truncate cases, by path, to the size credentials.sh's
-// sgid_ops case used.
+// The truncate(2) of the truncate cases, by path, to 4 bytes.
 constexpr off_t kTruncateBytes = 4;
 
 absl::StatusOr<std::string> TruncateOutcome(std::string_view path) {
   return Outcome(backing::Truncate(path, kTruncateBytes));
 }
 
-// The O_TRUNC open of the otrunc cases: the shell's ": >file", an open with
-// O_WRONLY | O_TRUNC and an immediate close. The open's status is the outcome,
+// The O_TRUNC open of the otrunc cases: what the shell's ": >file" does on an
+// existing file, an open with O_WRONLY | O_TRUNC (no O_CREAT) and an immediate
+// close. The open's status is the outcome,
 // as the shell's is; the close's is not checked.
 absl::StatusOr<std::string> OTruncOutcome(std::string_view path) {
   return Outcome(syscalls::open(path, O_WRONLY | O_TRUNC).status());

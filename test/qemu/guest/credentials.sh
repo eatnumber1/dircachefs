@@ -19,8 +19,9 @@
 # create-family op, setgid-directory group inheritance, supplementary
 # groups, chown/chgrp rules, sticky-directory rules, truncate, utimes,
 # chmod and user xattrs, allowed and denied, the setuid and setgid bits
-# write-family operations leave (steps 17.2, 17.2b), and POSIX ACLs (named
-# entries that deny or grant access against the mode bits, default ACL
+# chown leaves, with and without CAP_FSETID or a held file (the write-family
+# operations' own setid checks are in guest/setid_diff.cc), and POSIX ACLs
+# (named entries that deny or grant access against the mode bits, default ACL
 # inheritance and where the umask applies). Finally it checks that the
 # daemon itself is back to root afterwards (its own creates are owned by
 # root, and its /proc status shows fsuid/fsgid 0 and its original groups).
@@ -343,7 +344,7 @@ expect_stat acl-umask-dir-mode '%a' pub/umd 750
 
 # --- setuid and setgid through passthrough --------------------------------
 #
-# Each case runs one write-family operation as one user on a file of a
+# Each case runs one chown as one user on a file of a
 # given owner and mode, once in a native directory and once through the
 # mount, and checks that the mount answers what the native filesystem
 # answers (the exit status, and the mode left behind on /mnt and /src) and
@@ -359,12 +360,8 @@ expect_stat acl-umask-dir-mode '%a' pub/umd 750
 #
 # - 4666, 2666, 2776: setuid and setgid, with and without group execute,
 #   chowned by bob (outside group 2000) and root.
-# - Root (CAP_FSETID) clears nothing. Root without CAP_FSETID ("nofsetid"),
-#   and the root of a user namespace mapping only uid and gid 0 ("userns",
-#   without CAP_FSETID in the init user namespace, which
-#   setattr_should_drop_suidgid's capable() asks for), clear what bob
-#   would: the kernel sends the SETATTR for a write only for a writer
-#   without CAP_FSETID, or for a file with security.capability.
+# - Root and root without CAP_FSETID ("nofsetid") may chown any file, which
+#   bob may not: his chown of root's file fails with EPERM.
 # - bob holding CAP_FSETID ("fsetid") chowns a file he does not own: the
 #   native chown succeeds and keeps setgid, the mount's refuses it, and the
 #   mode stays.
