@@ -1680,6 +1680,20 @@ class StopNowCheckTest(unittest.TestCase):
         self.assertIn("recall: at best 37 of 41", why)
         self.assertNotIn("derived MERGE", why)
 
+    def test_the_stop_names_the_rows_that_stop_not_the_last_row(self):
+        # slice_score prints a row per slice in KEYS order and exits 3 when
+        # any says stop: a later slice's go row is no reason to stop.
+        why = self.check("""import sys
+print("model\\tslice\\tanswer\\twhy")
+print("t1\\ttests\\tstop\\trecall: at best 37 of 41")
+print("t1\\terrors\\tstop\\trecall: at best 5 of 9")
+print("t1\\tevidence\\tgo\\trecall at best 9 of 9 proves 0.7")
+sys.exit(3)
+""")
+        self.assertIn("tests: recall: at best 37 of 41", why)
+        self.assertIn("errors: recall: at best 5 of 9", why)
+        self.assertNotIn("evidence", why)
+
     def test_no_answer_stops_too(self):
         # A check that fails gives no answer; spending on goes unscored.
         self.assertIn("no rows", self.check(BAD_SCORE))
