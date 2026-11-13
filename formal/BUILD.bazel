@@ -43,7 +43,36 @@ MODEL = [
         spec = "MC_admission_placement.tla",
         srcs = ["admission_placement.tla"],
     )
-    for suffix in ["", "_quantization", "_inheritance", "_reset", "_shared", "_precedence", "_surplus"]
+    for suffix in [
+        "",
+        "_quantization",
+        "_inheritance",
+        "_reset",
+        "_shared",
+        "_precedence",
+        "_surplus",
+        "_surplus_reverse",
+        "_waits",
+    ]
+]
+
+[
+    tlc_test(
+        name = "known_bug_admission_%s_test" % bug,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/admission_%s.cfg" % bug,
+        spec = "MC_admission_placement.tla",
+        srcs = ["admission_placement.tla"],
+        expect_violation = violation,
+    )
+    for bug, violation in {
+        "throughput": "Action property model!ClassPrecedence is violated",
+        "surplus": "Action property model!SurplusAware is violated",
+        "waits": "Invariant BoundedWait is violated",
+        "idle": "Action property model!NoExpiringIdle is violated",
+    }.items()
 ]
 
 tlc_test(

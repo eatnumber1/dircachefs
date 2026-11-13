@@ -60,6 +60,7 @@ CanLaunch(j, p) ==
 ReserveAllows(j, p) ==
     /\ now < Horizon
     /\ Ready(j)
+    /\ now < RequiredBy[j]
     /\ p \in Eligible[j]
     /\ Count(starts, routes, p, now) < Slots[p][now]
     /\ Used(starts, routes, p, now) + Cost[j][p] <= Ceiling[p]
@@ -90,10 +91,33 @@ Feasible(s) ==
         /\ Used(ScheduleStarts(s), ScheduleRoutes(s), p, t) <= Ceiling[p]
         /\ Count(ScheduleStarts(s), ScheduleRoutes(s), p, t) <= Slots[p][t]
 FeasibleSchedules == {s \in Schedules : Feasible(s)}
-BestCompleted == Max({Cardinality(Scheduled(s)) : s \in FeasibleSchedules})
+ReadyAt(s, j, t) ==
+    /\ Arrival[j] <= t /\ t < RequiredBy[j]
+    /\ s[j].at = -1 \/ s[j].at >= t
+    /\ \A k \in Depends[j] : s[k].at >= 0 /\ s[k].at < t
+BeforePriority(s, j, t) == [k \in Jobs |->
+    IF s[k].at < t \/ (s[k].at = t /\ Higher(k, j))
+    THEN s[k].at ELSE -1]
+FitsBefore(s, k, p, j, t) ==
+    /\ Count(BeforePriority(s, j, t), ScheduleRoutes(s), p, t) < Slots[p][t]
+    /\ Used(BeforePriority(s, j, t), ScheduleRoutes(s), p, t) + Cost[k][p]
+        <= Ceiling[p]
+
+(* Precedence is an admissibility constraint, not a throughput tiebreak.   *)
+(* Same-slot higher-priority launches are charged before a lower launch.  *)
+Precedence(s) == \A j \in Scheduled(s), k \in Jobs :
+    LET t == s[j].at IN
+    (Higher(k, j) /\ ReadyAt(s, k, t) /\ s[k].at # t) =>
+        ~\E p \in Eligible[k] : FitsBefore(s, k, p, j, t)
+AdmissibleSchedules == {s \in FeasibleSchedules : Precedence(s)}
+PlannedPolicy ==
+    Policy \in {"candidate", "no-surplus", "throughput", "idle-surplus"}
+PolicySchedules == IF Policy = "throughput" \/ ~PlannedPolicy
+    THEN FeasibleSchedules ELSE AdmissibleSchedules
+BestCompleted == Max({Cardinality(Scheduled(s)) : s \in PolicySchedules})
 DemandFeasible == BestCompleted = Cardinality(Jobs)
 
-(* Candidate: preserve an optimal physical extension of the committed      *)
+(* Candidate: preserve an optimal admissible extension of the committed    *)
 (* prefix. Unlike cheapest-now, this may intentionally wait for local.     *)
 (* This offline finite solver needs the fixture's future arrivals; it is   *)
 (* a design reference, not an implementable online admission claim.        *)
@@ -105,13 +129,18 @@ CandidateFirst(j) ==
     /\ \A k \in CandidateReady : EffectiveClass(j) <= EffectiveClass(k)
     /\ EffectiveExempt(j) \/ ~\E k \in CandidateReady :
         EffectiveClass(k) = EffectiveClass(j) /\ EffectiveExempt(k)
+Soonest(j, p) == \A q \in Pools : CandidateAllows(j, q) =>
+    Expiry(p, now) <= Expiry(q, now)
+ExpiringReady == \E j \in Jobs, p \in Pools :
+    /\ CandidateAllows(j, p) /\ ReserveAllows(j, p) /\ PriorityAllows(j)
+    /\ Expiry(p, now) = now + 1
 
 Init == /\ now = 0
         /\ starts = [j \in Jobs |-> -1]
         /\ routes = [j \in Jobs |-> CHOOSE p \in Pools : TRUE]
         /\ dispatchedClass = [j \in Jobs |-> 0]
-        /\ plans = IF Policy = "candidate" THEN
-            {s \in FeasibleSchedules : Cardinality(Scheduled(s)) = BestCompleted}
+        /\ plans = IF PlannedPolicy THEN
+            {s \in PolicySchedules : Cardinality(Scheduled(s)) = BestCompleted}
             ELSE {}
 
 (* Pool cost order is fixture data: "local" precedes "quota". A busy     *)
@@ -123,20 +152,24 @@ First(j) ==
     /\ (j \in Exempt \/ ~\E k \in Exempt : Ready(k))
 
 Launch(j, p) ==
-    /\ CanLaunch(j, p)
-    /\ IF Policy = "candidate"
-       THEN CandidateAllows(j, p) /\ CandidateFirst(j)
+    /\ IF PlannedPolicy THEN ReserveAllows(j, p) ELSE CanLaunch(j, p)
+    /\ IF PlannedPolicy
+       THEN /\ CandidateAllows(j, p)
+            /\ IF Policy = "throughput" THEN CandidateFirst(j)
+               ELSE PriorityAllows(j)
+            /\ Policy \in {"throughput", "no-surplus"} \/ Soonest(j, p)
        ELSE First(j) /\ CheapestNow(j, p)
     /\ starts' = [starts EXCEPT ![j] = now]
     /\ routes' = [routes EXCEPT ![j] = p]
     /\ dispatchedClass' = [dispatchedClass EXCEPT ![j] =
-        IF Policy = "candidate" THEN EffectiveClass(j) ELSE Class[j]]
+        IF PlannedPolicy THEN EffectiveClass(j) ELSE Class[j]]
     /\ plans' = {s \in plans : s[j].at = now /\ s[j].pool = p}
     /\ UNCHANGED now
 
 Tick ==
     /\ now < Horizon
-    /\ IF Policy = "candidate"
+    /\ Policy # "candidate" \/ ~ExpiringReady
+    /\ IF PlannedPolicy
        THEN \E s \in plans : \A j \in Jobs \ Done : s[j].at # now
        ELSE ~\E j \in Jobs, p \in Pools :
            CanLaunch(j, p) /\ First(j) /\ CheapestNow(j, p)
@@ -166,6 +199,7 @@ SurplusAware == [] [\A j \in Jobs :
     (starts[j] = -1 /\ starts'[j] = now) =>
         \A p \in Pools : CandidateAllows(j, p) =>
             Expiry(routes'[j], now) <= Expiry(p, now)]_vars
+NoExpiringIdle == [] [(now' = now + 1) => ~ExpiringReady]_vars
 
 (* "Unused eligible capacity" means avoidably unserved work under the     *)
 (* same arrivals, eligibility, dependencies, slots and period ceilings.    *)
