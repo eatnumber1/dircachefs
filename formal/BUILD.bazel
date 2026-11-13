@@ -45,7 +45,7 @@ MODEL = [
     )
     for suffix in [
         "",
-        "_quantization",
+        "_unreserved",
         "_inheritance",
         "_reset",
         "_shared",
@@ -55,6 +55,7 @@ MODEL = [
         "_waits",
         "_staggered",
         "_competing",
+        "_deadline",
     ]
 ]
 
@@ -70,11 +71,13 @@ MODEL = [
         expect_violation = violation,
     )
     for bug, violation in {
-        "throughput": "Action property model!ClassPrecedence is violated",
+        "throughput": "Invariant HorizonOptimal is violated",
         "surplus": "Action property model!SurplusAware is violated",
         "waits": "Invariant BoundedWait is violated",
         "idle": "Action property model!NoExpiringIdle is violated",
         "competing": "Action property model!ClassPrecedence is violated",
+        "deadline": "Invariant RequiredJobBounds is violated",
+        "exempt": "Invariant ExemptFirst is violated",
     }.items()
 ]
 
@@ -112,11 +115,11 @@ tlc_test(
 )
 
 tlc_test(
-    name = "known_bug_admission_quantization_test",
+    name = "known_bug_admission_unreserved_test",
     resources = "small",
     size = "small",
     timeout = "short",
-    config = "known_bugs/admission_quantization.cfg",
+    config = "known_bugs/admission_unreserved.cfg",
     spec = "MC_admission_placement.tla",
     srcs = ["admission_placement.tla"],
     expect_violation = "Invariant CeilingSafe is violated",

@@ -1,205 +1,154 @@
 # Admission placement over time
 
-First model slice for F892. Production admission is unchanged; the pending
-quantization change e414fea00 must not land on this slice's evidence alone.
-That commit is preserved on `quota-reading-age` in lane-29, but its exact
-algorithm has not yet been modeled. The production
-code read for the first draft was `origin/main:tools/agents/admission.py`,
-`budget_refusal`, `burn_rate` and `admit_model` (2026-11-13).
+Bounded reference model for F892. Production admission is unchanged.
+e414fea00 is preserved on `quota-reading-age` in lane-29; this model does
+not exercise its exact algorithm and must not authorize landing it.
+The first draft abstracted `tools/agents/admission.py:budget_refusal`,
+`burn_rate` and `admit_model`. Production trace correspondence is pending.
 
 ## Intent and assumptions
 
-Use perishable capacity for eligible work without starving lower classes or
-crossing pool ceilings. Pools have their own periods, slot capacities and
-cost units. Rate capacity expires each slot; a quota renews at its period
-boundary; a credit's final expiry is the horizon. The horizon must cover the
-furthest relevant expiry/reset, not just the current dispatch.
+Use perishable capacity for eligible work without starving lower classes
+or crossing pool ceilings. Pools have independent cost units, service
+slots, ceilings and periods. Rate capacity expires each slot, quota at
+reset; nonrenewing credit is represented by a period covering the horizon.
+The horizon must cover the relevant resets and expiries.
 
-The bounded oracle enumerates schedules under the same arrivals,
-eligibility, dependency edges, costs, completion requirements, slot limits
-and ceilings. For the candidate, class/exempt precedence is a constraint
-before maximizing completed eligible work. `NoAvoidableWaste`
-compares the policy with that value, rather than declaring every empty pool
-waste when only one job exists. This is a necessary horizon-utilization
-property; `SurplusAware` separately checks soonest-expiry pool ordering.
+`admission_placement.tla:AdmissibleSchedules` enumerates physical schedules
+under the same arrivals, role eligibility, dependencies, completion bounds,
+slot limits and ceilings, imposing instantaneous class/exempt precedence.
+`Utility` then orders completions lexicographically: class 1, class 2,
+class 3; exempt work precedes ordinary work within each class. Its base is
+one greater than the number of jobs, so lower-ranked completions cannot
+outweigh one higher-ranked completion. Total completions are determined
+by those digits; no additional count tiebreak is necessary.
 
-The first fixture has three one-slot jobs. Two flexible jobs arrive at slot
-0. A quota-only job arrives at slot 2. Local service is already busy at slot
-0, then has one slot at 1 and 2. The quota has only one unit before reset.
-A feasible schedule waits for local service for the flexible work and saves
-the quota for the quota-only job. Greedy placement consumes the quota now
-and loses a job later. The local busy slot represents already committed
-service; it is not idle capacity.
+Future arrivals participate in that objective. Instantaneous precedence
+alone would let cheap work exhaust quota before a class-1 job arrives.
+The staggered fixture has two class-3 jobs costing one, arriving at slot 0,
+and a class-1 job costing two, arriving at slot 1, sharing a quota of two.
+The reference serves the class-1 job, not the two lower-class jobs.
 
-## Properties and limits
+`ReferenceOptimal` maximizes this objective under fixed `IntentOrder` and
+completion bounds, without candidate mutation flags. The candidate walks
+an optimal schedule step by step: launch and tick filter its `plans` set.
+This is an executable bounded oracle, not a production scheduler proved
+to refine one. All future arrivals and exact job costs are known.
 
-- `CeilingSafe`: actual committed cost in every pool period is below its
-  ceiling. Observation quantization is separate from actual cost.
-- `EventuallyServed`: every job eventually starts, conditional on a feasible
-  finite workload. Weak fairness belongs to dispatcher execution, not an
-  assumption that the refused admission action eventually becomes enabled.
-- `BoundedWait`: service occurs before the job's required completion point.
-  `RequiredBy` is an input derived from what the work is needed for, not an
-  invented aging constant. The fixture's bound is its three-slot drain
-  horizon. Production class-purpose bounds remain to be derived.
-- `Inheritance`: a dispatched blocker has the best class among all jobs
-  transitively depending on it.
-- `ClassPrecedence`: no launch bypasses physically eligible higher effective
-  class work, or exempt work within the same class.
-- `SurplusAware`: launch uses the soonest-expiring pool among routes that
-  preserve precedence, completion bounds and maximal eligible work.
-- `NoExpiringIdle`: do not leave the slot while admissible work can use
-  capacity expiring at its end.
-- `NoAvoidableWaste`: horizon throughput is optimal subject to precedence
-  and the physical constraints above, including future arrivals.
+## Properties and evidence
 
-Current and greedy are counterexample candidates, not fixed policies.
-The current candidate has a fixed observed burn and budget over this small
-horizon: burn plus estimated job cost exceeds the budget at every call.
-That is an abstraction of the refusal, not a claim that the real six-hour
-burn stays fixed forever. A recurring arrivals/reset model is still needed
-to establish or refute persistent production starvation.
+- `CeilingSafe`: committed cost in every pool period is at most its ceiling.
+  Exempt and ordinary jobs are charged to the same pool. Launch reserves
+  exact job cost; burn refusal and quantized readings do not replace it.
+- `HorizonOptimal`: the actual schedule reconstructed from `starts` and
+  `routes` belongs to `ReferenceOptimal` at the horizon. The immutable
+  `ideal` cache is computed independently and never filtered by dispatch.
+  This checks eligibility, dependency order, deadlines and class outcomes,
+  not the value of a dispatch guard or its class label.
+- `HorizonReached`: time reaches the horizon, preventing the final-outcome
+  check from passing merely because the dispatcher stops advancing.
+- `RequiredJobBounds`: each job present in **every** reference optimum is
+  served before its required completion bound, without a whole-workload
+  feasibility guard. The intersection is intentional: requiring every job
+  present in *some* optimum is impossible when jobs compete for one slot.
+- `BoundedWait` and `EventuallyServed`: all jobs meet their bounds and
+  eventually start, conditional on a feasible complete workload. They say
+  nothing in infeasible fixtures. Required-job bounds still check the
+  unavoidable exempt or class-1 jobs in the shared/precedence/staggered
+  fixtures. Optional equal-ranked jobs have no individual service guarantee;
+  their achievable class counts are checked at the horizon. An oversized
+  job has no service guarantee.
+- `NoAvoidableWaste`: a historical name. For planned policies this aliases
+  the completed-schedule membership check; legacy policies compare total
+  completions with the physical count optimum.
 
-The quantization witness gives a job cost two and a ceiling one. Admission
-only sees zero before launch and does not reserve the cost: the ceiling can
-be crossed before another reading. This checks the optimistic interval's
-safety obligation, not the exact algorithm of e414fea00.
+`ClassPrecedence`, `SurplusAware`, `NoExpiringIdle` and the dispatched-class
+`Inheritance` label check largely restate candidate guards or assignments.
+Their positive runs check definitions, not independent evidence that a
+different scheduler meets the intent. The known-bug configurations check
+that each diagnostic can reject the corresponding mistake. Independent
+evidence comes from ceiling safety, progress, required-job bounds and the
+actual schedule's membership in the fixed reference set.
 
-Strict class-1/exempt precedence with arbitrary, unlimited arrivals is
-incompatible with bounded lower-class waits on a saturated eligible pool.
-A proof must state a demand/capacity envelope or age work into the highest
-effective priority. Neither an arbitrary wait constant nor a feasibility
-assumption secretly excluding exempt work is a solution.
+`ClassPrecedence` compares launches against physically eligible higher
+effective-class work, including transitive blockers; exempt work precedes
+ordinary work within the class. `SurplusAware` chooses the soonest-expiring
+pool among optimal continuations; `NoExpiringIdle` prevents leaving usable
+expiring capacity idle. Neither blindly spends quota needed for later
+higher-ranked jobs. Weak fairness applies to dispatcher execution, not to
+an assumption that a refused admission eventually becomes enabled.
 
-Pending before a production policy: purpose-derived class bounds;
-general class-1/exempt precedence beyond the bounded fixtures below;
-dependency service durations; concurrent reservations and cost uncertainty;
-multiple resets and expiring credits; stale readings and unchanged-reset
-Gemini jitter; trace correspondence with production; and a surplus-aware
-online policy with positive liveness checks. F888 stays until production
-inheritance lands; the model alone does not implement it.
+## Fixtures and mutations
 
-## Running the first witnesses
+The placement fixture has two flexible jobs at slot 0 and a quota-only job
+at slot 2. Local service is already busy at slot 0, then has one slot at 1
+and 2. Waiting for local service saves the quota for the quota-only job.
+Greedy placement consumes quota now and loses a completion later.
 
-Through the Bazel gate, run:
+The competing-inheritance fixture adds an unrelated class-2 job ready at
+slot 0, sharing one local slot with a class-3 blocker. The class-1 job needs
+two transitive blockers first and must finish by slot 3; the unrelated job
+may finish by slot 4. `BlockerWins` and the raw-class-order mutation check
+inheritance's scheduling effect, not merely its dispatched label.
 
-```sh
-python3 -I tools/agents/bazel_gate.py bazel test --config=agent \
-  //formal:known_bug_admission_greedy_test \
-  //formal:known_bug_admission_current_test \
-  //formal:known_bug_admission_quantization_test
-```
+Other fixtures cover resetting quota, equal-class deadline urgency, all
+three classes sharing a pool with required result slots 1/2/3, exempt work
+charged to insufficient shared quota, and soonest-expiry ordering with
+either pool expiring first. `RequiredBy` describes these fixture purposes;
+production purpose-derived class bounds remain outstanding.
 
-These targets pass only when TLC finds the exact named counterexample;
-parse errors or absence of the expected violation fail. Results belong in
-this note once observed. The full model and production changes still need
-Hamming's review; these small witnesses are not an unbounded proof.
-
-Observed 2026-11-13 in lane-14: all three targets passed. Greedy violated
-`NoAvoidableWaste` at slot 3 after serving two jobs (10 distinct states
-explored before the violation); current's fixed-burn abstraction violated
-`EventuallyServed` with all three still queued (4 distinct states); the
-unreserved dispatch violated `CeilingSafe` on its first launch (2 states).
-Main was notified through `wake_orchestrator.py`; delivery returned zero.
-An initial model run failed semantic analysis because the fixture had not
-declared the instance's variables; no property result was inferred from it.
-Fast tooling and the three witness targets then passed together: 152 test
-targets, using `--config=agent --config=fast`. The preceding tooling run
-found the new TLA+ files' SPDX headers on line 2; they were moved to line 1.
-
-## Bounded candidate
-
-Main migrated this task to lane-29 on `admission-placement-model`, based on
-`origin/main`, and renumbered its follow-ups F892-F894. The unrelated
-lane-14 edits and `quota-reading-age` branch are not part of this change.
-
-`admission_placement.tla:CandidateAllows` preserves a set of optimal admissible
-schedules compatible with the committed prefix. Launch filters that set by
-the chosen job, pool and slot; tick filters out schedules needing an
-unstarted job in the slot being left. This permits waiting for local service
-instead of consuming quota needed later. The feasible schedules charge
-exempt and ordinary work to the same physical ceiling, using exact job cost
-as a reservation. An infeasible oversized job is not launched. Burn-based
-refusal and quantized observations do not replace that reservation.
-
-`Precedence` first removes schedules that bypass physically eligible higher
-effective-class work, including transitive blockers. Exempt work goes first
-within its effective class but is charged to the same ceiling. Only then is
-throughput maximized. `PriorityAllows` checks each launch independently
-against physical eligibility, not merely jobs in optimal continuations.
-Thus class 1 wins even when two smaller lower-class jobs would produce more
-throughput. The former throughput-first policy remains a known-bug variant.
-
-`Soonest` chooses the pool whose next period boundary is earliest among
-routes preserving these constraints and maximal completed work. `SurplusAware`
-checks that action ordering. Period-one rate capacity expires at the next
-slot; a quota at reset; nonrenewing credit is represented by a period covering
-the horizon. `NoExpiringIdle` also disallows deferring usable expiring capacity.
-This ordering does not blindly consume scarce quota when doing so loses
-later eligible work: the original placement fixture still waits for local.
-
-All future arrivals are known to this bounded offline reference. This is not
-an online production solver or an unbounded liveness proof. Wait guarantees
-require a demand envelope admitting a precedence-respecting schedule with
-all completion bounds, not arbitrary unlimited class-1 arrivals. `RequiredBy`
-is still an input; production purpose-derived bounds remain outstanding.
-
-Positive configurations check placement, an impossible oversized job,
-transitive inheritance through two blockers, quota renewal every slot,
-and exempt-first service under one shared insufficient quota. Feasible
-workloads check `EventuallyServed` and `BoundedWait`; infeasible workloads
-instead check `HorizonReached` (conditional service would be vacuous).
-All check ceiling safety and optimal horizon throughput. The shared fixture
-also checks `ExemptFirst`; the old greedy inheritance variant must violate
-`Inheritance`. Dependency completion remains one slot after launch.
-
-The added fixtures cover precedence versus throughput, soonest expiry with
-either pool expiring first, and all three classes sharing a resetting quota.
-The last fixture requires class-1/2/3 completion by slots 1/2/3 respectively:
-the bounds come from its one ordered result per slot, not an aging constant.
-`BoundedWait` and `EventuallyServed` are nonvacuous in that feasible fixture.
-
-Run the `//formal:admission_candidate*_test` targets and
-`//formal:known_bug_admission_*_test` targets. Before the first candidate
-was added, the placement check failed `BoundedWait` and quantization failed
-`CeilingSafe`. An initial quantization liveness check was tautological and
-gave no result; it was replaced by the nonvacuous horizon-progress check.
-The first candidate recomputed feasible extensions deeply enough to time
-out; storing and filtering the same extension set as model state let the
-check finish, without reducing the schedules or properties checked.
-The precedence/surplus tests were committed red before the candidate changed:
-TLC found `ClassPrecedence` and `SurplusAware` action violations. The initial
-attempt had malformed action formulas and gave no property result.
-Adding `NoExpiringIdle` then exposed a tick that abandoned usable expiring
-capacity; the candidate's tick guard now excludes it. That defect is retained
-as the `idle-surplus` variant.
-
-Observed in lane-29: the final gated `--config=agent --config=fast` run of
-`//tools/...` and all 17 admission targets passed all 197 targets (30 executed,
-the rest cached). A preceding tooling failure found the expanded BUILD list
-over the line-length limit; wrapping it fixed that check. An earlier run
-warned of source changes during execution; it is not the final evidence.
-
-The nine positive configurations check `TypeOK`, `CeilingSafe`, `Inheritance`,
-`BoundedWait`, `NoAvoidableWaste`, `ClassPrecedence`, `SurplusAware` and
-`NoExpiringIdle`. Six feasible fixtures check `EventuallyServed`; the three
-infeasible fixtures (oversized, insufficient shared quota, precedence versus
-throughput) check `HorizonReached` instead. Shared quota also checks
-`ExemptFirst`. These are bounded results for the explicit fixtures, not
-properties proved for arbitrary inputs.
+The unreserved witness has job cost two, ceiling one and zero initial use.
+Its failure does not depend on `Quantum`: it was formerly misnamed
+quantization and does not exercise rounding or e414fea00's overshoot.
+The current-policy witness fixes burn over the finite horizon; it is a
+refusal abstraction, not proof of persistent production starvation.
 
 | Known-bug configuration | Expected violation |
 |---|---|
 | `admission_greedy.cfg` | `NoAvoidableWaste` |
 | `admission_current.cfg` | `EventuallyServed` (temporal violation) |
-| `admission_quantization.cfg` | `CeilingSafe` |
+| `admission_unreserved.cfg` | `CeilingSafe` |
 | `admission_inheritance.cfg` | `Inheritance` |
-| `admission_throughput.cfg` | `ClassPrecedence` (action violation) |
+| `admission_throughput.cfg` | `HorizonOptimal` |
 | `admission_surplus.cfg` | `SurplusAware` (action violation) |
 | `admission_waits.cfg` | `BoundedWait` |
 | `admission_idle.cfg` | `NoExpiringIdle` (action violation) |
+| `admission_competing.cfg` | `ClassPrecedence` (action violation) |
+| `admission_deadline.cfg` | `RequiredJobBounds` |
+| `admission_exempt.cfg` | `ExemptFirst` |
 
-All eight expected-counterexample targets passed on the final run.
-Full-repository formal tests, production trace validation and presubmit have
-not been run for this slice. The model-only review must not authorize
-e414fea00 or any production admission change.
+Planned variants change one mechanism each: objective (`throughput`), pool
+ordering (`no-surplus`), tick guard (`idle-surplus`), inherited rank
+(`no-inheritance`), exempt comparison (`no-exempt`), or completion-bound
+enforcement (`no-deadline`). Tick and surplus guards remain enabled in the
+other planned variants. The deadline fixture has equal-class jobs, so
+priority alone cannot hide a missing deadline check.
+
+Greedy/current/unreserved/label-inheritance remain historical whole-policy
+abstractions, not single-mechanism mutations. The old `waits` refusal
+repeats the current-policy budget abstraction; it does not show rejection
+of a scheduler that ignores deadlines. The deadline variant does.
+
+## Running and limits
+
+Run the `//formal:admission_candidate*_test` and
+`//formal:known_bug_admission_*_test` targets through
+`python3 -I tools/agents/bazel_gate.py bazel test --config=agent`.
+Expected-counterexample tests pass only for their named violation, not a
+parse error or absence of a violation. Every positive fixture checks
+`HorizonOptimal`, `RequiredJobBounds` and nonvacuous `HorizonReached` in
+addition to its diagnostics. Run history is in the
+[step report](../docs/plan/notes/f892-admission-placement-report.md).
+
+These are bounded checks of explicit finite fixtures, not an unbounded
+liveness proof. Jobs complete one slot after starting; costs are exact.
+Unlimited class-1 arrivals are incompatible with bounded lower-class waits
+on a saturated eligible pool. Guarantees require a demand/capacity envelope
+that includes exempt work, not an arbitrary aging constant.
+
+Production purpose-derived bounds, durations, concurrent reservations and
+cost uncertainty, stale readings, unchanged-reset Gemini jitter, arbitrary
+resets/credit expiries and production trace correspondence remain pending.
+The full formal suite and presubmit have not been run for this slice.
+Hamming's deciding review remains required. F888 stays until production
+inheritance lands; no production admission change is authorized here.
