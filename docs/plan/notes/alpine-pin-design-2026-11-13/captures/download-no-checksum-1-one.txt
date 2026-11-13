@@ -1,0 +1,8 @@
+command: bazel fetch --force --repo=@r
+cwd: /home/russ/Sources/dircachefs/lanes/lane-17/.review/dl_exp/ws
+exit: 0
+date: 2026-11-13T08:50:26-08:00
+---
+Computing main repo mapping: 
+DEBUG: /home/russ/Sources/dircachefs/lanes/lane-17/.review/dl_exp/ws/r.bzl:3:10: DOWNLOADED: one
+INFO: All requested repos fetched successfully.

@@ -84,31 +84,45 @@ The fix needs a download with no sha256 to be fetched again on every
 repository fetch, not served from Bazel's repository cache by URL.
 
 What the docs say: Bazel's `repository_ctx.download` page
-(https://bazel.build/rules/lib/builtins/repository_ctx#download), as the style
-review of this change read it (I could not: the fetch agent was refused by the
-quota admission), says "By default caching uses the checksum (`sha256` or
-`integrity`)"; the fact check verifies the quote. The page does not say, in
-what was read, what happens with no checksum.
+(https://bazel.build/rules/lib/builtins/repository_ctx#download) says "By
+default caching uses the checksum (`sha256` or `integrity`)". I did not read
+the page: my fetch was refused by the quota admission. The style review of
+this change read it and gave the quote; the fact check verifies it. In that
+reading the page does not say what happens with no checksum.
 
-What was tried: Bazel 9.3.2, a throwaway workspace under `.review/` of lane-17;
-the output is in
-`captures/download-no-checksum-2026-11-13.txt` next to this note
-(capture=`docs/plan/notes/alpine-pin-design-2026-11-13/captures/`).
-A repository rule downloads `file://.../data.txt` with no checksum: it held
-`one`; the file became `two`; `bazel fetch --force --repo=@r` read `two`; the
-file became `three`; an unforced `bazel fetch --repo=@r` ran no rule at all (no
-`DOWNLOADED` line), which is the old failure's cause and why the index is now
-fetched inside the rule. A plain `http://` URL with no checksum was refused:
-"No URLs left after removing plain http URLs due to missing checksum" (seen
-once, not in the capture).
+What was tried: Bazel 9.3.2, a throwaway workspace under `.review/` of lane-17
+(not committed). A repository rule downloads `file://.../data.txt` with no
+checksum. One capture per command, `download-no-checksum-1-one.txt` to
+`-4-plain-http.txt` in the `captures/` directory next to this note, each with
+its command, working directory and exit status. With the file `one`, a forced
+fetch read `one`; with `two`, a forced fetch read `two`:
+
+```capture=docs/plan/notes/alpine-pin-design-2026-11-13/captures/download-no-checksum-2-two.txt
+DEBUG: /home/russ/Sources/dircachefs/lanes/lane-17/.review/dl_exp/ws/r.bzl:3:10: DOWNLOADED: two
+```
+
+With the file `three`, an unforced `bazel fetch --repo=@r` ran no rule at
+all (no `DOWNLOADED` line in `-3-unforced.txt`), which is the old
+failure's cause and why the index is now fetched inside the rule. A plain
+`http://` URL with no checksum is refused:
+
+```capture=docs/plan/notes/alpine-pin-design-2026-11-13/captures/download-no-checksum-4-plain-http.txt
+Error in download: java.io.IOException: No URLs left after removing plain http URLs due to missing checksum. Please provide either a checksum or an https download location.
+```
 
 The guard: `//third_party/alpine:download_cache_test` (red before
 `@download_probe` existed) reads `@download_probe//:observed.txt`, which
 downloads one `file://` URL twice in one fetch with the content changed
 between, and must read `one` then `two`. It is also red when the
 probe is made to pass the sha256 of `one` to both downloads (a one-off edit,
-not committed): `AssertionError: 'one\none\n' != 'one\ntwo\n'`, the second
-download served from the cache. `@download_probe` is registered with
+not committed), the second download served from the cache
+(capture `download-cache-test-red-2026-11-13.txt`, same directory):
+
+```capture=docs/plan/notes/alpine-pin-design-2026-11-13/captures/download-cache-test-red-2026-11-13.txt
+AssertionError: 'one\none\n' != 'one\ntwo\n'
+```
+
+`@download_probe` is registered with
 `dev_dependency = True` (the keyword of the repo-rule call; `use_repo_rule`
 refuses it, Bazel's own error). The probe uses blocking downloads; the
 production rule uses `block = False`, not shown. Not shown: an `https://`

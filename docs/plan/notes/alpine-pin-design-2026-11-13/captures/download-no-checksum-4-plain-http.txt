@@ -1,0 +1,13 @@
+command: bazel fetch --force --repo=@r
+cwd: /home/russ/Sources/dircachefs/lanes/lane-17/.review/dl_exp/ws
+exit: 8
+date: 2026-11-13T08:50:28-08:00
+---
+Computing main repo mapping: 
+INFO: Repo +r+r defined by rule r in @@//:r.bzl
+ERROR: /home/russ/Sources/dircachefs/lanes/lane-17/.review/dl_exp/ws/r.bzl:2:18: An error occurred during the fetch of repository '+r+r':
+   Traceback (most recent call last):
+	File "/home/russ/Sources/dircachefs/lanes/lane-17/.review/dl_exp/ws/r.bzl", line 2, column 18, in _impl
+		rctx.download("http://127.0.0.1:1/data.txt", "data.txt")
+Error in download: java.io.IOException: No URLs left after removing plain http URLs due to missing checksum. Please provide either a checksum or an https download location.
+ERROR: java.io.IOException: No URLs left after removing plain http URLs due to missing checksum. Please provide either a checksum or an https download location.
