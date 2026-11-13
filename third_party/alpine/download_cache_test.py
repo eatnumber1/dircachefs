@@ -13,11 +13,7 @@ the checksum (`sha256` or `integrity`)"
 happens with none. Bazel 9.2.0's source says it: in
 DownloadManager.downloadInExecutor every cache read sits inside `if
 (checksum.isPresent())`, and with no checksum the result is only written, under
-its own SHA-256, never read; no URL scheme is tested before that decision, so a
-file:// URL takes the branch an https URL takes (the Downloader
-implementations, where the scheme is handled, were not read; the claim is about
-the cache decision; the source was read for me by a web-fetch agent, not
-re-read). This test is the guard against a Bazel upgrade changing it
+its own SHA-256, never read; the condition of every cache read is the checksum, not the scheme, so a file:// URL takes the branch an https URL takes. The one scheme check seen, the refusal of a plain http:// URL with no checksum, passes file:// and https:// alike. Not read: UrlRewriter.amend, called before that decision, and the Downloader implementations. The claim is the cache decision only; a web-fetch agent read the source for us and I did not re-read it. This test is the guard against a Bazel upgrade changing it
 (docs/plan/notes/alpine-pin-design-2026-11-13.md, "The cache invariant").
 
 Usage: download_cache_test.py OBSERVED

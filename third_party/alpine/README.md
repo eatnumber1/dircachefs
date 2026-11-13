@@ -95,10 +95,7 @@ check the network and the mirror, or to fetch again. There is no retry loop.
 call shapes of `alpine.bzl` (blocking for the index, `block = False` for the
 apks), is fetched again within one fetch (it passes, and fails when a sha256 is
 given: captures in the design note). Bazel 9.2.0's
-`DownloadManager.downloadInExecutor` reads its cache only when a checksum is
-given and tests no URL scheme before that, so the `file://` test covers the
-`https://` use (the source was read for us by a web-fetch agent; the downloader
-implementations were not read).
+`DownloadManager.downloadInExecutor` reads its cache only inside `if (checksum.isPresent())`: the condition is the checksum, not the scheme. The one scheme check seen, the refusal of a plain `http://` URL with no checksum, passes `file://` and `https://` alike, so the `file://` test covers the `https://` use. A web-fetch agent read the source for us; `UrlRewriter.amend`, called before that decision, and the downloader implementations were not read.
 
 CI does not restore the Alpine package trees: `ci.yml` restores a disk cache
 (with `~/.cache/bazelisk`), a repository cache and the extracted
@@ -139,9 +136,7 @@ Alpine keeps it, and does a fetch depend on it?
   afterwards by tests and tools; `bwrap_test` reads both files.
 - CI does not restore the package trees (above). `ci.yml` keys its repository
   cache by `MODULE.bazel.lock` alone and restores the newest older copy on a
-  miss, so that cache carries state across commits; the docs say caching uses
-  the checksum, and do not say whether an index downloaded with no sha256 is
-  kept there.
+  miss, so that cache carries state across commits; the docs say caching uses the checksum; the Bazel 9.2.0 source (design note, "The cache invariant") writes a no-sha256 download there when the cache is enabled and never reads it by URL, so that cache holds the index and apks as state no later fetch reads.
 
 ## Changing the branch
 

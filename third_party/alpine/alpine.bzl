@@ -74,8 +74,9 @@ def _base_url(mirror, branch, repo, arch):
 def _fetch_index(rctx):
     """Downloads and verifies the branch's index into index.json.
 
-    The index is downloaded with no sha256, so it must be fetched again by
-    every fetch of the repository (the invariant at the apk downloads below).
+    The index is downloaded with no sha256, so it must be fetched again, not
+    served from the repository cache by URL (the invariant at the apk
+    downloads below).
     """
     specs = []
     for repo in rctx.attr.repos:

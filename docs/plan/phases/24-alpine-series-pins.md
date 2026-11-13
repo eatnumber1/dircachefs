@@ -22,18 +22,20 @@ a job. No version of any package appears in our tree.
    mode), or in a module extension marked `reproducible`. The rule writes a
    small `resolved.json` (origin, version) into each repo for the SBOM and other
    tools. No lock file, no exact-version or sha256 escape hatch, no expiry, no
-drift test (russ, 2026-10-07: "they only served each other"). Bazel only
-re-fetches a repository if its definition has changed, so a developer keeps what
-they fetched until `bazel fetch --force --repo=@alpine_...` (documented in
-third_party/alpine/README.md); CI fetches the Alpine repositories fresh each run
-(it restores a repository cache, not those repositories) and so tests the
-branch's current packages. Dev and CI may differ within the series. The weekly
-schedule skips `fast` and the jobs that need it (in `ci.yml`, `fast` is skipped
-on the `schedule` event by its `if:`, and each of them has `needs: fast`), so a
-bump that breaks a test may show only on the next push, in `noisy`'s report or
-in `sanitizers-weekly`; there is no version check. Tests of the rule: a tampered
-index and a tampered apk are refused (signature), a package missing from the
-branch fails with a clear message.
+   drift test (russ, 2026-10-07: "they only served each other",
+   `docs/plan/log.md`, entry "russ (2026-10-07): Phase 24 simplified"). Bazel
+   only re-fetches a repository if its definition has changed, so a developer
+   keeps what they fetched until `bazel fetch --force --repo=@alpine_...`
+   (documented in third_party/alpine/README.md); CI fetches the Alpine
+   repositories fresh each run (it restores a repository cache, not those
+   repositories) and so tests the branch's current packages. Dev and CI may
+   differ within the series. The weekly schedule skips `fast` and the jobs that
+   need it (in `ci.yml`, `fast` is skipped on the `schedule` event by its `if:`,
+   and each of them has `needs: fast`), so a bump that breaks a test may show
+   only on the next push, in `noisy`'s report or in `sanitizers-weekly`; there
+   is no version check. Tests of the rule: a tampered index and a tampered apk
+   are refused (signature), a package missing from the branch fails with a clear
+   message.
 2. Kernel: `linux-virt` of the series; each test declares the modules it
    needs (`modules = [...]` on the test macros), decompressed at initramfs
    build time and loaded by `guest/init` (add insmod/modprobe to the
