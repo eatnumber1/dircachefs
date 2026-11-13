@@ -877,10 +877,12 @@ def stop_now_check(tools, keys, runs, tag, identity):
         if res.returncode == 0:
             return None
         if res.returncode == 3:
-            # The stop row is stdout's last line; stderr holds alarms and
+            # stdout has a row per slice (model, slice, answer, why); the
+            # reason is each stopping slice's. stderr holds alarms and
             # verdict disagreements, which name no stop rule.
-            rows = res.stdout.strip().splitlines()
-            why = rows[-1] if rows else "stop"
+            rows = [line.split("\t") for line in res.stdout.splitlines()]
+            why = "; ".join(f"{row[1]}: {row[3]}" for row in rows[1:]
+                            if len(row) == 4 and row[2] == "stop") or "stop"
         else:
             text = (res.stdout + res.stderr).strip()
             why = f"slice_score gave no answer (exit {res.returncode}): {text}"

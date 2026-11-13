@@ -6095,9 +6095,10 @@ verdict kept (F872): `screen_driver` logs it as
 first 12 hex digits of `scorer_digest`, read before the run (a scorer that
 cannot be read is no answer). In every mode, a stated verdict the findings do
 not derive goes to stderr as `TAG SLICE UNIT verdict stated FIX, derived MERGE`
-(tab-separated); the stop's WHY is stdout's stop row. Nothing refuses a later
-start: it runs its next unit and asks the scorer of that day, over every answer
-kept, so a rule change reaches every past run.
+(tab-separated); the stop's WHY names each slice whose stdout row says stop,
+`SLICE: WHY`, joined by `; `. Nothing refuses a later start: it runs its next
+unit and asks the scorer of that day, over every answer kept, so a rule change
+reaches every past run.
 
 It gives no answer, and exits 1, when there is nothing to answer from:
 
