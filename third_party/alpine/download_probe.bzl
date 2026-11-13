@@ -4,7 +4,9 @@
 `download_cache_test` reads what it recorded. It downloads one file:// URL
 twice in one fetch, with a different content each time, and records both
 reads in observed.txt: if Bazel served the second download from its
-repository cache by URL, the record would say `one` twice.
+repository cache by URL, the record would say `one` twice. MODULE.bazel
+marks the repository dev_dependency = True, so a consumer of the module never
+sees it.
 """
 
 def _download_probe_impl(rctx):

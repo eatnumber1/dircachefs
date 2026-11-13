@@ -201,12 +201,12 @@ def _alpine_package_impl(rctx):
     branch = selected[0]["branch"]
 
     # Bazel's downloader fetches the apks, in parallel. No sha256 is passed
-    # (the index and the apk's signature are what we trust), and the fix of
-    # F895 relies on that: Bazel's docs say the repository cache is keyed by
-    # the checksum ("By default caching uses the checksum (sha256 or
-    # integrity)", bazel.build/rules/lib/builtins/repository_ctx#download), so
-    # a download with no sha256 is fetched again, never served by URL.
-    # download_cache_test guards it for a file:// URL (design note, "The cache
+    # (the index and the apk's signature are what we trust). The F895 fix
+    # relies on Bazel never serving a download with no sha256 from its
+    # repository cache by URL. Bazel's docs say "By default caching uses the
+    # checksum (`sha256` or `integrity`)" (repository_ctx#download) but not
+    # what happens with none. download_cache_test shows it for a file:// URL
+    # within one fetch; https is not shown (design note, "The cache
     # invariant").
     pending = []
     for package in selected:

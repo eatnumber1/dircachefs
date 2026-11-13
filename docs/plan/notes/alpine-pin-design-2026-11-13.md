@@ -105,8 +105,15 @@ once, not in the capture).
 The guard: `//third_party/alpine:download_cache_test` (red before
 `@download_probe` existed) reads `@download_probe//:observed.txt`, which
 downloads one `file://` URL twice in one fetch with the content changed
-between, and must read `one` then `two`. Not shown: an `https://` URL and an
-unforced re-fetch. F896 keeps the fixture-mirror test of the rule itself.
+between, and must read `one` then `two`. It is also red when the
+probe is made to pass the sha256 of `one` to both downloads (a one-off edit,
+not committed): `AssertionError: 'one\none\n' != 'one\ntwo\n'`, the second
+download served from the cache. `@download_probe` is registered with
+`dev_dependency = True` (the keyword of the repo-rule call; `use_repo_rule`
+refuses it, Bazel's own error). The probe uses blocking downloads; the
+production rule uses `block = False`, not shown. Not shown: an `https://`
+URL and an unforced re-fetch. F896 keeps the fixture-mirror test of the
+rule itself.
 
 ## Tests, first
 

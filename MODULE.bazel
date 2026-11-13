@@ -311,12 +311,18 @@ use_repo(pip, "embeddings_pip")
 
 alpine_package = use_repo_rule("//third_party/alpine:alpine.bzl", "alpine_package")
 
-# Records that a download with no sha256 is not served by URL from Bazel's
+# Test-only: records that a download with no sha256 is not served by URL from Bazel's
 # repository cache, which the alpine_package fetch relies on (F895;
 # //third_party/alpine:download_cache_test).
-download_probe = use_repo_rule("//third_party/alpine:download_probe.bzl", "download_probe")
+download_probe = use_repo_rule(
+    "//third_party/alpine:download_probe.bzl",
+    "download_probe",
+)
 
-download_probe(name = "download_probe")
+download_probe(
+    name = "download_probe",
+    dev_dependency = True,
+)
 
 # The Alpine release branch every package follows (third_party/alpine/README.md,
 # "The pin is the branch"). Each alpine_package fetches the signed index of
