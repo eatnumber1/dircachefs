@@ -765,6 +765,12 @@ class MigrateTest(unittest.TestCase):
         self.assertIn(followups.OLD_FILE, err)
 
 
+def single_file(rows):
+    """The header, then `rows` (id -> line) in number order."""
+    return HEADER + "".join(
+        rows[i] + "\n" for i in sorted(rows, key=followups.number_order))
+
+
 class RandomMigrateTest(unittest.TestCase):
     """The no-loss invariant of `followups.py migrate` over random scenarios
     (F856): one branch commit changes the single file, main splits it with
@@ -797,6 +803,9 @@ class RandomMigrateTest(unittest.TestCase):
             theirs[i] = row(i, "branch's " + i).rstrip("\n")
         for i in rng.sample(fresh, rng.randint(0, 3)):
             main[i] = row(i, "main's " + i).rstrip("\n")
+        for i in theirs:  # both sides make the same edit
+            if theirs[i] != base.get(i) and rng.random() < 0.2:
+                main[i] = theirs[i]
         if theirs == base:  # an empty commit would not stop the rebase
             theirs["F99"] = row("F99", "branch's own").rstrip("\n")
         return base, theirs, main
@@ -807,19 +816,17 @@ class RandomMigrateTest(unittest.TestCase):
             repo = make_repo(tmp, ["0: empty"], HEADER)
             os.rmdir(os.path.join(repo, *followups.FOLLOWUPS_DIR))
             old = os.path.join(repo, followups.OLD_FILE)
-            join = lambda rows: HEADER + "".join(
-                rows[i] + "\n" for i in sorted(rows, key=followups.number_order))
-            write_file(old, join(base))
+            write_file(old, single_file(base))
             git(repo, "add", "-A")
             git(repo, "commit", "-q", "-m", "1: the single file")
             git(repo, "checkout", "-q", "-b", "work")
-            write_file(old, join(theirs))
+            write_file(old, single_file(theirs))
             git(repo, "add", "-A")
             git(repo, "commit", "-q", "-m", "2: rows")
             git(repo, "checkout", "-q", "main")
             git(repo, "rm", "-q", followups.OLD_FILE)
             write_rows(os.path.join(repo, *followups.FOLLOWUPS_DIR),
-                       join(main))
+                       single_file(main))
             git(repo, "add", "-A")
             git(repo, "commit", "-q", "-m", "3: the split")
             git(repo, "checkout", "-q", "work")
@@ -845,7 +852,7 @@ class RandomMigrateTest(unittest.TestCase):
             if clashes:
                 self.assertEqual(1, code, why)
                 for i in clashes:
-                    self.assertIn(i, err.getvalue(), why)
+                    self.assertIn("- %s " % i, err.getvalue(), why)
                 self.assertTrue(os.path.exists(old), why)
             else:
                 self.assertEqual(0, code, why)
@@ -857,7 +864,7 @@ class RandomMigrateTest(unittest.TestCase):
                 elif i in theirs and theirs[i] != base.get(i):
                     expected = theirs[i]
                 else:
-                    expected = main[i] if i in main else theirs[i]
+                    expected = main[i]
                 self.assertEqual(expected, held.get(i), "%s: %s" % (i, why))
 
     def test_no_row_of_either_side_is_lost_or_overwritten(self):
