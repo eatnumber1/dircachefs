@@ -37,6 +37,20 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
+# A download with no sha256 is fetched again, not served from Bazel's
+# repository cache by URL (F895): the fresh-index fix relies on it, and this
+# is the guard against a Bazel upgrade changing it. Host-side.
+py_test(
+    name = "download_cache_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["download_cache_test.py"],
+    args = ["$(location @download_probe//:observed.txt)"],
+    data = ["@download_probe//:observed.txt"],
+    main = "download_cache_test.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
 # A tampered index and a tampered apk are refused, a package missing from the
 # branch fails with a clear message, and a real signed package (the apk
 # @alpine_busybox fetched, kept by keep_apks) verifies against the checked-in
