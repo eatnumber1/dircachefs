@@ -1258,6 +1258,40 @@ class BazelCacheTest(unittest.TestCase):
         self.assertIn("Read or Grep", sentence)
 
 
+class BazelCacheIsNotGuardedTest(unittest.TestCase):
+    """F857: a command on the Bazel cache is no rule's business.
+
+    Every incident behind the old rule (F256, F272) was a read or a copy-out
+    that hit a permission prompt; a write costs only a rebuild.
+    """
+
+    def test_a_read_of_a_cache_path_is_allowed(self):
+        for command in (
+                "cat ~/.cache/bazel/_bazel_russ/abc/x",
+                "cat bazel-testlogs/tools/foo_test/test.log",
+                "head -5 bazel-testlogs/a/test.log",
+                "grep -r foo bazel-testlogs/",
+                "grep 'bazel-testlogs' tools/agents/foreman.py",
+                "find ~/.cache/bazel -name x",
+                "ls $HOME/.cache/bazel",
+                "cp ~/.cache/bazel/x .review/x.dat",
+                "cd ~/.cache/bazel && ls",
+                'bash -c "cat ~/.cache/bazel/x"',
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(decide(command), [])
+
+    def test_a_write_to_a_cache_path_is_allowed(self):
+        for command in ("rm ~/.cache/bazel/x", "echo x > ~/.cache/bazel/y",
+                        "mv ~/.cache/bazel/x /tmp/x"):
+            with self.subTest(command=command):
+                self.assertEqual(decide(command), [])
+
+    def test_the_rule_is_gone_from_the_hook(self):
+        self.assertNotIn("rule-no-bash-bazel-cache", bash_guard.RULE_FILE)
+        self.assertNotIn("rule-no-bash-bazel-cache", bash_guard.RULE_SUMMARY)
+
+
 class DirectTestRunTest(unittest.TestCase):
 
     def test_the_message_points_to_bazel_test(self):

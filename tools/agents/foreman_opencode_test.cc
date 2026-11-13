@@ -159,11 +159,9 @@ TEST(OpencodeCommandTest, TheWebToolsAreAllowedToWriteAndReadOnlyRuns) {
   }
 }
 
-// A prompt line did not stop four workers from copying a log out of
-// bazel-testlogs. The patterns match the command text; opencode takes the
-// last matching rule (https://opencode.ai/docs/permissions/), so the
-// catch-all comes first.
-TEST(OpencodeCommandTest, ABashCommandNamingTheBazelCacheIsDenied) {
+// Shell commands are not restricted (F857): the Bazel cache is no rule's
+// business, so the only rule on bash is the catch-all.
+TEST(OpencodeCommandTest, ABashCommandNamingTheBazelCacheIsAllowed) {
   OpencodeBackend backend("/opt/bin/opencode");
   ASSERT_OK_AND_ASSIGN(TurnCommand command, backend.Command(Request()));
   google::protobuf::Struct config = Config(command);
@@ -174,17 +172,8 @@ TEST(OpencodeCommandTest, ABashCommandNamingTheBazelCacheIsDenied) {
                          .at("bash")
                          .struct_value()
                          .fields();
-  auto rule = [&bash](const std::string &pattern) {
-    auto found = bash.find(pattern);
-    return found == bash.end() ? std::string("none")
-                               : found->second.string_value();
-  };
-  EXPECT_EQ(rule("*"), "allow");
-  EXPECT_EQ(rule("*.cache/bazel*"), "deny");
-  EXPECT_EQ(rule("*bazel-testlogs*"), "deny");
-  std::string raw = Env(command.environment, "OPENCODE_CONFIG_CONTENT");
-  EXPECT_LT(raw.find("\"*\":\"allow\",\"*.cache/bazel*\""),
-            raw.find("\"*bazel-testlogs*\""));
+  ASSERT_EQ(bash.size(), 1);
+  EXPECT_EQ(bash.at("*").string_value(), "allow");
 }
 
 TEST(OpencodeCommandTest, ASmallModelCallCannotReachAnotherProvider) {
