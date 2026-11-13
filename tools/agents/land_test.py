@@ -484,7 +484,8 @@ class LandTest(LandFixture):
 
     def test_a_dry_run_reports_what_step_1_refuses(self):
         # F867: the checks of main's land that need no review, run before
-        # one is asked for: the F853 deletion of the ledger, found at step 1.
+        # one is asked for: a step-1 refusal (lost followups rows), found
+        # before any review.
         self.followup_rows(["F5"], ["F6"])
         self.issue("F6")
         git(self.lane, "rm", "-q", "docs/plan/followups.tsv")
@@ -509,7 +510,25 @@ class LandTest(LandFixture):
         self.assertIn("dry run", out)
         self.assertEqual(self.ran(), [])
         self.assertEqual(git(self.lane, "rev-parse", "HEAD"), tip)
-        self.assertFalse(self.lock_is_taken())
+        # land_lock prints how long it held the lock, on every pass through
+        # it: a dry run never takes it.
+        self.assertNotIn("land lock", out)
+
+    def test_a_dry_run_refuses_a_moved_main_and_does_not_regate(self):
+        # Dry run changes nothing: a main that moved is a refusal, not the
+        # rebase and the hand over a land answers it with.
+        write(os.path.join(self.main, "later.txt"), "x\n")
+        git(self.main, "add", "-A")
+        git(self.main, "commit", "-q", "-m", "1.3: main moves")
+        tip = git(self.lane, "rev-parse", "HEAD")
+
+        code, out, err = self.land(dry_run=True)
+
+        self.assertEqual(code, 1)
+        self.assertIn("not an ancestor", err)
+        self.assertEqual(git(self.lane, "rev-parse", "HEAD"), tip)
+        self.assertEqual(self.execs, [])
+        self.assertEqual(self.ran(), [])
 
     def row_files(self, repo, ids, what="z"):
         """One file per row under docs/plan/followups/ (F853)."""
