@@ -32,6 +32,64 @@ MODEL = [
     "MClitmus.tla",
 ] + DCFS_MODULES
 
+# Horizon-aware admission: expected counterexamples precede policy changes.
+[
+    tlc_test(
+        name = "admission_candidate%s_test" % suffix,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_admission_candidate%s.cfg" % suffix,
+        spec = "MC_admission_placement.tla",
+        srcs = ["admission_placement.tla"],
+    )
+    for suffix in ["", "_quantization", "_inheritance", "_reset", "_shared"]
+]
+
+tlc_test(
+    name = "known_bug_admission_inheritance_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_inheritance.cfg",
+    spec = "MC_admission_placement.tla",
+    srcs = ["admission_placement.tla"],
+    expect_violation = "Invariant Inheritance is violated",
+)
+
+tlc_test(
+    name = "known_bug_admission_greedy_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_greedy.cfg",
+    spec = "MC_admission_placement.tla",
+    srcs = ["admission_placement.tla"],
+    expect_violation = "Invariant NoAvoidableWaste is violated",
+)
+
+tlc_test(
+    name = "known_bug_admission_current_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_current.cfg",
+    spec = "MC_admission_placement.tla",
+    srcs = ["admission_placement.tla"],
+    expect_violation = "Temporal properties were violated",
+)
+
+tlc_test(
+    name = "known_bug_admission_quantization_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_quantization.cfg",
+    spec = "MC_admission_placement.tla",
+    srcs = ["admission_placement.tla"],
+    expect_violation = "Invariant CeilingSafe is violated",
+)
+
 # The real model. MC_small: every request kind and invariant, today's
 # kernel locking. MC_liveness: RecoveryTerminates. Timeout of small_test:
 # 1,942,244 distinct states since D's entries clock (eseq; 1,869,733
