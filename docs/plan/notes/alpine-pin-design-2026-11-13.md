@@ -4,13 +4,13 @@
 
 `alpine_package` took its package list from a separate repository,
 `@alpine_index`, which downloaded the branch's signed APKINDEX files once and
-kept them. Bazel re-runs a repository rule only when its inputs change, so a
-lane kept the index it fetched first. On 2026-11-13 lane-34's cached index
-named `git-2.54.0-r0.apk`; the mirror had only `git-2.54.1-r0.apk`, and
-`//tools/... --config=fast` failed with a repository fetch error on that apk
-(Main msg 416). Any lane whose cached index outlived a build on the mirror fails
-the same way, and two lanes on one commit can hold different Alpine builds
-depending on when each last fetched.
+kept them. Bazel re-fetches a repository only if its definition has changed (its
+docs, as the fact check read them), so a lane kept the index it fetched first.
+On 2026-11-13 lane-34's cached index named `git-2.54.0-r0.apk`; the mirror had
+only `git-2.54.1-r0.apk`, and `//tools/... --config=fast` failed with a
+repository fetch error on that apk (Main msg 416). Any lane whose cached index
+outlived a build on the mirror fails the same way, and two lanes on one commit
+can hold different Alpine builds depending on when each last fetched.
 
 Unblock for a lane (done; the old command, `@alpine_index` no longer exists):
 `bazel fetch --force --repo=@alpine_index`.
@@ -50,16 +50,18 @@ attribute are gone; `MODULE.bazel` names the branch once, `ALPINE_BRANCH`.
 If an apk download still fails the message says to check the network and the
 mirror and to fetch again; there is no retry.
 
-Property: a fetch's resolution cannot name a build the mirror dropped before
-the fetch began. No model in `formal/`: the rule
-[formal model everything](/docs/rules/process/formal-model-everything.md)
-covers what is stateful or concurrent in our components
-(`tools/repo_shape_models.txt` has no row for `third_party/alpine`); the change
-removes a stored artifact and adds none, and the repository cache is Bazel's.
+Property: a fetch's resolution cannot name a build the mirror dropped before the
+fetch began. No model in `formal/`, which is my judgment: the rule [formal model
+everything](/docs/rules/process/formal-model-everything.md) covers what is
+stateful or concurrent in our components, and calls a stateful component missing
+from the registry a gap nobody can see (`tools/repo_shape_models.txt` has no row
+for `third_party/alpine`); I judged that the change removes a stored artifact
+and adds none, and that the repository cache is Bazel's.
 
 Check against the intent: requirement 1 and 2 by construction (no index
-repository exists to keep); 3 by the diff (no new attribute but `branch`
-moving, no hash, no mirror, no loop); 4 unchanged code paths in `apk.py`.
+repository exists to keep); 3 by the diff (no new kind of attribute: `branch`
+and `repos` move from `alpine_index` to `alpine_package`; no hash, no new
+mirror, no loop); 4 unchanged code paths in `apk.py`.
 
 Residue, stated: two `alpine_package` repositories fetched at different times
 may take different builds of one library. Each tree is self-consistent, within
@@ -68,7 +70,10 @@ the series, and russ's rule accepts the series moving.
 ## Other stores checked against the same test (russ's reason)
 
 - Package repositories in Bazel's output base: unpacked trees, needing no mirror
-  after the fetch; a refetch resolves again.
+  after the fetch; a refetch resolves again. With `keep_apks` a repository also
+  keeps the downloaded apks under `apks/` and exports them (`:apks`, used by the
+  busybox and bubblewrap repositories): a stored Alpine version like the tree,
+  fetched in the same fetch, and not read by a later fetch.
 - `index.json` and `resolved.json` in a package repository: `index.json` is
   written and read in the same fetch to resolve, and no later fetch reads a
   stored one (each writes its own first). `resolved.json` is watched by the
@@ -80,10 +85,12 @@ the series, and russ's rule accepts the series moving.
   live index, so (the `osv` job's comment in `ci.yml` says "what the test jobs
   download: the Alpine packages among them" and the cache comment at its top
   says "Alpine packages, the kernel sources"), a cached repository cache holds
-  only what the fetch downloads; I do not know whether it holds an APKINDEX. The
-  freshness of the fix depends on Bazel not serving the APKINDEX or an apk from
-  the repository cache by URL when no sha256 is given (see "The cache
-  invariant").
+  only what the fetch downloads; I do not know whether it holds an APKINDEX.
+  `ci.yml` also says the repository cache is keyed by `MODULE.bazel.lock` alone
+  and that a lock-file change restores the newest older copy, so it carries
+  state across commits. The freshness of the fix depends on Bazel not serving
+  the APKINDEX or an apk from the repository cache by URL when no sha256 is
+  given (see "The cache invariant").
 
 ## The cache invariant
 
@@ -110,27 +117,30 @@ fetch read `two`:
 DEBUG: /home/russ/Sources/dircachefs/lanes/lane-17/.review/dl_exp/ws/r.bzl:3:10: DOWNLOADED: two
 ```
 
-With the file `three`, a `bazel fetch --repo=@r` without `--force` ran no rule
-at all (no `DOWNLOADED` line in `-3-unforced.txt`), which is the old failure's
-cause and why the index is now fetched inside the rule. A plain `http://` URL
-with no checksum is refused:
+After the file became `three` (the script set it; the capture holds the command
+and its output, not the file), a `bazel fetch --repo=@r` without `--force` ran
+no rule at all (no `DOWNLOADED` line in `-3-unforced.txt`), which is the old
+failure's cause and why the index is now fetched inside the rule. A plain
+`http://` URL with no checksum is refused:
 
 ```capture=docs/plan/notes/alpine-pin-design-2026-11-13/captures/download-no-checksum-4-plain-http.txt
 Error in download: java.io.IOException: No URLs left after removing plain http URLs due to missing checksum. Please provide either a checksum or an https download location.
 ```
 
-The guard: `//third_party/alpine:download_cache_test` reads
-`@download_probe//:observed.txt`, which downloads one `file://` URL twice in one
-fetch with the content changed between, and must read `one` then `two`. It is
-also red when the probe is made to pass the sha256 of `one` to both downloads (a
-one-off edit, not committed). The captures, in order: the edit
-(`cache-red-1-edit.txt`, a diff), the forced fetch of `@download_probe` with it
-(`-2-fetch.txt`), the `bazel test` run (`-3-test.txt`: FAILED, but Bazel's own
-output does not show the log) and the test's log, read by `cat` (`-4-log.txt`);
-`-0-version.txt` is `bazel --version`, 9.2.0, run after them in the same lane.
-The script that made them removed lines starting `WARNING` (`grep -v`) from the
-output and recorded the command's own exit status, not grep's; `-2-fetch.txt` is
-empty because nothing else was printed:
+The guard: `//third_party/alpine:download_cache_test` (it passes in the full
+run; the green run is not captured, and captures 1 and 2 are two separate
+fetches, not the one fetch of the probe) reads `@download_probe//:observed.txt`,
+which downloads one `file://` URL twice in one fetch with the content changed
+between, and must read `one` then `two`. It is also red when the probe is made
+to pass the sha256 of `one` to both downloads (a one-off edit, not committed).
+The captures, in order: the edit (`cache-red-1-edit.txt`, a diff), the forced
+fetch of `@download_probe` with it (`-2-fetch.txt`), the `bazel test` run
+(`-3-test.txt`: FAILED, but Bazel's own output does not show the log) and the
+test's log, read by `cat` (`-4-log.txt`); `-0-version.txt` is `bazel --version`,
+9.2.0, run after them in the same lane. The script that made them removed lines
+starting `WARNING` (`grep -v`) from the output and recorded the command's own
+exit status, not grep's; `-2-fetch.txt` is empty because nothing else was
+printed:
 
 ```capture=docs/plan/notes/alpine-pin-design-2026-11-13/captures/cache-red-4-log.txt
 AssertionError: 'one\none\n' != 'one\ntwo\n'
@@ -145,9 +155,10 @@ itself.
 
 ## Tests, first
 
-`download_cache_test` guards the cache invariant above. `fresh_index_test`
-(red on the old code: 13 failures; green now) pins that
-`MODULE.bazel` has no `alpine_index` and every `alpine_package` names its
-branch and no `index`. A repository rule cannot be unit-tested in Starlark
-here; the behavior (a fetch against a mirror that changed after an earlier
-fetch) needs a fixture mirror and is not written: F896.
+`download_cache_test` guards the cache invariant above. `fresh_index_test` (red
+on the old code: 13 failures, derived from the diff as one shared-index failure
+and 12 subtests, with no red run of the whole target captured; green in the last
+full run, not captured) pins that `MODULE.bazel` has no `alpine_index` and every
+`alpine_package` names its branch and no `index`. A repository rule cannot be
+unit-tested in Starlark here; the behavior (a fetch against a mirror that
+changed after an earlier fetch) needs a fixture mirror and is not written: F896.
