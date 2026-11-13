@@ -48,7 +48,9 @@
 //test/qemu:scsi_disks_test_bin
 //test/qemu:setid_diff_lib_copy_file_range
 //test/qemu:setid_diff_lib_fallocate
+//test/qemu:setid_diff_lib_otrunc
 //test/qemu:setid_diff_lib_punch
+//test/qemu:setid_diff_lib_truncate
 //test/qemu:setid_diff_lib_write
 //test/qemu:setid_diff_lib_zero
 //test/qemu:stacked_backing_test_bin

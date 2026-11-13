@@ -342,49 +342,6 @@ expect_stat acl-umask-dir-mode '%a' pub/umd 750
 # rest, truncate among them, each compared against the same operation on a
 # native directory (/tmp/native) and rechecked after drop_caches.
 
-NAT=/src/native
-mkdir -p "$NAT" "$MNT/pub/sgid_ops"
-chmod 0777 "$NAT" "$MNT/pub/sgid_ops"
-
-# Setup files in both native directory and mount. Files are owned by bob
-# (uid 1001) with group 2000 (which bob is not in). Under UNIX / Linux
-# semantics, an unprivileged owner outside the file's group drops the setgid bit
-# on modification.
-for op in truncate; do
-  echo "test-data-for-setgid-drop" >"$NAT/f_$op"
-  echo "test-data-for-setgid-drop" >"$MNT/pub/sgid_ops/f_$op"
-  chown 1001:2000 "$NAT/f_$op" "$MNT/pub/sgid_ops/f_$op"
-  chmod 02666 "$NAT/f_$op" "$MNT/pub/sgid_ops/f_$op"
-done
-
-# Execute operations as unprivileged bob (outside group 2000).
-expect_ok sgid-op-truncate bob "$TESTUTIL" truncate "$MNT/pub/sgid_ops/f_truncate" 4
-bob "$TESTUTIL" truncate "$NAT/f_truncate" 4
-
-# Compare each operation against native directory and backing tree.
-for op in truncate; do
-  nat_mode=$(stat -c '%a' "$NAT/f_$op")
-  mnt_mode=$(stat -c '%a' "$MNT/pub/sgid_ops/f_$op")
-  src_mode=$(stat -c '%a' "$SRC/pub/sgid_ops/f_$op")
-  if [ "$mnt_mode" = "$nat_mode" ] && [ "$src_mode" = "$nat_mode" ] && [ "$mnt_mode" = "666" ]; then
-    pass "sgid-$op-matches-native"
-  else
-    fail "sgid-$op-matches-native" "nat=$nat_mode mnt=$mnt_mode src=$src_mode"
-  fi
-done
-
-# Cold cache: recheck after drop_caches.
-drop_caches_quiesced
-for op in truncate; do
-  nat_mode=$(stat -c '%a' "$NAT/f_$op")
-  cold_mode=$(stat -c '%a' "$MNT/pub/sgid_ops/f_$op")
-  if [ "$cold_mode" = "$nat_mode" ]; then
-    pass "sgid-$op-cold-cache"
-  else
-    fail "sgid-$op-cold-cache" "nat=$nat_mode cold=$cold_mode"
-  fi
-done
-
 # --- setuid and setgid through passthrough --------------------------------
 #
 # Each case runs one write-family operation as one user on a file of a
@@ -463,8 +420,6 @@ sgid_op() {
   dir=$3
   file=$4
   case $op in
-  truncate) $who "$TESTUTIL" truncate "$dir/$file" 4 ;;
-  otrunc) $who sh -c ": >'$dir/$file'" ;;
   chown) $who "$TESTUTIL" lchown "$dir/$file" -1 -1 ;;
   chownheld) { $who "$TESTUTIL" lchown "$dir/$file" -1 -1; } 3>>"$dir/$file" ;;
   capchownheld)
@@ -503,19 +458,7 @@ sgid_check() {
 
 # name owner mode user op want
 SGID2B_CASES="
-suid-other-truncate 0:2000 6666 bob truncate 0:666
-sgid-other-truncate 0:2000 2666 bob truncate 0:666
 sgid-other-chown 0:2000 2666 bob chown 1:2666
-setuid-other-truncate 0:2000 4666 bob truncate 0:666
-setuid-other-otrunc 0:2000 4666 bob otrunc 0:666
-setuid-root-otrunc 0:2000 4666 root otrunc 0:4666
-suid-other-otrunc 0:2000 6666 bob otrunc 0:666
-sgid-gx-member-otrunc 0:2000 2776 alice otrunc 0:776
-setuid-nofsetid-truncate 0:2000 4666 nofsetid truncate 0:666
-sgid-nofsetid-otrunc 0:2000 2666 nofsetid otrunc 0:666
-suid-fsetid-truncate 0:2000 6666 fsetid truncate 0:6666
-suid-fsetid-otrunc 0:2000 6666 fsetid otrunc 0:6666
-sgid-fsetid-truncate 0:2000 2666 fsetid truncate 0:2666
 setuid-root-chownheld 0:2000 4666 root chownheld 0:666
 sgid-gx-root-chownheld 0:2000 2776 root chownheld 0:776
 sgid-root-chownheld 0:2000 2666 root chownheld 0:2666|0:666

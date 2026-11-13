@@ -108,7 +108,6 @@ test/qemu/guest/copy.sh 2
 test/qemu/guest/cost_lib.sh 8
 test/qemu/guest/crash.sh 1
 test/qemu/guest/create.sh 3
-test/qemu/guest/credentials.sh 1
 test/qemu/guest/destroy.sh 4
 test/qemu/guest/enospc_backing.sh 3
 test/qemu/guest/enospc_cache.sh 9

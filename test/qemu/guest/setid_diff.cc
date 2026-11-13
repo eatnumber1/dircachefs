@@ -399,6 +399,21 @@ absl::StatusOr<std::string> CopyFileRangeOutcome(std::string_view path) {
           .status());
 }
 
+// The truncate(2) of the truncate cases, by path, to the size credentials.sh's
+// sgid_ops case used.
+constexpr off_t kTruncateBytes = 4;
+
+absl::StatusOr<std::string> TruncateOutcome(std::string_view path) {
+  return Outcome(backing::Truncate(path, kTruncateBytes));
+}
+
+// The O_TRUNC open of the otrunc cases: the shell's ": >file", an open with
+// O_WRONLY | O_TRUNC and an immediate close. The open's status is the outcome,
+// as the shell's is; the close's is not checked.
+absl::StatusOr<std::string> OTruncOutcome(std::string_view path) {
+  return Outcome(syscalls::open(path, O_WRONLY | O_TRUNC).status());
+}
+
 // A version 2 file capability granting CAP_NET_RAW (struct vfs_cap_data,
 // include/uapi/linux/capability.h:74-80 (Linux v7.3-rc7)), the one
 // credentials.sh sets.
@@ -1076,8 +1091,11 @@ absl::StatusOr<std::string> RunOpOnSide(const CaseSpec &c, const Sides &sides) {
       return RunAsCaller(c.caller,
                          [&] { return CopyFileRangeOutcome(sides.op_path); });
     case OpKind::kTruncate:
+      return RunAsCaller(c.caller,
+                         [&] { return TruncateOutcome(sides.op_path); });
     case OpKind::kOTrunc:
-      return InternalErrorBuilder() << "operation not implemented";
+      return RunAsCaller(c.caller,
+                         [&] { return OTruncOutcome(sides.op_path); });
   }
   return InternalErrorBuilder() << "no such operation";
 }
