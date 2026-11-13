@@ -90,11 +90,11 @@ repository to go stale; the history is in
 are downloaded at different moments of the fetch, so a build the mirror drops
 between the two can still fail the apk download; the failure says so and asks to
 check the network and the mirror, or to fetch again. There is no retry loop.
-`download_cache_test` guards that a `file://` download with no sha256, made as
-`alpine.bzl` makes its downloads (not blocking), is fetched again within one
-fetch (it passes, and fails when a sha256 is given: captures in the design
-note). An `https://` URL, which production uses, and a re-fetch without
-`--force` are not guarded.
+`download_cache_test` guards that a `file://` download with no sha256, in both
+call shapes of `alpine.bzl` (blocking for the index, `block = False` for the
+apks), is fetched again within one fetch (it passes, and fails when a sha256 is
+given: captures in the design note). An `https://` URL, which production uses,
+and a re-fetch without `--force` are not guarded.
 
 CI does not restore the Alpine package trees: `ci.yml` restores a disk cache
 (with `~/.cache/bazelisk`), a repository cache and the extracted

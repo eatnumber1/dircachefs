@@ -1,7 +1,7 @@
 command: cat /home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/execroot/_main/bazel-out/k8-fastbuild/testlogs/third_party/alpine/download_cache_test/test.log
 cwd: /home/russ/Sources/dircachefs/lanes/lane-17
 exit: 0
-date: 2026-11-13T12:20:53-08:00
+date: 2026-11-13T12:28:37-08:00
 ---
 exec ${PAGER:-/usr/bin/less} "$0" || exit 1
 Executing tests from //third_party/alpine:download_cache_test

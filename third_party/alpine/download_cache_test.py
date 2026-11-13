@@ -4,16 +4,16 @@
 The fresh-index fix (alpine.bzl) downloads the APKINDEX and the apks with no
 sha256 and relies on Bazel not serving such a download from its repository
 cache by URL: a hit by URL would bring back an index naming a build the mirror
-had dropped (F895). The repository @download_probe
-(download_probe.bzl) downloads one file:// URL twice in one fetch,
-changing the file between the downloads, and records what it read. Bazel's
-docs say "By default caching uses the checksum (`sha256` or `integrity`)"
+had dropped (F895). The repository @download_probe (download_probe.bzl)
+downloads one file:// URL twice in one fetch, changing the file between the
+downloads, and records what it read. Bazel's docs say "By default caching uses
+the checksum (`sha256` or `integrity`)"
 (https://bazel.build/rules/lib/builtins/repository_ctx#download) but not what
-happens with none; this test is the guard against a Bazel upgrade changing
-it. It guards only a file:// URL within one fetch, downloaded the way
-alpine.bzl does (no sha256, block = False): an https URL and a re-fetch
-without --force are not guarded (docs/plan/notes/alpine-pin-design-2026-11-13.md,
-"The cache invariant").
+happens with none; this test is the guard against a Bazel upgrade changing it.
+It guards only a file:// URL within one fetch, downloaded in both call shapes
+of alpine.bzl (no sha256; blocking and `block = False`): an https URL and a
+re-fetch without --force are not guarded
+(docs/plan/notes/alpine-pin-design-2026-11-13.md, "The cache invariant").
 
 Usage: download_cache_test.py OBSERVED
 """
@@ -23,12 +23,12 @@ import unittest
 
 
 class DownloadCacheTest(unittest.TestCase):
-    """The second download of the same URL returns the changed content."""
+    """The second download of one URL, in each shape, sees the new content."""
 
     def test_a_file_download_with_no_sha256_is_fetched_again(self):
         with open(sys.argv[1], encoding='utf-8') as f:
             observed = f.read()
-        self.assertEqual(observed, 'one\ntwo\n')
+        self.assertEqual(observed, 'one\ntwo\none\ntwo\n')
 
 
 if __name__ == '__main__':

@@ -1,16 +1,19 @@
 command: diff -u /tmp/probe.orig third_party/alpine/download_probe.bzl
 cwd: /home/russ/Sources/dircachefs/lanes/lane-17
 exit: 1
-date: 2026-11-13T12:20:53-08:00
+date: 2026-11-13T12:28:37-08:00
 ---
---- /tmp/probe.orig	2026-11-13 12:20:53.917378301 -0800
-+++ third_party/alpine/download_probe.bzl	2026-11-13 12:20:53.925378364 -0800
-@@ -17,7 +17,7 @@
-         rctx.file("source.txt", content)
-         
-         # The call shape of alpine.bzl: no sha256, not blocking, then wait.
--        rctx.download(url, "download%d.txt" % index, block = False).wait()
-+        rctx.download(url, "download%d.txt" % index, sha256 = "2c8b08da5ce60398e1f19af0e5dccc744df274b826abe585eaba68c525434806", block = False).wait()
- 
-         observed += rctx.read("download%d.txt" % index)
+--- /tmp/probe.orig	2026-11-13 12:28:37.882176561 -0800
++++ third_party/alpine/download_probe.bzl	2026-11-13 12:28:37.909176790 -0800
+@@ -19,9 +19,9 @@
+             name = "%s%d.txt" % (shape, index)
+             rctx.file("source.txt", content)
+             if shape == "blocking":
+-                rctx.download(url, name)
++                rctx.download(url, name, sha256 = "2c8b08da5ce60398e1f19af0e5dccc744df274b826abe585eaba68c525434806")
+             else:
+-                rctx.download(url, name, block = False).wait()
++                rctx.download(url, name, sha256 = "2c8b08da5ce60398e1f19af0e5dccc744df274b826abe585eaba68c525434806", block = False).wait()
+             observed += rctx.read(name)
      rctx.file("observed.txt", observed)
+     rctx.file("BUILD.bazel", 'exports_files(["observed.txt"])\n')

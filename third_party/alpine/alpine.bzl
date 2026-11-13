@@ -15,12 +15,13 @@ fails a test or a job. No package version appears in our tree.
 `alpine_package` downloads the branch's signed APKINDEX.tar.gz files and
 verifies them against the checked-in Alpine keys, in the same fetch that
 downloads the apks (F895): it never resolves against an index fetched earlier,
-because Alpine does not have long-lived versions (russ, 2026-11-13; README.md) and an index that outlives its builds can name apks the mirror
-no longer has. It takes the branch's current
-version of each named package (and, with `closure`, of
-everything it depends on), downloads the apks, checks each one's signature,
-the index's checksum of its control segment and its data hash, and unpacks
-it under `root/`. `resolved.json` in each repository lists what was taken.
+because Alpine does not have long-lived versions (russ, 2026-11-13; README.md)
+and an index that outlives its builds can name apks the mirror no longer has.
+It takes the branch's current version of each named package (and, with
+`closure`, of everything it depends on), downloads the apks, checks each one's
+signature, the index's checksum of its control segment and its data hash, and
+unpacks it under `root/`. `resolved.json` in each repository lists what was
+taken.
 All the work is done by apk.py with the hermetic interpreter from
 rules_python (no host tools). Nothing is recorded in MODULE.bazel.lock.
 
@@ -34,7 +35,7 @@ directory, from a sandbox and from a runfiles tree alike; a genrule lists
 `:root` next to the tool. `env` and `args` (with `{root}` for the tree's
 absolute path) are set and passed for every tool of the repository.
 
-Bazel re-runs a repository rule only when its inputs change, so a
+Bazel only re-fetches a repository if its definition has changed, so a
 developer keeps the tree they fetched until `bazel fetch --force
 --repo=@alpine_NAME` (see README.md); a fresh checkout or CI run fetches
 the branch's current packages. A refetch downloads its own index again and
