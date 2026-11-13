@@ -111,12 +111,12 @@ packages. A developer and CI may therefore differ within the series. On the
 weekly schedule `fast` and the jobs that need it are skipped (`ci.yml`: the
 `fast` job has its `if:` on the event name; presubmit, coverage, reproducible,
 mutation-changed, full, xfstests, asan and ubsan have `needs: fast`; of `osv`,
-`noisy` and `sanitizers-weekly` none has `needs: fast`; `osv` has no `if:`, and
-`noisy` and `sanitizers-weekly` have an `if:` that admits the schedule, so all
-three run on it, and `osv` fetches the Alpine packages (see its comment)); the
-comments of the `osv` and `noisy` jobs in `ci.yml` say what each does with a
-failure, and an Alpine update that breaks a test may show on the next push, in
-`osv`, in `noisy`'s report or in `sanitizers-weekly`.
+`noisy` and `sanitizers-weekly` none has `needs: fast`; `osv` has no job-level
+`if:`, and `noisy` and `sanitizers-weekly` have an `if:` that admits the
+schedule, so all three run on it, and `osv` fetches the Alpine packages (see its
+comment)); the comments of the `osv` and `noisy` jobs in `ci.yml` say what each
+does with a failure, and an Alpine update that breaks a test may show on the
+next push, in `osv`, in `noisy`'s report or in `sanitizers-weekly`.
 
 Nothing here is recorded in `MODULE.bazel.lock` (`--lockfile_mode=error`): the
 rules are `use_repo_rule` repositories, and the build runs with
@@ -155,9 +155,9 @@ Alpine keeps it, and does a fetch depend on it?
 Edit `ALPINE_BRANCH` in `MODULE.bazel` (a release is listed at
 <https://alpinelinux.org/releases/>; Alpine's releases page says main is
 typically supported for 2 years and community until the next stable release, so
-a branch change is due about every year or two). Then run the suite: changing
-the attribute should refetch every package repository (expected, since the
-definition changes; not shown here).
+a branch change is due about every year or two, an estimate). Then run the
+suite: changing the attribute should refetch every package repository (expected,
+since the definition changes; not shown here).
 
 ## The keys
 

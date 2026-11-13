@@ -23,9 +23,8 @@ py_library(
     imports = ["."],
 )
 
-# No package repository resolves against an index fetched earlier (F895):
-# MODULE.bazel has no shared index repository and each alpine_package names
-# its branch. Host-side.
+# Pins the text of MODULE.bazel (F895): no shared index repository and each
+# alpine_package names its branch. The behavior is F896's. Host-side.
 py_test(
     name = "fresh_index_test",
     size = "small",

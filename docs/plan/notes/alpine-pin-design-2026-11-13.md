@@ -52,12 +52,13 @@ If an apk download still fails the message says to check the network and the
 mirror and to fetch again; there is no retry.
 
 Property: a fetch's resolution cannot name a build the mirror dropped before the
-fetch began. No model in `formal/`, which is the author's judgment: the rule
-[formal model everything](/docs/rules/process/formal-model-everything.md) covers
-what is stateful or concurrent in our components, and calls a stateful component
-missing from the registry a gap nobody can see (`tools/repo_shape_models.txt`
-has no row for `third_party/alpine`); the author judged that the change removes
-a stored artifact and adds none, and that the repository cache is Bazel's.
+fetch began. No model in `formal/`, which is Hoare's judgment (2026-11-13, not
+reviewed by russ): the rule [formal model
+everything](/docs/rules/process/formal-model-everything.md) covers what is
+stateful or concurrent in our components, and calls a stateful component missing
+from the registry a gap nobody can see (`tools/repo_shape_models.txt` has no row
+for `third_party/alpine`); Hoare judged that the change removes a stored
+artifact and adds none, and that the repository cache is Bazel's.
 
 Check against the intent: requirement 1 and 2 by construction (no index
 repository exists to keep); 3 by the diff (no new kind of attribute: `branch`
@@ -185,8 +186,8 @@ scheme test.
 
 The file's other cache read, `downloadCache.getBytes` (:414-417), is also
 reachable only with a checksum. `DownloadCache.java` (`.../repository/cache/`)
-was read only as a WebFetch summary by a model, unverified, which agrees with
-what is said below: the cache key is the SHA-256 of the content, with the
+was read only as a WebFetch summary by a model, unverified, which says: for the
+no-checksum put (:359) the cache key is the SHA-256 of the content, with the
 canonicalId as a marker checked only when it is non-empty.
 `RepositoryCache.java` was not read.
 
@@ -205,10 +206,10 @@ cache is enabled), and nothing reads it by URL, so a stored index is state no
 later fetch reads. Omitting the sha256 is what the design depends on, and the
 `repository_ctx.download` docs warn about it (the page says it is a security
 risk to omit the SHA-256 as remote files can change, and that the build is at
-best non-hermetic). That is decided, not overlooked: the index is verified
-against the checked-in Alpine keys and each apk against its signature and the
-index's checksums, and being non-hermetic within the branch is what russ's rule
-asks for.
+best non-hermetic). Hoare's reading, 2026-11-13, of russ's ruling of the same
+day: the index is verified against the checked-in Alpine keys and each apk
+against its signature and the index's checksums, and being non-hermetic within
+the branch is what russ's rule asks for.
 
 ## Tests, first
 
