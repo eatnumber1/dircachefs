@@ -90,16 +90,17 @@ repository to go stale; the history is in
 are downloaded at different moments of the fetch, so a build the mirror drops
 between the two can still fail the apk download; the failure says so and asks to
 check the network and the mirror, or to fetch again. There is no retry loop.
-`download_cache_test` is meant to show that a download with no sha256 is fetched
-again for a `file://` URL within one fetch (it passes; the green run is not
-captured, the red run with a sha256 is); an `https://` URL and a re-fetch
-without `--force` are not shown.
+`download_cache_test` guards that a `file://` download with no sha256, made as
+`alpine.bzl` makes its downloads (not blocking), is fetched again within one
+fetch (it passes, and fails when a sha256 is given: captures in the design
+note). An `https://` URL, which production uses, and a re-fetch without
+`--force` are not guarded.
 
 CI does not restore the Alpine package trees: `ci.yml` restores a disk cache
 (with `~/.cache/bazelisk`), a repository cache and the extracted
 `+llvm_distribution+dcfs_llvm`, none of them the unpacked Alpine repositories
 (the repository cache may hold the apks: whether it does, with no sha256 on
-them, is not known). It so tests the branch's current packages. A developer and
+them, is not known). It tests the branch's current packages. A developer and
 CI may therefore differ within the series. On the weekly schedule `fast` and the
 jobs that need it are skipped (`ci.yml`, `if: github.event_name != 'schedule'`);
 the comments of the `osv` and `noisy` jobs in `ci.yml` say what each does with a

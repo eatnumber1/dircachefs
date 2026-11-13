@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""A download with no sha256 is fetched again, not served by URL (F895).
+"""A file:// download with no sha256 is fetched again, not served by URL (F895).
 
 The fresh-index fix (alpine.bzl) downloads the APKINDEX and the apks with no
 sha256 and relies on Bazel not serving such a download from its repository
@@ -10,8 +10,9 @@ changing the file between the downloads, and records what it read. Bazel's
 docs say "By default caching uses the checksum (`sha256` or `integrity`)"
 (https://bazel.build/rules/lib/builtins/repository_ctx#download) but not what
 happens with none; this test is the guard against a Bazel upgrade changing
-it. It shows only a file:// URL within one fetch: https and a re-fetch
-without --force are not shown (docs/plan/notes/alpine-pin-design-2026-11-13.md,
+it. It guards only a file:// URL within one fetch, downloaded the way
+alpine.bzl does (no sha256, block = False): an https URL and a re-fetch
+without --force are not guarded (docs/plan/notes/alpine-pin-design-2026-11-13.md,
 "The cache invariant").
 
 Usage: download_cache_test.py OBSERVED
@@ -24,7 +25,7 @@ import unittest
 class DownloadCacheTest(unittest.TestCase):
     """The second download of the same URL returns the changed content."""
 
-    def test_a_download_with_no_sha256_is_not_served_by_url(self):
+    def test_a_file_download_with_no_sha256_is_fetched_again(self):
         with open(sys.argv[1], encoding='utf-8') as f:
             observed = f.read()
         self.assertEqual(observed, 'one\ntwo\n')

@@ -37,9 +37,9 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# A download with no sha256 is fetched again, not served from Bazel's
-# repository cache by URL (F895): the fresh-index fix relies on it, and this
-# is the guard against a Bazel upgrade changing it. Host-side.
+# A file:// download with no sha256 is fetched again, not served from Bazel's
+# repository cache by URL (F895): the fresh-index fix relies on that for an
+# https URL, which this does not guard. Host-side.
 py_test(
     name = "download_cache_test",
     size = "small",

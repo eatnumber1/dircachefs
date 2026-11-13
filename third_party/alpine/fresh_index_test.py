@@ -1,11 +1,8 @@
 # SPDX-License-Identifier: MIT
 """No Alpine package is resolved against an index fetched earlier (F895).
 
-On 2026-11-13 lane-34's cached `@alpine_index` named git-2.54.0-r0.apk, which
-Alpine's mirror no longer had, and `@alpine_lane_git` failed on it: a package
-repository resolved against an index repository fetched at another time. A
-package repository fetches the signed index itself, in the same fetch that
-downloads its apks, so what it resolves is what the mirror has now. This test
+A package repository fetches the signed index itself, in the same fetch that
+downloads its apks (docs/plan/notes/alpine-pin-design-2026-11-13.md). This test
 pins that shape in MODULE.bazel: no shared index repository, and every
 `alpine_package` call names the branch it resolves against.
 

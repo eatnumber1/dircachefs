@@ -311,9 +311,9 @@ use_repo(pip, "embeddings_pip")
 
 alpine_package = use_repo_rule("//third_party/alpine:alpine.bzl", "alpine_package")
 
-# Test-only: records that a download with no sha256 is not served by URL from Bazel's
-# repository cache, which the alpine_package fetch relies on (F895;
-# //third_party/alpine:download_cache_test).
+# Test-only: records that a file:// download with no sha256 is not served by
+# URL from Bazel's repository cache; the alpine_package fetch relies on that
+# for https, which this does not guard (F895; download_cache_test).
 download_probe = use_repo_rule(
     "//third_party/alpine:download_probe.bzl",
     "download_probe",

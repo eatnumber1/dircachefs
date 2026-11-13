@@ -15,8 +15,7 @@ fails a test or a job. No package version appears in our tree.
 `alpine_package` downloads the branch's signed APKINDEX.tar.gz files and
 verifies them against the checked-in Alpine keys, in the same fetch that
 downloads the apks (F895): it never resolves against an index fetched earlier,
-because Alpine does not have long-lived versions (russ's reason, in
-README.md) and an index that outlives its builds can name apks the mirror
+because Alpine does not have long-lived versions (russ, 2026-11-13; README.md) and an index that outlives its builds can name apks the mirror
 no longer has. It takes the branch's current
 version of each named package (and, with `closure`, of
 everything it depends on), downloads the apks, checks each one's signature,
@@ -38,8 +37,8 @@ absolute path) are set and passed for every tool of the repository.
 Bazel re-runs a repository rule only when its inputs change, so a
 developer keeps the tree they fetched until `bazel fetch --force
 --repo=@alpine_NAME` (see README.md); a fresh checkout or CI run fetches
-the branch's current packages. A refetch resolves again, never from a stored
-index.
+the branch's current packages. A refetch downloads its own index again and
+resolves against that.
 """
 
 _MIRROR = "https://dl-cdn.alpinelinux.org/alpine"

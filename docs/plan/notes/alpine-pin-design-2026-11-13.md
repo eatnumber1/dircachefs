@@ -99,10 +99,9 @@ repository fetch, not served from Bazel's repository cache by URL.
 
 What the docs say: Bazel's `repository_ctx.download` page
 (https://bazel.build/rules/lib/builtins/repository_ctx#download) says "By
-default caching uses the checksum (`sha256` or `integrity`)". I did not read
-the page: my fetch was refused by the quota admission. The style review of
-this change read it and gave the quote; the fact check verifies it. In that
-reading the page does not say what happens with no checksum.
+default caching uses the checksum (`sha256` or `integrity`)". The fact check
+read the page and confirmed the quote; the page does not say what happens with
+no checksum.
 
 What was tried: Bazel 9.2.0 (the pin in `.bazelversion`; the capture
 `download-no-checksum-0-version.txt` records it), a throwaway workspace under
@@ -127,20 +126,22 @@ failure's cause and why the index is now fetched inside the rule. A plain
 Error in download: java.io.IOException: No URLs left after removing plain http URLs due to missing checksum. Please provide either a checksum or an https download location.
 ```
 
-The guard: `//third_party/alpine:download_cache_test` (it passes in the full
-run; the green run is not captured, and captures 1 and 2 are two separate
-fetches, not the one fetch of the probe) reads `@download_probe//:observed.txt`,
-which downloads one `file://` URL twice in one fetch with the content changed
-between, and must read `one` then `two`. It is also red when the probe is made
-to pass the sha256 of `one` to both downloads (a one-off edit, not committed).
-The captures, in order: the edit (`cache-red-1-edit.txt`, a diff), the forced
-fetch of `@download_probe` with it (`-2-fetch.txt`), the `bazel test` run
-(`-3-test.txt`: FAILED, but Bazel's own output does not show the log) and the
-test's log, read by `cat` (`-4-log.txt`); `-0-version.txt` is `bazel --version`,
-9.2.0, run after them in the same lane. The script that made them removed lines
-starting `WARNING` (`grep -v`) from the output and recorded the command's own
-exit status, not grep's; `-2-fetch.txt` is empty because nothing else was
-printed:
+The guard: `//third_party/alpine:download_cache_test` reads
+`@download_probe//:observed.txt`, which downloads one `file://` URL twice in one
+fetch, with no sha256 and with `block = False` and `wait()` (the call shape of
+`alpine.bzl`, which uses an `https://` URL), the content changed between, and
+must read `one` then `two`. It passes (`cache-green-1-test.txt`,
+`cache-green-2-log.txt`: the command and the test's log). It is red when the
+probe is made to pass the sha256 of `one` to both downloads (a one-off edit, not
+committed). The captures, in order: the edit (`cache-red-1-edit.txt`, a diff),
+the forced fetch of `@download_probe` with it (`-2-fetch.txt`), the `bazel test`
+run (`-3-test.txt`: FAILED, but Bazel's own output does not show the log) and
+the test's log, read by `cat` (`-4-log.txt`); `cache-0-version.txt` is
+`bazel --version`, 9.2.0, run after them in the same lane. The script that made
+them removed lines starting `WARNING` (`grep -v`) from the output and recorded
+the command's own exit status, not grep's; `cache-red-2-fetch.txt` is empty
+because nothing else was printed. The probe guards a `file://` URL only; an
+`https://` URL is not guarded:
 
 ```capture=docs/plan/notes/alpine-pin-design-2026-11-13/captures/cache-red-4-log.txt
 AssertionError: 'one\none\n' != 'one\ntwo\n'
@@ -148,17 +149,15 @@ AssertionError: 'one\none\n' != 'one\ntwo\n'
 
 `@download_probe` is registered with `dev_dependency = True` (the keyword of the
 repo-rule call; when I passed it to `use_repo_rule`, Bazel refused it, and the
-docs list no such parameter there). The probe uses blocking downloads; the
-production rule uses `block = False`, not shown. Not shown: an `https://` URL
-and a re-fetch without `--force`. F896 keeps the fixture-mirror test of the rule
-itself.
+docs list no such parameter there). Not shown: an `https://` URL and a re-fetch
+without `--force`. F896 keeps the fixture-mirror test of the rule itself.
 
 ## Tests, first
 
 `download_cache_test` guards the cache invariant above. `fresh_index_test` (red
 on the old code: 13 failures, derived from the diff as one shared-index failure
 and 12 subtests, with no red run of the whole target captured; green in the last
-full run, not captured) pins that `MODULE.bazel` has no `alpine_index` and every
+full run) pins that `MODULE.bazel` has no `alpine_index` and every
 `alpine_package` names its branch and no `index`. A repository rule cannot be
 unit-tested in Starlark here; the behavior (a fetch against a mirror that
 changed after an earlier fetch) needs a fixture mirror and is not written: F896.

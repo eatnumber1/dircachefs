@@ -1,0 +1,7 @@
+command: bazel test --config=fast --cache_test_results=no //third_party/alpine:download_cache_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-17
+exit: 0
+date: 2026-11-13T12:20:53-08:00
+---
+
+Executed 1 out of 1 test: 1 test passes.
