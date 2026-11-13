@@ -214,11 +214,12 @@ russ's ruling of the same day).
 `download_cache_test` guards the cache invariant above. `fresh_index_test` (red
 on the old code: one failure for the shared index and one subtest per
 `alpine_package` call, 1 + 12 by the tests in `fresh_index_test.py`; the message
-of commit `7c70ac01b` states a count of 13 from a red run kept in lane-3's
-gitignored `.review/f895-fresh-red.txt`, which holds only Bazel's one-target
-summary and no count, so the count here is derived, not captured; green in the
-last full run of `//tools/...` and `//third_party/alpine/...`, not captured)
-pins that `MODULE.bazel` has no `alpine_index` and every `alpine_package` names
-its branch and no `index`. A repository rule cannot be unit-tested in Starlark
-here; the behavior (a fetch against a mirror that changed after an earlier
-fetch) needs a fixture mirror and is not written: F896.
+of the commit "fresh_index_test pins each package to a branch" derives the count
+13 as 1 + 12, because the red run, kept in lane-3's gitignored
+`.review/f895-fresh-red.txt`, holds only Bazel's one-target summary and no
+count, so the count here is derived, not captured; green in the last full run of
+`//tools/...` and `//third_party/alpine/...`, not captured) pins that
+`MODULE.bazel` has no `alpine_index` and every `alpine_package` names its branch
+and no `index`. A repository rule cannot be unit-tested in Starlark here; the
+behavior (a fetch against a mirror that changed after an earlier fetch) needs a
+fixture mirror and is not written: F896.
