@@ -71,10 +71,10 @@ the series, and russ's rule accepts the series moving.
   after the fetch; a refetch resolves again.
 - `index.json` and `resolved.json` in a package repository: `index.json` is
   written and read in the same fetch to resolve, and no later fetch reads a
-  stored one (each writes its own first). `resolved.json` is read by the fetch
-  of `@dcfs_llvm` (its patchelf input, `llvm.bzl`: a changed patchelf package
-  refetches `@dcfs_llvm`, which asks the mirror for nothing) and afterwards by
-  tests and tools; `bwrap_test` reads both files.
+  stored one (each writes its own first). `resolved.json` is watched by the
+  fetch of `@dcfs_llvm` (its patchelf input, `llvm.bzl`: a changed patchelf
+  package refetches `@dcfs_llvm`, which asks the mirror for nothing) and
+  afterwards by tests and tools; `bwrap_test` reads both files.
 - CI: `.github/workflows/ci.yml` caches Bazel's disk and repository caches (read
   its cache comments); an `alpine_package` fetch there re-resolves against the
   live index, so (the `osv` job's comment in `ci.yml` says "what the test jobs
@@ -127,7 +127,10 @@ one-off edit, not committed). The captures, in order: the edit
 (`cache-red-1-edit.txt`, a diff), the forced fetch of `@download_probe` with it
 (`-2-fetch.txt`), the `bazel test` run (`-3-test.txt`: FAILED, but Bazel's own
 output does not show the log) and the test's log, read by `cat` (`-4-log.txt`);
-`-0-version.txt` is `bazel --version`, 9.2.0, run after them in the same lane:
+`-0-version.txt` is `bazel --version`, 9.2.0, run after them in the same lane.
+The script that made them removed lines starting `WARNING` (`grep -v`) from the
+output and recorded the command's own exit status, not grep's; `-2-fetch.txt` is
+empty because nothing else was printed:
 
 ```capture=docs/plan/notes/alpine-pin-design-2026-11-13/captures/cache-red-4-log.txt
 AssertionError: 'one\none\n' != 'one\ntwo\n'

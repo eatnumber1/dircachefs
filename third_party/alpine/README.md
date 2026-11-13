@@ -21,9 +21,8 @@ tool's patch release) is taken as it comes and must never fail a test or a job:
 no package version appears in our tree, and nothing compares versions.
 
 What each fetched repository took is in its `resolved.json` (name, origin,
-version, branch, repo), which other targets read (the SBOM, `osv.sh` and
-`@dcfs_llvm`, for example). Each sits in its repository under Bazel's output
-base.
+version, branch, repo), which others read (the SBOM, `osv.sh` and `@dcfs_llvm`,
+for example). Each sits in its repository under Bazel's output base.
 
 ## What the rules check
 
@@ -101,9 +100,9 @@ CI does not restore the Alpine package trees: `ci.yml` restores a disk cache
 them, is not known). It so tests the branch's current packages. A developer and
 CI may therefore differ within the series. On the weekly schedule `fast` and the
 jobs that need it are skipped (`ci.yml`, `if: github.event_name != 'schedule'`);
-what each scheduled job does with a failure is in its comment in `ci.yml`, and
-an Alpine update that breaks a test may show only on the next push or in
-`noisy`'s report.
+the comments of the `osv` and `noisy` jobs in `ci.yml` say what each does with a
+failure, and an Alpine update that breaks a test may show only on the next push
+or in `noisy`'s report.
 
 Nothing here is recorded in `MODULE.bazel.lock` (`--lockfile_mode=error`):
 the rules are `use_repo_rule` repositories, which the lock file never holds.
@@ -121,7 +120,7 @@ Alpine keeps it, and does a fetch depend on it?
 - `index.json` and `resolved.json` in each package repository record what that
   fetch resolved. A fetch writes `index.json` and reads it in the same fetch to
   resolve; no later fetch reads a stored one, each writes its own first.
-  `resolved.json` is read by the fetch of `@dcfs_llvm` (its patchelf input: a
+  `resolved.json` is watched by the fetch of `@dcfs_llvm` (its patchelf input: a
   changed patchelf package refetches it, which asks the mirror for nothing) and
   afterwards by tests and tools; `bwrap_test` reads both files.
 - CI does not restore the package trees (above).
