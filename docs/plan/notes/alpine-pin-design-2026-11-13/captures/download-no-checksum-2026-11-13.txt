@@ -1,0 +1,9 @@
+# bazel release 9.3.2, no checksum, file:// URL, 2026-11-13
+## fetch 1, data.txt = one
+DEBUG: /home/russ/Sources/dircachefs/lanes/lane-17/.review/dl_exp/ws/r.bzl:3:10: DOWNLOADED: one
+INFO: All requested repos fetched successfully.
+## fetch --force, data.txt = two
+DEBUG: /home/russ/Sources/dircachefs/lanes/lane-17/.review/dl_exp/ws/r.bzl:3:10: DOWNLOADED: two
+INFO: All requested repos fetched successfully.
+## fetch (not forced), data.txt = three
+INFO: All requested repos fetched successfully.

@@ -1,0 +1,118 @@
+# Alpine skew: a package resolves against its own fresh index (F895)
+
+## The failure
+
+`alpine_package` took its package list from a separate repository,
+`@alpine_index`, which downloaded the branch's signed APKINDEX files once and
+kept them. Bazel re-runs a repository rule only when its inputs change, so a
+lane kept the index it fetched first. On 2026-11-13 lane-34's cached index
+named `git-2.54.0-r0.apk`; the mirror had only `git-2.54.1-r0.apk`, and
+`//tools/... --config=fast` failed with a repository fetch error on that apk
+(Main msg 416). Any lane whose cached index outlived a build on the mirror fails
+the same way, and two lanes on one commit can hold different Alpine builds
+depending on when each last fetched.
+
+Unblock for a lane (done; the old command, `@alpine_index` no longer exists):
+`bazel fetch --force --repo=@alpine_index`.
+
+## russ's ruling, 2026-11-13
+
+I proposed pinning content (a checked-in lock of index records with sha256, a
+mirror of our own). russ kept the branch pin: his 2026-10-07 ruling stands, "no
+alpine.lock, no exact-version escape hatch, no drift test", and "Alpine
+advancing within the series must never fail a test or job". His reason for the
+rule: "The reason for the rule is because Alpine does not have long-lived
+versions so if we don't move with it we will break when our pinned version drops
+out". The lock design is kept on the unmerged branch
+`keep-f895-alpine-lock` and not used.
+
+## Intent and requirements
+
+Intent: the branch is the pin, so Alpine moving within the series never breaks
+a build. russ named no cost beyond the above.
+
+Requirements, from that intent:
+
+1. No stored state of ours may hold an Alpine version longer than Alpine keeps
+   it. A cached index is such state.
+2. A fetch resolves against what the mirror has now.
+3. No new pin, hash, mirror or retry loop (russ's rulings; a retry loop goes to
+   russ, no-retry-loops).
+4. Every apk is verified as before (signature, control checksum, data hash).
+
+## The change
+
+`alpine_package` takes `branch` (and `repos`, `mirror`), downloads and verifies
+the index into its own repository (`index.json`) and resolves against it in
+the same fetch that downloads the apks. `@alpine_index` and the `index`
+attribute are gone; `MODULE.bazel` names the branch once, `ALPINE_BRANCH`.
+`@alpine_bubblewrap//:index.json` replaces the shared index in `bwrap_test`.
+If an apk download still fails the message says to check the network and the
+mirror and to fetch again; there is no retry.
+
+Property: a fetch's resolution cannot name a build the mirror dropped before
+the fetch began. No model in `formal/`: the rule
+[formal model everything](/docs/rules/process/formal-model-everything.md)
+covers what is stateful or concurrent in our components
+(`tools/repo_shape_models.txt` has no row for `third_party/alpine`); the change
+removes a stored artifact and adds none, and the repository cache is Bazel's.
+
+Check against the intent: requirement 1 and 2 by construction (no index
+repository exists to keep); 3 by the diff (no new attribute but `branch`
+moving, no hash, no mirror, no loop); 4 unchanged code paths in `apk.py`.
+
+Residue, stated: two `alpine_package` repositories fetched at different times
+may take different builds of one library. Each tree is self-consistent, within
+the series, and russ's rule accepts the series moving.
+
+## Other stores checked against the same test (russ's reason)
+
+- Package repositories in Bazel's output base: unpacked trees, needing no mirror
+  after the fetch; a refetch resolves again.
+- `index.json` and `resolved.json` in a package repository: written, never read
+  by a fetch (`bwrap_test` and the logs read them).
+- CI: `.github/workflows/ci.yml` caches Bazel's disk and repository caches
+  (read its cache comments); an `alpine_package` fetch there re-resolves
+  against the live index, so a cached repository cache holds only apks that a
+  fetch asked for by URL, not an index of ours. The freshness of the
+  fix depends on Bazel not serving the APKINDEX or an apk from the repository
+  cache by URL when no sha256 is given (see "The cache invariant").
+
+## The cache invariant
+
+The fix needs a download with no sha256 to be fetched again on every
+repository fetch, not served from Bazel's repository cache by URL.
+
+What the docs say: Bazel's `repository_ctx.download` page
+(https://bazel.build/rules/lib/builtins/repository_ctx#download), as the style
+review of this change read it (I could not: the fetch agent was refused by the
+quota admission), says "By default caching uses the checksum (`sha256` or
+`integrity`)"; the fact check verifies the quote. The page does not say, in
+what was read, what happens with no checksum.
+
+What was tried: Bazel 9.3.2, a throwaway workspace under `.review/` of lane-17;
+the output is in
+`captures/download-no-checksum-2026-11-13.txt` next to this note
+(capture=`docs/plan/notes/alpine-pin-design-2026-11-13/captures/`).
+A repository rule downloads `file://.../data.txt` with no checksum: it held
+`one`; the file became `two`; `bazel fetch --force --repo=@r` read `two`; the
+file became `three`; an unforced `bazel fetch --repo=@r` ran no rule at all (no
+`DOWNLOADED` line), which is the old failure's cause and why the index is now
+fetched inside the rule. A plain `http://` URL with no checksum was refused:
+"No URLs left after removing plain http URLs due to missing checksum" (seen
+once, not in the capture).
+
+The guard: `//third_party/alpine:download_cache_test` (red before
+`@download_probe` existed) reads `@download_probe//:observed.txt`, which
+downloads one `file://` URL twice in one fetch with the content changed
+between, and must read `one` then `two`. Not shown: an `https://` URL and an
+unforced re-fetch. F896 keeps the fixture-mirror test of the rule itself.
+
+## Tests, first
+
+`download_cache_test` guards the cache invariant above. `fresh_index_test`
+(red on the old code: 13 failures; green now) pins that
+`MODULE.bazel` has no `alpine_index` and every `alpine_package` names its
+branch and no `index`. A repository rule cannot be unit-tested in Starlark
+here; the behavior (a fetch against a mirror that changed after an earlier
+fetch) needs a fixture mirror and is not written: F896.
