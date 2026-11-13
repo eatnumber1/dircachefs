@@ -210,6 +210,7 @@ ALLOWED = [
     # Unparseable commands are allowed.
     ("python3 'tools/x_test.py", False),
     ("cat <<EOF\npython3 tools/x_test.py\nEOF", False),
+    # A sh -c or eval script is checked as commands; a clean one is allowed.
     ('bash -c "cat docs/x.md"', False),
     ("eval ls docs", False),
     # A test file is read, edited and committed freely; only running it
