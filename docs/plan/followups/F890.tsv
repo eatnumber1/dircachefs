@@ -1,0 +1,1 @@
+F890	2026-11-13	Knuth (model quality)	Main msg 730	tools/agents/config/model_identity.tsv: agy/claude-sonnet-5-5-medium had no identity row, so screen_driver refused its style-1 screen; the row records it as the same model as max Sonnet, its size, precision and context unknown, effort medium with its mapping unknown, the route agy only as a label	open
