@@ -3,6 +3,11 @@
 """Land a lane's step branch: review, presubmit, check, merge.
 
     python3 -I lanes/lane-N.gate/tools/agents/land.py --lane N --branch BRANCH
+    python3 -I lanes/lane-N.gate/tools/agents/land.py --lane N --branch BRANCH \
+        --dry-run
+
+runs step 1 only (F867) and changes nothing: no regate, no tip rewrite, no
+hand over, no presubmit, no lock, no merge.
 
 Main's copy, in the gate checkout beside the lane (foreman.py makes it; it
 is a worktree at origin/main), never the branch's own tools/agents/land.py:

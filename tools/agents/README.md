@@ -1105,8 +1105,13 @@ the verdicts).
 `--dry-run` runs step 1 and stops (F867): the fetch, the clean tree, the
 ancestor check and the follow-ups rows, which need no review. It changes
 nothing: no regate (a main that moved is a refusal that says so), no tip
-rewrite, no presubmit, no lock, no merge. A foreman runs it before a review
-is asked for, so that a refusal main's land would give is found first.
+rewrite, no presubmit, no lock, no merge. It also does not hand over to the
+gate checkout's land.py or refresh that checkout, so it judges with the
+copy that started it: run it from the gate checkout, refreshed to origin/main
+as a land refreshes it (`lanes/lane-N.gate`), and a refusal it gives is
+main's; started from the lane it is the branch's own copy, which F474 forbids
+for judging. A foreman runs it that way before a review is asked for, to find
+a refusal main's land would give first.
 
 1. **ancestor**: `git fetch -q origin`, then the tree must be clean
    (`git status --porcelain` empty; else step 1 fails naming "rebase onto
