@@ -123,16 +123,16 @@ py_test(
     args = [
         "$(location @alpine_bubblewrap//:root/usr/bin/bwrap.static)",
         "$(location @alpine_bubblewrap//:resolved.json)",
-        "$(location @alpine_index//:index.json)",
+        "$(location @alpine_bubblewrap//:index.json)",
         "$(location @alpine_bubblewrap//:apks)",
         "$(locations :keys)",
     ],
     data = [
         ":keys",
         "@alpine_bubblewrap//:apks",
+        "@alpine_bubblewrap//:index.json",
         "@alpine_bubblewrap//:resolved.json",
         "@alpine_bubblewrap//:root/usr/bin/bwrap.static",
-        "@alpine_index//:index.json",
     ],
     main = "bwrap_test.py",
     deps = [":apk"],

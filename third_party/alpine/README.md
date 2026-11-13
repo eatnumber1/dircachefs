@@ -6,9 +6,14 @@ holds the repository rules that fetch them and the keys that check them.
 
 ## The pin is the branch
 
-`MODULE.bazel` names one Alpine release branch (`branch = "v3.24"` on
-`alpine_index`). A stable branch carries one kernel series and one
-major.minor of each tool for its life (v3.24: kernel 6.18, QEMU 11.0, e2fsprogs
+`MODULE.bazel` names one Alpine release branch (`ALPINE_BRANCH = "v3.24"`,
+the `branch` of every `alpine_package`). russ's reason (2026-11-13): "The
+reason for the rule is because Alpine does not have long-lived versions so if
+we don't move with it we will break when our pinned version drops out". So no
+stored state of ours may hold an Alpine version longer than Alpine keeps it;
+an index kept between fetches is such state (F895, below). A stable branch
+carries one kernel series and one major.minor of each tool for its life
+(v3.24: kernel 6.18, QEMU 11.0, e2fsprogs
 1.47, xfsprogs 7.0, btrfs-progs 6.17, busybox 1.37), so the branch is the
 series. Alpine publishing a new build inside the branch (a kernel 6.18.56, a
 tool's patch release) is taken as it comes and must never fail a test or a
@@ -21,10 +26,13 @@ prints the path relative to `bazel info output_base`.
 
 ## What the rules check
 
-- `alpine_index` downloads each repository's `APKINDEX.tar.gz` and verifies
-  its RSA signature against the keys in `keys/`. All repositories and all
-  packages resolve against this one snapshot (two fetches seconds apart
-  could otherwise disagree about a dependency).
+- `alpine_package` downloads each repository's `APKINDEX.tar.gz` and verifies
+  its RSA signature against the keys in `keys/`, in the same fetch that
+  downloads the apks. All repositories of the branch and all the packages of
+  one `alpine_package` resolve against this one snapshot (two fetches seconds
+  apart could otherwise disagree about a dependency); two `alpine_package`
+  repositories fetched at different times may differ within the series, and
+  each is a self-consistent tree.
   The branch must be a release branch (`vMAJOR.MINOR`: not `edge`, not
   `latest-stable`, which move), and the index's `DESCRIPTION` (aports' `git
   describe`, e.g. `v3.24.2-90-gc2cd9709075`) must start with the branch and a
@@ -68,22 +76,18 @@ namespaces; the launcher's own test does.
 ## Fetching, and getting a newer build
 
 Bazel re-runs a repository rule only when its inputs change, and the rules
-read the network, so a developer keeps what they fetched until they ask for
-a newer build:
+read the network, so a developer keeps the tree they fetched until they ask
+for a newer build, one repository at a time:
 
-    bazel fetch --force --repo=@alpine_index
+    bazel fetch --force --repo=@alpine_linux_virt
 
-This refetches the index; every package repository depends on the index file,
-so those whose index changed are refetched on the next build. To refetch one
-repository regardless: `bazel fetch --force --repo=@alpine_linux_virt`.
-
-A package repository is resolved against the index it was fetched with, and
-Alpine's mirror drops a superseded build within about a week. So refetching
-one repository (or a fresh output base that kept an old index) can meet a
-404. The fetch then fails saying "usually the index snapshot names a build the
-mirror no longer serves ... run `bazel fetch --force --repo=@alpine_index`;
-otherwise check the network and the mirror": a download failure cannot tell
-the two apart, and the command is the fix for the usual one.
+A package repository fetches its own signed index and resolves against it in
+that same fetch, so a refetch (or a fresh output base) always names builds the
+mirror has now. There is no separate index repository to go stale; the
+history is in `docs/plan/notes/alpine-pin-design-2026-11-13.md` (F895). A
+fetch whose apk download still fails says so and asks to check the network and
+the mirror, or to fetch again if the mirror published a new build in between;
+there is no retry loop.
 
 CI starts with no fetched repositories (the external directory is not in its
 cache) and so tests the branch's current packages. A developer and CI may
@@ -94,14 +98,28 @@ Nothing here is recorded in `MODULE.bazel.lock` (`--lockfile_mode=error`):
 the rules are `use_repo_rule` repositories, which the lock file never holds.
 Alpine removes superseded packages from its mirror within days, so there is
 no way to fetch an old build; that is why the pin is the branch and not a
-version.
+version, in russ's words above.
+
+### What stores an Alpine version, and for how long
+
+The test for each store is russ's reason: does it hold a version longer than
+Alpine keeps it, and does a fetch depend on it?
+
+- The package repositories in Bazel's output base hold unpacked trees. A tree
+  needs no mirror once fetched, and a refetch resolves again, so it never
+  asks the mirror for a dropped build.
+- `index.json` and `resolved.json` in each package repository record what that
+  fetch resolved. No fetch reads either: `bwrap_test` and the SBOM and logs
+  read them afterwards.
+- CI starts with no fetched repositories (above), and the weekly run fetches
+  fresh ones.
 
 ## Changing the branch
 
-Edit `branch` on `alpine_index` in `MODULE.bazel` (a release is listed at
+Edit `ALPINE_BRANCH` in `MODULE.bazel` (a release is listed at
 <https://alpinelinux.org/releases/>; Alpine supports a branch for two
-years, so a branch change is due about every year or two). Then
-`bazel fetch --force --repo=@alpine_index` and run the suite.
+years, so a branch change is due about every year or two). Then run the
+suite: changing the attribute refetches every package repository.
 
 ## The keys
 

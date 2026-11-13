@@ -1,7 +1,7 @@
 # The test kernel: Alpine's linux-virt (Phase 24)
 
 Every QEMU test boots Alpine's `linux-virt` kernel of the pinned Alpine
-branch (`MODULE.bazel`'s `alpine_index`, `third_party/alpine/README.md`):
+branch (`MODULE.bazel`'s `ALPINE_BRANCH`, `third_party/alpine/README.md`):
 `//third_party/linux:vmlinuz` is the package's `/boot/vmlinuz-virt`. It
 replaces the kernel Bazel used to build from source (a pinned kernel.org
 release from `tinyconfig` plus a fragment: about 690 s on a cold cache, with

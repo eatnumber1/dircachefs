@@ -4,12 +4,13 @@
 The launcher of F207 runs agents under Alpine's `bubblewrap-static`, so what
 this checks is the packaging contract and nothing about namespaces (that
 needs the kernel and is the launcher's own test): the repository holds exactly
-that one package, taken from the branch @alpine_index pins; the executable is
-byte for byte the file in the signed apk, whose signature, index checksum and
-datahash are checked again here against the checked-in keys (the same
-`apk.verify_apk` the repository rule ran); and it is a static program that
-runs straight from the Bazel tree, with an empty environment and without
-musl's loader or any host library.
+that one package, taken from the index it was resolved against
+(@alpine_bubblewrap//:index.json); the executable is byte for byte the file
+in the signed apk, whose signature, index checksum and datahash are checked
+again here against the checked-in keys (the same `apk.verify_apk` the
+repository rule ran); and it is a static program that runs straight from
+the Bazel tree, with an empty environment and without musl's loader or any
+host library.
 
 The pin is the branch (third_party/alpine/README.md), so the version is only
 checked for its shape: Alpine's stable branch decides it.

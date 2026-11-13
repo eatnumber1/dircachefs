@@ -1,11 +1,9 @@
 # SPDX-License-Identifier: MIT
 """Repository rules for packages from an Alpine release branch (step 24.1).
 
-    alpine_index(name = "alpine_index", branch = "v3.24")
-
     alpine_package(
         name = "alpine_linux_virt",
-        index = "@alpine_index//:index.json",
+        branch = "v3.24",
         packages = ["linux-virt"],
     )
 
@@ -14,9 +12,12 @@ major.minor of each tool for its life, so an Alpine update inside the branch
 (a new kernel build, a tool's patch release) is taken as it comes and never
 fails a test or a job. No package version appears in our tree.
 
-`alpine_index` downloads the branch's signed APKINDEX.tar.gz files and
-verifies them against the checked-in Alpine keys. `alpine_package` takes the
-branch's current version of each named package (and, with `closure`, of
+`alpine_package` downloads the branch's signed APKINDEX.tar.gz files and
+verifies them against the checked-in Alpine keys, in the same fetch that
+downloads the apks (F895): it never resolves against an index fetched earlier,
+because Alpine does not keep a superseded build and an index that outlives its
+builds names apks the mirror no longer has. It takes the branch's current
+version of each named package (and, with `closure`, of
 everything it depends on), downloads the apks, checks each one's signature,
 the index's checksum of its control segment and its data hash, and unpacks
 it under `root/`. `resolved.json` in each repository lists what was taken.
@@ -34,9 +35,10 @@ directory, from a sandbox and from a runfiles tree alike; a genrule lists
 absolute path) are set and passed for every tool of the repository.
 
 Bazel re-runs a repository rule only when its inputs change, so a
-developer keeps what they fetched until `bazel fetch --force
---repo=@alpine_index` (see README.md); a fresh checkout or CI run fetches
-the branch's current packages.
+developer keeps the tree they fetched until `bazel fetch --force
+--repo=@alpine_NAME` (see README.md); a fresh checkout or CI run fetches
+the branch's current packages. A refetch resolves again, never from a stored
+index.
 """
 
 _MIRROR = "https://dl-cdn.alpinelinux.org/alpine"
@@ -68,7 +70,12 @@ def _run(rctx, args, what):
 def _base_url(mirror, branch, repo, arch):
     return "%s/%s/%s/%s" % (mirror, branch, repo, arch)
 
-def _alpine_index_impl(rctx):
+def _fetch_index(rctx):
+    """Downloads and verifies the branch's index into index.json.
+
+    The index is downloaded with no sha256, so it must be fetched again by
+    every fetch of the repository (the invariant at the apk downloads below).
+    """
     specs = []
     for repo in rctx.attr.repos:
         file = "APKINDEX-%s.tar.gz" % repo
@@ -96,34 +103,14 @@ def _alpine_index_impl(rctx):
         ] + specs,
         "verifying the Alpine %s index" % rctx.attr.branch,
     )
-    rctx.file("BUILD.bazel", 'exports_files(["index.json"])\n')
-    rctx.file("MODULE.bazel", 'module(name = "%s")\n' % rctx.name)
-
-alpine_index = repository_rule(
-    implementation = _alpine_index_impl,
-    attrs = {
-        "arch": attr.string(default = "x86_64"),
-        "branch": attr.string(
-            mandatory = True,
-            doc = "The Alpine release branch, e.g. v3.24: the whole pin.",
-        ),
-        "mirror": attr.string(default = _MIRROR),
-        "repos": attr.string_list(
-            default = ["main", "community"],
-            doc = "The repositories of the branch whose indexes are merged; " +
-                  "packages and dependencies resolve across them. All " +
-                  "packages of all repos resolve against this one snapshot.",
-        ),
-    },
-    doc = "The verified, merged package index of an Alpine branch.",
-)
 
 _BUILD = """\
 package(default_visibility = ["//visibility:public"])
 
 # `root/` is the merged, unpacked content of the packages (resolved.json
-# lists them); every file in it is a label, e.g. :root/boot/vmlinuz-virt.
-exports_files(["resolved.json"] + glob(["root/**"]))
+# lists them; index.json is the index they were resolved against); every
+# file in it is a label, e.g. :root/boot/vmlinuz-virt.
+exports_files(["index.json", "resolved.json"] + glob(["root/**"]))
 
 filegroup(
     name = "root",
@@ -197,8 +184,10 @@ def _write_wrappers(rctx):
     return build
 
 def _alpine_package_impl(rctx):
-    index = rctx.path(rctx.attr.index)
-    args = ["resolve", "--index", index]
+    # The index is fetched here, in the fetch that downloads the apks: an
+    # index kept from an earlier fetch can name an apk Alpine has deleted.
+    _fetch_index(rctx)
+    args = ["resolve", "--index", "index.json"]
     for name in rctx.attr.packages:
         args += ["--name", name]
     if rctx.attr.closure:
@@ -211,13 +200,14 @@ def _alpine_package_impl(rctx):
 
     branch = selected[0]["branch"]
 
-    # Bazel's downloader (proxy, netrc, retries, --distdir, downloader config)
-    # fetches the apks, in parallel. There is no sha256 (the index and the
-    # apk's signature are what we trust), so the repository cache, which is
-    # keyed by hash, is never consulted and cannot serve an old file for a
-    # URL whose content changed. Alpine's mirror drops a superseded build
-    # within about a week: an apk that is gone means the index snapshot this
-    # repository was resolved from is stale.
+    # Bazel's downloader fetches the apks, in parallel. No sha256 is passed
+    # (the index and the apk's signature are what we trust), and the fix of
+    # F895 relies on that: Bazel's docs say the repository cache is keyed by
+    # the checksum ("By default caching uses the checksum (sha256 or
+    # integrity)", bazel.build/rules/lib/builtins/repository_ctx#download), so
+    # a download with no sha256 is fetched again, never served by URL.
+    # download_cache_test guards it for a file:// URL (design note, "The cache
+    # invariant").
     pending = []
     for package in selected:
         url = "%s/%s/%s/%s/%s" % (
@@ -235,11 +225,10 @@ def _alpine_package_impl(rctx):
         )))
     for package, url, waiter in pending:
         if not waiter.wait().success:
-            fail(("%s could not be downloaded from %s. Usually the index " +
-                  "snapshot names a build the mirror no longer serves (it " +
-                  "drops superseded builds within about a week): run " +
-                  "`bazel fetch --force --repo=@alpine_index`. Otherwise " +
-                  "check the network and the mirror.") % (
+            fail(("%s could not be downloaded from %s, though the index " +
+                  "fetched a moment ago lists it: check the network and the " +
+                  "mirror (the mirror may have published a new build in " +
+                  "between: fetch again).") % (
                 package["file"],
                 url,
             ))
@@ -289,6 +278,10 @@ alpine_package = repository_rule(
     implementation = _alpine_package_impl,
     attrs = {
         "arch": attr.string(default = "x86_64"),
+        "branch": attr.string(
+            mandatory = True,
+            doc = "The Alpine release branch, e.g. v3.24: the whole pin.",
+        ),
         "args": attr.string_list(
             doc = "Arguments put before the caller's for every tool; " +
                   "{root} is the unpacked tree.",
@@ -296,11 +289,6 @@ alpine_package = repository_rule(
         "closure": attr.bool(
             default = False,
             doc = "Also take every package the named ones depend on.",
-        ),
-        "index": attr.label(
-            mandatory = True,
-            allow_single_file = True,
-            doc = "The index.json of an alpine_index repository.",
         ),
         "env": attr.string_dict(
             doc = "Environment variables set for every tool; {root} is " +
@@ -319,6 +307,11 @@ alpine_package = repository_rule(
             doc = "Directories of the tree musl's loader searches.",
         ),
         "mirror": attr.string(default = _MIRROR),
+        "repos": attr.string_list(
+            default = ["main", "community"],
+            doc = "The repositories of the branch whose indexes are merged; " +
+                  "the packages and their dependencies resolve across them.",
+        ),
         "packages": attr.string_list(
             mandatory = True,
             doc = "Binary package names (not origins): the branch's current " +

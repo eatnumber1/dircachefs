@@ -309,18 +309,23 @@ pip.parse(
 )
 use_repo(pip, "embeddings_pip")
 
-alpine_index = use_repo_rule("//third_party/alpine:alpine.bzl", "alpine_index")
-
 alpine_package = use_repo_rule("//third_party/alpine:alpine.bzl", "alpine_package")
 
-alpine_index(
-    name = "alpine_index",
-    branch = "v3.24",
-)
+# Records that a download with no sha256 is not served by URL from Bazel's
+# repository cache, which the alpine_package fetch relies on (F895;
+# //third_party/alpine:download_cache_test).
+download_probe = use_repo_rule("//third_party/alpine:download_probe.bzl", "download_probe")
+
+download_probe(name = "download_probe")
+
+# The Alpine release branch every package follows (third_party/alpine/README.md,
+# "The pin is the branch"). Each alpine_package fetches the signed index of
+# this branch itself, in the same fetch as its apks (F895).
+ALPINE_BRANCH = "v3.24"
 
 alpine_package(
     name = "alpine_linux_virt",
-    index = "@alpine_index//:index.json",
+    branch = ALPINE_BRANCH,
     packages = ["linux-virt"],
 )
 
@@ -335,9 +340,9 @@ alpine_package(
         "-L",
         "{root}/usr/share/qemu",
     ],
+    branch = ALPINE_BRANCH,
     closure = True,
     env = {"QEMU_MODULE_DIR": "{root}/usr/lib/qemu"},
-    index = "@alpine_index//:index.json",
     packages = ["qemu-system-x86_64"],
     tools = {"qemu_system_x86_64": "usr/bin/qemu-system-x86_64"},
 )
@@ -348,16 +353,16 @@ alpine_package(
 # qemu-system only.
 alpine_package(
     name = "alpine_qemu_img",
+    branch = ALPINE_BRANCH,
     closure = True,
-    index = "@alpine_index//:index.json",
     packages = ["qemu-img"],
     tools = {"qemu_img": "usr/bin/qemu-img"},
 )
 
 alpine_package(
     name = "alpine_fstools",
+    branch = ALPINE_BRANCH,
     closure = True,
-    index = "@alpine_index//:index.json",
     packages = [
         "btrfs-progs",
         "e2fsprogs",
@@ -374,7 +379,7 @@ alpine_package(
 
 alpine_package(
     name = "alpine_busybox",
-    index = "@alpine_index//:index.json",
+    branch = ALPINE_BRANCH,
     keep_apks = True,  # :apks is signature_test's genuine signed package
     packages = ["busybox-static"],
 )
@@ -386,7 +391,7 @@ alpine_package(
 # that bin/bwrap.static is the file of the signed apk.
 alpine_package(
     name = "alpine_bubblewrap",
-    index = "@alpine_index//:index.json",
+    branch = ALPINE_BRANCH,
     keep_apks = True,
     packages = ["bubblewrap-static"],
 )
@@ -396,8 +401,8 @@ alpine_package(
 # lane_sandbox_git.tar).
 alpine_package(
     name = "alpine_lane_git",
+    branch = ALPINE_BRANCH,
     closure = True,
-    index = "@alpine_index//:index.json",
     packages = ["git"],
 )
 
@@ -406,8 +411,8 @@ alpine_package(
 # installed at its Alpine paths by mkinitramfs.sh.
 alpine_package(
     name = "alpine_strace",
+    branch = ALPINE_BRANCH,
     closure = True,
-    index = "@alpine_index//:index.json",
     packages = ["strace"],
 )
 
@@ -418,8 +423,8 @@ alpine_package(
 # test disks.
 alpine_package(
     name = "alpine_dmsetup",
+    branch = ALPINE_BRANCH,
     closure = True,
-    index = "@alpine_index//:index.json",
     packages = ["device-mapper"],
 )
 
@@ -436,7 +441,7 @@ alpine_package(
 # that every library the programs need is among them.
 alpine_package(
     name = "alpine_xfstests_tools",
-    index = "@alpine_index//:index.json",
+    branch = ALPINE_BRANCH,
     packages = [
         "acl",
         "acl-libs",
@@ -523,8 +528,8 @@ alpine_package(
 # make the loader of the xfstests guest's image find none of its libraries.
 alpine_package(
     name = "alpine_gawk",
+    branch = ALPINE_BRANCH,
     closure = True,
-    index = "@alpine_index//:index.json",
     packages = ["gawk"],
     tools = {"gawk": "usr/bin/gawk"},
 )
@@ -541,8 +546,8 @@ bazel_dep(name = "toolchains_llvm", version = "1.11.1")
 
 alpine_package(
     name = "alpine_patchelf",
+    branch = ALPINE_BRANCH,
     closure = True,
-    index = "@alpine_index//:index.json",
     packages = ["patchelf"],
     tools = {"patchelf": "usr/bin/patchelf"},
 )

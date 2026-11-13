@@ -1129,11 +1129,12 @@ jobs:
     #
     # The repository cache (what the test jobs download: the Alpine packages
     # among them) is restored read-only, like theirs but never saved from
-    # here: a cold runner fetches the five Alpine repositories in about a
-    # minute (measured with empty output base and caches, 2026-10-08: fetch
-    # 63 s, cquery 3 s; this sequence does not fetch the C++ toolchain), but
-    # the limit is 45 minutes for what a slow mirror costs (a run was
-    # cancelled at the former 20).
+    # here: a cold runner fetched five Alpine repositories in 63 s (measured
+    # with empty output base and caches, 2026-10-08: fetch 63 s, cquery 3 s;
+    # this sequence does not fetch the C++ toolchain). There are twelve now,
+    # each downloading its own index since F895: unmeasured. The limit is 45
+    # minutes for what a slow mirror costs (a run was cancelled at the former
+    # 20).
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
