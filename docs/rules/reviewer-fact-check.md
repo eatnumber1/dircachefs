@@ -11,6 +11,7 @@ the guide. A rule a check enforces is in
 
 - [Provider terms are russ's to
   judge](/docs/rules/process/provider-terms-are-russs.md)
+- [Every finding blocks](/docs/rules/process/every-finding-blocks.md)
 
 ## Research notes (russ, 2026-10-24)
 

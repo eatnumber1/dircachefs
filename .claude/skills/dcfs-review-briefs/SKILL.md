@@ -39,13 +39,17 @@ repeat them. The table is the one in `AGENTS.md`, "Read before you start".
 1. A verified-correct list: what the reviewer checked and found clean,
    apart from what it only suspects.
 2. The findings block of
-   [`rule-track-review-findings`](/docs/rules/process/track-review-findings.md):
-   one finding per line, or the single line `none`.
-3. The verdict, alone on the report's last line: `VERDICT: MERGE`,
-   `VERDICT: FIX` or `VERDICT: BLOCK`. For a deciding run the launcher runs
-   `review_verdict.py note-run` before the review and `record-run` after it,
-   and `record-run` records that line; which other lines make it record
-   nothing is in `tools/agents/README.md` ("record-run").
+   [`rule-every-finding-blocks`](/docs/rules/process/every-finding-blocks.md):
+   one finding or remark per line, or the single line `none`; no grades and
+   no verdict.
+3. No verdict: the tooling derives MERGE exactly when the block has no
+   findings (rows F902 and F903). Until `record-run` derives it, the brief
+   asks for the line it reads, alone on the report's last line:
+   `VERDICT: MERGE` exactly when the block has no findings, else
+   `VERDICT: FIX`. For a deciding run the launcher runs
+   `review_verdict.py note-run` before the review and `record-run` after it;
+   which other lines make it record nothing is in `tools/agents/README.md`
+   ("record-run").
 
 **Reading the report.** Treat a finding as a lead until you have read the
 cited line. Send each fix back with its file:line and the concrete fix

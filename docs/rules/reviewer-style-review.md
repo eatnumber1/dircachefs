@@ -304,6 +304,10 @@ the guide. A rule a check enforces is in
   capture](/docs/rules/process/evidence-from-captures.md)
 - [Worker-readable scratch](/docs/rules/process/worker-readable-scratch.md)
 
+## How the orchestrator works with russ
+
+- [Every finding blocks](/docs/rules/process/every-finding-blocks.md)
+
 ## dcfs style guide
 
 - [Google's rulings are law](/docs/rules/style/google-is-law.md)

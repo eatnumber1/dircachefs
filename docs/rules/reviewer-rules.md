@@ -21,6 +21,7 @@ the guide. A rule a check enforces is in
   question](/docs/rules/process/principle-settles-question.md)
 - [Provider terms are russ's to
   judge](/docs/rules/process/provider-terms-are-russs.md)
+- [Every finding blocks](/docs/rules/process/every-finding-blocks.md)
 
 ## Timers (russ, 2026-10-17)
 

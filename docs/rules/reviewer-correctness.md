@@ -261,6 +261,7 @@ the guide. A rule a check enforces is in
   prompt](/docs/rules/process/no-trust-gate-bypass-gemini-cli.md)
 - [Keys stay on this machine and go through their
   tool](/docs/rules/process/keys-stay-on-this-machine.md)
+- [Every finding blocks](/docs/rules/process/every-finding-blocks.md)
 
 ## 1.6b No intentional crashes
 

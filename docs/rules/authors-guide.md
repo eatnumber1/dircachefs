@@ -526,6 +526,7 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Keys stay on this machine and go through their
   tool](/docs/rules/process/keys-stay-on-this-machine.md)
 - [Default to the repository](/docs/rules/process/default-to-the-repo.md)
+- [Every finding blocks](/docs/rules/process/every-finding-blocks.md)
 - [Coauthor trailer](/docs/rules/process/coauthor-trailer.md)
 - [Borrowed files in full](/docs/rules/process/borrowed-files-in-full.md)
 

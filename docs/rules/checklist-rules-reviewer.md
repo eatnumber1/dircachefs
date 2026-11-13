@@ -1,6 +1,6 @@
 # Checklist for the rules reviewer
 
-Run this before you give a verdict on a rule change, with the rule text,
+Run this before you report on a rule change, with the rule text,
 russ's verbatim words and the context that prompted them in front of you. A
 no is a finding: give the adjusted text that would make it a yes. The rule
 this role serves is [rules review](/docs/rules/process/rules-review.md).

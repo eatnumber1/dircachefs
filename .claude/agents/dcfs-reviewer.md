@@ -27,12 +27,13 @@ read that section of the guide). A pinned Google section prints with
 `bazel run //tools:google_stubs -- <guide>#<anchor>`. Run the reviewer
 checklist in `docs/abseil-utilities.md` section 3 on every diff.
 
-Before you give your verdict, run `docs/rules/checklist-reviewer.md` on
+Before you report, run `docs/rules/checklist-reviewer.md` on
 the diff (`docs/rules/agents/end-of-work-checklists.md`); a no is a
 finding.
 
-Report findings ranked by severity, each with file:line, the concrete
-failure scenario, and a suggested fix. Separate what you verified from what
+Report each finding as `docs/rules/process/every-finding-blocks.md` says:
+file:line, the rule it breaks or the concrete wrong behaviour, and the fix;
+no grades and no verdict. Separate what you verified from what
 you suspect. Say plainly when you found nothing.
 
 End every report with the findings block `docs/plan/process.md` describes

@@ -1,6 +1,6 @@
 # Checklist for the reviewer
 
-Run this before you give a verdict, with the diff and the step text in
+Run this before you report, with the diff and the step text in
 front of you. A no is a finding, ranked and cited like any other; a yes you
 did not check is a "suspect", not a "verified". The rules live where the
 links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
@@ -51,8 +51,9 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
     [commit body](/docs/rules/style/commit-body.md),
     [trailer](/docs/rules/process/coauthor-trailer.md)
 12. Does your report separate what you verified from what you suspect, give
-    each finding a file:line, a failure scenario and a fix, and end with the
-    findings block; and does a `MERGE-AFTER-FIXES` list each fix it requires?
+    each finding a file:line, the rule or wrong behaviour and the fix, keep
+    every broken rule out of the remarks, and end with the findings block?
+    [every finding blocks](/docs/rules/process/every-finding-blocks.md),
     [report only what you
     observed](/docs/rules/process/report-only-observed.md),
     [track review

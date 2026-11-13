@@ -240,8 +240,15 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   2026-10-09). [process](/docs/rules/process/edit-tool-not-scripts.md)
 - Propose formal-methods work unprompted (russ, 2026-10-09).
   [process](/docs/rules/process/formal-methods-proposals.md)
-- Track review findings; a review ends with a findings block (russ,
-  2026-10-17/18). [process](/docs/rules/process/track-review-findings.md)
+- Track review findings; a review ends with a findings block in the form
+  every-finding-blocks gives (russ, 2026-10-17/18).
+  [process](/docs/rules/process/track-review-findings.md)
+- A review writes findings and remarks only, with no grades and no verdict;
+  every finding (a rule broken, a defect in behaviour, or a comment the reviewer
+  marks blocking) blocks and carries its fix, a remark blocks nothing and never
+  names a broken rule, and the tooling derives MERGE exactly when there are no
+  findings (russ, 2026-11-12 and 2026-11-13).
+  [process](/docs/rules/process/every-finding-blocks.md)
 - Choose the effort on each dispatch (russ, 2026-10-17).
   [process](/docs/rules/process/effort-per-dispatch.md)
 - The trailer names the model that wrote the commit (russ, 2026-10-18).

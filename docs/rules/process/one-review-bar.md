@@ -14,9 +14,9 @@ index_text: One review bar for every path: a model decides a step alone only if 
 ---
 
 **One review bar for every path** (russ, 2026-11-07: "Why are you holding
-dcfs/ and formal/ to a different review bar than the rest of our code? I
-want a high quality bar everywhere."): every step needs a `dcfs-reviewer`
-round, and its deciding round stands only when a MERGE of Opus (recorded as
+dcfs/ and formal/ to a different review bar than the rest of our code? I want
+a high quality bar everywhere."): every step needs a `dcfs-reviewer` round,
+and its deciding round stands only when a MERGE of Opus (recorded as
 `claude-opus-5` or later, with the route `max-` or `agy-` and an effort
 suffix at most, e.g. `max-claude-opus-5-5-high`) or of a model that holds
 status `deciding` for every slice of `docs/plan/slice-screen.tsv` on main
@@ -34,10 +34,12 @@ its status: Main's reading of "when its screen reports" (F942), so the first
 row ends the grant, failing closed. The gate checks it, so no commit ends a
 grant. `review_verdict.py` (`bar_problem`) refuses otherwise. Only the
 MERGEs after the role's last FIX or BLOCK on the tree count (a BLOCK resets
-like a FIX). A NITS-FIXED counts as the MERGE it reviewed, never as its own
-model's review, since fixing the nits of a review is not a review. Each
-NITS-FIXED of the tree, at every level, passes the NITS-FIXED check, except
-one carried by a rebase (`rebased_from`), which is not checked (F821). A
+like a FIX). A FIXES-APPLIED ([every finding
+blocks](/docs/rules/process/every-finding-blocks.md); recorded as NITS-FIXED
+until row F902 renames it) counts as the MERGE it reviewed, never as its own
+model's review, since applying a round's fixes is not a review. Each
+FIXES-APPLIED of the tree, at every level, passes the FIXES-APPLIED check,
+except one carried by a rebase (`rebased_from`), which is not checked (F821). A
 table it cannot read, one that names a model and slice twice, a grants table
 with other columns, a row of another width, a model twice, an unknown end or
 words that do not start `russ, YYYY-MM-DD`, or a failing git is no answer.

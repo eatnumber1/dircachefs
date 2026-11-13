@@ -277,10 +277,10 @@ the rule is applied from this file.
    3. Fixes are follow-up commits in the slice; each round reviews the
       whole slice, not only the fix (Main, 2026-11-05). The same implementer
       is resumed with `SendMessage` for the next slice. Reviews of docs and
-      code alike continue until a reviewer gives `MERGE` on the final tree,
-      or `MERGE-AFTER-FIXES` listing the fixes it requires, which authorizes
-      the merge once exactly those are applied; a `FIX` without that
-      authorization needs another round (russ, 2026-11-05: "Also I want to
+      code alike continue until a round finds nothing on the final tree, or
+      the reviewer of record confirms a round's fixes as FIXES-APPLIED
+      ([every finding blocks](/docs/rules/process/every-finding-blocks.md));
+      any other change needs another round (russ, 2026-11-05: "Also I want to
       remove the exemption on doc nit reviews. Docs are code for agents and
       it's important to get it right since it's so unstructured."; on code:
       "Yes that should go too. Reviews continue until convergence. We can
@@ -844,9 +844,9 @@ from the orchestrator on 2026-10-31).
   time, not in batches. russ reads the dated rulings in `docs/style.md`
   (generated) at his leisure and overrides any he disagrees with.
 - **One review bar for every path** (russ, 2026-11-07: "Why are you holding
-  dcfs/ and formal/ to a different review bar than the rest of our code? I
-  want a high quality bar everywhere."): every step needs a `dcfs-reviewer`
-  round, and its deciding round stands only when a MERGE of Opus (recorded as
+  dcfs/ and formal/ to a different review bar than the rest of our code? I want
+  a high quality bar everywhere."): every step needs a `dcfs-reviewer` round,
+  and its deciding round stands only when a MERGE of Opus (recorded as
   `claude-opus-5` or later, with the route `max-` or `agy-` and an effort
   suffix at most, e.g. `max-claude-opus-5-5-high`) or of a model that holds
   status `deciding` for every slice of `docs/plan/slice-screen.tsv` on main
@@ -864,10 +864,12 @@ from the orchestrator on 2026-10-31).
   row ends the grant, failing closed. The gate checks it, so no commit ends a
   grant. `review_verdict.py` (`bar_problem`) refuses otherwise. Only the
   MERGEs after the role's last FIX or BLOCK on the tree count (a BLOCK resets
-  like a FIX). A NITS-FIXED counts as the MERGE it reviewed, never as its own
-  model's review, since fixing the nits of a review is not a review. Each
-  NITS-FIXED of the tree, at every level, passes the NITS-FIXED check, except
-  one carried by a rebase (`rebased_from`), which is not checked (F821). A
+  like a FIX). A FIXES-APPLIED ([every finding
+  blocks](/docs/rules/process/every-finding-blocks.md); recorded as NITS-FIXED
+  until row F902 renames it) counts as the MERGE it reviewed, never as its own
+  model's review, since applying a round's fixes is not a review. Each
+  FIXES-APPLIED of the tree, at every level, passes the FIXES-APPLIED check,
+  except one carried by a rebase (`rebased_from`), which is not checked (F821). A
   table it cannot read, one that names a model and slice twice, a grants table
   with other columns, a row of another width, a model twice, an unknown end or
   words that do not start `russ, YYYY-MM-DD`, or a failing git is no answer.
@@ -1780,13 +1782,63 @@ its observability merged.
   question). `review_findings.py summary` reports patterns, which drive which
   style rules to mechanize (25.39).
 
-  **A review ends with a findings block**, one finding per line, fields
-  separated by " | ": severity (blocker|should|nit) | category (correctness,
-  test-gap, model-gap, dead-code, comment-accuracy, contract-claim,
-  status-handling, naming, test-shape, commit-hygiene, docs, style-other) |
-  rule (a style.md section or AGENTS.md rule, or empty) | file:line | one-line
-  summary | mechanizable (checked|could|no) | open. A review with no
-  findings ends with the single line `none`.
+  **A review ends with a findings block**, one finding per line in the form
+  [every finding blocks](/docs/rules/process/every-finding-blocks.md) gives, or
+  the single line `none`. The ledger's row adds, fields separated by " | ":
+  category (correctness, test-gap, model-gap, dead-code, comment-accuracy,
+  contract-claim, status-handling, naming, test-shape, commit-hygiene, docs,
+  style-other), mechanizable (checked|could|no) and outcome, filled when the
+  finding is recorded.
+- **Every finding blocks: a review writes findings and remarks, with no grades
+  and no verdict** (russ, 2026-11-12, relayed by Main: "I agree though severity
+  should be binary, but I'm not sure there should ever be any non-blocking
+  comments."; "Remember, english is code for AIs. Naming matters."; on the
+  correctness and style seats: "correctness and style are different"; and
+  2026-11-13: "Remarks are permitted if the reviewer decides that they are
+  non-blocking, but only if they are not violations of a rule", "Blocking
+  non-rule comments are permitted too", "blocking non-rule comments are
+  candidates for things we maybe should make into a rule"). Main's wording
+  (2026-11-12 and 2026-11-13, messages 449 and 468):
+
+  - The only two words are finding and remark. No grade is written (blocker,
+    should, nit, severity, suggestion, optional, advisory), and no praise or
+    summary of the change.
+  - A finding is a rule the change breaks, a defect in behaviour (code that
+    does not do what its contract, its test or the backing says; Main's ruling
+    for the screens, 2026-11-13, row F872), or a comment the reviewer marks
+    blocking. Every finding blocks and carries its fix, on one line of three
+    fields separated by ` | `: file:line, then the rule it breaks, the wrong
+    behaviour or the comment, then the fix. A blocking comment no rule covers
+    is a candidate rule: the reviewer also asks russ, so that his answer
+    becomes one.
+  - A remark is a comment the reviewer decides does not block. It never names
+    a broken rule and needs no fix: `remark | file:line | the remark`.
+  - The reviewer states no verdict. The tooling derives it: MERGE exactly when
+    the review has no findings (`review_verdict.py record` and `slice_score.py`
+    alike). A review with neither findings nor remarks is the single line
+    `none`.
+  - A tree that applies exactly a round's fixes is recorded as FIXES-APPLIED
+    once the reviewer of record, in a delta read, checks every fix against its
+    finding and reviews every line changed since the reviewed tree, because a
+    fix can bring a new defect. A change that is not one of the fixes needs a
+    full round. FIXES-APPLIED replaces NITS-FIXED, and MERGE-AFTER-FIXES is
+    retired.
+  - Correctness and style stay separate seats, each held to this rule.
+
+  (Church's reading, not russ's or Main's words:) the ledger keeps its columns
+  for trends ([track review
+  findings](/docs/rules/process/track-review-findings.md)): the rule and
+  file:line come from the finding, category and mechanizable are filled when it
+  is recorded, outcome at merge, and the severity column holds `blocker` for a
+  finding and `remark` for a remark until the grammar drops it; rows recorded
+  before this rule keep their grades as history.
+
+  Why: on 2026-11-12 Argon found two planted bugs, filed them as "nit" and said
+  MERGE, and no document defined the grades. On the corpus-3 screen the same
+  happened to keyed bugs that other models found: 2 of Argon's 24, 2 of
+  ERNIE's 26, 2 of inkling's 34, 1 of Qwen-27b's 15 and 1 of MiniMax-M3's 23
+  (Knuth, 2026-11-13). A grade gives a reviewer a way to find a bug and still
+  pass the change.
 - **Choose the effort on each dispatch** (russ, 2026-10-17, asking why
   every lane ran at high effort: the agent type's default had decided it).
   Pass `effort` explicitly, by rule 6 of "Using Gemini through `agy`", "Vary

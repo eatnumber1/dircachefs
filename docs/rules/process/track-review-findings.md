@@ -10,7 +10,7 @@ layout: bullet
 title: Track review findings
 index: process
 index_order: 550
-index_text: Track review findings; a review ends with a findings block (russ, 2026-10-17/18).
+index_text: Track review findings; a review ends with a findings block in the form every-finding-blocks gives (russ, 2026-10-17/18).
 ---
 
 **Track review findings so trends show** (russ, 2026-10-17 and 2026-10-18:
@@ -28,10 +28,10 @@ fill each finding's outcome on that branch (fixed with a commit, declined, or
 question). `review_findings.py summary` reports patterns, which drive which
 style rules to mechanize (25.39).
 
-**A review ends with a findings block**, one finding per line, fields
-separated by " | ": severity (blocker|should|nit) | category (correctness,
-test-gap, model-gap, dead-code, comment-accuracy, contract-claim,
-status-handling, naming, test-shape, commit-hygiene, docs, style-other) |
-rule (a style.md section or AGENTS.md rule, or empty) | file:line | one-line
-summary | mechanizable (checked|could|no) | open. A review with no
-findings ends with the single line `none`.
+**A review ends with a findings block**, one finding per line in the form
+[every finding blocks](/docs/rules/process/every-finding-blocks.md) gives, or
+the single line `none`. The ledger's row adds, fields separated by " | ":
+category (correctness, test-gap, model-gap, dead-code, comment-accuracy,
+contract-claim, status-handling, naming, test-shape, commit-hygiene, docs,
+style-other), mechanizable (checked|could|no) and outcome, filled when the
+finding is recorded.

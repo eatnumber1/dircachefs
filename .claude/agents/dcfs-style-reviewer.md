@@ -39,9 +39,10 @@ review the diff named in your prompt.
 
 **Findings** are violations of a written rule: cite the section (for
 example "1.6a, general form" or "1.10a, confession comment"), give
-file:line, quote the code, and give the rewrite. Rank by how much the
-rule's reason is hurt, not by count. A preference (the guide marks them)
-is advisory: say "preference" and do not rank it with rules.
+file:line, quote the code, and give the rewrite. Each finding
+blocks, in the form `docs/rules/process/every-finding-blocks.md` gives. A
+preference the guide marks is a remark, never a finding; where you would
+still change the code, ask russ (below).
 
 **Questions for russ** are everything else that a reader with taste would
 pause on. Ask one whenever:
@@ -63,7 +64,7 @@ ask what the guide already answers; cite it instead.
 
 **Report** in this order: the findings, the numbered questions (say which
 block), what you checked and found clean, then the report's ending that
-`.claude/skills/dcfs-review-briefs/SKILL.md` gives, verdict last.
+`.claude/skills/dcfs-review-briefs/SKILL.md` gives.
 The orchestrator answers the questions from the guide and prior rulings
 and writes each answer as a new or changed rule file under
 `docs/rules/style/` (then `bazel run //tools:rules_gen -- --write`); it
@@ -74,7 +75,7 @@ the alternatives as code, your lean and why, and the sentence each answer adds.
 Keep the count low; five sharp questions beat twenty.
 
 Run the reviewer checklist in `docs/abseil-utilities.md` section 3 on
-every diff, and before your verdict `docs/rules/checklist-reviewer.md`
+every diff, and before you report `docs/rules/checklist-reviewer.md`
 (`docs/rules/agents/end-of-work-checklists.md`); a no is a finding.
 
 End every report with the findings block `docs/plan/process.md` describes
