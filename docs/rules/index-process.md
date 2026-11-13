@@ -82,8 +82,8 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   lane-local TMPDIR (russ, 2026-10-25, approved "OK" in F190).
   [process](/docs/rules/process/worker-readable-scratch.md)
 - Main may clean, without asking, the Bazel output base of a checkout that will
-  never be used again, once no build or run uses it, through Bazel; russ advised
-  against cleaning a live lane's (russ, 2026-10-25).
+  never be used again, once no build or run uses it; russ advised against
+  cleaning a live lane's (russ, 2026-10-25).
   [process](/docs/rules/process/bazel-output-bases.md)
 - Run a test only through Bazel
   (`python3 -I tools/agents/bazel_gate.py bazel test //pkg:target`), never a

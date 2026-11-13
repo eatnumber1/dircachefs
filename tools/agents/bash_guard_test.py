@@ -208,8 +208,10 @@ ALLOWED = [
     ("true && > .review/x", False),
     ("echo hi | cat", False),
     # Unparseable commands are allowed.
-    ("cat 'bazel-testlogs/a", False),
-    ("cat <<EOF\nbazel-testlogs/a\nEOF", False),
+    ("python3 'tools/x_test.py", False),
+    ("cat <<EOF\npython3 tools/x_test.py\nEOF", False),
+    ('bash -c "cat docs/x.md"', False),
+    ("eval ls docs", False),
     # A test file is read, edited and committed freely; only running it
     # outside Bazel is refused.
     ("cat tools/agents/api_credit_test.py", False),

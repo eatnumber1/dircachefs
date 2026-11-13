@@ -10,7 +10,7 @@ layout: bullet
 title: Bazel output bases are Main's to clean
 index: process
 index_order: 157
-index_text: Main may clean, without asking, the Bazel output base of a checkout that will never be used again, once no build or run uses it, through Bazel; russ advised against cleaning a live lane's (russ, 2026-10-25).
+index_text: Main may clean, without asking, the Bazel output base of a checkout that will never be used again, once no build or run uses it; russ advised against cleaning a live lane's (russ, 2026-10-25).
 ---
 
 **Main may clean, without asking, the Bazel output base of a checkout that
