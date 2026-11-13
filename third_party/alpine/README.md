@@ -82,12 +82,15 @@ for a newer build, one repository at a time:
     bazel fetch --force --repo=@alpine_linux_virt
 
 A package repository fetches its own signed index and resolves against it in
-that same fetch, so a refetch (or a fresh output base) always names builds the
-mirror has now. There is no separate index repository to go stale; the
-history is in `docs/plan/notes/alpine-pin-design-2026-11-13.md` (F895). A
-fetch whose apk download still fails says so and asks to check the network and
-the mirror, or to fetch again if the mirror published a new build in between;
-there is no retry loop.
+that same fetch, with no cached index in between. There is no separate index
+repository to go stale; the history is in
+`docs/plan/notes/alpine-pin-design-2026-11-13.md` (F895). The index and the
+apks are downloaded at different moments of the fetch, so a build the mirror
+drops between the two can still fail the apk download; the failure says so and
+asks to check the network and the mirror, or to fetch again. There is no retry
+loop. `download_cache_test` shows that a download with no sha256 is fetched
+again for a `file://` URL within one fetch; an `https://` URL and an unforced
+re-fetch are not shown.
 
 CI starts with no fetched repositories (the external directory is not in its
 cache) and so tests the branch's current packages. A developer and CI may
