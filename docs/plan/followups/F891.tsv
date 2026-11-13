@@ -1,0 +1,1 @@
+F891	2026-11-13	Knuth (model quality)	Hamming msg 731	tools/agents/config/model_identity.tsv: agy/claude-sonnet-5-5-high and agy/gemini-3.8-flash-high have no identity row, so screen_driver refuses their screens; and screen_driver_test's SCREENED lacks the agy entries	open

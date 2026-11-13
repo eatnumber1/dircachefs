@@ -114,10 +114,12 @@ import review_verdict  # noqa: E402
 
 # The sources of main's land this process runs on (F474): land.py and every
 # module of the gate checkout's tools/agents that it loads (review_verdict
-# loads premerge, dashboard_lanes loads priority_class, which loads tell);
-# SelfFilesTest in land_test.py walks the imports and holds the list to them.
+# loads premerge and slice_score, which loads review_findings;
+# dashboard_lanes loads priority_class, which loads tell); SelfFilesTest in
+# land_test.py walks the imports and holds the list to them.
 SELF_FILES = ("land.py", "review_verdict.py", "dashboard_lanes.py",
-              "premerge.py", "followups.py", "priority_class.py", "tell.py")
+              "premerge.py", "followups.py", "priority_class.py", "tell.py",
+              "slice_score.py", "review_findings.py")
 
 
 def read_sources(directory):

@@ -962,7 +962,10 @@ py_library(
     name = "screen_driver_lib",
     srcs = ["screen_driver.py"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":deferred_launch_lib"],
+    deps = [
+        ":deferred_launch_lib",
+        ":slice_score_lib",
+    ],
 )
 
 py_binary(
@@ -1480,7 +1483,10 @@ py_library(
     srcs = ["review_verdict.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":premerge_lib"],
+    deps = [
+        ":premerge_lib",
+        ":slice_score_lib",
+    ],
 )
 
 py_binary(

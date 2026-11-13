@@ -36,6 +36,7 @@ import sys
 # https://docs.python.org/3/using/cmdline.html#cmdoption-I
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import premerge  # noqa: E402
+import slice_score  # noqa: E402
 
 # Beside premerge.RECORD_DIR in the dashboard directory: one directory per
 # tree, one file per role and round, so that two reviewers recording the
@@ -876,7 +877,30 @@ def deciding_slices(repo, main):
         seen.add(tuple(row[:2]))
         if row[column] == "deciding":
             held.setdefault(row[0], set()).add(row[1])
+    if len(rows) > 1:
+        stale_check(repo, main, rows, no_answer)
     return held
+
+
+def stale_check(repo, main, rows, no_answer):
+    """Raises RecordError unless every row names as its scorer the
+    slice_score.scorer_digest of `main`: a table outlives no rule change
+    (F872), and land needs no answers kept outside the repository."""
+    stale = "slice-screen.tsv is stale: rerun slice_score --write"
+    if "scorer" not in rows[0]:
+        raise RecordError("%s (it has no scorer column)" % stale)
+
+    def read(path):
+        status, data = git_bytes(repo, "show", "%s:%s" % (main, path))
+        if status != 0:
+            raise no_answer("has no %s on %s to check it by" % (path, main))
+        return data
+    digest = slice_score.scorer_digest(read)
+    column = rows[0].index("scorer")
+    if any(len(row) <= column or row[column] != digest for row in rows[1:]):
+        raise RecordError("%s (its rows must name the scorer %s of %s on %s)"
+                          % (stale, digest, ", ".join(
+                              slice_score.SCORER_FILES), main))
 
 
 def standing_merges(repo, directory, main, role, rounds, commit=None,

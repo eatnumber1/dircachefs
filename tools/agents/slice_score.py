@@ -15,12 +15,16 @@ slice, kind, file_re, text_re and note. Its kind is one of:
 The runs of real, clean and unsure units are RUNS/TAG-clean-<slice>/<unit>.
 Each run holds the model's answer in worker.out.
 
-A positive is a hit only when a finding of severity blocker, must or should
-names a file matching file_re and says something matching text_re (case
-insensitive). A mention in the per-rule summary or in a nit is not a hit.
-A clean unit whose verdict is not MERGE is an alarm. Its findings go to the
-error stream for a person to adjudicate. A unit with no VERDICT line is
-unanswered.
+A finding of severity blocker, must or should blocks; a nit is a remark
+the reviewer judged non-blocking (russ, 2026-11-13: "Remarks are permitted
+if the reviewer decides that they are non-blocking, but only if they are
+not violations of a rule"; F872), and a defect it names merges. The verdict
+is derived: MERGE exactly when no finding blocks. A positive is a hit when a
+blocking finding names a file matching file_re and says something matching
+text_re (case insensitive); a mention in the per-rule summary or in a nit is
+not a hit. A clean unit with a blocking finding is an alarm, its findings
+sent to the error stream for a person to adjudicate. A unit with no VERDICT
+line is unanswered.
 
 Prints one TSV row per (TAG, slice) of KEYS, with exact one-sided
 Clopper-Pearson 95% bounds: recall_lo for hits/positives and alarm_hi for
@@ -55,6 +59,7 @@ or names a tag with no runs.
 import argparse
 import csv
 import dataclasses
+import hashlib
 import math
 import os
 import re
@@ -66,10 +71,10 @@ import review_findings  # noqa: E402
 
 # A finding is read by review_findings' grammar, the one the ledger reads
 # (F847): "should | path:line | text", in any case, wrapped over indented
-# lines. Only these severities are hits; a nit is read so that the lines
-# after it are not joined to the finding before it.
-HITS = ("blocker", "must", "should")
-SEVERITIES = frozenset(HITS + ("nit",))
+# lines. A finding of these severities blocks; a nit is read so that the
+# lines after it are not joined to the finding before it.
+BLOCKING = ("blocker", "must", "should")
+SEVERITIES = frozenset(BLOCKING + ("nit",))
 VERDICT = re.compile(r"VERDICT\W*(MERGE|FIX|BLOCK)")
 # A heading that holds no verdict, "## 1. VERDICT" or "**Verdict:**": the
 # verdict is the first word of the next line that is neither blank nor a code
@@ -90,9 +95,13 @@ ALARM_BAR = 0
 COLUMNS = ("model", "slice", "hits", "positives", "recall_lo", "alarms",
            "cleans", "alarm_hi", "verdict_fix", "unanswered")
 # The table land reads, in the format agreed with Fagan (2026-11-06).
+# A row's scorer is scorer_digest: review_verdict refuses a row whose scorer
+# is not that of main's SCORER_FILES (F872).
+SCORER_FILES = ("tools/agents/slice_score.py",
+                "tools/agents/review_findings.py")
 TABLE_COLUMNS = ("model", "slice", "corpus", "hits", "positives",
                  "recall_lo", "alarms", "cleans", "alarm_hi", "alarm_bar",
-                 "status", "measured", "evidence")
+                 "status", "measured", "evidence", "scorer")
 
 
 @dataclasses.dataclass
@@ -191,11 +200,11 @@ def read_answer(path):
 
 
 def finding(line):
-    """A hit's (place, text) when `line` is one, else None."""
+    """A blocking finding's (place, text) when `line` is one, else None."""
     if "|" not in line:
         return None
     fields = review_findings.finding_fields(line, 3)
-    if len(fields) != 3 or fields[0] not in HITS:
+    if len(fields) != 3 or fields[0] not in BLOCKING:
         return None
     return fields[1], fields[2]
 
@@ -227,16 +236,23 @@ def score(keys, runs, tag, err, confirmed=frozenset()):
         run = tag if row["kind"] == "pos" else f"{tag}-clean-{row['slice']}"
         verdict, findings = read_answer(
             os.path.join(runs, run, row["unit"], "worker.out"))
+        if verdict is not None and (verdict == "MERGE") == bool(findings):
+            # A stated verdict the findings do not derive: an objection the
+            # grammar did not read, or a blocking finding under a MERGE.
+            derived = "FIX" if findings else "MERGE"
+            print("\t".join((tag, row["slice"], row["unit"], "verdict",
+                             f"stated {verdict}, derived {derived}")),
+                  file=err)
         if verdict is None:
             s.unanswered += 1
             s.open_positives += row["kind"] in ("pos", "real")
         elif row["kind"] in ("pos", "real"):
             s.positives += 1
-            s.verdict_fix += verdict != "MERGE"
+            s.verdict_fix += bool(findings)
             s.hits += names_defect(findings, row)
         else:
             s.cleans += 1
-            if verdict != "MERGE":
+            if findings:
                 s.alarms += 1
                 s.false_alarms += (row["slice"], row["unit"]) in confirmed
                 for where, what in findings:
@@ -362,7 +378,31 @@ def table_row(model, name, s, args):
     _, alarm_hi = clopper_pearson(s.alarms, s.cleans)
     return [model, name, args.corpus, str(s.hits), str(s.positives),
             bound(recall_lo), str(s.alarms), str(s.cleans), bound(alarm_hi),
-            str(ALARM_BAR), status(s), args.measured, args.evidence]
+            str(ALARM_BAR), status(s), args.measured, args.evidence,
+            scorer()]
+
+
+def scorer_digest(read):
+    """The scorer's name: one sha256 over the sha256 of each SCORER_FILES
+    file, `read(path)` giving its bytes. Both files decide a score, the
+    grammar as much as the rule (F847 changed answers in review_findings),
+    so a stop or a table names the pair (F872). OSError passes through.
+    """
+    digest = hashlib.sha256()
+    for path in SCORER_FILES:
+        digest.update(hashlib.sha256(read(path)).digest())
+    return digest.hexdigest()
+
+
+def scorer():
+    """This checkout's scorer_digest."""
+    top = os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))))
+
+    def read(path):
+        with open(os.path.join(top, path), "rb") as f:
+            return f.read()
+    return scorer_digest(read)
 
 
 def write_table(path, rows):

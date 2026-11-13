@@ -1707,18 +1707,18 @@ reviewer's verdict passes. What keeps a record from being wrong by accident:
   ([fail-no-answer](../../docs/rules/process/fail-no-answer.md)).
 
 **One bar.** judge also holds the rule of
-[one-review-bar](../../docs/rules/process/one-review-bar.md). Every tree needs
-a `dcfs-reviewer` round, and it stands only when a MERGE of Opus
-(`claude-opus-5` or later, with the route `max-` or `agy-` and an effort
-suffix at most), or of a model that holds `deciding` for every slice
-(tests, errors, facts, evidence) in `docs/plan/slice-screen.tsv` on main,
-stands for the tree (`bar_problem`): on any path, protocol steps included.
-Only the MERGEs after the role's last FIX or BLOCK count; a NITS-FIXED
-counts as the MERGE it reviewed, not as its own model's review, and passes
-the NITS-FIXED check at every level but for a carried one (`rebased_from`,
-F821). A table that cannot be read or names a model and slice twice is no
-answer. The style and fact-check roles are not deciding reviews and are not
-held.
+[one-review-bar](../../docs/rules/process/one-review-bar.md). Every tree needs a
+`dcfs-reviewer` round, and it stands only when a MERGE of Opus (`claude-opus-5`
+or later, with the route `max-` or `agy-` and an effort suffix at most), or of a
+model that holds `deciding` for every slice (tests, errors, facts, evidence) in
+`docs/plan/slice-screen.tsv` on main, stands for the tree (`bar_problem`): on
+any path, protocol steps included. Only the MERGEs after the role's last FIX or
+BLOCK count; a NITS-FIXED counts as the MERGE it reviewed, not as its own
+model's review, and passes the NITS-FIXED check at every level but for a carried
+one (`rebased_from`, F821). A table that cannot be read or names a model and
+slice twice is no answer, and one whose rows were scored by another
+`slice_score.py` than main's is refused as stale. The style and fact-check roles
+are not deciding reviews and are not held.
 
 Like the pre-merge record this is self-attestation, not proof: a record
 written by hand for a review that never ran is deliberate, and out of scope.
@@ -6034,33 +6034,40 @@ bazel run //tools/agents:slice_score -- KEYS RUNS TAG...
 ```
 
 KEYS is a TSV (`unit slice kind file_re text_re note`), kept outside the
-repository with the screen corpus so that no model under screen can read it.
-Its `kind` is `pos` (a keyed defect for the slice), `real` (a clean unit
-re-keyed with a defect), `clean` or `unsure` (counts nowhere). The run of a
-`pos` unit is `RUNS/TAG/<unit>/worker.out`. The others are under
-`RUNS/TAG-clean-<slice>/`. A hit needs a finding of severity blocker, must or
-should whose location matches `file_re` and whose text matches `text_re`. A
-mention in the per-rule summary or in a nit does not count. A clean unit with
-a verdict other than MERGE is an alarm, and its findings go to stderr for a
-person to adjudicate. The output is one TSV row per tag and slice: hits,
-positives, `recall_lo`, alarms, cleans, `alarm_hi` (exact one-sided
-Clopper-Pearson 95% bounds), the non-MERGE verdicts on positive units and
-the unanswered units. The bar the bounds are
+repository with the screen corpus so that no model under screen can read it. Its
+`kind` is `pos` (a keyed defect for the slice), `real` (a clean unit re-keyed
+with a defect), `clean` or `unsure` (counts nowhere). The run of a `pos` unit is
+`RUNS/TAG/<unit>/worker.out`. The others are under `RUNS/TAG-clean-<slice>/`. A
+finding of severity blocker, must or should blocks; a nit is a remark the
+reviewer judged non-blocking (russ, 2026-11-13: "Remarks are permitted if the
+reviewer decides that they are non-blocking, but only if they are not violations
+of a rule"; F872), and a defect it names merges. The verdict is derived: MERGE
+exactly when no finding blocks. A hit needs a blocking finding whose location
+matches `file_re` and whose text matches `text_re`; a mention in the per-rule
+summary or in a nit does not count. A clean unit with a blocking finding is an
+alarm, and its findings go to stderr for a person to adjudicate. The output is
+one TSV row per tag and slice: hits, positives, `recall_lo`, alarms, cleans,
+`alarm_hi` (exact one-sided Clopper-Pearson 95% bounds), the positive units
+whose derived verdict is FIX and the unanswered units. The bar the bounds are
 read against is `docs/plan/notes/slice-screen-bar-2026-11-06.md`.
 
 With `--write TABLE`, `--entry ENTRY`, `--corpus C`, `--measured DATE`,
 `--evidence NOTE` and one tag, it writes those rows into the table land reads,
-`docs/plan/slice-screen.tsv` (format agreed with Fagan, 2026-11-06), instead
-of printing them. A row is one model and slice: the model is the chain entry
-with each run of characters outside `[A-Za-z0-9._-]` turned into one `-`
+`docs/plan/slice-screen.tsv` (format agreed with Fagan, 2026-11-06), instead of
+printing them. A row is one model and slice: the model is the chain entry with
+each run of characters outside `[A-Za-z0-9._-]` turned into one `-`
 (`yubaba/qwen3.8-27b#medium` is `yubaba-qwen3.8-27b-medium`), and a new row
-replaces the old row of its model and slice in place. Its `status` is
-`deciding` when `recall_lo` is at least 0.81 and the slice's clean answers,
-at least one, raised at most `alarm_bar` alarms (0: the bar note's loose twin
-bar), `advisory` when the model found at least one keyed defect, and
-`refused` otherwise. The note's floor, no rule missed on all three of its
-forms, is not checked: the keys hold one form per defect. A table with other
-columns is refused and left as it was.
+replaces the old row of its model and slice in place. Its `status` is `deciding`
+when `recall_lo` is at least 0.81 and the slice's clean answers, at least one,
+raised at most `alarm_bar` alarms (0: the bar note's loose twin bar), `advisory`
+when the model found at least one keyed defect, and `refused` otherwise. The
+note's floor, no rule missed on all three of its forms, is not checked: the keys
+hold one form per defect. A table with other columns is refused and left as it
+was. Each row names its `scorer`, `scorer_digest`: one sha256 over those of
+`slice_score.py` and `review_findings.py`, since the grammar decides a score as
+much as the rule. judge refuses a table whose rows do not all name main's
+("slice-screen.tsv is stale: rerun slice_score --write", F872), so a rule change
+cannot leave a stale status deciding.
 
 ```sh
 bazel run //tools/agents:slice_score -- KEYS RUNS c2n-gemini-4-argon-high \
@@ -6068,20 +6075,26 @@ bazel run //tools/agents:slice_score -- KEYS RUNS c2n-gemini-4-argon-high \
     --corpus C2n-2026-11-06 --measured 2026-11-06 --evidence NOTE
 ```
 
-With `--stop-now`, it gives the early-failure rule's answer instead
-(F820). It prints one row per tag and slice, `model slice answer why`, and
-exits 3 when any row says `stop`, so a screen driver stops a model by
-program. A screen stops once even every open positive caught would leave
-`recall_lo` under 0.81; an open positive is a unit not yet run, or run with
-no verdict. With 41 positives, for example, four misses stop (37 of 41
-proves 0.7905) and three do not (38 of 41 proves 0.822). A screen also
-stops once it has more false alarms than `alarm_bar` allows, counting only
-those a person confirmed in `--confirmed TSV` (`TAG<TAB>SLICE<TAB>UNIT`
-per line: a unit can be clean in more than one slice, and a ruling holds
-for its slice only). An alarm not yet adjudicated is listed as one to
-adjudicate and does not stop the screen, since a clean twin often holds a
-real defect ("What C2 showed" in
-`docs/plan/notes/slice-screen-bar-2026-11-06.md`).
+With `--stop-now`, it gives the early-failure rule's answer instead (F820). It
+prints one row per tag and slice, `model slice answer why`, and exits 3 when any
+row says `stop`, so a screen driver stops a model by program. A screen stops
+once even every open positive caught would leave `recall_lo` under 0.81; an open
+positive is a unit not yet run, or run with no verdict. With 41 positives, for
+example, four misses stop (37 of 41 proves 0.7905) and three do not (38 of 41
+proves 0.822). A screen also stops once it has more false alarms than
+`alarm_bar` allows, counting only those a person confirmed in `--confirmed TSV`
+(`TAG<TAB>SLICE<TAB>UNIT` per line: a unit can be clean in more than one slice,
+and a ruling holds for its slice only). An alarm not yet adjudicated is listed
+as one to adjudicate and does not stop the screen, since a clean twin often
+holds a real defect ("What C2 showed" in
+`docs/plan/notes/slice-screen-bar-2026-11-06.md`). A stop is history, never a
+verdict kept (F872): `screen_driver` logs it as
+`stop-now after UNIT: ENTRY [...] (scorer HASH): WHY; chain stopped`, HASH the
+first 12 hex digits of `scorer_digest`, read before the run (a scorer that
+cannot be read is no answer). A stated verdict the findings do not derive goes
+to stderr as `verdict stated FIX, derived MERGE`. Nothing refuses a later start:
+it runs its next unit and asks the scorer of that day, over every answer kept,
+so a rule change reaches every past run.
 
 It gives no answer, and exits 1, when there is nothing to answer from:
 

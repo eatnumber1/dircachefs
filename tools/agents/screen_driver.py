@@ -32,6 +32,7 @@ import time
 # sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import deferred_launch  # noqa: E402
+import slice_score  # noqa: E402
 
 LEDGER = "docs/plan/review-findings.tsv"
 VERDICT = re.compile(r"VERDICT\W{0,20}(MERGE|FIX|BLOCK)")
@@ -725,7 +726,8 @@ def chain_step(*, state_path, resume, wake="", repo, corpus, narrow_map,
                 _save(state_path, state)
             why = stop_now()
             if why:
-                log(f"stop-now: {why}; chain stopped")
+                log(f"stop-now after {pending['unit']}: {why}; "
+                    "chain stopped")
                 return "stop"
         try:
             for unit in _next_units(units, top, guards, log):
@@ -848,11 +850,25 @@ def stop_now_check(tools, keys, runs, tag, identity):
     """A stop_now for chain_step: `slice_score.py --stop-now` on the tag.
 
     It exits 3 for stop and 0 for go. Any other exit is no answer, and
-    stops the chain too: units spent past it would go unscored.
+    stops the chain too: units spent past it would go unscored. The answer
+    names the scorer, slice_score.scorer_digest of `tools` read before the
+    run: a stop is history, not a verdict kept (F872), and a later scorer
+    may say go.
     """
     score = os.path.join(tools, "tools", "agents", "slice_score.py")
 
+    def read(path):
+        with open(os.path.join(tools, path), "rb") as f:
+            return f.read()
+
     def stop_now():
+        try:
+            # Twelve hex digits name a scorer in a log line a person reads;
+            # the table and judge compare the whole digest.
+            name = f"scorer {slice_score.scorer_digest(read)[:12]}"
+        except OSError as e:
+            return (f"{identity}: slice_score gave no answer (its scorer "
+                    f"cannot be read: {e})")
         link_cleans(keys, runs, tag)
         res = subprocess.run(
             [sys.executable, "-I", score, keys, runs, tag, "--stop-now"],
@@ -865,7 +881,7 @@ def stop_now_check(tools, keys, runs, tag, identity):
             why = text.splitlines()[-1] if text else "stop"
         else:
             why = f"slice_score gave no answer (exit {res.returncode}): {text}"
-        return f"{identity}: {why}"
+        return f"{identity} ({name}): {why}"
     return stop_now
 
 
