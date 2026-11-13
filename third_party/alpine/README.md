@@ -94,14 +94,16 @@ check the network and the mirror, or to fetch again. There is no retry loop.
 `download_cache_test` guards that a `file://` download with no sha256, in both
 call shapes of `alpine.bzl` (blocking for the index, `block = False` for the
 apks), is fetched again within one fetch (it passes, and fails when a sha256 is
-given: captures in the design note). Bazel 9.2.0's
-`DownloadManager.downloadInExecutor` reads its cache only inside `if (checksum.isPresent())`: the condition is the checksum, not the scheme. The one scheme check seen, the refusal of a plain `http://` URL with no checksum, passes `file://` and `https://` alike, so the `file://` test covers the `https://` use. A web-fetch agent read the source for us; `UrlRewriter.amend`, called before that decision, and the downloader implementations were not read.
+given: captures in the design note). Why that stands for `https://`, and what is
+not known: design note, "The cache invariant" (unverified; it rests on a model's
+reading of Bazel 9.2.0's `DownloadManager.downloadInExecutor`).
 
 CI does not restore the Alpine package trees: `ci.yml` restores a disk cache
 (with `~/.cache/bazelisk`), a repository cache and the extracted
 `+llvm_distribution+dcfs_llvm`, none of them the unpacked Alpine repositories
-(the docs say caching uses the checksum; whether the repository cache keeps an
-apk or an index downloaded with no sha256 they do not say). It tests the
+(the docs say caching uses the checksum and do not say whether it keeps a
+download made with no sha256; the design note, "The cache invariant", has the
+source's answer). It tests the
 branch's current packages. A developer and CI may therefore differ within the
 series. On the weekly schedule `fast` and the jobs that need it are skipped
 (`ci.yml`, `if: github.event_name != 'schedule'`); the comments of the `osv` and
@@ -136,7 +138,10 @@ Alpine keeps it, and does a fetch depend on it?
   afterwards by tests and tools; `bwrap_test` reads both files.
 - CI does not restore the package trees (above). `ci.yml` keys its repository
   cache by `MODULE.bazel.lock` alone and restores the newest older copy on a
-  miss, so that cache carries state across commits; the docs say caching uses the checksum; the Bazel 9.2.0 source (design note, "The cache invariant") writes a no-sha256 download there when the cache is enabled and never reads it by URL, so that cache holds the index and apks as state no later fetch reads.
+  miss, so that cache carries state across commits; the docs say caching uses
+  the checksum; per the design note ("The cache invariant", unverified) Bazel
+  writes a no-sha256 download there and never reads it by URL, so that cache
+  holds the index and apks as state no later fetch reads.
 
 ## Changing the branch
 

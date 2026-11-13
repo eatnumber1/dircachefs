@@ -25,7 +25,7 @@ advancing within the series must never fail a test or job". His reason for the
 rule (russ, 2026-11-13, to Main): "The reason for the rule is because Alpine
 does not have long-lived versions so if we don't move with it we will break when
 our pinned version drops out". The lock design is kept on the unmerged branch
-`keep-f895-alpine-lock` (a ref in lane-17's clone, never pushed) and not used.
+`keep-f895-alpine-lock` (a ref in lane-3's clone, never pushed) and not used.
 
 ## Intent and requirements
 
@@ -101,8 +101,9 @@ the series, and russ's rule accepts the series moving.
 
 ## The cache invariant
 
-The fix needs a download with no sha256 to be fetched again within a fetch (the
-guard shows that case), not served from Bazel's repository cache by URL.
+The fix needs a download with no sha256 to be fetched again by each fetch that
+runs the rule (captures 1-2: across forced fetches; the guard: within one
+fetch), not served from Bazel's repository cache by URL.
 
 What the docs say: Bazel's `repository_ctx.download` page
 (https://bazel.build/rules/lib/builtins/repository_ctx#download) says "By
@@ -164,39 +165,41 @@ docs list no such parameter there). Not shown: a re-fetch without `--force` (the
 capture of the unforced fetch shows the rule did not run). F896 keeps the
 fixture-mirror test of the rule itself.
 
-The source, which I did not read myself: a web-fetch agent read, for Hamming,
-Bazel 9.2.0's `DownloadManager.downloadInExecutor`, `DownloadCache` and
-`RepositoryCache`
+The source: a web-fetch agent read, for Hamming, Bazel 9.2.0's
+`DownloadManager.downloadInExecutor`, `DownloadCache` and `RepositoryCache`
 (`src/main/java/com/google/devtools/build/lib/bazel/repository/`:
 `downloader/DownloadManager.java`, `cache/DownloadCache.java`,
-`cache/RepositoryCache.java`; ref 9.2.0, quotes model-reported, symbols not
-lines). Every cache read, `downloadCache.get` and the distdir lookup, is inside
-`if (checksum.isPresent())`. With no checksum the result is written
-(`downloadCache.put`, keyed by its own SHA-256 and the canonicalId, when the
-cache is enabled) and never read on that path. The condition of every cache read
-is the checksum, not the scheme. The one scheme check seen is the refusal of a
-plain `http://` URL with no checksum (capture
-`download-no-checksum-4-plain-http.txt` above); it passes `file://` and
-`https://` alike, so the `file://` test covers the `https://` use. Not read:
+`cache/RepositoryCache.java`; ref 9.2.0, cited by symbol). This rests on a
+model's reading and is unverified. Every cache read, `downloadCache.get` (the
+distdir lookup is inferred, not read), is inside `if (checksum.isPresent())`.
+With no checksum the result is written (`downloadCache.put`, keyed by its own
+SHA-256 and the canonicalId, when the cache is enabled) and never read on that
+path. The condition of every cache read is the checksum, not the scheme.
+
+The scheme: the one scheme check known is the refusal of a plain `http://` URL
+with no checksum, known only from capture
+`download-no-checksum-4-plain-http.txt` above; where it is made (`UrlRewriter`,
+a `Downloader`) is unidentified, unread. That `https://` passes rests on
+`alpine.bzl`'s `https://` downloads working, not on a test. So the `file://`
+test covers the `https://` use only as far as the cache decision goes. Not read:
 `UrlRewriter.amend`, which `downloadInExecutor` calls before the cache decision,
-and the `Downloader` implementations. The claim is the cache decision only.
+and the `Downloader` implementations.
 
 What that means for the rule: the repository cache does hold a download made
 with no sha256 (written when the cache is enabled), and nothing reads it by URL,
 so a stored index is state no later fetch reads. Omitting the sha256 is what the
-design depends on, and the `repository_ctx.download` docs warn about it: leaving
-it out "is a security risk as remote files can change" and "will make your build
-non-hermetic". That is decided, not overlooked: the index is verified against
-the checked-in Alpine keys and each apk against its signature and the index's
-checksums, and being non-hermetic within the branch is what russ's rule asks
-for.
+design depends on, and the `repository_ctx.download` docs warn about it (the
+page says it is a security risk to omit the SHA-256 as remote files can change,
+and that the build is then not hermetic). That is decided, not overlooked: the
+index is verified against the checked-in Alpine keys and each apk against its
+signature and the index's checksums, and being non-hermetic within the branch is
+what russ's rule asks for.
 
 ## Tests, first
 
 `download_cache_test` guards the cache invariant above. `fresh_index_test` (red
-on the old code: the body of commit `7c70ac01b` says "FAILED (failures=13)", one
-shared-index failure and 12 subtests; that line is the only source, the log was
-overwritten and not captured; green in the last full run of `//tools/...` and
+on the old code: the shared-index failure and one per `alpine_package` call; the
+red log is not committed; green in the last full run of `//tools/...` and
 `//third_party/alpine/...`, not captured) pins that `MODULE.bazel` has no
 `alpine_index` and every `alpine_package` names its branch and no `index`. A
 repository rule cannot be unit-tested in Starlark here; the behavior (a fetch
