@@ -660,3 +660,101 @@ not set it. The deviation from --test_output=all is forced by the shared
 disk cache of .bazelrc:39, which holds the test result:
 --test_output=all restores the cached result and prints no test output,
 so only --test_output=streamed forces a live re-execution.
+
+### Under sustained host load the on-disk WAL size does not move
+
+To test whether guest timer-driven writeback timing decides which WAL
+frames reach the cache disk before the power cut, the mixed ext4 run was
+reproduced under sustained host load. The gate caps `--local_test_jobs` to
+2 (`tools/agents/bazel_gate.py:TEST_JOBS`, appended after the caller's
+flags and only lowered), so `--local_test_jobs=8` ran the eight
+invocations in four waves of two, not eight in parallel; the actual test
+concurrency is 2. A background busy-loop held six of the host's eight
+cores for the duration of each capture. Two loaded eights were captured:
+
+- [Loaded eight 1](disk-count-variance-2026-11-11/captures/loaded-1.log)
+- [Loaded eight 2](disk-count-variance-2026-11-11/captures/loaded-2.log)
+
+**The on-disk WAL size (the frames) did not move.** All sixteen loaded
+runs print exactly 46 WALFRAMES lines, byte-identical to the quiet
+baseline (`walframes-1` to `walframes-8`) and to each other; the frame
+counts still span 60 to 145 over the 24 mixed sequences. The on-disk WAL
+size at the moment the daemon recovers is therefore load-invariant:
+
+```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/loaded-2.log
+WALFRAMES frames=84 size=346112 seq=create handle cutahead lookup
+```
+
+**What moved in the per-file rows.** The database and WAL-index rows are
+stable across all sixteen runs (db 159744/39, shm 69632/17). Two runs
+moved, each in a different row:
+
+- Loaded eight 1, run 1: the unattributed (metadata) row gained one
+  4096-byte read, 1015808/248 against 1011712/247 in the other fifteen.
+- Loaded eight 2, run 4: the WAL read row lost one 8192-byte bio,
+  16687104/431 against 16695296/432 elsewhere, while its 46 WALFRAMES
+  lines stayed identical to the quiet baseline.
+
+```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/loaded-1.log
+COST-FILE-READ file=unattributed bytes=1015808 count=248
+```
+
+```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/loaded-1.log
+COST-READ-CGROUP bytes=17940480 count=736
+```
+
+```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/loaded-2.log
+COST-READ-CGROUP bytes=17928192 count=734
+```
+
+COMPUTED: 17940480 - 17936384 = 4096 bytes and 736 - 735 = 1 read, all in
+the unattributed row (1015808 - 1011712 = 4096, 248 - 247 = 1). COMPUTED:
+17936384 - 17928192 = 8192 bytes and 735 - 734 = 1 read, all in the WAL
+row (16695296 - 16687104 = 8192, 432 - 431 = 1). Both are whole-page bio
+moves; the WAL row move is one 8192-byte (two-page) bio of WAL reads that
+the baseline issued and run 4 did not.
+
+**Verdict on the writeback-timing hypothesis.** It is not supported by
+this reproduction. The on-disk WAL size at cut (WALFRAMES) is identical
+under load and quiet, so guest timer-driven writeback does not change
+which frames reach the cache disk before the power cut. The moves that do
+occur under load are in the read side below the VFS layer: one metadata
+page in loaded eight 1 run 1, and one two-page WAL read bio in loaded
+eight 2 run 4. That is readahead, page-cache residency and bio coalescing
+below the VFS layer, not a change in the on-disk WAL. Across the study's
+34 runs the bio read total is stable after the diagnostic's 65536-byte /
+16-read effect: the 32 runs that ran with the diagnostic (the 8 walframes,
+16 loaded and 8 vfs-meter runs) sit at 17936384/735 except the two loaded
+deviants above, and the 2 runs that ran without it (nodiag-1 and nodiag-2)
+sit at 18001920/751. COMPUTED: 18001920 - 17936384 = 65536 and 751 - 735 =
+16, the diagnostic's span. A writeback pin (disabling
+`vm.dirty_writeback_centisecs` and raising `vm.dirty_expire_centisecs`)
+targets the on-disk WAL size, which already does not move, so it is not
+the deciding change for the read side.
+
+**Deciding change (no budget, headroom, or workload change).** Implement
+the syscall-layer meter from the [Proposed pin](#proposed-pin) above (or
+its lighter form, reporting the WAL's `mxFrame` at the end of
+`walIndexRecover`). As built, the meter reports per-file VFS read totals
+(bytes and count per file identity); the (length, offset) split the
+Proposed pin sketched, which would separate the recovery frame reads (4120
+at 32 + (i-1)*4120) from the lookup page reads (4096 at 56 + (i-1)*4120),
+is not built and is open. The per-file totals count SQLite's WAL reads at
+the syscall layer, where they are deterministic and immune to the
+below-VFS readahead/coalescing variance the loaded reproduction exposed.
+The disk-bio read rows (WAL and unattributed metadata) are load-sensitive
+and should be reported as diagnostic context, not pinned; the
+load-invariant signal to pin is the syscall-layer WAL read count, the
+database and WAL-index rows, and the 46 byte-identical WALFRAMES frame
+counts. This refines the "Proposed pin" above, which pinned the
+metadata-inclusive total dcfs_read_bytes = 17936384; the loaded runs show
+that total can be 17940480 or 17928192, so the pin must sit on the
+syscall-layer and file-attributed rows, not the bio-layer total.
+
+**Capture commits.** loaded-1 ran on 3d775ce7b on a clean tree; loaded-2
+ran on 3d775ce7b with the tree dirty only by the untracked loaded-1.log.
+Both used this command through the gate, which caps the test concurrency
+to 2:
+
+    --config=fast --test_size_filters= --test_output=streamed
+    --cache_test_results=no --runs_per_test=8 --local_test_jobs=8
