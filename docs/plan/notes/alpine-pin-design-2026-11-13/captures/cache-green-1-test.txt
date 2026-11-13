@@ -1,7 +1,7 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --cache_test_results=no --test_summary=short //third_party/alpine:download_cache_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-17
 exit: 0
-date: 2026-11-13T13:31:37-08:00
+date: 2026-11-13T14:12:44-08:00
 ---
 //third_party/alpine:download_cache_test                                 PASSED in 0.2s
 
