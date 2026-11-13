@@ -557,3 +557,106 @@ parallel to, not an ancestor of, the in-branch `08f873120`) and were recorded
 by `76f1177f0`. The plain and cache-sync captures ran on `33ac1437c`. No
 gitignored log is cited as evidence in this section; every quoted line is
 from a committed capture under `docs/plan/notes/disk-count-variance-2026-11-11/captures/`.
+
+### The frame count is stable; the pre-start stat moves 65536 metadata bytes
+
+The lost test-only diagnostic is re-added to
+`test/qemu/guest/fault_dcfs_lib.sh:fd_start`; it prints the frame count of
+the WAL the daemon is about to recover, once per mixed run, before the
+daemon starts:
+
+```sh
+	# WALFRAMES: the WAL the daemon is about to recover, frame by frame (a
+	# frame is 4120 bytes after the 32-byte header), for the mixed runs.
+	[ -n "${MIXED_SEQ:-}" ] && [ -f "$CACHE_DIR/dcfs.db-wal" ] && \
+		wf_s=$(stat -c %s "$CACHE_DIR/dcfs.db-wal") && \
+		echo "WALFRAMES frames=$(( (wf_s - 32) / 4120 )) size=$wf_s seq=$MIXED_SEQ"
+```
+
+Each of the eight with-diagnostic runs prints exactly 46 WALFRAMES lines:
+4 before the fixture phase and 42 in the mixed phase. All 46 lines are
+byte-identical across the eight captures, every line satisfies
+size = 32 + frames x 4120 exactly, and the frame counts span 60 to 145
+over 24 distinct mixed sequences. The longest consecutive run is three
+lines:
+
+```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/walframes-5.log
+WALFRAMES frames=72 size=296672 seq=unlink crash3 cutahead crash3
+WALFRAMES frames=103 size=424392 seq=unlink crash3 cutahead crash3
+WALFRAMES frames=131 size=539752 seq=unlink crash3 cutahead crash3
+```
+
+The pre-start stat also explains why dcfs_read_bytes dropped 65536 when
+the diagnostic was added. The diagnostic's `[ -f ]` and `stat -c %s` read
+the WAL's directory entry and inode before the daemon starts, warming
+those metadata pages into the page cache; the daemon's recovery-open
+metadata reads then hit the cache and are no longer charged to the dcfs
+cgroup. The whole delta is in the unattributed (metadata) row. Without
+the diagnostic:
+
+```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/nodiag-1.log
+COST-FILE-READ file=unattributed bytes=1077248 count=263
+```
+
+```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/nodiag-1.log
+COST-READ-CGROUP bytes=18001920 count=751
+```
+
+With the diagnostic:
+
+```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/walframes-5.log
+COST-FILE-READ file=unattributed bytes=1011712 count=247
+```
+
+```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/walframes-5.log
+COST-READ-CGROUP bytes=17936384 count=735
+```
+
+COMPUTED: 1077248 - 1011712 = 65536 bytes and 263 - 247 = 16 reads, and
+16 x 4096 = 65536, so the delta is 16 metadata page reads; the cgroup
+total moves the same: 18001920 - 17936384 = 65536 bytes and 751 - 735 =
+16 reads.
+
+All eight with-diagnostic runs are identical on the read side: per-file
+read multisets db 159744/39, wal 16695296/432, shm 69632/17, unattributed
+1011712/247, total 17936384/735. Both without-diagnostic runs are
+identical to each other and differ from the with-diagnostic runs only in
+the unattributed row. The write side moves:
+
+```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/walframes-5.log
+COST cpu_us=5139876 reads=5421 writes=4477 sectors_read=72472 sectors_written=59344 flushes=1350 dcfs_reads=735 dcfs_writes=628 dcfs_read_bytes=17936384 dcfs_write_bytes=15708160
+```
+
+```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/walframes-7.log
+COST cpu_us=4944142 reads=5424 writes=4482 sectors_read=72496 sectors_written=59376 flushes=1354 dcfs_reads=735 dcfs_writes=634 dcfs_read_bytes=17936384 dcfs_write_bytes=15736832
+```
+
+COMPUTED: 15736832 - 15708160 = 28672 = 7 x 4096, so the write byte count
+moves by whole pages; the write bio count spans 623 to 639 across the ten
+runs. The bio layer coalesces adjacent page writes, which moves the bio count
+but not the byte total; the byte move is the pages written back a different
+number of times (writeback timing). Neither is workload-moved.
+
+The proposed deciding count pins the read side exactly: dcfs_read_bytes =
+17936384 with the diagnostic in place, the read-request count 735, the
+per-file read multiset, and the 46 byte-identical WALFRAMES frame
+counts. It does not pin dcfs_write_bytes or the write bio count
+dcfs_writes, which move with coalescing. The pin sits below the read-byte
+ceiling that `test/qemu/guest/io_budgets.txt:fault_ace_mixed_test_ext4`
+records. This is a proposal only; it changes no budget, headroom or
+workload, and it complements the Proposed pin above, whose syscall-layer
+meter would attribute any future read move to a read type.
+
+The run commit of each capture set: walframes-1 to walframes-4 ran in
+lane-20 on 2612ef59b (dirty) with --test_output=all; walframes-5 to
+walframes-8 and nodiag-1 to nodiag-2 ran in lane-25 on 2612ef59b with
+--test_output=streamed, nodiag-1 on a clean tree and the rest dirty.
+The walframes captures ran with the diagnostic on and the nodiag
+captures with it off; it was un-gated in the trees they ran on, and it
+is now gated on the kernel command-line word dcfs_walframes=1, which
+run-qemu.sh appends when DCFS_WALFRAMES=1 is set
+(`bazel test --test_env=DCFS_WALFRAMES=1`), and the budgeted run does
+not set it. The deviation from --test_output=all is forced by the shared
+disk cache of .bazelrc:39, which holds the test result:
+--test_output=all restores the cached result and prints no test output,
+so only --test_output=streamed forces a live re-execution.
