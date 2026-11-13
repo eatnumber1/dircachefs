@@ -53,6 +53,8 @@ MODEL = [
         "_surplus",
         "_surplus_reverse",
         "_waits",
+        "_staggered",
+        "_competing",
     ]
 ]
 
@@ -72,6 +74,7 @@ MODEL = [
         "surplus": "Action property model!SurplusAware is violated",
         "waits": "Invariant BoundedWait is violated",
         "idle": "Action property model!NoExpiringIdle is violated",
+        "competing": "Action property model!ClassPrecedence is violated",
     }.items()
 ]
 
