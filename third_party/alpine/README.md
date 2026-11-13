@@ -9,16 +9,17 @@ holds the repository rules that fetch them and the keys that check them.
 `MODULE.bazel` names one Alpine release branch (`ALPINE_BRANCH = "v3.24"`, the
 `branch` of every `alpine_package`). russ's reason (russ, 2026-11-13): "The
 reason for the rule is because Alpine does not have long-lived versions so if we
-don't move with it we will break when our pinned version drops out". This is the
-reason for his ruling of 2026-10-07 (`docs/plan/log.md`, lines 702-703): "no
-alpine.lock, no exact-version escape hatch, no drift test". So no stored state
-of ours may hold an Alpine version longer than Alpine keeps it; an index kept
-between fetches is such state (F895, below). A stable branch carries one kernel
-series and one major.minor of each tool for its life (v3.24: kernel 6.18, QEMU
-11.0, e2fsprogs 1.47, xfsprogs 7.0, btrfs-progs 6.17, busybox 1.37), so the
-branch is the series. Alpine publishing a new build inside the branch (a kernel
-6.18.56, a tool's patch release) is taken as it comes and must never fail a test
-or a job: no package version appears in our tree, and nothing compares versions.
+don't move with it we will break when our pinned version drops out". His ruling
+of 2026-10-07 stands beside it (`docs/plan/log.md`, the entry "russ
+(2026-10-07): Phase 24 simplified"): "no alpine.lock, no exact-version escape
+hatch, no drift test". So no stored state of ours may hold an Alpine version
+longer than Alpine keeps it; an index kept between fetches is such state (F895,
+below). A stable branch carries one kernel series and one major.minor of each
+tool for its life (v3.24: kernel 6.18, QEMU 11.0, e2fsprogs 1.47, xfsprogs 7.0,
+btrfs-progs 6.17, busybox 1.37), so the branch is the series. Alpine publishing
+a new build inside the branch (a kernel 6.18.56, a tool's patch release) is
+taken as it comes and must never fail a test or a job: no package version
+appears in our tree, and nothing compares versions.
 
 What each fetched repository took is in its `resolved.json` (name, origin,
 version, branch, repo), which others read (the SBOM, `osv.sh` and `@dcfs_llvm`,
@@ -120,9 +121,12 @@ Alpine keeps it, and does a fetch depend on it?
 
 - The package repositories in Bazel's output base hold unpacked trees. A tree
   needs no mirror once fetched, and a refetch resolves again, so it never asks
-  the mirror for a dropped build. With `keep_apks` a repository also keeps the
-  downloaded apks under `apks/` (`:apks`): a stored version like the tree, from
-  the same fetch and not read by a later one.
+  the mirror for a dropped build. Each also keeps the `APKINDEX-<repo>.tar.gz`
+  files it downloaded (`alpine.bzl` never deletes them): the same index the
+  fetch resolved against, rewritten by every fetch and read by no later one.
+  With `keep_apks` a repository also keeps the downloaded apks under `apks/`
+  (`:apks`): a stored version like the tree, from the same fetch and not read by
+  a later one.
 - `index.json` and `resolved.json` in each package repository record what that
   fetch resolved. A fetch writes `index.json` and reads it in the same fetch to
   resolve; no later fetch reads a stored one, each writes its own first.

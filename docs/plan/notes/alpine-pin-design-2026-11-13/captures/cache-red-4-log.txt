@@ -1,7 +1,7 @@
 command: cat /home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/execroot/_main/bazel-out/k8-fastbuild/testlogs/third_party/alpine/download_cache_test/test.log
 cwd: /home/russ/Sources/dircachefs/lanes/lane-17
 exit: 0
-date: 2026-11-13T12:28:41-08:00
+date: 2026-11-13T12:38:58-08:00
 ---
 exec ${PAGER:-/usr/bin/less} "$0" || exit 1
 Executing tests from //third_party/alpine:download_cache_test
@@ -11,7 +11,7 @@ F
 FAIL: test_a_file_download_with_no_sha256_is_fetched_again (__main__.DownloadCacheTest.test_a_file_download_with_no_sha256_is_fetched_again)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/sandbox/linux-sandbox/1554/execroot/_main/bazel-out/k8-fastbuild/bin/third_party/alpine/download_cache_test.runfiles/_main/third_party/alpine/download_cache_test.py", line 31, in test_a_file_download_with_no_sha256_is_fetched_again
+  File "/home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/sandbox/linux-sandbox/1672/execroot/_main/bazel-out/k8-fastbuild/bin/third_party/alpine/download_cache_test.runfiles/_main/third_party/alpine/download_cache_test.py", line 31, in test_a_file_download_with_no_sha256_is_fetched_again
     self.assertEqual(observed, 'one\ntwo\none\ntwo\n')
 AssertionError: 'one\none\none\none\n' != 'one\ntwo\none\ntwo\n'
   one

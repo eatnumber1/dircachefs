@@ -1,10 +1,8 @@
 command: bazel fetch --force --repo=@r
 cwd: /home/russ/Sources/dircachefs/lanes/lane-17/.review/dl_exp/ws
 exit: 0
-date: 2026-11-13T11:38:07-08:00
+date: 2026-11-13T12:38:53-08:00
 ---
-Starting local Bazel server (9.2.0) and connecting to it...
-Computing main repo mapping: 
 Computing main repo mapping: 
 DEBUG: /home/russ/Sources/dircachefs/lanes/lane-17/.review/dl_exp/ws/r.bzl:3:10: DOWNLOADED: one
 INFO: All requested repos fetched successfully.
