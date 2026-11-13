@@ -2591,7 +2591,8 @@ It parses with `shlex` and allows what it cannot parse (an unbalanced quote, a
 here-document, a `cd` into a variable, an invalid regex; a `kill`, `pkill` or
 `killall` with a pattern it cannot read is refused instead). It looks inside
 the script of `sh -c`/`bash -c`/`zsh -c`/`dash -c` and `eval` for
-`rule-no-direct-test-run` and `rule-kill-only-your-own`, not inside `python -c` code or here-documents.
+`rule-no-direct-test-run` and `rule-kill-only-your-own`, not inside
+`python -c` code or here-documents.
 A hook input it cannot read (not JSON, nested or large beyond what it can
 hold, not an object), one with no `tool_name` string (the hook is registered
 for Bash and Monitor only, so the key was renamed), a Bash or Monitor call
@@ -3506,7 +3507,7 @@ CLI is how it is spent.
   single mode on all three backends, carries `EVIDENCE_INSTRUCTION` (in the
   preamble, which follows the lane's read boundary and scratch home): capture
   test evidence with
-  `bazel test --test_output=errors TARGET > .review/NAME.log 2>&1`.
+  `bazel test --test_output=errors TARGET >| .review/NAME.log 2>&1`.
   Only the brief decides: a brief that already contains the block verbatim is
   not given it again, and review text quoted in a fix prompt does not count;
   a continued fix prompt, which does not repeat the brief, always gets it.

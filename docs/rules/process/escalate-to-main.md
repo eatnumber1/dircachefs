@@ -54,8 +54,8 @@ nothing when you hold nothing.
 **A permission refusal whose fix is to comply with the rule it cites is the
 foreman's to settle** (Main, 2026-11-03, from two of Milner's denials that
 waited on Main for a fix the rule already named). When a worker's command is
-refused and the refusal names the rule (read the file with the Read or Grep
-tool, keep scratch in the lane's `.review/`, and so on), the foreman fixes the
+refused and the refusal names the rule (run the test through Bazel, keep
+scratch in the lane's `.review/`, and so on), the foreman fixes the
 brief, carries on and records the denial in the row; Main hears nothing
 of it.
 A refusal escalates only when no compliant route exists or the fix would need

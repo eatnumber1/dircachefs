@@ -19,8 +19,7 @@ output directories, meaning you can clean them at your discretion.", and "You
 probably should only clean the output base on lanes that are not being ever
 used again."). Why: the root filesystem ran out of inodes that day, one lane's
 output base holding 6.4 million of them, while Main waited to ask before
-deleting. First check that no build or run uses the output base. Cleaning goes
-through Bazel. A live lane's output base is not cleaned, as russ advised: the
-next agent there pays a full rebuild; inode pressure in a live lane goes to
-russ, since no command removes only the waste. This covers Bazel output bases
-only, not other caches or working trees.
+deleting. First check that no build or run uses the output base. A live lane's
+output base is not cleaned, as russ advised: the next agent there pays a full
+rebuild, so inode pressure in a live lane goes to russ. This covers Bazel
+output bases only, not other caches or working trees.

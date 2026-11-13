@@ -160,8 +160,8 @@ TEST(OpencodeCommandTest, TheWebToolsAreAllowedToWriteAndReadOnlyRuns) {
 }
 
 // Shell commands are not restricted (F857): the Bazel cache is no rule's
-// business, so the only rule on bash is the catch-all.
-TEST(OpencodeCommandTest, ABashCommandNamingTheBazelCacheIsAllowed) {
+// business, so the only rule on bash is the catch-all: no path is denied.
+TEST(OpencodeCommandTest, TheOnlyBashPermissionIsTheCatchAllAllow) {
   OpencodeBackend backend("/opt/bin/opencode");
   ASSERT_OK_AND_ASSIGN(TurnCommand command, backend.Command(Request()));
   google::protobuf::Struct config = Config(command);

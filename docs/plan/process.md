@@ -1119,11 +1119,10 @@ puts the rule's one sentence (`RULE_SUMMARY`) in every worker prompt.
   probably should only clean the output base on lanes that are not being ever
   used again."). Why: the root filesystem ran out of inodes that day, one lane's
   output base holding 6.4 million of them, while Main waited to ask before
-  deleting. First check that no build or run uses the output base. Cleaning goes
-  through Bazel. A live lane's output base is not cleaned, as russ advised: the
-  next agent there pays a full rebuild; inode pressure in a live lane goes to
-  russ, since no command removes only the waste. This covers Bazel output bases
-  only, not other caches or working trees.
+  deleting. First check that no build or run uses the output base. A live lane's
+  output base is not cleaned, as russ advised: the next agent there pays a full
+  rebuild, so inode pressure in a live lane goes to russ. This covers Bazel
+  output bases only, not other caches or working trees.
 
 - A design decision you make inside a step that has a real alternative (one
   russ might choose differently) goes in your report for the step's As built
@@ -2361,8 +2360,8 @@ first.
   **A permission refusal whose fix is to comply with the rule it cites is the
   foreman's to settle** (Main, 2026-11-03, from two of Milner's denials that
   waited on Main for a fix the rule already named). When a worker's command is
-  refused and the refusal names the rule (read the file with the Read or Grep
-  tool, keep scratch in the lane's `.review/`, and so on), the foreman fixes the
+  refused and the refusal names the rule (run the test through Bazel, keep
+  scratch in the lane's `.review/`, and so on), the foreman fixes the
   brief, carries on and records the denial in the row; Main hears nothing
   of it.
   A refusal escalates only when no compliant route exists or the fix would need

@@ -204,60 +204,8 @@ ALLOWED = [
     ("git log | head -3 && ls", False),
     ("cat <<EOF\nbazel test //x | tail -1 && ls\nEOF", False),
     ("", False),
-    # rule-no-bash-bazel-cache: bazel takes such paths as flags.
-    ("bazel --output_base=$HOME/.cache/bazel/x info", False),
-    ("bazelisk --output_base=~/.cache/bazel/x info", False),
-    (GATE + "info output_base --output_base=~/.cache/bazel/_x", False),
-    (GATE + "test //x --symlink_prefix=bazel-testlogs/", False),
     (GATE + "bazel test //x >| .review/x.log 2>&1", False),
-    ("cd ~/.cache && " + GATE + "info", False),
-    ("cd bazel-testlogs/x && " + GATE + "info", False),
-    ("cd ~/.cache/bazel", False),
-    # Text, not a path: echo, printf, messages, white space in the word.
-    ("echo bazel-testlogs/a/test.log", False),
-    ("echo 'see ~/.cache/bazel for the logs'", False),
-    ('printf "%s\\n" ~/.cache/bazel', False),
-    ('git commit -m "read bazel-testlogs with Read only"', False),
-    ("git commit -m bazel-testlogs", False),
-    ("git commit --message=bazel-testlogs", False),
-    ("git commit -am 'F272: refuse cat of ~/.cache/bazel files'", False),
-    ('gh pr create --title "x" --body "cat bazel-testlogs/a is refused"',
-     False),
-    ("gh issue comment 3 -b bazel-testlogs", False),
-    ("grep 'under ~/.cache/bazel' docs/plan/followups.tsv", False),
-    ("grep -rn bazel-testlogs-notes docs", False),
-    # Look-alikes: a different path component.
-    ("cat my-bazel-testlogs-notes.txt", False),
-    ("cat bazel-testlogs-old/x", False),
-    ("cat xbazel-testlogs/x", False),
-    ("ls ~/.cache/bazelisk", False),
-    ("ls ~/.cache/bazel-old/x", False),
-    ("ls ~/.cache/bazel.bak", False),
-    ("ls ~/.cache/not-bazel/x", False),
-    ("ls ~/.cache", False),
-    ("ls ~/bazel", False),
-    ("ls .cache", False),
-    ("ls bazel-bin/tools bazel-out/x", False),
-    ("cat .review/F272-red.log", False),
-    ("sort < .review/a.log > .review/b.log", False),
-    # Relative and `..` look-alikes, and text with white space.
-    ("cat ~/.cache/x/y/../../bazelisk", False),
-    ("cd ~/.cache && cat bazelisk/x", False),
-    ('cat "my notes on bazel-testlogs/x"', False),
-    ("grep 'see bazel-testlogs for more' docs/x.md", False),
-    # Shell strings with no cache path, globs that cannot reach it, a
-    # redirect-only command elsewhere, and echo outside a pipeline.
-    ('bash -c "cat docs/x.md"', False),
-    ("bash script.sh", False),
-    ("sh -c 'echo hi && ls'", False),
-    ('eval "ls docs"', False),
-    ("ls *", False),
-    ("ls b*", False),
-    ("cat docs/*/x.md", False),
     ("true && > .review/x", False),
-    ("git diff -mp docs/a", False),
-    ("cat ~root/.cache/other/x", False),
-    ("echo ~/.cache/bazel/x", False),
     ("echo hi | cat", False),
     # Unparseable commands are allowed.
     ("cat 'bazel-testlogs/a", False),
@@ -1142,7 +1090,7 @@ class GitDirtyTest(unittest.TestCase):
 
 
 class BazelCacheIsNotGuardedTest(unittest.TestCase):
-    """F857: a command on the Bazel cache is no rule's business.
+    """A command on the Bazel cache is no rule's business (F857).
 
     Every incident behind the old rule (F256, F272) was a read or a copy-out
     that hit a permission prompt; a write costs only a rebuild.
@@ -1169,10 +1117,6 @@ class BazelCacheIsNotGuardedTest(unittest.TestCase):
                         "mv ~/.cache/bazel/x /tmp/x"):
             with self.subTest(command=command):
                 self.assertEqual(decide(command), [])
-
-    def test_the_rule_is_gone_from_the_hook(self):
-        self.assertNotIn("rule-no-bash-bazel-cache", bash_guard.RULE_FILE)
-        self.assertNotIn("rule-no-bash-bazel-cache", bash_guard.RULE_SUMMARY)
 
 
 class DirectTestRunTest(unittest.TestCase):

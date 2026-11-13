@@ -1,1 +1,1 @@
-F274	2026-10-29	Hopper (tooling)	none	OpenCode workers: enforce no-bash-bazel-cache mechanically (a permission pattern denying those paths, or an equivalent), not only by prompt	open: the C++ foreman must keep this behavior (russ, 2026-10-30)
+F274	2026-10-29	Hopper (tooling)	none	OpenCode workers: enforce no-bash-bazel-cache mechanically (a permission pattern denying those paths, or an equivalent), not only by prompt	deleted (russ, 2026-11-13: "Yes" to deleting rule-no-bash-bazel-cache, F857)

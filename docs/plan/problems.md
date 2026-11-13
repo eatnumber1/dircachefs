@@ -61,8 +61,7 @@ what survives the 2026-10-30 deletions.
 Rows: F108 F245 F27 F66 F86 F130 F142 F166 F181 F203 F205 F243 F272 F274 F206
 F105 F153 F159 F164 F165 F200 F210 F244 F248 F260 F261 F262 F268.
 
-The port keeps the behavior of: F27 F66 F86 F130 F142 F166 F181 F203 F205 F243
-F272 F274.
+The port keeps the behavior of: F27 F66 F86 F130 F142 F166 F181 F203 F205 F243.
 
 Fired triggers (2026-10-30), candidates to activate: none
 
