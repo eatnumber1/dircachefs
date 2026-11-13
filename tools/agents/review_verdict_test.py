@@ -11,6 +11,7 @@ from unittest import mock
 
 from lane_fixture import commit, git, write
 import review_verdict
+import slice_score
 
 OPUS = "claude-opus-5-5"
 SONNET = "claude-sonnet-5-5"
@@ -475,7 +476,7 @@ class OneBarTest(Repo):
         naming `scorer` (by default the digest of the scorer files it also
         commits there), then returns to the step branch."""
         if scorer is None:
-            scorer = review_verdict.slice_score.scorer_digest(
+            scorer = slice_score.scorer_digest(
                 lambda path: self.SCORER_TEXTS[path].encode())
         header = ["model", "slice", "corpus", "hits", "positives",
                   "recall_lo", "alarms", "cleans", "alarm_hi", "alarm_bar",

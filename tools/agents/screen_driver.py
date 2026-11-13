@@ -880,8 +880,8 @@ def stop_now_check(tools, keys, runs, tag, identity):
             # It exits 3 only when a row says stop; the header's answer is
             # "answer".
             rows = [line.split("\t") for line in res.stdout.splitlines()]
-            why = "; ".join(f"{name}: {reason}"
-                            for _, name, answer, reason in rows
+            why = "; ".join(f"{part}: {reason}"
+                            for _, part, answer, reason in rows
                             if answer == "stop")
         else:
             text = (res.stdout + res.stderr).strip()

@@ -848,8 +848,8 @@ def deciding_slices(repo, main):
     """{model: slices it holds `deciding` for} in SLICE_TABLE on `main`;
     empty when main has no table. RecordError when git or the table cannot
     be read, or names a model and slice twice: no answer, never a pass; and
-    when the table is stale (stale_check), for every model, one that holds
-    no row in it included."""
+    when a table with rows is stale (stale_check), for every model, one
+    that holds no row in it included."""
     def no_answer(why):
         return RecordError("%s of %s %s, which is no answer (%s)" % (
             SLICE_TABLE, main, why, premerge.NO_ANSWER))
@@ -888,7 +888,8 @@ def deciding_slices(repo, main):
 def stale_check(repo, main, rows, no_answer):
     """Raises RecordError unless every row names as its scorer the
     slice_score.scorer_digest of `main`: a table outlives no rule change
-    (F872), and land needs no answers kept outside the repository."""
+    (F872). The scorer files are read from `main` through git, so the check
+    needs nothing outside the repository."""
     stale = "slice-screen.tsv is stale: rerun slice_score --write"
     if "scorer" not in rows[0]:
         raise RecordError("%s (it has no scorer column)" % stale)

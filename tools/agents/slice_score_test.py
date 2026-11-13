@@ -245,10 +245,9 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual(result["tests"].verdict_fix, 1)
 
     def test_a_nit_alone_is_no_fix(self):
-        # russ, 2026-11-13: "Remarks are permitted if the reviewer decides
-        # that they are non-blocking, but only if they are not violations of
-        # a rule". A nit is such a remark: the prompts' nit is a preference
-        # no rule states.
+        # A nit is a remark the reviewer judged non-blocking, as the module
+        # docstring says (F872): the prompts' nit is a preference no rule
+        # states.
         self.worker("m", "c02", FIX + "nit | b.py:3 | a name\n")
         result, _ = self.score([pos("c02", "tests", r"a\.py", "Traceback")])
         self.assertEqual(result["tests"].verdict_fix, 0)
@@ -276,7 +275,7 @@ class ScoreTest(unittest.TestCase):
         base = slice_score.scorer_digest(texts.__getitem__)
         for path in slice_score.SCORER_FILES:
             with self.subTest(path=path):
-                changed = dict(texts, **{path: b"y"})
+                changed = {**texts, path: b"y"}
                 self.assertNotEqual(
                     slice_score.scorer_digest(changed.__getitem__), base)
 

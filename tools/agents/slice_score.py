@@ -239,7 +239,9 @@ def score(keys, runs, tag, err, confirmed=frozenset()):
         run = tag if row["kind"] == "pos" else f"{tag}-clean-{row['slice']}"
         verdict, findings = read_answer(
             os.path.join(runs, run, row["unit"], "worker.out"))
-        if verdict is not None and (verdict == "MERGE") == bool(findings):
+
+        underived = (verdict == "MERGE") == bool(findings)
+        if verdict is not None and underived:
             # A stated verdict the findings do not derive: an objection the
             # grammar did not read, or a blocking finding under a MERGE.
             derived = "FIX" if findings else "MERGE"
