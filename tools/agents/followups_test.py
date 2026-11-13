@@ -7,6 +7,7 @@ import errno
 import io
 import json
 import os
+import random
 import select
 import subprocess
 import tempfile
@@ -762,6 +763,107 @@ class MigrateTest(unittest.TestCase):
 
         self.assertEqual(1, code)
         self.assertIn(followups.OLD_FILE, err)
+
+
+class RandomMigrateTest(unittest.TestCase):
+    """The no-loss invariant of `followups.py migrate` over random scenarios
+    (F856): one branch commit changes the single file, main splits it with
+    changes of its own, and the rebase stops on the file. Whatever the
+    scenario, no row of either side is lost or silently overwritten: with
+    no clash every row the commit changed is its file as the commit wrote
+    it and every other row main's; with a clash migrate refuses, names the
+    row, and leaves every row of main as main has it. The seed of a failing
+    scenario is in the failure message: SEEDS replays it."""
+
+    SEEDS = range(20260101, 20260101 + 12)
+
+    def scenario(self, rng):
+        """(base, theirs, main): id -> line, the single file the branch
+        started from, the branch's commit, main's split."""
+        ids = ["F%d" % n for n in range(1, rng.randint(3, 7) + 1)]
+        base = {i: row(i, "t" + i).rstrip("\n") for i in ids}
+        fresh = ["F%d" % n for n in range(len(ids) + 1, len(ids) + 6)]
+        theirs, main = {}, {}
+        for i in ids:
+            choice = rng.random()
+            if choice < 0.2:
+                continue  # the commit drops the row
+            theirs[i] = (row(i, "t" + i, status="done: branch")
+                         if choice < 0.5 else base[i]).rstrip("\n")
+        for i in ids:
+            main[i] = (row(i, "t" + i, status="done: main")
+                       if rng.random() < 0.3 else base[i]).rstrip("\n")
+        for i in rng.sample(fresh, rng.randint(0, 3)):
+            theirs[i] = row(i, "branch's " + i).rstrip("\n")
+        for i in rng.sample(fresh, rng.randint(0, 3)):
+            main[i] = row(i, "main's " + i).rstrip("\n")
+        if theirs == base:  # an empty commit would not stop the rebase
+            theirs["F99"] = row("F99", "branch's own").rstrip("\n")
+        return base, theirs, main
+
+    def run_scenario(self, seed):
+        base, theirs, main = self.scenario(random.Random(seed))
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_repo(tmp, ["0: empty"], HEADER)
+            os.rmdir(os.path.join(repo, *followups.FOLLOWUPS_DIR))
+            old = os.path.join(repo, followups.OLD_FILE)
+            join = lambda rows: HEADER + "".join(
+                rows[i] + "\n" for i in sorted(rows, key=followups.number_order))
+            write_file(old, join(base))
+            git(repo, "add", "-A")
+            git(repo, "commit", "-q", "-m", "1: the single file")
+            git(repo, "checkout", "-q", "-b", "work")
+            write_file(old, join(theirs))
+            git(repo, "add", "-A")
+            git(repo, "commit", "-q", "-m", "2: rows")
+            git(repo, "checkout", "-q", "main")
+            git(repo, "rm", "-q", followups.OLD_FILE)
+            write_rows(os.path.join(repo, *followups.FOLLOWUPS_DIR),
+                       join(main))
+            git(repo, "add", "-A")
+            git(repo, "commit", "-q", "-m", "3: the split")
+            git(repo, "checkout", "-q", "work")
+            stopped = subprocess.run(
+                ["git", "-C", repo, "rebase", "--merge", "main"],
+                capture_output=True, check=False)
+            self.assertNotEqual(0, stopped.returncode, "seed %d" % seed)
+            out, err = io.StringIO(), io.StringIO()
+            code = followups.main(["migrate", "--repo", repo], out, err)
+            held = {}
+            directory = os.path.join(repo, *followups.FOLLOWUPS_DIR)
+            for name in os.listdir(directory):
+                with open(os.path.join(directory, name),
+                          encoding="utf-8") as f:
+                    held[name[:-len(".tsv")]] = f.read().rstrip("\n")
+            clashes = sorted(
+                (i for i in theirs
+                 if theirs[i] != base.get(i) and i in main
+                 and main[i] not in (base.get(i), theirs[i])),
+                key=followups.number_order)
+            why = "seed %d: base %s theirs %s main %s: %s" % (
+                seed, base, theirs, main, err.getvalue())
+            if clashes:
+                self.assertEqual(1, code, why)
+                for i in clashes:
+                    self.assertIn(i, err.getvalue(), why)
+                self.assertTrue(os.path.exists(old), why)
+            else:
+                self.assertEqual(0, code, why)
+            # A clashing row stays main's; every other row is as the
+            # commit wrote it if the commit changed it, else main's.
+            for i in set(main) | set(theirs):
+                if i in clashes:
+                    expected = main[i]
+                elif i in theirs and theirs[i] != base.get(i):
+                    expected = theirs[i]
+                else:
+                    expected = main[i] if i in main else theirs[i]
+                self.assertEqual(expected, held.get(i), "%s: %s" % (i, why))
+
+    def test_no_row_of_either_side_is_lost_or_overwritten(self):
+        for seed in self.SEEDS:
+            with self.subTest(seed=seed):
+                self.run_scenario(seed)
 
 
 class MainTest(unittest.TestCase):
