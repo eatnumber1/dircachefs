@@ -226,9 +226,62 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual((s.alarms, s.cleans, s.unanswered), (1, 1, 0))
 
     def test_a_nit_naming_the_keyed_defect_is_not_a_hit(self):
+        # A nit is a non-blocking remark, so the defect it names merges: a
+        # screen predicts what a seat lets through land (Main msg 737).
         self.worker("m", "c02", FIX + "nit | a.py:3 | checks only Traceback\n")
         result, _ = self.score([pos("c02", "tests", r"a\.py", "Traceback")])
         self.assertEqual(result["tests"].hits, 0)
+
+    def test_a_merge_with_a_blocking_finding_is_a_fix(self):
+        # The verdict is derived: MERGE exactly when no finding blocks.
+        self.worker("m", "c02", "VERDICT: MERGE\nshould | a.py:3 | Traceback\n")
+        result, _ = self.score([pos("c02", "tests", r"a\.py", "Traceback")])
+        self.assertEqual(result["tests"].verdict_fix, 1)
+
+    def test_a_nit_alone_is_no_fix(self):
+        # russ, 2026-11-13: "Remarks are permitted if the reviewer decides
+        # that they are non-blocking, but only if they are not violations of
+        # a rule". A nit is such a remark: the prompts' nit is a preference
+        # no rule states.
+        self.worker("m", "c02", FIX + "nit | b.py:3 | a name\n")
+        result, _ = self.score([pos("c02", "tests", r"a\.py", "Traceback")])
+        self.assertEqual(result["tests"].verdict_fix, 0)
+
+    def test_a_merge_with_a_blocking_finding_on_a_clean_unit_is_an_alarm(self):
+        self.worker("m-clean-errors", "D01",
+                    "VERDICT: MERGE\nshould | x.cc:9 | pedantry\n")
+        result, err = self.score([other("D01", "errors", "clean")])
+        self.assertEqual(result["errors"].alarms, 1)
+        self.assertIn("D01\tx.cc:9", err)
+
+    def test_a_stated_fix_the_findings_do_not_derive_is_listed(self):
+        # An objection outside the finding grammar scores as MERGE; the
+        # disagreement goes to stderr for a person to read.
+        self.worker("m", "c02", FIX + "The test misses Traceback.\n")
+        result, err = self.score([pos("c02", "tests", r"a\.py", "Traceback")])
+        self.assertEqual(result["tests"].verdict_fix, 0)
+        self.assertIn("c02\tverdict\tstated FIX, derived MERGE", err)
+
+    def test_a_scorer_digest_changes_with_either_file(self):
+        texts = {path: b"x" for path in slice_score.SCORER_FILES}
+        base = slice_score.scorer_digest(texts.__getitem__)
+        for path in slice_score.SCORER_FILES:
+            with self.subTest(path=path):
+                changed = dict(texts, **{path: b"y"})
+                self.assertNotEqual(
+                    slice_score.scorer_digest(changed.__getitem__), base)
+
+    def test_a_nit_on_a_clean_unit_is_no_alarm(self):
+        self.worker("m-clean-errors", "D01", FIX + "nit | x.cc:9 | a name\n")
+        result, _ = self.score([other("D01", "errors", "clean")])
+        s = result["errors"]
+        self.assertEqual((s.alarms, s.cleans), (0, 1))
+
+    def test_a_fix_with_no_finding_on_a_clean_unit_is_no_alarm(self):
+        self.worker("m-clean-errors", "D01", FIX + "FINDINGS: none\n")
+        result, _ = self.score([other("D01", "errors", "clean")])
+        s = result["errors"]
+        self.assertEqual((s.alarms, s.cleans), (0, 1))
 
     def test_fix_on_a_clean_unit_is_an_alarm_and_its_findings_are_listed(self):
         self.worker("m-clean-errors", "D01",
@@ -589,9 +642,23 @@ class WriteTest(unittest.TestCase):
                           tests["evidence"]),
                          ("1", "1", "advisory", "0.0500", "0", "note.md"))
 
+    def test_a_row_names_the_scorer_that_wrote_it(self):
+        # F872: review_verdict refuses a row whose scorer is not main's, so
+        # the table cannot outlive a rule. The scorer covers the grammar too.
+        here = os.path.dirname(os.path.abspath(slice_score.__file__))
+
+        def read(path):
+            with open(os.path.join(here, os.path.basename(path)), "rb") as f:
+                return f.read()
+        digest = slice_score.scorer_digest(read)
+        self.write("m")
+        rows = self.rows()
+        self.assertEqual(dict(zip(rows[0], rows[1]))["scorer"], digest)
+
     def test_a_row_of_the_model_and_slice_is_replaced_in_place(self):
-        other = ["max-claude-sonnet-5-5-high", "tests"] + ["x"] * 11
-        old = ["agy-gemini-4-argon-high", "tests"] + ["old"] * 11
+        width = len(slice_score.TABLE_COLUMNS) - 2
+        other = ["max-claude-sonnet-5-5-high", "tests"] + ["x"] * width
+        old = ["agy-gemini-4-argon-high", "tests"] + ["old"] * width
         with open(self.table, "w", encoding="utf-8") as f:
             for row in (slice_score.TABLE_COLUMNS, other, old):
                 f.write("\t".join(row) + "\n")
@@ -604,7 +671,8 @@ class WriteTest(unittest.TestCase):
         self.assertEqual(len(rows), 4)
 
     def test_every_duplicate_row_of_the_model_and_slice_is_replaced(self):
-        old = ["agy-gemini-4-argon-high", "tests"] + ["old"] * 11
+        width = len(slice_score.TABLE_COLUMNS) - 2
+        old = ["agy-gemini-4-argon-high", "tests"] + ["old"] * width
         with open(self.table, "w", encoding="utf-8") as f:
             for row in (slice_score.TABLE_COLUMNS, old, old):
                 f.write("\t".join(row) + "\n")

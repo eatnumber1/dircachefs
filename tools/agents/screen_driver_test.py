@@ -14,6 +14,7 @@ from unittest import mock
 
 from tools.agents import foreman
 from tools.agents import screen_driver
+from tools.agents import slice_score
 
 LEDGER = "docs/plan/review-findings.tsv"
 LEDGER_HEADER = "id\tstep\tfinding\n"
@@ -868,6 +869,7 @@ class ChainTest(Fixture):
         self.how = "started"
         self.stops = []
         self.asked = 0
+        self.logged = []
         self.meter = None
         self.readings = []
         self.release = None
@@ -899,7 +901,8 @@ class ChainTest(Fixture):
             narrow_map=os.path.join(self.corpus, "narrow", "map.tsv"),
             runs=self.runs, trees=os.path.join(self.root, "trees"),
             tag="t1", units=list(units), launch=self.launch, guards=(),
-            stop_now=self.stop_now, log=lambda line: None, meter=self.meter,
+            stop_now=self.stop_now, log=self.logged.append,
+            meter=self.meter,
             release=self.release,
             hold=lambda why, until: self.holds.append((why, until)))
 
@@ -1374,6 +1377,33 @@ class ChainTest(Fixture):
         self.assertEqual(self.step(resume=True), "stop")
         self.assertEqual(len(self.launched), 1)
 
+    def test_a_stop_is_logged_as_history_naming_its_unit(self):
+        # A stop is no stored verdict (F872): the log keeps "stopped after
+        # unit X by scorer Y", and nothing stored refuses a later start.
+        self.step()
+        self.finish("s01")
+        self.stops = ["o/m [1B] (scorer 0123456789ab): stop"]
+        self.step(resume=True)
+        stops = [line for line in self.logged if "stop-now" in line]
+        self.assertEqual(len(stops), 1)
+        self.assertIn("after s01", stops[0])
+
+    def test_a_start_after_a_stop_runs_and_asks_the_scorer_again(self):
+        # Nothing stored refuses the start; the scorer of that day is asked
+        # after its unit, and says go once the rule no longer stops.
+        self.step()
+        self.finish("s01")
+        self.stops = ["stop: recall at best 37 of 41"]
+        self.assertEqual(self.step(resume=True), "stop")
+        self.assertEqual(self.step(), "queued")
+        self.assertEqual([c[0] for c in self.launched], ["s01", "k01"])
+        asked = self.asked
+        self.finish("k01")
+        self.assertEqual(self.step(
+            resume=True,
+            wake="knuth-t1-k01 finished: FIX; summary /x/summary.md"), "done")
+        self.assertEqual(self.asked, asked + 1)
+
     def test_stop_now_is_not_asked_before_the_first_unit(self):
         self.step()
         self.assertEqual(self.asked, 0)
@@ -1599,15 +1629,20 @@ sys.exit(3)
 """
 GO_SCORE = 'print("model\\tslice\\tanswer\\twhy")\n'
 BAD_SCORE = 'import sys\nsys.exit("slice_score: no rows")\n'
+# The grammar file the scorer's name covers beside slice_score.py.
+FINDINGS_TEXT = "# grammar\n"
 
 
 class StopNowCheckTest(unittest.TestCase):
 
-    def check(self, script):
+    def check(self, script, findings=FINDINGS_TEXT):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         write(os.path.join(d.name, "tools", "agents", "slice_score.py"),
               script)
+        if findings is not None:
+            write(os.path.join(d.name, "tools", "agents",
+                               "review_findings.py"), findings)
         keys = os.path.join(d.name, "KEYS.tsv")
         write(keys, "unit\tslice\tkind\tfile_re\ttext_re\tnote\n")
         os.makedirs(os.path.join(d.name, "runs", "t1"))
@@ -1620,6 +1655,21 @@ class StopNowCheckTest(unittest.TestCase):
 
     def test_exit_0_is_go(self):
         self.assertIsNone(self.check(GO_SCORE))
+
+    def test_the_stop_names_the_scorer_that_said_it(self):
+        # F872: a stop is history, "stopped by scorer Y", where Y covers the
+        # grammar that read the answers as well as the rule.
+        texts = {"tools/agents/slice_score.py": STOP_SCORE.encode(),
+                 "tools/agents/review_findings.py": FINDINGS_TEXT.encode()}
+        digest = slice_score.scorer_digest(texts.__getitem__)[:12]
+        self.assertIn(f"(scorer {digest})", self.check(STOP_SCORE))
+
+    def test_an_unreadable_scorer_is_no_answer_not_a_crash(self):
+        # Hashed before the run: a scorer missing then gives the no-answer
+        # stop, with its end notice, instead of an OSError out of chain_step.
+        why = self.check(STOP_SCORE, findings=None)
+        self.assertIn("slice_score gave no answer", why)
+        self.assertIn("review_findings.py", why)
 
     def test_no_answer_stops_too(self):
         # A check that fails gives no answer; spending on goes unscored.
@@ -1634,6 +1684,8 @@ class StopNowIdentityTest(unittest.TestCase):
         self.addCleanup(d.cleanup)
         write(os.path.join(d.name, "tools", "agents", "slice_score.py"),
               STOP_SCORE)
+        write(os.path.join(d.name, "tools", "agents", "review_findings.py"),
+              FINDINGS_TEXT)
         keys = os.path.join(d.name, "KEYS.tsv")
         write(keys, "unit\tslice\tkind\tfile_re\ttext_re\tnote\n")
         os.makedirs(os.path.join(d.name, "runs", "t1"))

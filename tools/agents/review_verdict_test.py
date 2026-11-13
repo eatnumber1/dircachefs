@@ -466,17 +466,27 @@ class OneBarTest(Repo):
         self.style(commit_id=tip)
         return tip
 
-    def screen(self, rows):
-        """Commits `rows` ((model, slice, status)) to main's table, then
-        returns to the step branch."""
+    # The scorer files main holds, by path: their digest names the scorer.
+    SCORER_TEXTS = {"tools/agents/slice_score.py": "# the rule\n",
+                    "tools/agents/review_findings.py": "# the grammar\n"}
+
+    def screen(self, rows, scorer=None):
+        """Commits `rows` ((model, slice, status)) to main's table, each
+        naming `scorer` (by default the digest of the scorer files it also
+        commits there), then returns to the step branch."""
+        if scorer is None:
+            scorer = review_verdict.slice_score.scorer_digest(
+                lambda path: self.SCORER_TEXTS[path].encode())
         header = ["model", "slice", "corpus", "hits", "positives",
                   "recall_lo", "alarms", "cleans", "alarm_hi", "alarm_bar",
-                  "status", "measured", "evidence"]
+                  "status", "measured", "evidence", "scorer"]
         lines = ["\t".join(header)] + [
             "\t".join([model, name, "c", "9", "9", "0.9", "0", "9", "0.1",
-                        "0", status, "2026-11-07", "e"])
+                        "0", status, "2026-11-07", "e", scorer])
             for model, name, status in rows]
         git(self.repo, "checkout", "-q", "main")
+        for path, text in self.SCORER_TEXTS.items():
+            commit(self.repo, "1.1: scorer", name=path, text=text)
         commit(self.repo, "1.1: screen", name=self.TABLE,
                text="\n".join(lines) + "\n")
         git(self.repo, "checkout", "-q", "step")
@@ -532,6 +542,40 @@ class OneBarTest(Repo):
         self.deciding(commit_id=tip)
 
         self.assertIsNone(self.judge(tip)[0])
+
+    def test_a_table_written_by_another_scorer_is_stale(self):
+        # F872: a rule change in slice_score.py makes every row it
+        # did not write stale, so a snapshot never outlives its scorer.
+        self.screen(self.full_status(DEEPSEEK), scorer="0" * 64)
+        self.style()
+        self.deciding()
+
+        problem, _ = self.judge()
+
+        self.assertIn("slice-screen.tsv is stale: rerun slice_score --write",
+                      problem)
+
+    def test_a_table_with_no_scorer_column_is_stale(self):
+        self.commit_table("model\tslice\tstatus\n" + "".join(
+            "%s\t%s\tdeciding\n" % (DEEPSEEK, name) for name in self.SLICES))
+        self.style()
+        self.deciding()
+
+        problem, _ = self.judge()
+
+        self.assertIn("slice-screen.tsv is stale", problem)
+
+    def test_a_grammar_change_makes_the_table_stale(self):
+        self.screen(self.full_status(DEEPSEEK))
+        git(self.repo, "checkout", "-q", "main")
+        commit(self.repo, "1.1: grammar",
+               name="tools/agents/review_findings.py",
+               text="# another grammar\n")
+        git(self.repo, "checkout", "-q", "step")
+        self.style()
+        self.deciding()
+
+        self.assertIn("slice-screen.tsv is stale", self.judge()[0])
 
     def test_one_missing_slice_refuses(self):
         self.screen(self.full_status(DEEPSEEK)[:-1])
