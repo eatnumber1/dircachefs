@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: MIT
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/sysmacros.h>
+#include <sys/uio.h>
+#include <unistd.h>
 
+#include <cerrno>
 #include <cstdint>
 #include <cstdlib>
 #include <string>
@@ -206,6 +210,195 @@ TEST(CostCollectionGuestTest, ReportsNamedAndUnnamedFileReads) {
                            "/", name == "named-read" ? name : "<unknown>",
                            " bytes=4096 count=1")))));
   }
+}
+
+TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
+  ASSERT_OK_AND_ASSIGN(auto device,
+                       dcfs::testonly::ReadFileToString("/sys/block/vdb/dev"));
+  device = std::string(absl::StripAsciiWhitespace(device));
+  ASSERT_OK_AND_ASSIGN(
+      auto cgroup_st,
+      dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), std::getenv("COST_CGROUP")));
+  const std::string root = std::getenv("TEST_TMPDIR");
+  const std::string target = absl::StrCat(root, "/vfs-target");
+  const std::string ballast = absl::StrCat(root, "/vfs-ballast");
+  std::string page(4096, 'v');
+  std::string scratch(4096, '\0');
+  // Eight pages so the window's target transfer is 32768 bytes in either
+  // direction; the ballast carries the readv/writev the target never issues.
+  {
+    ASSERT_OK_AND_ASSIGN(
+        auto fd, dcfs::backing::Openat(dcfs::DirFd::Cwd(), target,
+                                       O_RDWR | O_CREAT | O_TRUNC, 0600));
+    for (int i = 0; i < 8; ++i) {
+      ASSERT_OK_AND_ASSIGN(
+          auto n,
+          dcfs::backing::Pwrite(fd, page.data(), page.size(), i * page.size()));
+      ASSERT_EQ(n, page.size());
+    }
+    ASSERT_THAT(dcfs::backing::Fsync(fd), IsOk());
+  }
+  {
+    ASSERT_OK_AND_ASSIGN(
+        auto fd, dcfs::backing::Openat(dcfs::DirFd::Cwd(), ballast,
+                                       O_RDWR | O_CREAT | O_TRUNC, 0600));
+    ASSERT_OK_AND_ASSIGN(auto n,
+                         dcfs::backing::Write(fd, page.data(), page.size()));
+    ASSERT_EQ(n, page.size());
+    ASSERT_THAT(dcfs::backing::Fsync(fd), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(auto target_st,
+                       dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), target));
+  const std::string identity =
+      absl::StrCat("file=", major(target_st.st_dev), ":",
+                   minor(target_st.st_dev), "/", target_st.st_ino, "/");
+  // The ballast's own (dev, inode) identity, so its per-file rows can be
+  // asserted: it is the only file that issues readv/writev, so a missing or
+  // inlined vfs_readv/vfs_writev return probe would show up here.
+  ASSERT_OK_AND_ASSIGN(auto ballast_st,
+                       dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), ballast));
+  const std::string ballast_identity =
+      absl::StrCat("file=", major(ballast_st.st_dev), ":",
+                   minor(ballast_st.st_dev), "/", ballast_st.st_ino, "/");
+  // readv(2) and writev(2) are the only syscalls no other test issues; the
+  // ballast carries them, and its writeback fires the bio probe even when the
+  // target's warm reads never reach the block layer.
+  const auto ballast_mix = [&]() {
+    ASSERT_OK_AND_ASSIGN(
+        auto fd, dcfs::backing::Openat(dcfs::DirFd::Cwd(), ballast, O_RDWR));
+    const int raw = dcfs::testonly::DescriptorNumber(fd);
+    struct iovec in = {scratch.data(), scratch.size()};
+    struct iovec out = {page.data(), page.size()};
+    EXPECT_EQ(syscall(SYS_readv, raw, &in, 1), 4096L);
+    EXPECT_EQ(syscall(SYS_writev, raw, &out, 1), 4096L);
+    ASSERT_OK_AND_ASSIGN(
+        auto n, dcfs::backing::Pread(fd, scratch.data(), scratch.size(), 0));
+    ASSERT_EQ(n, scratch.size());
+    ASSERT_OK_AND_ASSIGN(
+        auto w, dcfs::backing::Pwrite(fd, page.data(), page.size(), 0));
+    ASSERT_EQ(w, page.size());
+    ASSERT_THAT(dcfs::backing::Fsync(fd), IsOk());
+  };
+  const auto window = [&](bool read, std::string &report) {
+    ASSERT_THAT(dcfs::testonly::RunCommand(
+                    {kHelper, "start", device, absl::StrCat(cgroup_st.st_ino)}),
+                IsOk());
+    ASSERT_OK_AND_ASSIGN(auto fd,
+                         dcfs::backing::Openat(dcfs::DirFd::Cwd(), target,
+                                               read ? O_RDONLY : O_WRONLY));
+    for (int i = 0; i < 8; ++i) {
+      if (read) {
+        ASSERT_OK_AND_ASSIGN(
+            auto n, dcfs::backing::Pread(fd, scratch.data(), page.size(),
+                                         i * page.size()));
+        ASSERT_EQ(n, page.size());
+      } else {
+        ASSERT_OK_AND_ASSIGN(auto n,
+                             dcfs::backing::Pwrite(fd, page.data(), page.size(),
+                                                   i * page.size()));
+        ASSERT_EQ(n, page.size());
+      }
+    }
+    if (read) {
+      // A pread across EOF: 4096 requested at offset 30720 of the 32768-byte
+      // target returns the 2048 bytes that remain. The meter counts the bytes
+      // the syscall actually returned, not the count it asked for.
+      ASSERT_OK_AND_ASSIGN(
+          auto n, dcfs::backing::Pread(fd, scratch.data(), page.size(),
+                                       7 * page.size() + 2048));
+      ASSERT_EQ(n, 2048);
+    } else {
+      // A read on the O_WRONLY fd fails with EBADF. The meter still counts the
+      // returned call: count + 1 with zero bytes (vfs_add's max(ret, 0)), so a
+      // failed read is a read that moved nothing, not a read that is skipped.
+      const long r = syscall(SYS_read, dcfs::testonly::DescriptorNumber(fd),
+                             scratch.data(), page.size());
+      ASSERT_EQ(r, -1);
+      ASSERT_EQ(errno, EBADF);
+    }
+    ballast_mix();
+    ASSERT_THAT(dcfs::testonly::RunCommand({kHelper, "finish"}), IsOk());
+    ASSERT_OK_AND_ASSIGN(
+        report, dcfs::testonly::ReadFileToString("/tmp/cost-file-vfs"));
+  };
+  std::string warm, cold, wrote;
+  window(true, warm);
+  WriteControl("/proc/sys/vm/drop_caches", "3");
+  window(true, cold);
+  window(false, wrote);
+  // The ballast issues the same readv+pread (8192 bytes, 2 reads) and
+  // writev+pwrite (8192 bytes, 2 writes) in every window, so its per-file rows
+  // are identical across all three. They are the readv/writev probes' canary:
+  // no other file issues those syscalls, so a probe that cannot attach or is
+  // inlined away would drop one of these two counts.
+  const auto ballast_rows = [&](const std::string &report) {
+    EXPECT_THAT(absl::StrSplit(report, '\n'),
+                Contains(AllOf(
+                    HasSubstr("COST-FILE-VFS-READ " + ballast_identity),
+                    HasSubstr("/vfs-ballast bytes=8192 count=2"))))
+        << report;
+    EXPECT_THAT(absl::StrSplit(report, '\n'),
+                Contains(AllOf(
+                    HasSubstr("COST-FILE-VFS-WRITE " + ballast_identity),
+                    HasSubstr("/vfs-ballast bytes=8192 count=2"))))
+        << report;
+  };
+  // The header totals are a whole-cgroup sum: the target plus the ballast,
+  // plus the collector's own startup reads (its BPF object and its /proc and
+  // /sys lookups), which the window cannot keep out of the cgroup. So the test
+  // asserts them as a lower bound, at least the target plus the ballast; the
+  // per-file rows above pin the exact per-file counts and are what catch a
+  // missing or inlined vfs_readv/vfs_writev return probe.
+  const auto header_at_least = [&](const std::string &report, int reads,
+                                   int read_bytes, int writes, int write_bytes) {
+    int r = 0, rb = 0, w = 0, wb = 0;
+    bool found = false;
+    for (const std::string_view line : absl::StrSplit(report, '\n')) {
+      if (!absl::StartsWith(line, "vfs_reads=")) continue;
+      found = true;
+      for (const std::string_view kv : absl::StrSplit(line, ' ')) {
+        const size_t eq = kv.find('=');
+        if (eq == std::string_view::npos) continue;
+        int n = 0;
+        if (!absl::SimpleAtoi(kv.substr(eq + 1), &n)) continue;
+        const std::string_view key = kv.substr(0, eq);
+        if (key == "vfs_reads") r = n;
+        else if (key == "vfs_read_bytes") rb = n;
+        else if (key == "vfs_writes") w = n;
+        else if (key == "vfs_write_bytes") wb = n;
+      }
+    }
+    EXPECT_TRUE(found) << report;
+    EXPECT_GE(r, reads) << report;
+    EXPECT_GE(rb, read_bytes) << report;
+    EXPECT_GE(w, writes) << report;
+    EXPECT_GE(wb, write_bytes) << report;
+  };
+  // Read window: the target's 8 full preads (32768) plus the 2048-byte pread
+  // across EOF are 34816 bytes in 9 reads; the ballast adds 2 reads (8192) and
+  // 2 writes (8192).
+  for (const std::string &report : {warm, cold}) {
+    EXPECT_THAT(absl::StrSplit(report, '\n'),
+                Contains(AllOf(
+                    HasSubstr("COST-FILE-VFS-READ " + identity),
+                    HasSubstr("/vfs-target bytes=34816 count=9"))))
+        << report;
+    ballast_rows(report);
+    header_at_least(report, 11, 43008, 2, 8192);
+  }
+  // Write window: the target's O_WRONLY fd's read fails (count + 1, bytes 0)
+  // and its 8 pwrites are 32768 bytes in 8 writes; the ballast adds the same
+  // 2 reads and 2 writes as the read window.
+  EXPECT_THAT(absl::StrSplit(wrote, '\n'),
+              Contains(AllOf(HasSubstr("COST-FILE-VFS-READ " + identity),
+                             HasSubstr("/vfs-target bytes=0 count=1"))))
+      << wrote;
+  EXPECT_THAT(absl::StrSplit(wrote, '\n'),
+              Contains(AllOf(HasSubstr("COST-FILE-VFS-WRITE " + identity),
+                             HasSubstr("/vfs-target bytes=32768 count=8"))))
+      << wrote;
+  ballast_rows(wrote);
+  header_at_least(wrote, 3, 8192, 10, 40960);
 }
 
 TEST(CostCollectionGuestTest, StalledReaderAndMinimumBufferPreserveCount) {
