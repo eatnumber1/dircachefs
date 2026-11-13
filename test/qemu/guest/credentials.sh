@@ -337,10 +337,9 @@ expect_stat acl-umask-dir-mode '%a' pub/umd 750
 #
 # On a file without group execute (mode 02666), an unprivileged caller outside
 # the file's group drops the setgid bit (02666 -> 0666) on any write-family
-# mutation. The write, fallocate, punch hole, zero range and copy_file_range
-# cases are in setid_diff (compared against native); this block keeps the
-# rest, truncate among them, each compared against the same operation on a
-# native directory (/tmp/native) and rechecked after drop_caches.
+# mutation. Every case is in setid_diff, compared against native: write,
+# fallocate, punch hole, zero range, copy_file_range, truncate and the
+# O_TRUNC open.
 
 # --- setuid and setgid through passthrough --------------------------------
 #
@@ -358,21 +357,17 @@ expect_stat acl-umask-dir-mode '%a' pub/umd 750
 # chown(path, -1, -1) makes ("chown"), and a passthrough write reaches the
 # backing file as the daemon (root, CAP_FSETID), which keeps both bits.
 #
-# - 6666, 4666, 2666, 2776, 6776: setuid and setgid, with and without
-#   group execute, written by bob (outside group 2000), alice (in it) and
-#   root.
-# - A truncate, or an O_TRUNC open ("otrunc"): a SETATTR of the size, with
-#   FATTR_KILL_SUIDGID from a caller without CAP_FSETID.
+# - 4666, 2666, 2776: setuid and setgid, with and without group execute,
+#   chowned by bob (outside group 2000) and root.
 # - Root (CAP_FSETID) clears nothing. Root without CAP_FSETID ("nofsetid"),
 #   and the root of a user namespace mapping only uid and gid 0 ("userns",
 #   without CAP_FSETID in the init user namespace, which
 #   setattr_should_drop_suidgid's capable() asks for), clear what bob
 #   would: the kernel sends the SETATTR for a write only for a writer
 #   without CAP_FSETID, or for a file with security.capability.
-# - bob holding CAP_FSETID ("fsetid") keeps both bits on a write, fallocate,
-#   copy_file_range, truncate and O_TRUNC open, as root does: the kernel
-#   sends no SETATTR before the first three and no FATTR_KILL_SUIDGID with
-#   the other two, and dcfs runs their backing calls with CAP_FSETID.
+# - bob holding CAP_FSETID ("fsetid") chowns a file he does not own: the
+#   native chown succeeds and keeps setgid, the mount's refuses it, and the
+#   mode stays.
 # - "chown" is chown(path, -1, -1); "chownheld" the same while root holds
 #   the file open for writing, when it reaches dcfs as the SETATTR before a
 #   write does; "capchownheld" sets security.capability first, so the
@@ -386,11 +381,10 @@ expect_stat acl-umask-dir-mode '%a' pub/umd 750
 # Each case runs twice: on files made warm, and on files made at the same
 # time whose operation runs after the caches are dropped.
 #
-# The write, held, capwrite, chmodheld, allocation and copy operations moved to
-# the C++ harness
-# (guest/setid_diff.cc), which runs them against native for every caller and
-# file state; the rows of the other operations stay here until their slices
-# move them.
+# Every write-family operation -- write, fallocate, punch hole, zero range,
+# copy_file_range, truncate and the O_TRUNC open -- moved to the C++ harness
+# (guest/setid_diff.cc), which runs it against native for every caller and
+# file state; the chown rows stay here until their slice moves them.
 
 NAT2=/src/native2b
 P2=pub/sgid2b

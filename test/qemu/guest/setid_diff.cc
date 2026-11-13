@@ -364,9 +364,9 @@ std::string Outcome(const absl::Status &status) {
   return ErrnoToErrorName(StatusToErrno(status));
 }
 
-// The operation of every write-family case: the caller appends a line to
-// `path`. A failed open is the outcome too (the sides must fail the same
-// way), not an error of the case.
+// The operation of the write case: the caller appends a line to `path`. A
+// failed open is the outcome too (the sides must fail the same way), not an
+// error of the case.
 absl::StatusOr<std::string> WriteOutcome(std::string_view path) {
   absl::StatusOr<FileDescriptor> fd = syscalls::open(path, O_WRONLY | O_APPEND);
   if (!fd.ok()) return Outcome(fd.status());

@@ -68,10 +68,11 @@ std::optional<Identity> CallerIdentity(CallerKind kind);
 uid_t CallerFileUid(CallerKind kind);
 
 // One operation of the cross product; a new one is added here, to the
-// registry in setid_diff.cc and as a selector source: the rest of a case (the
-// caller, the file state, the hold, the file capability, the chmod-while-held
-// setup and the cache) is the rest of CaseSpec, and a new operation reuses
-// their product.
+// registry in setid_diff.cc, as a selector source, to _SETID_DIFF_OPS in
+// test/qemu/BUILD.bazel and to the new library's line in
+// dcfs/backing_syscalls_users.txt: the rest of a case (the caller, the file
+// state, the hold, the file capability, the chmod-while-held setup and the
+// cache) is the rest of CaseSpec, and a new operation reuses their product.
 enum class OpKind {
   kWrite,          // open(O_WRONLY | O_APPEND) and write "x\n"
   kFallocate,      // fallocate(2) mode 0 on the first 4096 bytes
