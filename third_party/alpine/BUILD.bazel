@@ -38,9 +38,8 @@ py_test(
 )
 
 # A file:// download with no sha256 is fetched again, not served from Bazel's
-# repository cache by URL (F895): the fresh-index fix relies on that, and the
-# cache read's condition is the checksum, not the scheme (see the test).
-# Host-side.
+# repository cache by URL (F895): the fresh-index fix relies on that; why it
+# holds for https (unverified): design note, "The cache invariant". Host-side.
 py_test(
     name = "download_cache_test",
     size = "small",
