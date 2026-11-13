@@ -1716,9 +1716,11 @@ any path, protocol steps included. Only the MERGEs after the role's last FIX or
 BLOCK count; a NITS-FIXED counts as the MERGE it reviewed, not as its own
 model's review, and passes the NITS-FIXED check at every level but for a carried
 one (`rebased_from`, F821). A table that cannot be read or names a model and
-slice twice is no answer, and one whose rows were scored by another
-`slice_score.py` than main's is refused as stale. The style and fact-check roles
-are not deciding reviews and are not held.
+slice twice is no answer, and one is refused as stale, for every model, when it
+has no `scorer` column or its rows were scored by another `slice_score.py` or
+`review_findings.py` than main's (`scorer_digest`): after either file changes on
+main, no screened model decides until `slice_score --write` is rerun for it. The
+style and fact-check roles are not deciding reviews and are not held.
 
 Like the pre-merge record this is self-attestation, not proof: a record
 written by hand for a review that never ran is deliberate, and out of scope.
@@ -6091,10 +6093,11 @@ holds a real defect ("What C2 showed" in
 verdict kept (F872): `screen_driver` logs it as
 `stop-now after UNIT: ENTRY [...] (scorer HASH): WHY; chain stopped`, HASH the
 first 12 hex digits of `scorer_digest`, read before the run (a scorer that
-cannot be read is no answer). A stated verdict the findings do not derive goes
-to stderr as `verdict stated FIX, derived MERGE`. Nothing refuses a later start:
-it runs its next unit and asks the scorer of that day, over every answer kept,
-so a rule change reaches every past run.
+cannot be read is no answer). In every mode, a stated verdict the findings do
+not derive goes to stderr as `TAG SLICE UNIT verdict stated FIX, derived MERGE`
+(tab-separated); the stop's WHY is stdout's stop row. Nothing refuses a later
+start: it runs its next unit and asks the scorer of that day, over every answer
+kept, so a rule change reaches every past run.
 
 It gives no answer, and exits 1, when there is nothing to answer from:
 

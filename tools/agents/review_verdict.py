@@ -847,7 +847,9 @@ def is_opus(model):
 def deciding_slices(repo, main):
     """{model: slices it holds `deciding` for} in SLICE_TABLE on `main`;
     empty when main has no table. RecordError when git or the table cannot
-    be read, or names a model and slice twice: no answer, never a pass."""
+    be read, or names a model and slice twice: no answer, never a pass; and
+    when the table is stale (stale_check), for every model, one that holds
+    no row in it included."""
     def no_answer(why):
         return RecordError("%s of %s %s, which is no answer (%s)" % (
             SLICE_TABLE, main, why, premerge.NO_ANSWER))

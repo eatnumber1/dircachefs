@@ -876,10 +876,13 @@ def stop_now_check(tools, keys, runs, tag, identity):
             check=False)
         if res.returncode == 0:
             return None
-        text = (res.stdout + res.stderr).strip()
         if res.returncode == 3:
-            why = text.splitlines()[-1] if text else "stop"
+            # The stop row is stdout's last line; stderr holds alarms and
+            # verdict disagreements, which name no stop rule.
+            rows = res.stdout.strip().splitlines()
+            why = rows[-1] if rows else "stop"
         else:
+            text = (res.stdout + res.stderr).strip()
             why = f"slice_score gave no answer (exit {res.returncode}): {text}"
         return f"{identity} ({name}): {why}"
     return stop_now
