@@ -15,8 +15,9 @@ fails a test or a job. No package version appears in our tree.
 `alpine_package` downloads the branch's signed APKINDEX.tar.gz files and
 verifies them against the checked-in Alpine keys, in the same fetch that
 downloads the apks (F895): it never resolves against an index fetched earlier,
-because Alpine does not keep a superseded build and an index that outlives its
-builds names apks the mirror no longer has. It takes the branch's current
+because Alpine does not have long-lived versions (russ's reason, in
+README.md) and an index that outlives its builds can name apks the mirror
+no longer has. It takes the branch's current
 version of each named package (and, with `closure`, of
 everything it depends on), downloads the apks, checks each one's signature,
 the index's checksum of its control segment and its data hash, and unpacks

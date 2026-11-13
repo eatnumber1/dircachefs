@@ -29,10 +29,12 @@ a job. No version of any package appears in our tree.
    repositories fresh each run (it restores a repository cache, not those
    repositories) and so tests the branch's current packages. Dev and CI may
    differ within the series. The weekly schedule skips `fast` and the jobs that
-   need it; only `noisy` runs then and exits 0 on a test failure, so a bump that
-   breaks something shows on the next push; there is no version check. Tests of
-   the rule: a tampered index and a tampered apk are refused (signature), a
-   package missing from the branch fails with a clear message.
+   need it; `osv` (its prepare step fetches the Alpine packages), `noisy` (exits
+   0 on a test failure only), `sanitizers-weekly` and `badges` run, so a bump
+   that breaks a fetch fails there and any other break shows on the next push;
+   there is no version check. Tests of the rule: a tampered index and a tampered
+   apk are refused (signature), a package missing from the branch fails with a
+   clear message.
 2. Kernel: `linux-virt` of the series; each test declares the modules it
    needs (`modules = [...]` on the test macros), decompressed at initramfs
    build time and loaded by `guest/init` (add insmod/modprobe to the

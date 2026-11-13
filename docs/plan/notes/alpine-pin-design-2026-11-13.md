@@ -21,10 +21,10 @@ I proposed pinning content (a checked-in lock of index records with sha256, a
 mirror of our own). russ kept the branch pin: his 2026-10-07 ruling stands, "no
 alpine.lock, no exact-version escape hatch, no drift test", and "Alpine
 advancing within the series must never fail a test or job". His reason for the
-rule (russ, 2026-11-13, to Main; no file here holds it): "The
-reason for the rule is because Alpine does not have long-lived versions so if we
-don't move with it we will break when our pinned version drops out". The lock
-design is kept on the unmerged branch `keep-f895-alpine-lock` and not used.
+rule (russ, 2026-11-13, to Main): "The reason for the rule is because Alpine
+does not have long-lived versions so if we don't move with it we will break when
+our pinned version drops out". The lock design is kept on the unmerged branch
+`keep-f895-alpine-lock` (a ref in the lane clones, never pushed) and not used.
 
 ## Intent and requirements
 
@@ -69,18 +69,19 @@ the series, and russ's rule accepts the series moving.
 
 - Package repositories in Bazel's output base: unpacked trees, needing no mirror
   after the fetch; a refetch resolves again.
-- `index.json` and `resolved.json` in a package repository: `resolved.json`
-  is written and never read by a fetch; `index.json` is written and read in
-  the same fetch to resolve, and no later fetch reads a stored one (each
-  writes its own first). `bwrap_test` and the logs read them.
+- `index.json` and `resolved.json` in a package repository: `resolved.json` is
+  written and never read by a fetch; `index.json` is written and read in the
+  same fetch to resolve, and no later fetch reads a stored one (each writes its
+  own first). `bwrap_test`, the SBOM and `osv.sh` read them.
 - CI: `.github/workflows/ci.yml` caches Bazel's disk and repository caches (read
   its cache comments); an `alpine_package` fetch there re-resolves against the
-  live index, so (`ci.yml` says "what the test jobs download, the Alpine
-  packages among them" and, at the cache comment, "Alpine packages, the kernel
-  sources"), a cached repository cache holds only what the fetch downloads; I do
-  not know whether it holds an APKINDEX. The freshness of the fix depends on
-  Bazel not serving the APKINDEX or an apk from the repository cache by URL when
-  no sha256 is given (see "The cache invariant").
+  live index, so (the `osv` job's comment in `ci.yml` says "what the test jobs
+  download: the Alpine packages among them" and the cache comment at its top
+  says "Alpine packages, the kernel sources"), a cached repository cache holds
+  only what the fetch downloads; I do not know whether it holds an APKINDEX. The
+  freshness of the fix depends on Bazel not serving the APKINDEX or an apk from
+  the repository cache by URL when no sha256 is given (see "The cache
+  invariant").
 
 ## The cache invariant
 
@@ -120,21 +121,22 @@ The guard: `//third_party/alpine:download_cache_test` reads
 `@download_probe//:observed.txt`, which downloads one `file://` URL twice in one
 fetch with the content changed between, and must read `one` then `two`. It is
 also red when the probe is made to pass the sha256 of `one` to both downloads (a
-one-off edit, not committed), the second download served from the cache (capture
-`download-cache-test-red-2026-11-13.txt`, same directory):
+one-off edit, not committed). The captures, in order: the edit
+(`cache-red-1-edit.txt`, a diff), the forced fetch of `@download_probe` with it
+(`-2-fetch.txt`), the `bazel test` run (`-3-test.txt`: FAILED, but Bazel's own
+output does not show the log) and the test's log, read by `cat` (`-4-log.txt`);
+`-0-version.txt` is `bazel --version`, 9.2.0, run after them in the same lane:
 
-```capture=docs/plan/notes/alpine-pin-design-2026-11-13/captures/download-cache-test-red-2026-11-13.txt
+```capture=docs/plan/notes/alpine-pin-design-2026-11-13/captures/cache-red-4-log.txt
 AssertionError: 'one\none\n' != 'one\ntwo\n'
 ```
 
 `@download_probe` is registered with `dev_dependency = True` (the keyword of the
 repo-rule call; when I passed it to `use_repo_rule`, Bazel refused it, and the
-docs list no such parameter there). The red run above ran the test file directly
-on the probe's output, after a fetch of `@download_probe` with the edit, in a
-lane whose `.bazelversion` pins 9.2.0; the capture does not record the version.
-The probe uses blocking downloads; the production rule uses `block = False`, not
-shown. Not shown: an `https://` URL and a re-fetch without `--force`. F896 keeps
-the fixture-mirror test of the rule itself.
+docs list no such parameter there). The probe uses blocking downloads; the
+production rule uses `block = False`, not shown. Not shown: an `https://` URL
+and a re-fetch without `--force`. F896 keeps the fixture-mirror test of the rule
+itself.
 
 ## Tests, first
 

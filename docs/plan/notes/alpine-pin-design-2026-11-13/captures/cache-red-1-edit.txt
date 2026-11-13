@@ -1,0 +1,16 @@
+command: diff -u /tmp/probe.orig third_party/alpine/download_probe.bzl
+cwd: /home/russ/Sources/dircachefs/lanes/lane-17
+exit: 1
+date: 2026-11-13T11:55:28-08:00
+---
+--- /tmp/probe.orig	2026-11-13 11:55:28.802535331 -0800
++++ third_party/alpine/download_probe.bzl	2026-11-13 11:55:28.806535366 -0800
+@@ -14,7 +14,7 @@
+     observed = ""
+     for index, content in enumerate(["one\n", "two\n"]):
+         rctx.file("source.txt", content)
+-        rctx.download(url, "download%d.txt" % index)
++        rctx.download(url, "download%d.txt" % index, sha256 = "2c8b08da5ce60398e1f19af0e5dccc744df274b826abe585eaba68c525434806")
+         observed += rctx.read("download%d.txt" % index)
+     rctx.file("observed.txt", observed)
+     rctx.file("BUILD.bazel", 'exports_files(["observed.txt"])\n')

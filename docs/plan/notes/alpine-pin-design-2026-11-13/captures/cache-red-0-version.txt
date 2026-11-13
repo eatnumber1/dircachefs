@@ -1,0 +1,6 @@
+command: bazel --version
+cwd: /home/russ/Sources/dircachefs/lanes/lane-17
+exit: 0
+date: 2026-11-13T11:55:33-08:00
+---
+bazel 9.2.0

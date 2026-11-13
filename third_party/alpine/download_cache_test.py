@@ -10,8 +10,8 @@ changing the file between the downloads, and records what it read. Bazel's
 docs say "By default caching uses the checksum (`sha256` or `integrity`)"
 (https://bazel.build/rules/lib/builtins/repository_ctx#download) but not what
 happens with none; this test is the guard against a Bazel upgrade changing
-it. It shows only a file:// URL within one fetch: https and an unforced
-re-fetch are not shown (docs/plan/notes/alpine-pin-design-2026-11-13.md,
+it. It shows only a file:// URL within one fetch: https and a re-fetch
+without --force are not shown (docs/plan/notes/alpine-pin-design-2026-11-13.md,
 "The cache invariant").
 
 Usage: download_cache_test.py OBSERVED

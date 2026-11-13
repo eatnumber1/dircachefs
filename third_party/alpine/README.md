@@ -21,7 +21,7 @@ tool's patch release) is taken as it comes and must never fail a test or a job:
 no package version appears in our tree, and nothing compares versions.
 
 What each fetched repository took is in its `resolved.json` (name, origin,
-version, branch, repository); the SBOM and the logs use it. Each sits in its
+version, branch, repo); the SBOM and `osv.sh` use it. Each sits in its
 repository under Bazel's output base.
 
 ## What the rules check
@@ -93,15 +93,20 @@ loop. `download_cache_test` shows that a download with no sha256 is fetched
 again for a `file://` URL within one fetch; an `https://` URL and a re-fetch
 without `--force` are not shown.
 
-CI does not restore the Alpine package trees: `ci.yml` restores a disk cache,
-a repository cache and the extracted `+llvm_distribution+dcfs_llvm`, none of
-them the Alpine repositories. It so tests the branch's current packages. A
-developer and CI may therefore differ within the series. On the weekly
-schedule `fast` is skipped (`ci.yml`, `if: github.event_name != 'schedule'`),
-and so is every job that needs it; only the `noisy` job runs then, and it
-exits 0 when tests fail (`noisy.sh`). So the weekly run is not a check of the
-whole suite, and an Alpine update that breaks something shows on the next
-push, not on the schedule.
+CI does not restore the Alpine package trees: `ci.yml` restores a disk cache
+(with `~/.cache/bazelisk`), a repository cache and the extracted
+`+llvm_distribution+dcfs_llvm`, none of them the unpacked Alpine repositories
+(the repository cache may hold the apks: whether it does, with no sha256 on
+them, is not known). It so tests the branch's current packages. A developer and
+CI may therefore differ within the series. On the weekly schedule `fast` is
+skipped (`ci.yml`, `if: github.event_name != 'schedule'`), and so is every job
+that needs it. What runs then: `osv`, whose prepare step fetches the Alpine
+packages, so a failed fetch fails it; `noisy`, which runs the tests and exits 0
+on a Bazel test failure (exit 3) but fails on a build failure;
+`sanitizers-weekly`, which runs `test.sh --weekly` and fails on a test failure;
+and `badges` on main. So an Alpine update that breaks a fetch or a weekly test
+fails on the schedule, and one that breaks a test of a skipped job shows on the
+next push.
 
 Nothing here is recorded in `MODULE.bazel.lock` (`--lockfile_mode=error`):
 the rules are `use_repo_rule` repositories, which the lock file never holds.
@@ -126,10 +131,11 @@ Alpine keeps it, and does a fetch depend on it?
 ## Changing the branch
 
 Edit `ALPINE_BRANCH` in `MODULE.bazel` (a release is listed at
-<https://alpinelinux.org/releases/>; Alpine supports a branch for two
-years, so a branch change is due about every year or two). Then run the
-suite: changing the attribute should refetch every package repository
-(expected from Bazel's rule inputs, not shown here).
+<https://alpinelinux.org/releases/>; Alpine's releases page says main is
+typically supported for 2 years and community until the next stable release, so
+a branch change is due about every year or two). Then run the suite: changing
+the attribute should refetch every package repository (expected from Bazel's
+rule inputs, not shown here).
 
 ## The keys
 

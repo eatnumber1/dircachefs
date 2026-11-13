@@ -1,0 +1,5 @@
+command: bazel fetch --force --repo=@download_probe
+cwd: /home/russ/Sources/dircachefs/lanes/lane-17
+exit: 0
+date: 2026-11-13T11:55:29-08:00
+---
