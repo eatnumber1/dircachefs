@@ -119,12 +119,12 @@ finished. For each item left, say what you can tell about whether it is
 finished (a last commit, a log, a summary.md) and whether to keep it. Also
 read the old foreman run directories it lists.
 
-Facts id: {facts_id}
-Start report.md with the line `FACTS-READ: {facts_id}` once you have read
-the facts below, and with no such line if you could not: a report without
-it is thrown away.
-
 {facts}
+
+Facts id: {facts_id}
+Once you have read the facts above, put the line `FACTS-READ: {facts_id}`
+in report.md; if you could not read them, leave it out: a report without
+it is thrown away.
 """,
 }
 
@@ -688,8 +688,10 @@ def run_foreman(config, host, run_dir, name, facts, route, lane):
     status line, findings). `facts` is the text of the facts file, in the
     prompt: the worker's sandbox binds its out dir and not the sweeps dir,
     so a path to the file was "missing" to it (2026-11-08). The job's end
-    notice goes to Lamport's inbox, where the run's summary goes: a cron
-    launch sets no DCFS_DISPATCHER, and the notice went to the orchestrator."""
+    notice (foreman sends one for a success and a failure alike, and says
+    "done" before this function has looked for the proof) goes to Lamport's
+    inbox, the run's owner, where the run's summary goes: a cron launch sets
+    no DCFS_DISPATCHER, and the notice went to the orchestrator (Main)."""
     facts_id = hashlib.sha256(facts.encode("utf-8")).hexdigest()[:12]
     prompt = PREAMBLE.format(repo=config.repo) + TASKS[name].format(
         facts=facts, facts_id=facts_id)
@@ -796,7 +798,7 @@ def run_set(config, host, which, dry_run, out):
               config.lamport_state,
               "%s: %d findings%s, summary %s" % (
                   which, total,
-                  ", %d job failed" % failures if failures else "",
+                  ", failed jobs: %d" % failures if failures else "",
                   summary)])
 
 

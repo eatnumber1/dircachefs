@@ -252,7 +252,7 @@ class SweepsTest(lane_fixture.LaneFixture):
 
         self.assertIn("did not read its facts", self.summary("daily"))
         self.assertEqual(self.host.commands("clerk-queue"), [])
-        self.assertIn("job failed", self.lamport_messages()[0][0][-1])
+        self.assertIn("failed jobs: 1", self.lamport_messages()[0][0][-1])
 
     def test_a_worker_that_echoes_the_facts_id_stands(self):
         self.sweep("daily")
@@ -387,14 +387,14 @@ class SweepsTest(lane_fixture.LaneFixture):
         self.assertIn("stale-state", " ".join(queued[0][0]))
 
     def test_a_foreman_job_that_wrote_no_report_has_no_findings(self):
-        # A weekly job has no facts to prove it read; the stale-state job
-        # without a report is a failed one (F866, the test below).
+        # The doc-drift job has no facts to prove it read; the stale-state
+        # job without a report is a failed one (F866, the test below).
         self.host.reports = {}
         shutil.rmtree(self.scratch)
 
         self.sweep("weekly")
 
-        self.assertIn("Job: ok", self.summary("weekly"))
+        self.assertIn("## doc-drift\nJob: ok", self.summary("weekly"))
         self.assertEqual(self.host.commands("clerk-queue"), [])
 
     def test_a_stale_state_job_that_wrote_no_report_is_a_failed_job(self):
@@ -404,7 +404,7 @@ class SweepsTest(lane_fixture.LaneFixture):
         self.sweep("daily")
 
         self.assertIn("did not read its facts", self.summary("daily"))
-        self.assertIn("job failed", self.lamport_messages()[0][0][-1])
+        self.assertIn("failed jobs: 1", self.lamport_messages()[0][0][-1])
 
     def test_a_recent_foreman_run_is_not_listed(self):
         recent = os.path.join(self.runs, "25.70")
