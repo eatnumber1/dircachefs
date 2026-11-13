@@ -758,3 +758,63 @@ to 2:
 
     --config=fast --test_size_filters= --test_output=streamed
     --cache_test_results=no --runs_per_test=8 --local_test_jobs=8
+
+### The VFS write keys are stable; the read keys move with FUSE request reads
+
+To check whether the new VFS meter keys (26.41 (6)) are identical while the bio
+counts move, the mixed ext4 run was captured eight times on the meter commit:
+
+- [VFS meter eight](disk-count-variance-2026-11-11/captures/vfs-meter-1.log)
+
+**The VFS write keys are identical in all eight.** dcfs_vfs_writes is 13998 and
+dcfs_vfs_write_bytes is 15494477 in every run, and the per-file VFS write rows
+(COST-FILE-VFS-WRITE) are the same multiset in every run.
+
+**The VFS read keys move.** dcfs_vfs_reads spans 13184 to 13219 and
+dcfs_vfs_read_bytes spans 22419591 to 22420634 over the eight runs.
+
+**The mover is the daemon's /dev/fuse reads**, the daemon reading FUSE requests
+from the kernel. Its per-file VFS read row spans count 6303 to 6338 and bytes
+376706 to 377746:
+
+```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/vfs-meter-1.log
+COST-FILE-VFS-READ file=0:6/92/1305474936/fuse bytes=377570 count=6332
+```
+
+COMPUTED: dcfs_vfs_reads minus the /dev/fuse read count is exactly 6881 in
+every one of the eight runs, and the non-fuse read bytes move by only 17 bytes
+(22042873 to 22042890), against the /dev/fuse bytes' 1040-byte span
+(COMPUTED: 377746 - 376706 = 1040; 1043 is the total dcfs_vfs_read_bytes'
+span, 22420634 - 22419591).
+
+COMPUTED from the capture's `COST-FILE-VFS-READ` rows, grouping the two
+runs' inode numbers by basename (the full per-inode ledger is in the
+capture): only /proc/stat and /proc/status moved between run 1 and run 5,
+/proc/stat by 9 bytes (19117 to 19126) and /proc/status by 8 bytes (236223
+to 236231); every other basename is byte- and count-identical, and the
+per-basename read counts are constant (stat 142, status 556). COMPUTED:
+9 + 8 = 17, the whole non-fuse move. That the move is procfs
+content-length noise is an inference from the diff, not a measurement of
+the mechanism. The entire read-key movement is therefore the FUSE
+request-read count: the meter is consistent, and the non-determinism is in
+the FUSE control-plane request stream, not in the meter.
+
+**The bio read keys do not move; the bio write keys do.** The bio read totals
+dcfs_reads (735) and dcfs_read_bytes (17936384) and the per-file bio read rows
+(COST-FILE-READ) are identical in all eight, matching the quiet baseline. The
+bio write totals move, as they do under load: dcfs_writes spans 623 to 636 and
+dcfs_write_bytes is 15736832 in two runs and 15708160 in the other six.
+
+So the question's premise is half-true: the new VFS write keys are identical in
+all eight, but the new VFS read keys move (with the FUSE request reads), and the
+bio read keys are stable while the bio write keys move. The VFS meter is
+deterministic in the sense that it counts exactly what the syscalls returned;
+the read-key movement is genuine FUSE control-plane traffic variance, not a
+metering defect.
+
+**Run commit.** vfs-meter-1 ran on dcc95f070, the VFS meter commit before a
+format and citation amend to 0fb649719. It used this command through the
+gate, which caps the test concurrency to 2:
+
+    --config=fast --test_size_filters= --test_output=streamed
+    --cache_test_results=no --runs_per_test=8 --local_test_jobs=8
