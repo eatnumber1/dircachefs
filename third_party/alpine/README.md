@@ -98,15 +98,11 @@ CI does not restore the Alpine package trees: `ci.yml` restores a disk cache
 `+llvm_distribution+dcfs_llvm`, none of them the unpacked Alpine repositories
 (the repository cache may hold the apks: whether it does, with no sha256 on
 them, is not known). It so tests the branch's current packages. A developer and
-CI may therefore differ within the series. On the weekly schedule `fast` is
-skipped (`ci.yml`, `if: github.event_name != 'schedule'`), and so is every job
-that needs it. What runs then: `osv`, whose prepare step fetches the Alpine
-packages, so a failed fetch fails it; `noisy`, which runs the tests and exits 0
-on a Bazel test failure (exit 3) but fails on a build failure;
-`sanitizers-weekly`, which runs `test.sh --weekly` and fails on a test failure;
-and `badges` on main. So an Alpine update that breaks a fetch or a weekly test
-fails on the schedule, and one that breaks a test of a skipped job shows on the
-next push.
+CI may therefore differ within the series. On the weekly schedule `fast` and the
+jobs that need it are skipped (`ci.yml`, `if: github.event_name != 'schedule'`);
+which scheduled jobs fail on what is in `ci.yml` (the comment above
+`schedule:`), and an Alpine update that breaks a test may show only on the next
+push or in `noisy`'s report.
 
 Nothing here is recorded in `MODULE.bazel.lock` (`--lockfile_mode=error`):
 the rules are `use_repo_rule` repositories, which the lock file never holds.
@@ -124,8 +120,8 @@ Alpine keeps it, and does a fetch depend on it?
 - `index.json` and `resolved.json` in each package repository record what that
   fetch resolved. `resolved.json` is written and never read by a fetch. A fetch
   writes `index.json` and reads it in the same fetch to resolve; no later fetch
-  reads a stored one, each writes its own first. `bwrap_test` and the SBOM and
-  logs read them afterwards.
+  reads a stored one, each writes its own first. `bwrap_test`, the SBOM and
+  `osv.sh` read them afterwards.
 - CI does not restore the package trees (above).
 
 ## Changing the branch
