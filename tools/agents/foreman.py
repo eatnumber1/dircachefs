@@ -736,9 +736,9 @@ BASH_RULES_INSTRUCTION = (
 
 
 # Said to every worker and fix round: how to capture test evidence. A log is
-# captured at test time because the next run overwrites bazel-testlogs (the
-# F256 incident: a log read after a later run was another run's); a
-# hand-written brief can leave the line out.
+# captured at test time because the next run overwrites bazel-testlogs, and
+# into .review/ because copying one out of the cache got workers denied
+# (F256); a hand-written brief can leave the line out.
 EVIDENCE_INSTRUCTION = (
     "Evidence: capture it at test time with `bazel test --test_output=errors "
     "TARGET >| .review/NAME.log 2>&1` (a literal TARGET).")
