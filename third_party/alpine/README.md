@@ -94,8 +94,11 @@ check the network and the mirror, or to fetch again. There is no retry loop.
 `download_cache_test` guards that a `file://` download with no sha256, in both
 call shapes of `alpine.bzl` (blocking for the index, `block = False` for the
 apks), is fetched again within one fetch (it passes, and fails when a sha256 is
-given: captures in the design note). An `https://` URL, which production uses,
-and a re-fetch without `--force` are not guarded.
+given: captures in the design note). Bazel 9.2.0's
+`DownloadManager.downloadInExecutor` reads its cache only when a checksum is
+given and tests no URL scheme before that, so the `file://` test covers the
+`https://` use (the source was read for us by a web-fetch agent; the downloader
+implementations were not read).
 
 CI does not restore the Alpine package trees: `ci.yml` restores a disk cache
 (with `~/.cache/bazelisk`), a repository cache and the extracted

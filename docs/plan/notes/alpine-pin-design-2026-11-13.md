@@ -149,10 +149,7 @@ lane's `user.bazelrc` lets Bazel print it
 passing test shows only Bazel's `Executed` summary line, and
 `cache-red-2-fetch.txt` is empty because a fetch printed nothing else), under a
 header made by a `bash` function that records the command, the directory, the
-exit status and the date; nothing is filtered (a `bash` function that records
-the command, the directory, the exit status and the date, then the output
-unfiltered). The probe guards a `file://` URL only; an `https://` URL is not
-guarded. The log of the red run says:
+exit status and the date; nothing is filtered). The log of the red run says:
 
 ```capture=docs/plan/notes/alpine-pin-design-2026-11-13/captures/cache-red-4-log.txt
 AssertionError: 'one\none\none\none\n' != 'one\ntwo\none\ntwo\n'
@@ -160,8 +157,21 @@ AssertionError: 'one\none\none\none\n' != 'one\ntwo\none\ntwo\n'
 
 `@download_probe` is registered with `dev_dependency = True` (the keyword of the
 repo-rule call; when I passed it to `use_repo_rule`, Bazel refused it, and the
-docs list no such parameter there). Not shown: an `https://` URL and a re-fetch
-without `--force`. F896 keeps the fixture-mirror test of the rule itself.
+docs list no such parameter there). Not shown: a re-fetch without `--force` (the
+capture of the unforced fetch shows the rule did not run). F896 keeps the
+fixture-mirror test of the rule itself.
+
+The source, which I did not read myself: a web-fetch agent read, for Hamming,
+Bazel 9.2.0's `DownloadManager.downloadInExecutor` and `DownloadCache`
+(`src/main/java/com/google/devtools/build/lib/bazel/repository/`,
+`downloader/DownloadManager.java` and `cache/DownloadCache.java`; ref 9.2.0,
+quotes model-reported, symbols not lines). Every cache read, `downloadCache.get`
+and the distdir lookup, is inside `if (checksum.isPresent())`; with no checksum
+the result is written (`downloadCache.put`, keyed by its own SHA-256 and the
+canonicalId) and never read on that path. No URL scheme is tested before that
+decision, so `file://` and `https://` take the same branch. The `Downloader`
+implementations, where the scheme is handled, were not read: the claim is about
+the cache decision only.
 
 ## Tests, first
 

@@ -313,7 +313,7 @@ alpine_package = use_repo_rule("//third_party/alpine:alpine.bzl", "alpine_packag
 
 # Test-only: records that a file:// download with no sha256 is not served by
 # URL from Bazel's repository cache; the alpine_package fetch relies on that
-# for https, which this does not guard (F895; download_cache_test).
+# (F895; download_cache_test).
 download_probe = use_repo_rule(
     "//third_party/alpine:download_probe.bzl",
     "download_probe",

@@ -6,15 +6,19 @@ sha256 and relies on Bazel not serving such a download from its repository
 cache by URL: a hit by URL would bring back an index naming a build the mirror
 had dropped (F895). The repository @download_probe (download_probe.bzl)
 downloads one file:// URL twice in one fetch, changing the file between the
-downloads, and records what it read. Bazel's docs say "By default caching uses
+downloads, in both call shapes of alpine.bzl (no sha256; blocking and `block =
+False`), and records what it read. Bazel's docs say "By default caching uses
 the checksum (`sha256` or `integrity`)"
 (https://bazel.build/rules/lib/builtins/repository_ctx#download) but not what
-happens with none; for a file:// URL this test is the guard against a Bazel
-upgrade changing it; for https there is none. It guards only a file:// URL
-within one fetch, downloaded in both call shapes of alpine.bzl (no sha256;
-blocking and `block = False`): an https URL and a re-fetch without --force are
-not guarded (docs/plan/notes/alpine-pin-design-2026-11-13.md, "The cache
-invariant").
+happens with none. Bazel 9.2.0's source says it: in
+DownloadManager.downloadInExecutor every cache read sits inside `if
+(checksum.isPresent())`, and with no checksum the result is only written, under
+its own SHA-256, never read; no URL scheme is tested before that decision, so a
+file:// URL takes the branch an https URL takes (the Downloader
+implementations, where the scheme is handled, were not read; the claim is about
+the cache decision; the source was read for me by a web-fetch agent, not
+re-read). This test is the guard against a Bazel upgrade changing it
+(docs/plan/notes/alpine-pin-design-2026-11-13.md, "The cache invariant").
 
 Usage: download_cache_test.py OBSERVED
 """
