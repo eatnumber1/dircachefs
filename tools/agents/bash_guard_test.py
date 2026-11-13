@@ -1093,10 +1093,10 @@ class GitDirtyTest(unittest.TestCase):
 
 
 class BazelCacheIsNotGuardedTest(unittest.TestCase):
-    """A command on the Bazel cache is no rule's business (F857).
+    """No rule guards the Bazel cache (F857).
 
-    Every incident behind the old rule (F256, F272) was a read or a copy-out
-    that hit a permission prompt; a write costs only a rebuild.
+    A read or a copy-out of a cache path is allowed, and so is a write: a
+    write costs only a rebuild.
     """
 
     def test_a_read_of_a_cache_path_is_allowed(self):
