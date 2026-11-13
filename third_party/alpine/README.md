@@ -7,23 +7,22 @@ holds the repository rules that fetch them and the keys that check them.
 ## The pin is the branch
 
 `MODULE.bazel` names one Alpine release branch (`ALPINE_BRANCH = "v3.24"`, the
-`branch` of every `alpine_package`). russ's reason (relayed by Main,
-2026-11-13): "The reason for the rule is because Alpine does not have long-lived
-versions so if we don't move with it we will break when our pinned version drops
-out". So no stored state of ours may hold an Alpine version longer than Alpine
-keeps it; an index kept between fetches is such state (F895, below). A stable
-branch carries one kernel series and one major.minor of each tool for its life
-(v3.24: kernel 6.18, QEMU 11.0, e2fsprogs 1.47, xfsprogs 7.0, btrfs-progs 6.17,
-busybox 1.37), so the branch is the series. Alpine publishing a new build inside
-the branch (a kernel 6.18.56, a tool's patch release) is taken as it comes and
-must never fail a test or a job: no package version appears in our tree, and
-nothing compares versions.
+`branch` of every `alpine_package`). russ's reason (russ, 2026-11-13): "The
+reason for the rule is because Alpine does not have long-lived versions so if we
+don't move with it we will break when our pinned version drops out". This is the
+reason for his ruling of 2026-10-07 (`docs/plan/log.md`): "no alpine.lock, no
+exact-version escape hatch, no drift test". So no stored state of ours may hold
+an Alpine version longer than Alpine keeps it; an index kept between fetches is
+such state (F895, below). A stable branch carries one kernel series and one
+major.minor of each tool for its life (v3.24: kernel 6.18, QEMU 11.0, e2fsprogs
+1.47, xfsprogs 7.0, btrfs-progs 6.17, busybox 1.37), so the branch is the
+series. Alpine publishing a new build inside the branch (a kernel 6.18.56, a
+tool's patch release) is taken as it comes and must never fail a test or a job:
+no package version appears in our tree, and nothing compares versions.
 
 What each fetched repository took is in its `resolved.json` (name, origin,
-version, branch, repository); the SBOM and the logs use it. Bazel's output
-base has them: `bazel cquery --output=files @alpine_linux_virt//:resolved.json`
-prints a path under Bazel's output base (the form is not
-verified here; Bazel's docs say relative to the execroot).
+version, branch, repository); the SBOM and the logs use it. Each sits in its
+repository under Bazel's output base.
 
 ## What the rules check
 
@@ -76,8 +75,8 @@ namespaces; the launcher's own test does.
 
 ## Fetching, and getting a newer build
 
-Bazel re-runs a repository rule only when its inputs change (an unforced
-fetch ran no rule in the experiment of the design note), and the rules
+Bazel re-runs a repository rule only when its inputs change (a fetch without
+`--force` ran no rule in the experiment of the design note), and the rules
 read the network, so a developer keeps the tree they fetched until they ask
 for a newer build, one repository at a time:
 
@@ -91,21 +90,23 @@ apks are downloaded at different moments of the fetch, so a build the mirror
 drops between the two can still fail the apk download; the failure says so and
 asks to check the network and the mirror, or to fetch again. There is no retry
 loop. `download_cache_test` shows that a download with no sha256 is fetched
-again for a `file://` URL within one fetch; an `https://` URL and an unforced
-re-fetch are not shown.
+again for a `file://` URL within one fetch; an `https://` URL and a re-fetch
+without `--force` are not shown.
 
-CI does not restore the Alpine package trees (`ci.yml` restores a repository
-cache, not those repositories) and so tests the branch's current packages. A
-developer and CI may therefore differ within the series. The weekly scheduled
-run keeps running the whole suite, so an Alpine update that breaks something
-surfaces there.
+CI does not restore the Alpine package trees: `ci.yml` restores a disk cache,
+a repository cache and the extracted `+llvm_distribution+dcfs_llvm`, none of
+them the Alpine repositories. It so tests the branch's current packages. A
+developer and CI may therefore differ within the series. On the weekly
+schedule `fast` is skipped (`ci.yml`, `if: github.event_name != 'schedule'`),
+and so is every job that needs it; only the `noisy` job runs then, and it
+exits 0 when tests fail (`noisy.sh`). So the weekly run is not a check of the
+whole suite, and an Alpine update that breaks something shows on the next
+push, not on the schedule.
 
 Nothing here is recorded in `MODULE.bazel.lock` (`--lockfile_mode=error`):
 the rules are `use_repo_rule` repositories, which the lock file never holds.
-Alpine removes superseded packages from its mirror (the time is
-unmeasured: a week was once assumed), so there is
-no way to fetch an old build; that is why the pin is the branch and not a
-version, in russ's words above.
+That the pin is the branch and not a version is russ's reason above: Alpine
+does not keep old versions long.
 
 ### What stores an Alpine version, and for how long
 
@@ -120,8 +121,7 @@ Alpine keeps it, and does a fetch depend on it?
   writes `index.json` and reads it in the same fetch to resolve; no later fetch
   reads a stored one, each writes its own first. `bwrap_test` and the SBOM and
   logs read them afterwards.
-- CI does not restore the package trees (above), and the weekly run fetches
-  fresh ones.
+- CI does not restore the package trees (above).
 
 ## Changing the branch
 

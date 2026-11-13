@@ -21,7 +21,7 @@ I proposed pinning content (a checked-in lock of index records with sha256, a
 mirror of our own). russ kept the branch pin: his 2026-10-07 ruling stands, "no
 alpine.lock, no exact-version escape hatch, no drift test", and "Alpine
 advancing within the series must never fail a test or job". His reason for the
-rule (relayed by Main in a message of 2026-11-13; no file here holds it): "The
+rule (russ, 2026-11-13, to Main; no file here holds it): "The
 reason for the rule is because Alpine does not have long-lived versions so if we
 don't move with it we will break when our pinned version drops out". The lock
 design is kept on the unmerged branch `keep-f895-alpine-lock` and not used.
@@ -73,13 +73,14 @@ the series, and russ's rule accepts the series moving.
   is written and never read by a fetch; `index.json` is written and read in
   the same fetch to resolve, and no later fetch reads a stored one (each
   writes its own first). `bwrap_test` and the logs read them.
-- CI: `.github/workflows/ci.yml` caches Bazel's disk and repository caches
-  (read its cache comments); an `alpine_package` fetch there re-resolves
-  against the live index, so, as I infer (`ci.yml` says only "what the test jobs
-  download"), a cached repository cache holds only apks that a fetch asked
-  for by URL, not an index of ours. The freshness of the
-  fix depends on Bazel not serving the APKINDEX or an apk from the repository
-  cache by URL when no sha256 is given (see "The cache invariant").
+- CI: `.github/workflows/ci.yml` caches Bazel's disk and repository caches (read
+  its cache comments); an `alpine_package` fetch there re-resolves against the
+  live index, so (`ci.yml` says "what the test jobs download, the Alpine
+  packages among them" and, at the cache comment, "Alpine packages, the kernel
+  sources"), a cached repository cache holds only what the fetch downloads; I do
+  not know whether it holds an APKINDEX. The freshness of the fix depends on
+  Bazel not serving the APKINDEX or an apk from the repository cache by URL when
+  no sha256 is given (see "The cache invariant").
 
 ## The cache invariant
 
@@ -106,10 +107,10 @@ fetch read `two`:
 DEBUG: /home/russ/Sources/dircachefs/lanes/lane-17/.review/dl_exp/ws/r.bzl:3:10: DOWNLOADED: two
 ```
 
-With the file `three`, an unforced `bazel fetch --repo=@r` ran no rule at
-all (no `DOWNLOADED` line in `-3-unforced.txt`), which is the old
-failure's cause and why the index is now fetched inside the rule. A plain
-`http://` URL with no checksum is refused:
+With the file `three`, a `bazel fetch --repo=@r` without `--force` ran no rule
+at all (no `DOWNLOADED` line in `-3-unforced.txt`), which is the old failure's
+cause and why the index is now fetched inside the rule. A plain `http://` URL
+with no checksum is refused:
 
 ```capture=docs/plan/notes/alpine-pin-design-2026-11-13/captures/download-no-checksum-4-plain-http.txt
 Error in download: java.io.IOException: No URLs left after removing plain http URLs due to missing checksum. Please provide either a checksum or an https download location.
@@ -128,10 +129,12 @@ AssertionError: 'one\none\n' != 'one\ntwo\n'
 
 `@download_probe` is registered with `dev_dependency = True` (the keyword of the
 repo-rule call; when I passed it to `use_repo_rule`, Bazel refused it, and the
-docs list no such parameter there). The red run above used the lane's pinned
-Bazel (`.bazelversion`, 9.2.0). The probe uses blocking downloads; the
-production rule uses `block = False`, not shown. Not shown: an `https://` URL
-and an unforced re-fetch. F896 keeps the fixture-mirror test of the rule itself.
+docs list no such parameter there). The red run above ran the test file directly
+on the probe's output, after a fetch of `@download_probe` with the edit, in a
+lane whose `.bazelversion` pins 9.2.0; the capture does not record the version.
+The probe uses blocking downloads; the production rule uses `block = False`, not
+shown. Not shown: an `https://` URL and a re-fetch without `--force`. F896 keeps
+the fixture-mirror test of the rule itself.
 
 ## Tests, first
 

@@ -15,26 +15,24 @@ so "series" and "branch" are the same thing. Alpine advancing within the
 branch (6.12.0 → 6.12.1, a tool's patch release) must never fail a test or
 a job. No version of any package appears in our tree.
 1. `alpine_package` repository rule (third_party/alpine/): downloads the
-   branch's signed APKINDEX, verifies it with the checked-in Alpine key,
-   takes the branch's current version of each named package, downloads
-   the apk and verifies its signature and data hash. The resolution lives
-   in the repository rule (its result is not recorded in MODULE.bazel.lock,
-   which is in `error` mode), or in a module extension marked
-   `reproducible`. The rule writes a small `resolved.json` (origin,
-   version) into each repo for the SBOM and for the logs. No lock file,
-   no exact-version or sha256 escape hatch, no expiry, no drift test
-   (russ, 2026-10-07: all three existed only to serve each other). Bazel
-   re-runs a repository rule only when its inputs change, so a developer
+   branch's signed APKINDEX, verifies it with the checked-in Alpine key, takes
+   the branch's current version of each named package, downloads the apk and
+   verifies its signature and data hash. The resolution lives in the repository
+   rule (its result is not recorded in MODULE.bazel.lock, which is in `error`
+   mode), or in a module extension marked `reproducible`. The rule writes a
+   small `resolved.json` (origin, version) into each repo for the SBOM and for
+   the logs. No lock file, no exact-version or sha256 escape hatch, no expiry,
+   no drift test (russ, 2026-10-07: all three existed only to serve each other).
+   Bazel re-runs a repository rule only when its inputs change, so a developer
    keeps what they fetched until `bazel fetch --force --repo=@alpine_...`
    (documented in third_party/alpine/README.md); CI fetches the Alpine
    repositories fresh each run (it restores a repository cache, not those
-   repositories) and so tests the branch's
-   current packages. Dev and CI may differ within the series. The weekly
-   schedule keeps running the suite, so a bump that breaks something
-   surfaces there first; that is the tests on a fresh fetch, not a version
-   check. Tests of the rule: a tampered index and a tampered apk are
-   refused (signature), a package missing from the branch fails with a
-   clear message.
+   repositories) and so tests the branch's current packages. Dev and CI may
+   differ within the series. The weekly schedule skips `fast` and the jobs that
+   need it; only `noisy` runs then and exits 0 on a test failure, so a bump that
+   breaks something shows on the next push; there is no version check. Tests of
+   the rule: a tampered index and a tampered apk are refused (signature), a
+   package missing from the branch fails with a clear message.
 2. Kernel: `linux-virt` of the series; each test declares the modules it
    needs (`modules = [...]` on the test macros), decompressed at initramfs
    build time and loaded by `guest/init` (add insmod/modprobe to the

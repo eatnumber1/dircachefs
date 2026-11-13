@@ -278,13 +278,13 @@ alpine_package = repository_rule(
     implementation = _alpine_package_impl,
     attrs = {
         "arch": attr.string(default = "x86_64"),
-        "branch": attr.string(
-            mandatory = True,
-            doc = "The Alpine release branch, e.g. v3.24: the whole pin.",
-        ),
         "args": attr.string_list(
             doc = "Arguments put before the caller's for every tool; " +
                   "{root} is the unpacked tree.",
+        ),
+        "branch": attr.string(
+            mandatory = True,
+            doc = "The Alpine release branch, e.g. v3.24: the whole pin.",
         ),
         "closure": attr.bool(
             default = False,
@@ -307,15 +307,15 @@ alpine_package = repository_rule(
             doc = "Directories of the tree musl's loader searches.",
         ),
         "mirror": attr.string(default = _MIRROR),
-        "repos": attr.string_list(
-            default = ["main", "community"],
-            doc = "The repositories of the branch whose indexes are merged; " +
-                  "the packages and their dependencies resolve across them.",
-        ),
         "packages": attr.string_list(
             mandatory = True,
             doc = "Binary package names (not origins): the branch's current " +
                   "version of each is taken.",
+        ),
+        "repos": attr.string_list(
+            default = ["main", "community"],
+            doc = "The repositories of the branch whose indexes are merged; " +
+                  "the packages and their dependencies resolve across them.",
         ),
         "tools": attr.string_dict(
             doc = "Programs to run through musl's loader: {target name: " +
