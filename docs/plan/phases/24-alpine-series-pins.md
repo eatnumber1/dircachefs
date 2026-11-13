@@ -32,11 +32,14 @@ a job. No version of any package appears in our tree.
    differ within the series. The weekly schedule skips `fast` and the jobs that
    need it (in `ci.yml`, `fast` is skipped on the `schedule` event by its `if:`,
    and presubmit, coverage, reproducible, mutation-changed, full, xfstests, asan
-   and ubsan have `needs: fast`; `osv`, `noisy` and `sanitizers-weekly` have
-   neither and run), so a bump that breaks a test may show on the next push, in
-   `osv`, in `noisy`'s report or in `sanitizers-weekly`; there is no version
-   check. Tests of the rule: a tampered index and a tampered apk are refused
-   (signature), a package missing from the branch fails with a clear message.
+   and ubsan have `needs: fast`; of `osv`, `noisy` and `sanitizers-weekly` none
+   has `needs: fast`; `osv` has no `if:`, and `noisy` and `sanitizers-weekly`
+   have an `if:` that admits the schedule, so all three run on it, and `osv`
+   fetches the Alpine packages), so a bump that breaks a test may show on the
+   next push, in `osv`, in `noisy`'s report or in `sanitizers-weekly`; there is
+   no version check. Tests of the rule: a tampered index and a tampered apk are
+   refused (signature), a package missing from the branch fails with a clear
+   message.
 2. Kernel: `linux-virt` of the series; each test declares the modules it
    needs (`modules = [...]` on the test macros), decompressed at initramfs
    build time and loaded by `guest/init` (add insmod/modprobe to the

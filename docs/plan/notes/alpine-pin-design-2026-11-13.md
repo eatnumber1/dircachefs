@@ -183,12 +183,12 @@ the result is put when the cache is enabled and never read on that path. The
 condition of every cache read is the checksum, not the scheme; the file has no
 scheme test.
 
-`DownloadCache` and `RepositoryCache`
-(`.../repository/cache/DownloadCache.java`, `RepositoryCache.java`) were not
-read by anyone: what is said below of them (the put stores the file under the
-SHA-256 of its content, with the canonicalId as a marker that a lookup checks
-only when the canonicalId is non-empty) rests on a model's summary and is
-unverified.
+The file's other cache read, `downloadCache.getBytes` (:414-417), is also
+reachable only with a checksum. `DownloadCache.java` (`.../repository/cache/`)
+was read only as a WebFetch summary by a model, unverified, which agrees with
+what is said below: the cache key is the SHA-256 of the content, with the
+canonicalId as a marker checked only when it is non-empty.
+`RepositoryCache.java` was not read.
 
 The scheme: the one scheme check known is the refusal of a plain `http://` URL
 with no checksum, known only from capture
@@ -199,10 +199,10 @@ test covers the `https://` use only as far as the cache decision goes. Not read:
 `UrlRewriter.amend`, which `downloadInExecutor` calls before the cache decision,
 and the `Downloader` implementations.
 
-What that means for the rule, per the source above: the repository cache does
-hold a download made with no sha256 (written when the cache is enabled), and
-nothing reads it by URL, so a stored index is state no later fetch reads.
-Omitting the sha256 is what the design depends on, and the
+What that means for the rule, per the source above: a download made with no
+sha256 is written by `put` (the `DownloadCache` summary: it is stored when the
+cache is enabled), and nothing reads it by URL, so a stored index is state no
+later fetch reads. Omitting the sha256 is what the design depends on, and the
 `repository_ctx.download` docs warn about it (the page says it is a security
 risk to omit the SHA-256 as remote files can change, and that the build is at
 best non-hermetic). That is decided, not overlooked: the index is verified
@@ -214,12 +214,12 @@ asks for.
 
 `download_cache_test` guards the cache invariant above. `fresh_index_test` (red
 on the old code: one failure for the shared index and one subtest per
-`alpine_package` call, 1 + 12 by the tests in `fresh_index_test.py`; the red run
-was captured outside the tree, in lane-3's gitignored
-`.review/f895-fresh-red.txt`, and quoted in the message of commit `7c70ac01b`,
-which says `FAILED (failures=13)`; green in the last full run of `//tools/...`
-and `//third_party/alpine/...`, not captured) pins that `MODULE.bazel` has no
-`alpine_index` and every `alpine_package` names its branch and no `index`. A
-repository rule cannot be unit-tested in Starlark here; the behavior (a fetch
-against a mirror that changed after an earlier fetch) needs a fixture mirror and
-is not written: F896.
+`alpine_package` call, 1 + 12 by the tests in `fresh_index_test.py`; the message
+of commit `7c70ac01b` states a count of 13 from a red run kept in lane-3's
+gitignored `.review/f895-fresh-red.txt`, which holds only Bazel's one-target
+summary and no count, so the count here is derived, not captured; green in the
+last full run of `//tools/...` and `//third_party/alpine/...`, not captured)
+pins that `MODULE.bazel` has no `alpine_index` and every `alpine_package` names
+its branch and no `index`. A repository rule cannot be unit-tested in Starlark
+here; the behavior (a fetch against a mirror that changed after an earlier
+fetch) needs a fixture mirror and is not written: F896.

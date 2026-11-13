@@ -99,21 +99,24 @@ not known: design note, "The cache invariant". Bazel 9.2.0's
 `downloader/DownloadManager.java`, `downloadInExecutor` (:191), has every cache
 read inside `if (checksum.isPresent())` (:240-322) and no scheme test; the test
 covers a `file://` URL only, and `UrlRewriter` and the `Downloader`
-implementations were not read.CI does not restore the Alpine package trees:
-`ci.yml` restores a disk cache (with `~/.cache/bazelisk`), a repository cache
-and the extracted `+llvm_distribution+dcfs_llvm`, none of them the unpacked
-Alpine repositories (the docs say caching uses the checksum and do not say
-whether it keeps a download made with no sha256; the design note, "The cache
-invariant", says what Bazel 9.2.0's `DownloadManager.java` does). It tests the
-branch's current packages. A developer and CI may therefore differ within the
-series. On the weekly schedule `fast` and the jobs that need it are skipped
-(`ci.yml`: the `fast` job has its `if:` on the event name; presubmit, coverage,
-reproducible, mutation-changed, full, xfstests, asan and ubsan have `needs:
-fast`; `osv`, `noisy` and `sanitizers-weekly` have neither, so they run on the
-schedule, and `osv` fetches the Alpine packages, see its comment); the comments
-of the `osv` and `noisy` jobs in `ci.yml` say what each does with a failure, and
-an Alpine update that breaks a test may show on the next push, in `osv`, in
-`noisy`'s report or in `sanitizers-weekly`.
+implementations were not read.
+
+CI does not restore the Alpine package trees: `ci.yml` restores a disk cache
+(with `~/.cache/bazelisk`), a repository cache and the extracted
+`+llvm_distribution+dcfs_llvm`, none of them the unpacked Alpine repositories
+(the docs say caching uses the checksum and do not say whether it keeps a
+download made with no sha256; the design note, "The cache invariant", says what
+Bazel 9.2.0's `DownloadManager.java` does). It tests the branch's current
+packages. A developer and CI may therefore differ within the series. On the
+weekly schedule `fast` and the jobs that need it are skipped (`ci.yml`: the
+`fast` job has its `if:` on the event name; presubmit, coverage, reproducible,
+mutation-changed, full, xfstests, asan and ubsan have `needs: fast`; of `osv`,
+`noisy` and `sanitizers-weekly` none has `needs: fast`; `osv` has no `if:`, and
+`noisy` and `sanitizers-weekly` have an `if:` that admits the schedule, so all
+three run on it, and `osv` fetches the Alpine packages (see its comment)); the
+comments of the `osv` and `noisy` jobs in `ci.yml` say what each does with a
+failure, and an Alpine update that breaks a test may show on the next push, in
+`osv`, in `noisy`'s report or in `sanitizers-weekly`.
 
 Nothing here is recorded in `MODULE.bazel.lock` (`--lockfile_mode=error`): the
 rules are `use_repo_rule` repositories, and the build runs with
