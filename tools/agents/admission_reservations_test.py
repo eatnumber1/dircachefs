@@ -257,6 +257,28 @@ class ReservationTest(unittest.TestCase):
         self.assertTrue(any(event["reservation"] == "old"
                             for event in report["breaches"]))
 
+    def test_covered_completion_releases_headroom_inside_the_admission_lock(self):
+        self.assertEqual(self.check("completed")[0], 0)
+        end = NOW + datetime.timedelta(seconds=10)
+        self.assertEqual(admission.main([
+            "reservation-complete", "--reservation-id", "completed",
+            "--reservations", self.ledger, "--now", end.isoformat()],
+            io.StringIO(), io.StringIO()), 0)
+        at_read = NOW + datetime.timedelta(seconds=70)
+        self.meter(94, when=at_read)
+        self.assertEqual(self.check("no-coverage", "1", now=at_read)[0], 1)
+        with open(self.measurements, "w", encoding="utf-8") as stream:
+            json.dump({"version": 1, "coverage": {"one": {
+                "lag_seconds": 60, "source": "synthetic pool calibration",
+                "observed_at": NOW.isoformat(), "read_at": NOW.isoformat()}}},
+                stream)
+        status, _, why = self.check("fit", "1", now=at_read, extra=(
+            "--cost-measurements", self.measurements))
+        self.assertEqual((status, why), (0, ""))
+        report = self.report(at_read)
+        self.assertEqual(set(report["reservations"]), {"fit"})
+        self.assertEqual(report["accounted_points"], {"one": 95})
+
     def test_a_zero_length_window_keeps_no_reservation(self):
         with open(self.pools, "a", encoding="utf-8") as stream:
             stream.write("window_seconds = 0\n")
@@ -520,6 +542,88 @@ def at(minutes):
     return NOW + datetime.timedelta(minutes=minutes)
 
 
+class MeasuredCoverageTest(unittest.TestCase):
+    def test_completion_cli_records_an_end_without_releasing_uncertain_spend(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "reservations.json")
+            admission_reservations.write(path, self.ledger().body)
+            error = io.StringIO()
+            status = admission.main(["reservation-complete", "--reservation-id",
+                "turn", "--reservations", path, "--now", NOW.isoformat()],
+                io.StringIO(), error)
+            self.assertEqual((status, error.getvalue()), (0, ""))
+            with admission_reservations.transaction(path) as ledger:
+                self.assertEqual(ledger.body["reservations"]["turn"][
+                    "completed_at"], NOW.isoformat())
+                self.assertEqual(ledger.reserved("measured"), 2)
+
+    def ledger(self):
+        ledger = admission_reservations.Ledger({
+            "version": 1, "reservations": {}, "breaches": {}})
+        ledger.reserve("turn", "owner", "provider", {
+            pool: {"points": 2, "window_end": RESET.isoformat()}
+            for pool in ("measured", "unknown")}, NOW)
+        return ledger
+
+    def evidence(self, **extra):
+        return {"version": 1, "coverage": {"measured": dict({
+            "lag_seconds": 60, "source": "synthetic lag fixture",
+            "observed_at": NOW.isoformat(), "read_at": NOW.isoformat()},
+            **extra)}}
+
+    def reading(self, ledger, seconds, reset=RESET):
+        ledger.observe("measured", {"used_pct": 92,
+            "when": (NOW + datetime.timedelta(seconds=seconds)).isoformat(),
+            "resets": reset.isoformat()})
+
+    def test_release_needs_completion_lag_and_a_same_window_covering_meter(self):
+        ledger = self.ledger()
+        self.reading(ledger, 120)
+        ledger.reconcile(NOW + datetime.timedelta(seconds=120), self.evidence())
+        self.assertEqual(ledger.reserved("measured"), 2)
+        ledger.complete("turn", NOW + datetime.timedelta(seconds=10))
+        self.reading(ledger, 69)
+        ledger.reconcile(NOW + datetime.timedelta(seconds=120), self.evidence())
+        self.assertEqual(ledger.reserved("measured"), 2)
+        self.reading(ledger, 70)
+        ledger.reconcile(NOW + datetime.timedelta(seconds=120), self.evidence())
+        self.assertEqual(ledger.reserved("measured"), 0)
+        self.assertEqual(ledger.reserved("unknown"), 2)
+        event, = [item for item in ledger.report(NOW)["breaches"]
+                  if item["kind"] == "meter covered"]
+        self.assertEqual((event["reservation"], event["pool"], event["source"]),
+                         ("turn", "measured", "synthetic lag fixture"))
+
+    def test_absent_invalid_or_future_coverage_evidence_keeps_the_charge(self):
+        for evidence in (None, {}, self.evidence(source=""),
+                         self.evidence(lag_seconds=-1),
+                         self.evidence(lag_seconds=True),
+                         self.evidence(read_at=RESET.isoformat())):
+            ledger = self.ledger()
+            ledger.complete("turn", NOW)
+            self.reading(ledger, 120)
+            ledger.reconcile(NOW + datetime.timedelta(seconds=120), evidence)
+            self.assertEqual(ledger.reserved("measured"), 2)
+
+    def test_wrong_window_and_future_meters_cannot_cover_a_charge(self):
+        for seconds, reset in ((120, RESET + datetime.timedelta(days=1)),
+                               (121, RESET)):
+            ledger = self.ledger()
+            ledger.complete("turn", NOW)
+            self.reading(ledger, seconds, reset)
+            ledger.reconcile(NOW + datetime.timedelta(seconds=120), self.evidence())
+            self.assertEqual(ledger.reserved("measured"), 2)
+
+    def test_a_repeated_completion_cannot_move_the_recorded_end_earlier(self):
+        ledger = self.ledger()
+        ended = NOW + datetime.timedelta(seconds=60)
+        ledger.complete("turn", ended)
+        ledger.complete("turn", NOW)
+        self.reading(ledger, 119)
+        ledger.reconcile(NOW + datetime.timedelta(seconds=120), self.evidence())
+        self.assertEqual(ledger.reserved("measured"), 2)
+
+
 class MeasurementTest(unittest.TestCase):
     """The producer of cost measurements: a pool's points per cached read,
     fitted from its meter and the logged turns that drew on it (F949)."""
@@ -633,6 +737,12 @@ class MeasurementTest(unittest.TestCase):
                     "part": part}) + "\n")
             stream.write("not json\n")
         out_path = os.path.join(root.name, "cost_measurements.json")
+        coverage = {"one": {"lag_seconds": 60,
+                     "source": "synthetic calibration",
+                     "observed_at": at(0).isoformat(),
+                     "read_at": at(0).isoformat()}}
+        with open(out_path, "w", encoding="utf-8") as stream:
+            json.dump({"version": 1, "coverage": coverage}, stream)
 
         out, err = io.StringIO(), io.StringIO()
         status = admission.main([
@@ -648,6 +758,7 @@ class MeasurementTest(unittest.TestCase):
         self.assertAlmostEqual(sample["points"], 10.0)
         self.assertEqual(sample["service_seconds"], 60)
         self.assertIn("foreman-20", sample["source"])
+        self.assertEqual(body["coverage"], coverage)
 
     def test_a_pool_with_no_logged_reads_has_no_rate_and_no_sample(self):
         history = [self.reading(0, 0), self.reading(10, 10)]

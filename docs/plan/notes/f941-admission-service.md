@@ -555,3 +555,66 @@ focused admission/accounting/inbox results are in `claude-reads-green.log`.
 No product guest-coverage percentage is claimed. GATE is still pending lag
 reconciliation and final full checks. Delegated: none; no delegation lane
 assigned.
+
+## Measured-pool completion and lag reconciliation (Erlang)
+
+Claude measurement was committed as `9b349dbf9`. Main 384 clarified that
+Bazel's read-only copied test logs are lane artifacts, not access denials;
+captures now use `cp --no-preserve=mode`. The real dashboard read also
+succeeded in this turn (`quota.json`); no new empirical lag fit is claimed.
+
+`Ledger.complete` records an end without releasing anything. Coordinator
+drainers pass a fresh batch reservation ID to both admission and the
+`reservation-complete` CLI after the CLI ends. Crashed/missing completion
+paths remain held. A later admission transaction observes the meters and
+reconciles before computing shared headroom: a charge releases only with
+cited pool-specific coverage evidence and a nonfuture, same-window meter
+at or after completion plus that lag. Repeated completion cannot backdate
+the end. Other pool charges retain their own independent reset behavior.
+
+The producer preserves valid coverage calibrations separately from cost
+samples. Its seed cites Main's F949 under-a-minute Plus five-hour observation
+as 60 seconds; no weekly or Claude lag is inferred from that observation.
+This is an empirical conditional bound, not a provider guarantee or chosen
+wait constant. Each release records a durable `meter covered` event with
+provider, pool, reservation, owner, source and the relevant timestamps.
+
+Failing first (the accounting API, followed by completion-wiring and
+producer-preservation reds in the adjacent captures):
+
+```capture=docs/plan/notes/f941-admission-service/captures/lag-release-red-detail.log
+AttributeError: 'Ledger' object has no attribute 'complete'
+```
+
+The integration test
+`ReservationTest.test_covered_completion_releases_headroom_inside_the_admission_lock`
+checks that completion alone still refuses a new charge, then a covering
+meter plus evidence admits exactly the available point. Direct tests cover
+unmeasured pools, invalid/future evidence, wrong-window and future meters,
+and duplicate completion. The non-Claude caller also now names the producer's
+`turn/cold` job kind; otherwise its own samples never priced its turns
+(`turn-kind-red-detail.log` records the missing flag).
+
+`formal/admission_meter_coverage.tla` separates the environmental measured
+coverage assumption from the release action. `ReleaseSafe` and `CeilingSafe`
+are checked for measured and unknown coverage; the trust-completion mutation
+must violate `ReleaseSafe`. The model charges cost at launch and omits resets;
+the existing ledger model and production tests cover own-window expiry.
+It does not prove empirical lag bounds or automatic detection of their breach.
+
+Coder checklist: red-first API, CLI, producer and caller regressions retained;
+existing host-tool and TLC targets used; no timer, retry, coverage-baseline
+reduction or weakened expectation. Explicit calibrations were chosen over
+treating a rate fit or newer meter as coverage. No running turn is preempted.
+Final tooling and formal/inbox/accounting captures accompany this chunk.
+GATE/review and deployment remain separate. Delegated: none; no delegation
+lane assigned.
+
+Full suite result: 722 of 723 targets passed; `//formal:trace_gate_test`
+timed out at 300 seconds with no progress diagnostic in its log. Both
+`lag-final-suite.log` and `lag-trace-timeout-detail.log` retain the failure.
+No unchanged retry or claim that the full suite passed was made. GATE is
+blocked on diagnosing that timeout (or improving its observability), not on
+the new coverage models, whose measured, unknown and counterexample targets
+passed. The lag mechanism still relies on its explicitly cited empirical
+bound; automatic detection of calibration breaches remains open.

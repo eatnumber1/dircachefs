@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: MIT
 """Window-scoped admission charges, shared by exempt and ordinary work.
 
-Main 373-374: all provider coverage is uncertain until measured. A newer
-meter alone never settles a charge. Each charge expires at its own window
-reset, including if its job has ended. A zero-length window holds nothing.
+Main 373-374: provider coverage is uncertain until measured. A newer meter
+alone never settles a charge. A completed reservation may release a pool's
+charge at a same-window reading covering its cited lag bound; otherwise the
+charge expires at its own reset. A zero-length window holds nothing.
 The caller holds one transaction across reading, deciding and reserving all
 of a model's pools. Reported holds do not sleep, retry or prolong a turn.
 """
@@ -73,6 +74,31 @@ def measured_maximum(body, pool, job_kind, now):
     if seconds:
         result["service_seconds"] = max(seconds)
     return result
+
+
+def measured_coverage(body, pool, now):
+    """A cited pool-specific lag bound, not a cost rate or a fresh meter.
+
+    Main 374 and the F949 producer method: only measured coverage permits
+    early release. Cost samples alone say nothing about provider meter lag.
+    """
+    if (not isinstance(body, dict) or type(body.get("version")) is not int
+            or body["version"] != 1
+            or not isinstance(body.get("coverage"), dict)):
+        return None
+    evidence = body["coverage"].get(pool)
+    if (not isinstance(evidence, dict)
+            or not points(evidence.get("lag_seconds"))
+            or not isinstance(evidence.get("source"), str)
+            or not evidence["source"].strip()):
+        return None
+    try:
+        if not instant(evidence["observed_at"]) <= instant(
+                evidence["read_at"]) <= now:
+            return None
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return None
+    return evidence
 
 
 # Steps of one session further apart than this are separate turns: a turn's
@@ -192,6 +218,10 @@ class Ledger:
             if not isinstance(entry.get("cost_sources", {}), dict):
                 raise ValueError("invalid reservation cost sources")
             instant(entry["created_at"])
+            if ("completed_at" in entry
+                    and instant(entry["completed_at"]) < instant(
+                        entry["created_at"])):
+                raise ValueError("reservation completed before creation")
             for pool, charge in entry["charges"].items():
                 if (not isinstance(pool, str) or not pool
                         or not isinstance(charge, dict)
@@ -224,11 +254,44 @@ class Ledger:
         self.body.setdefault("meters", {})[pool] = {
             key: reading[key] for key in ("used_pct", "when", "resets")}
 
-    def reconcile(self, now):
-        """Expire own-window charges without inferring meter coverage."""
+    def complete(self, key, now):
+        entry = self.body["reservations"].get(key)
+        if entry is not None:
+            # Duplicate completion cannot backdate a release. A missing or
+            # crashed completion path remains held to its own reset.
+            ended = max(now, instant(entry["created_at"]), instant(
+                entry.get("completed_at", entry["created_at"])))
+            entry["completed_at"] = ended.isoformat()
+
+    def reconcile(self, now, measurements=None):
+        """Expire charges, or release completed measured-pool covered spend."""
         for key, entry in list(self.body["reservations"].items()):
             for pool, charge in list(entry["charges"].items()):
                 if now >= instant(charge["window_end"]):
+                    del entry["charges"][pool]
+                    continue
+                evidence = measured_coverage(measurements, pool, now)
+                meter = self.body.get("meters", {}).get(pool)
+                ended = entry.get("completed_at")
+                if (evidence is not None and meter is not None and ended
+                        and instant(meter["resets"]) == instant(
+                            charge["window_end"])
+                        and instant(meter["when"]) <= now
+                        and (instant(meter["when"]) - instant(
+                            ended)).total_seconds() >= evidence["lag_seconds"]):
+                    event_key = json.dumps(["meter covered", key, pool])
+                    self.body["breaches"][event_key] = {
+                        "kind": "meter covered", "provider": entry["provider"],
+                        "reservation": key, "pool": pool,
+                        "owner": entry["owner"],
+                        "created_at": entry["created_at"],
+                        "when": now.isoformat(),
+                        "age_seconds": max(0.0, (now - instant(
+                            entry["created_at"])).total_seconds()),
+                        "completed_at": ended, "meter_at": meter["when"],
+                        "lag_seconds": evidence["lag_seconds"],
+                        "source": evidence["source"],
+                    }
                     del entry["charges"][pool]
                     continue
                 event_key = json.dumps([key, pool])

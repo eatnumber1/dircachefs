@@ -1,0 +1,8 @@
+
+TIMEOUT: //formal:trace_gate_test (Summary)
+      /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/trace_gate_test/test.log
+//formal:trace_gate_test                                                TIMEOUT in 300.2s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/trace_gate_test/test.log
+
+Executed 15 out of 723 tests: 722 tests pass and 1 fails locally.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

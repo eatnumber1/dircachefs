@@ -1002,6 +1002,8 @@ def admission_refusal(files, state, names, environ):
     cmd += ["check", "--model", model, "--priority", "3", "--coordinator",
             turn_coordinator(files, names)]
     cmd += ["--work-claims", json.dumps(turn_claims(files, names))]
+    if environ.get("DCFS_TURN_RESERVATION"):
+        cmd += ["--reservation-id", environ["DCFS_TURN_RESERVATION"]]
     # The turns waiting in the other sessions' inboxes are the queued work
     # admission's scarcity witness weighs (F941); this one is not queued
     # work against itself.
@@ -1025,6 +1027,10 @@ def admission_refusal(files, state, names, environ):
     warm = leased and lease_is_open(files)
     if leased:
         cmd += ["--turn", "warm" if warm else "cold"]
+    else:
+        # Non-Claude turns have no cache lease, but the producer's whole-turn
+        # maxima still price them under turn/cold, not the worker kind "job".
+        cmd += ["--job-kind", "turn/cold"]
     try:
         done = subprocess.run(cmd, env=environ, capture_output=True,
                               text=True, timeout=ADMISSION_SECONDS)
@@ -1038,6 +1044,22 @@ def admission_refusal(files, state, names, environ):
     if leased and not warm:
         write_durably(files.lease, json.dumps({"since": time.time()}))
     return None
+
+
+def complete_reservation(environ):
+    """Completion is evidence of an end, never evidence of meter coverage."""
+    key = environ.get("DCFS_TURN_RESERVATION")
+    if not key:
+        return
+    cmd = shlex.split(environ.get("DCFS_ADMISSION_CMD") or DEFAULT_ADMISSION)
+    try:
+        done = subprocess.run(cmd + ["reservation-complete", "--reservation-id", key],
+                              env=environ, capture_output=True, text=True,
+                              timeout=ADMISSION_SECONDS)
+        if done.returncode:
+            report("reservation completion not recorded: " + done.stderr.strip())
+    except (OSError, subprocess.SubprocessError) as error:
+        report(f"reservation completion not recorded ({type(error).__name__})")
 
 
 def lease_is_open(files):
@@ -1089,8 +1111,9 @@ def drain_held(files, environ, bins, unread, reported):
         if interactive(files):
             # Left queued; drain() returns after it releases the lock.
             return
+        turn_env = dict(environ, DCFS_TURN_RESERVATION=os.urandom(16).hex())
         with open(files.state, encoding="utf-8") as f:
-            reason = admission_refusal(files, json.load(f), names, environ)
+            reason = admission_refusal(files, json.load(f), names, turn_env)
         if reason:
             defer(files, reason, keys, unread, reported)
             return
@@ -1100,9 +1123,10 @@ def drain_held(files, environ, bins, unread, reported):
             pass
         old_mark = read_mark(files)
         write_durably(files.mark, "".join(key + "\n" for key in sorted(keys)))
-        if not run_batch(files, environ, bins, names, legacy,
-                         keys & old_mark, unread, reported):
+        if not run_batch(files, turn_env, bins, names, legacy,
+                          keys & old_mark, unread, reported):
             unread |= keys
+        complete_reservation(turn_env)
         liveness_scan.after_event(files.directory, environ)
 
 

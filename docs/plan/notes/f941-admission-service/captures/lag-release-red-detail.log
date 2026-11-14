@@ -1,0 +1,48 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_summary=detailed //tools/agents:admission_reservations_test; saved test.log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-14T10:54:37-08:00 (capture copy time)
+---
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //tools/agents:admission_reservations_test
+-----------------------------------------------------------------------------
+EEEE....................................................
+======================================================================
+ERROR: test_a_repeated_completion_cannot_move_the_recorded_end_earlier (__main__.MeasuredCoverageTest.test_a_repeated_completion_cannot_move_the_recorded_end_earlier)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2455/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 584, in test_a_repeated_completion_cannot_move_the_recorded_end_earlier
+    ledger.complete("turn", ended)
+    ^^^^^^^^^^^^^^^
+AttributeError: 'Ledger' object has no attribute 'complete'
+
+======================================================================
+ERROR: test_absent_invalid_or_future_coverage_evidence_keeps_the_charge (__main__.MeasuredCoverageTest.test_absent_invalid_or_future_coverage_evidence_keeps_the_charge)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2455/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 567, in test_absent_invalid_or_future_coverage_evidence_keeps_the_charge
+    ledger.complete("turn", NOW)
+    ^^^^^^^^^^^^^^^
+AttributeError: 'Ledger' object has no attribute 'complete'
+
+======================================================================
+ERROR: test_release_needs_completion_lag_and_a_same_window_covering_meter (__main__.MeasuredCoverageTest.test_release_needs_completion_lag_and_a_same_window_covering_meter)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2455/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 546, in test_release_needs_completion_lag_and_a_same_window_covering_meter
+    ledger.reconcile(NOW + datetime.timedelta(seconds=120), self.evidence())
+TypeError: Ledger.reconcile() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_wrong_window_and_future_meters_cannot_cover_a_charge (__main__.MeasuredCoverageTest.test_wrong_window_and_future_meters_cannot_cover_a_charge)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2455/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 576, in test_wrong_window_and_future_meters_cannot_cover_a_charge
+    ledger.complete("turn", NOW)
+    ^^^^^^^^^^^^^^^
+AttributeError: 'Ledger' object has no attribute 'complete'
+
+----------------------------------------------------------------------
+Ran 56 tests in 0.999s
+
+FAILED (errors=4)

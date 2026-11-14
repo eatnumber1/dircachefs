@@ -33,6 +33,28 @@ MODEL = [
 ] + DCFS_MODULES
 
 # Horizon-aware admission: expected counterexamples precede policy changes.
+[
+    tlc_test(
+        name = "admission_meter_coverage%s_test" % suffix,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_admission_meter_coverage%s.cfg" % suffix,
+        spec = "admission_meter_coverage.tla",
+    )
+    for suffix in ["", "_unknown"]
+]
+
+tlc_test(
+    name = "known_bug_admission_meter_completion_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_meter_completion.cfg",
+    spec = "admission_meter_coverage.tla",
+    expect_violation = "Invariant ReleaseSafe is violated",
+)
+
 tlc_test(
     name = "known_bug_admission_reservation_unknown_test",
     resources = "small",

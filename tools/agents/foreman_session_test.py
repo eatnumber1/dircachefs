@@ -41,6 +41,8 @@ import json, os, sys
 verdict = %r
 with open(%r, "a", encoding="utf-8") as f:
     f.write(json.dumps(sys.argv[1:]) + "\\n")
+if sys.argv[1] == "reservation-complete":
+    sys.exit(0)
 model = sys.argv[sys.argv.index("--model") + 1]
 word = open(verdict, encoding="utf-8").read() if os.path.exists(verdict) else ""
 if word.startswith("refuse"):
@@ -1077,6 +1079,29 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(
             asked[asked.index("--cost-measurements") + 1],
             "~/.cache/dcfs-dashboard/cost_measurements.json")
+
+    def test_admission_and_completion_name_the_same_turn_reservation(self):
+        files = self.role_environment()
+        name = foreman_session.queue(files, "GATE: queued work")
+        environ = dict(self.environ, DCFS_TURN_RESERVATION="turn-identity")
+        self.assertIsNone(foreman_session.admission_refusal(
+            files, {"backend": "claude"}, [name], environ))
+        foreman_session.complete_reservation(environ)
+        check, complete = self.asked()[-2:]
+        self.assertEqual(check[check.index("--reservation-id") + 1],
+                         "turn-identity")
+        self.assertEqual(complete[0], "reservation-complete")
+        self.assertEqual(complete[complete.index("--reservation-id") + 1],
+                         "turn-identity")
+
+    def test_an_opencode_turn_uses_the_producers_turn_cost_kind(self):
+        files = self.role_environment()
+        name = foreman_session.queue(files, "GATE: queued work")
+        self.assertIsNone(foreman_session.admission_refusal(
+            files, {"backend": "opencode", "model": "test/model"},
+            [name], self.environ))
+        asked = self.asked()[-1]
+        self.assertEqual(asked[asked.index("--job-kind") + 1], "turn/cold")
 
     def queue_as(self, files, *sent):
         """Queues each (text, sender) of `sent`: the sender is what the

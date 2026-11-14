@@ -1403,9 +1403,9 @@ the owner, provider, cost or window under an existing ID is refused. Without
 it, every successful check is a distinct reservation. `--reservation-owner`
 names the work for reporting, otherwise the coordinator or model/pool does.
 
-Main 373-374: provider meter coverage is currently **uncertain for all
-providers**. No external history or completion logs were read. A newer
-aggregate meter observation cannot clear a charge, even for completed work.
+Main 373-374: provider meter coverage is uncertain unless a pool-specific
+calibration supplies evidence (F949, below). A newer aggregate meter
+observation alone cannot clear a charge, even for completed work.
 The deliberately conservative meter-plus-reservations total can double-count
 already reflected spend; this artificial scarcity ends at the charge's own
 recorded window reset, not after an invented delay. Each pool charge expires
@@ -1418,7 +1418,7 @@ the last meter observations, `accounted_points`, current reservations and
 durable `coverage uncertain` events (provider, reservation, pool, owner,
 age at recording and current age). All holds are recorded, including those
 whose work may have completed; there is no loop waiting for coverage. F949
-tracks provider lag measurements, blocked on russ's read-access decision.
+tracks provider lag measurements; the real read access has now landed.
 
 The accounting model is `formal/admission_reservation_ledger.tla`:
 `CeilingSafe`, `UncertainHeld`, `ZeroHoldsNothing` and `Reported`. It charges
@@ -1475,6 +1475,25 @@ expiry; expired or infeasible claims do not donate. Each prerequisite charges
 its own pool, not its beneficiary's pool. This is a supplied-evidence checker,
 not an automatic fleet queue collector or complete alternative-route optimizer.
 It does not establish full online P1/P2 optimality or a wait bound.
+
+F949 measured coverage: the measurement artifact may also contain
+`coverage[POOL] = {lag_seconds, source, observed_at, read_at}`. This is separate
+evidence from cost samples: a fitted points-per-read rate is not a meter-lag
+bound. The refresh preserves cited calibrations and reads the seed
+`config/meter_coverage.json` (`measure --coverage-measurements` overrides it).
+The seed cites Main's observed under-a-minute Plus five-hour lag as a
+60-second bound; it asserts nothing for the weekly or Claude pools.
+
+Coordinator drainers give each admitted batch a fresh reservation ID and call
+`admission.py reservation-complete --reservation-id ID` after its CLI ends.
+Completion does not release quota. At a later admission transaction, a
+completed pool charge releases only if a same-window meter is timestamped at
+or after completion plus the cited lag, and neither the evidence nor meter is
+from the future. Other pools remain held until their own resets. Failed or
+missing completion records retain holds. Releases are durable `meter covered`
+events naming provider, owner, reservation, pool, source, end and meter times.
+Safety remains conditional on the measured bound holding; the implementation
+does not treat a calibration as a provider guarantee.
 
 ### deferred_launch.py: a full pool defers a launch, it does not refuse it
 

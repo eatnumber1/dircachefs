@@ -33,8 +33,10 @@ Metered admission reserves an explicit whole-job envelope under the shared
 lock, or the measured maximum for the pool and job kind. With neither,
 otherwise-fit work is admitted uncharged and records a cost-unbounded event
 (Main 376, 378), never a fictional zero envelope or a median-rate price.
-Provider coverage is uncertain (Main 374): hold charges until their reset; newer
-meters do not release them. window_seconds = 0 retains no charge. The report
+Unknown provider coverage (Main 374) holds charges until reset; newer meters
+alone do not release them. Cited measured lag plus a recorded completion and
+covering same-window meter permit release. window_seconds = 0 retains no
+charge. The report
 shows the meter observations, conservative accounted points and hold events.
 The online witness uses supplied pinned commitments, not a global route planner.
 """
@@ -64,6 +66,8 @@ DEFAULT_HISTORY = "~/.cache/dcfs-dashboard/pools_history.json"
 DEFAULT_RESERVATIONS = "~/.cache/dcfs/admission_reservations.json"
 DEFAULT_SESSIONS = "~/.cache/dcfs"
 DEFAULT_MEASUREMENTS = "~/.cache/dcfs-dashboard/cost_measurements.json"
+DEFAULT_COVERAGE = os.path.join(os.path.dirname(__file__), "config",
+                                "meter_coverage.json")
 # The turn-log span measure reads: the pools' longest window, a week.
 MEASURE_SPAN = datetime.timedelta(days=7)
 PACED_KINDS = ("weekly", "monthly", "daily")
@@ -673,6 +677,7 @@ def reserved_decision(ledger, pools, history, job, running, queued, now,
                    else latest["resets"])
             if bound > 0 and admission_reservations.instant(end) > now:
                 charges[name] = {"points": bound, "window_end": end}
+    ledger.reconcile(now, job.get("cost_measurements"))
     ledger.check_identity(key, owner, provider, charges)
     priced = dict(job, cost_bounds=bounds, reserved_points={
         pool["name"]: ledger.reserved(pool["name"], excluding=key)
@@ -800,7 +805,10 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     check.add_argument("--session-state", default=None, metavar="STATE",
                        help="the session this check is a turn of, which is "
                        "not queued work against itself")
-    for command in (check, sub.add_parser("reservation-report")):
+    complete = sub.add_parser("reservation-complete")
+    complete.add_argument("--reservation-id", required=True)
+    complete.add_argument("--now", default=None)
+    for command in (check, sub.add_parser("reservation-report"), complete):
         command.add_argument("--reservations", default=DEFAULT_RESERVATIONS,
                              help="one shared window reservation ledger")
     report = sub.choices["reservation-report"]
@@ -813,8 +821,24 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
         "DCFS_POOLS", DEFAULT_POOLS))
     measure.add_argument("--history", default=DEFAULT_HISTORY)
     measure.add_argument("--out", default=DEFAULT_MEASUREMENTS)
+    measure.add_argument("--coverage-measurements", default=DEFAULT_COVERAGE,
+                         help="cited pool-specific lag calibrations, "
+                         "not cost fits")
     measure.add_argument("--now", default=None)
     args = parser.parse_args(argv)
+    if args.command == "reservation-complete":
+        now = (parse_time(args.now) if args.now
+               else datetime.datetime.now(datetime.timezone.utc))
+        try:
+            path = expand(args.reservations)
+            with admission_reservations.transaction(path) as ledger:
+                ledger.complete(args.reservation_id, now)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            print("admission: completion not recorded (%s)" %
+                  type(error).__name__,
+                  file=stderr)
+            return NOT_CAPACITY
+        return 0
     if args.command == "reservation-report":
         now = (parse_time(args.now) if args.now
                else datetime.datetime.now(datetime.timezone.utc))
@@ -828,6 +852,25 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
             history = read_history(args.history)
             logs = turn_logs(expand(args.sessions), pools, now)
             body = admission_reservations.measure(history, logs, now)
+            # A cost fit does not establish meter coverage. Keep separately
+            # cited calibrations across refreshes, but never invent one from
+            # a points-per-read sample (Main 374, F949).
+            try:
+                previous = read_json(args.out, "previous measurements")
+            except InputError:
+                previous = None
+            calibrated = read_json(args.coverage_measurements, "meter coverage")
+            coverage = {}
+            for pool in pools:
+                name = pool["name"]
+                evidence = (admission_reservations.measured_coverage(
+                    previous, name, now)
+                    or admission_reservations.measured_coverage(
+                        calibrated, name, now))
+                if evidence is not None:
+                    coverage[name] = evidence
+            if coverage:
+                body["coverage"] = coverage
             admission_reservations.write(expand(args.out), body)
         except (OSError, ValueError, InputError) as error:
             print("admission: no measurements written (%s: %s)"

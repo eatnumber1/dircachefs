@@ -1,0 +1,4 @@
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //formal:trace_gate_test
+-----------------------------------------------------------------------------
+-- Test timed out at 2026-11-14 19:12:53 UTC --

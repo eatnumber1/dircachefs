@@ -1,0 +1,15 @@
+//formal:admission_meter_coverage_test                          (cached) PASSED in 5.4s
+    PASSED  .formal/admission_meter_coverage_test.sh (0.0s)
+//formal:admission_meter_coverage_unknown_test                  (cached) PASSED in 5.3s
+    PASSED  .formal/admission_meter_coverage_unknown_test.sh (0.0s)
+//formal:known_bug_admission_meter_completion_test              (cached) PASSED in 3.1s
+    PASSED  .formal/known_bug_admission_meter_completion_test.sh (0.0s)
+//tools/agents:admission_reservations_test                               PASSED in 1.5s
+    PASSED  .tools/agents/admission_reservations_test (0.0s)
+//tools/agents:admission_test                                            PASSED in 1.7s
+    PASSED  .tools/agents/admission_test (0.0s)
+//tools/agents:foreman_session_test                                      PASSED in 42.2s
+    PASSED  .tools/agents/foreman_session_test (0.0s)
+Test cases: finished with 6 passing, 0 skipped and 0 failing out of 6 test cases
+
+Executed 3 out of 6 tests: 6 tests pass.

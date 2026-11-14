@@ -1,0 +1,14 @@
+FAIL: //tools/agents:admission_reservations_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log)
+//formal:admission_meter_coverage_test                                   PASSED in 5.4s
+    PASSED  .formal/admission_meter_coverage_test.sh (0.0s)
+//formal:admission_meter_coverage_unknown_test                           PASSED in 5.3s
+    PASSED  .formal/admission_meter_coverage_unknown_test.sh (0.0s)
+//formal:known_bug_admission_meter_completion_test                       PASSED in 3.1s
+    PASSED  .formal/known_bug_admission_meter_completion_test.sh (0.0s)
+//tools/agents:foreman_session_test                                      PASSED in 62.9s
+    PASSED  .tools/agents/foreman_session_test (0.1s)
+//tools/agents:admission_reservations_test                               FAILED in 2.7s
+    ERROR   .tools/agents/admission_reservations_test (0.0s)
+Test cases: finished with 4 passing, 0 skipped and 1 failing out of 5 test cases
+
+Executed 5 out of 5 tests: 4 tests pass and 1 fails locally.

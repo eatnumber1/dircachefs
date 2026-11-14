@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "coverage": {
+    "ChatGPT Plus five-hour": {
+      "lag_seconds": 60,
+      "source": "docs/plan/notes/f941-admission-service.md: F949 measurement: ChatGPT Plus (Main, read 07:35 PST); observed lag under a minute",
+      "observed_at": "2026-11-14T15:35:00Z",
+      "read_at": "2026-11-14T15:35:00Z"
+    }
+  }
+}

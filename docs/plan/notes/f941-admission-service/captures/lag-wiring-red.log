@@ -1,0 +1,9 @@
+FAIL: //tools/agents:admission_reservations_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log)
+FAIL: //tools/agents:foreman_session_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/foreman_session_test/test.log)
+//tools/agents:admission_reservations_test                               FAILED in 1.8s
+    ERROR   .tools/agents/admission_reservations_test (0.0s)
+//tools/agents:foreman_session_test                                      FAILED in 44.6s
+    ERROR   .tools/agents/foreman_session_test (0.0s)
+Test cases: finished with 0 passing, 0 skipped and 2 failing out of 2 test cases
+
+Executed 2 out of 2 tests: 2 fail locally.
