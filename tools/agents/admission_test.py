@@ -18,12 +18,21 @@ RESETS = "2026-11-06T12:00:00Z"  # 48 hours after NOW.
 
 def setUpModule():
     """An empty foreman runs directory, so that no test measures a job's
-    cost from the real ~/.cache/dcfs/foreman-runs."""
+    cost from the real ~/.cache/dcfs/foreman-runs, and an isolated ledger.
+
+    Legacy CLI fixtures explicitly supply zero whole-job cost for their fake
+    jobs; their rate-estimation and pace assertions remain unchanged. Real
+    nonzero charges and missing-envelope refusal have a dedicated suite.
+    """
     global RUNS
     RUNS = tempfile.TemporaryDirectory()
     patcher = mock.patch.object(admission, "DEFAULT_RUNS", RUNS.name)
     patcher.start()
     unittest.addModuleCleanup(patcher.stop)
+    ledger = mock.patch.object(admission, "DEFAULT_RESERVATIONS",
+                               os.path.join(RUNS.name, "reservations.json"))
+    ledger.start()
+    unittest.addModuleCleanup(ledger.stop)
     unittest.addModuleCleanup(RUNS.cleanup)
 
 
@@ -350,7 +359,7 @@ class WarmTurnTest(unittest.TestCase):
 
     def test_main_takes_the_turn_flag(self):
         argv = ["check", "--pool", "Claude week", "--priority", "3",
-                "--turn", "warm"]
+                "--turn", "warm", "--cost-bound-points", "0"]
         with tempfile.TemporaryDirectory() as root:
             pools = os.path.join(root, "pools.toml")
             with open(pools, "w", encoding="utf-8") as f:
@@ -489,6 +498,17 @@ class PriorityClassTest(unittest.TestCase):
         self.assertFalse(decision.admitted)
         self.assertIn("ceiling", decision.reason)
 
+    def test_an_exempt_job_cannot_reuse_another_jobs_reserved_headroom(self):
+        history = [reading("Claude week", 0, 92.0)]
+        decision = admission.admit(
+            weekly(), history,
+            {"priority": 1, "class": 1, "deciding": True,
+             "cost_rate": 0.0, "cost_bound_points": 2.0,
+             "reserved_points": {"Claude week": 2.0}}, [], [], NOW)
+
+        self.assertFalse(decision.admitted)
+        self.assertIn("ceiling", decision.reason)
+
     def test_a_deciding_job_of_class_2_obeys_the_pace_line(self):
         pool = weekly("Gemini week", hold_over_pace=True)
         history = [reading("Gemini week", 1, 69.0),
@@ -562,6 +582,7 @@ class PriorityClassTest(unittest.TestCase):
             for i in range(4):
                 write_run(runs, "big-%d" % i, 5000000, 11 + i, None)
             argv = ["check", "--model", "claude", "--priority", "3",
+                    "--cost-bound-points", "0",
                     "--pools", pools, "--history", history, "--runs", runs,
                     "--availability", os.path.join(tmp, "marks.json"),
                     "--now", "2026-11-04T12:00:00Z"]
@@ -586,6 +607,7 @@ class PriorityClassTest(unittest.TestCase):
             with open(history, "w", encoding="utf-8") as out:
                 json.dump(self.HISTORY, out)
             argv = ["check", "--model", "claude", "--priority", "3",
+                    "--cost-bound-points", "0",
                     "--pools", pools, "--history", history,
                     "--availability", os.path.join(tmp, "marks.json"),
                     "--now", "2026-11-04T12:00:00Z", "--cost-rate", "5",
@@ -837,6 +859,7 @@ class AgyRoutesTest(unittest.TestCase):
             with open(history, "w", encoding="utf-8") as out:
                 json.dump(self.HOT, out)
             argv = ["check", "--model", "agy/gemini-x", "--priority", "3",
+                    "--cost-bound-points", "0",
                     "--pools", pools, "--history", history,
                     "--availability", os.path.join(tmp, "marks.json"),
                     "--now", "2026-11-04T12:00:00Z"]
@@ -1033,7 +1056,8 @@ class CommandTest(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         code = admission.main(
             ["check", "--pools", self.pools, "--history", self.history,
-             "--now", "2026-11-04T12:00:00Z", *argv], out, err)
+             "--now", "2026-11-04T12:00:00Z", "--cost-bound-points", "0",
+             *argv], out, err)
         return code, out.getvalue(), err.getvalue()
 
     def test_an_admitted_job_exits_zero(self):
@@ -1174,7 +1198,8 @@ class ApiCreditTest(unittest.TestCase):
     def run_main(self, model, *extra, pools=True, ledger=None):
         out, err = io.StringIO(), io.StringIO()
         argv = ["check", "--history", self.history, "--api-ledger",
-                ledger or self.ledger, "--availability", self.availability,
+                ledger or self.ledger, "--cost-bound-points", "0",
+                "--availability", self.availability,
                 "--now", "2026-11-04T12:00:00Z", "--model", model,
                 "--priority", "3", *extra]
         if pools:
