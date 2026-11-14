@@ -810,6 +810,29 @@ class OneBarTest(Repo):
         self.assertIn(self.GRANTS, problem)
         self.assertIn(premerge_no_answer(), problem)
 
+    def test_a_grant_ends_when_its_model_has_a_screen_row(self):
+        self.grant()
+        self.screen([(self.CARBON, "tests", "advisory")])
+        self.style()
+        self.deciding(model=self.CARBON)
+
+        self.assertIn("one-review-bar", self.judge()[0])
+
+    def test_a_grant_to_another_model_does_not_count(self):
+        self.grant()
+        self.style()
+        self.deciding(model="agy-gemini-4-carbon-medium")
+
+        self.assertIn("one-review-bar", self.judge()[0])
+
+    def test_a_grant_on_the_step_branch_does_not_count(self):
+        self.grant(branch="step")
+        tip = git(self.repo, "rev-parse", "HEAD")
+        self.style(commit_id=tip)
+        self.deciding(commit_id=tip, model=self.CARBON)
+
+        self.assertIn("one-review-bar", self.judge(tip)[0])
+
     def test_a_grant_not_in_russs_words_is_no_answer(self):
         # A grant is russ's: its words start with his name and the day,
         # so a row any commit adds without them seats no one.

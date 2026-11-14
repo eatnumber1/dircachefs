@@ -121,9 +121,11 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   rarely (russ, 2026-10-10).
   [process](/docs/rules/process/style-review-decides.md)
 - One review bar for every path: a model decides a step alone only if it holds
-  status deciding for every review slice in docs/plan/slice-screen.tsv on main;
-  Opus holds the unscored seat, which the table is not read for (russ,
-  2026-11-07). [process](/docs/rules/process/one-review-bar.md)
+  status deciding for every review slice in docs/plan/slice-screen.tsv on main,
+  or russ grants it the seat in docs/plan/deciding-grants.tsv until its screen
+  reports; Opus holds the unscored seat, which neither table is read for (russ,
+  2026-11-07; grants 2026-11-14).
+  [process](/docs/rules/process/one-review-bar.md)
 - Stop and report on any permission denial (russ, 2026-10-05).
   [process](/docs/rules/process/stop-on-denial.md)
 - Never push, open pull requests, publish or send anything outside the

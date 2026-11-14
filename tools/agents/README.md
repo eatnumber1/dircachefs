@@ -1722,16 +1722,25 @@ reviewer's verdict passes. What keeps a record from being wrong by accident:
 `dcfs-reviewer` round, and it stands only when a MERGE of Opus (`claude-opus-5`
 or later, with the route `max-` or `agy-` and an effort suffix at most), or of a
 model that holds `deciding` for every slice (tests, errors, facts, evidence) in
-`docs/plan/slice-screen.tsv` on main, stands for the tree (`bar_problem`): on
-any path, protocol steps included. Only the MERGEs after the role's last FIX or
-BLOCK count; a NITS-FIXED counts as the MERGE it reviewed, not as its own
-model's review, and passes the NITS-FIXED check at every level but for a carried
-one (`rebased_from`, F821). A table that cannot be read or names a model and
-slice twice is no answer, and one is refused as stale, for every model, when it
-has no `scorer` column or its rows were scored by another `slice_score.py` or
-`review_findings.py` than main's (`scorer_digest`): after either file changes on
-main, no screened model decides until `slice_score --write` is rerun for it. The
-style and fact-check roles are not deciding reviews and are not held.
+`docs/plan/slice-screen.tsv` on main, or of a model russ granted the seat in
+`docs/plan/deciding-grants.tsv` on main (`granted_models`, F942), stands for
+the tree (`bar_problem`): on any path, protocol steps included. A grant's
+columns are model (the records' form, route included:
+`agy-gemini-4-carbon-high`), granted, words (russ's, starting
+`russ, YYYY-MM-DD`) and ends; its one end, `slice-screen`, comes once
+`slice-screen.tsv` on main holds any row for the model, so the screen's
+report ends the grant with no other commit. A grants table with other
+columns, a row of another width, a model named twice, another end or words
+that do not start `russ, YYYY-MM-DD` is no answer. Only the MERGEs after the
+role's last FIX or BLOCK count; a NITS-FIXED counts as the MERGE it reviewed,
+not as its own model's review, and passes the NITS-FIXED check at every level
+but for a carried one (`rebased_from`, F821). A table that cannot be read or
+names a model and slice twice is no answer, and one is refused as stale, for
+every model, when it has no `scorer` column or its rows were scored by another
+`slice_score.py` or `review_findings.py` than main's (`scorer_digest`): after
+either file changes on main, no screened model decides until
+`slice_score --write` is rerun for it. The style and fact-check roles are
+not deciding reviews and are not held.
 
 Like the pre-merge record this is self-attestation, not proof: a record
 written by hand for a review that never ran is deliberate, and out of scope.

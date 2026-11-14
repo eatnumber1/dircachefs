@@ -86,6 +86,16 @@ SLICE_TABLE = "docs/plan/slice-screen.tsv"
 # step alone: the slice ids of the narrow screens. The step's files do not
 # choose among them yet.
 SLICES = ("tests", "errors", "facts", "evidence")
+# russ's grants of a deciding seat to a model no screen has measured yet,
+# read from main like SLICE_TABLE (F942). Each names the event that ends
+# it; the one end there is, `slice-screen`, comes when SLICE_TABLE holds a
+# row for the model (russ, 2026-11-14: "Carbon's exception ends when its
+# screen reports").
+GRANT_TABLE = "docs/plan/deciding-grants.tsv"
+GRANT_ENDS = ("slice-screen",)
+# A grant is russ's, quoted: its words start with his name and the day, so
+# that a row added without them seats no one (F942).
+GRANT_WORDS = re.compile(r"russ, [0-9]{4}-[0-9]{2}-[0-9]{2}\b")
 # Opus holds the seat that no screen has measured (the rulings this bar
 # replaces, F493 and F532, left Opus the deciding reviewer). The id is the
 # chain entry as the records hold it: an optional route (`max-`, `agy-`),
@@ -844,28 +854,75 @@ def is_opus(model):
     return OPUS.fullmatch(model) is not None
 
 
+def table_no_answer(path, main):
+    """The RecordError for `path` on `main`, given why it is no answer."""
+    def no_answer(why):
+        return RecordError("%s of %s %s, which is no answer (%s)" % (
+            path, main, why, premerge.NO_ANSWER))
+
+    return no_answer
+
+
+def main_rows(repo, main, path):
+    """The rows of the table at `path` on `main`, split on tabs, its header
+    first; None when main has no such file. RecordError when git cannot
+    read it or it is not UTF-8: no answer, never a pass."""
+    no_answer = table_no_answer(path, main)
+    status, listing = git(repo, "ls-tree", main, "--", path)
+    if status != 0:
+        raise no_answer("cannot be read by git")
+    if not listing.strip():
+        return None
+    try:
+        status, text = git(repo, "show", "%s:%s" % (main, path))
+    except UnicodeDecodeError:
+        raise no_answer("is not UTF-8") from None
+    if status != 0:
+        raise no_answer("cannot be shown by git")
+    return [line.split("\t") for line in text.splitlines()]
+
+
+def granted_models(repo, main):
+    """The models GRANT_TABLE on `main` seats, a grant that has ended left
+    out: one whose model SLICE_TABLE on `main` holds a row for. Empty when
+    main has no grants table. RecordError when either table cannot be read,
+    the grants table has other columns than model, granted, words and
+    ends, names a model twice, an end not in GRANT_ENDS or words GRANT_WORDS
+    does not match: no answer, never a pass. The granted column is for the
+    reader; the gate does not read it."""
+    no_answer = table_no_answer(GRANT_TABLE, main)
+    rows = main_rows(repo, main, GRANT_TABLE)
+    if rows is None:
+        return set()
+    if not rows or rows[0] != ["model", "granted", "words", "ends"]:
+        raise no_answer("has not the columns model, granted, words and ends")
+    granted = set()
+    for row in rows[1:]:
+        if len(row) != 4:
+            raise no_answer("has a row of %d columns" % len(row))
+        if row[3] not in GRANT_ENDS:
+            raise no_answer("names the end %r, not one of %s" % (
+                row[3], ", ".join(GRANT_ENDS)))
+        if not GRANT_WORDS.match(row[2]):
+            raise no_answer("grants %s in words that do not start "
+                            "`russ, YYYY-MM-DD`" % row[0])
+        if row[0] in granted:
+            raise no_answer("names %s twice" % row[0])
+        granted.add(row[0])
+    screened = main_rows(repo, main, SLICE_TABLE) or []
+    return granted - {row[0] for row in screened[1:]}
+
+
 def deciding_slices(repo, main):
     """{model: slices it holds `deciding` for} in SLICE_TABLE on `main`;
     empty when main has no table. RecordError when git or the table cannot
     be read, or names a model and slice twice: no answer, never a pass; and
     when a table with rows is stale (stale_check), for every model, one
     that holds no row in it included."""
-    def no_answer(why):
-        return RecordError("%s of %s %s, which is no answer (%s)" % (
-            SLICE_TABLE, main, why, premerge.NO_ANSWER))
-
-    status, listing = git(repo, "ls-tree", main, "--", SLICE_TABLE)
-    if status != 0:
-        raise no_answer("cannot be read by git")
-    if not listing.strip():
+    no_answer = table_no_answer(SLICE_TABLE, main)
+    rows = main_rows(repo, main, SLICE_TABLE)
+    if rows is None:
         return {}
-    try:
-        status, text = git(repo, "show", "%s:%s" % (main, SLICE_TABLE))
-    except UnicodeDecodeError:
-        raise no_answer("is not UTF-8") from None
-    if status != 0:
-        raise no_answer("cannot be shown by git")
-    rows = [line.split("\t") for line in text.splitlines()]
     if not rows or rows[0][:2] != ["model", "slice"] \
             or "status" not in rows[0]:
         raise no_answer("has no model, slice and status columns")
@@ -954,13 +1011,16 @@ def bar_problem(repo, directory, main, role, rounds, commit=None):
     stand under BAR_RULE, or None: one bar on every path. The deciding
     reviewer stands for a tree only when Opus, or a model that holds
     `deciding` for every one of SLICES, has a MERGE that stands for it
-    (standing_merges)."""
+    (standing_merges), or a model GRANT_TABLE seats (granted_models)."""
     if role != DECIDING_ROLE:
         return None
     merges = standing_merges(repo, directory, main, role, rounds, commit)
     if any(is_opus(entry["model"]) for entry in merges):
         return None
     held = deciding_slices(repo, main) if merges else {}
+    granted = granted_models(repo, main) if merges else set()
+    if any(entry["model"] in granted for entry in merges):
+        return None
     last = rounds[-1]
     lacking = list(SLICES)
     for entry in merges:

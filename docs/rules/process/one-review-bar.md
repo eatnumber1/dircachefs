@@ -10,7 +10,7 @@ layout: bullet
 title: One review bar
 index: process
 index_order: 265
-index_text: One review bar for every path: a model decides a step alone only if it holds status deciding for every review slice in docs/plan/slice-screen.tsv on main; Opus holds the unscored seat, which the table is not read for (russ, 2026-11-07).
+index_text: One review bar for every path: a model decides a step alone only if it holds status deciding for every review slice in docs/plan/slice-screen.tsv on main, or russ grants it the seat in docs/plan/deciding-grants.tsv until its screen reports; Opus holds the unscored seat, which neither table is read for (russ, 2026-11-07; grants 2026-11-14).
 ---
 
 **One review bar for every path** (russ, 2026-11-07: "Why are you holding
@@ -20,19 +20,34 @@ round, and its deciding round stands only when a MERGE of Opus (recorded as
 `claude-opus-5` or later, with the route `max-` or `agy-` and an effort
 suffix at most, e.g. `max-claude-opus-5-5-high`) or of a model that holds
 status `deciding` for every slice of `docs/plan/slice-screen.tsv` on main
-(tests, errors, facts, evidence) stands for the tree. `review_verdict.py`
-(`bar_problem`) refuses otherwise. Only the MERGEs after the role's last
-FIX or BLOCK on the tree count (a BLOCK resets like a FIX). A NITS-FIXED
-counts as the MERGE it reviewed, never as its own model's review, since
-fixing the nits of a review is not a review. Each NITS-FIXED of the tree, at
-every level, passes the NITS-FIXED check, except one carried by a rebase
-(`rebased_from`), which is not checked (F821). A table it cannot read, one
-that names a model and slice twice, or a failing git is no answer. Opus
-keeps the seat that no screen has measured, and the table is not read for an
-Opus id; a rule change, not a table row, would replace that seat. The rule
-replaces `deepseek-deciding-role`, `kimi-deciding-role` and
-`SENSITIVE_PATHS` (Main relaying russ, 2026-11-07). A branch with a DeepSeek
-or kimi MERGE as its deciding round is refused now.
+(tests, errors, facts, evidence) stands for the tree, or of a model that
+`docs/plan/deciding-grants.tsv` on main seats by russ's grant (russ,
+2026-11-14: "I want to give Gemini Carbon a deciding seat. Can we do that
+~now as an exceptional case?", then "Carbon's exception ends when its screen
+reports."; F942). Recording grants in a table is Main's reading (F942), not
+russ's words. A grant names its model in the records' form, route included
+(`agy-gemini-4-carbon-high`, as the slice scorer names the chain entry
+`agy/gemini-4-carbon-high`), the day, russ's words, which start
+`russ, YYYY-MM-DD`, and its end. The one end, `slice-screen`, comes when
+`docs/plan/slice-screen.tsv` on main holds any row for the model, whatever
+its status: Main's reading of "when its screen reports" (F942), so the first
+row ends the grant, failing closed. The gate checks it, so no commit ends a
+grant. `review_verdict.py` (`bar_problem`) refuses otherwise. Only the
+MERGEs after the role's last FIX or BLOCK on the tree count (a BLOCK resets
+like a FIX). A NITS-FIXED counts as the MERGE it reviewed, never as its own
+model's review, since fixing the nits of a review is not a review. Each
+NITS-FIXED of the tree, at every level, passes the NITS-FIXED check, except
+one carried by a rebase (`rebased_from`), which is not checked (F821). A
+table it cannot read, one that names a model and slice twice, a grants table
+with other columns, a row of another width, a model twice, an unknown end or
+words that do not start `russ, YYYY-MM-DD`, or a failing git is no answer.
+Opus keeps the seat that no screen has measured, except a model russ has
+granted the seat in `docs/plan/deciding-grants.tsv` until its screen
+reports; neither table is read for an Opus id, and a rule change, not a
+table row, would replace that seat. The rule replaces
+`deepseek-deciding-role`, `kimi-deciding-role` and `SENSITIVE_PATHS` (Main
+relaying russ, 2026-11-07). A branch with a DeepSeek or kimi MERGE as its
+deciding round is refused now.
 
 The table is written by the slice scorer (`tools/agents/slice_score.py`; the
 table itself is not on main yet), one row per model and slice, the model
@@ -46,9 +61,14 @@ Why: a path-tiered bar kept `dcfs/` and `formal/` to Opus but let DeepSeek
 and kimi-k3 decide the rest, which russ read as a lower bar for most of the
 code; the screens that could justify it measure per slice, so the bar
 follows the slice. Fail closed: an unmeasured model, an absent table or a
-missing slice means a review by Opus, and relaxing the bar is a table edit,
-not a code change. The step's files do not choose the slices yet; every
-slice is required, and an empty set of slices decides nothing. Accepted: a
-model that holds `deciding` could, with its own MERGE, land an edit of the
-table that keeps it deciding; the table is a file like any other, and the
-model-quality foreman owns it (no path is held tighter than another).
+missing slice means a review by Opus, except a model russ has granted the
+seat in `docs/plan/deciding-grants.tsv` until its screen reports, and
+relaxing the bar is a table edit, not a code change. The step's files do
+not choose the slices yet; every slice is required, and an empty set of
+slices decides nothing. Accepted: a model that holds `deciding` could, with
+its own MERGE, land an edit of the table that keeps it deciding; the table
+is a file like any other, and the model-quality foreman owns it (no path is
+held tighter than another). Likewise a granted model could, with its own
+MERGE, land a grants row; the gate checks only that a grant's words start
+`russ, YYYY-MM-DD`; whether they are russ's rests on the deciding review of
+the change, as for the slice table.

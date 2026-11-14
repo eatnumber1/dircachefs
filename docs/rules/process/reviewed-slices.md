@@ -33,7 +33,10 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       pass being an addition to it, not a substitute (Main, 2026-11-07:
       "Opus correctness on all code until measured otherwise, and the fact
       pass is an addition, not a substitute"; [one quality
-      bar](/docs/rules/process/one-quality-bar.md)).
+      bar](/docs/rules/process/one-quality-bar.md)). Another model takes
+      the Opus pass only where [one review
+      bar](/docs/rules/process/one-review-bar.md) seats it: by its screen,
+      or by russ's grant until its screen reports.
    3. Fixes are follow-up commits in the slice; each round reviews the
       whole slice, not only the fix (Main, 2026-11-05). The same implementer
       is resumed with `SendMessage` for the next slice. Reviews of docs and
