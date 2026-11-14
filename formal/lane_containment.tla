@@ -241,6 +241,8 @@ Declared ==
       [] Bug = "run_user_bound" ->        \* /run/user/UID bound, read-only
             GoodDeclared \o <<BRunUser>>
       [] OTHER -> GoodDeclared
+DeclBound ==
+    Len(GoodDeclared) + IF Bug = "run_user_bound" THEN 1 ELSE 0
 ExtraMade ==
     IF Bug = "undeclared_rw_bind" THEN <<<<"d_cfg", "rw">>>> ELSE <<>>
 
@@ -1047,7 +1049,12 @@ ReachKeepRefGranted == ~(rv.st = "answered" /\ rv.ans = "granted"
 ReachLaneLaunched == ~Launched
 
 TypeOK ==
-    /\ Len(mnt.decl) <= 9 /\ Len(mnt.made) <= 10
+    \* The good list, and one more only under run_user_bound, which declares
+    \* an extra bind; every other configuration keeps Len(GoodDeclared). The
+    \* mounts made are the declared binds and the extra mounts of ExtraMade
+    \* (undeclared_rw_bind makes one).
+    /\ Len(mnt.decl) <= DeclBound
+    /\ Len(mnt.made) <= DeclBound + Len(ExtraMade)
     /\ mnt.devs \subseteq {KvmDevice}
     /\ \A i \in 1..Len(mnt.decl) :
         mnt.decl[i][1] \in Roots /\ mnt.decl[i][2] \in {"ro", "rw"}
