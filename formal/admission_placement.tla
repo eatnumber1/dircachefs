@@ -44,13 +44,13 @@ Ready(j) == /\ j \notin Done
             /\ Arrival[j] <= now
             /\ \A k \in Depends[j] : starts[k] >= 0 /\ starts[k] < now
 Observed(p) == (Used(starts, routes, p, now) \div Quantum[p]) * Quantum[p]
-(* Percent-scaled tools/agents/priority_class.py:SHARES (line 38), used by *)
-(* tools/agents/admission.py:budget_refusal (lines 406-414).               *)
+(* Percent-scaled tools/agents/priority_class.py:SHARES, used by           *)
+(* tools/agents/admission.py:budget_refusal.                               *)
 Share(c) == CASE c = 1 -> 100 [] c = 2 -> 75 [] OTHER -> 50
 
 (* Current admission checks the observed ceiling, not a reservation for    *)
 (* the next job. Exempt burn is in Burn, but its jobs bypass that check.    *)
-(* budget_refusal:414 compares burn + cost with share * budget. This       *)
+(* budget_refusal compares burn + cost with share * budget. This           *)
 (* integer abstraction omits its epsilon; Burn/Cost/Budget are fixtures.   *)
 BudgetAllows(j, p) ==
     \/ j \in Exempt

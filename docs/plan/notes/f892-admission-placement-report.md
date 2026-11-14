@@ -72,10 +72,9 @@ the old tip's tree was preserved. Staged whitespace checks passed.
 
 ## Style-review evidence and specification coverage
 
-The pre-fix `//formal/spec_check:spec_check_test` run failed. Its findings
-included unread variable frames through the named instance and base-module
-properties not reached by wrapper aliases. The captured Bazel summary is
-archived without recreating its output:
+The pre-fix `//formal/spec_check:spec_check_test` run failed. The detailed
+checker findings were not retained; the capture preserves only the Bazel
+failure summary. It is archived without recreating the missing output:
 
 ```capture=docs/plan/notes/f892-admission-placement-report/captures/spec-check-red.log
 Executed 1 out of 1 test: 1 fails locally.
@@ -99,8 +98,8 @@ not a claim to have recovered the original run. Captures include revision,
 command, cwd, date and exit status. Cached results are explicitly identified
 by Bazel; their TLC logs retain their original timestamps and paths.
 
-At `428236286`, the historical greedy and unreserved witnesses are accepted
-by the expected-counterexample harness precisely because TLC rejects them:
+At `428236286`, the historical greedy and then-named quantization witnesses
+are accepted by the expected-counterexample harness because TLC rejects them:
 
 ```capture=docs/plan/notes/f892-admission-placement-report/captures/historical-initial-witnesses.log
 Error: Invariant NoAvoidableWaste is violated.
@@ -175,10 +174,8 @@ objective, constraints, mutation flags, fixture values or checks changed.
 
 The five earlier message rewrites quote captured TLC errors and the first
 counterexample lines under `Failing first`, omit unsupported old counts,
-and label historical reruns explicitly. The incomplete confirmation logs
-`full-formal-final.log` and `fast-tooling.log` lack exit footers following
-the interrupted turn and are not passing evidence. Foreground confirmation
-is captured separately; the earlier complete `full-formal.log` remains valid.
+and label historical reruns explicitly. Foreground confirmation is captured
+separately; the earlier complete `full-formal.log` remains valid.
 
 Final foreground confirmation on the folded model:
 
@@ -218,5 +215,25 @@ byte-for-byte against their capture files, and body wrapping was checked.
 The full formal suite, including specification coverage, and fast tooling
 pass. Production files and coverage baselines are untouched. The remaining
 gate is deciding review of this new tree and rewritten messages.
+
+## Released round-3 review fold
+
+The production-source comments now cite only path and symbol. The report
+no longer claims retained detailed spec-check findings, and the two empty
+confirmation stubs were removed. Historical witness names match the
+then-named quantization target. The initial-model and class-outcome commit
+messages receive terminology and sentence corrections only; their trees
+are preserved. No model expression, fixture, configuration or check changed.
+
+Validation after the comment-only model edit:
+
+```capture=docs/plan/notes/f892-admission-placement-report/captures/round3-formal.log
+Executed 25 out of 683 tests: 683 tests pass.
+```
+
+Fast-tooling evidence for this fold is in `captures/round3-tooling.log`.
+F892 is not yet landed. Production work remains held until deciding review
+and landing, then follows Main's bounded-wait/inheritance/exempt-accounting
+slice before placement/surplus. e414fea00 remains held until modeled.
 
 Delegated: none; no delegation lane assigned.
