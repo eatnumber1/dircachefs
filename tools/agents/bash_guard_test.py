@@ -696,6 +696,29 @@ class KillOwnerTest(unittest.TestCase):
         self.refused("kill 21")
         self.allowed("kill 13")
 
+    def test_the_worker_a_dispatcher_started_is_killable_not_its_subtree(
+            self):
+        # F851 (Opus r5 finding 6 on F838): a process's owner is the nearest
+        # agent CLI above it. A dispatcher may stop the worker agent CLI it
+        # started (its owner is the caller) but not what runs inside the
+        # worker (its owner is the worker), though all of it descends from
+        # the caller.
+        lane9 = MAIN + "/lanes/lane-9"
+        write_proc(self.root, 80, "claude", lane9, ppid=CALLER_CLI, sid=80)
+        write_proc(self.root, 81, "bazel", lane9, ppid=80, sid=81)
+        write_proc(self.root, 82, "sleep", lane9, ppid=81, sid=81)
+        self.allowed("kill 80")
+        (refusal,) = self.refused("kill 81")
+        self.assertIn("lane-9", refusal.message)
+        self.refused("kill 82")
+
+    def test_a_process_with_no_agent_between_it_and_the_caller_is_allowed(
+            self):
+        lane9 = MAIN + "/lanes/lane-9"
+        write_proc(self.root, 83, "setsid", lane9, ppid=CALLER_CLI, sid=83)
+        write_proc(self.root, 84, "sleep", lane9, ppid=83, sid=83)
+        self.allowed("kill 84")
+
     def test_the_real_agent_command_lines_are_agents(self):
         # Opus r4: measured on 2026-11-10 (ps -eo args): a native install
         # runs by its versioned path and the OpenCode server by its .exe.
