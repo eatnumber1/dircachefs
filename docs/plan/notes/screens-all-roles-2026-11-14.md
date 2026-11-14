@@ -3,18 +3,22 @@
 Knuth (model quality), row F928. russ, 2026-11-14: "Knuth should be screening
 for all of our roles / chains, including fact checks", and "... but try to find
 as much commonality as possible so as to save on token cost of screening".
-Each role in `tools/agents/config/model_chains.toml` gets a keyed screen, and
-its chain is set from what the screen measures; until a role is screened its
-chain stays as it is. This note is the design, written before any new screen
-is built; the fact-checker screen (F929) is its first user.
+Each role an agent plays gets a keyed screen, and the models it runs are set
+from what the screen measures; until a role is screened they stay as they are.
+Most roles are chains in `tools/agents/config/model_chains.toml`; two are set
+elsewhere: the rules reviewer's model in `docs/rules/process/rules-review.md`
+(Opus until a model of another family passes a screen), and the foremen's
+where each Claude Code session is started. This note is the design, written
+before any new screen is built; the fact-checker screen (F929) is its first
+user.
 
 ## The roles and their rows
 
-| Role (`model_chains.toml`) | Screen today | Row |
+| Role (where its models are set) | Screen today | Row |
 |---|---|---|
 | dcfs-reviewer | corpus-3, correctness slice | (exists) |
 | dcfs-style-reviewer | style-1 | (exists) |
-| foremen | none | F898 |
+| foremen (each session's start) | none | F898 |
 | dcfs-fact-checker | none | F929 |
 | dcfs-implementer | none | F930 |
 | dcfs-mechanical | none | F931 |
@@ -76,9 +80,10 @@ What is shared:
    allowance is checked before F930, the first role that needs the Bazel
    mode.
 3. **One answer grammar.** The F903 grammar (`file:line | what | fix`,
-   `remark | ...`, `none`) is the answer form of every reviewing role, the
-   fact-checker and the rules reviewer included: a false citation is a
-   finding at the citing line. The roles that produce work, not a review,
+   `remark | ...`, `none`; defined in `tools/agents/review_findings.py` on
+   F903's branch, not on main yet) is the answer form of every reviewing
+   role, the fact-checker and the rules reviewer included: a false citation
+   is a finding at the citing line. The roles that produce work, not a review,
    are scored on the work (below), so their prompts are unchanged.
 4. **Answers stored once, re-scored, never re-asked.** Each run keeps its
    raw `worker.out` under RUNS/TAG/unit. A change of a rule, a key or the
