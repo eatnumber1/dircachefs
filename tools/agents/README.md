@@ -1922,14 +1922,13 @@ having no write tool (provenance of a record: row F877, F452). Then
 refused `note-run` (a seat listed as `HOLD`) starts no review. When it exits
 with status 0, `review_verdict.py record-run --run DIR` reads the verdict
 from the last line of `report.md`, `VERDICT: MERGE|FIX|BLOCK`, and
-records it as the next round of that role for the tree. A report whose
-last line is not exactly that, or in which another line says a verdict
-through marks and punctuation (`**VERDICT: FIX**`, `> Verdict: FIX`;
-not words between, as in `the verdict is FIX`, nor a heading or table
-header holding the word alone with the value on the next line: the last
-line alone decides; a heading `## Verdict:` with its colon does count),
-a report that is not UTF-8, a note that is missing, or a lane tree that
-moved since the note records nothing and says why. A review brief
+records it as the next round of that role for the tree. The last line
+alone decides: no other line of the report counts, whatever it says
+(`**VERDICT: FIX**` above a last line `VERDICT: MERGE` records MERGE;
+Main, 2026-11-13, F877: an "any dress" contract has no stopping point).
+A report whose last line is not exactly that, a report that is not
+UTF-8, a note that is missing, or a lane tree that moved since the note
+records nothing and says why. A review brief
 therefore asks for the verdict last only. When the record completes what
 the tree needs (`judge`), `record-run` also prints
 `tree T may merge: land BRANCH`: the launcher lands with no message from

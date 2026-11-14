@@ -1377,12 +1377,12 @@ def cmd_next(args, environ, stdout, stderr):
     return 0
 
 
-# A review run writes its own record (Main, 2026-11-11: the hand-typed MERGE
-# of 2026-11-08): `note-run` writes RUN_NOTE before the review, `record-run`
-# reads the verdict from the report after it, never from a person or a model
-# that copies it. How the launcher runs them is in tools/agents/README.md,
-# under `record-run`; the note is made with `--commit HEAD`, which the
-# tree check of cmd_record_run reads.
+# A review run writes its own record (Main, 2026-11-11, F877: the
+# hand-typed MERGE of 2026-11-08): `note-run` writes RUN_NOTE before the
+# review, `record-run` reads the verdict from the report after it, never
+# from a person or a model that copies it. How the launcher runs them is
+# in tools/agents/README.md, under `record-run`; the note is made with
+# `--commit HEAD`, which the tree check of cmd_record_run reads.
 RUN_NOTE = "review-run.json"
 # The verdicts a run records: those of a round, not the NITS-FIXED of a fix.
 RUN_VERDICTS = tuple(v for v in VERDICTS if v != NITS_FIXED)
@@ -1411,39 +1411,17 @@ def write_run_note(directory, repo, commit, role, model):
          "model": run_model(model)})
 
 
-def verdict_dressed(line):
-    """Whether `line` says a verdict through marks and punctuation:
-    Markdown emphasis, heading, list, table or quote marks, backticks, any
-    case or indent (`**VERDICT: FIX**`, `> Verdict: FIX`, `1. VERDICT: FIX`,
-    `Overall __verdict__: FIX`). Words between the two, as in
-    `the verdict is FIX`, are not counted, nor is a heading or table
-    header that holds the word alone with the value on another line, nor
-    a plural or a word mid-line (`Verdicts`, `Final verdict (round 5)`):
-    the last line alone decides. A report that opens with such a line
-    and ends `VERDICT: MERGE` is ambiguous, not a MERGE."""
-    bare = re.sub(r"[*_#>`]", "", line).strip(" \t-")
-    return (re.match(r"verdict\W", bare, re.IGNORECASE) is not None or
-            re.search(r"\bverdict\b\W*(%s)\b" % "|".join(RUN_VERDICTS),
-                      bare, re.IGNORECASE) is not None)
-
-
 def report_verdict(text):
     """The verdict of a reviewer's report, from its last line alone: that
-    line is `VERDICT: ` and MERGE, FIX or BLOCK, and no other line says a
-    verdict through marks (`verdict_dressed`). RecordError otherwise: a
-    report that says it twice, or not last, has no verdict
-    (docs/rules/process/fail-no-answer.md)."""
+    line is `VERDICT: ` and MERGE, FIX or BLOCK, and no other line counts
+    (Main, 2026-11-13, F877). RecordError otherwise: a report without it
+    has no verdict (docs/rules/process/fail-no-answer.md)."""
     lines = [line.rstrip() for line in text.splitlines() if line.strip()]
-    said = [line for line in lines if verdict_dressed(line)]
-    if len(said) != 1 or lines[-1] != said[0]:
-        raise RecordError(
-            "the report has no verdict: its last line must be `VERDICT: ` "
-            "and %s, and be the only line that says a verdict through "
-            "marks (%d lines do)" % (", ".join(RUN_VERDICTS), len(said)))
-    found = VERDICT_LINE.fullmatch(said[0])
+    last = lines[-1] if lines else ""
+    found = VERDICT_LINE.fullmatch(last)
     if found is None:
         raise RecordError("the report's last line %r is no `VERDICT: ` and "
-                          "%s" % (said[0], ", ".join(RUN_VERDICTS)))
+                          "%s" % (last, ", ".join(RUN_VERDICTS)))
     return found.group(1)
 
 
@@ -1539,8 +1517,8 @@ def cmd_record_run(args, environ, stdout, stderr, now):
         return code
 
     # The record that completes what the tree needs is the event that
-    # starts its land (Main, 2026-11-11): the launcher runs record-run after
-    # foreman.py returns, and its output is this line.
+    # starts its land (Main, 2026-11-11, F877): the launcher runs
+    # record-run after foreman.py returns, and its output is this line.
     problem, _ = judge(repo, directory, commit, args.main)
     if problem is None:
         # A detached HEAD has no branch name: land HEAD.

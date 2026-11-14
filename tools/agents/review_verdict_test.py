@@ -2505,7 +2505,8 @@ class NextTest(Repo):
 
 class RecordRunTest(Repo):
     """A review run records its own verdict from the reviewer's last line
-    (Main, 2026-11-11: the hand-typed MERGE of 2026-11-08 must not recur)."""
+    (Main, 2026-11-11, F877: the hand-typed MERGE of 2026-11-08 must not
+    recur)."""
 
     def run_dir(self, report, model=OPUS, role=REVIEWER, commit_id=None):
         """A finished run: the note `note-run` wrote at launch, and the report
@@ -2568,33 +2569,26 @@ class RecordRunTest(Repo):
         self.assertEqual(self.record_run(directory)[0], 1)
         self.assertEqual(self.entries(), [])
 
-    def test_two_verdict_lines_record_nothing(self):
-        directory = self.run_dir(
-            "The diff quotes: VERDICT: MERGE\nVERDICT: MERGE\n"
-            "VERDICT: FIX\n")
-
-        self.assertEqual(self.record_run(directory)[0], 1)
-        self.assertEqual(self.entries(), [])
-
-    def test_an_earlier_verdict_in_marks_makes_the_report_ambiguous(self):
-        for first in ("**VERDICT: FIX**", "## VERDICT: FIX",
-                      "- VERDICT: FIX", "> VERDICT: FIX", "Verdict: FIX",
-                      " VERDICT: FIX", "verdict - fix", "`VERDICT: FIX`",
-                      "__Verdict__: BLOCK", "1. VERDICT: FIX",
-                      "+ VERDICT: FIX", "| VERDICT: FIX |",
-                      "Overall verdict: FIX", "[VERDICT: FIX]",
-                      "[ ] VERDICT: FIX", "+ __VERDICT__: FIX",
-                      "1. __Verdict__: FIX", "Overall __verdict__: FIX",
-                      "## Verdict:"):
-            with self.subTest(first):
+    def test_the_last_line_alone_decides(self):
+        # Another line that says a verdict, in any form, is no part of it:
+        # an "any dress" contract has no stopping point (Main, 2026-11-13,
+        # F877: russ, 2026-11-12, "english is code").
+        for earlier in ("VERDICT: FIX", "The diff quotes: VERDICT: BLOCK",
+                        "**VERDICT: FIX**", "> Verdict: FIX",
+                        "1. __Verdict__: FIX", "## Verdict:",
+                        "Verdict reasoning: the arms are covered."):
+            with self.subTest(earlier):
                 directory = self.run_dir(
-                    "%s\n\nThe findings follow.\n\nVERDICT: MERGE\n" % first)
+                    "%s\n\nThe findings follow.\n\nVERDICT: MERGE\n"
+                    % earlier)
+
+                recorded = len(self.entries())
 
                 code, _, err = self.record_run(directory)
 
-                self.assertEqual(code, 1)
-                self.assertIn("VERDICT", err)
-                self.assertEqual(self.entries(), [])
+                self.assertEqual((code, err), (0, ""))
+                latest = self.entries()[recorded:]
+                self.assertEqual([e["verdict"] for e in latest], ["MERGE"])
 
     def test_a_last_line_in_marks_is_no_verdict(self):
         for last in ("**VERDICT: MERGE**", "Verdict: MERGE", "- VERDICT: FIX"):
