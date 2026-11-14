@@ -402,8 +402,8 @@ class Procs:
         is russ's login or tmux shell, shared by every interactive session
         and every worker a foreman started under it). The session counts
         only when that agent leads it. With no agent above (the hook run by
-        hand), the hook's parent, the shell that runs the command, and no
-        session (F852)."""
+        hand): the hook's parent when it leads no session, else no anchor
+        at all, and never a session (F852)."""
         if self._caller is None:
             entry = self.stat(self.pid)
             if entry is None:
@@ -417,11 +417,17 @@ class Procs:
                         ancestor)
                     return self._caller
             self.notes.append(
-                "no agent CLI found above the hook: its parent, the shell "
-                "that runs the command, counts as the caller")
-            # Not the session's top: that is russ's login or tmux shell,
-            # shared by every process started under it (F852).
-            self._caller = (None, entry[0] if entry[0] > 0 else self.pid)
+                "no agent CLI found above the hook: its parent counts as the "
+                "caller unless it leads a session (a login or tmux shell "
+                "shared by every process under it), and then nothing but "
+                "your own lane does")
+            parent = entry[0]
+            led = self.stat(parent) if parent > 0 else None
+            # A session leader is never the anchor: the pane shell of a hook
+            # run by hand is shared by every process started under it (F852).
+            self._caller = (
+                None, parent if led is not None and led[1] != parent
+                else None)
         return self._caller
 
     def owner_agent(self, pid):
