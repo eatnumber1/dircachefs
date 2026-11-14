@@ -16,10 +16,12 @@ import fcntl
 import io
 import json
 import os
+import random
 import re
 import shutil
 import signal
 import sys
+import tempfile
 import threading
 import unittest
 from unittest import mock
@@ -1751,6 +1753,93 @@ class LandTest(LandFixture):
         self.assertEqual(code, 0)
         self.assertIn("merged ", out)
         self.assertEqual(git(remote, "rev-parse", "main"), pushed)
+
+
+class RandomFollowupsTest(unittest.TestCase):
+    """land's followups check never lets a row of main be lost (F856): random
+    shapes of main's rows (one file or one file per row) and of the branch's
+    (rows dropped, added, repeated, moved between the layouts, issued or
+    not), judged against the rule written out from the sets. The seed of a
+    failing draw is in the failure message: SEEDS replays it."""
+
+    SEEDS = range(20261113, 20261113 + 60)
+    HEADER = "id\tdate\towner\ttrigger\twhat\tstatus\n"
+
+    def row(self, row_id):
+        return "%s\t2026-11-08\tx\ty\tz\topen\n" % row_id
+
+    def lay_out(self, repo, ids, single):
+        """The rows `ids` (a list: a repeat is a repeated line, possible
+        only in the single file) in the tree of `repo`."""
+        git(repo, "rm", "-rq", "--ignore-unmatch", "docs/plan/followups",
+            "docs/plan/followups.tsv")
+        if single:
+            write(os.path.join(repo, "docs/plan/followups.tsv"),
+                  self.HEADER + "".join(self.row(i) for i in ids))
+        for row_id in () if single else ids:
+            write(os.path.join(repo, "docs/plan/followups", row_id + ".tsv"),
+                  self.row(row_id))
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "--allow-empty", "-m", "1.3: rows")
+
+    def draw(self, rng):
+        """(main's rows, main single, the branch's rows, branch single,
+        issued numbers)."""
+        main = sorted(rng.sample(range(1, 21), rng.randint(1, 10)))
+        main_single = rng.random() < .5
+        branch = [n for n in main if rng.random() > .15]
+        fresh = [n for n in range(1, 31) if n not in main]
+        added = rng.sample(fresh, rng.randint(0, 3))
+        branch += added
+        single = rng.random() < (.8 if main_single else .15)
+        if single and branch and rng.random() < .3:
+            branch.append(rng.choice(branch))
+        issued = [n for n in added if rng.random() < .7]
+        return main, main_single, branch, single, issued
+
+    def problem(self, seed):
+        rng = random.Random(seed)
+        main, main_single, branch, single, issued = self.draw(rng)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        repo = os.path.join(tmp.name, "repo")
+        os.makedirs(repo)
+        git(repo, "init", "-q", "-b", "main")
+        self.lay_out(repo, ["F%d" % n for n in main], main_single)
+        git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        self.lay_out(repo, ["F%d" % n for n in branch], single)
+        dashboard = os.path.join(tmp.name, "dashboard")
+        write(os.path.join(dashboard, "f_numbers.issued"),
+              "".join("F%d\n" % n for n in issued))
+        env = land.dashboard_lanes.Env(
+            dashboard_dir=dashboard, lanes_root=tmp.name, agents_dir="",
+            proc_root="/proc")
+        log = os.path.join(tmp.name, "log")
+        problem = land.followups_ids_problem("1", "ancestor", repo, log, env)
+        lost = sorted(set(main) - set(branch))
+        added = sorted(set(branch) - set(main))
+        refused = bool(lost) or (single and not main_single) or any(
+            branch.count(n) > 1 for n in branch) or any(
+                n not in issued for n in added)
+        return problem, refused, lost, (
+            "seed %d: main %s%s, branch %s%s, issued %s" % (
+                seed, main, " (one file)" if main_single else "",
+                branch, " (one file)" if single else "", issued))
+
+    def test_a_row_of_main_is_never_lost_and_the_rest_follows_the_rule(self):
+        refusals = lands = 0
+        for seed in self.SEEDS:
+            with self.subTest(seed=seed):
+                problem, refused, lost, why = self.problem(seed)
+                self.assertEqual(problem is not None, refused,
+                                 "%s: %s" % (why, problem))
+                refusals += refused
+                lands += not refused
+                for n in lost:
+                    self.assertIn("F%d" % n, problem, why)
+        # The draws must reach both answers, or the test proves nothing.
+        self.assertGreater(refusals, 5)
+        self.assertGreater(lands, 5)
 
 
 if __name__ == "__main__":
