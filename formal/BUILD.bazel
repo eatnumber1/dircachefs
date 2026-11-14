@@ -46,7 +46,7 @@ MODEL = [
             "admission_quota_reference.tla",
         ],
     )
-    for suffix in ["", "_blocked", "_joint", "_windows"]
+    for suffix in ["", "_blocked", "_joint", "_kslot", "_metered", "_windows"]
 ]
 
 [
@@ -66,6 +66,8 @@ MODEL = [
     for mutation, invariant in {
         "greedy": "P1Conservation",
         "short_only": "NoUnreachableClaim",
+        "single_slot_kslot": "ReservationMatchesJointSupply",
+        "single_slot_metered": "ReservationMatchesJointSupply",
     }.items()
 ]
 

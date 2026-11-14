@@ -1,0 +1,16 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=short //formal:known_bug_admission_dependency_single_slot_kslot_test //formal:known_bug_admission_dependency_single_slot_metered_test (with the eight other dependency targets); lines of each target's test log, then Bazel's summary
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0 (tlc_test passes when TLC finds the expected violation)
+date: 2026-11-14T21:28:10Z
+---
+== known_bug_admission_dependency_single_slot_kslot_test
+Error: Invariant ReservationMatchesJointSupply is violated by the initial state:
+/\ now = 0
+tlc_test: PASS: found the expected violation: Invariant ReservationMatchesJointSupply is violated
+== known_bug_admission_dependency_single_slot_metered_test
+Error: Invariant ReservationMatchesJointSupply is violated by the initial state:
+/\ now = 0
+tlc_test: PASS: found the expected violation: Invariant ReservationMatchesJointSupply is violated
+//formal:known_bug_admission_dependency_single_slot_kslot_test           PASSED in 2.0s
+//formal:known_bug_admission_dependency_single_slot_metered_test         PASSED in 2.0s
+Executed 10 out of 10 tests: 10 tests pass.

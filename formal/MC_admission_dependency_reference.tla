@@ -1,7 +1,11 @@
 \* SPDX-License-Identifier: MIT
 -------------- MODULE MC_admission_dependency_reference --------------
 EXTENDS admission_dependency_reference
-CONSTANTS FixtureWorkerWindow, FixtureLongCeiling
+CONSTANTS FixtureWorkerWindow, FixtureLongCeiling, FixtureShortCeiling,
+          FixtureWorkerSlots, FixtureWorkerDuration
+(* Main 397: the worker pools' slots and the worker duration vary so a    *)
+(* k-slot leaf and a metered leaf (slots at least the workers, quota-     *)
+(* bound) are configurations beside the single-slot ones.                *)
 FixtureJobs == {"coordinate-a", "coordinate-b", "worker-a", "worker-b",
                 "unrelated"}
 FixtureWorkers == {"worker-a", "worker-b"}
@@ -16,7 +20,8 @@ FixtureEligible == [job \in FixtureJobs |->
 FixtureDepends == [job \in FixtureJobs |->
     CASE job = "worker-a" -> {"coordinate-a"}
       [] job = "worker-b" -> {"coordinate-b"} [] OTHER -> {}]
-FixtureDuration == [job \in FixtureJobs |-> 1]
+FixtureDuration == [job \in FixtureJobs |->
+    IF job \in FixtureWorkers THEN FixtureWorkerDuration ELSE 1]
 FixtureCost == [job \in FixtureJobs |-> [pool \in FixturePools |->
     IF job \in FixtureWorkers THEN
         IF pool \in {"short", "long"} THEN 1 ELSE 0
@@ -25,8 +30,9 @@ FixtureWindows == [pool \in FixturePools |->
     IF pool = "short" THEN FixtureWorkerWindow ELSE 4]
 FixtureCeiling == [pool \in FixturePools |->
     CASE pool = "coordinator" -> 4 [] pool = "long" -> FixtureLongCeiling
-      [] OTHER -> 1]
-FixtureSlots == [pool \in FixturePools |-> 1]
+      [] OTHER -> FixtureShortCeiling]
+FixtureSlots == [pool \in FixturePools |->
+    IF pool = "coordinator" THEN 1 ELSE FixtureWorkerSlots]
 FixturePriority == [job \in FixtureJobs |->
     IF job \in FixtureWorkers THEN 1 ELSE 3]
 
@@ -47,13 +53,12 @@ DependencySchedules == Enumerate(Jobs)
 DependencyPolicyPlans == IF Policy = "greedy-coordinator" THEN
     {schedule \in FeasibleSchedules : schedule["unrelated"].at = 0}
     ELSE IntentSchedules
+(* The oracle's supply at the start is production's closed form          *)
+(* (admission_dependencies.joint_supply), and is fully funded.            *)
 InitialJointSupply == now = 0 /\ starts = [job \in Jobs |-> -1] =>
-    JointSupply = IF FixtureLongCeiling = 0 THEN 0
-                  ELSE IF FixtureLongCeiling = 1 THEN 1 ELSE 2
+    JointSupply = ClosedFormSupply
 FullyFundedAtStart == now = 0 /\ starts = [job \in Jobs |-> -1] =>
-    ReservedCoordinatorPoints = 2 *
-        (IF FixtureLongCeiling = 0 THEN 0
-         ELSE IF FixtureLongCeiling = 1 THEN 1 ELSE 2)
+    ReservedCoordinatorPoints = CoordinatorPointsPerUnit * ClosedFormSupply
 FutureSupplyNeedsFunding ==
     now = 0 /\ FixtureWorkerWindow = 0 /\ FixtureLongCeiling > 0 =>
         /\ DependencyClaims = {}

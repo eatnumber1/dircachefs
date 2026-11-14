@@ -128,8 +128,9 @@ that filter; its red is `dependency-inheritance-red-detail.log`. This changes
 only the extension's overridden priority calculation, not the older fixtures'
 default closure model.
 
-Four cells check instantaneous supply, two replenishing shorter windows,
-a binding longer-window cap, and a depleted longer-window cap. The
+Four single-slot cells check instantaneous supply, two replenishing
+shorter windows, a binding longer-window cap, and a depleted longer-window
+cap. The
 `greedy-coordinator` mutation spends coordinator quota on unrelated work and
 must fail `P1Conservation`; the `short-only` mutation must fail
 `NoUnreachableClaim`. Captures are `dependency-greedy-counterexample.log` and
@@ -143,6 +144,31 @@ ratio, service rate or numerical reserve was estimated. Shared prerequisites,
 competing profiles, unknown arrivals and continuous-time consumption need
 broader envelopes. Zero windows are discrete instantaneous service
 opportunities, not a claim that every idle instant has runnable demand.
+
+### k-slot and metered leaves (Main 397)
+
+Live worker routes include a pool with several slots (Ollama Pro month,
+concurrency 3) and metered pools with no slot limit, bound only by quota.
+The fixture's worker pools take `FixtureWorkerSlots`, a worker duration
+and the short pool's ceiling as constants. Two cells use them. In the
+`_kslot` cell, two slots each hold a worker until the coordinator's end,
+with ample quota. In the `_metered` cell, the slots are at least the workers
+and the short pool's quota binds.
+`ClosedFormSupply` is production's formula
+(`tools/agents/admission_dependencies.py:joint_supply`): the fewest of the
+demand, the slots times the starts each fits before the coordinator pool's
+end, and each drawn pool's ceiling over the windows that open before it,
+over the unit cost. A zero window bounds nothing unless one unit's cost
+exceeds its ceiling. `InitialJointSupply` checks the oracle against it in
+every cell, and `FullyFundedAtStart` the reservation it implies. The
+closed form ignores arrivals, so it is asserted only in fixtures where they
+do not bind. The `single-slot` mutation is production before Main 397: it
+leaves supply unknown, reserving nothing, unless the route has one slot. It
+must fail `ReservationMatchesJointSupply` in both cells:
+
+```capture=docs/plan/notes/f941-admission-service/captures/dependency-single-slot-counterexample.log
+Error: Invariant ReservationMatchesJointSupply is violated by the initial state:
+```
 
 ## Coordinator chains and seat moves (Main 392-393)
 

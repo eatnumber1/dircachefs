@@ -86,8 +86,36 @@ DependencyPriority(job) == Min({Priority[owner] : owner \in
         /\ (candidate \notin WorkerJobs \/ ReachableWorker(candidate))}}
     \cup {Priority[job]})
 SelectedSupplyPlans == SupplyPlans(SupplyPolicy # "short-only")
-ReservedCoordinatorPoints == CoordinatorPointsPerUnit *
-    UnfundedUnits(SupplyPolicy # "short-only")
+(* Known bug "single-slot": supply is left unknown, so nothing is reserved, *)
+(* unless the worker route has one slot; Main 397 rules k-slot and metered *)
+(* leaves live kinds whose supply is known.                                *)
+SupplyKnown == SupplyPolicy # "single-slot" \/
+    Min({Slots[pool] : pool \in {DependentPool} \cup CoDrawnPools}) = 1
+ReservedCoordinatorPoints == IF SupplyKnown
+    THEN CoordinatorPointsPerUnit * UnfundedUnits(SupplyPolicy # "short-only")
+    ELSE 0
+(* Main 397, production's closed form (admission_dependencies.joint_supply) *)
+(* for queued homogeneous workers: the fewest of the demand, the slots      *)
+(* times the starts each fits before the coordinator pool's end, and each  *)
+(* drawn pool's ceiling over the windows that open before it, over the     *)
+(* unit cost. A zero window retains no budget: it bounds nothing unless    *)
+(* one unit's cost exceeds its ceiling. Arrivals are not in it, so a       *)
+(* fixture asserts it only where they do not bind.                         *)
+ClosedFormSupply ==
+    LET ending == PoolEnd(CoordinatorPool)
+        unit == CHOOSE job \in WorkerJobs : TRUE
+        drawn == {DependentPool} \cup CoDrawnPools
+        demand == Cardinality(WorkerJobs)
+        starts_per_slot == (ending - now + Duration[unit] - 1) \div Duration[unit]
+        slots == Min({Slots[pool] : pool \in drawn}) * starts_per_slot
+        windows(pool) == ((ending - 1) \div WindowLength[pool])
+            - (now \div WindowLength[pool]) + 1
+        quota(pool) ==
+            IF Cost[unit][pool] = 0 THEN demand
+            ELSE IF WindowLength[pool] = 0 THEN
+                IF Cost[unit][pool] > Ceiling[pool] THEN 0 ELSE demand
+            ELSE (windows(pool) * Ceiling[pool]) \div Cost[unit][pool]
+    IN Min({demand, slots} \cup {quota(pool) : pool \in drawn})
 CurrentClaimPoints == Max({Supply(schedule, PoolEnd(DependentPool)) :
     schedule \in SelectedSupplyPlans})
 (* A zero-window opportunity cannot donate an expiry claim across ticks. *)
