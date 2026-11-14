@@ -1,1 +1,1 @@
-F778	2026-11-08	Fagan (review-pipeline)	now (Main, log 04:56Z on 2026-11-08)	style pass token cost: four Argon style passes of 1-4M tokens each caused the 9/h Gemini burst; find why a style pass costs that much	open
+F778	2026-11-08	Fagan (review-pipeline)	now (Main, log 04:56Z on 2026-11-08)	style pass token cost: four Argon style passes of 1-4M tokens each caused the 9/h Gemini burst; find why a style pass costs that much. Done when the token cost of one style pass is measured per phase and the cause is named in a note (measurement); a fix gets its own row.	open

@@ -1,1 +1,1 @@
-F774	2026-11-07	Lamport (observability)	now (Main, log 06:55Z and 06:56Z)	lane owner census: a permanent owner column for the lane census (now hand-kept in ~/.cache); owners confirm lanes 7, 21, 22, 27, 28, 31 and 34	open
+F774	2026-11-07	Lamport (observability)	now (Main, log 06:55Z and 06:56Z)	lane owner census: a permanent owner column for the lane census (now hand-kept in ~/.cache); owners confirm lanes 7, 21, 22, 27, 28, 31 and 34. Done when the lane census has an owner column kept in the repo and the six owners have confirmed their lanes (ops).	open

@@ -1,1 +1,0 @@
-F910	2026-11-07	Dijkstra (containment)	first (Main, log 04:40Z)	docker.sock and the other host sockets were reachable from every sandbox: give the sandbox an empty /run tmpfs. Built (Main log 02:55Z); an act or CI role needs a named profile (F666)	open
