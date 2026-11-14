@@ -623,7 +623,8 @@ def findings_of(path):
 
 
 def has_line(path, wanted):
-    """Whether the file at `path` has `wanted` as a whole line."""
+    """True when a line of the file, trimmed, is exactly `wanted`; an
+    unreadable file has none."""
     try:
         with open(path, encoding="utf-8") as f:
             return any(line.strip() == wanted for line in f)
@@ -687,11 +688,7 @@ def run_foreman(config, host, run_dir, name, facts, route, lane):
     """Runs one sweep's job in the sweeps' own lane; returns (job failed,
     status line, findings). `facts` is the text of the facts file, in the
     prompt: the worker's sandbox binds its out dir and not the sweeps dir,
-    so a path to the file was "missing" to it (2026-11-08). The job's end
-    notice (foreman sends one for a success and a failure alike, and says
-    "done" before this function has looked for the proof) goes to Lamport's
-    inbox, the run's owner, where the run's summary goes: a cron launch sets
-    no DCFS_DISPATCHER, and the notice went to the orchestrator (Main)."""
+    so a path to the file was "missing" to it (2026-11-08)."""
     facts_id = hashlib.sha256(facts.encode("utf-8")).hexdigest()[:12]
     prompt = PREAMBLE.format(repo=config.repo) + TASKS[name].format(
         facts=facts, facts_id=facts_id)
@@ -702,6 +699,11 @@ def run_foreman(config, host, run_dir, name, facts, route, lane):
             "%s-%s" % (STEP, name), lane, prompt_path, "--single",
             "--read-only", *route, "--out", out_dir,
             "--min-weekly-pct", MIN_WEEKLY_PCT,
+            # The job's end notice (foreman sends one for a success and a
+            # failure alike, and says "done" before the proof is looked for)
+            # goes to Lamport's inbox, the run's owner, where the run's
+            # summary goes: a cron launch sets no DCFS_DISPATCHER, and the
+            # notice went to the orchestrator (Main).
             "--wake-cmd", shlex.join([
                 "python3", "-I", os.path.join(HERE, "foreman_session.py"),
                 config.lamport_state])]

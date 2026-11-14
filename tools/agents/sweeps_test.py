@@ -229,7 +229,7 @@ class SweepsTest(lane_fixture.LaneFixture):
     def test_the_stale_state_prompt_carries_the_facts_itself(self):
         # The worker's sandbox binds its out dir, not the sweeps dir: the
         # facts file of 2026-11-08 was "missing" to it and every sweep
-        # judged nothing. The facts are in the prompt (Main, msg 620).
+        # judged nothing. The facts are in the prompt.
         self.sweep("daily")
 
         argv = self.foremen()[0][0]
@@ -240,8 +240,8 @@ class SweepsTest(lane_fixture.LaneFixture):
         self.assertNotIn("stale-state-facts.md", prompt)
 
     def test_the_stale_state_worker_must_prove_it_read_its_facts(self):
-        # F866: the worker once judged "missing" input and wrote a report
-        # anyway, and the sweep took its findings for real. The prompt
+        # The worker once judged "missing" input and wrote a report
+        # anyway, and the sweep took its findings for real (F866). The prompt
         # carries an id of the facts; a report without the same id on a
         # FACTS-READ line is a failed job, loud, and its findings are not
         # taken.
