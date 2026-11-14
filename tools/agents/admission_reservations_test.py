@@ -659,6 +659,59 @@ class MeasurementTest(unittest.TestCase):
         self.assertIsNone(admission_reservations.measured_maximum(
             body, "one", "turn/cold", at(60)))
 
+    def claude_logs(self, events):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        state = os.path.join(root.name, "foreman-20.session.json")
+        with open(state, "w", encoding="utf-8") as stream:
+            json.dump({"model": "max/opus", "backend": "claude"}, stream)
+        with open(state + ".turns.jsonl", "w", encoding="utf-8") as stream:
+            for event in events:
+                stream.write(json.dumps(event) + "\n")
+        return admission.turn_logs(root.name, [
+            {"name": "one", "providers": ["claude"]}], at(60))
+
+    def stamp(self, kind, minute):
+        return {"type": "dcfs_turn", "event": kind,
+                "timestamp": int(at(minute).timestamp() * 1000)}
+
+    def result(self, reads):
+        return {"type": "result", "usage": {"cache_read_input_tokens": reads,
+                "input_tokens": 999, "output_tokens": 999,
+                "cache_creation_input_tokens": 999}}
+
+    def test_claude_result_reads_are_charged_at_the_stamped_turn_end(self):
+        events = [self.stamp("start", 1),
+                  {"type": "assistant", "message": {"usage": {
+                      "cache_read_input_tokens": 1_000_000}}},
+                  self.result(1_000_000),
+                  self.stamp("end", 3), self.stamp("start", 4),
+                  self.result(2_000_000), self.stamp("end", 7)]
+        logs = self.claude_logs(events)
+        body = admission_reservations.measure(
+            [self.reading(0, 0), self.reading(10, 30)], logs, at(60))
+        self.assertEqual([sample["points"] for sample in body["samples"]],
+                         [10, 20])
+        self.assertEqual([sample["service_seconds"] for sample in
+                          body["samples"]], [120, 180])
+        self.assertEqual(body["samples"][0]["observed_at"], at(3).isoformat())
+
+    def test_unstamped_incomplete_and_invalid_claude_usage_is_not_evidence(self):
+        for events in ([self.result(1_000_000)],
+                       [self.stamp("start", 1), self.result(1_000_000)],
+                       [self.result(1_000_000), self.stamp("end", 3)],
+                       [self.stamp("start", 1), self.result(-1),
+                        self.stamp("end", 3)],
+                       [self.stamp("start", 1), self.result(True),
+                        self.stamp("end", 3)],
+                       [self.stamp("start", 3), self.result(1_000_000),
+                        self.stamp("end", 1)]):
+            with self.subTest(events=events):
+                logs = self.claude_logs(events)
+                body = admission_reservations.measure(
+                    [self.reading(0, 0), self.reading(10, 30)], logs, at(60))
+                self.assertEqual(body["samples"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

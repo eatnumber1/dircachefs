@@ -463,12 +463,12 @@ def read_pools(path):
 
 
 def turn_logs(sessions, pools, now):
-    """The logged steps of the opencode coordinator sessions in the
+    """The logged reads of coordinator sessions in the
     directory `sessions` over the last MEASURE_SPAN, by pool of each
     session's model: {pool: {session: [(seconds, "start"|"finish", cached
-    reads)]}}, admission_reservations.measure's input. Only opencode logs
-    stamp their steps; a Claude session's are left out (F949), and so is a
-    line that is not an event."""
+    reads)]}}, admission_reservations.measure's input. Claude result usage
+    has no timestamp: only a complete pair of dcfs_turn stamps can place it
+    in a meter interval (Main 381). Unstamped Claude logs remain unpriced."""
     since = (now - MEASURE_SPAN).timestamp()
     logs = {}
     for name in sorted(os.listdir(sessions)):
@@ -481,23 +481,66 @@ def turn_logs(sessions, pools, now):
         except (OSError, ValueError):
             continue
         if (not isinstance(session, dict)
-                or session.get("backend") != "opencode"
+                or session.get("backend") not in ("opencode", "claude")
                 or not isinstance(session.get("model"), str)):
             continue
         events = []
         try:
             with open(state + ".turns.jsonl", encoding="utf-8",
                       errors="replace") as stream:
-                for line in stream:
-                    event = step_event(line, since)
-                    if event is not None:
-                        events.append(event)
+                if session["backend"] == "claude":
+                    events = claude_turn_events(stream, since)
+                else:
+                    for line in stream:
+                        event = step_event(line, since)
+                        if event is not None:
+                            events.append(event)
         except OSError:
             continue
         label = name[:-len(admission_policy.SESSION_SUFFIX)]
         for pool in pools_of(session["model"], pools):
             logs.setdefault(pool["name"], {})[label] = events
     return logs
+
+
+def claude_turn_events(lines, since):
+    """Place result cache reads at completed turns' end, never at file mtime.
+
+    The result's usage totals the request usage; assistant message usage is
+    deliberately not added again. Missing end stamps cannot prove completion
+    or a service envelope, so they yield no measurement.
+    """
+    events = []
+    started = None
+    reads = 0
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict):
+            continue
+        if event.get("type") == "dcfs_turn":
+            stamp = event.get("timestamp")
+            valid = admission_reservations.points(stamp)
+            seconds = stamp / 1000.0 if valid else None
+            if event.get("event") == "start":
+                started = seconds if valid and seconds >= since else None
+                reads = 0
+            elif event.get("event") == "end":
+                if (started is not None and valid and seconds > started
+                        and reads > 0):
+                    events.extend([(started, "turn", 0),
+                                   (seconds, "finish", reads)])
+                started = None
+                reads = 0
+        elif event.get("type") == "result" and started is not None:
+            usage = event.get("usage")
+            if isinstance(usage, dict):
+                count = usage.get("cache_read_input_tokens")
+                if admission_reservations.points(count):
+                    reads += count
+    return events
 
 
 def step_event(line, since):

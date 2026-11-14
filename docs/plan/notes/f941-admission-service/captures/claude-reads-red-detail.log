@@ -1,0 +1,28 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_summary=detailed //tools/agents:admission_reservations_test; saved test.log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-14T10:45:36-08:00 (capture copy time)
+---
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //tools/agents:admission_reservations_test
+-----------------------------------------------------------------------------
+....F...............................................
+======================================================================
+FAIL: test_claude_result_reads_are_charged_at_the_stamped_turn_end (__main__.MeasurementTest.test_claude_result_reads_are_charged_at_the_stamped_turn_end)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2222/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 690, in test_claude_result_reads_are_charged_at_the_stamped_turn_end
+    self.assertEqual([sample["points"] for sample in body["samples"]],
+AssertionError: Lists differ: [] != [10, 20]
+
+Second list contains 2 additional elements.
+First extra element 0:
+10
+
+- []
++ [10, 20]
+
+----------------------------------------------------------------------
+Ran 52 tests in 1.021s
+
+FAILED (failures=1)

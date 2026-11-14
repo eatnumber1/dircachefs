@@ -516,3 +516,42 @@ carry reads (their result lines' usage), the next step.
 
 Still open before GATE: Claude turn reads from result usage between the
 stamps; lag-based release for measured pools; the review.
+
+## Claude result usage inside completed turn stamps (Erlang)
+
+Rebased onto origin/main after Main 382/383. The obsolete dashboard
+permission commit and its cancelling revert were both dropped; Main's real
+runtime read-tree change is retained. Main's online policy, queue feed and
+measurement producer are preserved, not reimplemented.
+
+Main 381's next chunk is implemented in `admission.py:claude_turn_events`:
+Claude `result.usage.cache_read_input_tokens` is accumulated between a turn's
+start and end stamps, attributed to its end, and mapped to the session's
+configured pools. Assistant usage is not added a second time. Fresh input,
+output and cache-creation tokens are not substituted for cache reads. Missing
+or reversed boundaries and invalid counts produce no sample. Historical
+unstamped Claude results remain unpriced: file mtime is not a turn timestamp.
+`MeasurementTest.test_claude_result_reads_are_charged_at_the_stamped_turn_end`
+checks points, service duration, end-time attribution and no double counting;
+the adjacent invalid/incomplete test checks the no-evidence cases.
+
+Failing first:
+
+```capture=docs/plan/notes/f941-admission-service/captures/claude-reads-red-detail.log
+AssertionError: Lists differ: [] != [10, 20]
+```
+
+The existing producer computes rates and sample maxima from these events;
+no measured provider rate or lag is invented by this change. The reservation
+ledger's known/unknown measurement contract is unchanged. This does not
+establish that Claude quota is proportional to cache reads in real data, nor
+does it establish meter coverage: lag-based release remains a separate chunk.
+No dashboard measurement was run in this chunk.
+
+Coder checklist: red-first regression captured; existing host-only tool
+targets used; no new timer, retry, numeric policy bound, test weakening or
+coverage-baseline change. Full tooling results are in `claude-reads-tools.log`;
+focused admission/accounting/inbox results are in `claude-reads-green.log`.
+No product guest-coverage percentage is claimed. GATE is still pending lag
+reconciliation and final full checks. Delegated: none; no delegation lane
+assigned.
