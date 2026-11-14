@@ -79,7 +79,8 @@ class DeferredLaunchTest(unittest.TestCase):
         # inherited. The other launch is class 3 and inherits nothing.
         environ = {"DCFS_DISPATCHER_STATE": "/s/foreman-23.session.json",
                    "DCFS_COORDINATOR": "gray", "PATH": "/bin",
-                   "DCFS_WORK_CLAIMS": '[{"owner":"worker","priority":1}]'}
+                   "DCFS_WORK_CLAIMS": '[{"owner":"worker","priority":1}]',
+                   "DCFS_TURN_RESERVATION": "turn-identity"}
         late = self.defer(at=NOW + 5, environ=environ)
         early = self.defer(at=NOW, environ={
             "DCFS_DISPATCHER_STATE": "/s/foreman-11.session.json"})
@@ -89,6 +90,7 @@ class DeferredLaunchTest(unittest.TestCase):
         self.assertEqual(rec["env"]["DCFS_COORDINATOR"], "gray")
         self.assertEqual(rec["env"]["DCFS_WORK_CLAIMS"],
                          environ["DCFS_WORK_CLAIMS"])
+        self.assertEqual(rec["env"]["DCFS_TURN_RESERVATION"], "turn-identity")
         self.assertEqual(deferred_launch.launcher_class(rec), 1)
         self.assertEqual(self.sweep(),
                          [(late, "tried"), (early, "waits")])

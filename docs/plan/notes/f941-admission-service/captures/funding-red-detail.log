@@ -1,0 +1,56 @@
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //tools/agents:admission_test
+-----------------------------------------------------------------------------
+.........................................................................EEEE.......................................................
+======================================================================
+ERROR: test_coordinator_cost_is_divided_by_its_attributed_joint_worker_spend (__main__.FundingMeasurementTest.test_coordinator_cost_is_divided_by_its_attributed_joint_worker_spend)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3378/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1585, in test_coordinator_cost_is_divided_by_its_attributed_joint_worker_spend
+    body = self.measure([self.episode()], [self.worker(), self.worker(300)])
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3378/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1582, in measure
+    return admission.funding.measure(episodes, workers, rates, NOW)
+           ^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'funding'
+
+======================================================================
+ERROR: test_cross_owner_state_or_turn_usage_cannot_supply_a_denominator (__main__.FundingMeasurementTest.test_cross_owner_state_or_turn_usage_cannot_supply_a_denominator)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3378/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1601, in test_cross_owner_state_or_turn_usage_cannot_supply_a_denominator
+    body = self.measure([self.episode()], [self.worker(**change)])
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3378/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1582, in measure
+    return admission.funding.measure(episodes, workers, rates, NOW)
+           ^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'funding'
+
+======================================================================
+ERROR: test_future_or_unknown_worker_usage_is_not_measurement_evidence (__main__.FundingMeasurementTest.test_future_or_unknown_worker_usage_is_not_measurement_evidence)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3378/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1619, in test_future_or_unknown_worker_usage_is_not_measurement_evidence
+    body = self.measure([self.episode()], [self.worker(**change)])
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3378/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1582, in measure
+    return admission.funding.measure(episodes, workers, rates, NOW)
+           ^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'funding'
+
+======================================================================
+ERROR: test_mixed_profiles_and_missing_rates_are_reported_not_apportioned (__main__.FundingMeasurementTest.test_mixed_profiles_and_missing_rates_are_reported_not_apportioned)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3378/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1606, in test_mixed_profiles_and_missing_rates_are_reported_not_apportioned
+    body = self.measure([self.episode()], [self.worker(),
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3378/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1582, in measure
+    return admission.funding.measure(episodes, workers, rates, NOW)
+           ^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'funding'
+
+----------------------------------------------------------------------
+Ran 132 tests in 0.507s
+
+FAILED (errors=4)

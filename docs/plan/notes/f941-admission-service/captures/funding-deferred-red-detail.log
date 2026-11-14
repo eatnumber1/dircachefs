@@ -1,0 +1,17 @@
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //tools/agents:deferred_launch_test
+-----------------------------------------------------------------------------
+.....E..........................
+======================================================================
+ERROR: test_a_launch_has_the_class_it_inherited_from_its_sender (__main__.DeferredLaunchTest.test_a_launch_has_the_class_it_inherited_from_its_sender)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3386/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 93, in test_a_launch_has_the_class_it_inherited_from_its_sender
+    self.assertEqual(rec["env"]["DCFS_TURN_RESERVATION"], "turn-identity")
+                     ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+KeyError: 'DCFS_TURN_RESERVATION'
+
+----------------------------------------------------------------------
+Ran 32 tests in 0.209s
+
+FAILED (errors=1)

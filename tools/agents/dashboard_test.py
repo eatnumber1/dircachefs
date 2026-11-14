@@ -905,6 +905,7 @@ class CollectPoolsTest(Fixture):
         self.assertEqual(
             [(s["pool"], round(s["points"], 6)) for s in body["samples"]],
             [("Claude week", 10.0)])
+        self.assertEqual(body["funding"]["sources"]["runs"], self.runs)
 
     def test_agy_panel_rows_fill_the_agy_pools(self):
         self.write(self.pools_path, pool_toml(

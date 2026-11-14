@@ -1,0 +1,17 @@
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //tools/agents:admission_test
+-----------------------------------------------------------------------------
+...E.
+======================================================================
+ERROR: test_measure_cli_reads_linked_stamped_turns_and_worker_usage (__main__.FundingMeasurementTest.test_measure_cli_reads_linked_stamped_turns_and_worker_usage)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3396/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1682, in test_measure_cli_reads_linked_stamped_turns_and_worker_usage
+    sample, = body["funding"]["samples"]
+    ^^^^^^^
+ValueError: not enough values to unpack (expected 1, got 0)
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.010s
+
+FAILED (errors=1)

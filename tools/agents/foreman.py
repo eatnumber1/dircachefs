@@ -1130,7 +1130,7 @@ def run_coordinator(environ):
     return name.lower() if name else None
 
 
-def build_tokens(sessions, context=None, coordinator=None):
+def build_tokens(sessions, context=None, coordinator=None, origin=None):
     """Returns the tokens.json document for the recorded sessions.
 
     A count that is unknown (None) in any session is unknown in the total.
@@ -1147,6 +1147,11 @@ def build_tokens(sessions, context=None, coordinator=None):
         tokens["context"] = context
     if coordinator:
         tokens["coordinator"] = coordinator
+    if origin:
+        for field, key in (("coordinator_turn", "DCFS_TURN_RESERVATION"),
+                           ("coordinator_state", "DCFS_DISPATCHER_STATE")):
+            if origin.get(key):
+                tokens[field] = origin[key]
     if any("cost_usd" in s for s in sessions):
         total["cache_creation_tokens"] = sum_known(
             [s.get("cache_creation_tokens", 0) for s in sessions]
@@ -5149,7 +5154,8 @@ def run_foreman(
         with open(os.path.join(out_dir, "usage.after"), "w",
                   encoding="utf-8") as f:
             f.write(ua)
-        tokens = build_tokens(sessions, context, run_coordinator(environ))
+        tokens = build_tokens(sessions, context, run_coordinator(environ),
+                              origin=environ)
         with open(
             os.path.join(out_dir, "tokens.json"), "w", encoding="utf-8"
         ) as f:

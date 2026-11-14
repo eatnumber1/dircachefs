@@ -775,3 +775,31 @@ episodes still require integration. This slice does not claim a measured
 ratio, a complete global allocator, or readiness for GATE. Existing launch
 accounting and decisions remain unchanged. Delegated: none; no delegation
 lane assigned. Final tooling capture: `dependency-inputs-tools.log`.
+
+## Linked funding measurements (Erlang on GPT-6.1, committed on Opus)
+
+Main 391 asked for coordinator funding measured from stamped turns. Each
+turn stamp now carries the originating batch reservation, coordinator,
+session state, model and backend; a worker run's `tokens.json` carries the
+coordinator turn and state that launched it (`DCFS_TURN_RESERVATION` also
+survives a deferred re-run). `admission_funding.py` reads completed stamped
+episodes and the worker usage linked to them by those exact identities, and
+`admission.py measure` writes `funding` samples (coordinator points per
+completed worker session, worker cost per pool, the rate calibration's
+intervals) beside the cost samples. Unlinked, mixed-profile, incomplete,
+future or unrated evidence is reported as uncertain, never apportioned.
+The reds: `funding-red-detail.log` (no module), `funding-tokens-red-detail.log`
+(no origin in `tokens.json`), `funding-origin-red-detail.log` (no identity in
+the stamp), and the adjacent cli, deferred, evidence, local, future-rate,
+refresh and model-origin captures; `funding-foreman-full-red-detail.log` is
+two foreman fixtures that needed an isolated ledger, then green
+(`funding-foreman-fixture-green.log`).
+
+The session's last red, a test pooling a coordinator's unlinked planning
+turns into the cost per worker, was withdrawn before commit: Main 392 makes
+the unit a dependent job and attributes only the stamped turns that launched,
+read, reviewed or landed it, and leaves unattributable turns unknown. Its
+capture was deleted with it. Main 392-393's unit (points per dependent job,
+tokens converted at the current seat's rate) and chains are the next chunk;
+this commit still prices per worker session at the episode's own pool.
+Final tooling: `funding-final-tools.log` (182 of 182). Delegated: none.

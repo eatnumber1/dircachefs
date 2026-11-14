@@ -10649,7 +10649,9 @@ class OpencodeBackendTest(unittest.TestCase):
         path = os.path.join(self.root, "pools.toml")
         with open(path, "w", encoding="utf-8") as f:
             f.write(pools)
-        env = {"DCFS_POOLS": path}
+        # Real admission needs its shared-ledger path. Keep it under the
+        # fixture HOME, not absent and not the user's live ledger (F941).
+        env = {"DCFS_POOLS": path, "HOME": self.root}
         if marks is not None:
             mark_file = os.path.join(self.root, "model_availability.json")
             with open(mark_file, "w", encoding="utf-8") as f:
@@ -11354,6 +11356,14 @@ class BuildTokensTest(unittest.TestCase):
 
     def test_a_run_with_no_coordinator_records_none(self):
         self.assertNotIn("coordinator", foreman.build_tokens(self.SESSIONS))
+
+    def test_worker_usage_records_its_originating_turn_not_just_a_name(self):
+        origin = {"DCFS_TURN_RESERVATION": "turn-identity",
+                  "DCFS_DISPATCHER_STATE": "/sessions/one"}
+        tokens = foreman.build_tokens(self.SESSIONS, coordinator="gray",
+                                     origin=origin)
+        self.assertEqual(tokens["coordinator_turn"], "turn-identity")
+        self.assertEqual(tokens["coordinator_state"], "/sessions/one")
 
     def test_the_coordinator_is_the_inherited_one_or_the_sessions(self):
         self.assertEqual(foreman.run_coordinator(

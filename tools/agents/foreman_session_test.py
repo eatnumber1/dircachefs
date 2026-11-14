@@ -143,7 +143,9 @@ class InboxTest(unittest.TestCase):
         files = foreman_session.Files(state)
         with open(state, encoding="utf-8") as f:
             saved = json.load(f)
-        turn = foreman_session.Turn(files, saved, self.environ,
+        environ = dict(self.environ, DCFS_TURN_RESERVATION="turn-identity",
+                       DCFS_COORDINATOR="owner")
+        turn = foreman_session.Turn(files, saved, environ,
                                     {"claude": fake})
 
         result = turn.run("m1", saved["session"], None)
@@ -159,6 +161,12 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(events[-1], marks[-1])
         self.assertLessEqual(marks[0]["timestamp"], marks[1]["timestamp"])
         self.assertEqual(marks[1]["returncode"], 0)
+        for mark in marks:
+            self.assertEqual(mark["reservation"], "turn-identity")
+            self.assertEqual(mark["coordinator"], "owner")
+            self.assertEqual(mark["coordinator_state"], state)
+            self.assertEqual(mark["model"], saved["model"])
+            self.assertEqual(mark["backend"], "claude")
 
     def test_sends_return_while_a_turn_runs_and_are_read_in_send_order(self):
         state, fake = self.coordinator()

@@ -699,6 +699,15 @@ class MeasurementTest(unittest.TestCase):
         self.assertAlmostEqual(body["rates"]["one"]["points_per_read"], 1e-5)
         self.assertEqual(body["rates"]["one"]["unlogged_rise"], 15)
 
+    def test_future_meter_growth_does_not_calibrate_a_funding_rate(self):
+        history = [self.reading(0, 0), self.reading(10, 10),
+                   self.reading(20, 90)]
+        logs = {"session-a": self.steps((1, 2, 1_000_000),
+                                         (12, 13, 1_000_000))}
+        body = self.measure(history, logs, now=at(15))
+        self.assertAlmostEqual(body["rates"]["one"]["points_per_read"], 1e-5)
+        self.assertEqual(body["rates"]["one"]["intervals"], 1)
+
     def test_a_reset_is_not_a_rise_and_starts_a_new_window(self):
         later = RESET + datetime.timedelta(hours=5)
         history = [self.reading(0, 80), self.reading(10, 90),
@@ -747,6 +756,7 @@ class MeasurementTest(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         status = admission.main([
             "measure", "--sessions", sessions, "--pools", pools,
+            "--runs", os.path.join(root.name, "runs"),
             "--history", history, "--out", out_path,
             "--now", at(60).isoformat()], out, err)
 

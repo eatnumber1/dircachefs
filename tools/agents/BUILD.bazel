@@ -166,6 +166,7 @@ py_library(
     data = [
         "admission.py",
         "admission_dependencies.py",
+        "admission_funding.py",
         "admission_policy.py",
         "admission_reservations.py",
         "api_audit.py",
@@ -1634,12 +1635,21 @@ py_library(
 )
 
 py_library(
+    name = "admission_funding_lib",
+    srcs = ["admission_funding.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":admission_reservations_lib"],
+)
+
+py_library(
     name = "admission_lib",
     srcs = ["admission.py"],
     data = ["config/meter_coverage.json"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":admission_funding_lib",
         ":admission_dependencies_lib",
         ":admission_policy_lib",
         ":admission_reservations_lib",
@@ -1657,6 +1667,7 @@ py_binary(
     main = "admission.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":admission_funding_lib",
         ":admission_dependencies_lib",
         ":admission_policy_lib",
         ":admission_reservations_lib",

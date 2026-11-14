@@ -1,0 +1,19 @@
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //tools/agents:dashboard_test
+-----------------------------------------------------------------------------
+....................................................F.....................................................................................................................................................................................................................................................................................................................................................................................................................................
+======================================================================
+FAIL: test_a_refresh_writes_the_cost_measurements_of_the_logged_turns (__main__.CollectPoolsTest.test_a_refresh_writes_the_cost_measurements_of_the_logged_turns)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3410/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 908, in test_a_refresh_writes_the_cost_measurements_of_the_logged_turns
+    self.assertEqual(body["funding"]["sources"]["runs"], self.runs)
+AssertionError: '/home/russ/.cache/bazel/_bazel_russ/a6c59a638b771087[117 chars]runs' != '/home/russ/Sources/dircachefs/lanes/lane-29/.review/[24 chars]runs'
+- /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3410/execroot/_main/_tmp/3a0864660d7a376366e6213590a3a2c9/.cache/dcfs/foreman-runs
++ /home/russ/Sources/dircachefs/lanes/lane-29/.review/tmp/tmpur9cuqxj/foreman-runs
+
+
+----------------------------------------------------------------------
+Ran 474 tests in 2.019s
+
+FAILED (failures=1)

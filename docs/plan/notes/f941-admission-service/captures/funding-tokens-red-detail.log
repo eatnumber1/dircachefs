@@ -1,0 +1,17 @@
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //tools/agents:foreman_test
+-----------------------------------------------------------------------------
+....E
+======================================================================
+ERROR: test_worker_usage_records_its_originating_turn_not_just_a_name (__main__.BuildTokensTest.test_worker_usage_records_its_originating_turn_not_just_a_name)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3382/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_test.runfiles/_main/tools/agents/foreman_test.py", line 11361, in test_worker_usage_records_its_originating_turn_not_just_a_name
+    tokens = foreman.build_tokens(self.SESSIONS, coordinator="gray",
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: build_tokens() got an unexpected keyword argument 'origin'
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.003s
+
+FAILED (errors=1)

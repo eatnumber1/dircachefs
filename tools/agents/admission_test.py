@@ -6,6 +6,7 @@ import datetime
 import io
 import json
 import os
+import pathlib
 import tempfile
 import unittest
 from unittest import mock
@@ -1558,6 +1559,195 @@ class DependencySupplyTest(unittest.TestCase):
                                 "long": 1}, seconds=horizon, service=service)
                             self.assertEqual(result["units"], max(possible),
                                 (short, long, used, service, horizon, result))
+
+
+class FundingMeasurementTest(unittest.TestCase):
+    def episode(self, **extra):
+        return dict({"id": "turn-1", "owner": "owner", "state": "/sessions/one",
+            "pools": ["coordinator"], "reads": 20, "service_seconds": 10,
+            "started_at": (NOW - datetime.timedelta(seconds=10)).isoformat(),
+            "ended_at": NOW.isoformat(),
+            "source": "synthetic stamped turn"}, **extra)
+
+    def worker(self, reads=100, **extra):
+        return dict({"parent": "turn-1", "owner": "owner",
+            "state": "/sessions/one", "model": "worker/model",
+            "pools": ["short", "long"], "reads": reads,
+            "service_seconds": 6, "ended_at": NOW.isoformat(),
+            "source": "synthetic worker usage " + str(reads)}, **extra)
+
+    def measure(self, episodes, workers, rates=None):
+        rates = rates if rates is not None else {
+            "coordinator": {"points_per_read": 0.1},
+            "short": {"points_per_read": 0.01},
+            "long": {"points_per_read": 0.02}}
+        return admission.funding.measure(episodes, workers, rates, NOW)
+
+    def test_coordinator_cost_is_divided_by_its_attributed_joint_worker_spend(self):
+        body = self.measure([self.episode()], [self.worker(), self.worker(300)])
+        sample, = body["samples"]
+        self.assertEqual(sample["coordinator_points_per_unit"],
+                         {"coordinator": 1})
+        self.assertEqual(sample["worker_costs"], {"short": 2, "long": 4})
+        self.assertEqual(sample["points_per_dependent_point"],
+                         {"coordinator": {"short": 0.5, "long": 0.25}})
+        self.assertEqual(sample["coordinator_seconds_per_unit"], 5)
+        self.assertEqual(sample["worker_service_seconds"], 6)
+        self.assertEqual(sample["units"], 2)
+        self.assertEqual(sample["owner"], "owner")
+        self.assertEqual(body["uncertain"], [])
+
+    def test_cross_owner_state_or_turn_usage_cannot_supply_a_denominator(self):
+        for change in ({"parent": "other"}, {"owner": "other"},
+                       {"state": "/sessions/other"}):
+            body = self.measure([self.episode()], [self.worker(**change)])
+            self.assertEqual(body["samples"], [])
+            self.assertTrue(body["uncertain"])
+
+    def test_mixed_profiles_and_missing_rates_are_reported_not_apportioned(self):
+        body = self.measure([self.episode()], [self.worker(),
+            self.worker(model="other/model")])
+        self.assertEqual(body["samples"], [])
+        self.assertIn("mixed", body["uncertain"][0]["reason"])
+        body = self.measure([self.episode()], [self.worker()], {
+            "coordinator": {"points_per_read": 0.1}})
+        self.assertEqual(body["samples"], [])
+        self.assertIn("rate", body["uncertain"][0]["reason"])
+
+    def test_future_or_unknown_worker_usage_is_not_measurement_evidence(self):
+        future = (NOW + datetime.timedelta(seconds=1)).isoformat()
+        for change in ({"reads": None}, {"reads": True},
+                       {"service_seconds": None}, {"ended_at": future}):
+            body = self.measure([self.episode()], [self.worker(**change)])
+            self.assertEqual(body["samples"], [])
+            self.assertTrue(body["uncertain"])
+
+    def test_partial_worker_evidence_invalidates_the_funding_episode(self):
+        body = admission.funding.measure([self.episode()], [self.worker()], {
+            "coordinator": {"points_per_read": 0.1},
+            "short": {"points_per_read": 0.01},
+            "long": {"points_per_read": 0.02}}, NOW, issues=[{
+                "episode": "turn-1", "owner": "owner",
+                "reason": "one worker output is incomplete"}])
+        self.assertEqual(body["samples"], [])
+        self.assertTrue(body["uncertain"])
+
+    def test_nonfinite_funding_ratio_is_uncertainty_not_serialized_infinity(self):
+        body = self.measure([self.episode()], [self.worker()], {
+            "coordinator": {"points_per_read": 0.1},
+            "short": {"points_per_read": 5e-324},
+            "long": {"points_per_read": 0.02}})
+        self.assertEqual(body["samples"], [])
+        self.assertIn("arithmetic", body["uncertain"][0]["reason"])
+
+    def test_a_turn_end_before_its_last_spend_is_not_a_funding_stamp(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = pathlib.Path(directory) / "one.session.json"
+            state.write_text(json.dumps({"model": "coord/model"}))
+            origin = {"reservation": "turn-1", "coordinator": "owner",
+                      "coordinator_state": str(state), "type": "dcfs_turn",
+                      "model": "coord/model", "backend": "opencode"}
+            events = [dict(origin, event="start", timestamp=int((NOW -
+                        datetime.timedelta(seconds=10)).timestamp() * 1000)),
+                {"type": "step_finish", "timestamp": int((NOW -
+                    datetime.timedelta(seconds=2)).timestamp() * 1000),
+                 "part": {"tokens": {"cache": {"read": 20}}}},
+                dict(origin, event="end", timestamp=int((NOW -
+                    datetime.timedelta(seconds=4)).timestamp() * 1000))]
+            pathlib.Path(str(state) + ".turns.jsonl").write_text(
+                "".join(json.dumps(event) + "\n" for event in events))
+            rows, issues = admission.funding.read_episodes(directory,
+                lambda model: [{"name": "coordinator"}],
+                NOW - datetime.timedelta(hours=1), NOW)
+            self.assertEqual(rows, [])
+            self.assertTrue(issues)
+
+    def test_historical_turn_uses_its_stamped_model_not_the_current_session_model(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = pathlib.Path(directory) / "one.session.json"
+            state.write_text(json.dumps({"model": "changed/model"}))
+            origin = {"reservation": "turn-1", "coordinator": "owner",
+                      "coordinator_state": str(state), "type": "dcfs_turn",
+                      "model": "original/model", "backend": "opencode"}
+            events = [dict(origin, event="start", timestamp=int((NOW -
+                datetime.timedelta(seconds=10)).timestamp() * 1000)),
+                {"type": "step_finish", "timestamp": int((NOW -
+                    datetime.timedelta(seconds=5)).timestamp() * 1000),
+                 "part": {"tokens": {"cache": {"read": 20}}}},
+                dict(origin, event="end", timestamp=int(NOW.timestamp() * 1000))]
+            pathlib.Path(str(state) + ".turns.jsonl").write_text(
+                "".join(json.dumps(event) + "\n" for event in events))
+            rows, issues = admission.funding.read_episodes(directory,
+                lambda model: [{"name": model}],
+                NOW - datetime.timedelta(hours=1), NOW)
+            self.assertEqual(issues, [])
+            self.assertEqual(rows[0]["pools"], ["original/model"])
+
+    def test_measure_cli_reads_linked_stamped_turns_and_worker_usage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            sessions = root / "sessions"
+            sessions.mkdir()
+            state = sessions / "foreman-1.session.json"
+            state.write_text(json.dumps({"model": "coord/model",
+                                         "backend": "opencode"}))
+            def event(kind, seconds, **extra):
+                return dict({"type": kind, "timestamp": int((NOW +
+                    datetime.timedelta(seconds=seconds)).timestamp() * 1000)},
+                    **extra)
+            origin = {"reservation": "turn-1", "coordinator": "owner",
+                      "coordinator_state": str(state), "model": "coord/model",
+                      "backend": "opencode"}
+            events = [event("dcfs_turn", 0, event="start", **origin),
+                event("step_finish", 120,
+                      part={"tokens": {"cache": {"read": 20}}}),
+                event("dcfs_turn", 180, event="end", **origin)]
+            pathlib.Path(str(state) + ".turns.jsonl").write_text(
+                "".join(json.dumps(item) + "\n" for item in events))
+            runs = root / "runs"
+            run = runs / "one"
+            run.mkdir(parents=True)
+            (run / "tokens.json").write_text(json.dumps({
+                "coordinator": "owner", "coordinator_turn": "turn-1",
+                "coordinator_state": str(state), "sessions": [{
+                    "backend": "opencode", "model": "worker/model",
+                    "name": "worker", "duration_s": 60,
+                    "usage": {"cache_read_tokens": 100}}]}))
+            (run / "worker.jsonl").write_text("".join(json.dumps(item) + "\n"
+                for item in [event("step_start", 60),
+                    event("step_finish", 120,
+                          part={"tokens": {"cache": {"read": 100}}})]))
+            pools = root / "pools.toml"
+            pools.write_text('[[pool]]\nname="coordinator"\n'
+                'providers=["coord"]\nkind="weekly"\ntarget=95\n'
+                '[[pool]]\nname="short"\nproviders=["worker"]\n'
+                'kind="weekly"\ntarget=95\n'
+                '[[pool]]\nname="long"\nproviders=["worker"]\n'
+                'kind="weekly"\ntarget=95\n'
+                '[[pool]]\nname="local"\nproviders=["worker"]\n'
+                'window_seconds=0\nconcurrency=1\n')
+            history = root / "history.json"
+            ending = NOW + datetime.timedelta(seconds=300)
+            history.write_text(json.dumps([{"pool": pool,
+                "when": when.isoformat(), "used_pct": points,
+                "resets": RESETS} for pool, rise in (("coordinator", 2),
+                    ("short", 10), ("long", 20))
+                for when, points in ((NOW, 0), (ending, rise))]))
+            out = root / "measurements.json"
+            error = io.StringIO()
+            status = admission.main(["measure", "--sessions", str(sessions),
+                "--runs", str(runs), "--pools", str(pools),
+                "--history", str(history), "--out", str(out),
+                "--now", ending.isoformat()], io.StringIO(), error)
+            self.assertEqual((status, error.getvalue()), (0, ""))
+            body = json.loads(out.read_text())
+            sample, = body["funding"]["samples"]
+            self.assertEqual(sample["coordinator_points_per_unit"],
+                             {"coordinator": 2})
+            self.assertEqual(sample["worker_costs"], {
+                "short": 10, "long": 20, "local": 0})
+            self.assertIsNone(sample["points_per_dependent_point"][
+                "coordinator"]["local"])
 
 
 if __name__ == "__main__":

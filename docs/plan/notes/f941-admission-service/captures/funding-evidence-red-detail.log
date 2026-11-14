@@ -1,0 +1,63 @@
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //tools/agents:admission_test
+-----------------------------------------------------------------------------
+F...E.FE
+======================================================================
+ERROR: test_measure_cli_reads_linked_stamped_turns_and_worker_usage (__main__.FundingMeasurementTest.test_measure_cli_reads_linked_stamped_turns_and_worker_usage)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3398/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1721, in test_measure_cli_reads_linked_stamped_turns_and_worker_usage
+    sample, = body["funding"]["samples"]
+    ^^^^^^^
+ValueError: not enough values to unpack (expected 1, got 0)
+
+======================================================================
+ERROR: test_partial_worker_evidence_invalidates_the_funding_episode (__main__.FundingMeasurementTest.test_partial_worker_evidence_invalidates_the_funding_episode)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3398/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1626, in test_partial_worker_evidence_invalidates_the_funding_episode
+    body = admission.funding.measure([self.episode()], [self.worker()], {
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: measure() got an unexpected keyword argument 'issues'
+
+======================================================================
+FAIL: test_a_turn_end_before_its_last_spend_is_not_a_funding_stamp (__main__.FundingMeasurementTest.test_a_turn_end_before_its_last_spend_is_not_a_funding_stamp)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3398/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1661, in test_a_turn_end_before_its_last_spend_is_not_a_funding_stamp
+    self.assertEqual(rows, [])
+AssertionError: Lists differ: [{'id': 'turn-1', 'state': '/home/russ/Sou[343 chars]nl'}] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+{'id': 'turn-1', 'state': '/home/russ/Sources/dircachefs/lanes/lane-29/.review/tmp/tmpbodm5b0z/one.session.json', 'owner': 'owner', 'pools': ['coordinator'], 'reads': 20, 'service_seconds': 6.0, 'started_at': '2026-11-04T11:59:50+00:00', 'ended_at': '2026-11-04T11:59:56+00:00', 'source': '/home/russ/Sources/dircachefs/lanes/lane-29/.review/tmp/tmpbodm5b0z/one.session.json.turns.jsonl'}
+
++ []
+- [{'ended_at': '2026-11-04T11:59:56+00:00',
+-   'id': 'turn-1',
+-   'owner': 'owner',
+-   'pools': ['coordinator'],
+-   'reads': 20,
+-   'service_seconds': 6.0,
+-   'source': '/home/russ/Sources/dircachefs/lanes/lane-29/.review/tmp/tmpbodm5b0z/one.session.json.turns.jsonl',
+-   'started_at': '2026-11-04T11:59:50+00:00',
+-   'state': '/home/russ/Sources/dircachefs/lanes/lane-29/.review/tmp/tmpbodm5b0z/one.session.json'}]
+
+======================================================================
+FAIL: test_nonfinite_funding_ratio_is_uncertainty_not_serialized_infinity (__main__.FundingMeasurementTest.test_nonfinite_funding_ratio_is_uncertainty_not_serialized_infinity)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3398/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1640, in test_nonfinite_funding_ratio_is_uncertainty_not_serialized_infinity
+    self.assertEqual(body["samples"], [])
+AssertionError: Lists differ: [{'episode': 'turn-1', 'owner': 'owner', '[647 chars]4}}}] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+{'episode': 'turn-1', 'owner': 'owner', 'coordinator_state': '/sessions/one', 'model': 'worker/model', 'unit': 'completed worker session', 'units': 1, 'coordinator_points_per_unit': {'coordinator': 2.0}, 'worker_costs': {'short': 4.94e-322, 'long': 2.0}, 'points_per_dependent_point': {'coordinator': {'short': inf, 'long': 1.0}}, 'coordinator_seconds_per_unit': 10.0, 'worker_service_seconds': 6, 'observed_at': '2026-11-04T12:00:00+00:00', 'read_at': '2026-11-04T12:00:00+00:00', 'source': 'synthetic stamped turn', 'worker_sources': ['synthetic worker usage 100'], 'rates': {'coordinator': {'points_per_read': 0.1}, 'long': {'points_per_read': 0.02}, 'short': {'points_per_read': 5e-324}}}
+
+Diff is 790 characters long. Set self.maxDiff to None to see it.
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.011s
+
+FAILED (failures=2, errors=2)

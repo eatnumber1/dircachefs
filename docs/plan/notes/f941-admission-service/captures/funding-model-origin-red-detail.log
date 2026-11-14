@@ -1,0 +1,23 @@
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //tools/agents:admission_test
+-----------------------------------------------------------------------------
+....F....
+======================================================================
+FAIL: test_historical_turn_uses_its_stamped_model_not_the_current_session_model (__main__.FundingMeasurementTest.test_historical_turn_uses_its_stamped_model_not_the_current_session_model)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3540/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1684, in test_historical_turn_uses_its_stamped_model_not_the_current_session_model
+    self.assertEqual(rows[0]["pools"], ["original/model"])
+AssertionError: Lists differ: ['changed/model'] != ['original/model']
+
+First differing element 0:
+'changed/model'
+'original/model'
+
+- ['changed/model']
++ ['original/model']
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.011s
+
+FAILED (failures=1)

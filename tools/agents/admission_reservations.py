@@ -107,7 +107,7 @@ def measured_coverage(body, pool, now):
 TURN_GAP_SECONDS = 120
 
 
-def measure(history, logs, now, gap_seconds=TURN_GAP_SECONDS):
+def measure(history, logs, now, gap_seconds=TURN_GAP_SECONDS, rate_logs=None):
     """The cost measurements (`version: 1`) of the logged turns: per pool,
     the points a cached read costs, fitted over the meter's reading
     intervals, and a `turn/cold` sample for each logged turn at that rate.
@@ -123,14 +123,20 @@ def measure(history, logs, now, gap_seconds=TURN_GAP_SECONDS):
     interval has no rate and no sample: unknown cost is no evidence."""
     rates = {}
     samples = []
-    for pool, sessions in sorted(logs.items()):
+    rate_logs = rate_logs or {}
+    for pool in sorted(set(logs) | set(rate_logs)):
+        sessions = logs.get(pool, {})
         reads = sorted((when, count) for events in sessions.values()
                        for when, kind, count in events if kind == "finish")
+        reads += [(when, count) for events in rate_logs.get(pool, {}).values()
+                  for when, kind, count in events if kind == "finish"]
         rows = sorted((row for row in history if row.get("pool") == pool
-                       and points(row.get("used_pct")) and row.get("resets")),
+                       and points(row.get("used_pct")) and row.get("resets")
+                       and instant(row["when"]) <= now),
                       key=lambda row: instant(row["when"]))
         rise = read_total = unlogged = 0.0
         intervals = 0
+        fitted = []
         for older, newer in zip(rows, rows[1:]):
             gained = newer["used_pct"] - older["used_pct"]
             if newer["resets"] != older["resets"] or gained < 0:
@@ -142,13 +148,16 @@ def measure(history, logs, now, gap_seconds=TURN_GAP_SECONDS):
                 rise += gained
                 read_total += read
                 intervals += 1
+                fitted.append({"from": older["when"], "to": newer["when"],
+                               "resets": newer["resets"], "rise": gained,
+                               "reads": read})
             else:
                 unlogged += gained
         if read_total <= 0:
             continue
         rate = rise / read_total
         rates[pool] = {"points_per_read": rate, "intervals": intervals,
-                       "unlogged_rise": unlogged}
+                       "unlogged_rise": unlogged, "interval_sources": fitted}
         for label, events in sorted(sessions.items()):
             for turn in turns(sorted(events), gap_seconds):
                 first, last = turn[0][0], turn[-1][0]

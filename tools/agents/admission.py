@@ -56,6 +56,7 @@ import api_credit  # noqa: E402
 import admission_reservations  # noqa: E402
 import admission_policy  # noqa: E402
 import admission_dependencies as dependencies  # noqa: E402
+import admission_funding as funding  # noqa: E402
 import model_chain  # noqa: E402
 import priority_class  # noqa: E402
 
@@ -818,6 +819,8 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
         "measure", help="write the cost measurements of the logged turns")
     measure.add_argument("--sessions", default=DEFAULT_SESSIONS,
                          help="the coordinator sessions and their turn logs")
+    measure.add_argument("--runs", default=DEFAULT_RUNS,
+                         help="worker usage linked to stamped funding episodes")
     measure.add_argument("--pools", default=os.environ.get(
         "DCFS_POOLS", DEFAULT_POOLS))
     measure.add_argument("--history", default=DEFAULT_HISTORY)
@@ -852,7 +855,35 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
             pools = read_pools(args.pools)
             history = read_history(args.history)
             logs = turn_logs(expand(args.sessions), pools, now)
-            body = admission_reservations.measure(history, logs, now)
+            workers, worker_logs, worker_issues = funding.read_workers(
+                expand(args.runs), lambda model: pools_of(model, pools),
+                now - MEASURE_SPAN, now)
+            body = admission_reservations.measure(
+                history, logs, now, rate_logs=worker_logs)
+            episodes, episode_issues = funding.read_episodes(
+                expand(args.sessions), lambda model: pools_of(model, pools),
+                now - MEASURE_SPAN, now)
+            strict_logs = funding.rate_logs(episodes)
+            for pool, labels in worker_logs.items():
+                strict_logs.setdefault(pool, {}).update(labels)
+            funding_rates = admission_reservations.measure(
+                history, {}, now, rate_logs=strict_logs)["rates"]
+            calibration = dict(funding_rates)
+            for pool in pools:
+                if pool.get("window_seconds") == 0:
+                    funding_rates[pool["name"]] = {
+                        "points_per_read": 0, "source": "zero-window service; "
+                        "funding unit is a completed worker session, "
+                        "not points"}
+            body["funding"] = funding.measure(
+                episodes, workers, funding_rates, now,
+                issues=worker_issues + episode_issues)
+            body["funding"]["calibration"] = calibration
+            body["funding"]["sources"] = {
+                "history": expand(args.history),
+                "sessions": expand(args.sessions),
+                "runs": expand(args.runs), "read_at": now.isoformat(),
+                "rate_calibration": "funding.calibration.*.interval_sources"}
             # A cost fit does not establish meter coverage. Keep separately
             # cited calibrations across refreshes, but never invent one from
             # a points-per-read sample (Main 374, F949).

@@ -1311,7 +1311,13 @@ class Turn:
                     try:
                         with open(self.files.turns, "a",
                                   encoding="utf-8") as record:
-                            record.write(turn_mark("start"))
+                            origin = {
+                                "reservation": self.env.get("DCFS_TURN_RESERVATION"),
+                                "coordinator": self.env.get("DCFS_COORDINATOR"),
+                                "coordinator_state": self.files.state,
+                                "model": self.state["model"],
+                                "backend": self.backend}
+                            record.write(turn_mark("start", **origin))
                             record.flush()
                             for line in cli.stdout:
                                 record.write(line)
@@ -1333,7 +1339,7 @@ class Turn:
                             # exited.
                             cli.wait()
                             record.write(turn_mark(
-                                "end", returncode=cli.returncode))
+                                "end", returncode=cli.returncode, **origin))
                     except BaseException:
                         # Popen.__exit__ waits for the CLI, which a held
                         # wakeup keeps alive.
