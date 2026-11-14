@@ -42,14 +42,11 @@ repeat them. The table is the one in `AGENTS.md`, "Read before you start".
    [`rule-every-finding-blocks`](/docs/rules/process/every-finding-blocks.md):
    one finding or remark per line, or the single line `none`; no grades and
    no verdict.
-3. No verdict: the tooling derives MERGE exactly when the block has no
-   findings (rows F902 and F903). Until `record-run` derives it, the brief
-   asks for the line it reads, alone on the report's last line:
-   `VERDICT: MERGE` exactly when the block has no findings, else
-   `VERDICT: FIX`. For a deciding run the launcher runs
-   `review_verdict.py note-run` before the review and `record-run` after it;
-   which other lines make it record nothing is in `tools/agents/README.md`
-   ("record-run").
+3. The verdict line of the transition in `rule-every-finding-blocks`, alone
+   on the report's last line, for a deciding run only. For a deciding run
+   the launcher runs `review_verdict.py note-run` before the review and
+   `record-run` after it; which other lines make it record nothing is in
+   `tools/agents/README.md` ("record-run").
 
 **Reading the report.** Treat a finding as a lead until you have read the
 cited line. Send each fix back with its file:line and the concrete fix

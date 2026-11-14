@@ -182,8 +182,9 @@ the rule is applied from this file.
    for on 2026-10-12; `dcfs-code-reviewer` existed only in the temporary
    orchestrator's harness), which enforces `AGENTS.md`, `docs/style.md` (including section 1.9's
    Comments & Documentation Standards), Abseil Tips of the Week, and the
-   project invariants before giving an APPROVAL. The orchestrator runs the
-   step's tests and the tier russ expects for the phase (see "Running tests").
+   project invariants before the tooling derives a MERGE from its
+   findings. The orchestrator runs the step's tests and the tier russ
+   expects for the phase (see "Running tests").
    Each round's verdict is recorded by tree with `review_verdict.py record`,
    and land and merge_lane refuse a branch whose final tree has none that
    passes or no `dcfs-style-reviewer` verdict, whatever the size of the
@@ -277,7 +278,7 @@ the rule is applied from this file.
    3. Fixes are follow-up commits in the slice; each round reviews the
       whole slice, not only the fix (Main, 2026-11-05). The same implementer
       is resumed with `SendMessage` for the next slice. Reviews of docs and
-      code alike continue until a round finds nothing on the final tree, or
+      code alike continue until a round has no findings on the final tree, or
       the reviewer of record confirms a round's fixes as FIXES-APPLIED
       ([every finding blocks](/docs/rules/process/every-finding-blocks.md));
       any other change needs another round (russ, 2026-11-05: "Also I want to
@@ -1790,6 +1791,13 @@ its observability merged.
   contract-claim, status-handling, naming, test-shape, commit-hygiene, docs,
   style-other), mechanizable (checked|could|no) and outcome, filled when the
   finding is recorded.
+
+  (Church's reading, under [every finding
+  blocks](/docs/rules/process/every-finding-blocks.md):) the severity column
+  holds `blocker` for a finding and `remark` for a remark, the values
+  `review_findings.py` accepts once row F903 lands; the recorder maps a finding
+  to `blocker`, and no reviewer writes it. Until F903 lands a remark is not
+  recorded. Rows recorded before that rule keep their grades as history.
 - **Every finding blocks: a review writes findings and remarks, with no grades
   and no verdict** (russ, 2026-11-12, relayed by Main: "I agree though severity
   should be binary, but I'm not sure there should ever be any non-blocking
@@ -1802,8 +1810,8 @@ its observability merged.
   (2026-11-12 and 2026-11-13, messages 449 and 468):
 
   - The only two words are finding and remark. No grade is written (blocker,
-    must, should, nit, severity, suggestion, optional, advisory), and no praise
-    or summary of the change.
+    must, should, nit, severity, suggestion, optional, advisory), and the
+    findings block holds no praise; the verified-correct list stays above it.
   - A finding is a rule the change breaks, a defect in behaviour (code that
     does not do what its contract, its test or the backing says; Main's ruling
     for the screens, 2026-11-13, row F872), or a comment the reviewer marks
@@ -1811,14 +1819,19 @@ its observability merged.
     fields separated by ` | ` and no leading word: file:line (the file alone
     where the finding has no line, such as a missing test), then the rule it
     breaks, the wrong behaviour or the comment, then the fix. A blocking
-    comment no rule covers is a candidate rule: the reviewer also asks russ,
-    so that his answer becomes one.
+    comment no rule covers is a candidate rule: the orchestrator weighs it as
+    one and brings russ only what will recur and no rule settles.
   - A remark is a comment the reviewer decides does not block. It never names
     a broken rule and needs no fix: `remark | file:line | the remark`.
   - The reviewer states no verdict. The tooling derives it: MERGE exactly when
     the review has no findings (`review_verdict.py record` and `slice_score.py`
     alike). A review with neither findings nor remarks is the single line
     `none`.
+    (Church's reading, until row F902 lands:) a deciding run's brief asks for
+    one last line, `VERDICT: MERGE` exactly when the block has no findings,
+    else `VERDICT: FIX`, because `review_verdict.py record-run` reads it; it is
+    the derivation written out, not a judgement, and a screen brief never asks
+    for it.
   - A tree that applies exactly a round's fixes is recorded as FIXES-APPLIED
     once the reviewer of record, in a delta read, checks every fix against its
     finding and reviews every line changed since the reviewed tree, because a
@@ -1826,14 +1839,6 @@ its observability merged.
     full round. FIXES-APPLIED replaces NITS-FIXED, and MERGE-AFTER-FIXES is
     retired.
   - Correctness and style stay separate seats, each held to this rule.
-
-  (Church's reading, not russ's or Main's words:) the ledger keeps its columns
-  for trends ([track review
-  findings](/docs/rules/process/track-review-findings.md)): the rule and
-  file:line come from the finding, category and mechanizable are filled when it
-  is recorded, outcome at merge, and the severity column holds `blocker` for a
-  finding and `remark` for a remark until the grammar drops it; rows recorded
-  before this rule keep their grades as history.
 
   Why: on 2026-11-12 Argon found two planted bugs, filed them as "nit" and said
   MERGE, and no document defined the grades. On the corpus-3 screen the same

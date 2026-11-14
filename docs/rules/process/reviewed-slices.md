@@ -40,7 +40,7 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
    3. Fixes are follow-up commits in the slice; each round reviews the
       whole slice, not only the fix (Main, 2026-11-05). The same implementer
       is resumed with `SendMessage` for the next slice. Reviews of docs and
-      code alike continue until a round finds nothing on the final tree, or
+      code alike continue until a round has no findings on the final tree, or
       the reviewer of record confirms a round's fixes as FIXES-APPLIED
       ([every finding blocks](/docs/rules/process/every-finding-blocks.md));
       any other change needs another round (russ, 2026-11-05: "Also I want to

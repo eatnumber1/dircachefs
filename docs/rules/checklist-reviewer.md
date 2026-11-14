@@ -1,9 +1,9 @@
 # Checklist for the reviewer
 
-Run this before you report, with the diff and the step text in
-front of you. A no is a finding, ranked and cited like any other; a yes you
-did not check is a "suspect", not a "verified". The rules live where the
-links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
+Run this before you report, with the diff and the step text in front of you. A
+no is a finding, cited and given its fix like any other; a yes you did not check
+is a "suspect", not a "verified". The rules live where the links go; the
+[indexes](/docs/rules/agents/rule-index.md) list the rest.
 
 1. Does the first commit of the slice hold only tests, and does the quoted
    run show them failing on the unchanged code, with no test weakened?

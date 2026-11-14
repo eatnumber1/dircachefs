@@ -35,3 +35,10 @@ category (correctness, test-gap, model-gap, dead-code, comment-accuracy,
 contract-claim, status-handling, naming, test-shape, commit-hygiene, docs,
 style-other), mechanizable (checked|could|no) and outcome, filled when the
 finding is recorded.
+
+(Church's reading, under [every finding
+blocks](/docs/rules/process/every-finding-blocks.md):) the severity column
+holds `blocker` for a finding and `remark` for a remark, the values
+`review_findings.py` accepts once row F903 lands; the recorder maps a finding
+to `blocker`, and no reviewer writes it. Until F903 lands a remark is not
+recorded. Rows recorded before that rule keep their grades as history.

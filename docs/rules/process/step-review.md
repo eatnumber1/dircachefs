@@ -22,8 +22,9 @@ index_with: dispatch-prompt
    for on 2026-10-12; `dcfs-code-reviewer` existed only in the temporary
    orchestrator's harness), which enforces `AGENTS.md`, `docs/style.md` (including section 1.9's
    Comments & Documentation Standards), Abseil Tips of the Week, and the
-   project invariants before giving an APPROVAL. The orchestrator runs the
-   step's tests and the tier russ expects for the phase (see "Running tests").
+   project invariants before the tooling derives a MERGE from its
+   findings. The orchestrator runs the step's tests and the tier russ
+   expects for the phase (see "Running tests").
    Each round's verdict is recorded by tree with `review_verdict.py record`,
    and land and merge_lane refuse a branch whose final tree has none that
    passes or no `dcfs-style-reviewer` verdict, whatever the size of the

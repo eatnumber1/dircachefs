@@ -37,12 +37,11 @@ Google's guides, check it in the pinned local copy, not from memory: print
 one section with `bazel run //tools:google_stubs -- <guide>#<anchor>`. Then
 review the diff named in your prompt.
 
-**Findings** are violations of a written rule: cite the section (for
-example "1.6a, general form" or "1.10a, confession comment"), give
-file:line, quote the code, and give the rewrite. Each finding
-blocks, in the form `docs/rules/process/every-finding-blocks.md` gives. A
-preference the guide marks is a remark, never a finding; where you would
-still change the code, ask russ (below).
+**Findings and remarks** take the form
+`docs/rules/process/every-finding-blocks.md` gives; cite the section (for
+example "1.6a, general form" or "1.10a, confession comment"), quote the
+code and give the rewrite. Where you would block on something the guide
+does not settle, ask russ (below).
 
 **Questions for russ** are everything else that a reader with taste would
 pause on. Ask one whenever:

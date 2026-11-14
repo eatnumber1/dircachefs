@@ -31,9 +31,8 @@ Before you report, run `docs/rules/checklist-reviewer.md` on
 the diff (`docs/rules/agents/end-of-work-checklists.md`); a no is a
 finding.
 
-Report each finding as `docs/rules/process/every-finding-blocks.md` says:
-file:line, the rule it breaks or the concrete wrong behaviour, and the fix;
-no grades and no verdict. Separate what you verified from what
+Report findings and remarks in the form
+`docs/rules/process/every-finding-blocks.md` gives. Separate what you verified from what
 you suspect. Say plainly when you found nothing.
 
 End every report with the findings block `docs/plan/process.md` describes
