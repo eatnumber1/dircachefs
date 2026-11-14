@@ -1,0 +1,9 @@
+FAIL: //tools:repo_shape_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/repo_shape_test/test.log)
+FAIL: //tools/agents:admission_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log)
+//tools:repo_shape_test                                                  FAILED in 21.0s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/repo_shape_test/test.log
+//tools/agents:admission_test                                            FAILED in 1.0s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log
+
+Executed 22 out of 180 tests: 178 tests pass and 2 fail locally.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

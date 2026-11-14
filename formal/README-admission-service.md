@@ -112,9 +112,11 @@ a pure predicate against the last meter alone is not a reservation ledger.
 The parameter proof does not manufacture production cost or duration
 bounds. `tools/agents/admission.py:cost_estimate` explicitly supplies an
 estimate, not a bound. `tools/agents/foreman_session.py:Turn` runs a backend
-turn without enforcing a maximum service duration. Before claiming the
-production wait guarantee, its workload, dispatch and reservation contract
-must satisfy the hypotheses above. These are not optional proof details.
+turn without enforcing a maximum service duration. Main message 369 permits
+only a conditional production guarantee in this slice: record and report
+service, demand and dispatch breaches with bound, excess and turn/job owner;
+do not preempt a running turn. F946 tracks resumable service and preemption
+for a separate model before code. These are not optional proof details.
 
 The operational blocker is therefore structural, not a request to invent
 wait numbers: a declaration of finite service cannot bound an uncapped
@@ -123,3 +125,31 @@ the operational wait guarantee must explicitly be conditional on that
 external contract. A finite observer interval is likewise not proof that
 the observer completes on time. No new production exception or preemption
 policy is silently introduced by this model.
+
+## Required cross-pool extension and persistent-demand gap
+
+Main messages 367-369 require one quota model, windows including zero, with
+conservation over eligible pools and their dependencies. This single-pool
+model does **not** yet establish that property. Job-to-job inheritance does
+not by itself express that spending a worker pool needs a coordinator turn
+on a different pool. The extension must carry available spend and expiry
+claims backward to that prerequisite, charging each job's own pool.
+
+`MC_admission_persistent.tla:PersistentClass1DemandServed` is an explicitly
+failing assertion for a finite prefix of continuous class-1 saturation:
+each service slot receives another class-1 job while a class-3 watcher
+waits. `PersistentDemandExcluded` checks that the finite-burst envelope
+excludes this workload. Its expected counterexample names the gap instead
+of silently using the conditional theorem to claim watcher liveness.
+The fixture bound is in abstract slots, not seconds or a production default.
+Main message 370 closes that question: unrelated lower-priority work may
+wait indefinitely under a pool filled by preferred work. No entitlement
+or aging mechanism is wanted. P1 conservation and P2 order under scarcity
+replace this class-wide wait promise as top-level production properties;
+see `README-admission-quota-reference.md` for the bounded reference update.
+
+The former claim that F515 supplied a watcher wait bound was incorrect.
+Its hour originated as Main's idle-flag threshold, not russ's admission
+guarantee. No numerical wait defaults follow from it or from the withdrawn
+shortest-window premise. Any production wait bound must be derived from
+the feasible workload and quota windows.

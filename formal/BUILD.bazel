@@ -33,6 +33,76 @@ MODEL = [
 ] + DCFS_MODULES
 
 # Horizon-aware admission: expected counterexamples precede policy changes.
+tlc_test(
+    name = "known_bug_admission_quota_withhold_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_quota_withhold.cfg",
+    spec = "MC_admission_quota_reference.tla",
+    srcs = ["admission_quota_reference.tla"],
+    expect_violation = "Invariant P1Conservation is violated",
+)
+
+tlc_test(
+    name = "known_bug_admission_quota_priority_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_quota_priority.cfg",
+    spec = "MC_admission_quota_reference.tla",
+    srcs = ["admission_quota_reference.tla"],
+    expect_violation = "Invariant P2ScarcityOrder is violated",
+)
+
+[
+    tlc_test(
+        name = "admission_quota_reference%s_test" % suffix,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_admission_quota_reference%s.cfg" % suffix,
+        spec = "MC_admission_quota_reference.tla",
+        srcs = ["admission_quota_reference.tla"],
+    )
+    for suffix in ["", "_zero", "_unit", "_routes", "_scarce"]
+]
+
+[
+    tlc_test(
+        name = "admission_pool_service%s_test" % suffix,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_admission_pool_service%s.cfg" % suffix,
+        spec = "MC_admission_pool_service.tla",
+        srcs = ["admission_pool_service.tla"],
+    )
+    for suffix in ["", "_zero"]
+]
+
+tlc_test(
+    name = "known_bug_admission_pool_service_blind_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_pool_service_blind.cfg",
+    spec = "MC_admission_pool_service.tla",
+    srcs = ["admission_pool_service.tla"],
+    expect_violation = "Invariant DependencyConservation is violated",
+)
+
+tlc_test(
+    name = "known_bug_admission_persistent_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_service_persistent.cfg",
+    spec = "MC_admission_persistent.tla",
+    srcs = ["admission_service.tla"],
+    expect_violation = "Invariant PersistentClass1DemandServed is violated",
+)
+
 [
     tlc_test(
         name = "admission_service%s_test" % suffix,

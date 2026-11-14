@@ -1,0 +1,151 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_summary=detailed //formal:admission_persistent_red_test; captured its test log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-14 (header collected 2026-11-14T05:29:53-08:00)
+---
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //formal:admission_persistent_red_test
+-----------------------------------------------------------------------------
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 117 and seed -2203467862354444579 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/403/execroot/_main/_tmp/0502f2f34eaabbb4a0a79ee7b81fee65/tlc/MC_admission_persistent.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/403/execroot/_main/_tmp/0502f2f34eaabbb4a0a79ee7b81fee65/tlc/admission_service.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/403/execroot/_main/_tmp/0502f2f34eaabbb4a0a79ee7b81fee65/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/403/execroot/_main/_tmp/0502f2f34eaabbb4a0a79ee7b81fee65/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/403/execroot/_main/_tmp/0502f2f34eaabbb4a0a79ee7b81fee65/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/403/execroot/_main/_tmp/0502f2f34eaabbb4a0a79ee7b81fee65/tmp/TLC.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/403/execroot/_main/_tmp/0502f2f34eaabbb4a0a79ee7b81fee65/tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module admission_service
+Semantic processing of module MC_admission_persistent
+Starting... (2026-11-14 12:53:15)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-14 12:53:15.
+Error: Invariant PersistentClass1DemandServed is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ active = {}
+/\ now = 0
+/\ dispatchDelay = 0
+/\ remaining = (-1 :> 1 @@ 0 :> 1 @@ 1 :> 1 @@ 2 :> 1 @@ 3 :> 1 @@ 4 :> 1 @@ 5 :> 1 @@ 6 :> 1)
+/\ finishes = ( -1 :> -1 @@
+  0 :> -1 @@
+  1 :> -1 @@
+  2 :> -1 @@
+  3 :> -1 @@
+  4 :> -1 @@
+  5 :> -1 @@
+  6 :> -1 )
+/\ reserved = 0
+/\ starts = ( -1 :> -1 @@
+  0 :> -1 @@
+  1 :> -1 @@
+  2 :> -1 @@
+  3 :> -1 @@
+  4 :> -1 @@
+  5 :> -1 @@
+  6 :> -1 )
+
+State 2: <Launch line 82, col 5 to line 91, col 45 of module admission_service>
+/\ active = {0}
+/\ now = 0
+/\ dispatchDelay = 0
+/\ remaining = (-1 :> 1 @@ 0 :> 1 @@ 1 :> 1 @@ 2 :> 1 @@ 3 :> 1 @@ 4 :> 1 @@ 5 :> 1 @@ 6 :> 1)
+/\ finishes = ( -1 :> -1 @@
+  0 :> -1 @@
+  1 :> -1 @@
+  2 :> -1 @@
+  3 :> -1 @@
+  4 :> -1 @@
+  5 :> -1 @@
+  6 :> -1 )
+/\ reserved = 1
+/\ starts = ( -1 :> -1 @@
+  0 :> 0 @@
+  1 :> -1 @@
+  2 :> -1 @@
+  3 :> -1 @@
+  4 :> -1 @@
+  5 :> -1 @@
+  6 :> -1 )
+
+State 3: <Tick line 94, col 5 to line 107, col 37 of module admission_service>
+/\ active = {}
+/\ now = 1
+/\ dispatchDelay = 0
+/\ remaining = (-1 :> 1 @@ 0 :> 0 @@ 1 :> 1 @@ 2 :> 1 @@ 3 :> 1 @@ 4 :> 1 @@ 5 :> 1 @@ 6 :> 1)
+/\ finishes = ( -1 :> -1 @@
+  0 :> 1 @@
+  1 :> -1 @@
+  2 :> -1 @@
+  3 :> -1 @@
+  4 :> -1 @@
+  5 :> -1 @@
+  6 :> -1 )
+/\ reserved = 1
+/\ starts = ( -1 :> -1 @@
+  0 :> 0 @@
+  1 :> -1 @@
+  2 :> -1 @@
+  3 :> -1 @@
+  4 :> -1 @@
+  5 :> -1 @@
+  6 :> -1 )
+
+State 4: <Launch line 82, col 5 to line 91, col 45 of module admission_service>
+/\ active = {1}
+/\ now = 1
+/\ dispatchDelay = 0
+/\ remaining = (-1 :> 1 @@ 0 :> 0 @@ 1 :> 1 @@ 2 :> 1 @@ 3 :> 1 @@ 4 :> 1 @@ 5 :> 1 @@ 6 :> 1)
+/\ finishes = ( -1 :> -1 @@
+  0 :> 1 @@
+  1 :> -1 @@
+  2 :> -1 @@
+  3 :> -1 @@
+  4 :> -1 @@
+  5 :> -1 @@
+  6 :> -1 )
+/\ reserved = 2
+/\ starts = ( -1 :> -1 @@
+  0 :> 0 @@
+  1 :> 1 @@
+  2 :> -1 @@
+  3 :> -1 @@
+  4 :> -1 @@
+  5 :> -1 @@
+  6 :> -1 )
+
+State 5: <Tick line 94, col 5 to line 107, col 37 of module admission_service>
+/\ active = {}
+/\ now = 2
+/\ dispatchDelay = 0
+/\ remaining = (-1 :> 1 @@ 0 :> 0 @@ 1 :> 0 @@ 2 :> 1 @@ 3 :> 1 @@ 4 :> 1 @@ 5 :> 1 @@ 6 :> 1)
+/\ finishes = ( -1 :> -1 @@
+  0 :> 1 @@
+  1 :> 2 @@
+  2 :> -1 @@
+  3 :> -1 @@
+  4 :> -1 @@
+  5 :> -1 @@
+  6 :> -1 )
+/\ reserved = 2
+/\ starts = ( -1 :> -1 @@
+  0 :> 0 @@
+  1 :> 1 @@
+  2 :> -1 @@
+  3 :> -1 @@
+  4 :> -1 @@
+  5 :> -1 @@
+  6 :> -1 )
+
+5 states generated, 5 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 5.
+The average outdegree of the complete state graph is 1 (minimum is 1, the maximum 1 and the 95th percentile is 1).
+Finished in 01s at (2026-11-14 12:53:15)
+tlc_test: TLC exited with status 12
+tlc_test: FAIL: expected TLC to find no error

@@ -1,0 +1,11 @@
+//formal:admission_pool_service_test                                     PASSED in 1.7s
+    PASSED  .formal/admission_pool_service_test.sh (0.0s)
+//formal:admission_pool_service_zero_test                                PASSED in 1.7s
+    PASSED  .formal/admission_pool_service_zero_test.sh (0.0s)
+//formal:known_bug_admission_persistent_test                             PASSED in 1.8s
+    PASSED  .formal/known_bug_admission_persistent_test.sh (0.0s)
+//formal:known_bug_admission_pool_service_blind_test                     PASSED in 1.8s
+    PASSED  .formal/known_bug_admission_pool_service_blind_test.sh (0.0s)
+Test cases: finished with 4 passing, 0 skipped and 0 failing out of 4 test cases
+
+Executed 4 out of 4 tests: 4 tests pass.

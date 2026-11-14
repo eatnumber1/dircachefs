@@ -1,7 +1,8 @@
 # F941 admission service: work record
 
-Scope: the first production fairness slice after landed F892, without
-soonest-expiring-pool placement or e414fea00. Allocated by
+Scope: the first production fairness slice after landed F892. Main message
+369 includes cross-pool dependency conservation in this slice; unrelated
+placement optimizations and e414fea00 remain separate. Allocated by
 `f-number allocate`; branch `admission-bounded-wait` starts from current main.
 
 ## Failing first
@@ -60,9 +61,13 @@ The preceding `model-suite.log` run failed the documentation shape check;
 it is retained as a failed run, not passing evidence. The production
 regressions remain intentionally red; this is not a production-ready tip.
 
-Parameter sourcing: F515 supplies the watcher one-hour liveness purpose;
-other class waits and hard service/cost/dispatch bounds remain unsourced
-in F941 rather than invented. The next implementation must preserve
+Parameter sourcing correction (Main 364-367): the hour in F515 is Main's
+idle-flag threshold, not an admission-wait bound set by russ.
+`MaximumWatcherWaitSeconds = 3600` remains unsourced as a wait bound;
+the subsequently proposed class waits were withdrawn. There is no review
+by russ to choose these values. Waits must be derived from feasible work,
+service, dispatch and quota windows, not chosen constants. The next
+implementation must preserve
 original queue age and reconcile outstanding reservations, not treat
 point estimates as hard bounds or reset waiting time on each refusal.
 
@@ -85,11 +90,100 @@ and inbox files while a Claude/agy turn may still run, so that approach
 would lose inherited identity in the real lifecycle. Passing isolated
 tests would not establish the requested outcome.
 
-Before calling the live system bounded, its contract must be explicit:
-either enforce finite resumable service/resource quanta, or scope the
-operational guarantee to externally satisfied finite service, demand and
-dispatch envelopes. No timeout, preemption policy, magic maximum cost,
-class promotion or age-based exemption was silently added. The conditional
-parametric proof above does not assert those production premises are true.
+Main message 369 resolves this: the production guarantee is conditional
+on explicit finite service, demand and dispatch bounds. A breach records
+and reports the bound, excess and turn/job owner. There is no preemption
+in this slice; resumable service and preemption are tracked in F946 for a
+separate model before code. No timeout, magic maximum cost, class promotion
+or age-based exemption was authorized. Main message 370 subsequently
+closes the priority question: unrelated lower-priority work may wait
+indefinitely if higher work fills its pool. Conservation across quota
+dependencies, not class-wide bounded wait, is the slice's top-level intent.
+A coordinator turn must carry the work and expiring-quota claims it unlocks.
+The old finite-burst theorem remains conditional historical evidence, not
+the production acceptance property.
+
+## P1/P2 production scope after Main message 370
+
+The smallest production path is queued work, its prerequisite coordinator
+or review/land turns, eligible quota windows and claims, shared own-pool
+reservations, admission, execution and reconciliation. A prerequisite
+inherits the work's priority and the available spend and expiry it unlocks.
+Pace refusal needs evidence that the refused quota will still be spent
+before expiry; current burn alone is not that evidence. Admit fit surplus
+work without regard to its lower priority, while preserving preferred
+spend under actual scarcity. Exempt work consumes the same shared budget.
+
+The class table remains a temporary fallback priority input, not a reserved
+share or coordinator-wide exemption. F948 replaces coordinator classes
+with priority from the concrete work. No aging or chosen wait constants
+are added. Any turn bound is derived from the quota-unlocking dependency
+schedule; unrelated lower-priority service has no unconditional promise.
+
+Main message 371 identifies the denied write as a local capture copied
+with Bazel's read-only mode and authorizes rewriting it. The three copied
+test logs were rewritten with headers, leaving the captured output intact;
+no permissions outside the lane were changed.
+
+## P1/P2 model chunk
+
+F948 is allocated and written. `admission_quota_reference.tla` now gives
+an independent finite schedule reference with repeated quota windows,
+zero-length instantaneous opportunities, arrivals, complete cross-pool
+dependencies, slot occupancy and jointly feasible alternative routes.
+Separate real counterexamples exercise withholding fit lower-priority
+work (P1) and ignoring preferred work when quota is scarce (P2).
+
+The reference is intentionally not presented as a production algorithm:
+it sees input arrivals in advance. Its P1 oracle is Pareto conservation
+over pool/window spend; conflicting expiry tradeoffs still need explicit
+ordering, and continuous consumption needs correspondence to provider
+meters. Those limits are stated in its README. No class-wide wait guarantee
+or production entitlement was added. Accounting, online admission and
+breach reporting remain unfinished; this chunk is not at GATE.
+
+The whole formal suite, repository-shape check and inbox suite pass:
+
+```capture=docs/plan/notes/f941-admission-service/captures/quota-chunk-checks.log
+Executed 13 out of 712 tests: 712 tests pass.
+```
+
+The full fast tooling run is **not** green: its sole failure is the
+existing red-first exempt-cost accounting regression; production admission
+has not yet implemented shared reservations. The capture-header check now
+passes. The run is retained rather than reported as a passing style gate:
+
+```capture=docs/plan/notes/f941-admission-service/captures/tools-chunk-checks.log
+Executed 14 out of 180 tests: 179 tests pass and 1 fails locally.
+```
+
+Coder checklist: red-first evidence and exact expected counterexamples
+are retained; no assertions were weakened, no timers or retries added,
+and the coverage baseline is unchanged. The production path remains
+incomplete, so full-green tooling, new production error-path coverage,
+online correspondence and final review are not claimed for this chunk.
+
+## Transport continuation after Main message 369
+
+The earlier acknowledgment regression replaced `Turn.run` but omitted
+that method's setup of `DCFS_DISPATCHER_STATE`. Its failure on the draft
+implementation was therefore not evidence that the real CLI lost its
+session. The replacement now supplies the session exactly as `Turn.run`
+does. The corrected test still fails on the old sender lookup:
+
+```capture=docs/plan/notes/f941-admission-service/captures/inheritance-fixture-red-test.log
+AssertionError: Lists differ: ['church'] != ['gray']
+```
+
+With `sender_of_environment` reusing `foreman.run_coordinator` after
+checking session registration, the full inbox suite passes:
+
+```capture=docs/plan/notes/f941-admission-service/captures/transport-green.log
+Executed 1 out of 1 test: 1 test passes.
+```
+
+This also checks the original queue-age regression. It does not establish
+production bounded wait or shared reservations. The draft remains local
+until the full slice's model, accounting, breach reporting and checks pass.
 
 Delegated: none; no worker jobs started or given a deciding bypass.
