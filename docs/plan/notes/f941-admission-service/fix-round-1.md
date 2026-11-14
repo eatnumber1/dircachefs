@@ -6,7 +6,9 @@ One line per finding; status is `todo`, `done <commit or note>` or
 
 ## Rules (399)
 
-- R1 pacing removal is a rule change: Main.
+- R1 pacing removal is a rule change: Main: F958 rewrites
+  pace-claude-quota and spend-perishable-quota, and lands straight after
+  F941 (Hamming 414).
 - R2 chain cells: seat in a leaf pool, multi-window seat, live-structure
   inventory in README-admission-quota-reference.md: done 46ace4030.
 - R3 README-admission-quota-reference.md:17-19 wording: done 46ace4030.

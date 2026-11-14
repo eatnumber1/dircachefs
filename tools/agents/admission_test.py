@@ -86,6 +86,24 @@ class CeilingTest(unittest.TestCase):
             self.assertAlmostEqual(
                 admission.pool_target(pool, resets, now), want, msg=left)
 
+    def test_a_local_pool_without_ramp_keys_takes_the_seeds(self):
+        # A local pools file replaces the seed's pool list whole; the ramp
+        # (Main 411) must still reach the Claude week of russ's own file.
+        with tempfile.TemporaryDirectory() as home:
+            path = os.path.join(home, "pools.toml")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write('[[pool]]\nname = "Claude week"\nkind = "weekly"\n'
+                        'providers = ["claude"]\ntarget = 95\n'
+                        'reserve = 10\n'
+                        '[[pool]]\nname = "Flat"\nkind = "weekly"\n'
+                        'providers = ["other"]\nramp_hours = 0\n')
+            pools = {pool["name"]: pool for pool in admission.read_pools(path)}
+        self.assertEqual((pools["Claude week"]["ramp_hours"],
+                          pools["Claude week"]["ramp_target"],
+                          pools["Claude week"]["reserve"]), (24, 99, 10))
+        self.assertEqual(pools["Flat"]["ramp_hours"], 0)
+        self.assertNotIn("ramp_target", pools["Flat"])
+
     def test_a_pool_without_a_reserve_keeps_its_target(self):
         self.assertEqual(admission.pool_target(
             {"target": 95}, RESETS, NOW), 95)
@@ -1117,6 +1135,16 @@ class DependencySupplyTest(unittest.TestCase):
         self.assertEqual({row["model"]: row["pools"] for row in routes}, {
             "worker/model": ["month", "week"], "other/model": ["other"]})
         self.assertEqual(routes[0]["roles"], ["author", "review"])
+
+    def test_a_ramping_pool_is_unknown_supply_like_a_reserve_pool(self):
+        # Its ceiling moves with the time to its reset (pool_target), so
+        # the fixed target is not its supply.
+        pools = [self.pool("week", window_seconds=100, ramp_hours=24,
+                           ramp_target=12)]
+        result = self.supply(pools, [self.history("week", seconds=100)],
+                             {"week": 1})
+        self.assertIsNone(result["units"])
+        self.assertIn("dynamic ceiling", result["reason"])
 
     def test_a_depleted_codrawn_long_pool_makes_short_supply_unreachable(self):
         pools = [self.pool("short", concurrency=1),

@@ -806,6 +806,23 @@ class LedgerRetentionTest(unittest.TestCase):
         self.assertEqual(kept, [("cost unbounded", "recent"),
                                 ("coverage uncertain", "held")])
 
+    def test_an_event_held_over_a_week_is_kept_a_week_after_release(self):
+        # Hamming 413: retention runs from the event's last sighting while
+        # its reservation was held, not from its first.
+        ledger = admission_reservations.Ledger({
+            "version": 1, "reservations": {}, "breaches": {}})
+        month = NOW + datetime.timedelta(days=30)
+        ledger.reserve("held", "owner", "provider", {
+            "monthly": {"points": 2, "window_end": month.isoformat()}}, NOW)
+        ledger.reconcile(NOW)
+        ledger.reconcile(month - datetime.timedelta(seconds=1))
+        ledger.reconcile(month)
+        kept = [(event["kind"], event["reservation"])
+                for event in ledger.body["breaches"].values()]
+        self.assertEqual(kept, [("coverage uncertain", "held")])
+        ledger.reconcile(month + datetime.timedelta(days=7))
+        self.assertEqual(ledger.body["breaches"], {})
+
 
 class MeasuredCoverageTest(unittest.TestCase):
     def test_completion_cli_records_an_end_and_releases_no_uncertain_spend(self):

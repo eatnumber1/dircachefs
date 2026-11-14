@@ -81,9 +81,9 @@ reading = "Claude week"
 target = 95
 # russ, 2026-10-18: "Since quotas reset on Friday, let's ramp up spend on
 # Thursday to try to get as close to 100% spent as possible without going
-# over." Thursday is the last 24 hours before the Friday reset, and 99 is
-# as close to 100 as fits under the hard limit
-# (docs/rules/process/pace-claude-quota.md).
+# over." (Main's reading, Main 411 and F958: Thursday is the last 24 hours
+# before the Friday reset, and 99 is as close to 100 as fits under the hard
+# limit; docs/rules/process/pace-claude-quota.md.)
 ramp_hours = 24
 ramp_target = 99
 

@@ -113,8 +113,10 @@ def _resource(pool, cost, history, now, ending, stale_after, held):
     if (reset <= now or not reservations.points(target)
             or not reservations.points(held)):
         return None, "invalid current quota envelope for " + name, False
-    if pool.get("reserve", 0):
-        why = "dynamic reserve needs a supply envelope for " + name
+    # A reserve or a ramp moves the ceiling with the time to the reset
+    # (admission.pool_target), so the fixed target is not the supply.
+    if pool.get("reserve", 0) or pool.get("ramp_hours", 0):
+        why = "dynamic ceiling needs a supply envelope for " + name
         return None, why, False
     available = max(0, target - row["used_pct"] - held)
     period = pool.get("window_seconds")

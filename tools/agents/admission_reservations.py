@@ -208,10 +208,10 @@ def turns(events, gap_seconds):
             if any(kind != "turn" for _, kind, _ in turn)]
 
 
-# An event is kept for a week after its last sighting unless its
-# reservation is still held: the week of history the dashboard keeps
-# (dashboard_lanes.WEEK), so the ledger rewritten at every check stays
-# bounded (Hamming 402).
+# An event is kept while its reservation is held and for a week after the
+# last check that saw it held (its `seen`, else its `when`): the week of
+# history the dashboard keeps (dashboard_lanes.WEEK), so the ledger
+# rewritten at every check stays bounded (Hamming 402 and 413).
 EVENT_RETENTION = datetime.timedelta(days=7)
 
 
@@ -257,6 +257,8 @@ class Ledger:
                 raise ValueError("invalid reservation breach")
             instant(event["created_at"])
             instant(event["when"])
+            if "seen" in event:
+                instant(event["seen"])
             if event.get("kind") == "cost unbounded" and not all(
                     isinstance(event.get(field), str) and event[field]
                     for field in ("job", "job_kind", "reason")):
@@ -285,6 +287,7 @@ class Ledger:
 
     def reconcile(self, now, measurements=None):
         """Expire charges, or release completed measured-pool covered spend."""
+        held = set(self.body["reservations"])
         for key, entry in list(self.body["reservations"].items()):
             for pool, charge in list(entry["charges"].items()):
                 if now >= instant(charge["window_end"]):
@@ -328,8 +331,10 @@ class Ledger:
             if not entry["charges"]:
                 del self.body["reservations"][key]
         for event_key, event in list(self.body["breaches"].items()):
-            if (event["reservation"] not in self.body["reservations"]
-                    and now - instant(event["when"]) >= EVENT_RETENTION):
+            if event["reservation"] in held:
+                event["seen"] = now.isoformat()
+            elif now - instant(event.get("seen", event["when"])) >= (
+                    EVENT_RETENTION):
                 del self.body["breaches"][event_key]
 
     def reserved(self, pool, excluding=None):

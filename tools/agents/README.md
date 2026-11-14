@@ -1413,22 +1413,23 @@ the owner, provider, cost or window under an existing ID is refused. Without
 it, every successful check is a distinct reservation. `--reservation-owner`
 names the work for reporting, otherwise the coordinator or model/pool does.
 
-Main 373-374: provider meter coverage is uncertain unless a pool-specific
-calibration supplies evidence (F949, below). A newer aggregate meter
-observation alone cannot clear a charge, even for completed work.
-The deliberately conservative meter-plus-reservations total can double-count
-already reflected spend; this artificial scarcity ends at the charge's own
-recorded window reset, not after an invented delay. Each pool charge expires
-independently. `window_seconds = 0` declares instantaneous opportunities and
-retains no reservation. An expired nonzero-window meter is no answer for a
-new dispatch; admission must obtain the new window, not launch unreserved.
+Main (2026-11-14, messages 373-374): provider meter coverage is uncertain
+unless a pool-specific calibration supplies evidence (F949, below). A newer
+aggregate meter observation alone cannot clear a charge, even for completed
+work. The deliberately conservative meter-plus-reservations total can
+double-count already reflected spend; this artificial scarcity ends at the
+charge's own recorded window reset, not after an invented delay. Each pool
+charge expires independently. `window_seconds = 0` declares instantaneous
+opportunities and retains no reservation. An expired nonzero-window meter is
+no answer for a new dispatch; admission must obtain the new window, not
+launch unreserved.
 
 `reservation-report` reconciles expired windows and prints JSON containing
 the last meter observations, `accounted_points`, current reservations and
 durable `coverage uncertain` events (provider, reservation, pool, owner,
 age at recording and current age). All holds are recorded, including those
 whose work may have completed; there is no loop waiting for coverage. F949
-tracks provider lag measurements; the real read access has now landed.
+tracks provider lag measurements, which are read from the real meters.
 
 The accounting model is `formal/admission_reservation_ledger.tla`:
 `CeilingSafe`, `UncertainHeld`, `ZeroHoldsNothing` and `Reported`. It charges
@@ -1506,7 +1507,7 @@ events naming provider, owner, reservation, pool, source, end and meter times.
 Safety remains conditional on the measured bound holding; the implementation
 does not treat a calibration as a provider guarantee.
 
-### Coordinator chains (F941, Main 392-400)
+### Coordinator chains (F941, Main 392-400, 2026-11-14)
 
 A coordinator's queued worker launches need its own turns, and those of
 every coordinator above it, to dispatch them. `--chain-from DIR` makes a
@@ -1535,8 +1536,9 @@ spend them (`--session-state` names it). A refusal names the holders.
 fund as `stranded quota` (owner, pool, stranded and reachable jobs) and one
 with an unknown input (an unmeasured cost, an unknown supply, no reading, a
 roster with no chain for the leaf) as `funding unknown` with the reason; an
-unknown chain holds nothing. Events neither held nor seen for a week
-(`EVENT_RETENTION`) are dropped.
+unknown chain holds nothing. An event is dropped a week (`EVENT_RETENTION`)
+after it was recorded or after the last check that saw its reservation
+held, whichever is later.
 
 `measure` attributes coordinator reads to jobs from structured metadata
 only: a turn's start stamp lists its messages' origins (the sender, the

@@ -1,0 +1,12 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_summary=short --test_output=errors '--test_filter=(test_a_local_pool_without_ramp_keys_takes_the_seeds|test_a_ramping_pool_is_unknown_supply_like_a_reserve_pool)' //tools/agents:admission_test; then the test log's failures, read with the Read tool
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-14T23:24:00Z
+---
+//tools/agents:admission_test                                            FAILED in 0.7s
+ERROR: test_a_local_pool_without_ramp_keys_takes_the_seeds (__main__.CeilingTest.test_a_local_pool_without_ramp_keys_takes_the_seeds)
+KeyError: 'ramp_hours'
+FAIL: test_a_ramping_pool_is_unknown_supply_like_a_reserve_pool (__main__.DependencySupplyTest.test_a_ramping_pool_is_unknown_supply_like_a_reserve_pool)
+AssertionError: 10 is not None
+Ran 111 tests in 0.252s
+FAILED (failures=1, errors=1)

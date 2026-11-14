@@ -56,6 +56,7 @@ import datetime
 import json
 import os
 import sys
+import tomllib
 import uuid
 
 # python3 -I does not put the script's directory on sys.path.
@@ -251,7 +252,8 @@ def pool_target(pool, resets, now):
     last `ramp_hours` (default 0) before the reset; within those hours,
     `ramp_target` (default the target). The reserve is whole at the start of
     the period and gone when the ramp starts. The Claude week ramps to 99 in
-    its last 24 hours (russ, 2026-10-18: "ramp up spend on Thursday";
+    its last 24 hours (russ, 2026-10-18: "ramp up spend on Thursday"; the
+    24 hours and the 99 are Main's reading, Main 411 and F958;
     docs/rules/process/pace-claude-quota.md)."""
     target = pool.get("target", DEFAULT_TARGET)
     reserve = pool.get("reserve", 0)
@@ -383,11 +385,29 @@ def read_pools(path):
     try:
         if real is None:
             raise FileNotFoundError(path)
-        return model_chain.load_config(
-            model_chain.config_seed("pools.toml"), real,
-            expand(DEFAULT_POOLS)).get("pool", [])
+        seed = model_chain.config_seed("pools.toml")
+        pools = model_chain.load_config(
+            seed, real, expand(DEFAULT_POOLS)).get("pool", [])
+        with open(seed, "rb") as f:
+            seeded = tomllib.load(f).get("pool", [])
     except (OSError, ValueError) as error:
         raise InputError("pools file", error) from error
+    return seed_ramps(pools, seeded)
+
+
+RAMP_KEYS = ("ramp_hours", "ramp_target")
+
+
+def seed_ramps(pools, seeded):
+    """`pools` with the ramp of the seed's pool of the same name where a
+    pool sets no ramp key: a local pools file replaces the seed's pool list
+    whole (model_chain.merge_config), and the ramp is Main's ruling for
+    every Claude week (Main 411), not a local choice."""
+    ramps = {pool.get("name"): {key: pool[key] for key in RAMP_KEYS
+                                if key in pool} for pool in seeded}
+    return [pool if any(key in pool for key in RAMP_KEYS)
+            else dict(ramps.get(pool.get("name"), {}), **pool)
+            for pool in pools]
 
 
 def turn_logs(sessions, pools, now):
