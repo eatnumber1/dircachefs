@@ -1115,15 +1115,46 @@ class InboxTest(unittest.TestCase):
             dict(self.environ, DCFS_DISPATCHER_STATE=sender_state)),
             "church")
 
-    def test_a_blocking_request_carries_inheritance_through_another_session(self):
+    def test_a_blocking_request_carries_inheritance_through_another_session(
+            self):
         files = self.role_environment("foreman-23.session.json")
         [name] = self.queue_as(files, ("GATE: blocked Gray work", "gray"))
         foreman_session.write_durably(files.mark, name + "\n")
 
+        origin = foreman_session.turn_coordinator(files, [name])
         sender = foreman_session.sender_of_environment(
-            dict(self.environ, DCFS_DISPATCHER_STATE=files.state))
+            dict(self.environ, DCFS_DISPATCHER_STATE=files.state,
+                 DCFS_COORDINATOR=origin))
 
         self.assertEqual(sender, "gray")
+
+    def test_inheritance_survives_ack_before_a_turn_sends_its_next_gate(self):
+        files = self.role_environment("foreman-23.session.json")
+        names = self.queue_as(files, ("GATE: blocked Gray work", "gray"))
+        foreman_session.write_durably(files.mark, names[0] + "\n")
+        recipient = foreman_session.Files(
+            os.path.join(self.root, "foreman-14.session.json"))
+        observed = []
+
+        def run(turn, prompt, session, on_read, feed=None):
+            on_read()
+            self.assertFalse(os.path.exists(files.mark))
+            self.assertEqual(fixture.inbox_names(files.state), [])
+            sender = foreman_session.sender_of_environment(turn.env)
+            forwarded = foreman_session.queue(recipient, "GATE: next blocker",
+                                               sender=sender)
+            observed.append(foreman_session.turn_coordinator(
+                recipient, [forwarded]))
+            result = foreman_session.Outcome()
+            result.read = True
+            return result
+
+        with unittest.mock.patch.object(foreman_session.Turn, "run", run):
+            read = foreman_session.run_batch(
+                files, self.environ, {}, names, None, set(), set(), set())
+
+        self.assertTrue(read)
+        self.assertEqual(observed, ["gray"])
 
     def test_a_turns_age_is_the_oldest_unread_message_not_its_last_deferral(self):
         files = self.role_environment("foreman-23.session.json")

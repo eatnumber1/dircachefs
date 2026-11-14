@@ -1,0 +1,34 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_summary=detailed --test_arg=InboxTest.test_inheritance_survives_ack_before_a_turn_sends_its_next_gate //tools/agents:foreman_session_test; cat its test log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-14T04:35:25-08:00
+---
+FAIL: //tools/agents:foreman_session_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/foreman_session_test/test.log)
+//tools/agents:foreman_session_test                                      FAILED in 1.1s
+    ERROR   .tools/agents/foreman_session_test (0.0s)
+Test cases: finished with 0 passing, 0 skipped and 1 failing out of 1 test cases
+
+Executed 1 out of 1 test: 1 fails locally.
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //tools/agents:foreman_session_test
+-----------------------------------------------------------------------------
+F
+======================================================================
+FAIL: test_inheritance_survives_ack_before_a_turn_sends_its_next_gate (__main__.InboxTest.test_inheritance_survives_ack_before_a_turn_sends_its_next_gate)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/389/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1155, in test_inheritance_survives_ack_before_a_turn_sends_its_next_gate
+    self.assertEqual(observed, ["gray"])
+AssertionError: Lists differ: ['church'] != ['gray']
+
+First differing element 0:
+'church'
+'gray'
+
+- ['church']
++ ['gray']
+
+----------------------------------------------------------------------
+Ran 1 test in 0.032s
+
+FAILED (failures=1)
