@@ -62,6 +62,10 @@ class_of = priority_class.class_of
 DEFAULT_RUNS = "~/.cache/dcfs/foreman-runs"
 DEFAULT_HISTORY = "~/.cache/dcfs-dashboard/pools_history.json"
 DEFAULT_RESERVATIONS = "~/.cache/dcfs/admission_reservations.json"
+DEFAULT_SESSIONS = "~/.cache/dcfs"
+DEFAULT_MEASUREMENTS = "~/.cache/dcfs-dashboard/cost_measurements.json"
+# The turn-log span measure reads: the pools' longest window, a week.
+MEASURE_SPAN = datetime.timedelta(days=7)
 PACED_KINDS = ("weekly", "monthly", "daily")
 DEFAULT_TARGET = 95
 # The names the claude backend takes besides claude-* ids (foreman.py,
@@ -458,6 +462,72 @@ def read_pools(path):
         raise InputError("pools file", error) from error
 
 
+def turn_logs(sessions, pools, now):
+    """The logged steps of the opencode coordinator sessions in the
+    directory `sessions` over the last MEASURE_SPAN, by pool of each
+    session's model: {pool: {session: [(seconds, "start"|"finish", cached
+    reads)]}}, admission_reservations.measure's input. Only opencode logs
+    stamp their steps; a Claude session's are left out (F949), and so is a
+    line that is not an event."""
+    since = (now - MEASURE_SPAN).timestamp()
+    logs = {}
+    for name in sorted(os.listdir(sessions)):
+        if not name.endswith(admission_policy.SESSION_SUFFIX):
+            continue
+        state = os.path.join(sessions, name)
+        try:
+            with open(state, encoding="utf-8") as stream:
+                session = json.load(stream)
+        except (OSError, ValueError):
+            continue
+        if (not isinstance(session, dict)
+                or session.get("backend") != "opencode"
+                or not isinstance(session.get("model"), str)):
+            continue
+        events = []
+        try:
+            with open(state + ".turns.jsonl", encoding="utf-8",
+                      errors="replace") as stream:
+                for line in stream:
+                    event = step_event(line, since)
+                    if event is not None:
+                        events.append(event)
+        except OSError:
+            continue
+        label = name[:-len(admission_policy.SESSION_SUFFIX)]
+        for pool in pools_of(session["model"], pools):
+            logs.setdefault(pool["name"], {})[label] = events
+    return logs
+
+
+def step_event(line, since):
+    """(seconds, kind, cached reads) of an opencode step_start or
+    step_finish line, or of foreman_session's stamp of a turn's start
+    ("turn"), at or after `since`; else None."""
+    try:
+        event = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(event, dict) or event.get("type") not in (
+            "step_start", "step_finish", "dcfs_turn"):
+        return None
+    stamp = event.get("timestamp")
+    if (not isinstance(stamp, (int, float)) or isinstance(stamp, bool)
+            or stamp / 1000.0 < since):
+        return None
+    if event["type"] == "dcfs_turn":
+        return ((stamp / 1000.0, "turn", 0) if event.get("event") == "start"
+                else None)
+    if event["type"] == "step_start":
+        return (stamp / 1000.0, "start", 0)
+    part = event.get("part") if isinstance(event.get("part"), dict) else {}
+    tokens = part.get("tokens") if isinstance(part.get("tokens"), dict) else {}
+    cache = tokens.get("cache") if isinstance(tokens.get("cache"), dict) else {}
+    reads = cache.get("read")
+    return (stamp / 1000.0, "finish",
+            reads if admission_reservations.points(reads) else 0)
+
+
 def read_history(path):
     """The readings of pools_history.json; none when the file does not exist
     yet, so a pace pool has no reading and refuses."""
@@ -692,12 +762,35 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
                              help="one shared window reservation ledger")
     report = sub.choices["reservation-report"]
     report.add_argument("--now", default=None)
+    measure = sub.add_parser(
+        "measure", help="write the cost measurements of the logged turns")
+    measure.add_argument("--sessions", default=DEFAULT_SESSIONS,
+                         help="the coordinator sessions and their turn logs")
+    measure.add_argument("--pools", default=os.environ.get(
+        "DCFS_POOLS", DEFAULT_POOLS))
+    measure.add_argument("--history", default=DEFAULT_HISTORY)
+    measure.add_argument("--out", default=DEFAULT_MEASUREMENTS)
+    measure.add_argument("--now", default=None)
     args = parser.parse_args(argv)
     if args.command == "reservation-report":
         now = (parse_time(args.now) if args.now
                else datetime.datetime.now(datetime.timezone.utc))
         return reservation_report(
             expand(args.reservations), now, stdout, stderr)
+    if args.command == "measure":
+        now = (parse_time(args.now) if args.now
+               else datetime.datetime.now(datetime.timezone.utc))
+        try:
+            pools = read_pools(args.pools)
+            history = read_history(args.history)
+            logs = turn_logs(expand(args.sessions), pools, now)
+            body = admission_reservations.measure(history, logs, now)
+            admission_reservations.write(expand(args.out), body)
+        except (OSError, ValueError, InputError) as error:
+            print("admission: no measurements written (%s: %s)"
+                  % (type(error).__name__, error), file=stderr)
+            return 1
+        return 0
     try:
         pools = read_pools(args.pools)
         history = read_history(args.history)

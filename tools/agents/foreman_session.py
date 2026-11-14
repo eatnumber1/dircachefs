@@ -318,6 +318,9 @@ def create_state(files, state):
 # 2026-11-10, msg 302). A message without it has no recorded sender.
 SENDER_ATTR = "user.dcfs.sender"
 CLAIMS_ATTR = admission_policy.CLAIMS_ATTR
+# The cost measurements the dashboard refresh writes (admission.py measure,
+# F949); admission expands the ~ in the HOME it is given.
+COST_MEASUREMENTS = "~/.cache/dcfs-dashboard/cost_measurements.json"
 
 
 def recorded_sender(path):
@@ -1003,7 +1006,8 @@ def admission_refusal(files, state, names, environ):
     # admission's scarcity witness weighs (F941); this one is not queued
     # work against itself.
     cmd += ["--queued-from-sessions", os.path.dirname(files.state),
-            "--session-state", files.state]
+            "--session-state", files.state,
+            "--cost-measurements", COST_MEASUREMENTS]
     if names:
         try:
             queued_at = min(os.stat(os.path.join(files.inbox, name)).st_mtime
@@ -1185,6 +1189,15 @@ def run_batch(files, environ, bins, names, legacy, repeated, unread,
     return result.read
 
 
+def turn_mark(event, **fields):
+    """A turn-log line stamping a turn's start or end (milliseconds, as
+    opencode's events): every backend's turns get a span measurement can
+    read (F949), which a Claude result line and opencode's steps lack."""
+    return json.dumps(dict({"type": "dcfs_turn", "event": event,
+                            "timestamp": int(time.time() * 1000)},
+                           **fields)) + "\n"
+
+
 class Turn:
     """A CLI process per turn. The CLI holds the turn lock, not the drainer:
     a CLI whose drainer died runs on until the kill lands, and holds the
@@ -1274,6 +1287,8 @@ class Turn:
                     try:
                         with open(self.files.turns, "a",
                                   encoding="utf-8") as record:
+                            record.write(turn_mark("start"))
+                            record.flush()
                             for line in cli.stdout:
                                 record.write(line)
                                 result.output += line
@@ -1289,10 +1304,12 @@ class Turn:
                                     self.acknowledge(result, on_read, feed)
                                 if feed is not None:
                                     self.stream_event(feed, event)
-                        # A CLI may close its stdout and write its error
-                        # after, so the error is read once the CLI has
-                        # exited.
-                        cli.wait()
+                            # A CLI may close its stdout and write its error
+                            # after, so the error is read once the CLI has
+                            # exited.
+                            cli.wait()
+                            record.write(turn_mark(
+                                "end", returncode=cli.returncode))
                     except BaseException:
                         # Popen.__exit__ waits for the CLI, which a held
                         # wakeup keeps alive.

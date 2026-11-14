@@ -1,8 +1,8 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_arg=InboxTest.test_a_turn_asks_admission_with_the_other_sessions_queued_turns //tools/agents:foreman_session_test; captured its test log
 cwd: /home/russ/Sources/dircachefs/lanes/lane-29
 date: 2026-11-14T07:28:09-08:00
----
 exit: 3
+---
 ERROR: test_a_turn_asks_admission_with_the_other_sessions_queued_turns (__main__.InboxTest.test_a_turn_asks_admission_with_the_other_sessions_queued_turns)
 ValueError: '--queued-from-sessions' is not in list
 Ran 1 test in 0.108s

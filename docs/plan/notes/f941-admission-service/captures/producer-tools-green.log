@@ -1,0 +1,6 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast //tools/...
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+date: 2026-11-14T07:44:18-08:00
+exit: 0
+---
+Executed 29 out of 181 tests: 181 tests pass.

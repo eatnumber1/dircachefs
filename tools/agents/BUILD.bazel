@@ -1075,6 +1075,7 @@ py_library(
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":admission_lib",
         ":cost_data_lib",
         ":dashboard_base_lib",
         ":dashboard_lanes_lib",

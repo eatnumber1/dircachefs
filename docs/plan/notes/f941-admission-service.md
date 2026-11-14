@@ -465,3 +465,54 @@ F949 follow-up), and the other pools. The producer that writes these as
 - **Claude pools.** No sample until their turn logs carry end times (the
   follow-up row); until then a Claude turn is unpriced, which is no
   evidence and refuses nothing.
+
+## The measurement producer (Main)
+
+`admission.py measure` fits each pool's points per cached read from the
+quota history and the logged opencode steps of the sessions whose model
+draws on it, and writes a `turn/cold` sample per logged turn
+(`admission_reservations.measure`). The dashboard refresh runs it right
+after it folds the readings, into
+`~/.cache/dcfs-dashboard/cost_measurements.json`, and `foreman_session`
+passes that file to admission. `foreman_session` now stamps each turn's
+start and end in the turn log for every backend, which gives `measure`
+real turn boundaries (a gap guess remains only for older, unstamped logs)
+and gives Claude turns the span their result lines lack.
+
+```capture=docs/plan/notes/f941-admission-service/captures/measure-red.log
+AttributeError: module 'admission_reservations' has no attribute 'measure'
+```
+
+```capture=docs/plan/notes/f941-admission-service/captures/measure-cli-red.log
+argparse.ArgumentError: argument command: invalid choice: 'measure' (choose from check, reservation-report)
+```
+
+```capture=docs/plan/notes/f941-admission-service/captures/turn-stamp-red.log
+AssertionError: Lists differ: [] != ['start', 'end']
+```
+
+```capture=docs/plan/notes/f941-admission-service/captures/turn-split-red.log
+AssertionError: Lists differ: [10.0, 10.0, 10.0] != [10.0, 20.0]
+```
+
+```capture=docs/plan/notes/f941-admission-service/captures/measurements-wiring-red.log
+ValueError: '--cost-measurements' is not in list
+```
+
+```capture=docs/plan/notes/f941-admission-service/captures/refresh-measure-red.log
+TypeError: Env.__init__() got an unexpected keyword argument 'sessions'
+```
+
+```capture=docs/plan/notes/f941-admission-service/captures/producer-tools-green.log
+Executed 29 out of 181 tests: 181 tests pass.
+```
+
+A dry run on the real data (07:40 PST, before any turn was stamped)
+fitted ChatGPT Plus five-hour at 2.38e-6 points a cached read over 36
+intervals, with 193 points of rise in intervals with no logged read
+(workers on Plus, whose runs write no session log, and the gap guess);
+the week at 3.79e-7. Claude pools: no rate until stamped Claude turns
+carry reads (their result lines' usage), the next step.
+
+Still open before GATE: Claude turn reads from result usage between the
+stamps; lag-based release for measured pools; the review.

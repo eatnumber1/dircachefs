@@ -75,6 +75,100 @@ def measured_maximum(body, pool, job_kind, now):
     return result
 
 
+# Steps of one session further apart than this are separate turns: a turn's
+# steps follow each other within seconds (Erlang's log, 2026-11-14), and a
+# new message starts a new turn minutes later at the soonest.
+TURN_GAP_SECONDS = 120
+
+
+def measure(history, logs, now, gap_seconds=TURN_GAP_SECONDS):
+    """The cost measurements (`version: 1`) of the logged turns: per pool,
+    the points a cached read costs, fitted over the meter's reading
+    intervals, and a `turn/cold` sample for each logged turn at that rate.
+
+    `history` is the pools' meter readings ({pool, when, used_pct, resets});
+    `logs` maps a pool to {session label: [(seconds, "start"|"finish",
+    cached reads)]}, the steps of the turns that drew on it. The ChatGPT
+    Plus five-hour meter counts cached reads (1.773 % a million, cv 0.014,
+    F941 notes, "F949 measurement"). An interval whose meter rose within
+    one window and that holds logged reads is fitted; a rise with no logged
+    read is an unlogged consumer, reported as `unlogged_rise` and not
+    fitted; a fall is a reset and counts for nothing. A pool with no fitted
+    interval has no rate and no sample: unknown cost is no evidence."""
+    rates = {}
+    samples = []
+    for pool, sessions in sorted(logs.items()):
+        reads = sorted((when, count) for events in sessions.values()
+                       for when, kind, count in events if kind == "finish")
+        rows = sorted((row for row in history if row.get("pool") == pool
+                       and points(row.get("used_pct")) and row.get("resets")),
+                      key=lambda row: instant(row["when"]))
+        rise = read_total = unlogged = 0.0
+        intervals = 0
+        for older, newer in zip(rows, rows[1:]):
+            gained = newer["used_pct"] - older["used_pct"]
+            if newer["resets"] != older["resets"] or gained < 0:
+                continue
+            start = instant(older["when"]).timestamp()
+            end = instant(newer["when"]).timestamp()
+            read = sum(count for when, count in reads if start < when <= end)
+            if read > 0:
+                rise += gained
+                read_total += read
+                intervals += 1
+            else:
+                unlogged += gained
+        if read_total <= 0:
+            continue
+        rate = rise / read_total
+        rates[pool] = {"points_per_read": rate, "intervals": intervals,
+                       "unlogged_rise": unlogged}
+        for label, events in sorted(sessions.items()):
+            for turn in turns(sorted(events), gap_seconds):
+                first, last = turn[0][0], turn[-1][0]
+                read = sum(count for _, kind, count in turn
+                           if kind == "finish")
+                ended = datetime.datetime.fromtimestamp(
+                    last, datetime.timezone.utc)
+                if read <= 0 or ended > now:
+                    continue
+                started = datetime.datetime.fromtimestamp(
+                    first, datetime.timezone.utc)
+                samples.append({
+                    "pool": pool, "job_kind": "turn/cold",
+                    "points": read * rate, "service_seconds": last - first,
+                    "source": "%s turn at %s; %g points a read over %d "
+                              "intervals" % (label, started.isoformat(),
+                                             rate, intervals),
+                    "observed_at": ended.isoformat(),
+                    "read_at": now.isoformat()})
+    return {"version": 1, "rates": rates, "samples": samples}
+
+
+def turns(events, gap_seconds):
+    """`events` ([(seconds, kind, reads)], sorted) split into turns: at
+    each "turn" stamp foreman_session writes at a turn's start, or, in a
+    log written before it stamped turns, where a step starts more than
+    `gap_seconds` after the event before it. A stamp ends the guessing: a
+    step that starts long after the one before (a long build) is still the
+    same turn."""
+    stamped = any(kind == "turn" for _, kind, _ in events)
+    result = []
+    for event in events:
+        if stamped:
+            split = event[1] == "turn"
+        else:
+            split = (event[1] == "start"
+                     and event[0] - result[-1][-1][0] > gap_seconds
+                     if result else True)
+        if split or not result:
+            result.append([event])
+        else:
+            result[-1].append(event)
+    return [turn for turn in result
+            if any(kind != "turn" for _, kind, _ in turn)]
+
+
 class Ledger:
     """One transaction's charges and durable uncertain-coverage events."""
 
