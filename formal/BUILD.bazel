@@ -1922,12 +1922,14 @@ tlc_test(
 # sandbox's answer is "ran" and WF(JobAnswer) gives the property): the
 # check that does the work is trace_lane_sweep_main_lane_test, which
 # rejects a main-checkout dispatch. Also the control of the sweep's known
-# bug below.
+# bug below. It checks the three job states per caller (idle, asked, ran;
+# with Bug=none no job is refused) over every caller in Callers, so its
+# timeout is moderate; the known bug stops at its counterexample.
 tlc_test(
     name = "lane_containment_callers_liveness_test",
     resources = "small",
-    size = "small",
-    timeout = "short",
+    size = "medium",
+    timeout = "moderate",
     config = "MC_lane_containment_callers_liveness.cfg",
     spec = "lane_containment.tla",
 )
@@ -1993,7 +1995,7 @@ tlc_test(
     spec = "lane_containment.tla",
 )
 
-# The agents' sandboxes (S7, S8; deploy note 8b): no sandboxed process
+# The agents' sandboxes (the deploy note, section 8b): no sandboxed process
 # reaches the user systemd or D-Bus under /run/user/UID; every agent kind on
 # every harness is sandboxed but Main's session; workers and reviews have no
 # session socket; a foreman's one route to Main is Main's socket and never
@@ -3001,10 +3003,12 @@ tla_trace_log_test(
 )
 
 # The callers (lane_containment.tla, "The callers"): a coordinator turn's
-# job and the sweep's job dispatched in a lane and answered ran; and the
-# sweep as it was before main's fix, its dispatch line naming the main
-# checkout, rejected there (the design's caller table gives every caller a
-# lane checkout; the bug's model is what explains it).
+# job, the sweep's job, a run the host-side dispatch starts for a foreman
+# (foreman_dispatch) and a sub-foreman's turn (subforeman), each dispatched in
+# a lane and answered ran; and the sweep as it was before main's fix, its
+# dispatch line naming the main checkout, rejected there (the design's caller
+# table gives every caller a lane checkout; the bug's model is what explains
+# it).
 tla_trace_log_test(
     name = "trace_lane_callers_test",
     size = "small",

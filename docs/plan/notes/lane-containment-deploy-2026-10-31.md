@@ -704,6 +704,18 @@ is one approved messaging path per kind of agent, not "no messaging".
    simpler and checkable. Never the whole `cc-socks` directory.
    Foreman-to-foreman stays the inbox.
 
+**Every agent is sandboxed but Main's interactive session** (russ,
+2026-11-05: "I want all of the supported agents to be using the sandbox").
+This covers workers, reviews, foremen and sub-foremen, on Claude Code,
+OpenCode and agy. Main's session, the one the maintainer talks to, stays
+unwrapped: "You'll be my ultimate escape hatch in case the sandbox fails."
+The model (`formal/README-lane-containment.md`, "The agents' sandboxes")
+states this as `AllAgentsSandboxedExceptMain`, beside the properties of items
+1 to 3. Item 3 stays open between Main's socket alone and a host-side relay:
+the model's README ("What it does not cover") lists why a bind of the socket
+file alone is weak (it pins the inode a restarted Main replaces), so S7 decides.
+The rule text for the exemption is not written yet; F881 tracks it.
+
 ## 9. Inventory of the writers of main, and what each becomes
 
 Found by reading, 2026-10-31; the code step re-greps and the red test of slice 2

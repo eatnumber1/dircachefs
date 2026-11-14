@@ -40,7 +40,7 @@ Paths are atoms. A host directory a bind can name is a root with the files under
 it. A path's backing is the last bind that covers it (mount order matters),
 else the private `/tmp` (a tmpfs) for the names in `/tmp`, else the host's root,
 which the lane sees read-only. The declared binds are (the foreman turn's
-profile; a worker's has no spool binds, which the model does not cover):
+profile; a worker's has no spool binds, see "The agents' sandboxes" below):
 
 | Bind | Mode | Why |
 |---|---|---|
@@ -101,6 +101,40 @@ state of the model (nothing is pinned, so there is nothing to record); they stay
 for the result they observe, which is the trace vocabulary (a name in `/tmp`
 that is not the host's gives `ENOENT`).
 
+### The agents' sandboxes
+
+Added 2026-11-06 for S7 and S8. The ruling and its reason (every agent is
+sandboxed but Main's interactive session) are homed in the deploy note's
+section 8b, not repeated here. An agent is a kind (`worker`, `review`,
+`foreman`, `subforeman`) on a harness (`claude`, `opencode`, `agy`), and
+`MainSession`, the maintainer's interactive session, the one exemption. Each
+kind has its start path (`LaunchPath`): foreman's `start_child` starts a
+worker or a review, `foreman_session.py` a foreman's turn, the host-side
+dispatch a sub-foreman's turn, and Main runs in a terminal.
+
+These are facts of the launch profiles, not actions, so no state and no trace
+event is new. A kind's profile (`ProfileMade`) is the modelled lane's mounts
+(`mnt.made`, once launched; a worker's and a review's without the two spool
+binds) followed by its session binds:
+
+| Kind | Session binds | Why |
+|---|---|---|
+| `worker`, `review` | none | it reports through its run's output |
+| `foreman`, `subforeman` | Main's socket alone (`d_main_sock`, rw); the inbox (`d_inbox`, rw) | its one route to Main; its route to another foreman |
+
+The launcher hides `/run`, `/run/user/UID` with it, under a tmpfs (F663), as it
+hides `/tmp` and the home directory, so that the user systemd's and D-Bus's
+sockets (`u_bus`), Main's session socket (`s_main`) and another session's
+(`s_fm`, in `cc-socks/`) are reachable only through a bind. A read-only bind
+does not stop `connect()`: the kernel checks the socket inode's permission, not
+the mount's read-only flag. `unix_find_bsd` calls
+`path_permission(&path, MAY_WRITE)` (`net/unix/af_unix.c:1225`, Linux
+v7.3-rc7), which is `inode_permission` with no check of the mount's flag
+(`include/linux/fs.h:2722`), and `sb_permission` gives `EROFS` only for a
+regular file, a directory or a link on a read-only superblock
+(`fs/namei.c:604`). So a socket is reachable through a bind of either mode
+(`Reachable`).
+
 ## Properties
 
 Invariants: `WritesOnlyDeclared`, `NoCrossWrite`, `ScratchOutsideEvidence`,
@@ -130,6 +164,25 @@ Invariants: `WritesOnlyDeclared`, `NoCrossWrite`, `ScratchOutsideEvidence`,
   `EROFS` for main under foreman's flags
   (`lane_sandbox_guest_test.cc:ForemansFlagsMakeMainReadOnlyAndTheLaneWritable`).
 
+The agents' invariants ("The agents' sandboxes" above), each checked once the
+lane is launched (`Launched`): before the launch there are no mounts to check,
+and an invariant over the constants alone would be an error of TLC, not a
+violation with a trace.
+
+- `NoUserSystemdFromSandbox`: no sandboxed agent reaches the user systemd's or
+  D-Bus's sockets (S8).
+- `AllAgentsSandboxedExceptMain`: every kind on every harness is sandboxed, and
+  `MainSession` is not. It holds by definition with `Bug = "none"` (every start
+  path wraps the agent); foreman's argv tests, one per harness, are the checks
+  that do the work, for workers and reviews only: a foreman's or a sub-foreman's
+  turn is not wrapped yet, so those rows have no such test until S7.
+- `WorkersHaveNoSessionSocket`: a worker or a review reaches no session socket
+  and cannot write an inbox.
+- `ForemanOneRouteToMain`: the session sockets a foreman or a sub-foreman
+  reaches are Main's, and only Main's.
+- `ForemanToForemanInboxOnly`: a foreman reaches no other foreman's socket, and
+  can write the inbox.
+
 Liveness, with fairness (`LiveSpec`): `RanOrKilled`, `KilledThenDead`,
 `EveryRequestAnswered` (the runner's) and `EveryDispatchedJobRuns` (the
 callers', "Callers" below). The note's section 4 states the first two.
@@ -138,13 +191,17 @@ caller passes is the constant `"lane"`, the sandbox's answer is `"ran"` and
 `WF(JobAnswer)` gives the property, so a pass proves nothing about the
 callers. `trace_lane_sweep_main_lane_test`, which rejects a dispatch whose lane
 is the main checkout, is the check that does the work; the known bug
-`sweep_lane_main` fails the property.
+`sweep_lane_main` fails the property. A foreman's turn and a sub-foreman's are
+jobs of the callers `foreman_session`, `foreman_dispatch` and `subforeman`, so
+the property says every dispatched turn runs.
 
 Fairness: before a stop was asked for, the worker exits or the stop comes; the
 kernel's steps and the foreman's are taken. Nothing makes the worker exit after
 the stop request, so only the kill ends a worker that hangs. Crashes and the
 worker's file operations have no fairness. The runner's steps and its restart
-are taken, and so are each caller's dispatch and the sandbox's answer to it.
+are taken, and so is the sandbox's answer to each caller's job. A caller's
+dispatch has no fairness: a caller that stops dispatching asks for nothing, and
+`EveryDispatchedJobRuns` needs only the answer's.
 
 ## Configurations
 
@@ -153,7 +210,9 @@ its control use the same constants but `Bug`. A run's counts are from the test
 logs of 2026-10-31 (the two large ones of 2026-11-05, with `guest` added to
 their `WorkerOps`: 37,137 and 99,201 distinct states before), with the committed
 coverage reports (`coverage/`) for them. All are in the small band but
-`all_ops`, which is medium: TLC's "Finished in" is the BUILD comment's.
+`all_ops` and the callers' liveness, which are medium: TLC's "Finished in" is
+the BUILD comment's. The callers' liveness and the agents' two rows are of
+2026-11-06.
 
 | Test | Constants | Result | Distinct states |
 |---|---|---|---|
@@ -161,7 +220,9 @@ coverage reports (`coverage/`) for them. All are in the small band but
 | `lane_containment_all_ops_test` | every operation but `submit`, spawn and a guest run too, one file operation | no error | 107,881 (624,499 generated; 41 s) |
 | `lane_containment_runner_test` | submit, write; one runner crash; every invariant | no error | 7,641 (23,983 generated) |
 | `lane_containment_runner_liveness_test` | submit; `LiveSpec`, `EveryRequestAnswered` | no error | see the test log |
-| `lane_containment_callers_liveness_test` | the callers' dispatch; `LiveSpec`, `EveryDispatchedJobRuns`; holds by definition (see Liveness above) | no error | 2,187 (12,880 generated; 7 s) |
+| `lane_containment_callers_liveness_test` | the callers' dispatch (seven callers); `LiveSpec`, `EveryDispatchedJobRuns`; holds by definition (see Liveness above); medium, timeout moderate | no error | 19,683 (155,278 generated; 98 s) |
+| `lane_containment_agents_test` | no worker operation; the agents' five invariants | no error | 9 |
+| `lane_containment_reach_launched_test` | `Bug = "none"` | `ReachLaneLaunched` violated | 2 |
 | `lane_containment_liveness_test` | spawn, exit, crash; `LiveSpec` | no error | 1,241 (4,997 generated) |
 | `lane_containment_<bug>_control_test` | the bug's constants, `Bug = "none"` | no error | 3 to 492 |
 | `lane_containment_reach_*_test` | `Bug = "none"` | the expected `Reach*` violation | 3 to 96 |
@@ -265,6 +326,22 @@ Removed with the trim (the history keeps them, and so does the unmerged branch
 `step-N-b` for the last): `host_binary` (`Hermetic`), `no_disk_cache_bind`
 (`CacheShared`), and the network and repository-cache bugs of step N-b.
 
+### The agents' sandboxes (S7, S8)
+
+The control of each is `lane_containment_agents_test` (`Bug = "none"`, no
+worker operation, every invariant of "The agents' sandboxes"), and
+`lane_containment_reach_launched_test` says the launch it is checked after
+happens. Each counterexample is two states: `Init`, then the launched state,
+which holds the violation.
+
+| `Bug` | Test | Violation | Shortest counterexample |
+|---|---|---|---|
+| `run_user_bound` | `known_bug_lane_containment_run_user_bound_test` | `Invariant NoUserSystemdFromSandbox is violated` | launch with `/run/user/UID` bound read-only: `connect()` to the user bus works through it |
+| `run_user_not_hidden` | `..._run_user_not_hidden_test` | `Invariant NoUserSystemdFromSandbox is violated` | launch with no tmpfs over `/run/user/UID`, the launcher before F663 or after a change that drops its `--tmpfs /run`: the host's root shows the user bus |
+| `agy_unwrapped` | `..._agy_unwrapped_test` | `Invariant AllAgentsSandboxedExceptMain is violated` | launch; an agent on agy is started bare, not through the launcher |
+| `worker_socket` | `..._worker_socket_test` | `Invariant WorkersHaveNoSessionSocket is violated` | launch; a worker's profile binds Main's socket |
+| `foreman_cc_socks` | `..._foreman_cc_socks_test` | `Invariant ForemanOneRouteToMain is violated` | launch; a foreman's profile binds the whole `cc-socks/` directory, so it reaches another session's socket too |
+
 ## Callers
 
 Added 2026-11-04 for the slice "model callers" (russ: "If we didn't see the
@@ -290,8 +367,10 @@ the model does not name is the gap that hid the sweep.
 | `sweep` | `tools/agents/sweeps.py` `run_foreman` (step 25.69), whether a cron line or a hand run starts it | the sweep's `foreman --single --read-only` job | a lane checkout (`lanes/lane-sweeps`, `warm_lane`); before main's fix the main checkout (`config.repo`), the bug below |
 | `cron` | a cron line's own job (russ's crontab: Lamport's check at :41 every 2 h, the dated wake of F38; the sweeps' lines are the `sweep` caller's job) | the script the line runs | the lane the scheduled job serves |
 | `wake` | the run-end wake (`foreman.py`'s `wake-orchestrator.sh` call; `followups.wake_new` from the dashboard's refresh) | the wake delivery | the lane the woken session runs in |
-| `foreman_session` | `foreman_session.py` `send()`, a coordinator's turn, `cwd` the lane it saved | the turn | that lane |
+| `foreman_session` | `foreman_session.py`, a coordinator's turn, `cwd` the lane it saved | the turn | that lane |
 | `collector` | the dashboard's collectors (`dashboard.py refresh`, by the `dcfs-dashboard-refresh.timer` and by foreman at a run's end) | the collect | the lane the collect serves |
+| `foreman_dispatch` | the host-side dispatch (S7; the deploy note, "Risks: findings", item 5: a `dispatch` spool request): a sandboxed foreman's turn asks it to start a run | the run the foreman asked for | the lane the run serves |
+| `subforeman` | a foreman's send to a sub-foreman (`docs/rules/process/sub-foremen.md`), through the host-side dispatch (S7) | the sub-foreman's turn | the sub-foreman's lane |
 
 A caller dispatches again once its job ran or was refused (a cron line fires
 again; a sweep refused today is scheduled again tomorrow), so a refusal that
@@ -330,6 +409,24 @@ Listed in the note's section 10. Plainly:
   model's tmpfs is the backing under every bind. A bind made before the tmpfs
   and hidden by it shows as a lane without the bind (`private_gate_slots`) and
   is checked by the argv test of the launcher (S2-l).
+- Where the socket bind goes relative to the tmpfs over `/run/user/UID`
+  (S8): a bind made before the tmpfs and hidden by it leaves a foreman
+  without its route to Main, as with the slots under `/tmp` above. The model's
+  tmpfs is not a mount in the sequence, so it cannot show this; the launcher's
+  argv test must.
+- The agents' sandboxes are facts of their profiles. The model does not show
+  that the code starts each kind on each harness through the launcher
+  (foreman's argv tests do), nor these, which S7 and S8 must answer:
+  - A host-side relay in place of Main's socket. A bind of the socket file
+    pins its inode, so a Main that restarts and makes a new socket leaves the
+    bind on the old one; a relay, or a bind of a directory that holds only
+    Main's socket, does not have that problem.
+  - Abstract-namespace unix sockets: a tmpfs does not hide them, only a network
+    namespace does.
+  - File descriptors and environment (`XDG_RUNTIME_DIR`,
+    `DBUS_SESSION_BUS_ADDRESS`) the sandbox inherits from its starter.
+  - Where the inbox lives and whose inboxes a foreman's profile binds: the
+    model has one inbox, writable by every coordinator.
 - What KVM does inside the guest, the environment, the host-side parts of
   `lane_acceptance`, the extractor's concurrency, a second running lane
   (another lane's gates are the host's holder), permissions (`EACCES`), a failed
@@ -422,7 +519,7 @@ test files.
 | `trace_lane_runner_merge_test`, `..._refused_test`, `..._crash_test`, `..._gate_refused_test`, `..._publish_crash_test`, `..._keep_ref_test` | valid: a merge through the spool; a refused keep-ref; a crash after the merge's fast-forward; a merge refused by a gate in the runner's checkout with main untouched; a crash between the publish and the fast-forward, completed by the restart; a keep-ref with a crash between its fetch and its ref |
 | `trace_lane_runner_merge_unchecked_test` | rejected at the `runner_publish` of a merge whose check never ran |
 | `trace_lane_<bug>_flagged_test` (eight: `scratch_in_source`, `daemon_survives_kill`, `write_main_checkout`, `undeclared_rw_bind`, `watch_launcher_only`, `private_gate_slots`, `merge_without_check`, `fetch_into_main_first`) | the bug's own trace against the model of that bug (`trace_tests/testdata/lane_<bug>.cfg`, `--lane-cfg`): every line is explained and TLC names the invariant it breaks (`expect_validator_failure`). The rejections above are then for the bug, not for a mistake in the trace. `private_gate_slots` has no rejection test of its own: the correct model's rejection of its launch could not fail before the model changed, so only the flagged test runs its log |
-| `trace_lane_callers_test` | valid: two jobs (a coordinator's turn and the sweep's) dispatched in a lane and answered `ran` |
+| `trace_lane_callers_test` | valid: four jobs (`foreman_session`, `sweep`, `foreman_dispatch`, `subforeman`) dispatched in a lane and answered `ran` |
 | `trace_lane_sweep_main_lane_test` | rejected at the `dispatch` whose `lane` is the main checkout: the design's caller table gives every caller a lane checkout (the model of the bug `sweep_lane_main` is what explains that trace) |
 
 What a real emitter must keep, beyond the note's table:

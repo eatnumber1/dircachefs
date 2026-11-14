@@ -64,6 +64,13 @@
 (* runs; one whose lane is the main checkout is refused, exit 2, and never  *)
 (* runs. See "The callers" below.                                           *)
 (*                                                                         *)
+(* The agents (S7, S8; deploy note 8b) are facts of the launch profiles,   *)
+(* not actions: every agent kind on every harness is sandboxed but Main's  *)
+(* interactive session, the one exemption; no sandboxed process reaches    *)
+(* the user systemd or D-Bus under /run/user/UID; workers and reviews have *)
+(* no session socket; a foreman's one route to Main is Main's socket and   *)
+(* its route to another foreman the inbox. See "The agents' sandboxes".    *)
+(*                                                                         *)
 (* `Bug` selects a known bug (formal/known_bugs/lane_containment_*.cfg); the *)
 (* controls run the same constants with Bug = "none". `last` is an output-  *)
 (* only observation of the step taken, for the trace spec; View drops it.   *)
@@ -83,7 +90,9 @@ BugNames == {"none", "scratch_in_source", "daemon_survives_kill",
              "merge_without_check", "refused_request_writes_main",
              "restart_forgets_taken", "restart_refuses_merged",
              "fetch_into_main_first",
-             "answers_writable", "no_worker_kvm", "sweep_lane_main"}
+             "answers_writable", "no_worker_kvm", "sweep_lane_main",
+             "run_user_bound", "run_user_not_hidden", "agy_unwrapped",
+             "worker_socket", "foreman_cc_socks"}
 AllOps == {"exec", "read", "write", "bazel", "spawn", "check", "exit",
            "crash", "gate_slot", "submit", "guest", "dispatch"}
 ASSUME /\ Bug \in BugNames
@@ -123,9 +132,21 @@ TmpAreaNames == TmpNames \cup GateSlots
 \* about (F207).
 EvidenceTree == {"l_cov"}
 BazelPaths == {"c_disk", "c_ob"}
+\* The names of "The agents' sandboxes", outside Paths: no file operation of
+\* the worker names them. Under /run/user/UID: u_bus, the user systemd's and
+\* D-Bus's sockets (systemd/private, bus); s_main, Main's session socket, and
+\* s_fm, another session's (a foreman's), both in cc-socks/. i_inbox is a
+\* foreman's inbox (foreman_session.py STATE.inbox/), elsewhere.
+UserBus == "u_bus"
+MainSock == "s_main"
+OtherSock == "s_fm"
+SessionSocks == {MainSock, OtherSock}
+RunUserNames == {UserBus} \cup SessionSocks
+Inbox == "i_inbox"
 
 Roots == {"d_lane", "d_repo", "d_bazel", "d_disk", "d_cfg", "d_bazelisk",
-          "d_cred", "d_slots", "d_main", "d_in", "d_ans"}
+          "d_cred", "d_slots", "d_main", "d_in", "d_ans", "d_run_user",
+          "d_cc_socks", "d_main_sock", "d_inbox"}
 Under == [r \in Roots |->
     CASE r = "d_lane" -> LaneTree
       [] r = "d_repo" -> LaneTree \cup OtherLaneTree \cup MainCheckout
@@ -137,7 +158,11 @@ Under == [r \in Roots |->
       [] r = "d_slots" -> GateSlots
       [] r = "d_main" -> MainCheckout \cup OtherLaneTree \cup LaneTree
       [] r = "d_in" -> SpoolIn
-      [] r = "d_ans" -> SpoolAns]
+      [] r = "d_ans" -> SpoolAns
+      [] r = "d_run_user" -> RunUserNames
+      [] r = "d_cc_socks" -> SessionSocks
+      [] r = "d_main_sock" -> {MainSock}
+      [] r = "d_inbox" -> {Inbox}]
 
 \* The character device a guest run needs, as the caller names it (--devices).
 \* Not in Paths: see the header.
@@ -159,7 +184,8 @@ Isolated == Bug # "daemon_survives_kill"   \* the lane has a PID namespace
 
 \* The callers ("The callers" below, next to their actions): the kinds of
 \* starter of jobs outside the modelled lane.
-Callers == {"sweep", "cron", "wake", "foreman_session", "collector"}
+Callers == {"sweep", "cron", "wake", "foreman_session", "collector",
+            "foreman_dispatch", "subforeman"}
 JobStates == {"idle", "asked", "ran", "refused"}
 \* The lane a caller's job passes: "lane" (a lane checkout) or "main" (the
 \* main checkout). In the design every caller passes a lane checkout (a job
@@ -193,6 +219,13 @@ BAns == <<"d_ans", "ro">>       \* the spool's answers/: read an answer
 BCred == <<"d_cred", "ro">>
 GoodDeclared == <<BBazelisk, BDisk, BBazel, BSlots, BMain, BLane, BIn, BAns,
                   BCred>>
+\* The session binds ("The agents' sandboxes"): Main's socket alone, the
+\* whole cc-socks directory (the bug foreman_cc_socks), the inbox, and
+\* /run/user/UID read-only (the bug run_user_bound).
+BMainSock == <<"d_main_sock", "rw">>
+BCcSocks == <<"d_cc_socks", "rw">>
+BInbox == <<"d_inbox", "rw">>
+BRunUser == <<"d_run_user", "ro">>
 Declared ==
     CASE Bug = "write_main_checkout" ->   \* the lane is a parent directory
             <<BBazelisk, BDisk, BBazel, BSlots, BMain, <<"d_repo", "rw">>,
@@ -205,6 +238,8 @@ Declared ==
       [] Bug = "answers_writable" ->      \* the sandbox can forge an answer
             <<BBazelisk, BDisk, BBazel, BSlots, BMain, BLane, BIn,
               <<"d_ans", "rw">>, BCred>>
+      [] Bug = "run_user_bound" ->        \* /run/user/UID bound, read-only
+            GoodDeclared \o <<BRunUser>>
       [] OTHER -> GoodDeclared
 ExtraMade ==
     IF Bug = "undeclared_rw_bind" THEN <<<<"d_cfg", "rw">>>> ELSE <<>>
@@ -261,6 +296,55 @@ WriteRes(p) ==
     CASE Backing(p) = "hostro" -> "EROFS"
       [] Backing(p) = "host" /\ Mode(p) = "ro" -> "EROFS"
       [] OTHER -> "ok"
+
+(***************************************************************************)
+(* The agents' sandboxes (docs/plan/notes/lane-containment-deploy-        *)
+(* 2026-10-31.md, section 8b; the README, "The agents' sandboxes", has    *)
+(* the reasoning and the kernel citations). An agent is a kind (worker,   *)
+(* review, foreman, sub-foreman) on a harness (Claude Code, OpenCode,     *)
+(* agy); MainSession, the maintainer's interactive session, is the one    *)
+(* agent not sandboxed. These are facts of the launch profiles, not       *)
+(* actions, so the trace spec does not change. connect() works under a    *)
+(* read-only bind, so /run/user/UID must be hidden under a tmpfs.         *)
+(***************************************************************************)
+AgentKinds == {"worker", "review", "foreman", "subforeman"}
+Harnesses == {"claude", "opencode", "agy"}
+MainSession == <<"main", "claude">>
+Agents == (AgentKinds \X Harnesses) \cup {MainSession}
+Reporters == {"worker", "review"}   \* report through the run's output
+Coordinators == AgentKinds \ Reporters
+LaunchPath(a) ==
+    CASE a = MainSession -> "terminal"
+      [] a[1] \in Reporters -> "start_child"   \* or the host-side dispatch
+      [] a[1] = "foreman" -> "session_send"
+      [] OTHER -> "host_dispatch"
+\* The three start paths wrap the agent in the launcher, whatever the
+\* harness; the bug agy_unwrapped is one harness started bare.
+Sandboxed(a) ==
+    /\ LaunchPath(a) \in {"start_child", "session_send", "host_dispatch"}
+    /\ ~(Bug = "agy_unwrapped" /\ a[2] = "agy")
+
+HiddenNames == IF Bug = "run_user_not_hidden" THEN {} ELSE RunUserNames
+CoverIn(s, p) == {i \in 1..Len(s) : p \in Under[s[i][1]]}
+\* A name the sandbox can open or connect to: bound in either mode, or not
+\* hidden (the host's root, read-only, shows it).
+Reachable(s, p) == CoverIn(s, p) # {} \/ p \notin HiddenNames
+\* A name the sandbox can write: its last bind is read-write.
+WritableIn(s, p) == CoverIn(s, p) # {} /\ s[MaxOf(CoverIn(s, p))][2] = "rw"
+NoSpool(s) == SelectSeq(s, LAMBDA b : b[1] \notin {"d_in", "d_ans"})
+SessionBinds(k) ==
+    IF k \in Reporters
+    THEN IF Bug = "worker_socket" /\ k = "worker" THEN <<BMainSock>> ELSE <<>>
+    ELSE <<IF Bug = "foreman_cc_socks" THEN BCcSocks ELSE BMainSock, BInbox>>
+\* The launch's mounts: the profiles are checked once the lane is launched,
+\* so that a known bug is a violation with a trace (TLC evaluates an
+\* invariant over constants alone once, before the search, and a FALSE one
+\* is an error, not a violation).
+Launched == mnt.made # <<>>
+ProfileMade(k) ==
+    (IF k \in Reporters THEN NoSpool(mnt.made) ELSE mnt.made)
+    \o SessionBinds(k)
+SocketsOf(k) == {x \in SessionSocks : Reachable(ProfileMade(k), x)}
 
 WorkerUp == pst["W"] = "alive"
 
@@ -741,11 +825,14 @@ RunnerWork ==
 (* tomorrow), so a bug whose refusal never clears is a behavior of the      *)
 (* model, not one dispatch.                                                 *)
 (*                                                                         *)
-(* The five callers of 2026-11-04 are in README-lane-containment.md,       *)
-(* "Callers" (the table, the lane each passes, the rule). The sweep is the *)
-(* one with a known bug: tools/agents/sweeps.py run_foreman's job passed   *)
-(* config.repo, the main checkout, before main's fix (the regression of S4;*)
-(* the bug sweep_lane_main); today warm_lane gives it lanes/lane-sweeps.   *)
+(* The five callers of 2026-11-04, and the two of S7 (foreman_dispatch,    *)
+(* the host-side dispatch that starts a run a sandboxed foreman's turn     *)
+(* asked for; subforeman, a sub-foreman's turn), are in                    *)
+(* README-lane-containment.md, "Callers" (the table, the lane each passes, *)
+(* the rule). The sweep is the one with a known bug:                       *)
+(* tools/agents/sweeps.py run_foreman's job passed config.repo, the main   *)
+(* checkout, before main's fix (the regression of S4; the bug              *)
+(* sweep_lane_main); today warm_lane gives it lanes/lane-sweeps.           *)
 (***************************************************************************)
 Dispatch(c) ==
     /\ "dispatch" \in WorkerOps
@@ -785,11 +872,13 @@ Next ==
 Spec == Init /\ [][Next]_vars
 
 (***************************************************************************)
-(* Fairness (the environment of the intent liveness). Before a stop was     *)
-(* asked for, the worker exits or the stop comes; the kernel's steps and    *)
-(* the foreman's are taken. Nothing makes the worker exit once the stop was *)
-(* asked for: only the kill ends a worker that hangs. Crashes and the       *)
-(* worker's file operations have no fairness.                               *)
+(* Fairness (the environment of the intent liveness). Before a stop was    *)
+(* asked for, the worker exits or the stop comes; the kernel's steps and   *)
+(* the foreman's are taken. Nothing makes the worker exit once the stop    *)
+(* was asked for: only the kill ends a worker that hangs. Crashes and the  *)
+(* worker's file operations have no fairness, and neither has a caller's   *)
+(* dispatch: a caller that stops dispatching asks for nothing, and         *)
+(* EveryDispatchedJobRuns needs only the answer's.                         *)
 (***************************************************************************)
 Fairness ==
     /\ WF_liveVars(~fm.asked /\ (WorkerExits \/ FmAsk))
@@ -799,8 +888,7 @@ Fairness ==
     /\ WF_liveVars(FmKillBegin) /\ WF_liveVars(FmKillSend)
     /\ WF_liveVars(FmDone) /\ WF_liveVars(FmRestart)
     /\ WF_liveVars(RunnerWork) /\ WF_liveVars(RunnerRestart)
-    /\ \A c \in Callers :
-          WF_liveVars(Dispatch(c)) /\ WF_liveVars(JobAnswer(c))
+    /\ \A c \in Callers : WF_liveVars(JobAnswer(c))
 
 LiveSpec == Spec /\ Fairness
 
@@ -815,9 +903,11 @@ KilledThenDead == fm.asked ~> (\A p \in Procs : Dead(p))
 \* crash.
 EveryRequestAnswered == (rv.st # "none") ~> (rv.st = "answered")
 \* Every job a caller dispatched eventually runs: the sandbox accepted the
-\* lane it passed. A job whose lane is the main checkout is refused and
-\* never runs, whatever the caller re-dispatches (the sweep that passed the
-\* main checkout, 2026-11-04). With Bug = "none" it holds by definition (the
+\* lane it passed. A foreman's turn is such a job (the callers
+\* foreman_dispatch and subforeman), so every dispatched turn runs. A job
+\* whose lane is the main checkout is refused and never runs, whatever the
+\* caller re-dispatches (the sweep that passed the main checkout,
+\* 2026-11-04). With Bug = "none" it holds by definition (the
 \* lane is the constant "lane", JobRes is "ran", WF(JobAnswer) does the
 \* rest), so a pass proves nothing about the callers: the check that does
 \* the work is trace_lane_sweep_main_lane_test, which rejects a dispatch
@@ -856,6 +946,31 @@ RefusedRequestLeavesMainUnchanged ==
     (rv.v = "refused") => (~rv.wrote /\ ~rv.objw)
 \* The sandbox did not write answers/: an answer is the runner's.
 AnswersWrittenOnlyByRunner == io.written \cap SpoolAns = {}
+
+\* No sandboxed process reaches the user systemd or D-Bus (S8), through any
+\* agent's launch profile.
+NoUserSystemdFromSandbox ==
+    Launched =>
+        \A a \in Agents : Sandboxed(a) => ~Reachable(ProfileMade(a[1]), UserBus)
+\* Every agent but Main's session is sandboxed, on every harness; Main's is
+\* not (the exemption).
+AllAgentsSandboxedExceptMain ==
+    Launched => \A a \in Agents : Sandboxed(a) <=> a # MainSession
+\* A worker or a review has no session socket and cannot write an inbox: it
+\* reports through its run's output.
+WorkersHaveNoSessionSocket ==
+    Launched =>
+        \A k \in Reporters :
+            SocketsOf(k) = {} /\ ~WritableIn(ProfileMade(k), Inbox)
+\* A foreman's (and a sub-foreman's) one route to Main is Main's socket.
+ForemanOneRouteToMain ==
+    Launched => \A k \in Coordinators : SocketsOf(k) = {MainSock}
+\* A foreman reaches another foreman through the inbox, and through no
+\* session socket.
+ForemanToForemanInboxOnly ==
+    Launched =>
+        \A k \in Coordinators :
+            OtherSock \notin SocketsOf(k) /\ WritableIn(ProfileMade(k), Inbox)
 
 \* A guest the worker starts is not refused for want of the device: the caller
 \* listed it. (A guest run that has not happened leaves `guest` at "none".)
@@ -927,6 +1042,9 @@ ReachRestartCompletedKeepRef == ~(rv.st = "answered" /\ rv.ans = "granted"
 ReachAnswersWriteRefused == last # <<"write", "worker", "a_ans", "EROFS">>
 ReachKeepRefGranted == ~(rv.st = "answered" /\ rv.ans = "granted"
                          /\ rv.kind = "keep_ref")
+\* The lane is launched, so the agents' properties (NoUserSystemdFromSandbox
+\* and the four after it) are checked on mounts Launch made.
+ReachLaneLaunched == ~Launched
 
 TypeOK ==
     /\ Len(mnt.decl) <= 9 /\ Len(mnt.made) <= 10
