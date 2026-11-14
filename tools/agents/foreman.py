@@ -1887,6 +1887,8 @@ def admission_refusal(admission_cmd, entries, priority, proc_root, environ,
             "--exclude-pid", str(os.getppid())]
         if deciding:
             cmd.append("--deciding")
+        if environ.get("DCFS_WORK_CLAIMS"):
+            cmd += ["--work-claims", environ["DCFS_WORK_CLAIMS"]]
         state = environ.get("DCFS_DISPATCHER_STATE")
         if state:
             # The class of the coordinator that launched the job sets its

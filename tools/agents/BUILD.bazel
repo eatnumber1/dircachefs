@@ -165,6 +165,7 @@ py_library(
     # and deferred_launch.py (as a dep) to record a launch a full pool defers.
     data = [
         "admission.py",
+        "admission_policy.py",
         "admission_reservations.py",
         "api_audit.py",
         "api_credit.py",
@@ -1614,11 +1615,20 @@ py_library(
 )
 
 py_library(
+    name = "admission_policy_lib",
+    srcs = ["admission_policy.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":admission_reservations_lib"],
+)
+
+py_library(
     name = "admission_lib",
     srcs = ["admission.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":admission_policy_lib",
         ":admission_reservations_lib",
         ":api_credit_lib",
         ":model_chain_lib",
@@ -1633,6 +1643,7 @@ py_binary(
     main = "admission.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":admission_policy_lib",
         ":admission_reservations_lib",
         ":api_credit_lib",
         ":model_chain_lib",

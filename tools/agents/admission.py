@@ -21,31 +21,13 @@ Exit 0 and "admitted" when the job may start; exit 1 and the reason on
 stderr when not. Nothing running is ever stopped: the check is made at
 dispatch only.
 
-A pool with a pace target (kind weekly, monthly or daily) admits a job when
-the burn over the last six hours plus the job's own expected rate fits the
-budget rate, (target - used) / hours to the reset, both in points an hour. A
-pool's `reserve`, in points, is taken off its target at the start of the week
-and shrinks to nothing at the reset (russ's reserve on the Claude week); a
-pool at or past that ceiling refuses every job, a deciding review included;
-a deciding review of class 1, or of no class, skips only the burn-rate
-refusal and the pace line. A pool with
-`hold_over_pace = true` also refuses a job that is not such a deciding review
-while it is above its pace line, the target by the share of the period gone,
-whatever the burn says (Gemini week). With --coordinator the job has the class
-of that coordinator (config/priority_classes.toml, SHARES): a class has its
-share of a pool's budget, 100%, 75% or 50%, and only a class 1 deciding job
-skips the burn check and the pace line; the ceiling binds all. Without
---cost-rate the job's rate is an
-estimate (cost_estimate): the points of the median run in the last day of
-the job's own coordinator (--coordinator), or of the pool where it has none,
-from the runs in --runs (pool_draws) at the points a token the
-meter showed, over the six hours of the burn; the refusal says
-"estimated". A pace pool with no reading of the last day is no answer and
-refuses (docs/rules/process/fail-no-answer.md). A pool with a `concurrency` key
-admits a job only while fewer jobs run on its `providers` than that. A
-higher-priority job queued for the same pool goes first (lower number is
-higher; the same number, the older). The functions take plain values and read
-no file; main finds them. See README.md in this directory, "admission".
+Main 370/379: otherwise-fit work starts unless a checked preferred-work
+schedule demonstrates quota or single-slot service displacement before expiry.
+Burn, pace, class shares and queue age do not prove that displacement.
+Coordinator classes remain fallback ranks; structured work claims carry
+priority and expiry through prerequisites. No running turn is preempted.
+Physical ceilings (including russ's configured reserve), freshness, marks and
+concurrency checks remain. See admission_policy.py and README.md, "admission".
 
 Metered admission reserves an explicit whole-job envelope under the shared
 lock, or the measured maximum for the pool and job kind. With neither,
@@ -54,8 +36,7 @@ otherwise-fit work is admitted uncharged and records a cost-unbounded event
 Provider coverage is uncertain (Main 374): hold charges until their reset; newer
 meters do not release them. window_seconds = 0 retains no charge. The report
 shows the meter observations, conservative accounted points and hold events.
-This accounting change does not yet replace the old pace/class policy with
-the P1/P2 online decision.
+The online witness uses supplied pinned commitments, not a global route planner.
 """
 
 import argparse
@@ -71,12 +52,12 @@ import uuid
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import api_credit  # noqa: E402
 import admission_reservations  # noqa: E402
+import admission_policy  # noqa: E402
 import model_chain  # noqa: E402
 import priority_class  # noqa: E402
 
 DEFAULT_POOLS = "~/.config/dcfs/pools.toml"
 DEFAULT_CLASSES = priority_class.DEFAULT_CLASSES
-SHARES = priority_class.SHARES
 class_of = priority_class.class_of
 DEFAULT_RUNS = "~/.cache/dcfs/foreman-runs"
 DEFAULT_HISTORY = "~/.cache/dcfs-dashboard/pools_history.json"
@@ -336,19 +317,14 @@ def concurrency_refusal(pool, running):
     return None
 
 
-def priority_refusal(pool, job, queued):
-    """The reason a queued job of the same pool goes before `job`, or
-    None."""
-    mine = (job["priority"], job.get("queued_at", ""))
-    for other in queued:
-        if other.get("pool") != pool["name"]:
-            continue
-        theirs = (other["priority"], other.get("queued_at", ""))
-        if theirs < mine:
-            return ("a job queued for %s goes first: priority %s queued %s"
-                    % (pool["name"], other["priority"],
-                       other.get("queued_at", "earlier")))
-    return None
+def priority_refusal(pool, job, queued, history, now):
+    rows = [row for row in pool_readings(history, pool["name"])
+            if parse_time(row["when"]) <= now and row.get("resets")]
+    if not rows:
+        return None
+    ceiling = pool_target(pool, rows[-1]["resets"], now)
+    return admission_policy.scarcity_refusal(
+        pool, history, job, queued, now, ceiling)
 
 
 def cost_estimate(name, history, draws, now, turn=None, coordinator=None):
@@ -420,46 +396,16 @@ def budget_refusal(pool, history, job, now):
         return ("%s is at %.1f%%, at its ceiling of %.1f%% (the target "
                 "less the reserve): refused" % (name, latest["used_pct"],
                                                 ceiling))
-    cls = job.get("class")
-    if job.get("deciding") and cls in (None, 1):
-        return None
-    if pool.get("hold_over_pace"):
-        line = pace_line(pool, latest["resets"], now)
-        if latest["used_pct"] + reserved > line:
-            return ("%s is at %.1f%%, over its pace line of %.1f%% (the "
-                    "target by the share of the period gone): refused"
-                    % (name, latest["used_pct"] + reserved, line))
-    if job.get("turn") == "warm":
-        # Inside the cache lease: the prefix is read, not written again.
-        return None
-    budget = budget_rate(latest["used_pct"] + reserved, ceiling,
-                         latest["resets"], now)
-    share = SHARES.get(cls, 1.0)
-    budget *= share
-    burn = burn_rate(history, name, now) or 0.0
-    cost = job.get("cost_rate", 0.0)
-    estimated = cost is None
-    if estimated:
-        cost = cost_estimate(name, history, job.get("draws", ()), now,
-                             job.get("turn"), job.get("coordinator"))
-    if burn + cost > budget + 1e-9:
-        return ("%s budget is %.2f points an hour%s, the burn %.2f plus the "
-                "job's %s%.2f does not fit"
-                % (name, budget, "" if cls is None else
-                   " (class %d: %d%% of the pool's)" % (cls, share * 100),
-                   burn, "estimated " if estimated else "", cost))
     return None
 
 
 def admit(pool, history, job, running, queued, now):
     """Whether `job` may start in `pool` now: a Decision."""
-    # A deciding review of class 1 (or of no class) gates a landing and skips
-    # the burn-rate refusal (it waits for a concurrency limit and for a
-    # better priority like any job), but never the ceiling: the reserve is
-    # russ's. A deciding job of class 2 or 3 obeys the burn check.
+    # No burn/share/age refusal: only physical constraints or an explicit
+    # before-expiry preferred-work witness can withhold otherwise-fit work.
     reason = (concurrency_refusal(pool, running)
-              or priority_refusal(pool, job, queued)
-              or budget_refusal(pool, history, job, now))
+              or budget_refusal(pool, history, job, now)
+              or priority_refusal(pool, job, queued, history, now))
     return Decision(reason is None, reason or "admitted")
 
 
@@ -709,9 +655,8 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     check.add_argument("--deciding", action="store_true",
                        help="the job is a deciding review")
     check.add_argument("--coordinator", default=None, metavar="NAME",
-                       help="the coordinator the job is for; its class "
-                       "(--classes) sets the share of the budget and whether "
-                       "a deciding job skips the burn check")
+                       help="fallback priority from the coordinator class; "
+                       "never a budget share or admission exemption")
     check.add_argument("--classes", default=DEFAULT_CLASSES)
     check.add_argument("--api-ledger", default=api_credit.LEDGER,
                        help="the Anthropic API credit ledger whose poison "
@@ -729,6 +674,12 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     check.add_argument("--reservation-id", default=None,
                        help="stable id for idempotent retries of the same work")
     check.add_argument("--reservation-owner", default=None)
+    check.add_argument("--work-priority", type=int, default=None)
+    check.add_argument("--work-expiry", default=None)
+    check.add_argument("--service-seconds", type=float, default=None,
+                       help="service envelope for before-expiry scheduling")
+    check.add_argument("--work-claims", default="[]",
+                       help="prerequisite priority/expiry claims")
     for command in (check, sub.add_parser("reservation-report")):
         command.add_argument("--reservations", default=DEFAULT_RESERVATIONS,
                              help="one shared window reservation ledger")
@@ -763,6 +714,10 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
            "queued_at": args.queued_at, "deciding": args.deciding,
            "turn": args.turn, "class": cls,
             "coordinator": args.coordinator}
+    job["work_priority"] = args.work_priority
+    job["expires_at"] = args.work_expiry
+    job["service_seconds"] = args.service_seconds
+    job["work_claims"] = admission_policy.read_claims(args.work_claims)
     job["job_kind"] = args.job_kind or (
         "turn/" + args.turn if args.turn else "job")
     if args.cost_measurements:
@@ -816,6 +771,7 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
         selected = [pool]
         label = args.pool
     key = args.reservation_id or str(uuid.uuid4())
+    job["id"] = key
     owner = args.reservation_owner or args.coordinator or label
     provider = (provider_of(args.model) if args.model else
                 "/".join(pool.get("providers", ()))

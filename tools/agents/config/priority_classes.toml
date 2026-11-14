@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: MIT
 # The class of each coordinator (admission.py check --coordinator NAME):
-# class 1 gets the whole pace budget of a pool and a deciding job of its own
-# skips the burn check; class 2 gets 75% of the budget and class 3 50%, and
-# a deciding job of either obeys the burn check; the ceiling binds all three.
+# Main 370/379: fallback priority ranks only, not budget shares or exemptions.
+# Explicit work priorities and inherited work claims replace this fallback.
 # Names are the efforts roster's (docs/plan/efforts/README.md), lower-cased on
 # reading; a name in no list is class 3.
 #
@@ -13,8 +12,7 @@
 # coordination and pools. Main moves a sub-foreman between lists when its work
 # turns to features; a feature step of russ's goes to class 3 when russ says so.
 # Main, 2026-11-10 21:47 PST: Hamming to class 1, the land queue starves as
-# class 3. Main is in no list: its own admission asks name no coordinator and
-# get the whole budget.
+# class 3. Main is in no list; unnamed checks use their supplied priority.
 # Main, 2026-11-13 (F888): Erlang to class 1, since admission starved the
 # owner of its own starvation fix; back to class 3 when that fix lands.
 

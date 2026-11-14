@@ -1425,20 +1425,15 @@ The accounting model is `formal/admission_reservation_ledger.tla`:
 cost at launch, as does the quota reference. Costs consumed after reset need
 a new-window charge in a streaming-consumption model; this chunk does not
 claim an unbounded running job fits an expired launch envelope. The P1/P2
-online policy and general service/demand/dispatch breach detection follow
-this accounting chunk. The legacy pace and class behavior below still
-describes the intermediate implementation, not the completed P1/P2 policy.
+online witness is described below; general service/demand/dispatch breach
+detection remains follow-up work, not an unconditional service guarantee.
 
 `--coordinator NAME` gives the job the class of that coordinator
 (`config/priority_classes.toml`, keyed by the efforts roster's names; a name in
-no list is class 3; Main, 2026-11-09, msgs 223 and 260). A class has a share of
-a paced pool's budget, `SHARES`: 100% for class 1 (tests and product
-correctness), 75% for class 2 (product tooling and quality machinery), 50% for
-class 3 (coordination and pools). Only a class 1 deciding job skips the burn
-check and the pace line (`hold_over_pace`); a class 2 or 3 deciding job obeys
-both, and the ceiling binds all. A table that cannot be read is no answer
-(exit 3). Without `--coordinator` a job has the whole budget and a deciding
-job its old exemption (a hand run). `foreman_session.py` passes the name of
+no list is class 3). Main 370/379 replaced budget shares and burn/pace
+exemptions with fallback priority ranks. Explicit `--work-priority` or live
+`--work-claims` take precedence; ceilings bind all ranks. A table that cannot
+be read is no answer (exit 3). `foreman_session.py` passes the name of
 the coordinator it drains for, or `unknown` (class 3) when the roster does not
 name it; `foreman.py` passes the name of the coordinator in
 `DCFS_DISPATCHER_STATE` the same way and nothing without one. The class
@@ -1459,9 +1454,27 @@ a class (`since` in STATE.deferred, kept over later refusals; a deferral that
 says no time last), and `deferred_launch.py sweep` gives a pool's one start
 per sweep to the class 1 launch before an older class 3 one
 (`launcher_class`). The order changes which sweep starts first, by
-milliseconds, since admission does not see a turn it has admitted until the
-next reading; the priority is the shares. `priority_class.py` holds the
-table's reader and `SHARES`.
+milliseconds. Shared reservations account for admitted known-cost work before
+the next meter reading. `priority_class.py` retains the class table's reader.
+
+`admission_policy.py:scarcity_refusal` admits surplus work regardless of rank.
+Only supplied ready, committed, pinned preferred jobs with positive whole-job
+cost and service envelopes can justify withholding quota. A feasible serial
+schedule must spend their charges before reset; admitting the current job must
+displace that quota or, on a configured single-slot pool, their timely service.
+Refusal includes the schedule, expiry, points and displaced job ID. Queue age,
+burn, pace and class shares alone cannot refuse. `window_seconds = 0` disables
+future-priority withholding. Unknown costs retain the reporting policy above.
+
+Claims are structured `owner`, `priority`, optional `pool`, `points`,
+`expires_at` and `remaining_service_seconds` metadata. Blocking inbox messages
+carry `user.dcfs.work_claims`; turns preserve them in `DCFS_WORK_CLAIMS` before
+acknowledgment, and forward them to later prerequisites and launches. Message
+text cannot donate claims. Remaining downstream service is subtracted from
+expiry; expired or infeasible claims do not donate. Each prerequisite charges
+its own pool, not its beneficiary's pool. This is a supplied-evidence checker,
+not an automatic fleet queue collector or complete alternative-route optimizer.
+It does not establish full online P1/P2 optimality or a wait bound.
 
 ### deferred_launch.py: a full pool defers a launch, it does not refuse it
 
@@ -1531,14 +1544,10 @@ holds a record until a time and is set by no caller yet.
   the provider's `@non-deciding` mark refuses it unless
   `--deciding` (foreman passes it for a deciding review). An unreadable marks
   file is no answer and refuses.
-- A pool of kind weekly, monthly or daily has a pace: the job starts when the
-  last six hours' burn (from `pools_history.json`; the meters move in whole
-  points, so a shorter window flips between 0 and 2) plus its own
-  `--cost-rate`, in points an hour, fits the budget rate
-  `(target - used) / hours to the reset`
-  (`target` defaults to 95; a `reserve` key, in points, is taken off it at
-  the start of the week and shrinks linearly to nothing at the reset). A
-  pace pool with no reading in the last day, or an unreadable file, is no
+- A pool of kind weekly, monthly or daily retains its physical target and
+  reserve (the reserve shrinks over its configured period). Burn and pace
+  calculations are diagnostics, not admission gates. A metered pool with no
+  reading in the last day, or an unreadable file, is no
   answer and refuses
   ([fail-no-answer](../../docs/rules/process/fail-no-answer.md)).
 - An `api/MODEL` job (provider `api`) is judged by the pool whose `providers`
@@ -1564,33 +1573,12 @@ holds a record until a time and is set by no caller yet.
   `agy/claude`, `agy/gpt`) also judges every entry that starts with one:
   agy serves two weekly meters under one provider, so a pool of the Gemini
   models and a pool of the Claude and GPT models are told apart by route.
-- A queued job of the same pool with a higher priority (a lower number; the
-  same number, the older) goes first. The priority function is F430's:
-  deciding reviews of finished slices, then containment's critical path,
-  then new authoring. foreman.py passes only the job's own priority (1 for a
-  deciding review, else 3) and no `--queued` list, so the order between
-  queued jobs is not applied yet (F530). A deciding review (`--deciding`)
-  skips the burn-rate refusal, not a concurrency limit, a better priority or
-  the ceiling: a pool at or past its target less its reserve refuses every
-  job (the reserve is russ's). A pool's `period_hours` (default 168, a week)
-  is the length over which its `reserve` shrinks to nothing.
-- A job with no `--cost-rate` is costed by an estimate, not zero
-  (`cost_estimate`): the points of the median run of the last day among the
-  foreman jobs launched for the job's coordinator (`--coordinator`; foreman
-  records it in each run's `tokens.json`, and a coordinator's own turns write
-  none, so a turn is priced at the median of its jobs), or of the pool where
-  it has none (`pool_draws` over
-  `--runs`, default `~/.cache/dcfs/foreman-runs`) at the
-  points a token the meter rose by over that day, spread over the six hours
-  of the burn; a refusal by it says "estimated". The meter stays the
-  authority; the estimate only keeps a run that starts between two readings
-  from costing nothing. A pool with no run or no rise in the day costs 0.
-- A pool with `hold_over_pace = true` (Gemini week) refuses every job that is
-  not a deciding review while its reading is above its pace line, the target
-  by the share of `period_hours` gone, whatever the burn says: the burn
-  window and the job's cost rate (zero until the job cost lands) cannot see
-  runs that start between two readings. A deciding review is exempt, so a
-  merge never waits on it, and stops only at the ceiling.
+- `--queued` supplies the commitments checked by the witness above. Current
+  foreman callers forward work claims but do not collect a fleet-wide queued
+  commitment list. No priority refusal is inferred from missing evidence.
+- Whole-job cost uses an explicit envelope or measured pool/job-kind maximum,
+  never the historical median-rate diagnostic. `--cost-rate` and
+  `hold_over_pace` do not withhold otherwise-fit work.
 
 The count has two known gaps, both in row F531, which puts them in the
 model: a foreman inside a lane sandbox sees only its own PID namespace, so

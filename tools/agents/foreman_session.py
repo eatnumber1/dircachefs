@@ -95,6 +95,7 @@ import tomllib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard_lanes  # noqa: E402
 import foreman  # noqa: E402
+import admission_policy  # noqa: E402
 import liveness_scan  # noqa: E402
 import priority_class  # noqa: E402
 import tell  # noqa: E402
@@ -316,6 +317,7 @@ def create_state(files, state):
 # the transport records who sent a message, as the text cannot say (Main,
 # 2026-11-10, msg 302). A message without it has no recorded sender.
 SENDER_ATTR = "user.dcfs.sender"
+CLAIMS_ATTR = "user.dcfs.work_claims"
 
 
 def recorded_sender(path):
@@ -344,7 +346,7 @@ def sender_of_environment(environ):
     return foreman.run_coordinator(environ)
 
 
-def queue(files, message, deciding=False, sender=None):
+def queue(files, message, deciding=False, sender=None, claims=None):
     """Makes `message` a file of the inbox under the next name (the model's
     Begin, SeqLock, Claim, Store and Link); returns the name. A deciding
     message (a land order, a verdict, Main's) starts with DECIDING. `sender`,
@@ -371,6 +373,13 @@ def queue(files, message, deciding=False, sender=None):
                 if e.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
                     print(f"foreman_session: sender {sender!r} not recorded "
                           f"on the message: {e}", file=sys.stderr)
+        work_claims = admission_policy.claims(claims)
+        if work_claims:
+            try:
+                os.setxattr(unnamed, CLAIMS_ATTR, json.dumps(work_claims).encode())
+            except OSError as error:
+                print(f"foreman_session: work claims not recorded: {error}",
+                      file=sys.stderr)
         os.fsync(unnamed)
         # Only sends take the sequence lock, each for a claim, a store and a
         # link that wait on no lock or process (README, "Decisions").
@@ -945,6 +954,33 @@ def turn_coordinator(files, names):
     return best
 
 
+def turn_claims(files, names):
+    result = []
+    for name in names:
+        path = os.path.join(files.inbox, name)
+        with open(path, encoding="utf-8", errors="surrogateescape") as stream:
+            if not is_deciding(head_of(stream)):
+                continue
+        try:
+            text = os.getxattr(path, CLAIMS_ATTR).decode("utf-8")
+        except (OSError, UnicodeDecodeError):
+            sender = recorded_sender(path)
+            if sender:
+                try:
+                    table = priority_class.read_classes(
+                        priority_class.DEFAULT_CLASSES)
+                except (OSError, ValueError):
+                    continue
+                if sender in table:
+                    result.append({"owner": f"{files.state}:{name}",
+                                   "priority": table[sender]})
+            continue
+        for claim in admission_policy.read_claims(text):
+            if claim not in result:
+                result.append(claim)
+    return result
+
+
 def admission_refusal(files, state, names, environ):
     """Why admission does not admit the turn that reads `names`, or None:
     `admission.py check --model M --priority 3`, with --deciding when a
@@ -962,6 +998,7 @@ def admission_refusal(files, state, names, environ):
     cmd = shlex.split(environ.get("DCFS_ADMISSION_CMD") or DEFAULT_ADMISSION)
     cmd += ["check", "--model", model, "--priority", "3", "--coordinator",
             turn_coordinator(files, names)]
+    cmd += ["--work-claims", json.dumps(turn_claims(files, names))]
     if names:
         try:
             queued_at = min(os.stat(os.path.join(files.inbox, name)).st_mtime
@@ -1103,7 +1140,8 @@ def run_batch(files, environ, bins, names, legacy, repeated, unread,
     backend = state.setdefault("backend", "opencode")
     # The runs the turn starts ask admission as the coordinator it runs as.
     turn = Turn(files, state, dict(
-        environ, DCFS_COORDINATOR=turn_coordinator(files, names)), bins)
+        environ, DCFS_COORDINATOR=turn_coordinator(files, names),
+        DCFS_WORK_CLAIMS=json.dumps(turn_claims(files, names))), bins)
     if "session" not in state:
         # The first turn only learns the session ID: the messages run after
         # the ID is saved and in the environment, so the runs they start can
@@ -1395,8 +1433,7 @@ def parse_args(argv):
     parser.add_argument(
         "--deciding", action="store_true",
         help="MESSAGE orders a land, is a verdict or is Main's: its turn "
-        "asks admission as a deciding job (no burn-rate refusal, never the "
-        "ceiling)")
+        "asks admission as a deciding job (never bypassing the ceiling)")
     parser.add_argument("--lane")
     parser.add_argument("--model")
     parser.add_argument(
@@ -1406,6 +1443,7 @@ def parse_args(argv):
     parser.add_argument("--opencode-bin", default="opencode")
     parser.add_argument("--claude-bin", default="claude")
     parser.add_argument("--agy-bin", default="agy")
+    parser.add_argument("--work-claims", default=None)
     parser.add_argument(
         "--drain-fd", type=int,
         help="run as the drainer that holds the session lock on this "
@@ -1441,7 +1479,10 @@ def main(argv, environ=os.environ):
         try:
             configure(files, args.lane, args.model, args.backend)
             queue(files, args.message, args.deciding,
-                  sender_of_environment(environ))
+                  sender_of_environment(environ),
+                  claims=admission_policy.read_claims(
+                      args.work_claims if args.work_claims is not None else
+                      environ.get("DCFS_WORK_CLAIMS", "[]")))
         except (OSError, ValueError) as e:
             print(f"foreman_session: {args.message!r} not queued: {e}",
                   file=sys.stderr)

@@ -332,3 +332,46 @@ Weakens trailer; known-cost safety assertions remain unchanged. No timer,
 retry loop, measurement claim or coverage-baseline reduction was added.
 Host-tool CLI/model checks pass; no product guest-coverage percentage or
 deployed P1/P2 outcome is claimed. Delegated: none; no delegation lane assigned.
+
+## Online P1/P2 admission chunk (Erlang, finished by Main)
+
+Erlang wrote this chunk until the ChatGPT Plus five-hour window ran out at
+07:19 PST; Main finished and committed it (russ, 2026-11-14: "get your
+hands dirty ... don't let it stall again"). Burn, pace, class shares and
+queue age no longer refuse otherwise-fit work; the ceiling (with russ's
+reserve), freshness, marks and concurrency remain. A refusal for scarcity
+needs a witness: ready, committed, pinned preferred work with a cost bound
+and a service time that fits before expiry (`admission_policy.py`). Work
+claims carry priority and expiry through prerequisite turns and survive
+acknowledgment. The reds, one per behavior:
+
+```capture=docs/plan/notes/f941-admission-service/captures/online-policy-red.log
+AssertionError: Tuples differ: (1, 'admission: a job queued for one goes first: priority 1 queued earlier\n') != (0, '')
+```
+
+```capture=docs/plan/notes/f941-admission-service/captures/online-claim-red.log
+AssertionError: Lists differ: [] != [{'owner': 'worker', 'priority': 1, 'pool'[63 chars]0Z'}]
+```
+
+```capture=docs/plan/notes/f941-admission-service/captures/online-expiry-red.log
+AssertionError: 0 != 1
+```
+
+`agent_guard_test`'s fast-burn case expected the old refusal; it now
+expects a pool below its ceiling to admit both an ordinary and a deciding
+subagent, the authorized change (Main 370/379), not a weakening of what
+the hook checks.
+
+```capture=docs/plan/notes/f941-admission-service/captures/online-main-tools.log
+Executed 12 out of 181 tests: 181 tests pass.
+```
+
+**Open before GATE (Main's ruling):** nothing in production yet marks
+queued work as committed with a cost bound, so landed as it stands this
+policy refuses only at the ceiling. The witness's source is the work
+actually queued: deferred launches and pending inbox messages, each priced
+at the measured maximum for its pool and job kind (F949, after the
+dashboard read lands). Not a forecast of future arrivals: holding quota
+for work that has not arrived is a reserved share, which russ's goals rule
+out (no reserved share, no aging); unrelated lower work may wait only
+behind preferred work that is queued and fits before expiry.
