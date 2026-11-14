@@ -234,9 +234,8 @@ without changing its expected outcomes. The first formal-suite build found
 the new module missing from foreman's raw-script runfiles; it is now data
 beside the admission script. Failed captures are retained as failures.
 
-Deployment prerequisite: actual metered pools must supply sourced
-`job_cost_bound_points`, or callers must pass `--cost-bound-points`.
-Unknown cost is no answer, not free work; no production cost default was
+The initial chunk's missing-envelope refusal was subsequently withdrawn by
+Main 376/378; see the correction below. No production cost default was
 invented. This is accounting infrastructure, not a claim that production
 envelopes have been sourced or that P1/P2 online admission is complete.
 The next coherent chunk is that online decision and quota-claim inheritance;
@@ -264,3 +263,72 @@ CLI and its real file lock; no product/QEMU coverage percentage is claimed.
 The accounting contract and remaining online/streaming correspondence are
 explicit above and in the ledger model README; no completed F941 outcome
 or deployment is claimed before those obligations and final review.
+
+## Missing-envelope correction after Main messages 376/378
+
+The actual runtime permission comes from foreman's approved read trees,
+not project configuration. Main's 40e3160c9 reverted the ineffective project
+permission change. No dashboard reads or copies were attempted in this
+chunk, and no permission change or rebase is being made before Main's
+notice that the runtime fix has landed.
+
+The obsolete expectation that a missing envelope refuses work was changed
+first, with Main's ruling cited and a Weakens trailer explaining that
+requirement change. Ordinary, exempt and zero-window cases genuinely failed
+against the committed fail-closed code:
+
+```capture=docs/plan/notes/f941-admission-service/captures/missing-cost-red.log
+AssertionError: 3 != 0
+```
+
+Admission now selects an explicit envelope or a cited measured maximum for
+the exact pool/job kind. A missing maximum admits otherwise-fit work
+uncharged and records `cost unbounded` with pool, job and owner, rather than
+pretending its cost is zero or returning NOT_CAPACITY for that absence.
+The report distinguishes these events from coverage-uncertain escrow.
+
+The explicit measurement-artifact interface is tested with synthetic
+samples: largest versus median, pool/kind matching, explicit kind, source
+and observation/read time provenance, future/uncited/unavailable evidence,
+measured zero versus absent measurement, and explicit-envelope precedence.
+There is no implicit external file read or claim that real dashboard costs
+have been measured. The adapter/measurement remains for the authorized-data
+chunk after Main's landing notice.
+
+The model names unknown-cost jobs and records their breach instead of
+claiming unconditional ceiling safety for unbounded consumption. Known-cost
+cells retain ceiling safety; unknown-cost cells check conditional safety,
+reporting and non-refusal in ordinary and zero-length windows. The model's
+refuse-unknown mutation is retained as an expected counterexample.
+
+The broader legacy pace, class-share and missing-meter rules are not being
+presented as the finished P1/P2 online admission policy. That policy is the
+next coherent chunk; cost/lag measurement follows the runtime-access fix.
+
+Additional red-first edge checks cover unknown cost after existing charges
+have filled the ceiling (not otherwise-fit capacity), and retrying already
+priced work after its measurement artifact becomes unavailable. The latter
+keeps the original reservation and provenance instead of treating absent
+evidence as a changed-work ID. Their red captures are
+`missing-cost-full-red.log` and `missing-cost-retry-red.log`; the original
+known-cost reservation constraints remain in place.
+
+Final fast tooling checks:
+
+```capture=docs/plan/notes/f941-admission-service/captures/missing-cost-final-tools.log
+Executed 24 out of 181 tests: 181 tests pass.
+```
+
+Final formal/inbox/accounting suite (all cached on this last invocation;
+earlier captures retain the executed runs):
+
+```capture=docs/plan/notes/f941-admission-service/captures/missing-cost-final-suite.log
+Executed 0 out of 720 tests: 720 tests pass.
+```
+
+Coder checklist: the changed missing-cost expectation is explicitly
+authorized by Main 376/378 and explained by the tests-first commit's
+Weakens trailer; known-cost safety assertions remain unchanged. No timer,
+retry loop, measurement claim or coverage-baseline reduction was added.
+Host-tool CLI/model checks pass; no product guest-coverage percentage or
+deployed P1/P2 outcome is claimed. Delegated: none; no delegation lane assigned.

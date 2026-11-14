@@ -33,6 +33,39 @@ def instant(value):
     return parsed
 
 
+def measured_maximum(body, pool, job_kind, now):
+    """The largest cited whole-job sample for this pool/kind, or no evidence.
+
+    This reads a measurement artifact, not raw dashboard fields guessed by
+    the admission path. The dashboard measurement producer is separate.
+    """
+    if (not isinstance(body, dict) or type(body.get("version")) is not int
+            or body["version"] != 1
+            or not isinstance(body.get("samples"), list)):
+        return None
+    matching = []
+    for sample in body["samples"]:
+        if (not isinstance(sample, dict) or sample.get("pool") != pool
+                or sample.get("job_kind") != job_kind
+                or not points(sample.get("points"))
+                or not isinstance(sample.get("source"), str)
+                or not sample["source"].strip()):
+            continue
+        try:
+            observed = instant(sample["observed_at"])
+            read_at = instant(sample["read_at"])
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+        if observed <= read_at <= now:
+            matching.append(sample)
+    if not matching:
+        return None
+    best = max(matching, key=lambda sample: (
+        sample["points"], instant(sample["observed_at"]), sample["source"]))
+    return {key: best[key] for key in
+            ("pool", "job_kind", "points", "source", "observed_at", "read_at")}
+
+
 class Ledger:
     """One transaction's charges and durable uncertain-coverage events."""
 
@@ -53,6 +86,8 @@ class Ledger:
                                ("owner", "provider", "created_at"))
                     or not isinstance(entry.get("charges"), dict)):
                 raise ValueError("invalid reservation entry")
+            if not isinstance(entry.get("cost_sources", {}), dict):
+                raise ValueError("invalid reservation cost sources")
             instant(entry["created_at"])
             for pool, charge in entry["charges"].items():
                 if (not isinstance(pool, str) or not pool
@@ -69,6 +104,10 @@ class Ledger:
                 raise ValueError("invalid reservation breach")
             instant(event["created_at"])
             instant(event["when"])
+            if event.get("kind") == "cost unbounded" and not all(
+                    isinstance(event.get(field), str) and event[field]
+                    for field in ("job", "job_kind", "reason")):
+                raise ValueError("invalid cost-unbounded event")
         for pool, reading in list(body.get("meters", {}).items()):
             if not isinstance(pool, str) or not isinstance(reading, dict):
                 raise ValueError("invalid reservation meter")
@@ -116,7 +155,28 @@ class Ledger:
             raise ValueError(
                 "reservation id reused with different work or cost")
 
-    def reserve(self, key, owner, provider, charges, now):
+    def existing_cost(self, key, pool, owner, provider):
+        entry = self.body["reservations"].get(key)
+        if (entry is None or entry["owner"] != owner
+                or entry["provider"] != provider
+                or pool not in entry["charges"]):
+            return None
+        return dict(entry.get("cost_sources", {}).get(pool, {}),
+                    points=entry["charges"][pool]["points"],
+                    kind="existing reservation", source="reservation:" + key)
+
+    def cost_unbounded(self, key, pool, owner, provider, job_kind, now, reason):
+        event_key = json.dumps(["cost unbounded", key, pool])
+        if event_key not in self.body["breaches"]:
+            self.body["breaches"][event_key] = {
+                "kind": "cost unbounded", "provider": provider,
+                "reservation": key, "job": key, "pool": pool, "owner": owner,
+                "job_kind": job_kind, "reason": reason,
+                "created_at": now.isoformat(), "when": now.isoformat(),
+                "age_seconds": 0.0,
+            }
+
+    def reserve(self, key, owner, provider, charges, now, cost_sources=None):
         self.check_identity(key, owner, provider, charges)
         # No reservation is held for a zero-length/already-ended window.
         live = {pool: charge for pool, charge in charges.items()
@@ -126,6 +186,8 @@ class Ledger:
                 "owner": owner, "provider": provider,
                 "created_at": now.isoformat(), "charges": live,
             }
+            if cost_sources:
+                self.body["reservations"][key]["cost_sources"] = cost_sources
         self.reconcile(now)
 
     def report(self, now):

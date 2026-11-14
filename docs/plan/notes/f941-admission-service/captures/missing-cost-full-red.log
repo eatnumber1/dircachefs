@@ -1,0 +1,27 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_summary=detailed --test_arg=ReservationTest.test_unknown_cost_does_not_ignore_fully_reserved_capacity //tools/agents:admission_reservations_test; captured its test log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-14T06:42:39-08:00
+---
+FAIL: //tools/agents:admission_reservations_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log)
+//tools/agents:admission_reservations_test                               FAILED in 0.7s
+    ERROR   .tools/agents/admission_reservations_test (0.0s)
+Test cases: finished with 0 passing, 0 skipped and 1 failing out of 1 test cases
+
+Executed 1 out of 1 test: 1 fails locally.
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //tools/agents:admission_reservations_test
+-----------------------------------------------------------------------------
+F
+======================================================================
+FAIL: test_unknown_cost_does_not_ignore_fully_reserved_capacity (__main__.ReservationTest.test_unknown_cost_does_not_ignore_fully_reserved_capacity)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1280/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 158, in test_unknown_cost_does_not_ignore_fully_reserved_capacity
+    self.assertEqual(status, 1)
+AssertionError: 0 != 1
+
+----------------------------------------------------------------------
+Ran 1 test in 0.015s
+
+FAILED (failures=1)

@@ -1,0 +1,26 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_summary=detailed //tools/agents:admission_reservations_test //tools/agents:admission_test //formal:admission_reservation_ledger_test //formal:admission_reservation_ledger_zero_test //formal:admission_reservation_ledger_unit_test //formal:admission_reservation_ledger_unknown_test //formal:admission_reservation_ledger_unknown_zero_test //formal:known_bug_admission_reservation_unknown_test //formal:known_bug_admission_reservation_newer_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-14T06:30:08-08:00
+---
+//formal:admission_reservation_ledger_test                               PASSED in 2.2s
+    PASSED  .formal/admission_reservation_ledger_test.sh (0.0s)
+//formal:admission_reservation_ledger_unit_test                          PASSED in 2.5s
+    PASSED  .formal/admission_reservation_ledger_unit_test.sh (0.0s)
+//formal:admission_reservation_ledger_unknown_test                       PASSED in 1.9s
+    PASSED  .formal/admission_reservation_ledger_unknown_test.sh (0.0s)
+//formal:admission_reservation_ledger_unknown_zero_test                  PASSED in 2.7s
+    PASSED  .formal/admission_reservation_ledger_unknown_zero_test.sh (0.0s)
+//formal:admission_reservation_ledger_zero_test                          PASSED in 2.6s
+    PASSED  .formal/admission_reservation_ledger_zero_test.sh (0.0s)
+//formal:known_bug_admission_reservation_newer_test                      PASSED in 2.2s
+    PASSED  .formal/known_bug_admission_reservation_newer_test.sh (0.0s)
+//formal:known_bug_admission_reservation_unknown_test                    PASSED in 2.2s
+    PASSED  .formal/known_bug_admission_reservation_unknown_test.sh (0.0s)
+//tools/agents:admission_reservations_test                               PASSED in 1.1s
+    PASSED  .tools/agents/admission_reservations_test (0.0s)
+//tools/agents:admission_test                                            PASSED in 1.3s
+    PASSED  .tools/agents/admission_test (0.0s)
+Test cases: finished with 9 passing, 0 skipped and 0 failing out of 9 test cases
+
+Executed 9 out of 9 tests: 9 tests pass.

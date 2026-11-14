@@ -1,0 +1,46 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_summary=detailed //formal:admission_reservation_unknown_red_test; captured its test log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-14T06:27:23-08:00
+---
+FAIL: //formal:admission_reservation_unknown_red_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_reservation_unknown_red_test/test.log)
+//formal:admission_reservation_unknown_red_test                          FAILED in 1.3s
+    ERROR   .formal/admission_reservation_unknown_red_test.sh (0.0s)
+Test cases: finished with 0 passing, 0 skipped and 1 failing out of 1 test cases
+
+Executed 1 out of 1 test: 1 fails locally.
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //formal:admission_reservation_unknown_red_test
+-----------------------------------------------------------------------------
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 62 and seed 5370217658101917702 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1116/execroot/_main/_tmp/c014f5e3ae58fab950130a1f7dfdcdc2/tlc/MC_admission_reservation_ledger.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1116/execroot/_main/_tmp/c014f5e3ae58fab950130a1f7dfdcdc2/tlc/admission_reservation_ledger.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1116/execroot/_main/_tmp/c014f5e3ae58fab950130a1f7dfdcdc2/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1116/execroot/_main/_tmp/c014f5e3ae58fab950130a1f7dfdcdc2/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1116/execroot/_main/_tmp/c014f5e3ae58fab950130a1f7dfdcdc2/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1116/execroot/_main/_tmp/c014f5e3ae58fab950130a1f7dfdcdc2/tmp/TLC.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1116/execroot/_main/_tmp/c014f5e3ae58fab950130a1f7dfdcdc2/tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module admission_reservation_ledger
+Semantic processing of module MC_admission_reservation_ledger
+Starting... (2026-11-14 14:27:25)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Error: Invariant MissingCostDoesNotRefuse is violated by the initial state:
+/\ completed = {}
+/\ now = 0
+/\ unbounded = {}
+/\ actual = 0
+/\ held = {}
+/\ meter = 0
+/\ events = {}
+/\ charged = {}
+
+Finished in 00s at (2026-11-14 14:27:25)
+tlc_test: TLC exited with status 12
+tlc_test: FAIL: expected TLC to find no error

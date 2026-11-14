@@ -27,6 +27,7 @@ class ReservationTest(unittest.TestCase):
         self.pools = os.path.join(self.root, "pools.toml")
         self.history = os.path.join(self.root, "history.json")
         self.ledger = os.path.join(self.root, "reservations.json")
+        self.measurements = os.path.join(self.root, "cost-measurements.json")
         with open(self.pools, "w", encoding="utf-8") as stream:
             stream.write('[[pool]]\nname = "one"\nkind = "weekly"\n'
                          'providers = ["test"]\ntarget = 95\n')
@@ -51,6 +52,15 @@ class ReservationTest(unittest.TestCase):
             argv += ["--deciding"]
         status = admission.main(argv, out, err)
         return status, out.getvalue(), err.getvalue()
+
+    def samples(self, points, job_kind="job", pool="one", **extra):
+        rows = [dict({"pool": pool, "job_kind": job_kind, "points": value,
+                      "source": "synthetic dashboard sample " + str(index),
+                      "observed_at": NOW.isoformat(),
+                      "read_at": NOW.isoformat()},
+                     **extra) for index, value in enumerate(points)]
+        with open(self.measurements, "w", encoding="utf-8") as stream:
+            json.dump({"version": 1, "samples": rows}, stream)
 
     def report(self, now=NOW):
         out, err = io.StringIO(), io.StringIO()
@@ -125,7 +135,8 @@ class ReservationTest(unittest.TestCase):
         self.assertEqual(self.report()["breaches"], [])
 
     def test_a_missing_cost_envelope_is_not_replaced_by_a_rate_estimate(self):
-        status, out, why = self.check("unknown", None)
+        status, out, why = self.check(
+            "unknown", None, extra=("--cost-rate", "1000000"))
         self.assertEqual((status, why), (0, ""))
         self.assertIn("admitted: test/model", out)
         report = self.report()
@@ -141,6 +152,14 @@ class ReservationTest(unittest.TestCase):
         event, = self.report()["breaches"]
         self.assertEqual(event["kind"], "cost unbounded")
 
+    def test_unknown_cost_does_not_ignore_fully_reserved_capacity(self):
+        self.assertEqual(self.check("full", "3")[0], 0)
+        status, _, why = self.check("unknown-after-full", None)
+        self.assertEqual(status, 1)
+        self.assertIn("ceiling", why)
+        self.assertFalse(any(event["kind"] == "cost unbounded"
+                             for event in self.report()["breaches"]))
+
     def test_missing_cost_is_reported_even_in_a_zero_length_window(self):
         with open(self.pools, "a", encoding="utf-8") as stream:
             stream.write("window_seconds = 0\n")
@@ -149,6 +168,147 @@ class ReservationTest(unittest.TestCase):
         self.assertEqual(report["reservations"], {})
         event, = report["breaches"]
         self.assertEqual(event["kind"], "cost unbounded")
+
+    def test_the_measured_maximum_not_the_median_is_charged(self):
+        self.samples([0.5, 2, 1])
+        self.assertEqual(self.check("measured", None, extra=(
+            "--cost-measurements", self.measurements))[0], 0)
+        report = self.report()
+        entry = report["reservations"]["measured"]
+        self.assertEqual(entry["charges"]["one"]["points"], 2)
+        source = entry["cost_sources"]["one"]
+        self.assertEqual((source["kind"], source["job_kind"],
+                          source["read_at"]),
+                         ("measured maximum", "job", NOW.isoformat()))
+        self.assertIn("synthetic dashboard sample", source["source"])
+        self.assertFalse(any(event["kind"] == "cost unbounded"
+                             for event in report["breaches"]))
+
+    def test_another_pool_or_kind_is_not_a_cost_measurement_for_this_job(self):
+        for kind, pool in (("review", "one"), ("job", "other")):
+            with self.subTest(kind=kind, pool=pool):
+                self.samples([2], job_kind=kind, pool=pool)
+                key = kind + pool
+                self.assertEqual(self.check(key, None, extra=(
+                    "--cost-measurements", self.measurements))[0], 0)
+        report = self.report()
+        self.assertEqual(report["reservations"], {})
+        self.assertEqual(len(report["breaches"]), 2)
+        self.assertTrue(all(event["kind"] == "cost unbounded"
+                            for event in report["breaches"]))
+
+    def test_explicit_job_kind_selects_its_own_measured_cost(self):
+        self.samples([1, 2], job_kind="review")
+        status, _, _ = self.check("review", None, extra=(
+            "--job-kind", "review", "--cost-measurements", self.measurements))
+        self.assertEqual(status, 0)
+        entry = self.report()["reservations"]["review"]
+        self.assertEqual(entry["charges"]["one"]["points"], 2)
+        self.assertEqual(entry["cost_sources"]["one"]["job_kind"], "review")
+
+    def test_unavailable_measurements_do_not_refuse_fit_work(self):
+        for text in (None, "not json"):
+            with self.subTest(text=text):
+                if text is not None:
+                    with open(self.measurements, "w", encoding="utf-8") as out:
+                        out.write(text)
+                key = str(text)
+                status, _, why = self.check(key, None, extra=(
+                    "--cost-measurements", self.measurements))
+                self.assertEqual((status, why), (0, ""))
+        self.assertEqual(len(self.report()["breaches"]), 2)
+
+    def test_future_or_uncited_samples_do_not_become_measured_envelopes(self):
+        cases = ({"read_at": (NOW + datetime.timedelta(seconds=1)).isoformat()},
+                 {"source": ""}, {"observed_at": "not a time"})
+        for index, fields in enumerate(cases):
+            self.samples([2], **fields)
+            self.assertEqual(self.check(str(index), None, extra=(
+                "--cost-measurements", self.measurements))[0], 0)
+        report = self.report()
+        self.assertEqual(report["reservations"], {})
+        self.assertEqual(len(report["breaches"]), len(cases))
+
+    def test_a_measured_zero_is_not_the_same_as_unknown_cost(self):
+        self.samples([0])
+        self.assertEqual(self.check("zero-measured", None, extra=(
+            "--cost-measurements", self.measurements))[0], 0)
+        report = self.report()
+        self.assertEqual(report["reservations"], {})
+        self.assertEqual(report["breaches"], [])
+
+    def test_an_explicit_envelope_takes_precedence_over_measured_samples(self):
+        self.samples([2])
+        self.assertEqual(self.check("explicit", "1", extra=(
+            "--cost-measurements", self.measurements))[0], 0)
+        entry = self.report()["reservations"]["explicit"]
+        self.assertEqual(entry["charges"]["one"]["points"], 1)
+        self.assertEqual(entry["cost_sources"]["one"]["kind"],
+                         "explicit envelope")
+
+    def test_unknown_cost_events_are_idempotent_and_survive_window_reset(self):
+        self.assertEqual(self.check("same-unknown", None)[0], 0)
+        self.assertEqual(self.check("same-unknown", None)[0], 0)
+        report = self.report(RESET)
+        self.assertEqual(report["reservations"], {})
+        event, = report["breaches"]
+        self.assertEqual(event["kind"], "cost unbounded")
+
+    def test_a_retry_keeps_its_known_cost_when_evidence_is_unavailable(self):
+        self.samples([2])
+        self.assertEqual(self.check("retry-evidence", None, extra=(
+            "--cost-measurements", self.measurements))[0], 0)
+        status, _, why = self.check("retry-evidence", None)
+        self.assertEqual((status, why), (0, ""))
+        entry = self.report()["reservations"]["retry-evidence"]
+        self.assertEqual(entry["charges"]["one"]["points"], 2)
+
+    def test_turn_measurements_do_not_price_a_warm_turn_as_a_cold_one(self):
+        self.samples([2], job_kind="turn/cold")
+        evidence = ("--cost-measurements", self.measurements)
+        self.assertEqual(self.check("cold", None, extra=(
+            *evidence, "--turn", "cold"))[0], 0)
+        self.assertEqual(self.check("warm", None, extra=(
+            *evidence, "--turn", "warm"))[0], 0)
+        report = self.report()
+        self.assertEqual(set(report["reservations"]), {"cold"})
+        self.assertTrue(any(event.get("job_kind") == "turn/warm"
+                            and event["kind"] == "cost unbounded"
+                            for event in report["breaches"]))
+
+    def test_cost_knowledge_is_per_pool_not_per_model(self):
+        with open(self.pools, "a", encoding="utf-8") as stream:
+            stream.write('[[pool]]\nname = "two"\nkind = "weekly"\n'
+                         'providers = ["test"]\ntarget = 95\n')
+        with open(self.history, encoding="utf-8") as stream:
+            rows = json.load(stream)
+        rows.append(dict(rows[0], pool="two"))
+        with open(self.history, "w", encoding="utf-8") as stream:
+            json.dump(rows, stream)
+        self.samples([2], pool="one")
+        self.assertEqual(self.check("mixed", None, extra=(
+            "--cost-measurements", self.measurements))[0], 0)
+        report = self.report()
+        self.assertEqual(set(report["reservations"]["mixed"]["charges"]),
+                         {"one"})
+        unknown, = [event for event in report["breaches"]
+                    if event["kind"] == "cost unbounded"]
+        self.assertEqual(unknown["pool"], "two")
+
+    def test_invalid_measurement_shapes_and_costs_are_not_evidence(self):
+        cases = ([2], {"version": True, "samples": []},
+                 {"version": 1, "samples": "none"},
+                 {"version": 1, "samples": [None]})
+        for index, body in enumerate(cases):
+            with open(self.measurements, "w", encoding="utf-8") as stream:
+                json.dump(body, stream)
+            self.assertEqual(self.check("shape" + str(index), None, extra=(
+                "--cost-measurements", self.measurements))[0], 0)
+        for value in (True, -1, float("inf")):
+            self.samples([value])
+            self.assertEqual(self.check("cost" + str(value), None, extra=(
+                "--cost-measurements", self.measurements))[0], 0)
+        self.assertEqual(self.report()["reservations"], {})
 
     def test_a_pool_specific_envelope_can_be_configured(self):
         with open(self.pools, "a", encoding="utf-8") as stream:

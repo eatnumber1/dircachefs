@@ -1333,7 +1333,8 @@ python3 -I tools/agents/admission.py check (--pool NAME | --model MODEL) --prior
     [--pools FILE] [--history FILE] [--now WHEN] [--availability FILE] \
     [--deciding] [--api-ledger FILE] [--coordinator NAME [--classes FILE]] \
     [--cost-bound-points P] [--reservations FILE] \
-    [--reservation-id ID] [--reservation-owner OWNER]
+    [--reservation-id ID] [--reservation-owner OWNER] \
+    [--job-kind KIND] [--cost-measurements FILE]
 python3 -I tools/agents/admission.py reservation-report [--reservations FILE] [--now WHEN]
 ```
 
@@ -1356,14 +1357,35 @@ missing; the seed pools then stand.
 
 ### Shared window reservation accounting
 
-Each successful metered admission must supply a whole-job cost envelope:
-`--cost-bound-points` on each selected pool, or the pool-specific
-`job_cost_bound_points` in its configuration. No value is inferred from
-`cost_estimate` or the rate argument. An otherwise admitted job without an
-envelope is no answer (exit 3). Existing callers obtain envelopes from the
-pool configuration; no production default was invented. Before deployment
-those configurations need sourced envelopes. A declared zero envelope is
-only valid for work that consumes zero points, not an exemption for a turn.
+Cost selection is `--cost-bound-points`, then the pool-specific
+`job_cost_bound_points`, then the measured maximum for the exact pool and
+job kind. No value is inferred from `cost_estimate` or the rate argument.
+Main 376/378: if no envelope or measured maximum exists, otherwise-fit work
+is admitted uncharged and records `cost unbounded` (pool, job, owner and
+job kind) in `reservation-report`. Missing cost information is not a refusal
+or evidence for a zero-cost job. A cited measured zero is distinct from an
+unknown cost. Known costs still consume the same shared headroom.
+
+`--cost-measurements` accepts an explicit measurement artifact: a JSON object
+with integer `version: 1` and a `samples` list. Each sample has `pool`,
+`job_kind`, nonnegative finite `points`, a nonempty `source`, and timezone-
+qualified `observed_at` and `read_at`, with observation no later than read
+time and read time no later than admission. Invalid, uncited, future or
+nonmatching samples are not evidence. An unavailable artifact does not
+refuse otherwise-fit work; the unbounded-cost event records that reason.
+The selected maximum and provenance are retained under `cost_sources` on
+the reservation. An explicit envelope takes precedence over samples.
+If evidence is unavailable on an idempotent retry, the same work's existing
+reservation still supplies its known charge; missing evidence does not
+erase it or create a false identity-mismatch refusal. Unknown cost also
+does not bypass capacity already fully committed by existing reservations.
+
+`--job-kind` labels the work independently of its coordinator or priority.
+Without it, a `--turn` is `turn/cold` or `turn/warm`; other work is `job`.
+A different kind's measured cost is not silently reused. There is no default
+external measurement-file read: collection from the dashboard is deferred
+until its read permission lands on main. This interface is tested with
+synthetic samples, not presented as a completed dashboard measurement.
 
 `admission_reservations.transaction` holds one stable lock across reading
 the ledger, reconciling windows, checking every selected pool and publishing

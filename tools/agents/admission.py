@@ -9,6 +9,7 @@
         [--deciding] [--api-ledger FILE] [--coordinator NAME [--classes FILE]]
         [--cost-bound-points P] [--reservations FILE]
         [--reservation-id ID] [--reservation-owner OWNER]
+        [--job-kind KIND] [--cost-measurements FILE]
     admission.py reservation-report [--reservations FILE] [--now WHEN]
 
 With --model, a live model_chain mark on the model's provider, on the model
@@ -46,11 +47,11 @@ higher-priority job queued for the same pool goes first (lower number is
 higher; the same number, the older). The functions take plain values and read
 no file; main finds them. See README.md in this directory, "admission".
 
-Every successful metered admission also reserves a whole-job cost envelope
-under the shared ledger lock, including deciding and warm turns. Supply
---cost-bound-points or job_cost_bound_points in each pool's config. Missing
-envelopes are no answer, never priced from a median rate. All provider
-coverage is uncertain (Main 374): hold charges until their own reset; newer
+Metered admission reserves an explicit whole-job envelope under the shared
+lock, or the measured maximum for the pool and job kind. With neither,
+otherwise-fit work is admitted uncharged and records a cost-unbounded event
+(Main 376, 378), never a fictional zero envelope or a median-rate price.
+Provider coverage is uncertain (Main 374): hold charges until their reset; newer
 meters do not release them. window_seconds = 0 retains no charge. The report
 shows the meter observations, conservative accounted points and hold events.
 This accounting change does not yet replace the old pace/class policy with
@@ -560,12 +561,14 @@ def reserved_decision(ledger, pools, history, job, running, queued, now,
                       key, owner, provider, supplied_bound):
     """Check and reserve every charged pool in the caller's one transaction.
 
-    Whole-job envelopes are explicit inputs, never cost_estimate's median.
-    Missing envelopes fail closed before a successful dispatch is reported.
+    Main 376: use an explicit envelope, then the measured pool/kind maximum.
+    Missing both is reported as cost unbounded, not an admission refusal.
     """
     ledger.reconcile(now)
     charges = {}
     bounds = {}
+    sources = {}
+    job_kind = job.get("job_kind", "job")
     for pool in pools:
         name = pool["name"]
         rows = [row for row in pool_readings(history, name)
@@ -587,6 +590,24 @@ def reserved_decision(ledger, pools, history, job, running, queued, now,
                  else pool.get("job_cost_bound_points"))
         if bound is not None and not admission_reservations.points(bound):
             raise ValueError("invalid whole-job cost envelope for " + name)
+        if bound is None:
+            sample = admission_reservations.measured_maximum(
+                job.get("cost_measurements"), name, job_kind, now)
+            if sample is not None:
+                bound = sample["points"]
+                sources[name] = dict(sample, kind="measured maximum")
+            else:
+                existing = ledger.existing_cost(key, name, owner, provider)
+                if existing is not None:
+                    bound = existing["points"]
+                    sources[name] = existing
+        else:
+            sources[name] = {
+                "kind": "explicit envelope", "points": bound,
+                "job_kind": job_kind,
+                "source": ("--cost-bound-points" if supplied_bound is not None
+                           else "pool job_cost_bound_points"),
+            }
         bounds[name] = bound
         if latest and latest.get("resets") and bound is not None:
             end = (now.isoformat() if window_seconds == 0
@@ -603,8 +624,6 @@ def reserved_decision(ledger, pools, history, job, running, queued, now,
             return decision
         name = pool["name"]
         if name in bounds:
-            if bounds[name] is None:
-                raise ValueError("no whole-job cost envelope for " + name)
             rows = [row for row in pool_readings(history, name)
                     if parse_time(row["when"]) <= now]
             if not rows or not rows[-1].get("resets"):
@@ -612,11 +631,20 @@ def reserved_decision(ledger, pools, history, job, running, queued, now,
             latest = rows[-1]
             if now - parse_time(latest["when"]) > STALE:
                 raise ValueError("no fresh quota meter for " + name)
-            if (latest["used_pct"] + priced["reserved_points"][name]
-                    + bounds[name] > pool_target(pool, latest["resets"], now)):
+            used = latest["used_pct"] + priced["reserved_points"][name]
+            ceiling = pool_target(pool, latest["resets"], now)
+            if ((bounds[name] is None and used >= ceiling)
+                    or used + (bounds[name] or 0.0) > ceiling):
                 return Decision(
-                    False, name + " shared reservation exceeds ceiling")
-    ledger.reserve(key, owner, provider, charges, now)
+                    False, name + " shared reservations leave no fitting "
+                    "headroom at ceiling")
+    for name, bound in bounds.items():
+        if bound is None:
+            reason = (job.get("measurement_note")
+                      or "no measured pool/job-kind maximum")
+            ledger.cost_unbounded(
+                key, name, owner, provider, job_kind, now, reason)
+    ledger.reserve(key, owner, provider, charges, now, sources)
     return Decision(True, "admitted")
 
 
@@ -691,7 +719,13 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     check.add_argument("--cost-bound-points", type=float, default=None,
                        help="whole-job envelope per pool; otherwise "
                        "use its job_cost_bound_points config, never a rate "
-                       "estimate")
+                        "estimate")
+    check.add_argument("--job-kind", default=None,
+                       help="work kind for cost samples; defaults to job or "
+                       "turn/cold or turn/warm, not a coordinator identity")
+    check.add_argument("--cost-measurements", default=None,
+                       help="cited whole-job samples; "
+                       "no implicit external read")
     check.add_argument("--reservation-id", default=None,
                        help="stable id for idempotent retries of the same work")
     check.add_argument("--reservation-owner", default=None)
@@ -728,7 +762,16 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     job = {"priority": args.priority, "cost_rate": args.cost_rate,
            "queued_at": args.queued_at, "deciding": args.deciding,
            "turn": args.turn, "class": cls,
-           "coordinator": args.coordinator}
+            "coordinator": args.coordinator}
+    job["job_kind"] = args.job_kind or (
+        "turn/" + args.turn if args.turn else "job")
+    if args.cost_measurements:
+        try:
+            job["cost_measurements"] = read_json(
+                args.cost_measurements, "cost measurements")
+        except InputError as error:
+            job["measurement_note"] = (
+                "cost measurements unavailable: " + str(error))
     if args.cost_rate is None:
         job["draws"] = read_draws(expand(args.runs), now)
     running = list(args.running)

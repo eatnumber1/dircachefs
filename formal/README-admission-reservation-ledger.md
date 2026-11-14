@@ -8,6 +8,13 @@ Uncertain holds record provider, reservation, age and owner in the report.
 F949 tracks the measurement, pending russ's external read-access decision.
 No external readings or completion logs were inspected for this chunk.
 
+Main messages 376/378 correct the missing-cost policy: an explicit envelope
+is used where present, otherwise a measured pool/job-kind maximum is charged;
+with neither, admit otherwise-fit work uncharged and report `cost unbounded`.
+The original fail-closed rule for absent envelopes is withdrawn. Dashboard
+measurement itself remains deferred until the approved runtime permission
+lands; tests of measured fallback use cited synthetic samples only.
+
 ## Model and implementation correspondence
 
 `admission_reservation_ledger.tla:Reserve` is the admission transaction:
@@ -69,3 +76,23 @@ The deliberately conservative meter-plus-held sum can count reflected
 spend twice. Main bounds that artificial scarcity by the charged window,
 not by an arbitrary retention interval. This is the authorized intermediate
 policy until measured provider coverage can safely settle a charge sooner.
+
+## Missing-cost conservation correction
+
+`UnknownJobs` explicitly names jobs without a usable cost envelope. Their
+admission does not invent a zero bound: it creates no hold and adds a durable
+unbounded-cost event. `MissingCostDoesNotRefuse` checks that the accounting
+mechanism has not disabled otherwise-fit unknown-cost launches.
+`UnboundedReported` requires an event for every such launch, including in a
+zero-length window. The former refusal mutation fails immediately:
+
+```capture=docs/plan/notes/f941-admission-service/captures/missing-cost-model-red.log
+Error: Invariant MissingCostDoesNotRefuse is violated by the initial state:
+```
+
+Known-cost cells retain unconditional `CeilingSafe`. Unknown-cost cells
+instead check `ConditionalCeilingSafe`: an admitted unbounded job can exceed
+the quota, so pretending to prove otherwise would silently turn a missing
+measurement into a zero-cost assumption. Its uncertainty is reported, not
+made an admission refusal. This explicit tradeoff is Main 376's ruling;
+neither these cells nor the CLI correction completes the online P1/P2 policy.
