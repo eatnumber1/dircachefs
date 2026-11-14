@@ -635,7 +635,8 @@ def chain_funding(ledger, pools, history, measurements, inputs, now):
     from the deferred worker launches of each chain's leaf coordinator;
     the workers' supply in jobs from their joint pools before the
     earliest reset of a paying seat. Chains are funded one after another
-    against the quota the earlier ones left. Unknown inputs reserve
+    against the quota the earlier ones left, in the order the deferred sweep
+    starts their first launches (launcher class, then oldest). Unknown inputs reserve
     nothing (admission_chain.fund); the reason says which input."""
     try:
         with open(inputs["efforts"], encoding="utf-8") as stream:
@@ -668,6 +669,7 @@ def chain_funding(ledger, pools, history, measurements, inputs, now):
                  for pool in pools for name, row in latest.items()
                  if pool["name"] == name}
     demand = {}
+    order = {}
     for record in deferred_launch.load(inputs["deferred"]):
         state = (record.get("env") or {}).get("DCFS_DISPATCHER_STATE")
         model = (flag_values(record["argv"], ("--model",)) or [None])[-1]
@@ -676,12 +678,15 @@ def chain_funding(ledger, pools, history, measurements, inputs, now):
         if leaf and model:
             key = (leaf, model)
             demand[key] = demand.get(key, 0) + 1
+            first = (deferred_launch.launcher_class(record), record["since"])
+            order[key] = min(order.get(key, first), first)
 
     def names(model):
         return [pool["name"] for pool in pools_of(model, pools)]
 
     bodies = []
-    for (leaf, model), count in sorted(demand.items()):
+    for (leaf, model), count in sorted(
+            demand.items(), key=lambda item: (order[item[0]], item[0])):
         try:
             owners = admission_chain.chain(leaf, tree)
         except ValueError as error:

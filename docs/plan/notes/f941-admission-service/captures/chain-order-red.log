@@ -1,0 +1,15 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_summary=short //tools/agents:admission_reservations_test --test_arg=-k --test_arg=order_their_launches; Bazel's summary, then the test log's failure
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-14T22:02:29Z
+---
+//tools/agents:admission_reservations_test                               FAILED in 0.5s
+Executed 1 out of 1 test: 1 fails locally.
+FAIL: test_chains_are_funded_in_the_order_their_launches_start (__main__.ChainFundingTest.test_chains_are_funded_in_the_order_their_launches_start)
+AssertionError: Items in the first set but not the second:
+('chain:abbe:worker/m', 1)
+('chain:gray:worker/m', 0)
+Items in the second set but not the first:
+('chain:gray:worker/m', 1)
+('chain:abbe:worker/m', 0)
+Ran 1 test in 0.013s

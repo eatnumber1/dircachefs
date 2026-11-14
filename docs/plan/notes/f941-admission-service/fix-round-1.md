@@ -1,4 +1,4 @@
-# F941 deciding FIX round 1 (Hamming 398-403, Main 400)
+# F941 deciding FIX round 1 (Hamming 398-403, Main 400 and 404)
 
 One line per finding; status is `todo`, `done <commit or note>` or
 `Main` (not Erlang's to decide). Reports are under
@@ -8,20 +8,29 @@ One line per finding; status is `todo`, `done <commit or note>` or
 
 - R1 pacing removal is a rule change: Main.
 - R2 chain cells: seat in a leaf pool, multi-window seat, live-structure
-  inventory in README-admission-quota-reference.md: todo.
-- R3 README-admission-quota-reference.md:17-19 wording: todo.
+  inventory in README-admission-quota-reference.md: done 46ace4030.
+- R3 README-admission-quota-reference.md:17-19 wording: done 46ace4030.
 - R4 split the F941 row into russ's goals and Main's rulings: todo.
-- R5 admission_chain_reference.tla "russ moves a coordinator's seat": todo.
+- R5 admission_chain_reference.tla "russ moves a coordinator's seat": done
+  46ace4030.
 
 ## Main 400
 
 - M1 Main as the root of every chain, model and production; Main's cost
-  per job from its own session transcripts: todo.
+  per job from its own session transcripts: done 46ace4030 (model) and
+  cdbbde77e (production).
+
+## Main 404
+
+- M2 stale pacing comments: BUILD.bazel:1611, foreman.py:1885 and 4905,
+  README.md:3368, admission.py:381 and 585, cost_reserve.py:7 and 10,
+  config/pools.toml:52 (and its header documents reserve),
+  priority_class.py:4: todo.
 
 ## Plumbing (401)
 
 - P1 start_drainer leaks DCFS_JOB, DCFS_TURN_RESERVATION and
-  DCFS_TURN_ORIGINS into drained turns (red first): todo.
+  DCFS_TURN_ORIGINS into drained turns (red first): done 1a870b6a3.
 - P2 README.md:1387-1388 vs :1421 on measurement reads: todo.
 - P3 README.md admission synopsis and the chain plumbing description: todo.
 - P4 BUILD.bazel:1611-1613 stale comment, placement: todo.
@@ -36,16 +45,17 @@ One line per finding; status is `todo`, `done <commit or note>` or
 ## Admission (402)
 
 - A1 roster error row without 'chain' crashes funding_unknown (red first):
-  todo.
+  done cdbbde77e.
 - A2 dead code kept by tests (pace_line, budget_rate, burn_rate,
   cost_estimate, admit_model, COST_WINDOW, read_draws, --cost-rate,
   --runs, --turn help): todo.
-- A3 ledger breaches never pruned (red first): todo.
+- A3 ledger breaches never pruned (red first): done a2d8b2a0b.
 - A4 admission_reservations_test.py:638 name says refuses: todo.
 - A5 stale test names and comments after the flips: todo.
-- A6 chains funded in alphabetical order: todo.
+- A6 chains funded in alphabetical order: done, funded in the deferred
+  sweep's order (captures/chain-order-red.log).
 - A7 check_identity refuses a retry when the measured maximum changed:
-  todo.
+  done f987dd921.
 
 ## Formal (403)
 

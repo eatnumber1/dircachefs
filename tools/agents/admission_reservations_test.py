@@ -678,6 +678,44 @@ class ChainFundingTest(unittest.TestCase):
         self.assertIn("main", why)
         self.assertEqual(self.check(93, model="claude", key="fits")[0], 0)
 
+    def test_chains_are_funded_in_the_order_their_launches_start(self):
+        # Hamming 402: a class 3 chain whose name sorts first must not take
+        # Brooks's last point from Gray's class 1 chain; the deferred sweep
+        # starts launches by class, then oldest first.
+        with open(self.path("efforts.md"), "a", encoding="utf-8") as stream:
+            stream.write("| other | Abbe (foreman-31; sub-foreman of "
+                         "Brooks) |\n")
+        abbe = os.path.join(self.path("sessions"), "foreman-31.session.json")
+        with open(abbe, "w", encoding="utf-8") as stream:
+            json.dump({"model": "sub/model", "backend": "opencode"}, stream)
+        for index in range(2):
+            name = os.path.join(self.path("deferred"), "dl-%d.json" % index)
+            with open(name, encoding="utf-8") as stream:
+                record = json.load(stream)
+            record["env"]["DCFS_COORDINATOR"] = "Gray"
+            with open(name, "w", encoding="utf-8") as stream:
+                json.dump(record, stream)
+            with open(os.path.join(self.path("deferred"), "dl-a%d.json"
+                                   % index), "w", encoding="utf-8") as stream:
+                json.dump({"id": "dl-a%d" % index, "since": index,
+                           "argv": ["--model", "worker/m", "--single"],
+                           "env": {"DCFS_DISPATCHER_STATE": abbe,
+                                   "DCFS_COORDINATOR": "Lamport"}}, stream)
+        with open(self.path("measurements.json"), encoding="utf-8") as stream:
+            body = json.load(stream)
+        body["funding"]["chain"]["abbe"] = {"tokens_per_job": 1e6}
+        with open(self.path("measurements.json"), "w",
+                  encoding="utf-8") as stream:
+            json.dump(body, stream)
+        self.meter(94)
+        self.check(1)
+        stranded = {(event["reservation"], event["reachable_jobs"])
+                    for event in self.report()["breaches"]
+                    if event.get("kind") == "stranded quota"
+                    and event["owner"] == "brooks"}
+        self.assertEqual(stranded, {("chain:gray:worker/m", 1),
+                                    ("chain:abbe:worker/m", 0)})
+
     def test_a_roster_with_no_chain_is_reported_not_refused(self):
         with open(self.path("efforts.md"), "w", encoding="utf-8") as stream:
             stream.write("| durability | Gray (foreman-17; sub-foreman of "
