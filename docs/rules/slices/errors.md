@@ -165,7 +165,7 @@ RULE-ID pass|finding|n/a evidence
 
 Judge only what the change adds or changes. Text it does not touch, and a
 line it only moves or renames, are out of scope, even where they break a
-rule. Give each finding a severity (blocker, should or nit); a nit alone
-asks for fixes before merge, not FIX.
+rule. Every finding blocks and carries its fix, with no grade
+(`docs/rules/process/every-finding-blocks.md`).
 
 A rule left out of the report is a refusal, not a pass.
