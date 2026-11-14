@@ -14,9 +14,10 @@ number; positive windows replenish at their period boundaries. A zero
 window supplies an instantaneous opportunity at each modeled instant;
 launch microsteps consume it before time advances. No division by zero,
 special paid/free admission class, fixed class share, age promotion or chosen
-wait constant is used. Main 386 permits reservations derived from dependency
-funding requirements, described below; it supersedes the earlier blanket
-prohibition on reservations.
+wait constant is used. Main 386 reads reservations derived from queued
+dependency funding, described below, as not a reserved share (which russ's
+goals, relayed in Main 370, rule out); the earlier blanket prohibition in
+this README was broader than those goals.
 
 Costs are charged at launch to every pool in `Draws(job, route)`, including
 prerequisites. The default is the singleton route; a model drawing both a
@@ -170,33 +171,68 @@ must fail `ReservationMatchesJointSupply` in both cells:
 Error: Invariant ReservationMatchesJointSupply is violated by the initial state:
 ```
 
-## Coordinator chains and seat moves (Main 392-393)
+## Coordinator chains and seat moves (Main 392-393, 398-400)
 
 `admission_chain_reference.tla` funds a dispatch tree of any depth: each
-level (in the fixture, `top` as Brooks over `sub` as a sub-foreman over the
-workers) pays its own measured tokens per dependent job, priced at the rate
-of the pool its seat is on at the check. Seat moves and other spend happen
-between checks; a check publishes one reservation per level and the
+level (in the fixture, `main` as Main over `top` as Brooks over `sub` as a
+sub-foreman over the workers) pays its own measured tokens per dependent
+job. A seat is a provider that draws one or more pools: the claude
+provider draws its five-hour and week meters at once, and a seat may draw
+the workers' own pools. A level pays in every pool its seat draws, at that
+pool's rate, at the check. Seat moves and other spend happen between
+checks; a check publishes each level's reservation per pool and the
 stranded-supply breaches. The oracle `Reachable` enumerates the jobs the
-whole chain can run with the live seats (every level's pool, the workers'
-co-drawn pools, and for a zero-window slot pool its free slot-seconds over
-the job duration); the policy computes the same by division.
+whole chain can run with the live seats (every pool every level draws,
+the workers' co-drawn pools, and for a zero-window slot pool its free
+slot-seconds over the job duration); the policy computes the same by
+division.
 
 `ChainConservation` requires the published reservations to fund every
 reachable job at every level; `NoIdleReservation` that no level holds more
 than the chain can use, so a level whose measured cost is zero holds
 nothing; `ReservationFollowsSeat` that a moved seat's reservation is
 re-homed (and, through `ChainConservation`, re-priced) at the next check;
-`ReservationsFit` that it fits; `StrandingReported` that supply the workers
-could reach but the chain cannot is reported against each level whose own
-pool binds. Cells: a metered two-level chain, a free top level, and a slot
-pool at the leaves. The `one-hop` mutation (only the workers' own
-coordinator reserves) must fail `ChainConservation`; the `config-seat`
-mutation (configured, not live, seats) must fail `ReservationFollowsSeat`.
-Captures: `chain-one-hop-counterexample.log` and
-`chain-config-seat-counterexample.log` under the F941 notes directory. Two
-witness targets must violate `NeverStranded` and `NeverRehomed`, so the
+`ReservationsFit` that the holds and the reachable workers' own spend fit
+every pool, so a chain's holds never refuse its own workers in a pool its
+seat shares with them; `StrandingReported` that supply the workers could
+reach but the chain cannot is reported against each level and pool that
+binds.
+
+Cells: a metered two-level chain, a free top level, a slot pool at the
+leaves, Main as the root (`_main`, Main 400), the sub-foreman seated on the
+workers' own provider (`_shared`), and the top seat drawing a binding week
+meter (`_multi`). Known bugs: `one-hop` (only the workers' own coordinator
+reserves) and `rootless` (every level but Main) must fail
+`ChainConservation`; `config-seat` (configured, not live, seats) must fail
+`ReservationFollowsSeat`; `one-meter` (a seat priced at one of its meters)
+and `disjoint` (the workers' cost left out of a pool a seat also draws)
+must fail `NoIdleReservation`. Captures under the F941 notes directory:
+`chain-one-hop-counterexample.log`, `chain-config-seat-counterexample.log`:
+
+```capture=docs/plan/notes/f941-admission-service/captures/chain-providers-counterexample.log
+Error: Invariant ChainConservation is violated.
+```
+
+Two witness targets must violate `NeverStranded` and `NeverRehomed`, so the
 fixture really strands supply and really re-homes a priced reservation.
+The `_main` and `_shared` cells allow one seat move rather than two: the
+oracle is evaluated in every state, and two moves over three levels or
+three providers exceed the short test timeout.
 
 Scope: one window per pool up to the horizon (replenishment and expiry are
-the dependency reference's subject), one worker profile, demand known.
+the dependency reference's subject), one worker profile, demand known, and
+one chain: production funds several chains from the same quota one after
+another, which this model does not check (F941 fix round 1, F6).
+
+### Live structure
+
+What the live configuration has, and the cell that covers it
+(model-covers-environment):
+
+| Live structure | Source | Cells |
+|---|---|---|
+| Co-drawn meters: Claude session and week; ChatGPT Plus five-hour and week; OpenCode Go five-hour, week and month; MiniMax five-hour and week | `~/.config/dcfs/pools.toml` (seed `tools/agents/config/pools.toml`) | dependency `_joint`, `_blocked`, `_windows`; chain `_multi` (a seat on two meters), leaf `short` and `week` |
+| Zero and replenishing windows | `pools.toml` (`window_seconds`, kinds) | dependency default (zero), `_windows` |
+| Worker routes of one slot (Yubaba), three slots (Ollama Pro month) and no slot limit (metered) | `pools.toml` (`concurrency`) | dependency single-slot cells, `_kslot`, `_metered`; chain `_slots` |
+| Chains: Main over every root foreman; Brooks over Gray, Saltzer, Ritchie and Liskov; Hopper over Toueg; Hoare over McKeeman | `docs/plan/efforts/README.md` | chain `_main` (three levels) |
+| Seats on the claude provider (Max) and on opencode with openai (ChatGPT Plus), and moves between them; a seat on the workers' own provider | `~/.cache/dcfs/foreman-N.session.json` | chain cells with moves; `_shared` |

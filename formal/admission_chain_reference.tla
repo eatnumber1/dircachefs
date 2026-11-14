@@ -1,23 +1,30 @@
 \* SPDX-License-Identifier: MIT
 ------------------ MODULE admission_chain_reference ------------------
 (* Main 392-393: funding a coordinator chain and following seat moves.  *)
-(* Each level of the dispatch tree (Brooks over a sub-foreman over the  *)
-(* workers) pays its own measured tokens per dependent job, priced at   *)
-(* the rate of the pool its seat is on now. Admission checks happen     *)
-(* between seat moves and other spend; a check publishes one            *)
-(* reservation per level and the stranded-supply breaches. Windows and  *)
-(* resets are the dependency reference's subject, not this one's: here  *)
-(* every pool is in one window until the horizon.                       *)
+(* Each level of the dispatch tree (Main over Brooks over a sub-foreman  *)
+(* over the workers) pays its own measured tokens per dependent job,    *)
+(* priced at the rates of the pools its seat draws now. Admission       *)
+(* checks happen between seat moves and other spend; a check publishes  *)
+(* each level's reservation and the stranded-supply breaches. Windows   *)
+(* and resets are the dependency reference's subject, not this one's:  *)
+(* here every pool is in one window until the horizon.                  *)
 EXTENDS Naturals, FiniteSets
-CONSTANTS Levels, Depth, Pools, SeatPools, InitialSeat, Ceiling, Rate,
-          TokensPerJob, LeafCost, SlotJobs, Demand, MaxMoves, Policy
+(* Main 398-400: a seat is a provider that may draw several co-drawn      *)
+(* pools (Claude's session and week meters), and may draw the workers'   *)
+(* own pools. Main is the root level of every chain (Main 400).          *)
+CONSTANTS Levels, Depth, Pools, Seats, SeatDraws, Primary, InitialSeat,
+          Ceiling, Rate, TokensPerJob, LeafCost, SlotJobs, Demand, MaxMoves,
+          Policy
 VARIABLES seat, used, moves, reserved, breaches, fresh
 vars == <<seat, used, moves, reserved, breaches, fresh>>
 
 ASSUME /\ IsFiniteSet(Levels) /\ Levels # {}
        /\ Depth \in [Levels -> Nat \ {0}]
-       /\ IsFiniteSet(Pools) /\ SeatPools \subseteq Pools
-       /\ InitialSeat \in [Levels -> SeatPools]
+       /\ IsFiniteSet(Pools) /\ IsFiniteSet(Seats)
+       /\ SeatDraws \in [Seats -> (SUBSET Pools) \ {{}}]
+       /\ Primary \in [Seats -> Pools]
+       /\ \A provider \in Seats : Primary[provider] \in SeatDraws[provider]
+       /\ InitialSeat \in [Levels -> Seats]
        /\ Ceiling \in [Pools -> Nat] /\ Rate \in [Pools -> Nat]
        /\ TokensPerJob \in [Levels -> Nat]
        /\ LeafCost \in [Pools -> Nat]
@@ -31,62 +38,72 @@ Min(values) == CHOOSE value \in values : \A other \in values : value <= other
 Max(values) == CHOOSE value \in values : \A other \in values : value >= other
 
 Remaining(pool) == Ceiling[pool] - used[pool]
-(* Tokens are provider-neutral; a level's points come from its seat's   *)
-(* pool rate (the measure producer's fitted points per cached read).    *)
-PointsPerJob(level, pool) == TokensPerJob[level] * Rate[pool]
+(* Tokens are provider-neutral; a level pays its tokens per job in every *)
+(* pool its seat draws, at that pool's rate (the measure producer's      *)
+(* fitted points per cached read).                                       *)
+Price(draws, assign, level, pool) ==
+    IF pool \in draws[assign[level]] THEN TokensPerJob[level] * Rate[pool]
+    ELSE 0
+PointsPerJob(level, pool) == Price(SeatDraws, seat, level, pool)
 
 (* The oracle: the jobs the whole chain can run with the live seats.     *)
-(* Every level and the workers' own pools must fit; a slot pool (zero    *)
-(* window, as Yubaba) bounds jobs by free slot-seconds / job duration.   *)
+(* Every level and the workers' own pools must fit, in every pool at    *)
+(* once; a slot pool (zero window, as Yubaba) bounds jobs by free        *)
+(* slot-seconds / job duration.                                          *)
 Need(assign, pool) == LeafCost[pool] + SumOver(
-    [level \in Levels |-> PointsPerJob(level, pool)],
-    {level \in Levels : assign[level] = pool})
+    [level \in Levels |-> Price(SeatDraws, assign, level, pool)], Levels)
 Fits(n, assign, levels) == /\ n <= SlotJobs
     /\ \A pool \in Pools : n * (LeafCost[pool] + SumOver(
-        [level \in Levels |-> PointsPerJob(level, pool)],
-        {level \in levels : assign[level] = pool})) <= Remaining(pool)
+        [level \in Levels |-> Price(SeatDraws, assign, level, pool)],
+        levels)) <= Remaining(pool)
 Reachable == Max({n \in 0..Demand : Fits(n, seat, Levels)})
 LeafOnly == Max({n \in 0..Demand : Fits(n, seat, {})})
 
 (* The policy under check computes by division, not by the oracle's      *)
-(* enumeration. "one-hop" funds only the workers' own coordinator;      *)
-(* "config-seat" prices and homes each level at its configured seat.    *)
+(* enumeration. Known bugs: "one-hop" funds only the workers' own        *)
+(* coordinator; "config-seat" prices each level at its configured seat;  *)
+(* "one-meter" prices a seat at one of its meters only; "disjoint"       *)
+(* leaves the workers' cost out of a pool a seat also draws; "rootless"  *)
+(* funds every level but the root (Main, before Main 400).               *)
 PolicySeat == IF Policy = "config-seat" THEN InitialSeat ELSE seat
-Counted(level) == Policy # "one-hop" \/ Depth[level] = 1
-PolicyNeed(pool) == LeafCost[pool] + SumOver(
-    [level \in Levels |-> PointsPerJob(level, pool)],
-    {level \in Levels : Counted(level) /\ PolicySeat[level] = pool})
+PolicyDraws == IF Policy = "one-meter"
+    THEN [provider \in Seats |-> {Primary[provider]}] ELSE SeatDraws
+Root == Max({Depth[level] : level \in Levels})
+Counted(level) == /\ Policy # "one-hop" \/ Depth[level] = 1
+                  /\ Policy # "rootless" \/ Depth[level] < Root
+PolicyPrice(level, pool) == IF Counted(level)
+    THEN Price(PolicyDraws, PolicySeat, level, pool) ELSE 0
+PolicyLeaf(pool) == IF Policy = "disjoint" /\ \E level \in Levels :
+        pool \in PolicyDraws[PolicySeat[level]]
+    THEN 0 ELSE LeafCost[pool]
+PolicyNeed(pool) == PolicyLeaf(pool) + SumOver(
+    [level \in Levels |-> PolicyPrice(level, pool)], Levels)
 PolicyJobs(need) == Min({Demand, SlotJobs} \cup
     {Remaining(pool) \div need[pool] : pool \in {p \in Pools : need[p] > 0}})
 PolicyReachable == PolicyJobs([pool \in Pools |-> PolicyNeed(pool)])
 PolicyLeafOnly == PolicyJobs(LeafCost)
-PolicyReserve == [level \in Levels |->
-    [pool |-> PolicySeat[level],
-     points |-> IF Counted(level)
-                THEN PolicyReachable * PointsPerJob(level, PolicySeat[level])
-                ELSE 0]]
-(* A level whose own pool cannot fund one more job strands the supply    *)
-(* below it. Every binding level is named; none when nothing strands.   *)
+PolicyReserve == [level \in Levels |-> [pool \in Pools |->
+    PolicyReachable * PolicyPrice(level, pool)]]
+(* A level whose pool cannot fund one more job strands the supply below  *)
+(* it. Every binding level and pool is named; none when nothing strands. *)
 PolicyBreaches == IF PolicyLeafOnly <= PolicyReachable THEN {} ELSE
-    {[level |-> level, pool |-> PolicySeat[level],
+    {[level |-> level, pool |-> pool,
       stranded |-> PolicyLeafOnly - PolicyReachable] :
-        level \in {l \in Levels : /\ Counted(l)
-            /\ PointsPerJob(l, PolicySeat[l]) > 0
-            /\ (PolicyReachable + 1) * PolicyNeed(PolicySeat[l])
-                > Remaining(PolicySeat[l])}}
+        <<level, pool>> \in {<<l, p>> \in Levels \X Pools :
+            /\ PolicyPrice(l, p) > 0
+            /\ (PolicyReachable + 1) * PolicyNeed(p) > Remaining(p)}}
 
 Init ==
     /\ seat = InitialSeat
     /\ used = [pool \in Pools |-> 0]
     /\ moves = 0
-    /\ reserved = [level \in Levels |-> [pool |-> InitialSeat[level],
-                                         points |-> 0]]
+    /\ reserved = [level \in Levels |-> [pool \in Pools |-> 0]]
     /\ breaches = {}
     /\ fresh = FALSE
-(* russ moves a coordinator's seat to another provider (Main 393). *)
-Move(level, pool) ==
-    /\ moves < MaxMoves /\ pool \in SeatPools /\ pool # seat[level]
-    /\ seat' = [seat EXCEPT ![level] = pool]
+(* A coordinator's seat moves to another provider (Main 393). *)
+Move(level, provider) ==
+    /\ moves < MaxMoves /\ provider # seat[level]
+    /\ seat' = [seat EXCEPT ![level] = provider]
     /\ moves' = moves + 1 /\ fresh' = FALSE
     /\ UNCHANGED <<used, reserved, breaches>>
 (* Spend by anyone shrinks a pool between checks. *)
@@ -98,20 +115,22 @@ Check ==
     /\ reserved' = PolicyReserve /\ breaches' = PolicyBreaches
     /\ fresh' = TRUE
     /\ UNCHANGED <<seat, used, moves>>
-Next == Check \/ (\E level \in Levels, pool \in Pools : Move(level, pool))
+Next == Check \/ (\E level \in Levels, provider \in Seats :
+        Move(level, provider))
     \/ (\E pool \in Pools : Spend(pool))
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
-    /\ seat \in [Levels -> SeatPools] /\ moves \in 0..MaxMoves
+    /\ seat \in [Levels -> Seats] /\ moves \in 0..MaxMoves
     /\ used \in [Pools -> Nat] /\ fresh \in BOOLEAN
-    /\ reserved \in [Levels -> [pool : Pools, points : Nat]]
+    /\ reserved \in [Levels -> [Pools -> Nat]]
 
 (* The jobs the published reservations fund at every level, read at the  *)
-(* live seat: a reservation left in another pool funds nothing there.    *)
-LevelFunds(level) == IF PointsPerJob(level, seat[level]) = 0 THEN Demand
-    ELSE IF reserved[level].pool # seat[level] THEN 0
-    ELSE reserved[level].points \div PointsPerJob(level, seat[level])
+(* live seat: a reservation left in a pool the seat no longer draws      *)
+(* funds nothing, and a seat drawing several pools needs all of them.    *)
+LevelFunds(level) == Min({Demand} \cup
+    {reserved[level][pool] \div PointsPerJob(level, pool) :
+        pool \in {p \in Pools : PointsPerJob(level, p) > 0}})
 FundedJobs == Min({LevelFunds(level) : level \in Levels} \cup {Demand})
 
 (* P1 across levels: after a check every level has funded every job the  *)
@@ -119,25 +138,29 @@ FundedJobs == Min({LevelFunds(level) : level \in Levels} \cup {Demand})
 ChainConservation == fresh => FundedJobs >= Reachable
 (* No level holds more than the chain can use; a level whose measured    *)
 (* cost is zero (a sub-foreman running its own queue) holds nothing.     *)
-NoIdleReservation == fresh => \A level \in Levels :
-    reserved[level].points <= Reachable * PointsPerJob(level, seat[level])
+NoIdleReservation == fresh => \A level \in Levels, pool \in Pools :
+    reserved[level][pool] <= Reachable * PointsPerJob(level, pool)
 (* A seat move re-homes and re-prices the reservation at the next check. *)
-ReservationFollowsSeat == fresh => \A level \in Levels :
-    reserved[level].points > 0 => reserved[level].pool = seat[level]
+ReservationFollowsSeat == fresh => \A level \in Levels, pool \in Pools :
+    reserved[level][pool] > 0 => pool \in SeatDraws[seat[level]]
+(* The holds and the reachable workers' own spend fit every pool, a pool *)
+(* a seat shares with the workers included: so the chain's own workers   *)
+(* are never refused by its holds.                                       *)
 ReservationsFit == fresh => \A pool \in Pools :
     Reachable * LeafCost[pool] + SumOver(
-        [level \in Levels |-> reserved[level].points],
-        {level \in Levels : reserved[level].pool = pool}) <= Remaining(pool)
+        [level \in Levels |-> reserved[level][pool]], Levels)
+        <= Remaining(pool)
 StrandingReported == fresh =>
     /\ (LeafOnly > Reachable) = (breaches # {})
     /\ \A breach \in breaches :
         /\ breach.stranded = LeafOnly - Reachable
-        /\ breach.pool = seat[breach.level]
+        /\ breach.pool \in SeatDraws[seat[breach.level]]
         /\ (Reachable + 1) * Need(seat, breach.pool) > Remaining(breach.pool)
 
 (* Reachability witnesses: each must be violated, so the fixture really  *)
 (* strands supply and really re-homes a priced reservation after a move. *)
 NeverStranded == breaches = {}
 NeverRehomed == ~(fresh /\ \E level \in Levels :
-    seat[level] # InitialSeat[level] /\ reserved[level].points > 0)
+    /\ seat[level] # InitialSeat[level]
+    /\ \E pool \in Pools : reserved[level][pool] > 0)
 =======================================================================

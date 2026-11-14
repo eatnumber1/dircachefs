@@ -1,0 +1,41 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=short //formal:known_bug_admission_chain_disjoint_test //formal:known_bug_admission_chain_one_meter_test //formal:known_bug_admission_chain_rootless_test (with the other chain targets); lines of each target's test log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3 (tlc_test passes when TLC finds the expected violation; the run's two other targets timed out and were rerun)
+date: 2026-11-14T21:47:50Z
+---
+== known_bug_admission_chain_disjoint_test
+Error: Invariant NoIdleReservation is violated.
+State 1: <Initial predicate>
+/\ reserved = [ top |-> [max |-> 0, plus |-> 0, maxweek |-> 0, short |-> 0, week |-> 0],
+/\ used = [max |-> 0, plus |-> 0, maxweek |-> 0, short |-> 0, week |-> 0]
+/\ seat = [top |-> "max", sub |-> "go"]
+State 2: <Check line 115, col 5 to line 117, col 38 of module admission_chain_reference>
+/\ reserved = [ top |-> [max |-> 2, plus |-> 0, maxweek |-> 0, short |-> 0, week |-> 0],
+/\ used = [max |-> 0, plus |-> 0, maxweek |-> 0, short |-> 0, week |-> 0]
+/\ seat = [top |-> "max", sub |-> "go"]
+tlc_test: PASS: found the expected violation: Invariant NoIdleReservation is violated
+== known_bug_admission_chain_one_meter_test
+Error: Invariant NoIdleReservation is violated.
+State 1: <Initial predicate>
+/\ reserved = [ top |-> [max |-> 0, plus |-> 0, maxweek |-> 0, short |-> 0, week |-> 0],
+/\ used = [max |-> 0, plus |-> 0, maxweek |-> 0, short |-> 0, week |-> 0]
+/\ seat = [top |-> "max", sub |-> "plus"]
+State 2: <Check line 115, col 5 to line 117, col 38 of module admission_chain_reference>
+/\ reserved = [ top |-> [max |-> 2, plus |-> 0, maxweek |-> 0, short |-> 0, week |-> 0],
+/\ used = [max |-> 0, plus |-> 0, maxweek |-> 0, short |-> 0, week |-> 0]
+/\ seat = [top |-> "max", sub |-> "plus"]
+tlc_test: PASS: found the expected violation: Invariant NoIdleReservation is violated
+== known_bug_admission_chain_rootless_test
+Error: Invariant ChainConservation is violated.
+State 1: <Initial predicate>
+/\ reserved = [ top |-> [max |-> 0, plus |-> 0, maxweek |-> 0, short |-> 0, week |-> 0],
+/\ used = [max |-> 0, plus |-> 0, maxweek |-> 0, short |-> 0, week |-> 0]
+/\ seat = [top |-> "max", sub |-> "plus", main |-> "max"]
+State 2: <Check line 115, col 5 to line 117, col 38 of module admission_chain_reference>
+/\ reserved = [ top |-> [max |-> 2, plus |-> 0, maxweek |-> 0, short |-> 0, week |-> 0],
+/\ used = [max |-> 0, plus |-> 0, maxweek |-> 0, short |-> 0, week |-> 0]
+/\ seat = [top |-> "max", sub |-> "plus", main |-> "max"]
+tlc_test: PASS: found the expected violation: Invariant ChainConservation is violated
+//formal:known_bug_admission_chain_disjoint_test                         PASSED in 3.0s
+//formal:known_bug_admission_chain_one_meter_test                        PASSED in 1.7s
+//formal:known_bug_admission_chain_rootless_test                         PASSED in 1.5s

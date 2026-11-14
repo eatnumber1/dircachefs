@@ -82,7 +82,7 @@ MODEL = [
         spec = "MC_admission_chain_reference.tla",
         srcs = ["admission_chain_reference.tla"],
     )
-    for suffix in ["", "_free", "_slots"]
+    for suffix in ["", "_free", "_main", "_multi", "_shared", "_slots"]
 ]
 
 [
@@ -98,7 +98,10 @@ MODEL = [
     )
     for mutation, invariant in {
         "config_seat": "ReservationFollowsSeat",
+        "disjoint": "NoIdleReservation",
         "one_hop": "ChainConservation",
+        "one_meter": "NoIdleReservation",
+        "rootless": "ChainConservation",
     }.items()
 ]
 
