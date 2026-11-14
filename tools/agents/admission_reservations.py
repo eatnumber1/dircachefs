@@ -62,8 +62,17 @@ def measured_maximum(body, pool, job_kind, now):
         return None
     best = max(matching, key=lambda sample: (
         sample["points"], instant(sample["observed_at"]), sample["source"]))
-    return {key: best[key] for key in
-            ("pool", "job_kind", "points", "source", "observed_at", "read_at")}
+    result = {key: best[key] for key in
+              ("pool", "job_kind", "points", "source", "observed_at",
+               "read_at")}
+    # The longest cited service of the pool/kind, when samples measure it:
+    # the scarcity witness schedules waiting work by it.
+    seconds = [sample["service_seconds"] for sample in matching
+               if points(sample.get("service_seconds"))
+               and sample["service_seconds"] > 0]
+    if seconds:
+        result["service_seconds"] = max(seconds)
+    return result
 
 
 class Ledger:

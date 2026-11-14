@@ -680,6 +680,13 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
                        help="service envelope for before-expiry scheduling")
     check.add_argument("--work-claims", default="[]",
                        help="prerequisite priority/expiry claims")
+    check.add_argument("--queued-from-sessions", default=None, metavar="DIR",
+                       help="the coordinator sessions whose inboxes hold "
+                       "waiting turns: queued work, priced by "
+                       "--cost-measurements")
+    check.add_argument("--session-state", default=None, metavar="STATE",
+                       help="the session this check is a turn of, which is "
+                       "not queued work against itself")
     for command in (check, sub.add_parser("reservation-report")):
         command.add_argument("--reservations", default=DEFAULT_RESERVATIONS,
                              help="one shared window reservation ledger")
@@ -727,6 +734,14 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
         except InputError as error:
             job["measurement_note"] = (
                 "cost measurements unavailable: " + str(error))
+    if args.queued_from_sessions:
+        queued += [dict(item, priority=item["work_priority"])
+                   for item in admission_policy.queued_turns(
+                       expand(args.queued_from_sessions),
+                       lambda model: pools_of(model, pools),
+                       job.get("cost_measurements"), now,
+                       priority_class.state_class,
+                       exclude=args.session_state)]
     if args.cost_rate is None:
         job["draws"] = read_draws(expand(args.runs), now)
     running = list(args.running)

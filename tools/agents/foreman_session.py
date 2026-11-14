@@ -317,7 +317,7 @@ def create_state(files, state):
 # the transport records who sent a message, as the text cannot say (Main,
 # 2026-11-10, msg 302). A message without it has no recorded sender.
 SENDER_ATTR = "user.dcfs.sender"
-CLAIMS_ATTR = "user.dcfs.work_claims"
+CLAIMS_ATTR = admission_policy.CLAIMS_ATTR
 
 
 def recorded_sender(path):
@@ -999,6 +999,11 @@ def admission_refusal(files, state, names, environ):
     cmd += ["check", "--model", model, "--priority", "3", "--coordinator",
             turn_coordinator(files, names)]
     cmd += ["--work-claims", json.dumps(turn_claims(files, names))]
+    # The turns waiting in the other sessions' inboxes are the queued work
+    # admission's scarcity witness weighs (F941); this one is not queued
+    # work against itself.
+    cmd += ["--queued-from-sessions", os.path.dirname(files.state),
+            "--session-state", files.state]
     if names:
         try:
             queued_at = min(os.stat(os.path.join(files.inbox, name)).st_mtime

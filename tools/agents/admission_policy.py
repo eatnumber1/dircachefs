@@ -9,8 +9,17 @@ temporary fallback; explicit work claims carry priority and expiry backward.
 
 import datetime
 import json
+import os
 
 import admission_reservations as reservations
+
+# The extended attribute a queued message's work claims travel in
+# (foreman_session.queue writes it; message text is never parsed for them).
+CLAIMS_ATTR = "user.dcfs.work_claims"
+# The measured job kind a waiting coordinator turn is priced at: a turn that
+# waits in an inbox resumes cold.
+WAITING_TURN_KIND = "turn/cold"
+SESSION_SUFFIX = ".session.json"
 
 
 def claims(value):
@@ -47,6 +56,69 @@ def read_claims(text):
         return claims(json.loads(text))
     except (TypeError, ValueError):
         return []
+
+
+def message_claims(path):
+    """The work claims the message at `path` carries, [] for none."""
+    try:
+        return read_claims(os.getxattr(path, CLAIMS_ATTR).decode("utf-8"))
+    except (OSError, UnicodeDecodeError):
+        return []
+
+
+def queued_turns(sessions, pools_of_model, measurements, now, rank_of,
+                 exclude=None):
+    """The coordinator turns waiting in the inboxes of the sessions in the
+    directory `sessions`, as committed work for the scarcity witness: one
+    item per pool of the session's model, priced at the measured maximum of
+    a waiting turn there (points and service seconds). A session with no
+    such measurement is left out, since unknown cost is no evidence that
+    preferred work spends the quota; so is the session `exclude` (the turn
+    being checked) and one whose state cannot be read. The rank is the best
+    of the waiting messages' work claims, else `rank_of(state)`, the
+    coordinator's fallback class."""
+    try:
+        names = sorted(os.listdir(sessions))
+    except OSError:
+        return []
+    skip = os.path.realpath(exclude) if exclude else None
+    result = []
+    for name in names:
+        if not name.endswith(SESSION_SUFFIX):
+            continue
+        state = os.path.join(sessions, name)
+        if os.path.realpath(state) == skip:
+            continue
+        inbox = state + ".inbox"
+        try:
+            waiting = sorted(entry for entry in os.listdir(inbox)
+                             if not entry.startswith("."))
+            with open(state, encoding="utf-8") as stream:
+                model = json.load(stream).get("model")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if not waiting or not isinstance(model, str):
+            continue
+        work = []
+        for entry in waiting:
+            for claim in message_claims(os.path.join(inbox, entry)):
+                if claim not in work:
+                    work.append(claim)
+        rank = min((claim["priority"] for claim in work),
+                   default=rank_of(state))
+        for pool in pools_of_model(model):
+            sample = reservations.measured_maximum(
+                measurements, pool["name"], WAITING_TURN_KIND, now)
+            seconds = (sample or {}).get("service_seconds")
+            if sample is None or not reservations.points(seconds):
+                continue
+            result.append({
+                "id": state, "pool": pool["name"], "ready": True,
+                "committed": True, "work_priority": rank,
+                "cost_bound_points": sample["points"],
+                "service_seconds": seconds, "eligible_pools": [pool["name"]],
+                "work_claims": work, "cost_source": sample["source"]})
+    return result
 
 
 def inherited(job, now):

@@ -375,3 +375,32 @@ dashboard read lands). Not a forecast of future arrivals: holding quota
 for work that has not arrived is a reserved share, which russ's goals rule
 out (no reserved share, no aging); unrelated lower work may wait only
 behind preferred work that is queued and fits before expiry.
+
+## The real queue feeds the witness (Main)
+
+No production caller passed `--queued`, so admission never saw waiting
+work (the old priority refusal was dead in production too). A turn's
+admission check now names the sessions directory and its own session:
+each other session with messages waiting in its inbox is queued work for
+every pool of its model, ranked by the waiting messages' work claims or
+else the coordinator's fallback class, and priced at the measured maximum
+of a waiting turn (`turn/cold`: points and service seconds). A session
+with no such measurement is left out, since unknown cost is no evidence.
+Measurements carry `service_seconds` beside points.
+
+```capture=docs/plan/notes/f941-admission-service/captures/queue-red.log
+AttributeError: module 'admission_policy' has no attribute 'CLAIMS_ATTR'
+```
+
+```capture=docs/plan/notes/f941-admission-service/captures/queue-wiring-red.log
+ValueError: '--queued-from-sessions' is not in list
+```
+
+```capture=docs/plan/notes/f941-admission-service/captures/queue-tools-green.log
+Executed 12 out of 181 tests: 181 tests pass.
+```
+
+Still open before GATE: the producer of the measurements (F949: points
+and service seconds per pool and job kind, from the dashboard's data and
+the turn logs) and the default path admission reads them from. Until then
+no waiting turn is priced, and the witness has no candidates.
