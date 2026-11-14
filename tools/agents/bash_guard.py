@@ -428,10 +428,12 @@ class Procs:
         return self._caller
 
     def owner_agent(self, pid):
-        """The nearest agent CLI above pid, or None (pid's owner, F851)."""
+        """The nearest agent CLI above pid, or None (pid's owner, F851): a
+        foreman or its drainer is no owner, the worker CLI it starts is the
+        dispatcher's."""
         for ancestor in self.ancestors(pid):
             text = self.command_line(ancestor)
-            if text is not None and AGENT_PROCESS.search(text):
+            if text is not None and AGENT_CLI.search(text):
                 return ancestor
         return None
 
@@ -583,10 +585,12 @@ class Procs:
 SUBREAPERS = {"systemd", "init"}
 # The command lines of an agent: its Claude Code, OpenCode or agy CLI, a
 # foreman or the drainer of a foreman session.
-AGENT_PROCESS = re.compile(
+AGENT_CLI = re.compile(
     r"^(\S*/)?(claude|opencode(\.exe)?|agy)( |$)|"  # argv[0]
     r"^\S*/claude/versions/[^ /]+( |$)|"  # a native install, by its path
-    r"claude-code/cli\.js|"
+    r"claude-code/cli\.js")
+AGENT_PROCESS = re.compile(
+    AGENT_CLI.pattern + r"|"
     r"^\S*python[0-9.]* (-\S+ )*\S*foreman(_session)?\.py")
 LANE_IN_PATH = re.compile(r"/lanes/(lane-[0-9]+)(?:\.gate)?(?:/|$)")
 SIGNAL_WORD = re.compile(r"-([0-9]+|SIG[A-Z0-9+]+|[A-Z][A-Z0-9+]+)$")
