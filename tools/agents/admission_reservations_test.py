@@ -823,6 +823,15 @@ class LedgerRetentionTest(unittest.TestCase):
         ledger.reconcile(month + datetime.timedelta(days=7))
         self.assertEqual(ledger.body["breaches"], {})
 
+    def test_a_last_sighting_that_is_not_a_time_is_a_corrupt_ledger(self):
+        event = {"kind": "coverage uncertain", "provider": "p",
+                 "reservation": "r", "pool": "pool", "owner": "o",
+                 "created_at": NOW.isoformat(), "when": NOW.isoformat(),
+                 "age_seconds": 0, "seen": 5}
+        with self.assertRaises(ValueError):
+            admission_reservations.Ledger({
+                "version": 1, "reservations": {}, "breaches": {"e": event}})
+
 
 class MeasuredCoverageTest(unittest.TestCase):
     def test_completion_cli_records_an_end_and_releases_no_uncertain_spend(self):
