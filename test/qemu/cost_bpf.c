@@ -178,7 +178,7 @@ __attribute__((section("bio_queue"))) int on_bio_queue(u64 *regs) {
     u64 head = read_pointer(page, c->offsets[kPageHead]);
     if (head & 1) page = head - 1;
     u64 mapping = read_pointer(page, c->offsets[kPageMapping]);
-    // include/linux/page-flags.h:717 (Linux v6.18.60), FOLIO_MAPPING_FLAGS:
+    // include/linux/page-flags.h:720 (Linux v6.18.60), FOLIO_MAPPING_FLAGS:
     // anonymous/KSM mappings are tagged, not address_space pointers.
     if (!mapping || (mapping & 3)) return 0;
     u64 inode = read_pointer(mapping, c->offsets[kMappingHost]);
