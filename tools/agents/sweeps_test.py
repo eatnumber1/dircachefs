@@ -258,7 +258,7 @@ class SweepsTest(lane_fixture.LaneFixture):
         self.sweep("daily")
 
         self.assertNotIn("did not read", self.summary("daily"))
-        self.assertNotIn("job failed", self.lamport_messages()[0][0][-1])
+        self.assertNotIn("failed jobs", self.lamport_messages()[0][0][-1])
 
     def test_a_job_end_notice_goes_to_lamports_inbox(self):
         # A cron launch sets no DCFS_DISPATCHER, so the notice went to Main.
