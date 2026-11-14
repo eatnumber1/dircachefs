@@ -719,6 +719,17 @@ class KillOwnerTest(unittest.TestCase):
         write_proc(self.root, 84, "sleep", lane9, ppid=83, sid=83)
         self.allowed("kill 84")
 
+    def test_the_caller_itself_is_its_own_even_under_another_agent(self):
+        # The owner rule is for what runs below the caller: the caller's own
+        # CLI is still the caller's when a dispatcher started it.
+        write_proc(self.root, 85, "claude", MAIN, ppid=1, sid=85)
+        write_proc(self.root, 86, "claude", MAIN + "/lanes/lane-9", ppid=85,
+                   sid=86)
+        write_proc(self.root, 87, "python3", LANE, ppid=86, sid=86)
+        self.procs = bash_guard.Procs(self.root, 87)
+        self.allowed("kill 86")
+        self.refused("kill 85")
+
     def test_the_real_agent_command_lines_are_agents(self):
         # Opus r4: measured on 2026-11-10 (ps -eo args): a native install
         # runs by its versioned path and the OpenCode server by its .exe.

@@ -22,7 +22,10 @@ caller's when its working directory is under the caller's lane (or that
 lane's `.gate` tree; for a session in the main checkout, under it but not
 under one of its lanes), or when it is the agent CLI that runs the hook
 (the nearest Claude Code, OpenCode or agy above it; Main's ruling of
-2026-11-10) or a descendant of it, or in a session that agent leads. The top
+2026-11-10) or a descendant of it, or in a session that agent leads, with no
+other agent CLI between it and the caller (a process's owner is the nearest
+agent CLI above it: a dispatcher may stop the worker agent CLI it started,
+not what runs inside the worker; F851). The top
 of a session does not count: it is russ's login or tmux shell, shared by Main,
 every interactive session and every worker a foreman started under it, so a
 process a `foreman.py` run started belongs to that run's agent, not to

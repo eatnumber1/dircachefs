@@ -336,8 +336,11 @@ class Procs:
 
     The caller is the process that runs the hook (pid, default this one): a
     process is the caller's when it is the nearest agent CLI above the hook
-    or a descendant of it, or in a session that agent leads. Anything else
-    is another agent's or another user's.
+    or a descendant of it, or in a session that agent leads, and no other
+    agent CLI sits between it and the caller (a process's owner is the
+    nearest agent CLI above it, F851: a dispatcher may stop the worker it
+    started, not what runs inside the worker). Anything else is another
+    agent's or another user's.
     """
 
     def __init__(self, root="/proc", pid=None):
@@ -424,11 +427,22 @@ class Procs:
             self._caller = (entry[1], top)
         return self._caller
 
+    def owner_agent(self, pid):
+        """The nearest agent CLI above pid, or None (pid's owner, F851)."""
+        for ancestor in self.ancestors(pid):
+            text = self.command_line(ancestor)
+            if text is not None and AGENT_PROCESS.search(text):
+                return ancestor
+        return None
+
     def is_callers(self, pid):
         entry = self.stat(pid)
         if entry is None:
             return True
         session, top = self.caller()
+        owner = self.owner_agent(pid)
+        if pid != top and owner is not None and owner != top:
+            return False
         return (session is not None and entry[1] == session) or (
             pid == top or top in self.ancestors(pid))
 
