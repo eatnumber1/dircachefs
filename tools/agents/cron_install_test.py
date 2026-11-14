@@ -282,9 +282,22 @@ class CronInstallTest(unittest.TestCase):
         here = os.path.dirname(os.path.abspath(cron_install.__file__))
         with open(os.path.join(here, "cron.tsv"), encoding="utf-8") as f:
             rows = cron_install.parse_table(f.read())
-        self.assertGreaterEqual(len(rows), 3)
+        self.assertEqual(sorted(row.name for row in rows if row.name.startswith(
+            "sweeps-")), ["sweeps-daily", "sweeps-weekly"])
         for row in rows:
             self.assertTrue(row.command.startswith("python3 -I tools/"))
+
+    def test_no_cron_row_wakes_a_coordinator_session(self):
+        # A timer that wakes a coordinator spends a turn whether or not
+        # anything happened (russ, 2026-11-14: "if it's a timer (banned!)
+        # then it may be wasting tokens doing 'nothing'"; F957): a
+        # coordinator wakes on an event, never on a schedule.
+        here = os.path.dirname(os.path.abspath(cron_install.__file__))
+        with open(os.path.join(here, "cron.tsv"), encoding="utf-8") as f:
+            rows = cron_install.parse_table(f.read())
+        self.assertEqual(
+            [row.name for row in rows if "foreman_session.py" in row.command],
+            [])
 
 
 if __name__ == "__main__":
