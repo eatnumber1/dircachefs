@@ -1137,6 +1137,9 @@ class InboxTest(unittest.TestCase):
         observed = []
 
         def run(turn, prompt, session, on_read, feed=None):
+            # Turn.run establishes this before starting the CLI; this fake
+            # replaces that method, so it must supply the sending session too.
+            turn.env["DCFS_DISPATCHER_STATE"] = turn.files.state
             on_read()
             self.assertFalse(os.path.exists(files.mark))
             self.assertEqual(fixture.inbox_names(files.state), [])

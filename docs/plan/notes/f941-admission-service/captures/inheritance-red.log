@@ -1,0 +1,74 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_summary=detailed //tools/agents:foreman_session_test; cat its test log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-14T04:35:57-08:00
+---
+FAIL: //tools/agents:foreman_session_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/foreman_session_test/test.log)
+//tools/agents:foreman_session_test                                      FAILED in 39.7s
+    ERROR   .tools/agents/foreman_session_test (0.0s)
+Test cases: finished with 0 passing, 0 skipped and 1 failing out of 1 test cases
+
+Executed 1 out of 1 test: 1 fails locally.
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //tools/agents:foreman_session_test
+-----------------------------------------------------------------------------
+.F.foreman_session: comply refusal rule-no-direct-test-run, turn continues
+.foreman_session: comply refusal rule-no-direct-test-run, turn continues
+......foreman_session: deferred: first; the messages stay queued until admission admits the turn
+foreman_session: deferred: again; the messages stay queued until admission admits the turn
+./home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/391/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py:479: ResourceWarning: unclosed file <_io.TextIOWrapper name=5 mode='w' encoding='utf-8'>
+  feed.stdin = Stdin()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.foreman_session: comply refusal rule-no-direct-test-run, turn continues
+...foreman_session: code: da0679ec3fff 12 /home/russ/Sources/dircachefs/lanes/lane-29/.review/tmp/tmp3vhki3_4/tmpbp_rhstj/tools/agents/foreman_session.py
+...foreman_session: code: e3b0c44298fc 12 /home/russ/Sources/dircachefs/lanes/lane-29/.review/tmp/tmp2wvvii3n/foreman_session.py
+.........foreman_session: code: e3b0c44298fc 12 /home/russ/Sources/dircachefs/lanes/lane-29/.review/tmp/tmpdojt77ou/foreman_session.py
+..................foreman_session: deferred: first; the messages stay queued until admission admits the turn
+foreman_session: deferred: second; the messages stay queued until admission admits the turn
+...................F.../home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/391/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session.py:744: ResourceWarning: unclosed file <_io.TextIOWrapper name=6 mode='w' encoding='utf-8'>
+  return self._deliver()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+...foreman_session: ack of a streamed batch failed: disk
+..../home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/391/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py:502: ResourceWarning: unclosed file <_io.TextIOWrapper name=6 mode='w' encoding='utf-8'>
+  feed.stdin = None
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.foreman_session: a turn failed while a wakeup is held: stdin stays open, the CLI is not ended
+..........F........................
+======================================================================
+FAIL: test_a_blocking_request_carries_inheritance_through_another_session (__main__.InboxTest.test_a_blocking_request_carries_inheritance_through_another_session)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/391/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1127, in test_a_blocking_request_carries_inheritance_through_another_session
+    self.assertEqual(sender, "gray")
+AssertionError: 'kleinrock' != 'gray'
+- kleinrock
++ gray
+
+
+======================================================================
+FAIL: test_a_turns_age_is_the_oldest_unread_message_not_its_last_deferral (__main__.InboxTest.test_a_turns_age_is_the_oldest_unread_message_not_its_last_deferral)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/391/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1167, in test_a_turns_age_is_the_oldest_unread_message_not_its_last_deferral
+    self.assertIn("--queued-at", asked)
+AssertionError: '--queued-at' not found in ['check', '--model', 'claude', '--priority', '3', '--coordinator', 'kleinrock', '--turn', 'cold']
+
+======================================================================
+FAIL: test_inheritance_survives_ack_before_a_turn_sends_its_next_gate (__main__.InboxTest.test_inheritance_survives_ack_before_a_turn_sends_its_next_gate)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/391/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1155, in test_inheritance_survives_ack_before_a_turn_sends_its_next_gate
+    self.assertEqual(observed, ["gray"])
+AssertionError: Lists differ: ['church'] != ['gray']
+
+First differing element 0:
+'church'
+'gray'
+
+- ['church']
++ ['gray']
+
+----------------------------------------------------------------------
+Ran 111 tests in 38.316s
+
+FAILED (failures=3)

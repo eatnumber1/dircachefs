@@ -1,0 +1,23 @@
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //tools/agents:foreman_session_test
+-----------------------------------------------------------------------------
+F
+======================================================================
+FAIL: test_inheritance_survives_ack_before_a_turn_sends_its_next_gate (__main__.InboxTest.test_inheritance_survives_ack_before_a_turn_sends_its_next_gate)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/397/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1160, in test_inheritance_survives_ack_before_a_turn_sends_its_next_gate
+    self.assertEqual(observed, ["gray"])
+AssertionError: Lists differ: ['church'] != ['gray']
+
+First differing element 0:
+'church'
+'gray'
+
+- ['church']
++ ['gray']
+
+----------------------------------------------------------------------
+Ran 1 test in 0.014s
+
+FAILED (failures=1)
