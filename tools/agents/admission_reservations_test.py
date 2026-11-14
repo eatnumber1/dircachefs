@@ -540,6 +540,28 @@ class ReservationTest(unittest.TestCase):
         self.assertEqual(status, admission.NOT_CAPACITY)
         self.assertIn("invalid reservation ledger", why)
 
+    def test_a_ledger_time_that_is_not_text_is_no_answer(self):
+        entry = {"owner": "o", "provider": "p",
+                 "created_at": NOW.isoformat(),
+                 "charges": {"one": {"points": 1,
+                                     "window_end": RESET.isoformat()}}}
+        meter = {"used_pct": 1, "when": NOW.isoformat(),
+                 "resets": RESET.isoformat()}
+        for broken in (
+                {"reservations": {"r": dict(entry, completed_at=5)}},
+                {"reservations": {"r": dict(entry, charges={
+                    "one": {"points": 1, "window_end": 5}})}},
+                {"meters": {"one": dict(meter, when=5)}},
+                {"meters": {"one": dict(meter, resets=5)}}):
+            body = dict({"version": 1, "reservations": {}, "breaches": {}},
+                        **broken)
+            with open(self.ledger, "w", encoding="utf-8") as stream:
+                json.dump(body, stream)
+            status, out, why = self.check("corrupt")
+            self.assertEqual(status, admission.NOT_CAPACITY, broken)
+            self.assertNotIn("admitted:", out)
+            self.assertIn("no answer", why, broken)
+
     def test_a_write_failure_never_reports_a_successful_dispatch(self):
         with mock.patch.object(admission_reservations.os, "replace",
                                side_effect=OSError("disk")):

@@ -28,6 +28,10 @@ def points(value):
 
 
 def instant(value):
+    """The timezone-qualified time `value` names; ValueError for anything
+    else, so a corrupt ledger is no answer rather than a crash."""
+    if not isinstance(value, str):
+        raise ValueError("reservation time is not text")
     parsed = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
     if parsed.tzinfo is None:
         raise ValueError("reservation time has no timezone")
