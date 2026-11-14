@@ -792,6 +792,27 @@ class KillOwnerTest(unittest.TestCase):
         self.refused("kill %d" % FOREIGN)
         self.assertTrue(any("no agent" in note for note in self.procs.notes))
 
+    def test_with_no_agent_above_only_the_hooks_parent_tree_is_the_callers(
+            self):
+        # F852 (Hamming msg 399 finding 1): the session top is russ's tmux
+        # pane shell, shared by every process started under it, so with no
+        # agent CLI to anchor on the caller is the hook's parent (the shell
+        # that runs the command) and what it started, not the pane's other
+        # children.
+        write_proc(self.root, 70, "bash", "/tmp", ppid=1, sid=70)
+        write_proc(self.root, 75, "bash", "/tmp", ppid=70, sid=70)
+        write_proc(self.root, 71, "python3", LANE, ppid=75, sid=70)
+        write_proc(self.root, 76, "sleep", "/tmp", ppid=75, sid=70)
+        write_proc(self.root, 73, "sleep", "/tmp", ppid=70, sid=70)
+        write_proc(self.root, 74, "bash", "/tmp", ppid=70, sid=70)
+        self.procs = bash_guard.Procs(self.root, 71)
+        self.allowed("kill 76")
+        (refusal,) = self.refused("kill 73")
+        self.assertIn("/tmp", refusal.message)
+        self.refused("kill 74")
+        self.refused("kill 70")
+        self.assertTrue(any("no agent" in note for note in self.procs.notes))
+
     def test_a_backslash_escape_outside_the_safe_list_is_refused(self):
         # Opus r4: \d \A \Z \' and \` differ between glibc ERE and Python.
         for command in ("pkill 'sl\\d'", "pkill 'slee\\Zp'", "pkill \"a\\'b\"",
@@ -1494,6 +1515,27 @@ def main():
         else:
             rest.append(arg)
     unittest.main(argv=[sys.argv[0]] + rest)
+
+class RealProcTest(unittest.TestCase):
+    """The process table as the kernel writes it, not as write_proc fakes it
+    (F852): the fakes could drift from /proc/PID/stat and cwd."""
+
+    def test_the_real_proc_entry_of_this_process_reads_as_the_fakes_do(self):
+        procs = bash_guard.Procs("/proc")
+        self.assertEqual(procs.stat(os.getpid()),
+                         (os.getppid(), os.getsid(0)))
+        self.assertEqual(procs.cwd(os.getpid()), os.getcwd())
+
+    def test_the_caller_falls_back_to_the_parent_with_its_note(self):
+        procs = bash_guard.Procs("/proc")
+        for ancestor in procs.ancestors(os.getpid()):
+            text = procs.command_line(ancestor)
+            if text is not None and bash_guard.AGENT_PROCESS.search(text):
+                self.skipTest("run under an agent CLI: no fallback")
+        session, top = procs.caller()
+        self.assertEqual(top, os.getppid())
+        self.assertTrue(any("no agent" in note for note in procs.notes))
+
 
 
 if __name__ == "__main__":
