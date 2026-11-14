@@ -1,0 +1,8 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_summary=short --test_output=errors --test_filter=CeilingTest //tools/agents:admission_test; then the test log's failure, read with the Read tool
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-14T22:59:00Z
+---
+//tools/agents:admission_test                                            FAILED in 1.0s
+FAIL: test_the_last_day_drops_the_reserve_and_ramps_to_99 (__main__.CeilingTest.test_the_last_day_drops_the_reserve_and_ramps_to_99)
+AssertionError: 89.28571428571429 != 90.0 within 5 places (0.7142857142857082 difference) : 96

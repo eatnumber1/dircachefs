@@ -246,13 +246,23 @@ def flag_values(argv, names):
 
 
 def pool_target(pool, resets, now):
-    """The percent `pool` may reach by its reset: its `target` (default 95)
-    less its `reserve`, in points, scaled by the share of the week left, so
-    the reserve is whole at the start of the week and gone at the reset."""
+    """The percent `pool` may reach now: its `target` (default 95) less its
+    `reserve`, in points, scaled by the share of the period left until its
+    last `ramp_hours` (default 0) before the reset; within those hours,
+    `ramp_target` (default the target). The reserve is whole at the start of
+    the period and gone when the ramp starts. The Claude week ramps to 99 in
+    its last 24 hours (russ, 2026-10-18: "ramp up spend on Thursday";
+    docs/rules/process/pace-claude-quota.md)."""
     target = pool.get("target", DEFAULT_TARGET)
     reserve = pool.get("reserve", 0)
+    ramp = pool.get("ramp_hours", 0)
     hours = (parse_time(resets) - now).total_seconds() / 3600.0
-    left = min(max(hours / pool.get("period_hours", WEEK_HOURS), 0.0), 1.0)
+    if ramp and hours <= ramp:
+        return pool.get("ramp_target", target)
+    span = pool.get("period_hours", WEEK_HOURS) - ramp
+    # A ramp as long as the period leaves no time to shrink the reserve
+    # over: until the ramp, it is whole.
+    left = min(max((hours - ramp) / span, 0.0), 1.0) if span > 0 else 1.0
     return target - reserve * left
 
 

@@ -61,6 +61,31 @@ class CeilingTest(unittest.TestCase):
             self.assertAlmostEqual(
                 admission.pool_target(pool, resets, now), want)
 
+    def test_the_last_day_drops_the_reserve_and_ramps_to_99(self):
+        # docs/rules/process/pace-claude-quota.md: until the last 24 hours
+        # before the reset the ceiling is target less reserve times the
+        # share of the time left until then; in them it is 99.
+        pool = {"target": 95, "reserve": 10, "ramp_hours": 24,
+                "ramp_target": 99}
+        resets = "2026-11-06T12:00:00Z"
+        for left, want in ((168, 85.0), (96, 90.0), (24.5, 94.965278),
+                           (24, 99.0), (1, 99.0), (0, 99.0), (500, 85.0)):
+            now = admission.parse_time(resets) - datetime.timedelta(
+                hours=left)
+            self.assertAlmostEqual(
+                admission.pool_target(pool, resets, now), want, places=5,
+                msg=left)
+
+    def test_a_ramp_as_long_as_the_period_keeps_the_whole_reserve(self):
+        pool = {"target": 95, "reserve": 10, "ramp_hours": 168,
+                "period_hours": 168, "ramp_target": 99}
+        resets = "2026-11-06T12:00:00Z"
+        for left, want in ((200, 85.0), (168, 99.0)):
+            now = admission.parse_time(resets) - datetime.timedelta(
+                hours=left)
+            self.assertAlmostEqual(
+                admission.pool_target(pool, resets, now), want, msg=left)
+
     def test_a_pool_without_a_reserve_keeps_its_target(self):
         self.assertEqual(admission.pool_target(
             {"target": 95}, RESETS, NOW), 95)

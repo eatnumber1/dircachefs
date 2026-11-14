@@ -21,11 +21,15 @@
 #   target   the percent admission lets the pool reach by its reset
 #            (default 95).
 #   reserve  points kept back from the target for russ (default 0): whole
-#            at the start of a period, shrinking evenly to nothing at the
-#            reset, so the ceiling is target - reserve x the share of the
-#            period left (admission.pool_target).
+#            at the start of a period, shrinking evenly to nothing when the
+#            ramp starts, so the ceiling is target - reserve x the share of
+#            the period left until the ramp (admission.pool_target).
 #   period_hours
 #            the period the reserve shrinks over (default 168, a week).
+#   ramp_hours, ramp_target
+#            the last hours before the reset (default 0) in which the
+#            reserve is gone and the ceiling is ramp_target (default the
+#            target).
 #   window_days, cap_5h, cap_week
 #            the length of the window (weekly 7, monthly 30) and, for a
 #            capped plan, the most it lets you spend in 5 hours and in a
@@ -75,6 +79,13 @@ kind = "weekly"
 meter = "claude_usage"
 reading = "Claude week"
 target = 95
+# russ, 2026-10-18: "Since quotas reset on Friday, let's ramp up spend on
+# Thursday to try to get as close to 100% spent as possible without going
+# over." Thursday is the last 24 hours before the Friday reset, and 99 is
+# as close to 100 as fits under the hard limit
+# (docs/rules/process/pace-claude-quota.md).
+ramp_hours = 24
+ramp_target = 99
 
 [[pool]]
 name = "Gemini week"

@@ -1621,7 +1621,9 @@ holds a record until a time and is set by no caller yet.
   `--deciding` (foreman passes it for a deciding review). An unreadable marks
   file is no answer and refuses.
 - A pool of kind weekly, monthly or daily retains its physical target and
-  reserve (the reserve shrinks over its configured period). No burn or pace
+  reserve (the reserve shrinks over its configured period until its last
+  `ramp_hours`, in which the ceiling is `ramp_target`: the Claude week's
+  last 24 hours, at 99; `admission.pool_target`). No burn or pace
   calculation gates admission. A metered pool with no
   reading in the last day, or an unreadable file, is no
   answer and refuses
