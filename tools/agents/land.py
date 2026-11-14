@@ -3,11 +3,9 @@
 """Land a lane's step branch: review, presubmit, check, merge.
 
     python3 -I lanes/lane-N.gate/tools/agents/land.py --lane N --branch BRANCH
-    python3 -I lanes/lane-N.gate/tools/agents/land.py --lane N --branch BRANCH \
-        --dry-run
 
-runs step 1 only (F867) and changes nothing: no regate, no tip rewrite, no
-hand over, no presubmit, no lock, no merge.
+With --dry-run added, it runs step 1 only (F867) and changes nothing: no
+regate, no tip rewrite, no hand over, no presubmit, no lock, no merge.
 
 Main's copy, in the gate checkout beside the lane (foreman.py makes it; it
 is a worktree at origin/main), never the branch's own tools/agents/land.py:
@@ -872,6 +870,9 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
         if dry_run:
             # F867: the checks of step 1 and nothing else, for a branch not
             # yet reviewed: no regate, no rewrite, no presubmit, no merge.
+            # It sits above the try below on purpose: that try answers
+            # MainMoved with the hand over and a rebase of the branch, which
+            # a dry run must not do, so a moved main is its refusal.
             step(1, ANCESTOR, run_ancestor, stdout, lane_dir, ancestor_log,
                  branch, env)
             stdout.write("land: dry run: step 1 passed; the review, the "

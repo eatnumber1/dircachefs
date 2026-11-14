@@ -499,8 +499,7 @@ class LandTest(LandFixture):
         self.assertEqual(self.ran(), [])
         self.assertEqual(git(self.lane, "rev-parse", "HEAD"), tip)
 
-    def test_a_dry_run_of_a_clean_branch_runs_nothing_and_changes_nothing(
-            self):
+    def test_a_dry_run_of_a_clean_branch_changes_nothing(self):
         self.forget_reviews()
         tip = git(self.lane, "rev-parse", "HEAD")
 
