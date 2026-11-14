@@ -1032,6 +1032,23 @@ class InboxTest(unittest.TestCase):
 
             self.assertEqual(asked[asked.index("--coordinator") + 1], want)
 
+    def test_a_turn_asks_admission_with_the_other_sessions_queued_turns(self):
+        # Turns waiting in the other inboxes are the queued work the
+        # scarcity witness weighs (F941); the turn's own session is not
+        # queued work against itself.
+        files = self.role_environment("foreman-26.session.json")
+        name = foreman_session.queue(files, "status of lane-3")
+        foreman_session.admission_refusal(
+            files, {"backend": "claude"}, [name], self.environ)
+
+        asked = self.asked()[-1]
+
+        self.assertEqual(
+            asked[asked.index("--queued-from-sessions") + 1],
+            os.path.dirname(files.state))
+        self.assertEqual(asked[asked.index("--session-state") + 1],
+                         files.state)
+
     def queue_as(self, files, *sent):
         """Queues each (text, sender) of `sent`: the sender is what the
         sending session's own state names (None: no recorded sender)."""

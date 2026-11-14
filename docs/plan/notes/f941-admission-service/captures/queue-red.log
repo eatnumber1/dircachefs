@@ -1,0 +1,14 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent //tools/agents:admission_reservations_test; captured its test log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+date: 2026-11-14T07:27:11-08:00
+---
+exit: 3
+ERROR: test_a_session_is_not_queued_work_against_its_own_turn (__main__.ReservationTest.test_a_session_is_not_queued_work_against_its_own_turn)
+AttributeError: module 'admission_policy' has no attribute 'CLAIMS_ATTR'
+ERROR: test_a_session_with_an_empty_inbox_is_not_queued_work (__main__.ReservationTest.test_a_session_with_an_empty_inbox_is_not_queued_work)
+ERROR: test_a_waiting_preferred_turn_is_queued_work_admission_sees (__main__.ReservationTest.test_a_waiting_preferred_turn_is_queued_work_admission_sees)
+AttributeError: module 'admission_policy' has no attribute 'CLAIMS_ATTR'
+ERROR: test_a_waiting_turn_of_unmeasured_cost_is_no_evidence (__main__.ReservationTest.test_a_waiting_turn_of_unmeasured_cost_is_no_evidence)
+AttributeError: module 'admission_policy' has no attribute 'CLAIMS_ATTR'
+Ran 43 tests in 0.670s
+FAILED (errors=4)

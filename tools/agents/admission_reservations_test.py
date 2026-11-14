@@ -12,6 +12,7 @@ import unittest
 from unittest import mock
 
 import admission
+import admission_policy
 import admission_reservations
 
 NOW = datetime.datetime(2026, 11, 14, 12, tzinfo=datetime.timezone.utc)
@@ -83,6 +84,60 @@ class ReservationTest(unittest.TestCase):
                      "cost_bound_points": points, "service_seconds": 1,
                      "ready": True, "committed": True,
                      "expires_at": RESET.isoformat()}, **extra)
+
+    def session(self, name="foreman-7", messages=1, claims=None):
+        """A coordinator session in a sessions directory, with `messages`
+        waiting in its inbox, the first carrying `claims`."""
+        sessions = os.path.join(self.root, "sessions")
+        state = os.path.join(sessions, name + ".session.json")
+        os.makedirs(state + ".inbox", exist_ok=True)
+        with open(state, "w", encoding="utf-8") as stream:
+            json.dump({"model": "test/model", "backend": "opencode"}, stream)
+        for index in range(messages):
+            path = os.path.join(state + ".inbox", "%020d" % index)
+            with open(path, "w", encoding="utf-8") as stream:
+                stream.write("DECIDING Main: the queued work\n")
+            if claims and index == 0:
+                os.setxattr(path, admission_policy.CLAIMS_ATTR,
+                            json.dumps(claims).encode())
+        return sessions, state
+
+    def turn_samples(self, points=2, seconds=60):
+        self.samples([points], job_kind="turn/cold", service_seconds=seconds)
+
+    def queued_check(self, sessions, extra=()):
+        return self.check(
+            "lower", "2", deciding=False,
+            extra=("--priority", "3", "--queued-from-sessions", sessions,
+                   "--cost-measurements", self.measurements, *extra))
+
+    def test_a_waiting_preferred_turn_is_queued_work_admission_sees(self):
+        sessions, _ = self.session(claims=[{"owner": "worker", "priority": 1}])
+        self.turn_samples()
+        status, _, why = self.queued_check(sessions)
+        self.assertEqual(status, 1, why)
+        self.assertIn("preferred spend before expiry", why)
+        self.assertIn("foreman-7.session.json", why)
+
+    def test_a_waiting_turn_of_unmeasured_cost_is_no_evidence(self):
+        sessions, _ = self.session(claims=[{"owner": "worker", "priority": 1}])
+        self.samples([2], job_kind="job")
+        status, _, why = self.queued_check(sessions)
+        self.assertEqual((status, why), (0, ""))
+
+    def test_a_session_is_not_queued_work_against_its_own_turn(self):
+        sessions, state = self.session(
+            claims=[{"owner": "worker", "priority": 1}])
+        self.turn_samples()
+        status, _, why = self.queued_check(
+            sessions, extra=("--session-state", state))
+        self.assertEqual((status, why), (0, ""))
+
+    def test_a_session_with_an_empty_inbox_is_not_queued_work(self):
+        sessions, _ = self.session(messages=0)
+        self.turn_samples()
+        status, _, why = self.queued_check(sessions)
+        self.assertEqual((status, why), (0, ""))
 
     def test_unused_capacity_admits_lower_work_despite_burn_and_class_share(self):
         with open(self.history, "w", encoding="utf-8") as stream:
