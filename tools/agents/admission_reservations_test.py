@@ -42,7 +42,7 @@ class ReservationTest(unittest.TestCase):
     def check(self, key, bound="2", now=NOW, extra=(), deciding=True):
         out, err = io.StringIO(), io.StringIO()
         argv = ["check", "--model", "test/model", "--priority", "1",
-                "--cost-rate", "0", "--pools", self.pools,
+                "--pools", self.pools,
                 "--history", self.history, "--reservations", self.ledger,
                 "--availability", os.path.join(self.root, "marks.json"),
                 "--reservation-id", key, "--reservation-owner", "owner:" + key,
@@ -164,11 +164,11 @@ class ReservationTest(unittest.TestCase):
         self.assertIn("expires_at", why)
         self.assertIn("committed_points", why)
 
-    def test_zero_window_admits_fit_work_without_pace_or_future_holds(self):
+    def test_zero_window_admits_fit_work_without_future_holds(self):
         with open(self.pools, "a", encoding="utf-8") as stream:
             stream.write("window_seconds = 0\nhold_over_pace = true\n")
         status, _, why = self.check("instant-fit", "1", deciding=False,
-            extra=("--cost-rate", "1000000", "--priority", "3",
+            extra=("--priority", "3",
                    "--queued", json.dumps([self.preferred(points=3)])))
         self.assertEqual((status, why), (0, ""))
 
@@ -286,9 +286,8 @@ class ReservationTest(unittest.TestCase):
         self.assertEqual(self.report()["reservations"], {})
         self.assertEqual(self.report()["breaches"], [])
 
-    def test_a_missing_cost_envelope_is_not_replaced_by_a_rate_estimate(self):
-        status, out, why = self.check(
-            "unknown", None, extra=("--cost-rate", "1000000"))
+    def test_a_missing_cost_envelope_is_admitted_uncharged_and_reported(self):
+        status, out, why = self.check("unknown", None)
         self.assertEqual((status, why), (0, ""))
         self.assertIn("admitted: test/model", out)
         report = self.report()
@@ -627,7 +626,7 @@ class ChainFundingTest(unittest.TestCase):
               model="coord/other"):
         out, err = io.StringIO(), io.StringIO()
         argv = ["check", "--model", model, "--priority", "1",
-                "--cost-rate", "0", "--pools", self.path("pools.toml"),
+                "--pools", self.path("pools.toml"),
                 "--history", self.path("history.json"),
                 "--reservations", self.path("reservations.json"),
                 "--availability", self.path("marks.json"),
@@ -650,7 +649,8 @@ class ChainFundingTest(unittest.TestCase):
                         "--now", NOW.isoformat()], out, io.StringIO())
         return json.loads(out.getvalue())
 
-    def test_quota_held_for_a_chain_refuses_other_work_that_would_take_it(self):
+    def test_without_chain_inputs_the_same_work_is_admitted(self):
+        # The control of the next test: only the chain's hold refuses it.
         self.assertEqual(self.check(4, chain=False)[0], 0)
 
     def test_other_work_cannot_take_the_top_levels_reservation(self):

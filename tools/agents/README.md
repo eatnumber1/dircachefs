@@ -1328,14 +1328,23 @@ boolean and lists a foreman whose `escalate` is true among the escalations.
 
 ```
 python3 -I tools/agents/admission.py check (--pool NAME | --model MODEL) --priority N \
-    [--cost-rate R] [--queued-at WHEN] [--running PROVIDER_OR_MODEL ...] \
+    [--turn cold|warm] [--queued-at WHEN] [--running PROVIDER_OR_MODEL ...] \
     [--running-from-proc ROOT [--exclude-pid PID ...]] [--queued JSON] \
     [--pools FILE] [--history FILE] [--now WHEN] [--availability FILE] \
     [--deciding] [--api-ledger FILE] [--coordinator NAME [--classes FILE]] \
     [--cost-bound-points P] [--reservations FILE] \
     [--reservation-id ID] [--reservation-owner OWNER] \
-    [--job-kind KIND] [--cost-measurements FILE]
+    [--job-kind KIND] [--cost-measurements FILE] \
+    [--work-priority N] [--work-expiry WHEN] [--service-seconds S] \
+    [--work-claims JSON] [--queued-from-sessions DIR] \
+    [--session-state STATE] \
+    [--chain-from DIR [--efforts FILE] [--deferred-launches DIR]]
 python3 -I tools/agents/admission.py reservation-report [--reservations FILE] [--now WHEN]
+python3 -I tools/agents/admission.py reservation-complete --reservation-id ID \
+    [--reservations FILE] [--now WHEN]
+python3 -I tools/agents/admission.py measure [--sessions DIR] \
+    [--main-transcripts DIR] [--runs DIR] [--pools FILE] [--history FILE] \
+    [--out FILE] [--coverage-measurements FILE] [--now WHEN]
 ```
 
 Whether a foreman job may start now (F430, F494). Exit 0 and `admitted`, or
@@ -1359,7 +1368,7 @@ missing; the seed pools then stand.
 
 Cost selection is `--cost-bound-points`, then the pool-specific
 `job_cost_bound_points`, then the measured maximum for the exact pool and
-job kind. No value is inferred from `cost_estimate` or the rate argument.
+job kind. No value is inferred from a rate or a median of past runs.
 Main 376/378: if no envelope or measured maximum exists, otherwise-fit work
 is admitted uncharged and records `cost unbounded` (pool, job, owner and
 job kind) in `reservation-report`. Missing cost information is not a refusal
@@ -1382,10 +1391,10 @@ does not bypass capacity already fully committed by existing reservations.
 
 `--job-kind` labels the work independently of its coordinator or priority.
 Without it, a `--turn` is `turn/cold` or `turn/warm`; other work is `job`.
-A different kind's measured cost is not silently reused. There is no default
-external measurement-file read: collection from the dashboard is deferred
-until its read permission lands on main. This interface is tested with
-synthetic samples, not presented as a completed dashboard measurement.
+A different kind's measured cost is not silently reused. `check` reads
+measurements only from the file `--cost-measurements` names; the coordinator
+drainers and `foreman.py` name the one the dashboard's refresh writes with
+`measure` (`~/.cache/dcfs-dashboard/cost_measurements.json`, below).
 
 `admission_reservations.transaction` holds one stable lock across reading
 the ledger, reconciling windows, checking every selected pool and publishing
@@ -1495,6 +1504,52 @@ events naming provider, owner, reservation, pool, source, end and meter times.
 Safety remains conditional on the measured bound holding; the implementation
 does not treat a calibration as a provider guarantee.
 
+### Coordinator chains (F941, Main 392-400)
+
+A coordinator's queued worker launches need its own turns, and those of
+every coordinator above it, to dispatch them. `--chain-from DIR` makes a
+check hold that quota from other work. `admission_chain.dispatch_tree` reads
+the roster (`--efforts`; a row that says `sub-foreman of NAME` hangs under
+NAME) and `chain(leaf)` climbs from a leaf coordinator to its top foreman,
+then appends Main (`admission_chain.MAIN`), the root of every chain. Demand
+is the deferred launches (`--deferred-launches`), by the leaf named by each
+record's `DCFS_DISPATCHER_STATE` and by its model. Each level's seat is the
+pools of the model its session file in DIR names now (`admission_chain.seat`;
+Main's is the claude provider); its cost per job is
+`funding.chain[NAME].tokens_per_job` from `measure`, priced at each pool's
+fitted points per read. The workers' supply in jobs is
+`admission_dependencies.joint_supply` over their pools before the earliest
+reset of a paying seat: free slot-seconds over the measured job duration
+for a pool with slots, reachable quota over the measured job cost for a
+metered one, the smaller for a pool with both. `admission_chain.fund` holds,
+at every level, its cost for the jobs the whole chain can still reach.
+
+`chain_funding` funds the chains one after another against what the earlier
+ones left, in the order the deferred sweep starts their first launches
+(`deferred_launch.launcher_class`, then the oldest). The holds are recomputed
+at each check and are not ledger reservations; the seat that holds them may
+spend them (`--session-state` names it). A refusal names the holders.
+`reservation-report` records a chain whose supply exceeds what its seats can
+fund as `stranded quota` (owner, pool, stranded and reachable jobs) and one
+with an unknown input (an unmeasured cost, an unknown supply, no reading, a
+roster with no chain for the leaf) as `funding unknown` with the reason; an
+unknown chain holds nothing. Events neither held nor seen for a week
+(`EVENT_RETENTION`) are dropped.
+
+`measure` attributes coordinator reads to jobs from structured metadata
+only: a turn's start stamp lists its messages' origins (the sender, the
+sender's turn `user.dcfs.sender_turn`, the job `user.dcfs.job`), and a worker
+run's `tokens.json` names the turn that launched it. A message with a sender
+but no turn and no job was sent from a session with no turn identity, Main's,
+and is dispatched by `session_turn(sender)`. Main's reads come from its
+Claude Code transcripts (`--main-transcripts`;
+`admission_funding.main_transcripts` names the directory, and the dashboard
+passes it): each message's cache reads once, side chains left out. Without
+the transcripts Main's cost is unknown and every chain is `funding unknown`.
+The models are `formal/admission_chain_reference.tla` and
+`formal/admission_dependency_reference.tla`
+(`formal/README-admission-quota-reference.md`).
+
 ### deferred_launch.py: a full pool defers a launch, it does not refuse it
 
 A capacity refusal says the job is fine and the pool is full: admission's
@@ -1564,27 +1619,27 @@ holds a record until a time and is set by no caller yet.
   `--deciding` (foreman passes it for a deciding review). An unreadable marks
   file is no answer and refuses.
 - A pool of kind weekly, monthly or daily retains its physical target and
-  reserve (the reserve shrinks over its configured period). Burn and pace
-  calculations are diagnostics, not admission gates. A metered pool with no
+  reserve (the reserve shrinks over its configured period). No burn or pace
+  calculation gates admission. A metered pool with no
   reading in the last day, or an unreadable file, is no
   answer and refuses
   ([fail-no-answer](../../docs/rules/process/fail-no-answer.md)).
 - An `api/MODEL` job (provider `api`) is judged by the pool whose `providers`
-  name `api`: the Anthropic API credit, paced like the others from the
-  Console's reading. The seed (`config/pools.toml`) carries that pool only for
-  the case of no local file: a local `pools.toml` replaces the seed's pools as
-  a whole and must restate the API credit pool with `providers = ["api"]`.
-  What guarantees the pacing is the refusal of an `api/` job that matches no
-  pool, and of one whose ledger path cannot be resolved (`~` with no HOME). It
-  is also refused while the credit ledger (`--api-ledger`, default the ledger
-  of `api_credit.py`) has a poison marker, because a poisoned ledger may count
-  less than was spent; the `--pool` form of the credit pool checks it too. Any
-  other model ignores the marker. Main's interim rule is that `api/` follows
-  Max: it is taken only when Max refused (burn or ceiling) and the credit pool
-  is under its line, any Claude model. Admission enforces the line and the
-  ledger, not the order: the order is by hand (a job asks for `api/MODEL`
-  after Max refused) until the chains have an `api/` entry after `max/`
-  (F755).
+  name `api`: the Anthropic API credit, under a ceiling like the others, from
+  the Console's reading. The seed (`config/pools.toml`) carries that pool only
+  for the case of no local file: a local `pools.toml` replaces the seed's
+  pools as a whole and must restate the API credit pool with
+  `providers = ["api"]`. What guarantees the ceiling binds is the refusal of
+  an `api/` job that matches no pool, and of one whose ledger path cannot be
+  resolved (`~` with no HOME). It is also refused while the credit ledger
+  (`--api-ledger`, default the ledger of `api_credit.py`) has a poison
+  marker, because a poisoned ledger may count less than was spent; the
+  `--pool` form of the credit pool checks it too. Any other model ignores the
+  marker. Main's interim rule is that `api/` follows Max: it is taken only
+  when Max refused (its ceiling) and the credit pool is under its line, any
+  Claude model. Admission enforces the line and the ledger, not the order:
+  the order is by hand (a job asks for `api/MODEL` after Max refused) until
+  the chains have an `api/` entry after `max/` (F755).
 - A pool with `concurrency` and `providers` keys in `pools.toml` starts a
   job only while fewer jobs run on those providers than the limit; a job's
   provider is the part of its model before the slash.
@@ -1596,8 +1651,8 @@ holds a record until a time and is set by no caller yet.
   foreman callers forward work claims but do not collect a fleet-wide queued
   commitment list. No priority refusal is inferred from missing evidence.
 - Whole-job cost uses an explicit envelope or measured pool/job-kind maximum,
-  never the historical median-rate diagnostic. `--cost-rate` and
-  `hold_over_pace` do not withhold otherwise-fit work.
+  never a median rate of past runs. A pool's old `hold_over_pace` key
+  withholds nothing.
 
 The count has two known gaps, both in row F531, which puts them in the
 model: a foreman inside a lane sandbox sees only its own PID namespace, so
@@ -3354,8 +3409,9 @@ python3 -I tools/agents/foreman_session.py [--deciding] STATE [MESSAGE]
   further down a message do not count. A coordinator named in
   `config/coordinator_roles.toml` (`deciding`, by the efforts roster's name
   for its `foreman-N.session.json`; Hamming, whose whole traffic is reviews
-  and lands) asks as deciding for every turn (admission skips the burn check
-  of a deciding turn for a class 1 coordinator only). The ask also says
+  and lands) asks as deciding for every turn (a deciding turn passes a
+  provider's `@non-deciding` mark; it is no exemption from the ceiling or
+  from a reservation). The ask also says
   `--turn warm` inside the coordinator's cache lease and `--turn cold`
   otherwise: the lease is `STATE.lease` (`{"since"}`), written when a cold
   turn is admitted and open for
@@ -3364,12 +3420,11 @@ python3 -I tools/agents/foreman_session.py [--deciding] STATE [MESSAGE]
   the cache and the measurement are Anthropic's). The lease is fixed: a warm
   turn does not extend it, and it is written at admission, before the turn
   runs, so a turn that never reaches the model leaves warm asks against a
-  cache nobody wrote. A warm turn skips the burn check, never the ceiling or
-  the pace line; a cold one is costed at no less than `COLD_RESUME_TOKENS` of
-  the pool's points where the pool has a measured rate (with no draws or no
-  rise in the meter its estimate is 0.0). The measurement is
-  `docs/plan/notes/cache-gaps-2026-11-09.md`. A refused batch, or an admission
-  that gives no answer, stays queued: the drainer
+  cache nobody wrote. Warm or cold names the turn's job kind (`turn/warm`,
+  `turn/cold`), whose measured maximum prices it; neither is an exemption. The
+  measurement of the lease is `docs/plan/notes/cache-gaps-2026-11-09.md`. A
+  refused batch, or an admission that gives no answer, stays queued: the
+  drainer
   writes `STATE.deferred` (`{"reason", "at"}`), reports the reason once in
   `STATE.drain.log` and ends. The turn starts at the next ask that admits it,
   which removes `STATE.deferred`: a new message, or a sweep (a call with no

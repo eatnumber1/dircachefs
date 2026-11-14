@@ -11368,9 +11368,9 @@ models = ["opencode-go/implementer-only"]
 
 
 class BuildTokensTest(unittest.TestCase):
-    """tokens.json names the coordinator that launched the run, so
-    admission prices a job from its own coordinator's runs (pool_draws;
-    Main, 2026-11-11 12:47 PST)."""
+    """tokens.json names the coordinator that launched the run and the turn
+    it came from: pool_draws attributes a draw to its coordinator, and
+    admission.py measure links worker usage to the turn."""
 
     SESSIONS = [{"role": "single", "name": "worker", "model": "m",
                  "usage": {k: 1 for k in foreman.COUNT_KEYS}}]

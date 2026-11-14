@@ -160,9 +160,8 @@ py_library(
     # dashboard.py (with the modules it imports) to refresh the page, and
     # cost_model.py (reserve) for the Go reserve of an opencode-go job, and
     # wake_orchestrator.py and foreman_session.py (which imports foreman) for
-    # the end-of-run wake that default_wake_cmd names, and pool_draws.py,
-    # which admission.py imports at run time to cost a job (cost_estimate),
-    # and deferred_launch.py (as a dep) to record a launch a full pool defers.
+    # the end-of-run wake that default_wake_cmd names, and deferred_launch.py
+    # (as a dep) to record a launch a full pool defers.
     data = [
         "admission.py",
         "admission_chain.py",
@@ -200,7 +199,6 @@ py_library(
         "opencode_go.py",
         "openrouter_meter.py",
         "pick_cost.py",
-        "pool_draws.py",
         "pool_price.py",
         "premerge.py",
         "priority_class.py",
@@ -1608,9 +1606,7 @@ py_test(
     deps = [":quota_share_lib"],
 )
 
-# Whether a foreman job may start now: a pool's pace target, its burn over the
-# last hour and the jobs already running. See README.md in this directory
-# ("admission").
+# The shared window reservation ledger and its measured costs.
 py_library(
     name = "admission_reservations_lib",
     srcs = ["admission_reservations.py"],
@@ -1619,6 +1615,7 @@ py_library(
     deps = [":api_credit_lib"],
 )
 
+# Preferred-work scarcity witnesses, claims and queued turns.
 py_library(
     name = "admission_policy_lib",
     srcs = ["admission_policy.py"],
@@ -1627,6 +1624,7 @@ py_library(
     deps = [":admission_reservations_lib"],
 )
 
+# The joint supply of a chain's dependent jobs in its leaf pools.
 py_library(
     name = "admission_dependencies_lib",
     srcs = ["admission_dependencies.py"],
@@ -1635,6 +1633,7 @@ py_library(
     deps = [":admission_reservations_lib"],
 )
 
+# The dispatch tree and the funding of a coordinator chain.
 py_library(
     name = "admission_chain_lib",
     srcs = ["admission_chain.py"],
@@ -1655,6 +1654,7 @@ py_test(
     deps = [":admission_chain_lib"],
 )
 
+# Coordinators' and Main's measured cost per dependent job.
 py_library(
     name = "admission_funding_lib",
     srcs = ["admission_funding.py"],
@@ -1663,6 +1663,9 @@ py_library(
     deps = [":admission_reservations_lib"],
 )
 
+# Whether a foreman job may start now: a pool's ceiling, its concurrency
+# limit, reservations, scarcity witnesses and chain holds. See README.md in
+# this directory ("admission").
 py_library(
     name = "admission_lib",
     srcs = ["admission.py"],
@@ -1679,7 +1682,6 @@ py_library(
         ":admission_reservations_lib",
         ":api_credit_lib",
         ":model_chain_lib",
-        ":pool_draws_lib",
         ":priority_class_lib",
     ],
 )
@@ -1700,7 +1702,6 @@ py_binary(
         ":admission_reservations_lib",
         ":api_credit_lib",
         ":model_chain_lib",
-        ":pool_draws_lib",
     ],
 )
 

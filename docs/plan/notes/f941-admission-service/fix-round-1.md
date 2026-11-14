@@ -25,20 +25,25 @@ One line per finding; status is `todo`, `done <commit or note>` or
 - M2 stale pacing comments: BUILD.bazel:1611, foreman.py:1885 and 4905,
   README.md:3368, admission.py:381 and 585, cost_reserve.py:7 and 10,
   config/pools.toml:52 (and its header documents reserve),
-  priority_class.py:4: todo.
+  priority_class.py:4: done (priority_class.py:4 was already true here);
+  pools.toml documents reserve and period_hours and drops
+  hold_over_pace.
 
 ## Plumbing (401)
 
 - P1 start_drainer leaks DCFS_JOB, DCFS_TURN_RESERVATION and
   DCFS_TURN_ORIGINS into drained turns (red first): done 1a870b6a3.
-- P2 README.md:1387-1388 vs :1421 on measurement reads: todo.
-- P3 README.md admission synopsis and the chain plumbing description: todo.
-- P4 BUILD.bazel:1611-1613 stale comment, placement: todo.
-- P5 docstrings: turn_claims, queue: todo.
+- P2 README.md:1387-1388 vs :1421 on measurement reads: done.
+- P3 README.md admission synopsis and the chain plumbing description: done
+  ("Coordinator chains").
+- P4 BUILD.bazel:1611-1613 stale comment, placement: done.
+- P5 docstrings: turn_claims, queue: done.
 - P6 80 columns: foreman_session.py 418, 1095, 1099, 1367;
-  foreman_session_test.py:1336; gate_trace_validate_progress_test.py:31: todo.
-- P7 foreman_session.py:1166 continuation alignment: todo.
-- P8 foreman_session.py:1056-1057 OSError branch cause: todo.
+  foreman_session_test.py:1336; gate_trace_validate_progress_test.py:31:
+  done.
+- P7 foreman_session.py:1166 continuation alignment: done.
+- P8 foreman_session.py:1056-1057 OSError branch cause: done, removed: the
+  queue age is the open message's fstat, so no stat by name can fail.
 - P9 commit metadata: c627391a0 subject, body lines over 72 in 7 commits
   (9396fb719, fa288ceac, ...): todo, at the history rewrite.
 
@@ -48,10 +53,12 @@ One line per finding; status is `todo`, `done <commit or note>` or
   done cdbbde77e.
 - A2 dead code kept by tests (pace_line, budget_rate, burn_rate,
   cost_estimate, admit_model, COST_WINDOW, read_draws, --cost-rate,
-  --runs, --turn help): todo.
+  --runs, --turn help): done, with the tests that only exercised them;
+  the multi-pool tests moved to the check command.
 - A3 ledger breaches never pruned (red first): done a2d8b2a0b.
-- A4 admission_reservations_test.py:638 name says refuses: todo.
-- A5 stale test names and comments after the flips: todo.
+- A4 admission_reservations_test.py:638 name says refuses: done (it is
+  the control of the next test).
+- A5 stale test names and comments after the flips: done.
 - A6 chains funded in alphabetical order: done, funded in the deferred
   sweep's order (captures/chain-order-red.log).
 - A7 check_identity refuses a retry when the measured maximum changed:

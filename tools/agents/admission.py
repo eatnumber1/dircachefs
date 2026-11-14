@@ -2,7 +2,7 @@
 """Whether a foreman job may start now (F430, F494).
 
     admission.py check (--pool NAME | --model MODEL) --priority N
-        [--cost-rate R] [--runs DIR] [--turn cold|warm] [--queued-at WHEN]
+        [--turn cold|warm] [--queued-at WHEN]
         [--running PROVIDER_OR_MODEL ...]
         [--running-from-proc ROOT [--exclude-pid PID ...]] [--queued JSON]
         [--pools FILE] [--history FILE] [--now WHEN] [--availability FILE]
@@ -10,7 +10,16 @@
         [--cost-bound-points P] [--reservations FILE]
         [--reservation-id ID] [--reservation-owner OWNER]
         [--job-kind KIND] [--cost-measurements FILE]
+        [--work-priority N] [--work-expiry WHEN] [--service-seconds S]
+        [--work-claims JSON] [--queued-from-sessions DIR]
+        [--session-state STATE] [--chain-from DIR [--efforts FILE]
+        [--deferred-launches DIR]]
     admission.py reservation-report [--reservations FILE] [--now WHEN]
+    admission.py reservation-complete --reservation-id ID
+        [--reservations FILE] [--now WHEN]
+    admission.py measure [--sessions DIR] [--main-transcripts DIR]
+        [--runs DIR] [--pools FILE] [--history FILE] [--out FILE]
+        [--coverage-measurements FILE] [--now WHEN]
 
 With --model, a live model_chain mark on the model's provider, on the model
 or on its variant refuses the job, named or picked; the provider's
@@ -46,7 +55,6 @@ import collections
 import datetime
 import json
 import os
-import statistics
 import sys
 import uuid
 
@@ -80,20 +88,8 @@ DEFAULT_TARGET = 95
 # The names the claude backend takes besides claude-* ids (foreman.py,
 # CLAUDE_MODEL_ALIASES).
 CLAUDE_ALIASES = ("haiku", "sonnet", "opus", "fable", "opusplan")
-# The meters move in whole points (Claude week: 100 of its 105 changes in the
-# history are +1, one about every 1.09 hours), so a window of an hour reads 0
-# or 2 where the burn is 1 (17% of its one-hour windows read 0); six hours is
-# within 1/6 point an hour of the truth.
-BURN_WINDOW = datetime.timedelta(hours=6)
 # A weekly pool's length, over which a reserve shrinks to nothing.
 WEEK_HOURS = 168.0
-# The runs and readings an estimate of a job's cost is measured over.
-COST_WINDOW = datetime.timedelta(hours=24)
-# About the tokens a coordinator's cold resume writes at least: the first
-# message after a gap over the cache's hour wrote 68,983 and 70,230 tokens on
-# foreman 24 (docs/plan/notes/cache-gaps-2026-11-09.md); the 458 such messages
-# of the transcripts averaged 200,000.
-COLD_RESUME_TOKENS = 70000
 # A reading older than this says nothing of the pool now.
 STALE = datetime.timedelta(days=1)
 
@@ -260,52 +256,11 @@ def pool_target(pool, resets, now):
     return target - reserve * left
 
 
-def pace_line(pool, resets, now):
-    """The percent `pool` would be at if it drew evenly to its target: the
-    target by the share of the period gone."""
-    hours = (parse_time(resets) - now).total_seconds() / 3600.0
-    gone = 1.0 - min(max(hours / pool.get("period_hours", WEEK_HOURS), 0.0),
-                     1.0)
-    return pool.get("target", DEFAULT_TARGET) * gone
-
-
-def budget_rate(used, target, resets, now):
-    """Points an hour a pool may still burn to be at `target` at its reset:
-    (target - used) / hours to `resets`, 0 when it is past the target or the
-    reset has come."""
-    hours = (parse_time(resets) - now).total_seconds() / 3600.0
-    if hours <= 0 or used >= target:
-        return 0.0
-    return (target - used) / hours
-
-
 def pool_readings(history, pool):
     """The readings of `pool`, oldest first."""
     rows = [(parse_time(row["when"]), row) for row in history
             if row.get("pool") == pool]
     return [row for _, row in sorted(rows, key=lambda pair: pair[0])]
-
-
-def burn_rate(history, pool, now):
-    """Points an hour `pool` rose over the last six hours, or None when fewer
-    than two readings fall in the window. A drop (a reset) starts it afresh."""
-    start = now - BURN_WINDOW
-    rows = [row for row in pool_readings(history, pool)
-            if start <= parse_time(row["when"]) <= now]
-    if len(rows) < 2:
-        return None
-    run = [rows[-1]]
-    for row in reversed(rows[:-1]):
-        if row["used_pct"] > run[0]["used_pct"]:
-            break
-        run.insert(0, row)
-    if len(run) < 2:
-        return None
-    hours = (parse_time(run[-1]["when"])
-             - parse_time(run[0]["when"])).total_seconds() / 3600.0
-    if hours <= 0:
-        return None
-    return (run[-1]["used_pct"] - run[0]["used_pct"]) / hours
 
 
 def concurrency_refusal(pool, running):
@@ -340,45 +295,10 @@ def priority_refusal(pool, job, queued, history, now):
         pool, history, job, queued, now, ceiling)
 
 
-def cost_estimate(name, history, draws, now, turn=None, coordinator=None):
-    """The points an hour a job is estimated to add to pool `name`: the
-    points of the median run in `draws` (pool_draws records) that ended in
-    the last day on that pool, spread over the burn window, which is the
-    basis the burn is read on. The runs are the foreman jobs the job's own
-    coordinator launched (a draw's `coordinator`; a coordinator's turns
-    write no tokens.json, so a turn is priced at the median of its jobs)
-    where it has any, else the pool's: one large
-    run of another coordinator's does not price every job (Main,
-    2026-11-11 12:47 PST). A run's points are its tokens at the pool's
-    measured points a token: the points its meter rose over the day (a drop
-    is a reset and counts for nothing) per token drawn. 0.0 where there is
-    nothing to measure: no run, or a meter that did not rise. It is an
-    estimate, not a reading: the meter is the authority. For a coordinator's
-    cold resume (`turn`) the run is at least COLD_RESUME_TOKENS, where there is
-    a rate to cost it at: with no run or no rise the estimate is 0.0 even
-    cold, since tokens need a measured points a token to become points."""
-    start = now - COST_WINDOW
-    runs = [d for d in draws if d.get("pool") == name
-            and start <= parse_time(d["end"]) <= now and d.get("tokens")]
-    tokens = [d["tokens"] for d in runs]
-    who = (coordinator or "").lower()
-    own = [d["tokens"] for d in runs if who and d.get("coordinator") == who]
-    rows = [row for row in pool_readings(history, name)
-            if start <= parse_time(row["when"]) <= now]
-    rise = sum(max(b["used_pct"] - a["used_pct"], 0)
-               for a, b in zip(rows, rows[1:]))
-    if not tokens or rise <= 0:
-        return 0.0
-    size = statistics.median(own or tokens)
-    if turn == "cold":
-        size = max(size, COLD_RESUME_TOKENS)
-    return (size * rise / sum(tokens)
-            / (BURN_WINDOW.total_seconds() / 3600.0))
-
-
 def budget_refusal(pool, history, job, now):
-    """The reason the burn plus the job does not fit `pool`'s budget, or
-    None. A pool that is not paced has no budget."""
+    """The reason the job's reserved and bounded points do not fit under
+    `pool`'s ceiling (pool_target), or None. Only a pool of a PACED_KINDS
+    kind has a ceiling."""
     if pool.get("kind") not in PACED_KINDS:
         return None
     name = pool["name"]
@@ -420,17 +340,6 @@ def admit(pool, history, job, running, queued, now):
               or budget_refusal(pool, history, job, now)
               or priority_refusal(pool, job, queued, history, now))
     return Decision(reason is None, reason or "admitted")
-
-
-def admit_model(model, pools, history, job, running, queued, now):
-    """Whether `job` on `model` may start: every pool of the model's
-    provider must admit it, and the first to refuse says why. A model of no
-    pool is admitted: no pool, no admission control."""
-    for pool in pools_of(model, pools):
-        decision = admit(pool, history, job, running, queued, now)
-        if not decision.admitted:
-            return decision
-    return Decision(True, "admitted")
 
 
 def mark_refusal(model, availability, deciding, now):
@@ -582,7 +491,7 @@ def step_event(line, since):
 
 def read_history(path):
     """The readings of pools_history.json; none when the file does not exist
-    yet, so a pace pool has no reading and refuses."""
+    yet, so a pool with a ceiling has no reading and refuses."""
     try:
         return read_json(path, "history")
     except InputError as error:
@@ -616,15 +525,6 @@ class InputError(Exception):
     """An input main could not read: no answer, so the job is refused."""
 
 
-def read_draws(runs, now):
-    """The draws of the last day in `runs` (pool_draws); none where the
-    runs cannot be read, which leaves the job's cost at zero."""
-    if runs is None:
-        return []
-    import pool_draws  # Heavy, and only an unpriced job needs it.
-    return pool_draws.draws(runs, now, COST_WINDOW.total_seconds() / 3600.0)
-
-
 def chain_funding(ledger, pools, history, measurements, inputs, now):
     """The reservations and stranded-supply breaches of every coordinator
     chain with queued dependent jobs (Main 392-393, 400;
@@ -636,8 +536,9 @@ def chain_funding(ledger, pools, history, measurements, inputs, now):
     the workers' supply in jobs from their joint pools before the
     earliest reset of a paying seat. Chains are funded one after another
     against the quota the earlier ones left, in the order the deferred sweep
-    starts their first launches (launcher class, then oldest). Unknown inputs reserve
-    nothing (admission_chain.fund); the reason says which input."""
+    starts their first launches (launcher class, then oldest). Unknown
+    inputs reserve nothing (admission_chain.fund); the reason says which
+    input."""
     try:
         with open(inputs["efforts"], encoding="utf-8") as stream:
             roster = stream.read()
@@ -890,13 +791,6 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     which.add_argument("--model", help="the job's model; its provider's "
                        "pools judge it")
     check.add_argument("--priority", type=int, required=True)
-    check.add_argument("--cost-rate", type=float, default=None,
-                       help="the job's expected points an hour (default: "
-                       "estimated from the runs of the last day, "
-                       "cost_estimate)")
-    check.add_argument("--runs", default=DEFAULT_RUNS,
-                       help="the foreman runs directory the estimate is "
-                       "measured over (pool_draws)")
     check.add_argument("--queued-at", default="")
     check.add_argument("--running", action="append", default=[],
                        help="a running job's provider or model; repeatable")
@@ -916,10 +810,8 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
                        help="the model_chain marks file (default: as "
                        "model_chain.py)")
     check.add_argument("--turn", choices=("cold", "warm"), default=None,
-                       help="the job is a coordinator's turn: warm inside "
-                       "its cache lease (it skips the burn check, never the "
-                       "ceiling), cold otherwise (costed as a resume that "
-                       "writes its prefix again)")
+                       help="the job is a coordinator's turn, warm inside "
+                       "its cache lease or cold: the default --job-kind")
     check.add_argument("--deciding", action="store_true",
                        help="the job is a deciding review")
     check.add_argument("--coordinator", default=None, metavar="NAME",
@@ -1117,10 +1009,9 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
         return NOT_CAPACITY
     now = (parse_time(args.now) if args.now
            else datetime.datetime.now(datetime.timezone.utc))
-    job = {"priority": args.priority, "cost_rate": args.cost_rate,
-           "queued_at": args.queued_at, "deciding": args.deciding,
-           "turn": args.turn, "class": cls,
-            "coordinator": args.coordinator}
+    job = {"priority": args.priority, "queued_at": args.queued_at,
+           "deciding": args.deciding, "class": cls,
+           "coordinator": args.coordinator}
     job["work_priority"] = args.work_priority
     job["expires_at"] = args.work_expiry
     job["service_seconds"] = args.service_seconds
@@ -1150,8 +1041,6 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
         job["seat_owner"] = (tell.coordinator_name(
             args.session_state, job["chain_inputs"]["efforts"])
             if args.session_state else None)
-    if args.cost_rate is None:
-        job["draws"] = read_draws(expand(args.runs), now)
     running = list(args.running)
     if args.running_from_proc:
         running += running_models(

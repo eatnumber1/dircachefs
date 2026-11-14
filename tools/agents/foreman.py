@@ -1882,13 +1882,13 @@ def admission_refusal(admission_cmd, entries, priority, proc_root, environ,
                       deciding=False):
     """Why admission.py refuses the job, or None: `check --model` for each
     of the job's model_chain `entries` (route_entry; the worker's and the
-    review's when it differs): the F430 pace and marks and the F494
-    concurrency of their pools. This process and its parent are not counted
-    as running jobs. A command that cannot run, does not answer in time, or
-    exits 0 without `admitted: ENTRY` is no answer, and refuses. Under a
-    coordinator's session (DCFS_DISPATCHER_STATE) the check is made as that
-    coordinator: `--coordinator NAME`, `unknown` where the roster does not
-    name it."""
+    review's when it differs): the F430 ceilings and marks, the F494
+    concurrency of their pools and the F941 reservations. This process and its
+    parent are not counted as running jobs. A command that cannot run, does
+    not answer in time, or exits 0 without `admitted: ENTRY` is no answer, and
+    refuses. Under a coordinator's session (DCFS_DISPATCHER_STATE) the check
+    is made as that coordinator: `--coordinator NAME`, `unknown` where the
+    roster does not name it."""
     for name in dict.fromkeys(e for e in entries if e):
         cmd = list(admission_cmd) + [
             "check", "--model", name, "--priority", str(priority),
@@ -1901,8 +1901,8 @@ def admission_refusal(admission_cmd, entries, priority, proc_root, environ,
             cmd += ["--work-claims", environ["DCFS_WORK_CLAIMS"]]
         state = environ.get("DCFS_DISPATCHER_STATE")
         if state:
-            # The class of the coordinator that launched the job sets its
-            # share of the budget (F833); a job nobody launched has none.
+            # The class of the coordinator that launched the job is its
+            # fallback priority (F833); a job nobody launched has none.
             # The turn that started it may run as another coordinator, one
             # whose deciding message it answers (DCFS_COORDINATOR).
             cmd += ["--coordinator", environ.get("DCFS_COORDINATOR")
@@ -4902,10 +4902,10 @@ def run_foreman(
             return refuse_capacity(why, [route_entry(route_name, model)],
                                    deepseek_full)
 
-    # The one call into admission.py (F430, F494): the pace of the model's
-    # pools and their concurrency, judged there so that the C++ foreman asks
-    # the same thing. A deciding review has the first priority, a job the
-    # third (new authoring).
+    # The one call into admission.py (F430, F494, F941): the ceilings of the
+    # model's pools, their concurrency and reservations, judged there so that
+    # the C++ foreman asks the same thing. A deciding review has the first
+    # priority, a job the third (new authoring).
     if admission_cmd:
         entries = [route_entry(route_name, model)]
         if mode == "orchestrator":

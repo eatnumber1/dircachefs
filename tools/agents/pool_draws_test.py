@@ -98,8 +98,7 @@ class DrawsTest(unittest.TestCase):
             "tokens": 500}])
 
     def test_a_run_that_names_its_coordinator_passes_it_on(self):
-        # admission.cost_estimate prices a job from its own coordinator's
-        # runs (Main, 2026-11-11 12:47 PST).
+        # A draw names the coordinator whose job drew it.
         run(self.root, "k-a", [session("gemini-3.8-flash-high", 300)], 1, 2,
             coordinator="knuth")
         run(self.root, "k-b", [session("gemini-3.8-flash-high", 200)], 1, 2)

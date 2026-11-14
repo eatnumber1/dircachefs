@@ -18,7 +18,14 @@
 #            credit only) reads OpenCode's per-model cost.
 #   reading  the row of the usage panel (usage meters only).
 #   mark     the key in model_availability.json (availability_mark only).
-#   target   the percent to have spent by the reset (default 95).
+#   target   the percent admission lets the pool reach by its reset
+#            (default 95).
+#   reserve  points kept back from the target for russ (default 0): whole
+#            at the start of a period, shrinking evenly to nothing at the
+#            reset, so the ceiling is target - reserve x the share of the
+#            period left (admission.pool_target).
+#   period_hours
+#            the period the reserve shrinks over (default 168, a week).
 #   window_days, cap_5h, cap_week
 #            the length of the window (weekly 7, monthly 30) and, for a
 #            capped plan, the most it lets you spend in 5 hours and in a
@@ -49,7 +56,7 @@ reading = "Claude session"
 # seed covers only the case of no local pools file: a local file replaces the
 # seed's [[pool]] tables as a whole, so ~/.config/dcfs/pools.toml must restate
 # this pool, with providers = ["api"]. The refusal of an api/ job that matches
-# no pool (admission.py) is what guarantees it is paced.
+# no pool (admission.py) is what guarantees its ceiling binds.
 [[pool]]
 name = "Anthropic API credit"
 plan = "set in ~/.config/dcfs/pools.toml"
@@ -77,7 +84,6 @@ kind = "weekly"
 meter = "agy"
 reading = "Gemini week"
 target = 95
-hold_over_pace = true
 
 [[pool]]
 name = "Gemini five-hour"

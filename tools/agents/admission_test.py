@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Tests for admission: whether a foreman job may start now, from a pool's
-pace target, its burn over the last six hours and the jobs already running."""
+ceiling, its concurrency limit and the jobs already running."""
 
 import datetime
 import io
@@ -18,12 +18,12 @@ RESETS = "2026-11-06T12:00:00Z"  # 48 hours after NOW.
 
 
 def setUpModule():
-    """An empty foreman runs directory, so that no test measures a job's
-    cost from the real ~/.cache/dcfs/foreman-runs, and an isolated ledger.
+    """An empty foreman runs directory, so that no test reads the real
+    ~/.cache/dcfs/foreman-runs, and an isolated ledger.
 
-    Legacy CLI fixtures explicitly supply zero whole-job cost for their fake
-    jobs; their rate-estimation and pace assertions remain unchanged. Real
-    nonzero charges and missing-envelope refusal have a dedicated suite.
+    CLI fixtures supply a zero whole-job cost for their fake jobs; real
+    nonzero charges and missing-envelope refusal have a dedicated suite
+    (admission_reservations_test.py).
     """
     global RUNS
     RUNS = tempfile.TemporaryDirectory()
@@ -49,13 +49,7 @@ def weekly(name="Claude week", **extra):
     return pool
 
 
-class BudgetTest(unittest.TestCase):
-
-    def test_the_budget_rate_is_what_is_left_to_the_target_per_hour(self):
-        # (95 - 47) / 48 hours = 1 point an hour.
-        rate = admission.budget_rate(47.0, 95, RESETS, NOW)
-
-        self.assertAlmostEqual(rate, 1.0)
+class CeilingTest(unittest.TestCase):
 
     def test_the_reserve_shrinks_the_target_over_the_week(self):
         pool = {"target": 99, "reserve": 10}
@@ -73,286 +67,19 @@ class BudgetTest(unittest.TestCase):
         self.assertEqual(admission.pool_target({}, RESETS, NOW),
                          admission.DEFAULT_TARGET)
 
-    def test_a_reserve_does_not_turn_the_budget_rate_into_a_refusal(self):
-        # 24 hours to the reset: target 99 - 10 * 24 / 168 = 97.571; used 47;
-        # budget (97.571 - 47) / 24.
-        pool = weekly(target=99, reserve=10)
-        history = [reading("Claude week", 1, 47.0, "2026-11-05T12:00:00Z"),
-                   reading("Claude week", 0, 47.0, "2026-11-05T12:00:00Z")]
-        want = (99 - 10 * 24 / 168.0 - 47.0) / 24.0
+class TurnTest(unittest.TestCase):
+    """A coordinator's turn is admitted like any job: warm or cold names its
+    job kind (--job-kind's default), never an exemption."""
 
+    def test_a_turn_stops_at_the_ceiling(self):
+        history = [reading("Claude week", 3, 89.0),
+                   reading("Claude week", 0, 95.0)]
         decision = admission.admit(
-            pool, history, {"priority": 3, "cost_rate": want + 0.05}, [], [],
-            NOW)
-
-        self.assertTrue(decision.admitted)
-
-    def test_a_pool_past_its_target_has_no_budget(self):
-        self.assertEqual(admission.budget_rate(96.0, 95, RESETS, NOW), 0.0)
-
-    def test_the_burn_is_the_rise_over_the_last_six_hours(self):
-        history = [reading("Claude week", 8, 10.0),
-                   reading("Claude week", 6, 30.0),
-                   reading("Claude week", 3, 36.0),
-                   reading("Claude week", 0, 42.0)]
-
-        burn = admission.burn_rate(history, "Claude week", NOW)
-
-        # From the reading six hours before NOW (30) to NOW (42): 2 an hour;
-        # the reading of eight hours ago is outside the window.
-        self.assertAlmostEqual(burn, 2.0)
-
-    def test_the_meters_whole_point_does_not_flip_the_burn(self):
-        # The meter moves in whole points, about one an hour, so a window of
-        # an hour reads 0 or 2 where the truth is 1. Six hours reads 1.0 or
-        # 1.17, close enough for a budget of 1.1.
-        late = [reading("Claude week", 6, 40.0),
-                reading("Claude week", 3, 43.0),
-                reading("Claude week", 0, 46.0)]
-        early = [reading("Claude week", 6, 40.0),
-                 reading("Claude week", 3, 43.0),
-                 reading("Claude week", 0.5, 46.0),
-                 reading("Claude week", 0, 46.0)]
-
-        self.assertAlmostEqual(
-            admission.burn_rate(late, "Claude week", NOW), 1.0)
-        self.assertAlmostEqual(
-            admission.burn_rate(early, "Claude week", NOW), 1.0)
-        # One more point landing just before NOW moves it by 1/6, not by 1.
-        late[-1]["used_pct"] = 47.0
-        self.assertAlmostEqual(
-            admission.burn_rate(late, "Claude week", NOW), 7.0 / 6.0)
-
-    def test_other_pools_readings_are_not_this_pools_burn(self):
-        history = [reading("Gemini week", 1, 0.0),
-                   reading("Gemini week", 0, 50.0),
-                   reading("Claude week", 1, 10.0),
-                   reading("Claude week", 0, 10.0)]
-
-        self.assertAlmostEqual(
-            admission.burn_rate(history, "Claude week", NOW), 0.0)
-
-    def test_a_reset_in_the_hour_does_not_make_a_negative_burn(self):
-        history = [reading("Claude week", 1, 90.0),
-                   reading("Claude week", 0.5, 2.0),
-                   reading("Claude week", 0, 4.0)]
-
-        burn = admission.burn_rate(history, "Claude week", NOW)
-
-        # Only the readings since the drop count: 2 points in half an hour.
-        self.assertAlmostEqual(burn, 4.0)
-
-    def test_one_reading_gives_no_burn(self):
-        self.assertIsNone(admission.burn_rate(
-            [reading("Claude week", 0, 5.0)], "Claude week", NOW))
-
-
-def draw(pool, end_hours_ago, hours, tokens, coordinator=None):
-    end = NOW - datetime.timedelta(hours=end_hours_ago)
-    start = end - datetime.timedelta(hours=hours)
-    fmt = "%Y-%m-%dT%H:%M:%SZ"
-    record = {"pool": pool, "run": "r", "step": None, "tokens": tokens,
-              "start": start.strftime(fmt), "end": end.strftime(fmt)}
-    if coordinator is not None:
-        record["coordinator"] = coordinator
-    return record
-
-
-def write_run(root, name, tokens, ended_hours_ago, coordinator):
-    """A foreman run directory whose tokens.json drew `tokens` from the
-    Claude pool and names `coordinator` (pool_draws reads it)."""
-    directory = os.path.join(root, name)
-    os.makedirs(directory)
-    path = os.path.join(directory, "tokens.json")
-    body = {"sessions": [{
-        "role": "single", "name": "worker", "model": "claude-opus-5-5",
-        "cost_usd": 1.0, "cache_creation_tokens": 0, "duration_s": 60,
-        "usage": {"total_tokens": tokens, "cache_read_tokens": 0}}]}
-    if coordinator is not None:
-        body["coordinator"] = coordinator
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(body, f)
-    when = (NOW - datetime.timedelta(hours=ended_hours_ago)).timestamp()
-    os.utime(path, (when, when))
-
-
-class CostEstimateTest(unittest.TestCase):
-    """A job's cost rate is an estimate from what the pool's runs drew
-    (pool_draws) against how far its meter rose (Main, 2026-11-08: Gemini
-    week rose 3 points an hour with the job cost at zero)."""
-
-    HISTORY = [reading("Gemini week", 6, 60.0),
-               reading("Gemini week", 3, 63.0),
-               reading("Gemini week", 0, 66.0)]
-    DRAWS = [draw("Gemini week", 4, 0.5, 1000000),
-             draw("Gemini week", 1, 0.5, 2000000),
-             draw("Claude week", 1, 0.5, 9000000)]
-
-    def test_the_estimate_is_the_median_run_of_the_pool(self):
-        # 6 points rose over 3M tokens: 2 points a million. The median run,
-        # 1.5M tokens, is 3 points, over the six-hour burn window.
-        rate = admission.cost_estimate("Gemini week", self.HISTORY,
-                                       self.DRAWS, NOW)
-
-        self.assertAlmostEqual(rate, 3.0 / 6.0)
-
-    def test_one_outsized_run_does_not_price_every_job(self):
-        # Main, 2026-11-11 12:47 PST: one session of the day priced every
-        # class-1 turn at 0.17 an hour, over a 0.25 budget at 0.17 burn.
-        # Nine runs of 50,000 tokens and one of 5M: the median is 50,000.
-        history = [reading("Claude week", 20, 50.0),
-                   reading("Claude week", 0, 60.0)]
-        draws = ([draw("Claude week", 1 + i / 10.0, 0.05, 50000)
-                  for i in range(9)] +
-                 [draw("Claude week", 2, 1.0, 5000000)])
-        rate = admission.cost_estimate("Claude week", history, draws, NOW)
-
-        self.assertAlmostEqual(rate, 50000 * 10.0 / 5450000 / 6.0)
-
-    def test_a_job_is_priced_from_its_own_coordinators_runs(self):
-        # Gray's runs are small, Main's large: Gray's job is priced at
-        # Gray's median, at the pool's measured points a token.
-        history = [reading("Claude week", 20, 50.0),
-                   reading("Claude week", 0, 60.0)]
-        draws = ([draw("Claude week", 1 + i / 10.0, 0.05, 40000, "gray")
-                  for i in range(3)] +
-                 [draw("Claude week", 3 + i, 1.0, 3000000, "main")
-                  for i in range(3)])
-        rate = admission.cost_estimate("Claude week", history, draws, NOW,
-                                       coordinator="Gray")
-
-        self.assertAlmostEqual(rate, 40000 * 10.0 / 9120000 / 6.0)
-
-    def test_a_coordinator_with_no_runs_is_priced_at_the_pools_median(self):
-        history = [reading("Claude week", 20, 50.0),
-                   reading("Claude week", 0, 60.0)]
-        draws = [draw("Claude week", 1, 0.5, 100000, "main"),
-                 draw("Claude week", 2, 0.5, 200000, "main"),
-                 draw("Claude week", 3, 0.5, 300000)]
-        rate = admission.cost_estimate("Claude week", history, draws, NOW,
-                                       coordinator="knuth")
-
-        self.assertAlmostEqual(rate, 200000 * 10.0 / 600000 / 6.0)
-
-    def test_no_draws_is_no_measure_and_costs_nothing(self):
-        self.assertEqual(admission.cost_estimate(
-            "Gemini week", self.HISTORY, [], NOW), 0.0)
-
-    def test_a_meter_that_did_not_rise_is_no_measure(self):
-        history = [reading("Gemini week", 6, 66.0),
-                   reading("Gemini week", 0, 66.0)]
-
-        self.assertEqual(admission.cost_estimate(
-            "Gemini week", history, self.DRAWS, NOW), 0.0)
-
-    def test_a_rate_estimate_is_not_a_before_expiry_spending_commitment(self):
-        # 48 hours left at 60 of 95: 0.73 an hour of budget; the burn of the
-        # last six hours is 0, the estimate 10 points over six hours.
-        pool = weekly("Gemini week")
-        history = [reading("Gemini week", 20, 50.0),
-                   reading("Gemini week", 10, 60.0),
-                   reading("Gemini week", 0, 60.0)]
-        draws = [draw("Gemini week", 15, 0.5, 1000000)]
-
-        decision = admission.admit(
-            pool, history, {"priority": 3, "cost_rate": None, "draws": draws},
-            [], [], NOW)
-
-        self.assertTrue(decision.admitted)
-
-    # A pool at 90 of 95 with 48 hours left: about 0.10 points an hour of
-    # budget. It rose 10 points over the day, none in the last six hours.
-    # Gray's three runs drew 10,000 tokens each, four others 5M each.
-    LOW_BUDGET = [reading("Claude week", 20, 80.0),
-                  reading("Claude week", 10, 90.0),
-                  reading("Claude week", 0, 90.0)]
-
-    def mixed_draws(self):
-        return ([draw("Claude week", 15 + i, 0.1, 10000, "gray")
-                 for i in range(3)] +
-                [draw("Claude week", 11 + i, 1.0, 5000000)
-                 for i in range(4)])
-
-    def test_a_coordinators_median_does_not_gate_otherwise_fit_work(self):
-        # Neither coordinator nor pool medians prove preferred future spend.
-        job = {"priority": 3, "cost_rate": None, "draws": self.mixed_draws()}
-
-        gray = admission.admit(weekly(), self.LOW_BUDGET,
-                               dict(job, coordinator="Gray"), [], [], NOW)
-        anyone = admission.admit(weekly(), self.LOW_BUDGET, job, [], [], NOW)
-
-        self.assertTrue(gray.admitted, gray.reason)
-        self.assertTrue(anyone.admitted)
-
-    def test_a_given_cost_rate_is_not_estimated(self):
-        pool = weekly("Gemini week")
-        history = [reading("Gemini week", 6, 60.0),
-                   reading("Gemini week", 3, 60.0),
-                   reading("Gemini week", 0, 60.0)]
-        draws = [draw("Gemini week", 1, 0.5, 1000000)]
-
-        decision = admission.admit(
-            pool, history, {"priority": 3, "cost_rate": 0.0, "draws": draws},
-            [], [], NOW)
-
-        self.assertTrue(decision.admitted)
-
-
-class WarmTurnTest(unittest.TestCase):
-    """A coordinator turn inside its cache lease is warm (Anthropic prompt
-    caching: a 1-hour ephemeral entry, refreshed on each use); one after it
-    is a cold resume, which writes the whole prefix again (measured: 92% of
-    the tokens of a message after a gap over an hour, 1-2% under it)."""
-
-    def admit(self, used, turn, **pool_extra):
-        # Burning 2 points an hour at the line is over the budget.
-        pool = weekly("Claude week", **pool_extra)
-        history = [reading("Claude week", 3, used - 6.0),
-                   reading("Claude week", 0, used)]
-        return admission.admit(
-            pool, history, {"priority": 3, "turn": turn}, [], [], NOW)
-
-    def test_a_cold_turn_is_not_withheld_only_because_burn_is_high(self):
-        self.assertTrue(self.admit(60.0, "cold").admitted)
-
-    def test_a_warm_turn_skips_the_burn_check(self):
-        self.assertTrue(self.admit(60.0, "warm").admitted)
-
-    def test_a_warm_turn_never_skips_the_ceiling(self):
-        decision = self.admit(95.0, "warm")
+            weekly(), history, {"priority": 3, "job_kind": "turn/warm"}, [],
+            [], NOW)
 
         self.assertFalse(decision.admitted)
         self.assertIn("ceiling", decision.reason)
-
-    def test_a_pace_line_is_not_a_refusal_of_fit_warm_work(self):
-        decision = self.admit(70.0, "warm", hold_over_pace=True)
-
-        self.assertTrue(decision.admitted)
-
-    def test_a_cold_turn_costs_at_least_a_cold_resume(self):
-        # The pool rose 10 points over 1M tokens in a day, in runs of 50,000.
-        # A cold resume writes at least COLD_RESUME_TOKENS.
-        history = [reading("Claude week", 20, 50.0),
-                   reading("Claude week", 0, 60.0)]
-        draws = [draw("Claude week", 1 + i / 10.0, 0.05, 50000)
-                 for i in range(20)]
-        job = admission.cost_estimate("Claude week", history, draws, NOW)
-        cold = admission.cost_estimate("Claude week", history, draws, NOW,
-                                       turn="cold")
-
-        self.assertGreater(cold, job)
-        self.assertAlmostEqual(
-            cold, admission.COLD_RESUME_TOKENS * 10.0 / 1000000
-            / (admission.BURN_WINDOW.total_seconds() / 3600.0))
-
-    def test_a_cold_turn_with_no_draws_costs_nothing_to_estimate(self):
-        # Tokens become points at a measured rate; with none there is no
-        # floor to apply.
-        history = [reading("Claude week", 20, 50.0),
-                   reading("Claude week", 0, 60.0)]
-
-        self.assertEqual(0.0, admission.cost_estimate(
-            "Claude week", history, [], NOW, turn="cold"))
 
     def test_main_takes_the_turn_flag(self):
         argv = ["check", "--pool", "Claude week", "--priority", "3",
@@ -373,64 +100,40 @@ class WarmTurnTest(unittest.TestCase):
         self.assertEqual(code, 0)
 
 
-class PaceLineTest(unittest.TestCase):
-    """Pace-line diagnostics cannot withhold otherwise-fit work (P1)."""
+class HoldOverPaceTest(unittest.TestCase):
+    """A pool's old `hold_over_pace` key withholds no otherwise-fit work
+    (P1); only the ceiling refuses."""
 
     def admit(self, used, **job):
-        # 48 hours to the reset of a 168-hour week: 120 elapsed, so the line
-        # is 95 * 120 / 168 = 67.857.
+        # 48 hours to the reset of a 168-hour week: the old line was
+        # 95 * 120 / 168 = 67.857.
         pool = weekly("Gemini week", hold_over_pace=True)
         history = [reading("Gemini week", 1, used),
                    reading("Gemini week", 0, used)]
         return admission.admit(
             pool, history, dict({"priority": 3}, **job), [], [], NOW)
 
-    def test_a_job_over_the_pace_line_is_admitted_without_a_commitment(self):
-        decision = self.admit(69.0)
+    def test_fit_work_on_either_side_of_the_old_line_is_admitted(self):
+        for used in (60.0, 69.0):
+            for deciding in (False, True):
+                self.assertTrue(self.admit(used, deciding=deciding).admitted,
+                                (used, deciding))
 
-        self.assertTrue(decision.admitted)
-
-    def test_a_job_under_the_pace_line_is_admitted(self):
-        self.assertTrue(self.admit(60.0).admitted)
-
-    def test_a_pool_exactly_at_the_pace_line_is_admitted(self):
-        # target 84: the line is 84 * 120 / 168 = 60.0 exactly.
-        pool = weekly("Gemini week", target=84, hold_over_pace=True)
-
-        for used, want in ((60.0, True), (60.1, True)):
-            history = [reading("Gemini week", 1, used),
-                       reading("Gemini week", 0, used)]
-            decision = admission.admit(
-                pool, history, {"priority": 3}, [], [], NOW)
-            self.assertEqual(decision.admitted, want, used)
-
-    def test_a_deciding_review_is_exempt_from_the_pace_line(self):
-        self.assertTrue(self.admit(69.0, deciding=True).admitted)
-
-    def test_a_deciding_review_still_stops_at_the_ceiling(self):
+    def test_the_ceiling_still_refuses(self):
         self.assertFalse(self.admit(95.0, deciding=True).admitted)
-
-    def test_a_pool_without_the_key_has_no_pace_line(self):
-        history = [reading("Claude week", 1, 69.0),
-                   reading("Claude week", 0, 69.0)]
-
-        decision = admission.admit(
-            weekly(), history, {"priority": 3}, [], [], NOW)
-
-        self.assertTrue(decision.admitted)
 
 
 class PriorityClassTest(unittest.TestCase):
     """Classes remain fallback priority inputs, never budget allocations."""
 
-    # 48 hours to the reset at 47 used: a budget of exactly 1 point an hour.
+    # 48 hours to the reset at 47 used.
     HISTORY = [reading("Claude week", 1, 47.0),
                reading("Claude week", 0, 47.0)]
 
-    def admit(self, cost, **job):
+    def admit(self, **job):
         return admission.admit(
-            weekly(), self.HISTORY, dict({"priority": 3, "cost_rate": cost},
-                                         **job), [], [], NOW)
+            weekly(), self.HISTORY, dict({"priority": 3}, **job), [], [],
+            NOW)
 
     def test_class_ranks_order_only_an_evidenced_scarcity(self):
         preferred = {"id": "preferred", "pool": "Claude week", "priority": 1,
@@ -443,88 +146,47 @@ class PriorityClassTest(unittest.TestCase):
             self.assertEqual(decision.admitted, want, cls)
 
     def test_no_class_share_withholds_fit_work(self):
-        for cost, want in ((0.6, {1: True, 2: True, 3: True}),
-                           (0.9, {1: True, 2: True, 3: True})):
-            for cls, admitted in want.items():
-                decision = self.admit(cost, **{"class": cls})
-                self.assertEqual(decision.admitted, admitted, (cost, cls))
-
-    def test_class_3_can_use_surplus_without_a_share_refusal(self):
-        decision = self.admit(0.6, **{"class": 3})
-
-        self.assertTrue(decision.admitted)
-
-    def test_a_job_with_no_class_gets_the_whole_budget(self):
-        self.assertTrue(self.admit(0.9).admitted)
-        self.assertTrue(self.admit(1.1).admitted)
-
-    def test_deciding_work_needs_no_class_specific_burn_exemption(self):
-        for cls, admitted in ((1, True), (2, True), (3, True)):
-            decision = self.admit(5.0, deciding=True, **{"class": cls})
-            self.assertEqual(decision.admitted, admitted, cls)
-
-    def test_a_deciding_job_with_no_class_still_skips_the_burn_check(self):
-        self.assertTrue(self.admit(5.0, deciding=True).admitted)
-
-    def test_a_deciding_job_of_class_2_fits_inside_its_share(self):
-        self.assertTrue(self.admit(0.7, deciding=True,
-                                   **{"class": 2}).admitted)
+        for cls in (1, 2, 3, None):
+            for deciding in (False, True):
+                decision = self.admit(deciding=deciding, **{"class": cls})
+                self.assertTrue(decision.admitted, (cls, deciding))
 
     def test_the_ceiling_binds_every_class_of_deciding_job(self):
         history = [reading("Claude week", 1, 95.0),
                    reading("Claude week", 0, 95.0)]
         for cls in (1, 2, 3):
             decision = admission.admit(
-                weekly(), history, {"priority": 1, "cost_rate": 0.0,
-                                    "deciding": True, "class": cls},
+                weekly(), history, {"priority": 1, "deciding": True,
+                                    "class": cls},
                 [], [], NOW)
             self.assertFalse(decision.admitted, cls)
 
-    def test_an_exempt_job_reserves_its_cost_against_the_shared_ceiling(self):
+    def test_a_deciding_job_reserves_its_bound_against_the_ceiling(self):
         history = [reading("Claude week", 1, 94.0),
                    reading("Claude week", 0, 94.0)]
         decision = admission.admit(
             weekly(), history,
             {"priority": 1, "class": 1, "deciding": True,
-             "cost_rate": 0.0, "cost_bound_points": 2.0}, [], [], NOW)
+             "cost_bound_points": 2.0}, [], [], NOW)
 
         self.assertFalse(decision.admitted)
         self.assertIn("ceiling", decision.reason)
 
-    def test_an_exempt_job_cannot_reuse_another_jobs_reserved_headroom(self):
+    def test_a_deciding_job_cannot_reuse_reserved_headroom(self):
         history = [reading("Claude week", 0, 92.0)]
         decision = admission.admit(
             weekly(), history,
             {"priority": 1, "class": 1, "deciding": True,
-             "cost_rate": 0.0, "cost_bound_points": 2.0,
+             "cost_bound_points": 2.0,
              "reserved_points": {"Claude week": 2.0}}, [], [], NOW)
 
         self.assertFalse(decision.admitted)
         self.assertIn("ceiling", decision.reason)
 
-    def test_escrow_does_not_impose_a_pace_refusal_when_headroom_remains(self):
-        decision = admission.admit(
-            weekly(), self.HISTORY,
-            {"priority": 3, "cost_rate": 0.9,
-             "reserved_points": {"Claude week": 12.0}}, [], [], NOW)
+    def test_reserved_points_under_the_ceiling_do_not_refuse(self):
+        decision = self.admit(reserved_points={"Claude week": 12.0})
 
         self.assertTrue(decision.admitted)
-
-    def test_a_deciding_job_of_class_2_is_not_held_by_the_pace_line(self):
-        pool = weekly("Gemini week", hold_over_pace=True)
-        history = [reading("Gemini week", 1, 69.0),
-                   reading("Gemini week", 0, 69.0)]
-        for cls, admitted in ((1, True), (2, True)):
-            decision = admission.admit(
-                pool, history, {"priority": 1, "cost_rate": 0.0,
-                                "deciding": True, "class": cls},
-                [], [], NOW)
-            self.assertEqual(decision.admitted, admitted, cls)
-
-    def test_a_warm_turn_is_still_free_in_every_class(self):
-        for cls in (1, 2, 3):
-            self.assertTrue(self.admit(5.0, turn="warm",
-                                       **{"class": cls}).admitted, cls)
 
     def test_a_class_is_looked_up_by_name_and_unknown_is_class_3(self):
         table = {"knuth": 1, "hopper": 2}
@@ -563,37 +225,6 @@ class PriorityClassTest(unittest.TestCase):
             with self.assertRaises(admission.InputError):
                 admission.read_classes(os.path.join(tmp, "missing.toml"))
 
-    def test_main_does_not_refuse_fit_work_based_on_coordinator_medians(self):
-        # Keep real draw fixtures; neither median is evidence for refusal.
-        with tempfile.TemporaryDirectory() as tmp:
-            pools = os.path.join(tmp, "pools.toml")
-            history = os.path.join(tmp, "history.json")
-            runs = os.path.join(tmp, "runs")
-            with open(pools, "w", encoding="utf-8") as out:
-                out.write('[[pool]]\nname = "Claude week"\n'
-                          'kind = "weekly"\ntarget = 95\n'
-                          'providers = ["claude"]\n')
-            with open(history, "w", encoding="utf-8") as out:
-                json.dump(CostEstimateTest.LOW_BUDGET, out)
-            for i in range(3):
-                write_run(runs, "gray-%d" % i, 10000, 15 + i, "gray")
-            for i in range(4):
-                write_run(runs, "big-%d" % i, 5000000, 11 + i, None)
-            argv = ["check", "--model", "claude", "--priority", "3",
-                    "--cost-bound-points", "0",
-                    "--pools", pools, "--history", history, "--runs", runs,
-                    "--availability", os.path.join(tmp, "marks.json"),
-                    "--now", "2026-11-04T12:00:00Z"]
-
-            gray = io.StringIO()
-            knuth = io.StringIO()
-            self.assertEqual(admission.main(
-                argv + ["--coordinator", "Gray"], io.StringIO(), gray), 0,
-                gray.getvalue())
-            self.assertEqual(admission.main(
-                argv + ["--coordinator", "Knuth"], io.StringIO(), knuth), 0)
-            self.assertEqual(knuth.getvalue(), "")
-
     def test_main_has_no_class_share_admission_allocation(self):
         with tempfile.TemporaryDirectory() as tmp:
             pools = os.path.join(tmp, "pools.toml")
@@ -608,8 +239,7 @@ class PriorityClassTest(unittest.TestCase):
                     "--cost-bound-points", "0",
                     "--pools", pools, "--history", history,
                     "--availability", os.path.join(tmp, "marks.json"),
-                    "--now", "2026-11-04T12:00:00Z", "--cost-rate", "5",
-                    "--deciding"]
+                    "--now", "2026-11-04T12:00:00Z", "--deciding"]
             for coordinator, status in (("Knuth", 0), ("Hopper", 0),
                                         ("Lamport", 0), ("Nobody", 0)):
                 refused = io.StringIO()
@@ -625,23 +255,17 @@ class AdmitTest(unittest.TestCase):
 
     def admit(self, pool=None, history=None, job=None, running=(),
               queued=()):
-        job = {"priority": 3, "cost_rate": 0.0, **(job or {})}
+        job = {"priority": 3, **(job or {})}
         if history is None:
             history = [reading("Claude week", 1, 46.0),
                        reading("Claude week", 0, 47.0)]
         return admission.admit(pool or weekly(), history, job, list(running),
                                list(queued), NOW)
 
-    def test_a_job_that_fits_the_budget_starts(self):
-        # Budget 1/h, burn 1/h, the job 0 of its own: 1 <= 1.
+    def test_a_job_under_the_ceiling_starts(self):
         self.assertTrue(self.admit().admitted)
 
-    def test_a_rate_over_the_burn_budget_is_not_spending_evidence(self):
-        decision = self.admit(job={"cost_rate": 0.5})
-
-        self.assertTrue(decision.admitted)
-
-    def test_a_burn_over_the_budget_does_not_withhold_fit_work(self):
+    def test_a_steep_burn_does_not_withhold_fit_work(self):
         history = [reading("Claude week", 1, 40.0),
                    reading("Claude week", 0, 47.0)]
 
@@ -649,7 +273,7 @@ class AdmitTest(unittest.TestCase):
 
         self.assertTrue(decision.admitted)
 
-    def test_no_reading_of_a_pace_pool_is_no_answer_and_refuses(self):
+    def test_no_reading_of_a_pool_with_a_ceiling_refuses(self):
         decision = self.admit(history=[])
 
         self.assertFalse(decision.admitted)
@@ -661,9 +285,8 @@ class AdmitTest(unittest.TestCase):
         self.assertFalse(decision.admitted)
         self.assertIn("no reading", decision.reason)
 
-    def test_a_pool_with_a_pace_and_one_reading_uses_a_zero_burn(self):
-        decision = self.admit(history=[reading("Claude week", 0, 47.0)],
-                              job={"cost_rate": 1.0})
+    def test_one_fresh_reading_is_enough(self):
+        decision = self.admit(history=[reading("Claude week", 0, 47.0)])
 
         self.assertTrue(decision.admitted)
 
@@ -716,7 +339,7 @@ class ConcurrencyTest(unittest.TestCase):
     def test_jobs_of_other_providers_do_not_count(self):
         self.assertTrue(self.admit(["yubaba"] * 5 + ["ollama-cloud"]).admitted)
 
-    def test_a_pool_without_a_pace_needs_no_reading(self):
+    def test_a_session_pool_needs_no_reading(self):
         self.assertTrue(self.admit([]).admitted)
 
     def test_the_provider_of_a_model_is_the_part_before_the_slash(self):
@@ -738,8 +361,7 @@ class AgyRoutesTest(unittest.TestCase):
          "routes": ["agy/gemini"]},
         {"name": "agy Claude/GPT week", "kind": "weekly", "target": 95,
          "routes": ["agy/claude", "agy/gpt"]}]
-    # 159 hours to the reset at 26 used: a budget of (95 - 26) / 159 = 0.43
-    # points an hour.
+    # 159 hours to the reset at 26 used, three points in the last hour.
     RESETS = "2026-11-11T03:00:00Z"
     HOT = [reading("Gemini week", 1, 23.0, RESETS),
            reading("Gemini week", 0, 26.0, RESETS)]
@@ -748,8 +370,9 @@ class AgyRoutesTest(unittest.TestCase):
         return [p["name"] for p in admission.pools_of(entry, self.POOLS)]
 
     def admit(self, entry, history, **job):
-        return admission.admit_model(
-            entry, self.POOLS, history, {"priority": 3, **job}, [], [], NOW)
+        [pool] = admission.pools_of(entry, self.POOLS)
+        return admission.admit(
+            pool, history, {"priority": 3, **job}, [], [], NOW)
 
     def test_a_route_prefix_reaches_the_pool_of_its_meter(self):
         self.assertEqual(self.names("agy/gemini-3.8-flash-high"),
@@ -777,7 +400,7 @@ class AgyRoutesTest(unittest.TestCase):
         self.assertTrue(self.admit("agy/gpt-oss-120b-medium",
                                    self.HOT + cold).admitted)
 
-    def test_a_deciding_review_is_admitted_over_the_budget(self):
+    def test_a_deciding_review_on_a_hot_pool_is_admitted(self):
         decision = self.admit("agy/gemini-3.8-flash-high", self.HOT,
                               priority=1, deciding=True)
 
@@ -792,12 +415,11 @@ class AgyRoutesTest(unittest.TestCase):
             "%Y-%m-%dT%H:%M:%SZ")
         history = [reading("Claude week", 1, used - 2.0, resets),
                    reading("Claude week", 0, used, resets)]
-        return admission.admit_model(
-            "claude-opus-5-5", [pool], history,
-            {"priority": 1, "deciding": True}, [], [], NOW)
+        return admission.admit(
+            pool, history, {"priority": 1, "deciding": True}, [], [], NOW)
 
-    def test_a_deciding_review_skips_the_burn_but_not_the_ceiling(self):
-        # Burning 2 points an hour at 88 of an 89 ceiling: admitted.
+    def test_a_deciding_review_stops_at_the_ceiling(self):
+        # 88 of an 89 ceiling: admitted.
         self.assertTrue(self.deciding_on_reserve_pool(88.0).admitted)
         # At the ceiling and above it: refused, the reserve is russ's.
         for used in (89.0, 92.0):
@@ -816,8 +438,8 @@ class AgyRoutesTest(unittest.TestCase):
         # 48 hours left: the ceiling is 99 - 10 * 48 / 168 = 96.14.
         history = [reading("Claude week", 0, 96.5)]
 
-        decision = admission.admit_model(
-            "claude-opus-5-5", [pool], history, {"priority": 3}, [], [], NOW)
+        decision = admission.admit(
+            pool, history, {"priority": 3}, [], [], NOW)
 
         self.assertFalse(decision.admitted)
         self.assertIn("ceiling", decision.reason)
@@ -826,23 +448,22 @@ class AgyRoutesTest(unittest.TestCase):
         pool = {"name": "Claude week", "kind": "weekly", "target": 99,
                 "providers": ["claude"]}
 
-        decision = admission.admit_model(
-            "claude-opus-5-5", [pool], [], {"priority": 1, "deciding": True},
-            [], [], NOW)
+        decision = admission.admit(
+            pool, [], {"priority": 1, "deciding": True}, [], [], NOW)
 
         self.assertFalse(decision.admitted)
 
     def test_a_deciding_review_still_waits_for_a_concurrency_limit(self):
         pools = [dict(self.POOLS[0], concurrency=1, providers=["agy"])]
 
-        decision = admission.admit_model(
-            "agy/gemini-x", pools, self.HOT,
-            {"priority": 1, "deciding": True}, ["agy/gemini-y"], [], NOW)
+        decision = admission.admit(
+            pools[0], self.HOT, {"priority": 1, "deciding": True},
+            ["agy/gemini-y"], [], NOW)
 
         self.assertFalse(decision.admitted)
         self.assertIn("concurrency", decision.reason)
 
-    def test_main_passes_the_deciding_flag_to_the_budget(self):
+    def test_main_admits_a_hot_pool_with_or_without_deciding(self):
         with tempfile.TemporaryDirectory() as tmp:
             pools = os.path.join(tmp, "pools.toml")
             history = os.path.join(tmp, "history.json")
@@ -887,20 +508,33 @@ class ModelTest(unittest.TestCase):
 
         self.assertEqual(names, ["Claude week", "Claude session"])
 
+    def check(self, model):
+        with tempfile.TemporaryDirectory() as tmp:
+            pools = os.path.join(tmp, "pools.toml")
+            with open(pools, "w", encoding="utf-8") as out:
+                out.write('[[pool]]\nname = "Claude week"\nkind = "weekly"\n'
+                          'target = 95\nproviders = ["claude"]\n\n'
+                          '[[pool]]\nname = "Claude session"\n'
+                          'kind = "session"\nproviders = ["claude"]\n')
+            err = io.StringIO()
+            code = admission.main(
+                ["check", "--model", model, "--priority", "3",
+                 "--cost-bound-points", "0", "--pools", pools,
+                 "--history", os.path.join(tmp, "history.json"),
+                 "--availability", os.path.join(tmp, "marks.json"),
+                 "--reservations", os.path.join(tmp, "reservations.json"),
+                 "--now", "2026-11-04T12:00:00Z"], io.StringIO(), err)
+        return code, err.getvalue()
+
     def test_a_model_of_no_pool_is_admitted(self):
-        decision = admission.admit_model(
-            "yubaba/qwen3.8-27b", self.POOLS, [], {"priority": 3}, [], [],
-            NOW)
+        self.assertEqual(self.check("yubaba/qwen3.8-27b"), (0, ""))
 
-        self.assertTrue(decision.admitted)
-
-    def test_the_first_refusing_pool_refuses_the_job(self):
-        decision = admission.admit_model(
-            "claude-opus-5-5", self.POOLS, [], {"priority": 3}, [], [], NOW)
+    def test_a_refusing_pool_of_the_model_refuses_the_job(self):
+        code, err = self.check("claude-opus-5-5")
 
         # The week has no reading: no answer.
-        self.assertFalse(decision.admitted)
-        self.assertIn("Claude week", decision.reason)
+        self.assertEqual(code, 1)
+        self.assertIn("Claude week", err)
 
     def test_running_models_come_from_foreman_command_lines(self):
         with tempfile.TemporaryDirectory() as proc:
@@ -948,12 +582,7 @@ class ModelTest(unittest.TestCase):
         self.assertEqual(sorted(jobs), [
             ["agy/gemini-x", "agy/gemini-x"], ["max/opus"]])
 
-    def test_two_readings_at_one_time_give_no_burn_rate(self):
-        history = [reading("P", 0, 40.0), reading("P", 0, 41.0)]
-
-        self.assertIsNone(admission.burn_rate(history, "P", NOW))
-
-    def test_a_reading_with_no_reset_time_is_no_budget_not_a_crash(self):
+    def test_a_reading_with_no_reset_time_is_no_ceiling_not_a_crash(self):
         pool = {"name": "P", "kind": "weekly"}
         row = dict(reading("P", 0, 40.0), resets=None)
 
