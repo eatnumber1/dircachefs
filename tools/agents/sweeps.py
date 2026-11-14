@@ -68,6 +68,9 @@ MIN_WEEKLY_PCT = "5"
 # Foreman runs older than this are listed in the report, never deleted: two
 # weekly sweeps, so a run is listed at most twice before someone decides.
 OLD_RUN_DAYS = 14
+# The jobs whose prompt carries the facts and a Facts id, and whose report
+# must say FACTS-READ with it (F866).
+PROOF_JOBS = ("stale-state",)
 SWEEP_SETS = {
     "weekly": ("doc-drift", "unenforced-rules", "plan-hygiene", "stale-state"),
     "daily": ("stale-state",),
@@ -115,9 +118,10 @@ whose outcome is still open after their step merged.
 """,
     "stale-state": """Task: stale state. The facts below list what this
 sweep's script already did and what it left because it could not prove it
-finished. For each item left, say what you can tell about whether it is
-finished (a last commit, a log, a summary.md) and whether to keep it. Also
-read the old foreman run directories it lists.
+finished. For each item left, say what the facts tell you about whether it
+is finished and whether to keep it. Judge from the facts alone: you can read
+nothing else of this sweep's (its run directories are outside your sandbox),
+so where the facts do not say, say that you cannot tell.
 
 {facts}
 
@@ -711,7 +715,7 @@ def run_foreman(config, host, run_dir, name, facts, route, lane):
     if rc != 0:
         return True, "foreman exited %d: %s" % (rc, err.strip()[-300:]), []
     report = os.path.join(out_dir, "report.md")
-    if "{facts_id}" in TASKS[name] and not has_line(
+    if name in PROOF_JOBS and not has_line(
             report, "FACTS-READ: " + facts_id):
         # The worker judged input it could not read (F866): its findings
         # are about nothing, and a quiet "ok" hid that for days.

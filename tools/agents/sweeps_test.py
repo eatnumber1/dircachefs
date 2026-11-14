@@ -238,6 +238,10 @@ class SweepsTest(lane_fixture.LaneFixture):
         self.assertIn("# Done", prompt)
         self.assertIn("# Left, to decide", prompt)
         self.assertNotIn("stale-state-facts.md", prompt)
+        # What the worker cannot reach is not asked of it: the foreman run
+        # directories and their summaries are outside its sandbox.
+        self.assertNotIn("summary.md", prompt)
+        self.assertNotIn("foreman run directories", prompt)
 
     def test_the_stale_state_worker_must_prove_it_read_its_facts(self):
         # The worker once judged "missing" input and wrote a report
