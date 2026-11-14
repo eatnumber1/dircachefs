@@ -116,10 +116,18 @@ then counts their spend. Without a measurement (`Measured = FALSE`)
 nothing is released. `CeilingSafe` bounds the jobs' total spend by the
 ceiling, `ReleaseSafe` releases only covered jobs, `UncertainHeld` holds
 every charge of an unmeasured pool, and `TypeOK` types the state. The
-cells are `MC_admission_meter_coverage.cfg` (measured) and `_unknown`, at
-ceiling 4 and cost 2, so the first job's meter reading and its own hold
-would count its spend twice: the witness `NoLaunchAfterRelease` must be
-violated, showing a second job launching only after the first's release:
+cells are `MC_admission_meter_coverage.cfg` (measured) and `_unknown`,
+three jobs of cost 2 at ceiling 4, so a release ahead of the meter would
+let the jobs spend 6 and fail `CeilingSafe`; both pass:
+
+```capture=docs/plan/notes/f941-admission-service/captures/meter-coverage-three-jobs-green.log
+tlc_test: PASS: no error found
+== admission_meter_coverage_unknown_test
+```
+
+With two jobs, the first job's meter reading and its own hold would count
+its spend twice: the witness `NoLaunchAfterRelease` must be violated,
+showing a second job launching only after the first's release:
 
 ```capture=docs/plan/notes/f941-admission-service/captures/meter-relaunch-witness.log
 Error: Invariant NoLaunchAfterRelease is violated.

@@ -1,0 +1,42 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=short --nocache_test_results //formal:known_bug_admission_chain_one_hop_test //formal:known_bug_admission_chain_config_seat_test //formal:known_bug_admission_chain_disjoint_test //formal:known_bug_admission_chain_one_meter_test //formal:known_bug_admission_chain_rootless_test //formal:known_bug_admission_chain_one_breach_test //formal:admission_meter_coverage_test //formal:admission_meter_coverage_unknown_test //formal:admission_meter_coverage_witness_relaunch_test //formal:known_bug_admission_meter_completion_test //formal:admission_test; Bazel's line for //formal:known_bug_admission_chain_one_breach_test, then its test log from the violation to the end, read with the Read tool
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-14T23:37:03Z
+---
+//formal:known_bug_admission_chain_one_breach_test                       PASSED in 1.7s
+Executed 11 out of 11 tests: 11 tests pass.
+Error: Invariant StrandingReported is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ fresh = FALSE
+/\ moves = 0
+/\ breaches = {}
+/\ reserved = [ top |-> [max |-> 0, plus |-> 0, maxweek |-> 0, short |-> 0, week |-> 0],
+  sub |-> [max |-> 0, plus |-> 0, maxweek |-> 0, short |-> 0, week |-> 0] ]
+/\ used = [max |-> 0, plus |-> 0, maxweek |-> 0, short |-> 0, week |-> 0]
+/\ seat = [top |-> "max", sub |-> "plus"]
+
+State 2: <Move line 108, col 5 to line 111, col 45 of module admission_chain_reference>
+/\ fresh = FALSE
+/\ moves = 1
+/\ breaches = {}
+/\ reserved = [ top |-> [max |-> 0, plus |-> 0, maxweek |-> 0, short |-> 0, week |-> 0],
+  sub |-> [max |-> 0, plus |-> 0, maxweek |-> 0, short |-> 0, week |-> 0] ]
+/\ used = [max |-> 0, plus |-> 0, maxweek |-> 0, short |-> 0, week |-> 0]
+/\ seat = [top |-> "plus", sub |-> "plus"]
+
+State 3: <Check line 118, col 5 to line 120, col 38 of module admission_chain_reference>
+/\ fresh = TRUE
+/\ moves = 1
+/\ breaches = {[level |-> "top", pool |-> "plus", stranded |-> 1]}
+/\ reserved = [ top |-> [max |-> 0, plus |-> 2, maxweek |-> 0, short |-> 0, week |-> 0],
+  sub |-> [max |-> 0, plus |-> 2, maxweek |-> 0, short |-> 0, week |-> 0] ]
+/\ used = [max |-> 0, plus |-> 0, maxweek |-> 0, short |-> 0, week |-> 0]
+/\ seat = [top |-> "plus", sub |-> "plus"]
+
+23 states generated, 22 distinct states found, 17 states left on queue.
+The depth of the complete state graph search is 3.
+The average outdegree of the complete state graph is 7 (minimum is 6, the maximum 7 and the 95th percentile is 7).
+Finished in 01s at (2026-11-14 23:37:03)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant StrandingReported is violated

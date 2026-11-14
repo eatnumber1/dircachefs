@@ -1,10 +1,10 @@
-command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=short --nocache_test_results //formal:known_bug_admission_meter_completion_test //formal:known_bug_admission_chain_one_hop_test //formal:known_bug_admission_chain_config_seat_test; Bazel's line for //formal:known_bug_admission_chain_one_hop_test, then its test log from the violation to the end, read with the Read tool
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=short --nocache_test_results //formal:known_bug_admission_chain_one_hop_test //formal:known_bug_admission_chain_config_seat_test //formal:known_bug_admission_chain_disjoint_test //formal:known_bug_admission_chain_one_meter_test //formal:known_bug_admission_chain_rootless_test //formal:known_bug_admission_chain_one_breach_test //formal:admission_meter_coverage_test //formal:admission_meter_coverage_unknown_test //formal:admission_meter_coverage_witness_relaunch_test //formal:known_bug_admission_meter_completion_test //formal:admission_test; Bazel's line for //formal:known_bug_admission_chain_one_hop_test, then its test log from the violation to the end, read with the Read tool
 cwd: /home/russ/Sources/dircachefs/lanes/lane-29
 exit: 0
-date: 2026-11-14T23:12:57Z
+date: 2026-11-14T23:37:00Z
 ---
 //formal:known_bug_admission_chain_one_hop_test                          PASSED in 1.5s
-Executed 3 out of 3 tests: 3 tests pass.
+Executed 11 out of 11 tests: 11 tests pass.
 Error: Invariant ChainConservation is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -16,7 +16,7 @@ State 1: <Initial predicate>
 /\ used = [max |-> 0, plus |-> 0, maxweek |-> 0, short |-> 0, week |-> 0]
 /\ seat = [top |-> "max", sub |-> "plus"]
 
-State 2: <Check line 115, col 5 to line 117, col 38 of module admission_chain_reference>
+State 2: <Check line 118, col 5 to line 120, col 38 of module admission_chain_reference>
 /\ fresh = TRUE
 /\ moves = 0
 /\ breaches = {}
@@ -27,6 +27,6 @@ State 2: <Check line 115, col 5 to line 117, col 38 of module admission_chain_re
 
 2 states generated, 2 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 2.
-Finished in 01s at (2026-11-14 23:12:57)
+Finished in 01s at (2026-11-14 23:37:00)
 tlc_test: TLC exited with status 12
 tlc_test: PASS: found the expected violation: Invariant ChainConservation is violated

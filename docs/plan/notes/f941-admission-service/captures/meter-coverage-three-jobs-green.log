@@ -1,0 +1,30 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=short --nocache_test_results //formal:known_bug_admission_chain_one_hop_test //formal:known_bug_admission_chain_config_seat_test //formal:known_bug_admission_chain_disjoint_test //formal:known_bug_admission_chain_one_meter_test //formal:known_bug_admission_chain_rootless_test //formal:known_bug_admission_chain_one_breach_test //formal:admission_meter_coverage_test //formal:admission_meter_coverage_unknown_test //formal:admission_meter_coverage_witness_relaunch_test //formal:known_bug_admission_meter_completion_test //formal:admission_test; Bazel's lines for the two meter coverage cells (three jobs), then each one's test log from the result to the end, read with the Read tool
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-14T23:37:07Z
+---
+//formal:admission_meter_coverage_test                                   PASSED in 1.4s
+//formal:admission_meter_coverage_unknown_test                           PASSED in 1.7s
+Executed 11 out of 11 tests: 11 tests pass.
+== admission_meter_coverage_test
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 2.7E-13
+4694 states generated, 1600 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 10.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 5 and the 95th percentile is 3).
+Finished in 00s at (2026-11-14 23:37:07)
+tlc_test: TLC exited with status 0
+tlc_test: PASS: no error found
+== admission_meter_coverage_unknown_test
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 1.4E-13
+3758 states generated, 940 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 9.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 5 and the 95th percentile is 4).
+Finished in 01s at (2026-11-14 23:37:01)
+tlc_test: TLC exited with status 0
+tlc_test: PASS: no error found

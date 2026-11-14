@@ -4916,8 +4916,8 @@ tlc_test(
 )
 
 
-# The admission rule (README-admission.md): the limit, the ceiling,
-# the budget and the deciding exemption; the two gaps of the count are F531's.
+# The admission rule (README-admission.md): the limit and the ceiling; the
+# two gaps of the count are F531's.
 tlc_test(
     name = "admission_test",
     resources = "small",

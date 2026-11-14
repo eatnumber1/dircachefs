@@ -1,16 +1,19 @@
 # The admission model
 
 `admission.tla` models the rule of `tools/agents/admission.py`.
-A job needs a free slot in its pool and a pool below its ceiling (the target
-less russ's reserve). The meter makes the ceiling true or false at any time
-(`full`); the model does not follow the meter's readings.
+A job needs a free slot in its pool and a pool below its ceiling
+(`admission.pool_target`: the target less russ's reserve, scaled by the time
+left, and the ramp target in the pool's last `ramp_hours`). The meter makes
+the ceiling true or false at any time (`full`); the model does not follow
+the meter's readings.
 
-F941 (Main 370/379) removed the burn budget and the deciding exemption from
-production, and from this model: fit work is refused only at a pool's
-ceiling, at its concurrency limit, for a shared reservation or a chain's
-hold, or for a preferred-work witness. The reservations and holds are
+F941 (Main 370/379) removed the burn budget and a deciding job's burn
+exemption from production, and from this model. A job is refused at a
+pool's ceiling or concurrency limit, for a shared reservation or a chain's
+hold, or for a preferred-work witness; the reservations and holds are
 modelled in [the reservation ledger](README-admission-reservation-ledger.md)
-and [the quota references](README-admission-quota-reference.md).
+and [the quota references](README-admission-quota-reference.md). The other
+refusals are not modelled (Gaps).
 
 ## Source map
 
@@ -28,6 +31,12 @@ is refused only for a full pool or the ceiling (`RefusedOnlyWhenFull`, a
 property of the refusal step).
 
 ## Gaps
+
+Production also refuses for what this model leaves out: a model's
+`model_chain` mark (an `@non-deciding` model unless `--deciding`,
+`admission.mark_refusal`), a pool's reading that is stale or missing or
+names no reset (`admission.budget_refusal`), and a poisoned Anthropic API
+ledger or an `api/` model no pool paces.
 
 The check and the start are one step: the count comes from `/proc`, so a
 starter that is still checking is already counted, and the model has no

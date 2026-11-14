@@ -222,7 +222,9 @@ must fail `NoIdleReservation`; `one-breach` (only one of the binding
 levels and pools reported) must fail `StrandingReported`, which passed it
 before the completeness conjunct (`chain-one-breach-red.log`). Captures
 under the F941 notes directory:
-`chain-one-hop-counterexample.log`, `chain-config-seat-counterexample.log`:
+`chain-one-hop-counterexample.log`, `chain-config-seat-counterexample.log`,
+`chain-one-breach-counterexample.log` and, for `disjoint`, `one-meter` and
+`rootless`:
 
 ```capture=docs/plan/notes/f941-admission-service/captures/chain-providers-counterexample.log
 Error: Invariant ChainConservation is violated.
