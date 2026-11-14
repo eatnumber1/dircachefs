@@ -10588,6 +10588,19 @@ class OpencodeBackendTest(unittest.TestCase):
 
         self.assertEqual(call[call.index("--coordinator") + 1], "gray")
 
+    def test_a_job_under_a_coordinator_asks_with_the_live_seats(self):
+        # Chain funding (Main 393): a worker job competes for quota held
+        # for coordinator chains, read from the launcher's session files.
+        self._gated(reserve_entry(10.0), admission_cmd=self._admission(0),
+                    env={"DCFS_DISPATCHER_STATE":
+                         "/s/foreman-17.session.json"})
+
+        call, = self._admission_calls()
+
+        self.assertEqual(call[call.index("--chain-from") + 1], "/s")
+        self.assertEqual(call[call.index("--cost-measurements") + 1],
+                         "~/.cache/dcfs-dashboard/cost_measurements.json")
+
     def test_a_job_with_no_coordinator_is_not_given_one(self):
         self._gated(reserve_entry(10.0), admission_cmd=self._admission(0))
 

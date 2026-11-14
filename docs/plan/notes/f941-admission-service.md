@@ -894,3 +894,35 @@ KeyError: 'chain'
 Review and land turns (Hamming's) are not yet linked to the jobs they
 review: a GATE message names no job, so those turns count as unattributed
 until it does. Delegated: none.
+
+## Chain reservations at admission, and stranded supply
+
+`admission.py check --chain-from DIR` funds every coordinator chain in the
+roster before it decides. For each deferred launch it walks the launcher's
+chain, reads each level's pool from its live session file, prices the
+level's measured tokens per job at that pool's fitted rate, and calls
+`admission_chain.fund` with the pools' remaining quota (target less used
+less ledger reservations) and the worker pool's joint supply up to the
+earliest reset among the paying seats. Chains are funded one after another,
+each from what the earlier ones left. What a level holds is added to the
+pool's use for any other caller, and the refusal names the holder; the
+holding coordinator's own session spends it. Where a level's pool binds
+below the leaf's own supply, `Ledger.stranded` writes a `stranded quota`
+breach event (owner, pool, chain, window end, stranded and reachable
+jobs), once per window, updated on repeat. `foreman_session` and
+`foreman.py` (under a dispatcher) pass `--chain-from` with the dispatcher
+state's directory, and `foreman.py` the cost measurements. Reds:
+
+```capture=docs/plan/notes/f941-admission-service/captures/chain-admission-red.log
+SystemExit: 2
+```
+
+```capture=docs/plan/notes/f941-admission-service/captures/chain-callers-red.log
+ValueError: '--chain-from' is not in list
+```
+
+Open limits: chains are funded in (leaf, model) order, not russ's order of
+work; a deferred worker of a chain whose leaf shares a seat pool may be
+refused by its own chain's hold (only the holding coordinator is exempt);
+demand counts deferred launches only; review and land turns stay
+unattributed. Delegated: none.

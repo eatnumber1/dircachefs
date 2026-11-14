@@ -542,6 +542,117 @@ def at(minutes):
     return NOW + datetime.timedelta(minutes=minutes)
 
 
+class ChainFundingTest(unittest.TestCase):
+    """Brooks (on "max") dispatches through Gray (on "plus") to workers on
+    "w"; two of Gray's worker launches wait. Each level reserves its
+    measured tokens per job at its live seat's rate (Main 392-393,
+    formal/admission_chain_reference.tla)."""
+
+    def setUp(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.root = root.name
+        path = self.path
+        with open(path("pools.toml"), "w", encoding="utf-8") as stream:
+            for name, provider in (("max", "coord"), ("plus", "sub"),
+                                   ("w", "worker")):
+                stream.write('[[pool]]\nname = "%s"\nkind = "weekly"\n'
+                             'providers = ["%s"]\ntarget = 95\n'
+                             % (name, provider))
+                if name == "w":
+                    # joint_supply plans a single-slot worker route.
+                    stream.write("concurrency = 1\n")
+        self.meter(90)
+        sessions = path("sessions")
+        os.makedirs(sessions)
+        self.brooks = os.path.join(sessions, "foreman-15.session.json")
+        self.gray = os.path.join(sessions, "foreman-17.session.json")
+        for state, model in ((self.brooks, "coord/top"),
+                             (self.gray, "sub/model")):
+            with open(state, "w", encoding="utf-8") as stream:
+                json.dump({"model": model, "backend": "opencode"}, stream)
+        with open(path("efforts.md"), "w", encoding="utf-8") as stream:
+            stream.write("| product | Brooks (foreman-15) |\n"
+                         "| durability | Gray (foreman-17; sub-foreman of "
+                         "Brooks) |\n")
+        deferred = path("deferred")
+        os.makedirs(deferred)
+        for index in range(2):
+            with open(os.path.join(deferred, "dl-%d.json" % index), "w",
+                      encoding="utf-8") as stream:
+                json.dump({"id": "dl-%d" % index, "since": index,
+                           "argv": ["--model", "worker/m", "--single"],
+                           "env": {"DCFS_DISPATCHER_STATE": self.gray}},
+                          stream)
+        with open(path("measurements.json"), "w", encoding="utf-8") as stream:
+            json.dump({"version": 1, "samples": [], "rates": {
+                pool: {"points_per_read": 1e-6}
+                for pool in ("max", "plus", "w")},
+                "funding": {"chain": {
+                    "brooks": {"tokens_per_job": 1e6},
+                    "gray": {"tokens_per_job": 1e6}},
+                    "samples": [{"model": "worker/m",
+                                 "worker_costs": {"w": 1},
+                                 "worker_service_seconds": 60}]}}, stream)
+
+    def path(self, name):
+        return os.path.join(self.root, name)
+
+    def meter(self, used):
+        with open(self.path("history.json"), "w", encoding="utf-8") as stream:
+            json.dump([{"pool": pool, "when": NOW.isoformat(),
+                        "resets": RESET.isoformat(),
+                        "used_pct": used if pool == "max" else 0}
+                       for pool in ("max", "plus", "w")], stream)
+
+    def check(self, bound, state=None, chain=True, key="job"):
+        out, err = io.StringIO(), io.StringIO()
+        argv = ["check", "--model", "coord/other", "--priority", "1",
+                "--cost-rate", "0", "--pools", self.path("pools.toml"),
+                "--history", self.path("history.json"),
+                "--reservations", self.path("reservations.json"),
+                "--availability", self.path("marks.json"),
+                "--reservation-id", key, "--cost-bound-points", str(bound),
+                "--cost-measurements", self.path("measurements.json"),
+                "--now", NOW.isoformat()]
+        if chain:
+            argv += ["--chain-from", self.path("sessions"),
+                     "--efforts", self.path("efforts.md"),
+                     "--deferred-launches", self.path("deferred")]
+        if state:
+            argv += ["--session-state", state]
+        status = admission.main(argv, out, err)
+        return status, err.getvalue()
+
+    def report(self):
+        out = io.StringIO()
+        admission.main(["reservation-report", "--reservations",
+                        self.path("reservations.json"),
+                        "--now", NOW.isoformat()], out, io.StringIO())
+        return json.loads(out.getvalue())
+
+    def test_quota_held_for_a_chain_refuses_other_work_that_would_take_it(self):
+        self.assertEqual(self.check(4, chain=False)[0], 0)
+
+    def test_other_work_cannot_take_the_top_levels_reservation(self):
+        status, why = self.check(4)
+        self.assertEqual(status, 1)
+        self.assertIn("brooks", why)
+        self.assertEqual(self.check(3, key="fits")[0], 0)
+
+    def test_the_reserving_coordinator_spends_its_own_reservation(self):
+        self.assertEqual(self.check(4, state=self.brooks)[0], 0)
+
+    def test_a_binding_level_is_reported_as_stranding_supply(self):
+        self.meter(94)
+        self.assertEqual(self.check(1)[0], 1)
+        stranded = [event for event in self.report()["breaches"]
+                    if event.get("kind") == "stranded quota"]
+        self.assertEqual([(event["owner"], event["pool"],
+                           event["stranded_jobs"]) for event in stranded],
+                         [("brooks", "max", 1)])
+
+
 class MeasuredCoverageTest(unittest.TestCase):
     def test_completion_cli_records_an_end_without_releasing_uncertain_spend(self):
         with tempfile.TemporaryDirectory() as root:

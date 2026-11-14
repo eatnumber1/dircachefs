@@ -1109,6 +1109,19 @@ class InboxTest(unittest.TestCase):
             asked[asked.index("--cost-measurements") + 1],
             "~/.cache/dcfs-dashboard/cost_measurements.json")
 
+    def test_a_turn_asks_admission_with_the_chains_of_the_live_seats(self):
+        # Chain funding (Main 393) reads each coordinator's seat from the
+        # live session files beside this one, at the check.
+        files = self.role_environment("foreman-26.session.json")
+        name = foreman_session.queue(files, "status of lane-3")
+        foreman_session.admission_refusal(
+            files, {"backend": "claude"}, [name], self.environ)
+
+        asked = self.asked()[-1]
+
+        self.assertEqual(asked[asked.index("--chain-from") + 1],
+                         os.path.dirname(files.state))
+
     def test_admission_and_completion_name_the_same_turn_reservation(self):
         files = self.role_environment()
         name = foreman_session.queue(files, "GATE: queued work")

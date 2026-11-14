@@ -320,7 +320,7 @@ SENDER_ATTR = "user.dcfs.sender"
 CLAIMS_ATTR = admission_policy.CLAIMS_ATTR
 # The cost measurements the dashboard refresh writes (admission.py measure,
 # F949); admission expands the ~ in the HOME it is given.
-COST_MEASUREMENTS = "~/.cache/dcfs-dashboard/cost_measurements.json"
+COST_MEASUREMENTS = foreman.COST_MEASUREMENTS
 
 
 def recorded_sender(path):
@@ -1043,7 +1043,10 @@ def admission_refusal(files, state, names, environ):
     # The turns waiting in the other sessions' inboxes are the queued work
     # admission's scarcity witness weighs (F941); this one is not queued
     # work against itself.
+    # Coordinator chains are funded at the seats the session files beside
+    # this one hold now (Main 393).
     cmd += ["--queued-from-sessions", os.path.dirname(files.state),
+            "--chain-from", os.path.dirname(files.state),
             "--session-state", files.state,
             "--cost-measurements", COST_MEASUREMENTS]
     if names:

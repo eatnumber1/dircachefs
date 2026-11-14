@@ -58,6 +58,7 @@ import admission_policy  # noqa: E402
 import admission_dependencies as dependencies  # noqa: E402
 import admission_funding as funding  # noqa: E402
 import admission_chain  # noqa: E402
+import deferred_launch  # noqa: E402
 import tell  # noqa: E402
 import model_chain  # noqa: E402
 import priority_class  # noqa: E402
@@ -624,6 +625,110 @@ def read_draws(runs, now):
     return pool_draws.draws(runs, now, COST_WINDOW.total_seconds() / 3600.0)
 
 
+def chain_funding(ledger, pools, history, measurements, inputs, now):
+    """The reservations and stranded-supply breaches of every coordinator
+    chain with queued dependent jobs (Main 392-393;
+    formal/admission_chain_reference.tla), read now: each level's seat from
+    its live session state, its tokens per job from the measure producer
+    (`funding.chain`), priced at its seat pools' fitted rates; the demand
+    from the deferred worker launches of each chain's leaf coordinator;
+    the workers' supply in jobs from their joint pools before the
+    earliest reset of a paying seat. Chains are funded one after another
+    against the quota the earlier ones left. Unknown inputs reserve
+    nothing (admission_chain.fund)."""
+    try:
+        with open(inputs["efforts"], encoding="utf-8") as stream:
+            roster = stream.read()
+    except OSError:
+        return []
+    tree = admission_chain.dispatch_tree(roster)
+    numbers = tell.foremen(roster)
+    measurements = measurements if isinstance(measurements, dict) else {}
+    funding_body = measurements.get("funding")
+    funding_body = funding_body if isinstance(funding_body, dict) else {}
+    costs_of = funding_body.get("chain") or {}
+    rates = {name: row.get("points_per_read") for name, row in
+             (measurements.get("rates") or {}).items()
+             if isinstance(row, dict)}
+    for pool in pools:
+        if pool.get("window_seconds") == 0:
+            # A zero-window seat (a local slot pool) holds no points.
+            rates[pool["name"]] = 0
+    latest = {}
+    for pool in pools:
+        rows = [row for row in pool_readings(history, pool["name"])
+                if parse_time(row["when"]) <= now]
+        if (rows and rows[-1].get("resets")
+                and now - parse_time(rows[-1]["when"]) <= STALE
+                and parse_time(rows[-1]["resets"]) > now):
+            latest[pool["name"]] = rows[-1]
+    remaining = {name: max(0.0, pool_target(pool, row["resets"], now)
+                           - row["used_pct"] - ledger.reserved(name))
+                 for pool in pools for name, row in latest.items()
+                 if pool["name"] == name}
+    demand = {}
+    for record in deferred_launch.load(inputs["deferred"]):
+        state = (record.get("env") or {}).get("DCFS_DISPATCHER_STATE")
+        model = (flag_values(record["argv"], ("--model",)) or [None])[-1]
+        leaf = (tell.coordinator_name(state, inputs["efforts"])
+                if isinstance(state, str) else None)
+        if leaf and model:
+            key = (leaf, model)
+            demand[key] = demand.get(key, 0) + 1
+
+    def names(model):
+        return [pool["name"] for pool in pools_of(model, pools)]
+
+    bodies = []
+    for (leaf, model), count in sorted(demand.items()):
+        try:
+            owners = admission_chain.chain(leaf, tree)
+        except ValueError as error:
+            bodies.append({"leaf": leaf, "model": model, "reservations": [],
+                           "breaches": [], "uncertain": [
+                               {"owner": leaf, "reason": str(error)}]})
+            continue
+        levels, resets = [], []
+        for name in owners:
+            seat = (admission_chain.seat(os.path.join(
+                inputs["sessions"], "foreman-%d.session.json" % numbers[name]),
+                names) if name in numbers else None)
+            tokens = (costs_of.get(name) or {}).get("tokens_per_job")
+            price = (admission_chain.points_per_job(
+                tokens, seat["pools"], rates) if seat else None)
+            levels.append({"owner": name, "points_per_job": price,
+                           "seat": seat})
+            for pool, points in (price or {}).items():
+                if points > 0 and pool in latest:
+                    resets.append(parse_time(latest[pool]["resets"]))
+        samples = [row for row in funding_body.get("samples") or []
+                   if isinstance(row, dict) and row.get("model") == model]
+        costs = {}
+        for row in samples:
+            for pool, points in (row.get("worker_costs") or {}).items():
+                costs[pool] = max(costs.get(pool, 0), points)
+        service = max((row.get("worker_service_seconds") or 0
+                       for row in samples), default=None)
+        leaf_jobs = None
+        if resets and samples:
+            supply = dependencies.joint_supply(
+                pools_of(model, pools), history, costs, now, min(resets),
+                service, stale_after=STALE,
+                held={pool["name"]: ledger.reserved(pool["name"])
+                      for pool in pools})
+            leaf_jobs = supply["units"]
+        body = admission_chain.fund(levels, remaining, leaf_jobs, count,
+                                    leaf_costs=costs)
+        body.update({"leaf": leaf, "model": model, "demand": count})
+        for row in body["reservations"]:
+            remaining[row["pool"]] = max(
+                0.0, remaining[row["pool"]] - row["points"])
+        for breach in body["breaches"]:
+            breach["window_end"] = latest[breach["pool"]]["resets"]
+        bodies.append(body)
+    return bodies
+
+
 def reserved_decision(ledger, pools, history, job, running, queued, now,
                       key, owner, provider, supplied_bound):
     """Check and reserve every charged pool in the caller's one transaction.
@@ -683,6 +788,20 @@ def reserved_decision(ledger, pools, history, job, running, queued, now,
                 charges[name] = {"points": bound, "window_end": end}
     ledger.reconcile(now, job.get("cost_measurements"))
     ledger.check_identity(key, owner, provider, charges)
+    # Quota a coordinator chain needs to dispatch its queued dependent jobs
+    # is held from other work; the reserving seat itself may spend it.
+    held, holders = {}, {}
+    if job.get("chain_inputs"):
+        for body in chain_funding(ledger, job["chain_inputs"]["pools"], history,
+                                  job.get("cost_measurements"),
+                                  job["chain_inputs"], now):
+            for row in body["reservations"]:
+                if row["owner"] != job.get("seat_owner"):
+                    held[row["pool"]] = held.get(row["pool"], 0) + row["points"]
+                    holders.setdefault(row["pool"], set()).add(row["owner"])
+            for breach in body["breaches"]:
+                ledger.stranded(dict(breach, leaf=body["leaf"],
+                                     model=body["model"]), now)
     priced = dict(job, cost_bounds=bounds, reserved_points={
         pool["name"]: ledger.reserved(pool["name"], excluding=key)
         for pool in pools})
@@ -699,13 +818,17 @@ def reserved_decision(ledger, pools, history, job, running, queued, now,
             latest = rows[-1]
             if now - parse_time(latest["when"]) > STALE:
                 raise ValueError("no fresh quota meter for " + name)
-            used = latest["used_pct"] + priced["reserved_points"][name]
+            used = (latest["used_pct"] + priced["reserved_points"][name]
+                    + held.get(name, 0))
             ceiling = pool_target(pool, latest["resets"], now)
             if ((bounds[name] is None and used >= ceiling)
                     or used + (bounds[name] or 0.0) > ceiling):
+                because = ("" if name not in holders else
+                           " (%g held for the dependent jobs of %s)" % (
+                               held[name], ", ".join(sorted(holders[name]))))
                 return Decision(
                     False, name + " shared reservations leave no fitting "
-                    "headroom at ceiling")
+                    "headroom at ceiling" + because)
     for name, bound in bounds.items():
         if bound is None:
             reason = (job.get("measurement_note")
@@ -809,6 +932,14 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     check.add_argument("--session-state", default=None, metavar="STATE",
                        help="the session this check is a turn of, which is "
                        "not queued work against itself")
+    check.add_argument("--chain-from", default=None, metavar="DIR",
+                       help="the coordinator sessions whose live seats fund "
+                       "the chains of queued dependent jobs (Main 393)")
+    check.add_argument("--efforts", default=tell.DEFAULT_EFFORTS,
+                       help="the efforts roster: the dispatch tree")
+    check.add_argument("--deferred-launches",
+                       default=deferred_launch.DEFAULT_DIR,
+                       help="the queued worker launches: chain demand")
     complete = sub.add_parser("reservation-complete")
     complete.add_argument("--reservation-id", required=True)
     complete.add_argument("--now", default=None)
@@ -965,6 +1096,14 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
                        job.get("cost_measurements"), now,
                        priority_class.state_class,
                        exclude=args.session_state)]
+    if args.chain_from:
+        job["chain_inputs"] = {"pools": pools,
+                               "sessions": expand(args.chain_from),
+                               "efforts": expand(args.efforts),
+                               "deferred": expand(args.deferred_launches)}
+        job["seat_owner"] = (tell.coordinator_name(
+            args.session_state, job["chain_inputs"]["efforts"])
+            if args.session_state else None)
     if args.cost_rate is None:
         job["draws"] = read_draws(expand(args.runs), now)
     running = list(args.running)

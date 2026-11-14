@@ -1,0 +1,13 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_summary=detailed //tools/agents:admission_reservations_test --test_arg=ChainFundingTest; Bazel's summary, then lines of its test log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-14T13:14:05-08:00
+---
+//tools/agents:admission_reservations_test                               FAILED in 0.5s
+Executed 1 out of 1 test: 1 fails locally.
+ERROR: test_a_binding_level_is_reported_as_stranding_supply (__main__.ChainFundingTest.test_a_binding_level_is_reported_as_stranding_supply)
+ERROR: test_other_work_cannot_take_the_top_levels_reservation (__main__.ChainFundingTest.test_other_work_cannot_take_the_top_levels_reservation)
+ERROR: test_the_reserving_coordinator_spends_its_own_reservation (__main__.ChainFundingTest.test_the_reserving_coordinator_spends_its_own_reservation)
+SystemExit: 2
+Ran 4 tests in 0.021s
+FAILED (errors=3)

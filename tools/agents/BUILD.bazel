@@ -1671,6 +1671,8 @@ py_library(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":admission_chain_lib",
+        ":deferred_launch_lib",
+        ":tell_lib",
         ":admission_funding_lib",
         ":admission_dependencies_lib",
         ":admission_policy_lib",
@@ -1690,6 +1692,8 @@ py_binary(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":admission_chain_lib",
+        ":deferred_launch_lib",
+        ":tell_lib",
         ":admission_funding_lib",
         ":admission_dependencies_lib",
         ":admission_policy_lib",

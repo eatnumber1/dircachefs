@@ -351,6 +351,29 @@ class Ledger:
                 "age_seconds": 0.0,
             }
 
+    def stranded(self, breach, now):
+        """A durable stranded-supply event: a chain level's own pool cannot
+        fund the dependent jobs the workers' supply reaches before its
+        window ends (Main 393). One event per level, pool, chain and
+        window; a later check updates its counts and last sighting."""
+        reservation = "chain:%s:%s" % (breach["leaf"], breach["model"])
+        event_key = json.dumps(["stranded quota", breach["owner"],
+                                breach["pool"], reservation,
+                                breach["window_end"]])
+        counts = {field: breach[field] for field in
+                  ("stranded_jobs", "reachable_jobs", "leaf_jobs")}
+        event = self.body["breaches"].get(event_key)
+        if event is None:
+            self.body["breaches"][event_key] = dict(counts, **{
+                "kind": "stranded quota", "provider": breach["pool"],
+                "reservation": reservation, "pool": breach["pool"],
+                "owner": breach["owner"], "chain": breach["chain"],
+                "window_end": breach["window_end"],
+                "created_at": now.isoformat(), "when": now.isoformat(),
+                "age_seconds": 0.0})
+        else:
+            event.update(counts, when=now.isoformat())
+
     def reserve(self, key, owner, provider, charges, now, cost_sources=None):
         self.check_identity(key, owner, provider, charges)
         # No reservation is held for a zero-length/already-ended window.
