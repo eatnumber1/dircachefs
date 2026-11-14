@@ -404,3 +404,36 @@ Still open before GATE: the producer of the measurements (F949: points
 and service seconds per pool and job kind, from the dashboard's data and
 the turn logs) and the default path admission reads them from. Until then
 no waiting turn is priced, and the witness has no candidates.
+
+## F949 measurement: ChatGPT Plus (Main, read 07:35 PST)
+
+Sources: `~/.cache/dcfs-dashboard/pools_history.json` (ChatGPT Plus rows,
+read 2026-11-14 07:35 PST) and Erlang's turn log
+`~/.cache/dcfs/foreman-20.session.json.turns.jsonl` (opencode
+`step_finish` events, timestamped, with token counts). From the
+five-hour window's reset at 13:25:34Z to its exhaustion at about 15:19Z
+Erlang was the only Plus consumer: Lamport and Kleinrock, the other Plus
+coordinators, ran no turn (their last turns 00:42 PST and 11-13 05:04
+PST), and no worker ran on Plus.
+
+- **What the meter counts.** The five-hour meter is proportional to
+  cache-read tokens: used_pct over cumulative cache reads was 1.74 to
+  1.81 % per million at each of eight readings (mean 1.773, coefficient of
+  variation 0.014). Against fresh tokens (input, output, reasoning) the
+  ratio wandered from 29 to 46 % per 100k, so fresh tokens are not the
+  unit. A turn's cost is its steps times its context.
+- **Meter lag.** Shifting the token sums earlier by 60, 120, 300, 600 and
+  900 s worsened the fit (cv 0.032, 0.144, 0.356, 0.894, 0.248); 0 s fits
+  best. The Plus meter lags spend by under a minute, well inside its
+  16-minute reading interval: a completed reservation is covered by the
+  next reading.
+- **Week against five-hour.** Over the same span the weekly meter rose 14
+  points (63 to 77) while the five-hour rose 89: 0.157 of the five-hour
+  rate.
+- **Turn maxima.** Nine turns; the largest read 18.2 M cached tokens over
+  1642 s and 70 steps: about 32 five-hour points and 5 weekly points. The
+  longest service was that turn's 1642 s.
+
+Not measured yet: Claude pools (Claude turn logs carry no timestamps, the
+F949 follow-up), and the other pools. The producer that writes these as
+`version: 1` samples is the next chunk.
