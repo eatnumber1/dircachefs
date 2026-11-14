@@ -843,12 +843,16 @@ class SliceTest(unittest.TestCase):
         self.assertNotIn("**Beta**", out["docs/rules/slices/errors.md"])
         self.assertNotIn("applies_to", page)
 
-    def test_the_slice_report_limits_scope_and_severity(self):
+    def test_the_slice_report_limits_scope_and_asks_for_no_grade(self):
         # Knuth's narrow screen on clean units (2026-11-06): the false alarms
-        # were text the change did not add, and FIX given for a nit alone.
+        # were text the change did not add. A graded finding let a found bug
+        # pass as a nit (Argon, 2026-11-12), so every finding blocks and
+        # carries no severity (docs/rules/process/every-finding-blocks.md).
         page = rules_gen.generate(self.root)["docs/rules/slices/tests.md"]
         self.assertIn("only what the change adds or changes", page)
-        self.assertIn("a nit alone", page)
+        self.assertIn("Every finding blocks", page)
+        for grade in ("severity (", "blocker", "should or nit", "a nit alone"):
+            self.assertNotIn(grade, page)
 
     def test_the_slice_file_is_written_checked_and_stale_when_edited(self):
         write(self.root, "docs/rules/slices/_errors.md", self.TEMPLATE)
