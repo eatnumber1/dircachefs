@@ -33,15 +33,37 @@ MODEL = [
 ] + DCFS_MODULES
 
 # Horizon-aware admission: expected counterexamples precede policy changes.
-tlc_test(
-    name = "admission_service_red_test",
-    resources = "small",
-    size = "small",
-    timeout = "short",
-    config = "MC_admission_service_red.cfg",
-    spec = "MC_admission_service.tla",
-    srcs = ["admission_service.tla"],
-)
+[
+    tlc_test(
+        name = "admission_service%s_test" % suffix,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_admission_service%s.cfg" % suffix,
+        spec = "MC_admission_service.tla",
+        srcs = ["admission_service.tla"],
+    )
+    for suffix in ["", "_zero", "_delay", "_arrival", "_shared"]
+]
+
+[
+    tlc_test(
+        name = "known_bug_admission_service_%s_test" % mutation,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/admission_service_%s.cfg" % mutation,
+        spec = "MC_admission_service.tla",
+        srcs = ["admission_service.tla"],
+        expect_violation = violation,
+    )
+    for mutation, violation in {
+        "burn": "Invariant BoundedWait is violated",
+        "unbounded": "Invariant BoundedWait is violated",
+        "inheritance": "Action property ClassPrecedence is violated",
+        "exempt": "Invariant CeilingSafe is violated",
+    }.items()
+]
 
 [
     tlc_test(

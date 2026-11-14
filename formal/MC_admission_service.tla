@@ -13,7 +13,8 @@ FixtureDepends == [job \in FixtureJobs |-> IF Fixture = "chain" THEN
     CASE job = "c" -> {"b"} [] job = "b" -> {"a"} [] OTHER -> {}
     ELSE {}]
 FixtureExempt == IF Fixture = "shared" THEN {"c"} ELSE {}
-FixtureArrival == [job \in FixtureJobs |-> 0]
+FixtureArrival == [job \in FixtureJobs |->
+    IF Fixture = "arrival" /\ job = "c" THEN 2 ELSE 0]
 FixtureDuration == [job \in FixtureJobs |->
     IF Fixture = "chain" /\ job = "a" THEN 2 ELSE 1]
 FixtureCost == [job \in FixtureJobs |-> 1]

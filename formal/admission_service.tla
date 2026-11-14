@@ -11,6 +11,18 @@ CONSTANTS Jobs, Class, Depends, Exempt, Arrival, Duration, Cost, Ceiling,
 VARIABLES now, starts, finishes, active, remaining, reserved, dispatchDelay
 vars == <<now, starts, finishes, active, remaining, reserved, dispatchDelay>>
 
+ASSUME /\ IsFiniteSet(Jobs)
+       /\ Class \in [Jobs -> 1..3]
+       /\ Depends \in [Jobs -> SUBSET Jobs]
+       /\ Exempt \subseteq Jobs
+       /\ Arrival \in [Jobs -> Nat]
+       /\ Duration \in [Jobs -> Nat \ {0}]
+       /\ Cost \in [Jobs -> Nat]
+       /\ Ceiling \in Nat /\ Horizon \in Nat
+       /\ MaximumClass1Wait \in Nat /\ MaximumClass2Wait \in Nat
+       /\ MaximumClass3Wait \in Nat /\ MaximumWatcherWait \in Nat
+       /\ MaximumDispatchDelay \in Nat
+
 RECURSIVE Sum(_, _)
 Sum(values, domain) == IF domain = {} THEN 0
     ELSE LET item == CHOOSE item \in domain : TRUE IN
@@ -43,6 +55,7 @@ Higher(other, job) ==
        /\ EffectiveExempt(other) /\ ~EffectiveExempt(job)
 Reservable(job) == reserved + Cost[job] <= Ceiling
 Eligible == {job \in Ready : Reservable(job)}
+ServiceQuantum == IF Policy = "unbounded-service" THEN 0 ELSE 1
 
 (* A sufficient burst envelope, not a claim about unconstrained traffic.  *)
 (* Dependencies arrive no later than owners; all work fits this period.   *)
@@ -83,11 +96,12 @@ Tick ==
         \/ dispatchDelay < MaximumDispatchDelay \/ Policy = "fixed-burn"
     /\ now' = now + 1
     /\ remaining' = [job \in Jobs |->
-        IF job \in active THEN remaining[job] - 1 ELSE remaining[job]]
+        IF job \in active THEN remaining[job] - ServiceQuantum
+        ELSE remaining[job]]
     /\ finishes' = [job \in Jobs |->
-        IF job \in active /\ remaining[job] = 1 THEN now + 1
+        IF job \in active /\ remaining[job] = ServiceQuantum THEN now + 1
         ELSE finishes[job]]
-    /\ active' = {job \in active : remaining[job] > 1}
+    /\ active' = {job \in active : remaining[job] > ServiceQuantum}
     /\ dispatchDelay' = IF active = {} /\ Eligible # {}
         THEN dispatchDelay + 1 ELSE 0
     /\ UNCHANGED <<starts, reserved>>

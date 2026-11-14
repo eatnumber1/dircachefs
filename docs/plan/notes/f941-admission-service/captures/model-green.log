@@ -1,0 +1,24 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_summary=detailed //formal:admission_service_test //formal:admission_service_zero_test //formal:admission_service_delay_test //formal:admission_service_arrival_test //formal:admission_service_shared_test //formal:known_bug_admission_service_burn_test //formal:known_bug_admission_service_inheritance_test //formal:known_bug_admission_service_exempt_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-14T03:50:40-08:00
+---
+//formal:admission_service_arrival_test                                  PASSED in 2.1s
+    PASSED  .formal/admission_service_arrival_test.sh (0.0s)
+//formal:admission_service_delay_test                                    PASSED in 2.6s
+    PASSED  .formal/admission_service_delay_test.sh (0.0s)
+//formal:admission_service_shared_test                                   PASSED in 2.3s
+    PASSED  .formal/admission_service_shared_test.sh (0.0s)
+//formal:admission_service_test                                          PASSED in 2.2s
+    PASSED  .formal/admission_service_test.sh (0.0s)
+//formal:admission_service_zero_test                                     PASSED in 1.9s
+    PASSED  .formal/admission_service_zero_test.sh (0.0s)
+//formal:known_bug_admission_service_burn_test                           PASSED in 2.0s
+    PASSED  .formal/known_bug_admission_service_burn_test.sh (0.0s)
+//formal:known_bug_admission_service_exempt_test                         PASSED in 2.1s
+    PASSED  .formal/known_bug_admission_service_exempt_test.sh (0.0s)
+//formal:known_bug_admission_service_inheritance_test                    PASSED in 1.9s
+    PASSED  .formal/known_bug_admission_service_inheritance_test.sh (0.0s)
+Test cases: finished with 8 passing, 0 skipped and 0 failing out of 8 test cases
+
+Executed 8 out of 8 tests: 8 tests pass.
