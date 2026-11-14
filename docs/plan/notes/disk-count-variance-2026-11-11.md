@@ -264,11 +264,13 @@ count. Retaining dirty pages is part of the test state, not noise to ignore.
    attributed writes against the cgroup write bytes. The build's
    `cost_bpf_bio_queue` and `cost_bpf_file_open` artifacts come from
    `test/qemu/cost_bpf.c:on_bio_queue` and
-   `test/qemu/cost_bpf.c:on_file_open`. The former currently filters out reads
-   and uses ext4 write-completion identity for per-inode attribution; the
-   latter classifies WAL-index files. `test/qemu/cost_attribution.h:Attribution`
-   already carries raw bytes, excluded bytes and a device/inode/generation
-   ledger, keeping shared metadata in the raw total. Extend this machinery
+   `test/qemu/cost_bpf.c:on_file_open`. The former currently attributes
+   writes by ext4 write-completion identity and reads by the bio's
+   page-cache mapping to its inode (the Per-file read attribution section
+   below records that read path); the latter classifies WAL-index files.
+   `test/qemu/cost_attribution.h:Attribution` already carries raw bytes,
+   excluded bytes and a device/inode/generation ledger, keeping shared
+   metadata in the raw total. Extend this machinery
    with read operation identity and read-side file/page ownership, preserving
    reconciliation and explicit unmatched metadata rather than applying the
    write-only ext4 ownership assumption to reads. Verify guest patch-level
@@ -436,16 +438,20 @@ The WAL is in fact read by two operations, both on the reader side:
 - **Open-recovery.** After every power cut or SIGKILL the daemon reopens the
   on-disk database with its WAL still present:
   `test/qemu/guest/fault_ace.sh:cut_and_restart` runs fd_cut, fd_crash,
-  fd_restore and then `fd_start` over the existing db, and
+  fd_restore, `fd_start` and then `drop_caches` (guest/lib.sh: syncs every
+  filesystem, then drops the caches), and
   `test/qemu/guest/fault_ace.sh:mixed_restart_daemon` runs `fd_start` over
-  the existing db. Only `test/qemu/guest/fault_ace.sh:begin` (through
+  the existing db and then `mixed_drop`. `mixed_drop` (a drop without the
+  sync) is also run by `mixed_check` after a restart and starts the lookup
+  and listing events. Only `test/qemu/guest/fault_ace.sh:begin` (through
   `test/qemu/guest/fault_ace.sh:ace_rebuild`, which removes `dcfs.db*`)
-  starts from a fresh database with no WAL to recover. The page cache is
-  lost on the cut and `mixed_drop` drops it after each event, so the
-  on-disk `-shm` is stale and SQLite must rebuild the wal-index from the WAL
-  file: `walTryBeginRead` (sqlite3.c:70538) calls `walIndexReadHdr`
-  (sqlite3.c:70178), `walIndexTryHdr` fails, and `walIndexRecover`
-  (sqlite3.c:68908, called at sqlite3.c:70248) runs. `walIndexRecover` reads
+  starts from a fresh database with no WAL to recover. The on-disk `-shm`
+  is stale after the kill (the daemon never ran a clean close), so SQLite
+  must rebuild the wal-index from the WAL file: `walTryBeginRead`
+  (sqlite3.c:70538) calls `walIndexReadHdr` (sqlite3.c:70178),
+  `walIndexTryHdr` fails, and `walIndexRecover` (sqlite3.c:68908, called at
+  sqlite3.c:70248) runs; the dropped caches make those recovery reads fresh
+  block I/O. `walIndexRecover` reads
   the 32-byte WAL header (sqlite3.c:68953), sets
   `szFrame = szPage + WAL_FRAME_HDRSIZE` (sqlite3.c:68996) and the last
   frame (sqlite3.c:69007), then reads every frame: for frame i it reads
@@ -461,8 +467,9 @@ The WAL is in fact read by two operations, both on the reader side:
   sqlite3.c:71176). That reads 4096 bytes at offset
   `walFrameOffset(i, sz) + WAL_FRAME_HDRSIZE` = 56 + (i-1)*4120
   (sqlite3.c:71188-71190). Because `test/qemu/guest/fault_ace.sh:mixed_drop`
-  (`echo 3 > /proc/sys/vm/drop_caches`) runs after each event, lookup WAL
-  re-reads after a drop are fresh block I/O. A per-inode WAL row is
+  (`echo 3 > /proc/sys/vm/drop_caches`) runs after a restart and starts the
+  lookup and listing events, lookup WAL re-reads after a drop are fresh
+  block I/O. A per-inode WAL row is
   therefore recovery reads plus post-drop lookup re-reads, not simply the WAL
   file size, so the aggregate cannot be decomposed into the two from the
   captures alone.
@@ -556,29 +563,39 @@ round-2 attribution captures ran on `58af29a9b` (a "fold round 1" commit
 parallel to, not an ancestor of, the in-branch `08f873120`) and were recorded
 by `76f1177f0`. The plain and cache-sync captures ran on `33ac1437c`. No
 gitignored log is cited as evidence in this section; every quoted line is
-from a committed capture under `docs/plan/notes/disk-count-variance-2026-11-11/captures/`.
+from a committed capture under
+`docs/plan/notes/disk-count-variance-2026-11-11/captures/`.
 
 ### The frame count is stable; the pre-start stat moves 65536 metadata bytes
 
 The lost test-only diagnostic is re-added to
 `test/qemu/guest/fault_dcfs_lib.sh:fd_start`; it prints the frame count of
-the WAL the daemon is about to recover, once per mixed run, before the
+the WAL the daemon is about to recover, one line per `fd_start` call that
+finds a WAL to recover (each restart or cut in a mixed run), before the
 daemon starts:
 
 ```sh
 	# WALFRAMES: the WAL the daemon is about to recover, frame by frame (a
 	# frame is 4120 bytes after the 32-byte header), for the mixed runs.
-	[ -n "${MIXED_SEQ:-}" ] && [ -f "$CACHE_DIR/dcfs.db-wal" ] && \
-		wf_s=$(stat -c %s "$CACHE_DIR/dcfs.db-wal") && \
-		echo "WALFRAMES frames=$(( (wf_s - 32) / 4120 )) size=$wf_s seq=$MIXED_SEQ"
+	# Gated on the kernel command-line word dcfs_walframes=1 (run-qemu.sh
+	# turns DCFS_WALFRAMES=1 into it), off by default: the stat(2) below
+	# warms the WAL's metadata pages in the page cache, and the VFS meter
+	# (test/qemu/cost_bpf.c) counts those warmed reads, so an un-gated
+	# print would move the counted read bytes it is meant to measure.
+	case " $(cat /proc/cmdline) " in *" dcfs_walframes=1 "*)
+		[ -n "${MIXED_SEQ:-}" ] && [ -f "$CACHE_DIR/dcfs.db-wal" ] && \
+			wf_s=$(stat -c %s "$CACHE_DIR/dcfs.db-wal") && \
+			echo "WALFRAMES frames=$(( (wf_s - 32) / 4120 )) size=$wf_s seq=$MIXED_SEQ"
+		;; esac
 ```
 
 Each of the eight with-diagnostic runs prints exactly 46 WALFRAMES lines:
-4 before the fixture phase and 42 in the mixed phase. All 46 lines are
-byte-identical across the eight captures, every line satisfies
-size = 32 + frames x 4120 exactly, and the frame counts span 60 to 145
-over 24 distinct mixed sequences. The longest consecutive run is three
-lines:
+4 in the fixture phase (the two negative-fixture runs, two lines each) and
+42 in the mixed phase. All 46 lines are byte-identical across the eight
+captures, every line satisfies size = 32 + frames x 4120 exactly, and the
+frame counts span 60 to 145 over the 22 mixed sequences (24 distinct
+sequences counting the two fixture ones). The longest consecutive run is
+three lines:
 
 ```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/walframes-5.log
 WALFRAMES frames=72 size=296672 seq=unlink crash3 cutahead crash3
@@ -678,7 +695,7 @@ cores for the duration of each capture. Two loaded eights were captured:
 **The on-disk WAL size (the frames) did not move.** All sixteen loaded
 runs print exactly 46 WALFRAMES lines, byte-identical to the quiet
 baseline (`walframes-1` to `walframes-8`) and to each other; the frame
-counts still span 60 to 145 over the 24 mixed sequences. The on-disk WAL
+counts still span 60 to 145 over the 22 mixed sequences. The on-disk WAL
 size at the moment the daemon recovers is therefore load-invariant:
 
 ```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/loaded-2.log
