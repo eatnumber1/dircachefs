@@ -93,9 +93,9 @@ import time
 import tomllib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import admission_policy  # noqa: E402
 import dashboard_lanes  # noqa: E402
 import foreman  # noqa: E402
-import admission_policy  # noqa: E402
 import liveness_scan  # noqa: E402
 import priority_class  # noqa: E402
 import tell  # noqa: E402
@@ -349,6 +349,19 @@ def _attribute(path, name):
         return None
 
 
+def _record(fd, name, value, what):
+    """Records `value` on the open file `fd` as the attribute `name`. A file
+    system without user attributes records none, which inherits nothing;
+    any other error is named on stderr as `what`, since a message that loses
+    its sender, origin or claims is the fault these attributes fix."""
+    try:
+        os.setxattr(fd, name, value.encode("utf-8"))
+    except OSError as e:
+        if e.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
+            print(f"foreman_session: {what} not recorded on the message: {e}",
+                  file=sys.stderr)
+
+
 def turn_origins(files, names):
     """Per message of a batch, the sender, sending turn and job recorded on
     it when it was queued (None where none was recorded)."""
@@ -394,35 +407,16 @@ def queue(files, message, deciding=False, sender=None, claims=None,
     try:
         with open(unnamed, "wb", closefd=False) as f:
             f.write(message.encode("utf-8", "surrogateescape"))
-        if sender:
-            try:
-                os.setxattr(unnamed, SENDER_ATTR,
-                            sender.lower().encode("utf-8"))
-            except OSError as e:
-                # A file system without user attributes records none, which
-                # inherits nothing; any other error is named, since a
-                # message that loses its sender is the fault this fixes.
-                if e.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
-                    print(f"foreman_session: sender {sender!r} not recorded "
-                          f"on the message: {e}", file=sys.stderr)
-        for attribute, key in ((SENDER_TURN_ATTR, "DCFS_TURN_RESERVATION"),
-                               (JOB_ATTR, "DCFS_JOB")):
-            value = (origin or {}).get(key)
-            if value:
-                try:
-                    os.setxattr(unnamed, attribute, value.encode("utf-8"))
-                except OSError as e:
-                    if e.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
-                        print(f"foreman_session: {key} not recorded on the "
-                              f"message: {e}", file=sys.stderr)
         work_claims = admission_policy.claims(claims)
-        if work_claims:
-            try:
-                os.setxattr(unnamed, CLAIMS_ATTR,
-                            json.dumps(work_claims).encode())
-            except OSError as error:
-                print(f"foreman_session: work claims not recorded: {error}",
-                      file=sys.stderr)
+        for attribute, value, what in (
+                (SENDER_ATTR, sender and sender.lower(), f"sender {sender!r}"),
+                (SENDER_TURN_ATTR, (origin or {}).get("DCFS_TURN_RESERVATION"),
+                 "DCFS_TURN_RESERVATION"),
+                (JOB_ATTR, (origin or {}).get("DCFS_JOB"), "DCFS_JOB"),
+                (CLAIMS_ATTR, work_claims and json.dumps(work_claims),
+                 "work claims")):
+            if value:
+                _record(unnamed, attribute, value, what)
         os.fsync(unnamed)
         # Only sends take the sequence lock, each for a claim, a store and a
         # link that wait on no lock or process (README, "Decisions").
@@ -1014,9 +1008,8 @@ def turn_claims(files, names):
         with open(path, encoding="utf-8", errors="surrogateescape") as stream:
             if not is_deciding(head_of(stream)):
                 continue
-        try:
-            text = os.getxattr(path, CLAIMS_ATTR).decode("utf-8")
-        except (OSError, UnicodeDecodeError):
+        text = _attribute(path, CLAIMS_ATTR)
+        if text is None:
             sender = recorded_sender(path)
             if sender:
                 try:

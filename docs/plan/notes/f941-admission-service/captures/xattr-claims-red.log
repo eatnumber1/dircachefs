@@ -1,0 +1,9 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=short --test_output=errors --test_filter=test_every_attribute_is_recorded_silently_only_when_unsupported //tools/agents:foreman_session_test; then the test log's failure
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-14T22:33:20Z
+---
+//tools/agents:foreman_session_test                                      FAILED in 34.3s
+FAIL: test_every_attribute_is_recorded_silently_only_when_unsupported (__main__.InboxTest.test_every_attribute_is_recorded_silently_only_when_unsupported)
+    self.assertEqual(what in err.getvalue(), noted, (code, what))
+AssertionError: True != False : (95, 'work claims')

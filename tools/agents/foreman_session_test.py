@@ -1376,6 +1376,24 @@ class InboxTest(unittest.TestCase):
             self.assertEqual("sender 'gray' not recorded" in err.getvalue(),
                              noted, code)
 
+    def test_every_attribute_is_recorded_silently_only_when_unsupported(self):
+        files = self.role_environment()
+        claims = [{"owner": "worker", "priority": 1, "pool": "worker-pool"}]
+        origin = {"DCFS_TURN_RESERVATION": "turn-1", "DCFS_JOB": "job-1"}
+        for code, noted in ((errno.ENOTSUP, False), (errno.EACCES, True)):
+            err = io.StringIO()
+            with unittest.mock.patch.object(
+                    foreman_session.os, "setxattr",
+                    side_effect=OSError(code, "no")), \
+                    unittest.mock.patch.object(foreman_session.sys, "stderr",
+                                               err):
+                foreman_session.queue(files, "GATE: x", sender="gray",
+                                      claims=claims, origin=origin)
+
+            for what in ("sender", "DCFS_TURN_RESERVATION", "DCFS_JOB",
+                         "work claims"):
+                self.assertEqual(what in err.getvalue(), noted, (code, what))
+
     def test_the_admission_ask_names_the_inherited_coordinator(self):
         files = self.role_environment("foreman-23.session.json")
         names = self.queue_as(
