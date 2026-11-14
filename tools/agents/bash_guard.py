@@ -583,12 +583,14 @@ class Procs:
 
 # Parents an orphan is reparented to, besides init (pid 1).
 SUBREAPERS = {"systemd", "init"}
-# The command lines of an agent: its Claude Code, OpenCode or agy CLI, a
-# foreman or the drainer of a foreman session.
+# The command line of an agent CLI (Claude Code, OpenCode, agy): the only
+# owner of a process; a foreman is not one.
 AGENT_CLI = re.compile(
     r"^(\S*/)?(claude|opencode(\.exe)?|agy)( |$)|"  # argv[0]
     r"^\S*/claude/versions/[^ /]+( |$)|"  # a native install, by its path
     r"claude-code/cli\.js")
+# An agent CLI, a foreman or the drainer of a foreman session: the caller
+# anchor and the orphan checks.
 AGENT_PROCESS = re.compile(
     AGENT_CLI.pattern + r"|"
     r"^\S*python[0-9.]* (-\S+ )*\S*foreman(_session)?\.py")
