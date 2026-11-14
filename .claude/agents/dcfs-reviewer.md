@@ -32,8 +32,8 @@ the diff (`docs/rules/agents/end-of-work-checklists.md`); a no is a
 finding.
 
 Report findings and remarks in the form
-`docs/rules/process/every-finding-blocks.md` gives. Separate what you verified from what
-you suspect. Say plainly when you found nothing.
+`docs/rules/process/every-finding-blocks.md` gives. Separate what you
+verified from what you suspect. Say plainly when you found nothing.
 
 End every report with the findings block `docs/plan/process.md` describes
 (rule "Track review findings so trends show").

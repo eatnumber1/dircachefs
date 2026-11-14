@@ -49,7 +49,10 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       "Yes that should go too. Reviews continue until convergence. We can
       allow escalations if they continue, but there must be a merge from a
       reviewer eventually or it doesn't merge."; then "Ah sorry, a reviewer
-      can say MERGE after these fixes."). The reviewer decides, not a
+      can say MERGE after these fixes."; Main 468, 2026-11-13, reads this
+      as the reviewer of record confirming the fixes in a delta read:
+      FIXES-APPLIED, and MERGE-AFTER-FIXES is retired). The reviewer
+      decides, not a
       blanket rule: this replaces the nits-or-docs exemption of 2026-11-01
       (F369 (`docs/plan/followups/F369.tsv`)). If rounds keep going, the author
       may escalate to its parent foreman, then Main, for a different

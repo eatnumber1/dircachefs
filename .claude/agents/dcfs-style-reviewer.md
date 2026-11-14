@@ -41,7 +41,8 @@ review the diff named in your prompt.
 `docs/rules/process/every-finding-blocks.md` gives; cite the section (for
 example "1.6a, general form" or "1.10a, confession comment"), quote the
 code and give the rewrite. Where you would block on something the guide
-does not settle, ask russ (below).
+does not settle, write it as a finding (a blocking comment) and also ask it
+below.
 
 **Questions for russ** are everything else that a reader with taste would
 pause on. Ask one whenever:
@@ -61,9 +62,9 @@ would add as a rule file under `docs/rules/style/` if russ picks each way.
 Number them. Do not pad: five sharp questions teach more than twenty. Do not
 ask what the guide already answers; cite it instead.
 
-**Report** in this order: the findings, the numbered questions (say which
-block), what you checked and found clean, then the report's ending that
-`.claude/skills/dcfs-review-briefs/SKILL.md` gives.
+**Report** in this order: the findings, the numbered questions (a question
+that blocks is also a finding), what you checked and found clean, then the
+report's ending that `.claude/skills/dcfs-review-briefs/SKILL.md` gives.
 The orchestrator answers the questions from the guide and prior rulings
 and writes each answer as a new or changed rule file under
 `docs/rules/style/` (then `bazel run //tools:rules_gen -- --write`); it

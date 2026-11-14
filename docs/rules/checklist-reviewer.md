@@ -51,7 +51,8 @@ is a "suspect", not a "verified". The rules live where the links go; the
     [commit body](/docs/rules/style/commit-body.md),
     [trailer](/docs/rules/process/coauthor-trailer.md)
 12. Does your report separate what you verified from what you suspect, give
-    each finding a file:line, the rule or wrong behaviour and the fix, keep
+    each finding a file:line, the rule broken, the wrong behaviour or the
+    blocking comment and the fix, keep
     every broken rule out of the remarks, and end with the findings block?
     [every finding blocks](/docs/rules/process/every-finding-blocks.md),
     [report only what you

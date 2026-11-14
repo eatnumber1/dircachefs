@@ -23,12 +23,14 @@ review), record its findings with
 in `docs/plan/review-findings.tsv` on the step's own branch, run from its
 lane (the tool refuses the main checkout, which no tool writes into; russ,
 2026-10-30: every foreman merges its own work with `merge_lane`, which needs a
-clean main checkout); a review with no findings gets a `none` row. At merge,
+clean main checkout); a review with neither findings nor remarks gets a
+`none` row. At merge,
 fill each finding's outcome on that branch (fixed with a commit, declined, or
 question). `review_findings.py summary` reports patterns, which drive which
 style rules to mechanize (25.39).
 
-**A review ends with a findings block**, one finding per line in the form
+**A review ends with a findings block**, one finding or remark per line in
+the form
 [every finding blocks](/docs/rules/process/every-finding-blocks.md) gives, or
 the single line `none`. The ledger's row adds, fields separated by " | ":
 category (correctness, test-gap, model-gap, dead-code, comment-accuracy,

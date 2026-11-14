@@ -16,15 +16,16 @@ recorded in the checkout of the step's branch (its lane) and committed on
 that branch; never in the main checkout, which no tool writes into (a dirty
 main makes `merge_lane` refuse).
 
-1. **Take the block.** Take each finding and remark of the review's block
-   and map it to the ledger's seven fields as
+1. **Take the block.** Take each finding of the review's block (each remark
+   too, once row F903 lands) and map it to the ledger's seven fields as
    `docs/rules/process/track-review-findings.md` gives (the rule and
    file:line from the finding; category and mechanizable chosen when it is
    recorded), one per line, each pipe set off by spaces:
    ```text
    severity | category | rule | file:line | summary | mechanizable | outcome
    ```
-   A review with no findings is the single line `none`; record it as
+   A review with neither findings nor remarks is the single line `none`;
+   record it as
    `none | | | | clean review | no | open` so the review still has a row.
 2. **Label it.** `--step` is the plan step with the slice letter when the
    review covered one slice (`25.47b`), `--round` the review round for that

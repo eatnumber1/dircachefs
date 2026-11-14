@@ -287,7 +287,10 @@ the rule is applied from this file.
       "Yes that should go too. Reviews continue until convergence. We can
       allow escalations if they continue, but there must be a merge from a
       reviewer eventually or it doesn't merge."; then "Ah sorry, a reviewer
-      can say MERGE after these fixes."). The reviewer decides, not a
+      can say MERGE after these fixes."; Main 468, 2026-11-13, reads this
+      as the reviewer of record confirming the fixes in a delta read:
+      FIXES-APPLIED, and MERGE-AFTER-FIXES is retired). The reviewer
+      decides, not a
       blanket rule: this replaces the nits-or-docs exemption of 2026-11-01
       (F369 (`docs/plan/followups/F369.tsv`)). If rounds keep going, the author
       may escalate to its parent foreman, then Main, for a different
@@ -1779,12 +1782,14 @@ its observability merged.
   in `docs/plan/review-findings.tsv` on the step's own branch, run from its
   lane (the tool refuses the main checkout, which no tool writes into; russ,
   2026-10-30: every foreman merges its own work with `merge_lane`, which needs a
-  clean main checkout); a review with no findings gets a `none` row. At merge,
+  clean main checkout); a review with neither findings nor remarks gets a
+  `none` row. At merge,
   fill each finding's outcome on that branch (fixed with a commit, declined, or
   question). `review_findings.py summary` reports patterns, which drive which
   style rules to mechanize (25.39).
 
-  **A review ends with a findings block**, one finding per line in the form
+  **A review ends with a findings block**, one finding or remark per line in
+  the form
   [every finding blocks](/docs/rules/process/every-finding-blocks.md) gives, or
   the single line `none`. The ledger's row adds, fields separated by " | ":
   category (correctness, test-gap, model-gap, dead-code, comment-accuracy,
@@ -1810,8 +1815,7 @@ its observability merged.
   (2026-11-12 and 2026-11-13, messages 449 and 468):
 
   - The only two words are finding and remark. No grade is written (blocker,
-    must, should, nit, severity, suggestion, optional, advisory), and the
-    findings block holds no praise; the verified-correct list stays above it.
+    must, should, nit, severity, suggestion, optional, advisory).
   - A finding is a rule the change breaks, a defect in behaviour (code that
     does not do what its contract, its test or the backing says; Main's ruling
     for the screens, 2026-11-13, row F872), or a comment the reviewer marks
@@ -1819,19 +1823,13 @@ its observability merged.
     fields separated by ` | ` and no leading word: file:line (the file alone
     where the finding has no line, such as a missing test), then the rule it
     breaks, the wrong behaviour or the comment, then the fix. A blocking
-    comment no rule covers is a candidate rule: the orchestrator weighs it as
-    one and brings russ only what will recur and no rule settles.
+    comment no rule covers is a candidate rule.
   - A remark is a comment the reviewer decides does not block. It never names
     a broken rule and needs no fix: `remark | file:line | the remark`.
   - The reviewer states no verdict. The tooling derives it: MERGE exactly when
     the review has no findings (`review_verdict.py record` and `slice_score.py`
     alike). A review with neither findings nor remarks is the single line
     `none`.
-    (Church's reading, until row F902 lands:) a deciding run's brief asks for
-    one last line, `VERDICT: MERGE` exactly when the block has no findings,
-    else `VERDICT: FIX`, because `review_verdict.py record-run` reads it; it is
-    the derivation written out, not a judgement, and a screen brief never asks
-    for it.
   - A tree that applies exactly a round's fixes is recorded as FIXES-APPLIED
     once the reviewer of record, in a delta read, checks every fix against its
     finding and reviews every line changed since the reviewed tree, because a
@@ -1839,6 +1837,19 @@ its observability merged.
     full round. FIXES-APPLIED replaces NITS-FIXED, and MERGE-AFTER-FIXES is
     retired.
   - Correctness and style stay separate seats, each held to this rule.
+
+  (Church's readings:)
+  - Praise goes in the verified-correct list above the findings block, never
+    in the block.
+  - The orchestrator weighs a blocking comment no rule covers as a candidate
+    rule and brings russ only what will recur and no rule settles.
+  - Until row F902 lands, a deciding run's brief asks for one last line that
+    copies the block, not a verdict: `VERDICT: FIX` when the block holds any
+    finding line, `VERDICT: MERGE` only when it holds none, because
+    `review_verdict.py record-run` reads it. F902 first makes `record-run`
+    refuse a report whose line disagrees with its block; until then the
+    orchestrator compares them for every deciding run before the branch
+    lands. A screen brief never asks for the line.
 
   Why: on 2026-11-12 Argon found two planted bugs, filed them as "nit" and said
   MERGE, and no document defined the grades. On the corpus-3 screen the same
