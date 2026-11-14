@@ -33,6 +33,16 @@ MODEL = [
 ] + DCFS_MODULES
 
 # Horizon-aware admission: expected counterexamples precede policy changes.
+tlc_test(
+    name = "admission_service_red_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_admission_service_red.cfg",
+    spec = "MC_admission_service.tla",
+    srcs = ["admission_service.tla"],
+)
+
 [
     tlc_test(
         name = "admission_candidate%s_test" % suffix,

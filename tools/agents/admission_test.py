@@ -478,6 +478,17 @@ class PriorityClassTest(unittest.TestCase):
                 [], [], NOW)
             self.assertFalse(decision.admitted, cls)
 
+    def test_an_exempt_job_reserves_its_cost_against_the_shared_ceiling(self):
+        history = [reading("Claude week", 1, 94.0),
+                   reading("Claude week", 0, 94.0)]
+        decision = admission.admit(
+            weekly(), history,
+            {"priority": 1, "class": 1, "deciding": True,
+             "cost_rate": 0.0, "cost_bound_points": 2.0}, [], [], NOW)
+
+        self.assertFalse(decision.admitted)
+        self.assertIn("ceiling", decision.reason)
+
     def test_a_deciding_job_of_class_2_obeys_the_pace_line(self):
         pool = weekly("Gemini week", hold_over_pace=True)
         history = [reading("Gemini week", 1, 69.0),

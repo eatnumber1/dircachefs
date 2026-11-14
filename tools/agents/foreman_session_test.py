@@ -6,6 +6,7 @@ Nothing sleeps: a test waits on fifos, locks and processes, and a timeout is
 only a hang guard."""
 
 import contextlib
+import datetime
 import errno
 import fcntl
 import io
@@ -1113,6 +1114,31 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(self.send_with(
             dict(self.environ, DCFS_DISPATCHER_STATE=sender_state)),
             "church")
+
+    def test_a_blocking_request_carries_inheritance_through_another_session(self):
+        files = self.role_environment("foreman-23.session.json")
+        [name] = self.queue_as(files, ("GATE: blocked Gray work", "gray"))
+        foreman_session.write_durably(files.mark, name + "\n")
+
+        sender = foreman_session.sender_of_environment(
+            dict(self.environ, DCFS_DISPATCHER_STATE=files.state))
+
+        self.assertEqual(sender, "gray")
+
+    def test_a_turns_age_is_the_oldest_unread_message_not_its_last_deferral(self):
+        files = self.role_environment("foreman-23.session.json")
+        names = self.queue_as(files, ("watch queued work", None))
+        queued_at = 1_700_000_000
+        os.utime(os.path.join(files.inbox, names[0]), (queued_at, queued_at))
+
+        foreman_session.admission_refusal(
+            files, {"backend": "claude"}, names, self.environ)
+
+        asked = self.asked()[-1]
+        self.assertIn("--queued-at", asked)
+        stamp = asked[asked.index("--queued-at") + 1]
+        parsed = datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        self.assertEqual(parsed.timestamp(), queued_at)
 
     def test_a_send_from_outside_a_coordinator_records_no_sender(self):
         environ = {k: v for k, v in self.environ.items()

@@ -1,0 +1,71 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_summary=detailed //formal:admission_service_red_test; cat its test log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-14T03:46:20-08:00
+---
+Starting local Bazel server (9.2.0) and connecting to it...
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+FAIL: //formal:admission_service_red_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_service_red_test/test.log)
+//formal:admission_service_red_test                                      FAILED in 1.8s
+    ERROR   .formal/admission_service_red_test.sh (0.0s)
+Test cases: finished with 0 passing, 0 skipped and 1 failing out of 1 test cases
+
+Executed 1 out of 1 test: 1 fails locally.
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //formal:admission_service_red_test
+-----------------------------------------------------------------------------
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 5 and seed -6455751297078310077 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1/execroot/_main/_tmp/d60e43bd107c7e4db983b4cd77f74d95/tlc/MC_admission_service.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1/execroot/_main/_tmp/d60e43bd107c7e4db983b4cd77f74d95/tlc/admission_service.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1/execroot/_main/_tmp/d60e43bd107c7e4db983b4cd77f74d95/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1/execroot/_main/_tmp/d60e43bd107c7e4db983b4cd77f74d95/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1/execroot/_main/_tmp/d60e43bd107c7e4db983b4cd77f74d95/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1/execroot/_main/_tmp/d60e43bd107c7e4db983b4cd77f74d95/tmp/TLC.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1/execroot/_main/_tmp/d60e43bd107c7e4db983b4cd77f74d95/tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module admission_service
+Semantic processing of module MC_admission_service
+Starting... (2026-11-14 11:46:40)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-14 11:46:41.
+Error: Invariant BoundedWait is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ active = {}
+/\ now = 0
+/\ dispatchDelay = 0
+/\ remaining = [a |-> 1]
+/\ finishes = [a |-> -1]
+/\ reserved = 0
+/\ starts = [a |-> -1]
+
+State 2: <Tick line 81, col 5 to line 93, col 37 of module admission_service>
+/\ active = {}
+/\ now = 1
+/\ dispatchDelay = 1
+/\ remaining = [a |-> 1]
+/\ finishes = [a |-> -1]
+/\ reserved = 0
+/\ starts = [a |-> -1]
+
+State 3: <Tick line 81, col 5 to line 93, col 37 of module admission_service>
+/\ active = {}
+/\ now = 2
+/\ dispatchDelay = 2
+/\ remaining = [a |-> 1]
+/\ finishes = [a |-> -1]
+/\ reserved = 0
+/\ starts = [a |-> -1]
+
+3 states generated, 3 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 3.
+The average outdegree of the complete state graph is 1 (minimum is 1, the maximum 1 and the 95th percentile is 1).
+Finished in 01s at (2026-11-14 11:46:41)
+tlc_test: TLC exited with status 12
+tlc_test: FAIL: expected TLC to find no error
