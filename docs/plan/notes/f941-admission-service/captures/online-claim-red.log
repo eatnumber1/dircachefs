@@ -1,0 +1,38 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_summary=detailed --test_arg=InboxTest.test_work_claims_survive_ack_and_the_next_blocking_hop //tools/agents:foreman_session_test; captured its test log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-14T07:11:32-08:00
+---
+FAIL: //tools/agents:foreman_session_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/foreman_session_test/test.log)
+//tools/agents:foreman_session_test                                      FAILED in 0.8s
+    ERROR   .tools/agents/foreman_session_test (0.0s)
+Test cases: finished with 0 passing, 0 skipped and 1 failing out of 1 test cases
+
+Executed 1 out of 1 test: 1 fails locally.
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //tools/agents:foreman_session_test
+-----------------------------------------------------------------------------
+F
+======================================================================
+FAIL: test_work_claims_survive_ack_and_the_next_blocking_hop (__main__.InboxTest.test_work_claims_survive_ack_and_the_next_blocking_hop)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1416/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1190, in test_work_claims_survive_ack_and_the_next_blocking_hop
+    self.assertEqual(observed, claims)
+AssertionError: Lists differ: [] != [{'owner': 'worker', 'priority': 1, 'pool'[63 chars]0Z'}]
+
+Second list contains 1 additional elements.
+First extra element 0:
+{'owner': 'worker', 'priority': 1, 'pool': 'worker-pool', 'points': 2, 'expires_at': '2030-01-01T00:00:00Z'}
+
+- []
++ [{'expires_at': '2030-01-01T00:00:00Z',
++   'owner': 'worker',
++   'points': 2,
++   'pool': 'worker-pool',
++   'priority': 1}]
+
+----------------------------------------------------------------------
+Ran 1 test in 0.016s
+
+FAILED (failures=1)

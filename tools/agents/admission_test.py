@@ -72,7 +72,7 @@ class BudgetTest(unittest.TestCase):
         self.assertEqual(admission.pool_target({}, RESETS, NOW),
                          admission.DEFAULT_TARGET)
 
-    def test_the_budget_of_a_pool_with_a_reserve_uses_the_shrunk_target(self):
+    def test_a_reserve_does_not_turn_the_budget_rate_into_a_refusal(self):
         # 24 hours to the reset: target 99 - 10 * 24 / 168 = 97.571; used 47;
         # budget (97.571 - 47) / 24.
         pool = weekly(target=99, reserve=10)
@@ -84,8 +84,7 @@ class BudgetTest(unittest.TestCase):
             pool, history, {"priority": 3, "cost_rate": want + 0.05}, [], [],
             NOW)
 
-        self.assertFalse(decision.admitted)
-        self.assertIn("%.2f" % want, decision.reason)
+        self.assertTrue(decision.admitted)
 
     def test_a_pool_past_its_target_has_no_budget(self):
         self.assertEqual(admission.budget_rate(96.0, 95, RESETS, NOW), 0.0)
@@ -245,7 +244,7 @@ class CostEstimateTest(unittest.TestCase):
         self.assertEqual(admission.cost_estimate(
             "Gemini week", history, self.DRAWS, NOW), 0.0)
 
-    def test_a_job_without_a_cost_rate_is_judged_by_the_estimate(self):
+    def test_a_rate_estimate_is_not_a_before_expiry_spending_commitment(self):
         # 48 hours left at 60 of 95: 0.73 an hour of budget; the burn of the
         # last six hours is 0, the estimate 10 points over six hours.
         pool = weekly("Gemini week")
@@ -258,8 +257,7 @@ class CostEstimateTest(unittest.TestCase):
             pool, history, {"priority": 3, "cost_rate": None, "draws": draws},
             [], [], NOW)
 
-        self.assertFalse(decision.admitted)
-        self.assertIn("estimated", decision.reason)
+        self.assertTrue(decision.admitted)
 
     # A pool at 90 of 95 with 48 hours left: about 0.10 points an hour of
     # budget. It rose 10 points over the day, none in the last six hours.
@@ -274,8 +272,8 @@ class CostEstimateTest(unittest.TestCase):
                 [draw("Claude week", 11 + i, 1.0, 5000000)
                  for i in range(4)])
 
-    def test_admit_prices_the_job_from_its_coordinators_runs(self):
-        # Gray's median (10,000 tokens) fits; the pool's (5M) does not.
+    def test_a_coordinators_median_does_not_gate_otherwise_fit_work(self):
+        # Neither coordinator nor pool medians prove preferred future spend.
         job = {"priority": 3, "cost_rate": None, "draws": self.mixed_draws()}
 
         gray = admission.admit(weekly(), self.LOW_BUDGET,
@@ -283,8 +281,7 @@ class CostEstimateTest(unittest.TestCase):
         anyone = admission.admit(weekly(), self.LOW_BUDGET, job, [], [], NOW)
 
         self.assertTrue(gray.admitted, gray.reason)
-        self.assertFalse(anyone.admitted)
-        self.assertIn("estimated", anyone.reason)
+        self.assertTrue(anyone.admitted)
 
     def test_a_given_cost_rate_is_not_estimated(self):
         pool = weekly("Gemini week")
@@ -314,8 +311,8 @@ class WarmTurnTest(unittest.TestCase):
         return admission.admit(
             pool, history, {"priority": 3, "turn": turn}, [], [], NOW)
 
-    def test_a_cold_turn_over_the_budget_is_refused(self):
-        self.assertFalse(self.admit(60.0, "cold").admitted)
+    def test_a_cold_turn_is_not_withheld_only_because_burn_is_high(self):
+        self.assertTrue(self.admit(60.0, "cold").admitted)
 
     def test_a_warm_turn_skips_the_burn_check(self):
         self.assertTrue(self.admit(60.0, "warm").admitted)
@@ -326,11 +323,10 @@ class WarmTurnTest(unittest.TestCase):
         self.assertFalse(decision.admitted)
         self.assertIn("ceiling", decision.reason)
 
-    def test_a_warm_turn_never_skips_the_pace_line(self):
+    def test_a_pace_line_is_not_a_refusal_of_fit_warm_work(self):
         decision = self.admit(70.0, "warm", hold_over_pace=True)
 
-        self.assertFalse(decision.admitted)
-        self.assertIn("pace line", decision.reason)
+        self.assertTrue(decision.admitted)
 
     def test_a_cold_turn_costs_at_least_a_cold_resume(self):
         # The pool rose 10 points over 1M tokens in a day, in runs of 50,000.
@@ -377,10 +373,7 @@ class WarmTurnTest(unittest.TestCase):
 
 
 class PaceLineTest(unittest.TestCase):
-    """A pool with `hold_over_pace` refuses a job that is not a deciding
-    review while the pool is above its pace line, whatever the burn says
-    (Main, 2026-11-08: Gemini week went 63% to 69% in two hours at 23% of
-    the week, because the job cost was zero and the burn was not read)."""
+    """Pace-line diagnostics cannot withhold otherwise-fit work (P1)."""
 
     def admit(self, used, **job):
         # 48 hours to the reset of a 168-hour week: 120 elapsed, so the line
@@ -391,12 +384,10 @@ class PaceLineTest(unittest.TestCase):
         return admission.admit(
             pool, history, dict({"priority": 3}, **job), [], [], NOW)
 
-    def test_a_job_over_the_pace_line_is_refused_with_no_burn(self):
+    def test_a_job_over_the_pace_line_is_admitted_without_a_commitment(self):
         decision = self.admit(69.0)
 
-        self.assertFalse(decision.admitted)
-        self.assertIn("pace line", decision.reason)
-        self.assertIn("67.9", decision.reason)
+        self.assertTrue(decision.admitted)
 
     def test_a_job_under_the_pace_line_is_admitted(self):
         self.assertTrue(self.admit(60.0).admitted)
@@ -405,7 +396,7 @@ class PaceLineTest(unittest.TestCase):
         # target 84: the line is 84 * 120 / 168 = 60.0 exactly.
         pool = weekly("Gemini week", target=84, hold_over_pace=True)
 
-        for used, want in ((60.0, True), (60.1, False)):
+        for used, want in ((60.0, True), (60.1, True)):
             history = [reading("Gemini week", 1, used),
                        reading("Gemini week", 0, used)]
             decision = admission.admit(
@@ -429,10 +420,7 @@ class PaceLineTest(unittest.TestCase):
 
 
 class PriorityClassTest(unittest.TestCase):
-    """The class of the coordinator that asks (Main, 2026-11-09, msgs 223
-    and 260): a budget share of 100%, 75% and 50% for classes 1, 2 and 3, and
-    a deciding job skips the burn check in class 1 only; the ceiling binds
-    all. No class means the whole budget and a deciding job's exemption."""
+    """Classes remain fallback priority inputs, never budget allocations."""
 
     # 48 hours to the reset at 47 used: a budget of exactly 1 point an hour.
     HISTORY = [reading("Claude week", 1, 47.0),
@@ -443,30 +431,34 @@ class PriorityClassTest(unittest.TestCase):
             weekly(), self.HISTORY, dict({"priority": 3, "cost_rate": cost},
                                          **job), [], [], NOW)
 
-    def test_the_shares_are_a_whole_three_quarters_and_a_half(self):
-        self.assertEqual(admission.SHARES, {1: 1.0, 2: 0.75, 3: 0.5})
+    def test_class_ranks_order_only_an_evidenced_scarcity(self):
+        preferred = {"id": "preferred", "pool": "Claude week", "priority": 1,
+                     "ready": True, "committed": True, "cost_bound_points": 47,
+                     "service_seconds": 1, "expires_at": RESETS}
+        for cls, want in ((1, True), (2, False), (3, False)):
+            decision = admission.admit(weekly(), self.HISTORY,
+                {"priority": 3, "class": cls, "cost_bound_points": 2},
+                [], [preferred], NOW)
+            self.assertEqual(decision.admitted, want, cls)
 
-    def test_a_class_gets_its_share_of_the_budget(self):
-        # Cost 0.6: inside the 1.0 of class 1 and the 0.75 of class 2, not
-        # inside the 0.5 of class 3. Cost 0.9: class 1 only.
-        for cost, want in ((0.6, {1: True, 2: True, 3: False}),
-                           (0.9, {1: True, 2: False, 3: False})):
+    def test_no_class_share_withholds_fit_work(self):
+        for cost, want in ((0.6, {1: True, 2: True, 3: True}),
+                           (0.9, {1: True, 2: True, 3: True})):
             for cls, admitted in want.items():
                 decision = self.admit(cost, **{"class": cls})
                 self.assertEqual(decision.admitted, admitted, (cost, cls))
 
-    def test_the_refusal_names_the_share(self):
+    def test_class_3_can_use_surplus_without_a_share_refusal(self):
         decision = self.admit(0.6, **{"class": 3})
 
-        self.assertIn("class 3", decision.reason)
-        self.assertIn("50%", decision.reason)
+        self.assertTrue(decision.admitted)
 
     def test_a_job_with_no_class_gets_the_whole_budget(self):
         self.assertTrue(self.admit(0.9).admitted)
-        self.assertFalse(self.admit(1.1).admitted)
+        self.assertTrue(self.admit(1.1).admitted)
 
-    def test_a_deciding_job_skips_the_burn_check_in_class_1_only(self):
-        for cls, admitted in ((1, True), (2, False), (3, False)):
+    def test_deciding_work_needs_no_class_specific_burn_exemption(self):
+        for cls, admitted in ((1, True), (2, True), (3, True)):
             decision = self.admit(5.0, deciding=True, **{"class": cls})
             self.assertEqual(decision.admitted, admitted, cls)
 
@@ -509,20 +501,19 @@ class PriorityClassTest(unittest.TestCase):
         self.assertFalse(decision.admitted)
         self.assertIn("ceiling", decision.reason)
 
-    def test_outstanding_exempt_work_also_reduces_the_shared_pace_budget(self):
+    def test_escrow_does_not_impose_a_pace_refusal_when_headroom_remains(self):
         decision = admission.admit(
             weekly(), self.HISTORY,
             {"priority": 3, "cost_rate": 0.9,
              "reserved_points": {"Claude week": 12.0}}, [], [], NOW)
 
-        self.assertFalse(decision.admitted)
-        self.assertIn("budget is 0.75", decision.reason)
+        self.assertTrue(decision.admitted)
 
-    def test_a_deciding_job_of_class_2_obeys_the_pace_line(self):
+    def test_a_deciding_job_of_class_2_is_not_held_by_the_pace_line(self):
         pool = weekly("Gemini week", hold_over_pace=True)
         history = [reading("Gemini week", 1, 69.0),
                    reading("Gemini week", 0, 69.0)]
-        for cls, admitted in ((1, True), (2, False)):
+        for cls, admitted in ((1, True), (2, True)):
             decision = admission.admit(
                 pool, history, {"priority": 1, "cost_rate": 0.0,
                                 "deciding": True, "class": cls},
@@ -571,11 +562,8 @@ class PriorityClassTest(unittest.TestCase):
             with self.assertRaises(admission.InputError):
                 admission.read_classes(os.path.join(tmp, "missing.toml"))
 
-    def test_main_prices_the_job_from_the_named_coordinators_runs(self):
-        # Through main and --runs: tokens.json files that name their
-        # coordinator. Gray (class 1) has small runs and is admitted; Knuth
-        # (class 1) has none, so the job is priced at the pool's median and
-        # refused (Main, 2026-11-11 12:47 PST).
+    def test_main_does_not_refuse_fit_work_based_on_coordinator_medians(self):
+        # Keep real draw fixtures; neither median is evidence for refusal.
         with tempfile.TemporaryDirectory() as tmp:
             pools = os.path.join(tmp, "pools.toml")
             history = os.path.join(tmp, "history.json")
@@ -602,10 +590,10 @@ class PriorityClassTest(unittest.TestCase):
                 argv + ["--coordinator", "Gray"], io.StringIO(), gray), 0,
                 gray.getvalue())
             self.assertEqual(admission.main(
-                argv + ["--coordinator", "Knuth"], io.StringIO(), knuth), 1)
-            self.assertIn("estimated", knuth.getvalue())
+                argv + ["--coordinator", "Knuth"], io.StringIO(), knuth), 0)
+            self.assertEqual(knuth.getvalue(), "")
 
-    def test_main_judges_the_named_coordinator_by_its_class(self):
+    def test_main_has_no_class_share_admission_allocation(self):
         with tempfile.TemporaryDirectory() as tmp:
             pools = os.path.join(tmp, "pools.toml")
             history = os.path.join(tmp, "history.json")
@@ -621,8 +609,8 @@ class PriorityClassTest(unittest.TestCase):
                     "--availability", os.path.join(tmp, "marks.json"),
                     "--now", "2026-11-04T12:00:00Z", "--cost-rate", "5",
                     "--deciding"]
-            for coordinator, status in (("Knuth", 0), ("Hopper", 1),
-                                        ("Lamport", 1), ("Nobody", 1)):
+            for coordinator, status in (("Knuth", 0), ("Hopper", 0),
+                                        ("Lamport", 0), ("Nobody", 0)):
                 refused = io.StringIO()
                 self.assertEqual(
                     admission.main(
@@ -647,20 +635,18 @@ class AdmitTest(unittest.TestCase):
         # Budget 1/h, burn 1/h, the job 0 of its own: 1 <= 1.
         self.assertTrue(self.admit().admitted)
 
-    def test_a_job_whose_cost_over_the_burn_exceeds_the_budget_waits(self):
+    def test_a_rate_over_the_burn_budget_is_not_spending_evidence(self):
         decision = self.admit(job={"cost_rate": 0.5})
 
-        self.assertFalse(decision.admitted)
-        self.assertIn("budget", decision.reason)
-        self.assertIn("Claude week", decision.reason)
+        self.assertTrue(decision.admitted)
 
-    def test_a_burn_over_the_budget_refuses_every_job(self):
+    def test_a_burn_over_the_budget_does_not_withhold_fit_work(self):
         history = [reading("Claude week", 1, 40.0),
                    reading("Claude week", 0, 47.0)]
 
         decision = self.admit(history=history)
 
-        self.assertFalse(decision.admitted)
+        self.assertTrue(decision.admitted)
 
     def test_no_reading_of_a_pace_pool_is_no_answer_and_refuses(self):
         decision = self.admit(history=[])
@@ -680,20 +666,19 @@ class AdmitTest(unittest.TestCase):
 
         self.assertTrue(decision.admitted)
 
-    def test_a_higher_priority_queued_job_goes_first(self):
+    def test_queued_priority_without_cost_and_service_is_not_evidence(self):
         decision = self.admit(queued=[{"pool": "Claude week", "priority": 1,
                                        "queued_at": "2026-11-04T11:00:00Z"}])
 
-        self.assertFalse(decision.admitted)
-        self.assertIn("priority", decision.reason)
+        self.assertTrue(decision.admitted)
 
-    def test_an_equal_priority_job_queued_earlier_goes_first(self):
+    def test_queue_age_alone_is_not_evidence_for_withholding_capacity(self):
         decision = self.admit(
             job={"priority": 3, "queued_at": "2026-11-04T11:30:00Z"},
             queued=[{"pool": "Claude week", "priority": 3,
                      "queued_at": "2026-11-04T11:00:00Z"}])
 
-        self.assertFalse(decision.admitted)
+        self.assertTrue(decision.admitted)
 
     def test_a_queued_job_of_another_pool_does_not_block(self):
         decision = self.admit(queued=[{"pool": "Gemini week", "priority": 1,
@@ -779,11 +764,10 @@ class AgyRoutesTest(unittest.TestCase):
         self.assertEqual(self.names("claude-opus-5-5"), [])
         self.assertEqual(self.names("ollama-cloud/gemini-x"), [])
 
-    def test_a_gemini_job_is_refused_while_the_burn_is_over_budget(self):
+    def test_a_hot_gemini_burn_does_not_withhold_fit_work(self):
         decision = self.admit("agy/gemini-3.8-flash-high", self.HOT)
 
-        self.assertFalse(decision.admitted)
-        self.assertIn("Gemini week", decision.reason)
+        self.assertTrue(decision.admitted)
 
     def test_a_hot_gemini_week_does_not_refuse_a_claude_job_of_agy(self):
         cold = [reading("agy Claude/GPT week", 1, 10.0, self.RESETS),
@@ -873,8 +857,8 @@ class AgyRoutesTest(unittest.TestCase):
                     "--availability", os.path.join(tmp, "marks.json"),
                     "--now", "2026-11-04T12:00:00Z"]
             refused = io.StringIO()
-            self.assertEqual(admission.main(argv, io.StringIO(), refused), 1)
-            self.assertIn("Gemini week", refused.getvalue())
+            self.assertEqual(admission.main(argv, io.StringIO(), refused), 0)
+            self.assertEqual(refused.getvalue(), "")
             self.assertEqual(admission.main(
                 argv + ["--deciding"], io.StringIO(), io.StringIO()), 0)
 
@@ -1079,10 +1063,10 @@ class CommandTest(unittest.TestCase):
     def test_a_refused_job_exits_one_and_says_why(self):
         code, _, err = self.run_main(
             "--pool", "Claude week", "--priority", "3",
-            "--cost-rate", "2")
+            "--cost-bound-points", "49")
 
         self.assertEqual(code, 1)
-        self.assertIn("budget", err)
+        self.assertIn("ceiling", err)
 
     def test_a_malformed_queued_element_is_refused_with_a_reason(self):
         for queued in ('[{"pool": "Claude week"}]', '["x"]', '{"a": 1}',
@@ -1401,6 +1385,53 @@ class MarkTest(unittest.TestCase):
 
         self.assertEqual(code, admission.NOT_CAPACITY)
         self.assertIn("no answer", err)
+
+
+class PreferredWitnessTest(unittest.TestCase):
+    def preferred(self, **extra):
+        return dict({"id": "preferred", "pool": "Claude week", "priority": 1,
+                     "ready": True, "committed": True,
+                     "cost_bound_points": 2, "service_seconds": 1,
+                     "expires_at": RESETS}, **extra)
+
+    def refusal(self, queued):
+        return admission.admission_policy.scarcity_refusal(
+            weekly(), [reading("Claude week", 0, 92)],
+            {"id": "mine", "priority": 3, "cost_bound_points": 2},
+            queued, NOW, 95)
+
+    def test_incomplete_or_uncommitted_evidence_cannot_refuse(self):
+        for change in ({"ready": False}, {"committed": False},
+                       {"depends": ["unfinished"]},
+                       {"eligible_pools": ["Claude week", "alternative"]},
+                       {"service_seconds": None}, {"cost_bound_points": None},
+                       {"service_seconds": 1e300},
+                       {"expires_at": NOW.isoformat()}):
+            with self.subTest(change=change):
+                self.assertIsNone(self.refusal([self.preferred(**change)]))
+
+    def test_duplicate_identity_never_creates_extra_quota(self):
+        item = self.preferred(cost_bound_points=1)
+        self.assertIsNone(self.refusal([item, item]))
+        self.assertIsNone(self.refusal([
+            self.preferred(), self.preferred(cost_bound_points=1)]))
+
+    def test_individually_feasible_jobs_need_a_joint_service_witness(self):
+        expiry = (NOW + datetime.timedelta(seconds=3)).isoformat()
+        jobs = [self.preferred(id=name, cost_bound_points=1,
+                              service_seconds=2, expires_at=expiry)
+                for name in ("first", "second")]
+        self.assertIsNone(self.refusal(jobs))
+        jobs[1]["service_seconds"] = 1
+        self.assertIn('"committed_points": 2', self.refusal(jobs))
+
+    def test_expired_and_impossible_claims_do_not_donate_priority(self):
+        for expiry, remaining in ((NOW.isoformat(), 0), (RESETS, 1e300)):
+            job = {"class": 3, "work_claims": [{"owner": "worker",
+                   "priority": 1, "expires_at": expiry,
+                   "remaining_service_seconds": remaining}]}
+            self.assertEqual(admission.admission_policy.inherited(job, NOW),
+                             (3, None, []))
 
 
 if __name__ == "__main__":

@@ -183,15 +183,16 @@ class AdmissionTest(unittest.TestCase):
             return code, out.getvalue(), err.getvalue()
         return admit
 
-    def test_a_fast_burn_refuses_an_ordinary_subagent_not_a_deciding_one(self):
+    def test_a_fast_burn_alone_refuses_no_subagent(self):
+        # F941 (Main 370/379): burn is not evidence that preferred work is
+        # displaced before expiry, so a pool below its ceiling admits both.
         admit = self.admit(used_now=60)
 
         ordinary, err = run(hook(model="opus"), admit)
         deciding, _ = run(
             hook(model="opus", subagent_type="dcfs-reviewer"), admit)
 
-        self.assertEqual(ordinary, 2)
-        self.assertIn("Claude week", err)
+        self.assertEqual(ordinary, 0, err)
         self.assertEqual(deciding, 0)
 
     def test_a_pool_at_the_ceiling_refuses_a_deciding_subagent_too(self):

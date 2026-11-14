@@ -1159,6 +1159,45 @@ class InboxTest(unittest.TestCase):
         self.assertTrue(read)
         self.assertEqual(observed, ["gray"])
 
+    def test_work_claims_survive_ack_and_the_next_blocking_hop(self):
+        files = self.role_environment("foreman-23.session.json")
+        recipient = self.role_environment("foreman-14.session.json")
+        claims = [{"owner": "worker", "priority": 1, "pool": "worker-pool",
+                   "points": 2, "expires_at": "2030-01-01T00:00:00Z"}]
+        name = foreman_session.queue(files, "GATE: first blocker",
+                                      sender="gray", claims=claims)
+        foreman_session.write_durably(files.mark, name + "\n")
+        observed = []
+
+        def run(turn, prompt, session, on_read, feed=None):
+            turn.env["DCFS_DISPATCHER_STATE"] = turn.files.state
+            on_read()
+            self.assertFalse(os.path.exists(files.mark))
+            self.assertEqual(fixture.inbox_names(files.state), [])
+            with unittest.mock.patch.object(foreman_session, "kick"):
+                status = foreman_session.main(
+                    [recipient.state, "--", "GATE: next blocker"], turn.env)
+            self.assertEqual(status, 0)
+            names = fixture.inbox_names(recipient.state)
+            observed.extend(foreman_session.turn_claims(recipient, names))
+            result = foreman_session.Outcome()
+            result.read = True
+            return result
+
+        with unittest.mock.patch.object(foreman_session.Turn, "run", run):
+            self.assertTrue(foreman_session.run_batch(
+                files, self.environ, {}, [name], None, set(), set(), set()))
+        self.assertEqual(observed, claims)
+
+    def test_unrelated_or_text_only_messages_do_not_donate_work_claims(self):
+        files = self.role_environment()
+        claim = {"owner": "worker", "priority": 1, "pool": "other"}
+        ordinary = foreman_session.queue(files, "status update", claims=[claim])
+        text_only = foreman_session.queue(
+            files, 'GATE: {"priority": 1, "owner": "worker"}')
+        self.assertEqual(foreman_session.turn_claims(
+            files, [ordinary, text_only]), [])
+
     def test_a_turns_age_is_the_oldest_unread_message_not_its_last_deferral(self):
         files = self.role_environment("foreman-23.session.json")
         names = self.queue_as(files, ("watch queued work", None))

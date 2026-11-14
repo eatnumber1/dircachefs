@@ -78,6 +78,81 @@ class ReservationTest(unittest.TestCase):
         self.assertEqual(set(self.report()["reservations"]), {"exempt"})
         self.assertEqual(self.report()["accounted_points"], {"one": 94})
 
+    def preferred(self, points=2, **extra):
+        return dict({"id": "preferred", "pool": "one", "priority": 1,
+                     "cost_bound_points": points, "service_seconds": 1,
+                     "ready": True, "committed": True,
+                     "expires_at": RESET.isoformat()}, **extra)
+
+    def test_unused_capacity_admits_lower_work_despite_burn_and_class_share(self):
+        with open(self.history, "w", encoding="utf-8") as stream:
+            json.dump([{"pool": "one", "when": (NOW - datetime.timedelta(
+                hours=1)).isoformat(), "resets": RESET.isoformat(),
+                "used_pct": 0}, {"pool": "one", "when": NOW.isoformat(),
+                "resets": RESET.isoformat(), "used_pct": 92}], stream)
+        status, _, why = self.check("fit-lower", "1", deciding=False,
+                                    extra=("--coordinator", "Lamport"))
+        self.assertEqual((status, why), (0, ""))
+
+    def test_a_preferred_job_does_not_withhold_work_when_both_fit(self):
+        queued = json.dumps([self.preferred(points=1)])
+        status, _, why = self.check("surplus", "1", deciding=False,
+            extra=("--priority", "3", "--queued", queued))
+        self.assertEqual((status, why), (0, ""))
+
+    def test_scarcity_refusal_names_preferred_spend_before_expiry(self):
+        queued = json.dumps([self.preferred(points=2)])
+        status, _, why = self.check("scarce", "2", deciding=False,
+            extra=("--priority", "3", "--queued", queued))
+        self.assertEqual(status, 1)
+        self.assertIn("preferred", why)
+        self.assertIn("expires_at", why)
+        self.assertIn("committed_points", why)
+
+    def test_zero_window_admits_fit_work_without_pace_or_future_holds(self):
+        with open(self.pools, "a", encoding="utf-8") as stream:
+            stream.write("window_seconds = 0\nhold_over_pace = true\n")
+        status, _, why = self.check("instant-fit", "1", deciding=False,
+            extra=("--cost-rate", "1000000", "--priority", "3",
+                   "--queued", json.dumps([self.preferred(points=3)])))
+        self.assertEqual((status, why), (0, ""))
+
+    def test_expiring_worker_quota_can_require_its_coordinator_slot_first(self):
+        with open(self.pools, "a", encoding="utf-8") as stream:
+            stream.write("concurrency = 1\n")
+        claim = {"owner": "worker-on-other-pool", "priority": 3,
+                 "pool": "other", "points": 4,
+                 "expires_at": (NOW + datetime.timedelta(seconds=3)).isoformat(),
+                 "remaining_service_seconds": 1}
+        preferred = self.preferred(points=1, priority=3, work_claims=[claim])
+        status, _, why = self.check("unrelated", "1", deciding=False,
+            extra=("--priority", "3", "--service-seconds", "3",
+                   "--queued", json.dumps([preferred])))
+        self.assertEqual(status, 1)
+        self.assertIn("worker-on-other-pool", why)
+        self.assertIn("service", why)
+
+    def test_a_prerequisite_uses_work_priority_and_charges_its_own_pool(self):
+        claim = {"owner": "worker", "priority": 1, "pool": "other",
+                 "points": 20, "expires_at": RESET.isoformat()}
+        queued = json.dumps([self.preferred(points=2, priority=2)])
+        status, _, why = self.check("coordinator", "2", deciding=False,
+            extra=("--coordinator", "Lamport", "--queued", queued,
+                   "--work-claims", json.dumps([claim])))
+        self.assertEqual((status, why), (0, ""))
+        entry = self.report()["reservations"]["coordinator"]
+        self.assertEqual(set(entry["charges"]), {"one"})
+        self.assertEqual(entry["charges"]["one"]["points"], 2)
+
+    def test_a_work_claim_is_not_overridden_by_a_better_coordinator_class(self):
+        claim = {"owner": "lower-work", "priority": 3}
+        status, _, why = self.check("lower-work", "2", deciding=False,
+            extra=("--coordinator", "Hamming", "--queued",
+                   json.dumps([self.preferred(points=2, priority=2)]),
+                   "--work-claims", json.dumps([claim])))
+        self.assertEqual(status, 1)
+        self.assertIn("preferred spend", why)
+
     def test_a_newer_meter_does_not_release_an_uncertain_completed_charge(self):
         self.assertEqual(self.check("done")[0], 0)
         later = NOW + datetime.timedelta(minutes=1)

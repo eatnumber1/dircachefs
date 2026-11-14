@@ -1,0 +1,74 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_summary=detailed //tools/agents:admission_reservations_test; captured its test log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-14T07:00:27-08:00
+---
+FAIL: //tools/agents:admission_reservations_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log)
+//tools/agents:admission_reservations_test                               FAILED in 1.0s
+    ERROR   .tools/agents/admission_reservations_test (0.0s)
+Test cases: finished with 0 passing, 0 skipped and 1 failing out of 1 test cases
+
+Executed 1 out of 1 test: 1 fails locally.
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //tools/agents:admission_reservations_test
+-----------------------------------------------------------------------------
+.......F...................F......FF
+======================================================================
+FAIL: test_a_preferred_job_does_not_withhold_work_when_both_fit (__main__.ReservationTest.test_a_preferred_job_does_not_withhold_work_when_both_fit)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 101, in test_a_preferred_job_does_not_withhold_work_when_both_fit
+    self.assertEqual((status, why), (0, ""))
+AssertionError: Tuples differ: (1, 'admission: a job queued for one goes first: priority 1 queued earlier\n') != (0, '')
+
+First differing element 0:
+1
+0
+
+- (1, 'admission: a job queued for one goes first: priority 1 queued earlier\n')
++ (0, '')
+
+======================================================================
+FAIL: test_scarcity_refusal_names_preferred_spend_before_expiry (__main__.ReservationTest.test_scarcity_refusal_names_preferred_spend_before_expiry)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 108, in test_scarcity_refusal_names_preferred_spend_before_expiry
+    self.assertIn("preferred", why)
+AssertionError: 'preferred' not found in 'admission: a job queued for one goes first: priority 1 queued earlier\n'
+
+======================================================================
+FAIL: test_unused_capacity_admits_lower_work_despite_burn_and_class_share (__main__.ReservationTest.test_unused_capacity_admits_lower_work_despite_burn_and_class_share)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 95, in test_unused_capacity_admits_lower_work_despite_burn_and_class_share
+    self.assertEqual((status, why), (0, ""))
+AssertionError: Tuples differ: (1, "admission: one budget is 1.50 points [84 chars]t\n") != (0, '')
+
+First differing element 0:
+1
+0
+
++ (0, '')
+- (1,
+-  "admission: one budget is 1.50 points an hour (class 3: 50% of the pool's), "
+-  "the burn 92.00 plus the job's 0.00 does not fit\n")
+
+======================================================================
+FAIL: test_zero_window_admits_fit_work_without_pace_or_future_holds (__main__.ReservationTest.test_zero_window_admits_fit_work_without_pace_or_future_holds)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 118, in test_zero_window_admits_fit_work_without_pace_or_future_holds
+    self.assertEqual((status, why), (0, ""))
+AssertionError: Tuples differ: (1, 'admission: a job queued for one goes first: priority 1 queued earlier\n') != (0, '')
+
+First differing element 0:
+1
+0
+
+- (1, 'admission: a job queued for one goes first: priority 1 queued earlier\n')
++ (0, '')
+
+----------------------------------------------------------------------
+Ran 36 tests in 0.481s
+
+FAILED (failures=4)
