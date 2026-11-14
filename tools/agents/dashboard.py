@@ -105,8 +105,9 @@ OPENCODE_TIMEOUT = 30
 # slowest.
 WAKE_TIMEOUT = 300
 EMPTY_FOLLOWUPS = {"fired": [], "open": [], "closed": 0}
-# A liveness check runs every 2 h; a reading older than that plus 1 h of slack
-# is shown STALE, so a skipped run is visible but a slow one is not.
+# Set when a liveness check ran every 2 h: a reading older than that plus 1 h
+# of slack is shown STALE. F957 removed that timer; the event-triggered
+# liveness duty's row re-derives the bound from the events that write it.
 LIVENESS_STALE = datetime.timedelta(hours=3)
 EMPTY_LIVENESS = {"checked_at": None, "foremen": [], "pools": [],
                   "escalations": []}

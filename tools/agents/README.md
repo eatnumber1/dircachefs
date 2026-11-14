@@ -2993,8 +2993,9 @@ liveness, merged and CI.
 - **Foremen** lists the runs under `~/.cache/dcfs/foreman-runs` that were
   active in the last day: `running` (a live process), `done` (`summary.md`)
   or `dead` (neither), with cost and the Claude week before and after.
-- **Liveness** reads `liveness.json` from the dashboard directory, written by
-  a scheduled check every 2 h. Its keys are `checked_at` (ISO UTC),
+- **Liveness** reads `liveness.json` from the dashboard directory, written
+  by Lamport's liveness duty (no longer on a timer, F957). Its keys are
+  `checked_at` (ISO UTC),
   `foremen` (each with `name`, `state`, `note` and `lanes`, the lanes it
   works in; the panel fills the work column from those lanes' live workers:
   step id, its plan or follow-up title, the run (backend and model) and,
@@ -3003,8 +3004,10 @@ liveness, merged and CI.
   `escalations` (strings). A
   foreman's `state` is one of `alive`, `moving`, `quiet`, `paused`,
   `retired`; a pool's `plan` is `on` or `off`. The panel shows the last
-  check's age (marked `STALE` when older than 3 h, the 2 h cadence plus 1 h
-  of slack), the foremen and pools, and the open escalations. A missing
+  check's age (marked `STALE` when older than 3 h, set from the former 2 h
+  timer plus 1 h of slack; F957 removed the timer and the event-triggered
+  liveness row re-derives it), the foremen and pools, and the open
+  escalations. A missing
   file is an error ("no liveness check has written liveness.json yet"), as
   is invalid JSON, a missing `checked_at`, or an unknown state or plan.
 - **Waiting on russ** lists only what needs russ: the open rows of
