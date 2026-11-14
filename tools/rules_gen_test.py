@@ -851,6 +851,7 @@ class SliceTest(unittest.TestCase):
         page = rules_gen.generate(self.root)["docs/rules/slices/tests.md"]
         self.assertIn("only what the change adds or changes", page)
         self.assertIn("Every finding blocks", page)
+        self.assertIn("the file:line, what is wrong and the fix", page)
         for grade in ("severity (", "blocker", "should or nit", "a nit alone"):
             self.assertNotIn(grade, page)
 
