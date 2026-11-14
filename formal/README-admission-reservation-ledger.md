@@ -81,7 +81,11 @@ policy until measured provider coverage can safely settle a charge sooner.
 
 `UnknownJobs` explicitly names jobs without a usable cost envelope. Their
 admission does not invent a zero bound: it creates no hold and adds a durable
-unbounded-cost event. `MissingCostDoesNotRefuse` checks that the accounting
+unbounded-cost event. Production keeps an event for a week after its last
+sighting unless its reservation is still held
+(`tools/agents/admission_reservations.py:EVENT_RETENTION`); the model's
+runs end within that week, so `UnboundedReported` checks every event they
+create. `MissingCostDoesNotRefuse` checks that the accounting
 mechanism has not disabled otherwise-fit unknown-cost launches.
 `UnboundedReported` requires an event for every such launch, including in a
 zero-length window. The former refusal mutation fails immediately:

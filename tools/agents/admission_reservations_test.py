@@ -710,6 +710,30 @@ class ChainFundingTest(unittest.TestCase):
                          [("brooks", "max", 1)])
 
 
+class LedgerRetentionTest(unittest.TestCase):
+    """Hamming 402: the ledger is rewritten under its lock at every check,
+    so its events cannot accumulate without bound."""
+
+    def test_an_event_a_week_unseen_and_unheld_is_dropped(self):
+        ledger = admission_reservations.Ledger({
+            "version": 1, "reservations": {}, "breaches": {}})
+        month = (NOW + datetime.timedelta(days=30)).isoformat()
+        ledger.reserve("held", "owner", "provider", {
+            "monthly": {"points": 2, "window_end": month}}, NOW)
+        ledger.cost_unbounded("old", "pool", "owner", "provider", "job",
+                              NOW, "no envelope")
+        later = NOW + datetime.timedelta(days=7)
+        ledger.reconcile(later)
+        ledger.cost_unbounded("recent", "pool", "owner", "provider", "job",
+                              later, "no envelope")
+        ledger.reconcile(later + datetime.timedelta(seconds=1))
+        kept = sorted((event["kind"], event["reservation"])
+                      for event in ledger.body["breaches"].values())
+        # The held monthly charge keeps its uncertain-coverage event.
+        self.assertEqual(kept, [("cost unbounded", "recent"),
+                                ("coverage uncertain", "held")])
+
+
 class MeasuredCoverageTest(unittest.TestCase):
     def test_completion_cli_records_an_end_without_releasing_uncertain_spend(self):
         with tempfile.TemporaryDirectory() as root:

@@ -1,0 +1,9 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_summary=short //tools/agents:admission_reservations_test --test_arg=LedgerRetentionTest; Bazel's summary, then lines of its test log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-14T22:00:55Z
+---
+//tools/agents:admission_reservations_test                               FAILED in 0.5s
+Executed 1 out of 1 test: 1 fails locally.
+FAIL: test_an_event_a_week_unseen_and_unheld_is_dropped (__main__.LedgerRetentionTest.test_an_event_a_week_unseen_and_unheld_is_dropped)
+AssertionError: Lists differ: [('cost unbounded', 'old'), ('cost unbounded', 'recent'), ('co[22 chars]ld')] != [('cost unbounded', 'recent'), ('coverage uncertain', 'held')]

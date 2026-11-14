@@ -204,6 +204,13 @@ def turns(events, gap_seconds):
             if any(kind != "turn" for _, kind, _ in turn)]
 
 
+# An event is kept for a week after its last sighting unless its
+# reservation is still held: the week of history the dashboard keeps
+# (dashboard_lanes.WEEK), so the ledger rewritten at every check stays
+# bounded (Hamming 402).
+EVENT_RETENTION = datetime.timedelta(days=7)
+
+
 class Ledger:
     """One transaction's charges and durable uncertain-coverage events."""
 
@@ -316,6 +323,10 @@ class Ledger:
                     }
             if not entry["charges"]:
                 del self.body["reservations"][key]
+        for event_key, event in list(self.body["breaches"].items()):
+            if (event["reservation"] not in self.body["reservations"]
+                    and now - instant(event["when"]) >= EVENT_RETENTION):
+                del self.body["breaches"][event_key]
 
     def reserved(self, pool, excluding=None):
         return sum(entry["charges"].get(pool, {}).get("points", 0.0)
