@@ -417,10 +417,11 @@ class Procs:
                         ancestor)
                     return self._caller
             self.notes.append(
-                "no agent CLI found above the hook: its parent counts as the "
-                "caller unless it leads a session (a login or tmux shell "
-                "shared by every process under it), and then nothing but "
-                "your own lane does")
+                "no agent CLI found above the hook: its parent and what it "
+                "started are the caller's when it leads no session (a login "
+                "or tmux shell is shared by every process under it); "
+                "otherwise, or with no parent, only a process in your own "
+                "lane or an orphan is yours")
             parent = entry[0]
             led = self.stat(parent) if parent > 0 else None
             # A session leader is never the anchor: the pane shell of a hook

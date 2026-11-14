@@ -813,6 +813,14 @@ class KillOwnerTest(unittest.TestCase):
         self.refused("kill 78")
         self.assertEqual(self.procs.caller(), (None, None))
 
+    def test_a_hook_whose_parent_has_no_proc_entry_has_no_caller_to_anchor_on(
+            self):
+        write_proc(self.root, 77, "python3", LANE, ppid=9999, sid=77)
+        write_proc(self.root, 78, "sleep", "/tmp", ppid=1, sid=78)
+        self.procs = bash_guard.Procs(self.root, 77)
+        self.refused("kill 78")
+        self.assertEqual(self.procs.caller(), (None, None))
+
     def test_with_no_agent_above_only_the_hooks_parent_tree_is_the_callers(
             self):
         # F852 (Hamming msg 399 finding 1): the session top is russ's tmux
@@ -1547,10 +1555,14 @@ class RealProcTest(unittest.TestCase):
         session, top = procs.caller()
         if agents:
             self.assertEqual(top, agents[0])
+            self.assertEqual(
+                session, agents[0] if os.getsid(agents[0]) == agents[0]
+                else None)
+            self.assertFalse(any("no agent" in n for n in procs.notes))
             return
         parent = os.getppid()
-        led = parent > 0 and os.getsid(parent) == parent
-        self.assertEqual(top, None if led or parent <= 0 else parent)
+        led = os.getsid(parent) == parent
+        self.assertEqual(top, None if led else parent)
         self.assertIsNone(session)
         self.assertTrue(any("no agent" in note for note in procs.notes))
 

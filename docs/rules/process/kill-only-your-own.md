@@ -31,10 +31,11 @@ of a session does not count: it is russ's login or tmux shell, shared by Main,
 every interactive session and every worker a foreman started under it, so a
 process a `foreman.py` run started belongs to that run's agent, not to
 Main. A hook run by hand, with no agent CLI above it, has nothing to anchor
-on: the guard then falls back to the hook's parent, when that process leads
-no session, and to nothing when it does (a login or tmux shell is shared by
-every process started under it; F852), when only a process in your own
-lane or an orphan is yours; it says so in its context. A process whose
+on, and the guard says so in its context. It anchors on the hook's parent,
+and what that started, when the parent leads no session. When the parent
+leads a session (the top of a session, which does not count, as above;
+F852) or is gone, it anchors on nothing, and then only a process in your
+own lane or an orphan is yours. A process whose
 directory is outside every lane (a Bazel test runs in the output base)
 belongs to the lane of the nearest ancestor that has one (its Bazel server).
 The refusal names the process and the lane that owns it.
