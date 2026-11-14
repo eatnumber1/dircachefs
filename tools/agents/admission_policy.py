@@ -192,7 +192,8 @@ def schedule(jobs, now):
         end = at + datetime.timedelta(seconds=job["service_seconds"])
         if end > reservations.instant(job["expires_at"]):
             return None
-        result.append(dict(job, starts_at=at.isoformat(), ends_at=end.isoformat()))
+        result.append(dict(job, starts_at=at.isoformat(),
+                           ends_at=end.isoformat()))
         at = end
     return result
 

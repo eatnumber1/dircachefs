@@ -260,7 +260,8 @@ def read_jobs(runs, since):
                 body = json.load(stream)
         except (OSError, ValueError):
             continue
-        parent = body.get("coordinator_turn") if isinstance(body, dict) else None
+        parent = (body.get("coordinator_turn") if isinstance(body, dict)
+                  else None)
         if isinstance(parent, str) and parent:
             found.append({"job": name, "parent": parent,
                           "owner": body.get("coordinator")})

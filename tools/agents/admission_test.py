@@ -1080,7 +1080,7 @@ class DependencySupplyTest(unittest.TestCase):
             pools, history, costs, NOW, ending,
             service, stale_after=admission.STALE)
 
-    def test_chain_discovery_keeps_joint_pools_and_deduplicates_shared_models(self):
+    def test_chain_discovery_keeps_joint_pools_and_shares_models(self):
         role = admission.model_chain.Role(["worker/model"], ["other/model"])
         chains = admission.model_chain.Chains(
             {"author": role, "review": role}, {})
@@ -1199,7 +1199,7 @@ class DependencySupplyTest(unittest.TestCase):
         pool = self.pool("local", window_seconds=0, concurrency=1)
         self.assertEqual(self.supply([pool], [], {"local": 11})["units"], 0)
 
-    def test_small_joint_supply_cells_match_independent_schedule_enumeration(self):
+    def test_small_joint_supply_cells_match_a_schedule_enumeration(self):
         # Enumerate complete subsets of integer launch instants independently
         # of the production batch algorithm (the reference's launch charging).
         for short in (0, 1, 2):
@@ -1298,7 +1298,7 @@ class FundingMeasurementTest(unittest.TestCase):
             "long": {"points_per_read": 0.02}}
         return admission.funding.measure(episodes, workers, rates, NOW)
 
-    def test_coordinator_cost_is_divided_by_its_attributed_joint_worker_spend(self):
+    def test_coordinator_cost_is_divided_by_its_joint_worker_spend(self):
         body = self.measure([self.episode()], [self.worker(), self.worker(300)])
         sample, = body["samples"]
         self.assertEqual(sample["coordinator_points_per_unit"],
@@ -1319,7 +1319,7 @@ class FundingMeasurementTest(unittest.TestCase):
             self.assertEqual(body["samples"], [])
             self.assertTrue(body["uncertain"])
 
-    def test_mixed_profiles_and_missing_rates_are_reported_not_apportioned(self):
+    def test_mixed_profiles_and_missing_rates_are_reported(self):
         body = self.measure([self.episode()], [self.worker(),
             self.worker(model="other/model")])
         self.assertEqual(body["samples"], [])
@@ -1347,7 +1347,7 @@ class FundingMeasurementTest(unittest.TestCase):
         self.assertEqual(body["samples"], [])
         self.assertTrue(body["uncertain"])
 
-    def test_nonfinite_funding_ratio_is_uncertainty_not_serialized_infinity(self):
+    def test_nonfinite_funding_ratio_is_uncertainty_not_infinity(self):
         body = self.measure([self.episode()], [self.worker()], {
             "coordinator": {"points_per_read": 0.1},
             "short": {"points_per_read": 5e-324},
@@ -1377,7 +1377,7 @@ class FundingMeasurementTest(unittest.TestCase):
             self.assertEqual(rows, [])
             self.assertTrue(issues)
 
-    def test_historical_turn_uses_its_stamped_model_not_the_current_session_model(self):
+    def test_historical_turn_uses_its_stamped_model(self):
         with tempfile.TemporaryDirectory() as directory:
             state = pathlib.Path(directory) / "one.session.json"
             state.write_text(json.dumps({"model": "changed/model"}))
@@ -1389,7 +1389,8 @@ class FundingMeasurementTest(unittest.TestCase):
                 {"type": "step_finish", "timestamp": int((NOW -
                     datetime.timedelta(seconds=5)).timestamp() * 1000),
                  "part": {"tokens": {"cache": {"read": 20}}}},
-                dict(origin, event="end", timestamp=int(NOW.timestamp() * 1000))]
+                dict(origin, event="end",
+                     timestamp=int(NOW.timestamp() * 1000))]
             pathlib.Path(str(state) + ".turns.jsonl").write_text(
                 "".join(json.dumps(event) + "\n" for event in events))
             rows, issues = admission.funding.read_episodes(directory,

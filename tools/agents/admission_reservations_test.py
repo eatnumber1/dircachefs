@@ -139,7 +139,7 @@ class ReservationTest(unittest.TestCase):
         status, _, why = self.queued_check(sessions)
         self.assertEqual((status, why), (0, ""))
 
-    def test_unused_capacity_admits_lower_work_despite_burn_and_class_share(self):
+    def test_unused_capacity_admits_lower_work_despite_burn_and_class(self):
         with open(self.history, "w", encoding="utf-8") as stream:
             json.dump([{"pool": "one", "when": (NOW - datetime.timedelta(
                 hours=1)).isoformat(), "resets": RESET.isoformat(),
@@ -177,7 +177,8 @@ class ReservationTest(unittest.TestCase):
             stream.write("concurrency = 1\n")
         claim = {"owner": "worker-on-other-pool", "priority": 3,
                  "pool": "other", "points": 4,
-                 "expires_at": (NOW + datetime.timedelta(seconds=3)).isoformat(),
+                 "expires_at":
+                     (NOW + datetime.timedelta(seconds=3)).isoformat(),
                  "remaining_service_seconds": 1}
         preferred = self.preferred(points=1, priority=3, work_claims=[claim])
         status, _, why = self.check("unrelated", "1", deciding=False,
@@ -257,7 +258,7 @@ class ReservationTest(unittest.TestCase):
         self.assertTrue(any(event["reservation"] == "old"
                             for event in report["breaches"]))
 
-    def test_covered_completion_releases_headroom_inside_the_admission_lock(self):
+    def test_covered_completion_releases_headroom_inside_the_lock(self):
         self.assertEqual(self.check("completed")[0], 0)
         end = NOW + datetime.timedelta(seconds=10)
         self.assertEqual(admission.main([
@@ -807,7 +808,7 @@ class LedgerRetentionTest(unittest.TestCase):
 
 
 class MeasuredCoverageTest(unittest.TestCase):
-    def test_completion_cli_records_an_end_without_releasing_uncertain_spend(self):
+    def test_completion_cli_records_an_end_and_releases_no_uncertain_spend(self):
         with tempfile.TemporaryDirectory() as root:
             path = os.path.join(root, "reservations.json")
             admission_reservations.write(path, self.ledger().body)
@@ -840,7 +841,7 @@ class MeasuredCoverageTest(unittest.TestCase):
             "when": (NOW + datetime.timedelta(seconds=seconds)).isoformat(),
             "resets": reset.isoformat()})
 
-    def test_release_needs_completion_lag_and_a_same_window_covering_meter(self):
+    def test_release_needs_completion_lag_and_a_covering_meter(self):
         ledger = self.ledger()
         self.reading(ledger, 120)
         ledger.reconcile(NOW + datetime.timedelta(seconds=120), self.evidence())
@@ -875,7 +876,8 @@ class MeasuredCoverageTest(unittest.TestCase):
             ledger = self.ledger()
             ledger.complete("turn", NOW)
             self.reading(ledger, seconds, reset)
-            ledger.reconcile(NOW + datetime.timedelta(seconds=120), self.evidence())
+            ledger.reconcile(NOW + datetime.timedelta(seconds=120),
+                             self.evidence())
             self.assertEqual(ledger.reserved("measured"), 2)
 
     def test_a_repeated_completion_cannot_move_the_recorded_end_earlier(self):
@@ -1081,7 +1083,7 @@ class MeasurementTest(unittest.TestCase):
                           body["samples"]], [120, 180])
         self.assertEqual(body["samples"][0]["observed_at"], at(3).isoformat())
 
-    def test_unstamped_incomplete_and_invalid_claude_usage_is_not_evidence(self):
+    def test_unstamped_incomplete_or_invalid_claude_usage_is_no_evidence(self):
         for events in ([self.result(1_000_000)],
                        [self.stamp("start", 1), self.result(1_000_000)],
                        [self.result(1_000_000), self.stamp("end", 3)],

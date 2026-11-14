@@ -588,9 +588,10 @@ AttributeError: 'Ledger' object has no attribute 'complete'
 ```
 
 The integration test
-`ReservationTest.test_covered_completion_releases_headroom_inside_the_admission_lock`
-checks that completion alone still refuses a new charge, then a covering
-meter plus evidence admits exactly the available point. Direct tests cover
+`ReservationTest.test_covered_completion_releases_headroom_inside_the_lock`
+(named `..._inside_the_admission_lock` in the captures) checks that
+completion alone still refuses a new charge, then a covering meter plus
+evidence admits exactly the available point. Direct tests cover
 unmeasured pools, invalid/future evidence, wrong-window and future meters,
 and duplicate completion. The non-Claude caller also now names the producer's
 `turn/cold` job kind; otherwise its own samples never priced its turns

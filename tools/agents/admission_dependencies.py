@@ -20,8 +20,9 @@ def worker_routes(chains, roles, pools_of_model):
         if role is None:
             raise ValueError("unknown worker role: " + name)
         for model in role.models + role.non_deciding:
-            row = result.setdefault(model, {"model": model, "roles": [],
-                "pools": sorted({pool["name"] for pool in pools_of_model(model)})})
+            pools = sorted({pool["name"] for pool in pools_of_model(model)})
+            row = result.setdefault(
+                model, {"model": model, "roles": [], "pools": pools})
             if name not in row["roles"]:
                 row["roles"].append(name)
     return [result[model] for model in sorted(result)]
@@ -82,7 +83,8 @@ def joint_supply(pools, history, costs, now, ending, service_seconds, *,
             missing.append("invalid current quota envelope for " + name)
             continue
         if pool.get("reserve", 0):
-            missing.append("dynamic reserve needs a supply envelope for " + name)
+            missing.append(
+                "dynamic reserve needs a supply envelope for " + name)
             continue
         available = max(0, target - row["used_pct"] - held.get(name, 0))
         if cost > available and reset >= ending:

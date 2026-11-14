@@ -887,8 +887,9 @@ class CollectPoolsTest(Fixture):
         state = self.write(os.path.join(sessions, "foreman-20.session.json"),
                            json.dumps({"model": "test/model",
                                        "backend": "opencode"}))
-        stamp = lambda seconds_before: int(
-            (NOW.timestamp() - seconds_before) * 1000)
+        def stamp(seconds_before):
+            return int((NOW.timestamp() - seconds_before) * 1000)
+
         self.write(state + ".turns.jsonl", "\n".join(json.dumps(event) for
             event in ({"type": "dcfs_turn", "event": "start",
                        "timestamp": stamp(HOUR + 1800)},
