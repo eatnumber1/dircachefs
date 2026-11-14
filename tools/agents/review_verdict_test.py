@@ -5,11 +5,13 @@ land makes of them, and the Reviewed-By trailers built from them."""
 import io
 import json
 import os
+import random
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
 
-from lane_fixture import commit, git, write
+from lane_fixture import GIT_IDENTITY, commit, git, write
 import review_verdict
 import slice_score
 
@@ -1966,6 +1968,99 @@ class MechanicalCarryTest(Repo):
         self.assertEqual((code, err.getvalue()), (0, ""))
         self.assertIn("carried mechanically (disjoint hunks) from %s"
                       % self.reviewed[:12], out.getvalue())
+
+
+class RandomCarryTest(Repo):
+    """A carried verdict never covers changed code (F856): random edits of
+    one-line changes on the branch and on main, then the rebase. Whatever
+    the draw, the verdicts carry exactly when main's change keeps clear of
+    the branch's changed lines (and their context window) in the same file,
+    and a carry reproduces the tree of the rebase. The seed of a failing
+    draw is in the failure message: SEEDS replays it."""
+
+    SEEDS = range(20261113, 20261113 + 40)
+    FILES = ("docs/a.txt", "docs/b.txt", "formal/m.tla")
+    TEXT = "".join("line %d\n" % n for n in range(1, 31))
+
+    def draw(self, rng):
+        """{file: set of lines}."""
+        edits = {}
+        for name in rng.sample(self.FILES, rng.randint(1, 2)):
+            edits[name] = set(rng.sample(range(1, 31), rng.randint(1, 3)))
+        return edits
+
+    def apply(self, edits, who):
+        for name, lines in sorted(edits.items()):
+            text = self.TEXT.splitlines(keepends=True)
+            for n in lines:
+                text[n - 1] = "%s changed line %d\n" % (who, n)
+            commit(self.repo, "1.4: %s edits %s" % (who, name), name=name,
+                   text="".join(text))
+
+    def clear(self, mine, theirs):
+        """Whether no line main changed is within CONTEXT_LINES of one the
+        branch changed, in the same file."""
+        return all(abs(a - b) > review_verdict.CONTEXT_LINES
+                   for name in set(mine) & set(theirs)
+                   for a in mine[name] for b in theirs[name])
+
+    def scenario(self, seed):
+        rng = random.Random(seed)
+        git(self.repo, "checkout", "-q", "-B", "main", self.start)
+        git(self.repo, "checkout", "-q", "-B", "work")
+        mine, theirs = self.draw(rng), self.draw(rng)
+        self.apply(mine, "branch")
+        reviewed = git(self.repo, "rev-parse", "HEAD")
+        git(self.repo, "checkout", "-q", "main")
+        self.apply(theirs, "main")
+        git(self.repo, "checkout", "-q", "work")
+        self.dashboard = os.path.join(self.tmp, "dashboard-%d" % seed)
+        self.recorded(commit_id=reviewed)
+        self.style(commit_id=reviewed)
+        rebased = subprocess.run(
+            ["git", "-C", self.repo, "rebase", "-q", "main"],
+            capture_output=True, text=True,
+            env={**os.environ, **GIT_IDENTITY})
+        if rebased.returncode != 0:
+            # The same line on both sides: git itself stops it.
+            git(self.repo, "rebase", "--abort")
+            return None
+        tip = git(self.repo, "rev-parse", "HEAD")
+        problem, _ = review_verdict.judge(self.repo, self.dashboard, tip,
+                                          "main")
+        return mine, theirs, reviewed, tip, problem
+
+    def setUp(self):
+        super().setUp()
+        self.tmp = os.path.dirname(self.repo)
+        git(self.repo, "checkout", "-q", "main")
+        for name in self.FILES:
+            commit(self.repo, "1.3: " + name, name=name, text=self.TEXT)
+        self.start = git(self.repo, "rev-parse", "HEAD")
+
+    def test_verdicts_carry_exactly_when_main_keeps_clear_of_the_delta(self):
+        carried = refused = 0
+        for seed in self.SEEDS:
+            with self.subTest(seed=seed):
+                result = self.scenario(seed)
+                if result is None:
+                    continue
+                mine, theirs, reviewed, tip, problem = result
+                why = "seed %d: branch %s, main %s: %s" % (
+                    seed, mine, theirs, problem)
+                if self.clear(mine, theirs):
+                    carried += 1
+                    self.assertIsNone(problem, why)
+                    self.assertTrue(review_verdict.reproduces(
+                        self.repo, git(self.repo, "merge-base", "main",
+                                       reviewed), "main", reviewed, tip),
+                                    why)
+                else:
+                    refused += 1
+                    self.assertIsNotNone(problem, why)
+        # The draws must exercise both sides, or the test proves nothing.
+        self.assertGreater(carried, 3)
+        self.assertGreater(refused, 3)
 
 
 class TrailersTest(Repo):
