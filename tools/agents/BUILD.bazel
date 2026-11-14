@@ -1466,7 +1466,10 @@ py_test(
     size = "small",
     # The gate is a fake that only records its calls, so the tests make their
     # repositories and run in seconds; merge_lane_test, whose gates are the
-    # real ones, is the test here that needs a longer timeout.
+    # real ones, is the test here that needs a longer timeout. Still, the file
+    # takes about 55 s alone, so a presubmit under load passed the default 60 s
+    # (F856: the land presubmit timed out): moderate.
+    timeout = "moderate",
     srcs = ["land_test.py"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [

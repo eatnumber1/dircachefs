@@ -4,6 +4,7 @@ land makes of them, and the Reviewed-By trailers built from them."""
 
 import io
 import json
+import math
 import os
 import random
 import subprocess
@@ -2002,15 +2003,16 @@ class RandomCarryTest(Repo):
                    text="".join(text))
 
     def clear(self, mine, theirs):
-        """Whether no line main changed is within CONTEXT_LINES of one the
+        """Whether no line main changed is within CONTEXT of one the
         branch changed, in the same file."""
         return self.nearest(mine, theirs) > self.CONTEXT
 
     def nearest(self, mine, theirs):
         """The least distance between a line main changed and one the branch
-        changed in the same file (no limit when no file is shared)."""
+        changed in the same file (infinite when no file is shared)."""
         return min((abs(a - b) for name in set(mine) & set(theirs)
-                    for a in mine[name] for b in theirs[name]), default=99)
+                    for a in mine[name] for b in theirs[name]),
+                   default=math.inf)
 
     def scenario(self, seed):
         rng = random.Random(seed)

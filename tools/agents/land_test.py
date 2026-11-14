@@ -1798,6 +1798,8 @@ class RandomFollowupsTest(unittest.TestCase):
         return main, main_single, branch, single, issued
 
     def problem(self, seed):
+        """(land's answer, whether the rule refuses, main's rows the branch
+        lost, a line naming the draw) for the draw of `seed`."""
         rng = random.Random(seed)
         main, main_single, branch, single, issued = self.draw(rng)
         tmp = tempfile.TemporaryDirectory()
@@ -1836,7 +1838,7 @@ class RandomFollowupsTest(unittest.TestCase):
                 refusals += refused
                 lands += not refused
                 for n in lost:
-                    self.assertIn("F%d" % n, problem, why)
+                    self.assertRegex(problem, r"\bF%d\b" % n, why)
         # The draws must reach both answers, or the test proves nothing.
         self.assertGreater(refusals, 5)
         self.assertGreater(lands, 5)
