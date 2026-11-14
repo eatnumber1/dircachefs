@@ -677,3 +677,61 @@ zero-window service), dependency-derived coordinator reservations and
 expiring-work claims, then production. The earlier categorical prohibition
 of reservations is superseded for measured dependency-derived reservations;
 fixed class shares remain excluded. GATE is still after that chunk.
+
+## Dependency funding reference extension (Main 385-389)
+
+The broader `git diff 565d5cd23 -- formal/ tools/` was inspected from this
+lane; the gate checkout was not accessed. It adds the previously described
+admission models and tooling, plus the diagnostic ratchet. It supplies no
+evidence that an admission model is run inside `trace_gate_test`; the saved
+dependency comparison still answers that question. No causal timeout claim
+is added by the broader diff.
+
+This chunk is the requested **model-first** part of the dependency work.
+`formal/admission_dependency_reference.tla` extends the existing P1/P2
+oracle, with four tiny cells and two counterexample mutations. The original
+reference genuinely failed the new co-drawn physical-safety assertion before
+the fix (`dependency-joint-red-detail.log`). The base reference now debits
+all `Draws(job, route)` meters, while preserving singleton behavior for its
+older fixtures. Greedy coordinator spend strands otherwise reachable future
+zero-window supply and fails P1; a short-only supply calculation claims and
+reserves unreachable quota when the co-drawn longer meter is depleted.
+
+The independent worker-supply calculation enforces each meter's own windows
+and shared job occupancy, but excludes the coordinator's resource so a full
+coordinator pool cannot hide the breach. Funding is the symbolic measured
+ratio input times the joint supply that still needs coordinator turns before
+the coordinator reset. Already-funded work is credited against that same
+supply, avoiding duplicate funding for interchangeable work. Claims carry
+the current worker window's priority/expiry; future instantaneous service
+can require funding even though it cannot donate an expiry across ticks.
+Derived breach records name both pools. `formal/README-admission-quota-reference.md`
+maps the checked properties and explicit scope.
+
+The ratio is a fixture input, not a new production estimate: this bounded
+oracle has one homogeneous profile, equal worker ranks, one distinct turn
+per normalized unit, and known finite demand/deadlines. It is not a proof
+for shared prerequisite amortization, competing profiles, unknown arrivals
+or unbounded continuous service. No production reservation is created by
+this commit. Production still needs role/model-chain discovery, cited
+per-profile coordination cost measurements, conditional supply/service
+envelopes, shrinking durable reservations, claims and stranded-pool reports.
+Unmeasured cost or service must remain reported uncertainty, not an invented
+fixed share or wait constant.
+
+Final formal/inbox/accounting aggregate: 729 targets pass (8 executed on
+the final invocation), in
+`dependency-final-suite.log`. An additional red exposed closure-only priority
+inheritance from blocked workers (`dependency-inheritance-red-detail.log`):
+the extension now uses the same joint-reachability oracle for priority donors.
+Its `NoUnreachableInheritance` assertion checks the depleted-pool case.
+The targeted model
+run and its red/counterexample captures are adjacent. The tooling capture is
+`dependency-final-tools.log`. No gate checkout, deployment or GATE occurred.
+Coder checklist: red-first independent safety check and both mutation traces
+retained; host TLC is the existing formal-test pattern; no runtime timer,
+retry, statistical estimator, policy constant, test weakening or coverage
+baseline change. The fixture enumeration removes only impossible
+arrival/deadline/route choices and unobservable unscheduled-route duplicates,
+not legal schedules in the stated fixture. Delegated: none; no delegation
+lane assigned.

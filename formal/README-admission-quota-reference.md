@@ -13,10 +13,14 @@ costs. Every pool has the same quota model. `WindowLength` is a natural
 number; positive windows replenish at their period boundaries. A zero
 window supplies an instantaneous opportunity at each modeled instant;
 launch microsteps consume it before time advances. No division by zero,
-special paid/free admission class, reserved share, age promotion or chosen
-wait constant is used.
+special paid/free admission class, fixed class share, age promotion or chosen
+wait constant is used. Main 386 permits reservations derived from dependency
+funding requirements, described below; it supersedes the earlier blanket
+prohibition on reservations.
 
-Costs are charged to the actual route at launch, including prerequisites.
+Costs are charged at launch to every pool in `Draws(job, route)`, including
+prerequisites. The default is the singleton route; a model drawing both a
+weekly and monthly meter charges both, not one alternative meter.
 Dependencies can cross pools. The reference can move flexible work to
 another eligible pool so that pinned work also fits; it does not prove
 each pool's feasibility independently and assume the results coexist.
@@ -79,3 +83,63 @@ These bounded cells distinguish P1 from P2; they are not a machine-checked
 unbounded theorem over all arrivals, windows or physical cost processes.
 Consumption throughout service, rather than at launch, remains an explicit
 production-correspondence obligation for instantaneous quota streams.
+
+## Dependency-derived funding and joint supply (Main 385-387)
+
+`admission_dependency_reference.tla` extends this finite oracle with a worker
+model that draws on multiple pools, and the coordinator turns needed to use
+its supply. `JointSpent` is independent of the base admission predicates.
+The original singleton-route reference failed `JointPhysicalSafety` by
+launching a worker whose co-drawn longer-window pool was depleted:
+
+```capture=docs/plan/notes/f941-admission-service/captures/dependency-joint-red-detail.log
+Error: Invariant JointPhysicalSafety is violated.
+```
+
+`SupplyPlans` checks one joint worker schedule against every co-drawn pool's
+own epochs and slot constraints. It does not add the apparent supplies of
+separate meters. Its worker-supply oracle deliberately omits coordinator
+resources: otherwise exhausting the coordinator would conceal stranded
+worker supply. It still obeys worker arrivals and the fixture's opportunity
+deadlines. The maximum spendable supply before the coordinator resets thus
+reflects the limiting co-drawn quota and every replenishment before that
+reset. A depleted longer meter yields no worker claim or reservation even
+when a shorter meter still has quota.
+
+`ReservedCoordinatorPoints` is that supply's additional funding requirement
+times the input `CoordinatorPointsPerUnit`. Already-funded work can use the
+same supply: among maximal joint-spend plans the oracle counts the minimum
+additional funding, not a second reservation for interchangeable work.
+`ReservationMatchesJointSupply`, `ReservationFits` and
+`NoReserveAfterHorizon` check the derived amount as funding is consumed and
+opportunities are spent or expire. `NoUnreachableClaim` rejects phantom
+claims and reservations from co-drawn-blocked supply. `DependencyBreaches`
+names both pools and the stranded points; `StrandingIsReported` and
+`NoFalseStranding` check its accounting. `PriorityInherited` remains the
+prerequisite-rank property; current-window claims carry the worker rank and
+expiry. A zero-window claim cannot cross ticks, but its future service can
+require advance coordinator funding (`FutureSupplyNeedsFunding`).
+
+The extension also filters priority donors through the same joint supply
+oracle (`DependencyPriority`). Suppressing claim objects alone was not enough:
+the base closure-only inheritance still donated blocked workers' rank.
+`NoUnreachableInheritance` failed in the depleted-pool initial state before
+that filter; its red is `dependency-inheritance-red-detail.log`. This changes
+only the extension's overridden priority calculation, not the older fixtures'
+default closure model.
+
+Four cells check instantaneous supply, two replenishing shorter windows,
+a binding longer-window cap, and a depleted longer-window cap. The
+`greedy-coordinator` mutation spends coordinator quota on unrelated work and
+must fail `P1Conservation`; the `short-only` mutation must fail
+`NoUnreachableClaim`. Captures are `dependency-greedy-counterexample.log` and
+`dependency-unreachable-counterexample.log` under the F941 notes directory.
+
+Scope: this is an offline finite reference, not the production reservation
+algorithm. Each cell has one homogeneous worker-model profile, normalized
+unit spend, equal worker rank and one distinct prerequisite turn per worker
+unit. Its symbolic ratio equals the fixture coordinator cost; no production
+ratio, service rate or numerical reserve was estimated. Shared prerequisites,
+competing profiles, unknown arrivals and continuous-time consumption need
+broader envelopes. Zero windows are discrete instantaneous service
+opportunities, not a claim that every idle instant has runnable demand.

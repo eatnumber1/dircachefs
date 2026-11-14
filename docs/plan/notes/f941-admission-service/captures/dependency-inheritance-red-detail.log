@@ -1,0 +1,50 @@
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //formal:admission_dependency_reference_blocked_test
+-----------------------------------------------------------------------------
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 91 and seed -2309573332243442396 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 30] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3155/execroot/_main/_tmp/62d420af1ba787448efe8176e0e3b376/tlc/MC_admission_dependency_reference.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3155/execroot/_main/_tmp/62d420af1ba787448efe8176e0e3b376/tlc/admission_dependency_reference.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3155/execroot/_main/_tmp/62d420af1ba787448efe8176e0e3b376/tlc/admission_quota_reference.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3155/execroot/_main/_tmp/62d420af1ba787448efe8176e0e3b376/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3155/execroot/_main/_tmp/62d420af1ba787448efe8176e0e3b376/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3155/execroot/_main/_tmp/62d420af1ba787448efe8176e0e3b376/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3155/execroot/_main/_tmp/62d420af1ba787448efe8176e0e3b376/tmp/TLC.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3155/execroot/_main/_tmp/62d420af1ba787448efe8176e0e3b376/tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module admission_quota_reference
+Semantic processing of module admission_dependency_reference
+Semantic processing of module MC_admission_dependency_reference
+Starting... (2026-11-14 19:49:57)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Error: Invariant NoUnreachableInheritance is violated by the initial state:
+/\ routes = ( "coordinate-a" :> "coordinator" @@
+  "coordinate-b" :> "coordinator" @@
+  "worker-a" :> "coordinator" @@
+  "worker-b" :> "coordinator" @@
+  "unrelated" :> "coordinator" )
+/\ now = 0
+/\ starts = ( "coordinate-a" :> -1 @@
+  "coordinate-b" :> -1 @@
+  "worker-a" :> -1 @@
+  "worker-b" :> -1 @@
+  "unrelated" :> -1 )
+/\ plan = ( "coordinate-a" :> [pool |-> "coordinator", at |-> -1] @@
+  "coordinate-b" :> [pool |-> "coordinator", at |-> 2] @@
+  "worker-a" :> [pool |-> "coordinator", at |-> -1] @@
+  "worker-b" :> [pool |-> "coordinator", at |-> -1] @@
+  "unrelated" :> [pool |-> "coordinator", at |-> 0] )
+/\ dispatchedPriority = ( "coordinate-a" :> 0 @@
+  "coordinate-b" :> 0 @@
+  "worker-a" :> 0 @@
+  "worker-b" :> 0 @@
+  "unrelated" :> 0 )
+
+Finished in 01s at (2026-11-14 19:49:58)
+tlc_test: TLC exited with status 12
+tlc_test: FAIL: expected TLC to find no error

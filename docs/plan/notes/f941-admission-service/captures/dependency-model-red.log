@@ -1,0 +1,12 @@
+FAIL: //formal:admission_dependency_reference_blocked_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_dependency_reference_blocked_test/test.log)
+//formal:admission_dependency_reference_test                             PASSED in 2.4s
+    PASSED  .formal/admission_dependency_reference_test.sh (0.0s)
+//formal:known_bug_admission_dependency_greedy_test                      PASSED in 2.3s
+    PASSED  .formal/known_bug_admission_dependency_greedy_test.sh (0.0s)
+//formal:known_bug_admission_dependency_short_only_test                  PASSED in 2.0s
+    PASSED  .formal/known_bug_admission_dependency_short_only_test.sh (0.0s)
+//formal:admission_dependency_reference_blocked_test                     FAILED in 2.2s
+    ERROR   .formal/admission_dependency_reference_blocked_test.sh (0.0s)
+Test cases: finished with 3 passing, 0 skipped and 1 failing out of 4 test cases
+
+Executed 4 out of 4 tests: 3 tests pass and 1 fails locally.

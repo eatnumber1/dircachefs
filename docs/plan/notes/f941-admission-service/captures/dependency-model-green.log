@@ -1,0 +1,25 @@
+//formal:admission_dependency_reference_blocked_test                     PASSED in 2.2s
+    PASSED  .formal/admission_dependency_reference_blocked_test.sh (0.0s)
+//formal:admission_dependency_reference_joint_test                       PASSED in 2.8s
+    PASSED  .formal/admission_dependency_reference_joint_test.sh (0.0s)
+//formal:admission_dependency_reference_test                             PASSED in 2.1s
+    PASSED  .formal/admission_dependency_reference_test.sh (0.0s)
+//formal:admission_dependency_reference_windows_test                     PASSED in 2.3s
+    PASSED  .formal/admission_dependency_reference_windows_test.sh (0.0s)
+//formal:admission_quota_reference_routes_test                           PASSED in 2.1s
+    PASSED  .formal/admission_quota_reference_routes_test.sh (0.0s)
+//formal:admission_quota_reference_scarce_test                           PASSED in 1.9s
+    PASSED  .formal/admission_quota_reference_scarce_test.sh (0.0s)
+//formal:admission_quota_reference_test                                  PASSED in 2.4s
+    PASSED  .formal/admission_quota_reference_test.sh (0.0s)
+//formal:admission_quota_reference_unit_test                             PASSED in 2.5s
+    PASSED  .formal/admission_quota_reference_unit_test.sh (0.0s)
+//formal:admission_quota_reference_zero_test                             PASSED in 2.7s
+    PASSED  .formal/admission_quota_reference_zero_test.sh (0.0s)
+//formal:known_bug_admission_dependency_greedy_test                      PASSED in 1.9s
+    PASSED  .formal/known_bug_admission_dependency_greedy_test.sh (0.0s)
+//formal:known_bug_admission_dependency_short_only_test                  PASSED in 1.9s
+    PASSED  .formal/known_bug_admission_dependency_short_only_test.sh (0.0s)
+Test cases: finished with 11 passing, 0 skipped and 0 failing out of 11 test cases
+
+Executed 11 out of 11 tests: 11 tests pass.

@@ -35,6 +35,42 @@ MODEL = [
 # Horizon-aware admission: expected counterexamples precede policy changes.
 [
     tlc_test(
+        name = "admission_dependency_reference%s_test" % suffix,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_admission_dependency_reference%s.cfg" % suffix,
+        spec = "MC_admission_dependency_reference.tla",
+        srcs = [
+            "admission_dependency_reference.tla",
+            "admission_quota_reference.tla",
+        ],
+    )
+    for suffix in ["", "_blocked", "_joint", "_windows"]
+]
+
+[
+    tlc_test(
+        name = "known_bug_admission_dependency_%s_test" % mutation,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/admission_dependency_%s.cfg" % mutation,
+        spec = "MC_admission_dependency_reference.tla",
+        srcs = [
+            "admission_dependency_reference.tla",
+            "admission_quota_reference.tla",
+        ],
+        expect_violation = "Invariant %s is violated" % invariant,
+    )
+    for mutation, invariant in {
+        "greedy": "P1Conservation",
+        "short_only": "NoUnreachableClaim",
+    }.items()
+]
+
+[
+    tlc_test(
         name = "admission_meter_coverage%s_test" % suffix,
         resources = "small",
         size = "small",

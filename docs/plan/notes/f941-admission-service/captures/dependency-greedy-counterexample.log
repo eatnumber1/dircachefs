@@ -1,0 +1,171 @@
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //formal:known_bug_admission_dependency_greedy_test
+-----------------------------------------------------------------------------
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 50 and seed -2733988154423718347 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 30] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3016/execroot/_main/_tmp/5af812ee11e6d25a12e08b5442d2bb13/tlc/MC_admission_dependency_reference.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3016/execroot/_main/_tmp/5af812ee11e6d25a12e08b5442d2bb13/tlc/admission_dependency_reference.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3016/execroot/_main/_tmp/5af812ee11e6d25a12e08b5442d2bb13/tlc/admission_quota_reference.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3016/execroot/_main/_tmp/5af812ee11e6d25a12e08b5442d2bb13/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3016/execroot/_main/_tmp/5af812ee11e6d25a12e08b5442d2bb13/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3016/execroot/_main/_tmp/5af812ee11e6d25a12e08b5442d2bb13/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3016/execroot/_main/_tmp/5af812ee11e6d25a12e08b5442d2bb13/tmp/TLC.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3016/execroot/_main/_tmp/5af812ee11e6d25a12e08b5442d2bb13/tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module admission_quota_reference
+Semantic processing of module admission_dependency_reference
+Semantic processing of module MC_admission_dependency_reference
+Starting... (2026-11-14 19:39:45)
+Computing initial states...
+Computed 2 initial states...
+Finished computing initial states: 3 distinct states generated at 2026-11-14 19:39:46.
+Error: Invariant P1Conservation is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ routes = ( "coordinate-a" :> "coordinator" @@
+  "coordinate-b" :> "coordinator" @@
+  "worker-a" :> "coordinator" @@
+  "worker-b" :> "coordinator" @@
+  "unrelated" :> "coordinator" )
+/\ now = 0
+/\ starts = ( "coordinate-a" :> -1 @@
+  "coordinate-b" :> -1 @@
+  "worker-a" :> -1 @@
+  "worker-b" :> -1 @@
+  "unrelated" :> -1 )
+/\ plan = ( "coordinate-a" :> [pool |-> "coordinator", at |-> -1] @@
+  "coordinate-b" :> [pool |-> "coordinator", at |-> -1] @@
+  "worker-a" :> [pool |-> "coordinator", at |-> -1] @@
+  "worker-b" :> [pool |-> "coordinator", at |-> -1] @@
+  "unrelated" :> [pool |-> "coordinator", at |-> 0] )
+/\ dispatchedPriority = ( "coordinate-a" :> 0 @@
+  "coordinate-b" :> 0 @@
+  "worker-a" :> 0 @@
+  "worker-b" :> 0 @@
+  "unrelated" :> 0 )
+
+State 2: <Launch line 100, col 5 to line 105, col 30 of module admission_quota_reference>
+/\ routes = ( "coordinate-a" :> "coordinator" @@
+  "coordinate-b" :> "coordinator" @@
+  "worker-a" :> "coordinator" @@
+  "worker-b" :> "coordinator" @@
+  "unrelated" :> "coordinator" )
+/\ now = 0
+/\ starts = ( "coordinate-a" :> -1 @@
+  "coordinate-b" :> -1 @@
+  "worker-a" :> -1 @@
+  "worker-b" :> -1 @@
+  "unrelated" :> 0 )
+/\ plan = ( "coordinate-a" :> [pool |-> "coordinator", at |-> -1] @@
+  "coordinate-b" :> [pool |-> "coordinator", at |-> -1] @@
+  "worker-a" :> [pool |-> "coordinator", at |-> -1] @@
+  "worker-b" :> [pool |-> "coordinator", at |-> -1] @@
+  "unrelated" :> [pool |-> "coordinator", at |-> 0] )
+/\ dispatchedPriority = ( "coordinate-a" :> 0 @@
+  "coordinate-b" :> 0 @@
+  "worker-a" :> 0 @@
+  "worker-b" :> 0 @@
+  "unrelated" :> 3 )
+
+State 3: <Tick line 107, col 5 to line 110, col 61 of module admission_quota_reference>
+/\ routes = ( "coordinate-a" :> "coordinator" @@
+  "coordinate-b" :> "coordinator" @@
+  "worker-a" :> "coordinator" @@
+  "worker-b" :> "coordinator" @@
+  "unrelated" :> "coordinator" )
+/\ now = 1
+/\ starts = ( "coordinate-a" :> -1 @@
+  "coordinate-b" :> -1 @@
+  "worker-a" :> -1 @@
+  "worker-b" :> -1 @@
+  "unrelated" :> 0 )
+/\ plan = ( "coordinate-a" :> [pool |-> "coordinator", at |-> -1] @@
+  "coordinate-b" :> [pool |-> "coordinator", at |-> -1] @@
+  "worker-a" :> [pool |-> "coordinator", at |-> -1] @@
+  "worker-b" :> [pool |-> "coordinator", at |-> -1] @@
+  "unrelated" :> [pool |-> "coordinator", at |-> 0] )
+/\ dispatchedPriority = ( "coordinate-a" :> 0 @@
+  "coordinate-b" :> 0 @@
+  "worker-a" :> 0 @@
+  "worker-b" :> 0 @@
+  "unrelated" :> 3 )
+
+State 4: <Tick line 107, col 5 to line 110, col 61 of module admission_quota_reference>
+/\ routes = ( "coordinate-a" :> "coordinator" @@
+  "coordinate-b" :> "coordinator" @@
+  "worker-a" :> "coordinator" @@
+  "worker-b" :> "coordinator" @@
+  "unrelated" :> "coordinator" )
+/\ now = 2
+/\ starts = ( "coordinate-a" :> -1 @@
+  "coordinate-b" :> -1 @@
+  "worker-a" :> -1 @@
+  "worker-b" :> -1 @@
+  "unrelated" :> 0 )
+/\ plan = ( "coordinate-a" :> [pool |-> "coordinator", at |-> -1] @@
+  "coordinate-b" :> [pool |-> "coordinator", at |-> -1] @@
+  "worker-a" :> [pool |-> "coordinator", at |-> -1] @@
+  "worker-b" :> [pool |-> "coordinator", at |-> -1] @@
+  "unrelated" :> [pool |-> "coordinator", at |-> 0] )
+/\ dispatchedPriority = ( "coordinate-a" :> 0 @@
+  "coordinate-b" :> 0 @@
+  "worker-a" :> 0 @@
+  "worker-b" :> 0 @@
+  "unrelated" :> 3 )
+
+State 5: <Tick line 107, col 5 to line 110, col 61 of module admission_quota_reference>
+/\ routes = ( "coordinate-a" :> "coordinator" @@
+  "coordinate-b" :> "coordinator" @@
+  "worker-a" :> "coordinator" @@
+  "worker-b" :> "coordinator" @@
+  "unrelated" :> "coordinator" )
+/\ now = 3
+/\ starts = ( "coordinate-a" :> -1 @@
+  "coordinate-b" :> -1 @@
+  "worker-a" :> -1 @@
+  "worker-b" :> -1 @@
+  "unrelated" :> 0 )
+/\ plan = ( "coordinate-a" :> [pool |-> "coordinator", at |-> -1] @@
+  "coordinate-b" :> [pool |-> "coordinator", at |-> -1] @@
+  "worker-a" :> [pool |-> "coordinator", at |-> -1] @@
+  "worker-b" :> [pool |-> "coordinator", at |-> -1] @@
+  "unrelated" :> [pool |-> "coordinator", at |-> 0] )
+/\ dispatchedPriority = ( "coordinate-a" :> 0 @@
+  "coordinate-b" :> 0 @@
+  "worker-a" :> 0 @@
+  "worker-b" :> 0 @@
+  "unrelated" :> 3 )
+
+State 6: <Tick line 107, col 5 to line 110, col 61 of module admission_quota_reference>
+/\ routes = ( "coordinate-a" :> "coordinator" @@
+  "coordinate-b" :> "coordinator" @@
+  "worker-a" :> "coordinator" @@
+  "worker-b" :> "coordinator" @@
+  "unrelated" :> "coordinator" )
+/\ now = 4
+/\ starts = ( "coordinate-a" :> -1 @@
+  "coordinate-b" :> -1 @@
+  "worker-a" :> -1 @@
+  "worker-b" :> -1 @@
+  "unrelated" :> 0 )
+/\ plan = ( "coordinate-a" :> [pool |-> "coordinator", at |-> -1] @@
+  "coordinate-b" :> [pool |-> "coordinator", at |-> -1] @@
+  "worker-a" :> [pool |-> "coordinator", at |-> -1] @@
+  "worker-b" :> [pool |-> "coordinator", at |-> -1] @@
+  "unrelated" :> [pool |-> "coordinator", at |-> 0] )
+/\ dispatchedPriority = ( "coordinate-a" :> 0 @@
+  "coordinate-b" :> 0 @@
+  "worker-a" :> 0 @@
+  "worker-b" :> 0 @@
+  "unrelated" :> 3 )
+
+16 states generated, 16 distinct states found, 2 states left on queue.
+The depth of the complete state graph search is 6.
+The average outdegree of the complete state graph is 1 (minimum is 1, the maximum 1 and the 95th percentile is 1).
+Finished in 01s at (2026-11-14 19:39:46)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant P1Conservation is violated

@@ -26,6 +26,9 @@ Epoch(pool, time) == IF WindowLength[pool] = 0 THEN time
     ELSE time \div WindowLength[pool]
 WindowKeys == {<<pool, Epoch(pool, time)>> : pool \in Pools, time \in Times}
 Schedules == [Jobs -> [at : {-1} \cup Times, pool : Pools]]
+(* A route may debit several simultaneous meters (Main 387). Fixtures    *)
+(* override this operator for co-drawn pools; the default is one pool.    *)
+Draws(job, route) == {route}
 Scheduled(schedule) == {job \in Jobs : schedule[job].at >= 0}
 RECURSIVE Closure(_, _)
 Closure(job, seen) == IF job \in seen THEN {} ELSE {job} \cup
@@ -42,16 +45,18 @@ Sum(values, domain) == IF domain = {} THEN 0 ELSE
 Spent(schedule, pool, epoch) ==
     Sum([job \in Jobs |-> Cost[job][pool]],
         {job \in Scheduled(schedule) :
-            /\ schedule[job].pool = pool
+            /\ pool \in Draws(job, schedule[job].pool)
             /\ Epoch(pool, schedule[job].at) = epoch})
 Occupants(schedule, pool, time) == {job \in Scheduled(schedule) :
-    /\ schedule[job].pool = pool
+    /\ pool \in Draws(job, schedule[job].pool)
     /\ schedule[job].at <= time
     /\ time < schedule[job].at + Duration[job]}
 Feasible(schedule) ==
     /\ \A job \in Scheduled(schedule) :
         /\ Arrival[job] <= schedule[job].at
         /\ schedule[job].pool \in Eligible[job]
+        /\ Draws(job, schedule[job].pool) \subseteq Pools
+        /\ schedule[job].pool \in Draws(job, schedule[job].pool)
         /\ \A dep \in Depends[job] :
             /\ dep \in Scheduled(schedule)
             /\ schedule[dep].at + Duration[dep] <= schedule[job].at
