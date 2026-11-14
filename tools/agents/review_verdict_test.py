@@ -1979,6 +1979,10 @@ class RandomCarryTest(Repo):
     draw is in the failure message: SEEDS replays it."""
 
     SEEDS = range(20261113, 20261113 + 40)
+    # git's context window (the verdicts stand for a change this far from the
+    # branch's lines or farther); fixed here, so a change of the constant is
+    # a change of this test.
+    CONTEXT = 3
     FILES = ("docs/a.txt", "docs/b.txt", "formal/m.tla")
     TEXT = "".join("line %d\n" % n for n in range(1, 31))
 
@@ -2000,9 +2004,13 @@ class RandomCarryTest(Repo):
     def clear(self, mine, theirs):
         """Whether no line main changed is within CONTEXT_LINES of one the
         branch changed, in the same file."""
-        return all(abs(a - b) > review_verdict.CONTEXT_LINES
-                   for name in set(mine) & set(theirs)
-                   for a in mine[name] for b in theirs[name])
+        return self.nearest(mine, theirs) > self.CONTEXT
+
+    def nearest(self, mine, theirs):
+        """The least distance between a line main changed and one the branch
+        changed in the same file (no limit when no file is shared)."""
+        return min((abs(a - b) for name in set(mine) & set(theirs)
+                    for a in mine[name] for b in theirs[name]), default=99)
 
     def scenario(self, seed):
         rng = random.Random(seed)
@@ -2022,8 +2030,11 @@ class RandomCarryTest(Repo):
             capture_output=True, text=True,
             env={**os.environ, **GIT_IDENTITY})
         if rebased.returncode != 0:
-            # The same line on both sides: git itself stops it.
+            # Only a change on or next to a line of the branch conflicts: a
+            # draw that should carry never vanishes here.
             git(self.repo, "rebase", "--abort")
+            self.assertLessEqual(self.nearest(mine, theirs), 1,
+                                 "seed %d: %s" % (seed, rebased.stderr))
             return None
         tip = git(self.repo, "rev-parse", "HEAD")
         problem, _ = review_verdict.judge(self.repo, self.dashboard, tip,
@@ -2057,7 +2068,7 @@ class RandomCarryTest(Repo):
                                     why)
                 else:
                     refused += 1
-                    self.assertIsNotNone(problem, why)
+                    self.assertIn("context window", problem or "", why)
         # The draws must exercise both sides, or the test proves nothing.
         self.assertGreater(carried, 3)
         self.assertGreater(refused, 3)
