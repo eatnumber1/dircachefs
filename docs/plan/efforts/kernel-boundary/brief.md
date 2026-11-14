@@ -7,7 +7,7 @@ the [subject split](/docs/plan/notes/product-subject-split-2026-11-05.md)
 it early so that row F605, a failure on the reply path with its cause
 open, has a subject owner (Main's go to Brooks by message, 2026-11-07,
 recorded in the product index, row P7). Registered under Brooks; Lamport
-launches and tracks it, and admission paces it.
+launches and tracks it, and admission admits its work.
 
 ## Who and why
 

@@ -32,7 +32,7 @@ a local handoff file, not in the repository.
 - Routing: [route before dispatch](/docs/rules/process/route-before-dispatch.md),
   [model choice](/docs/rules/process/model-choice.md),
   [live quota](/docs/rules/process/live-quota-readings.md),
-  [pace Claude quota](/docs/rules/process/pace-claude-quota.md). Every worker,
+  [Claude quota](/docs/rules/process/pace-claude-quota.md). Every worker,
   survey and review goes through `model_chain.py pick`: free, then Yubaba,
   then agy, then Max. Embedding runs are CPU work through the Bazel gate and
   spend no model quota.

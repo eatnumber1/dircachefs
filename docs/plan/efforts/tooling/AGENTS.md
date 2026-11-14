@@ -22,7 +22,7 @@ running log is a local handoff file, not in the repository.
   [route before dispatch](/docs/rules/process/route-before-dispatch.md),
   [model choice](/docs/rules/process/model-choice.md),
   [live quota](/docs/rules/process/live-quota-readings.md),
-  [pace Claude quota](/docs/rules/process/pace-claude-quota.md),
+  [Claude quota](/docs/rules/process/pace-claude-quota.md),
   `docs/rules/orchestrator/chain-*.md`. Free routes first, then Yubaba, agy,
   Max; Opus on Max authors only protocol, formal-model, concurrency and
   guard steps; reviews follow [one quality

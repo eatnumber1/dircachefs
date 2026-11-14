@@ -140,9 +140,10 @@ identify subjects still awaiting a rule file, not additional ratified rules.
 3. Did you look for problems that should not exist?
    [find and fix problems](/docs/rules/orchestrator/find-and-fix-problems.md),
    [fix a repeated mistake now](/docs/rules/process/fix-repeated-mistakes-now.md)
-4. Is every perishable pool on its line, paced by admission?
+4. Is every perishable pool spent by its reset, held back only by its
+   ceiling, measured dependency holds and queued preferred work?
    [spend perishable quota](/docs/rules/process/spend-perishable-quota.md),
-   [pace Claude quota](/docs/rules/process/pace-claude-quota.md)
+   [Claude quota](/docs/rules/process/pace-claude-quota.md)
 5. Is any question to russ open for more than its limit?
    [needs russ list](/docs/rules/process/needs-russ-list.md)
 6. Did you look for mechanisms that are special cases of one model, and does

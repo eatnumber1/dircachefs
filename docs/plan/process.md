@@ -742,22 +742,18 @@ Bazel admission is always on: the gate has no switch (F214; see
 
   What stays:
 
-  - **Quota pacing** of Sonnet and Opus agents. The weekly budget is
-    spent, not hoarded, at a pace that lands near 100% at the reset (russ,
-    2026-10-10: "You don't need to avoid the quota limit at all costs. In
-    fact, if you _don't_ use it all it's basically wasted money for
-    credits. Just pace yourself."): divide what is left by the days left
-    and run as many Sonnet or Opus agents as that rate buys (at 16% with
-    six days left, about one busy Sonnet lane); near the end of the week
-    an unused remainder goes to queued work. The count of concurrently
-    running Sonnet or Opus agents is what the orchestrator limits
-    (2026-10-11, after the pace broke: 91% to 98% in one day), and an
-    interactive session with russ counts as one. Opus reviews follow [one
+  - **Quota is spent, not hoarded** (russ, 2026-10-10: "You don't need to
+    avoid the quota limit at all costs. In fact, if you _don't_ use it all
+    it's basically wasted money for credits. Just pace yourself."). What
+    holds it back is admission, by the
+    [Claude quota](/docs/rules/process/pace-claude-quota.md) rule: the
+    ceiling with russ's reserve, measured dependency holds and queued
+    preferred work; the daily rate and the count of concurrent Sonnet or
+    Opus agents this bullet set until F958 are gone. Opus reviews follow [one
     quality bar](/docs/rules/process/one-quality-bar.md), not the path;
     rules are front-loaded into
     dispatch prompts so a review is a check, not a second design pass; low
-    effort for mechanical work. A red push still gets fixed whatever the
-    pace.
+    effort for mechanical work. A red push still gets fixed.
   - **The per-lane `user.bazelrc` caps**: `--jobs=4`,
     `--local_test_jobs=2`, 20 GB of build memory and
     `--local_resources=cpu=4` for the build. They limit the width of one
@@ -1844,8 +1840,8 @@ its observability merged.
      Argon windows, the ChatGPT Plus and OpenCode Go windows and the free
      daily caps are the pools of 2026-11-01) as used percent, elapsed
      percent of its window and projected percent at reset, against spending
-     it by its reset without running out early (the Claude Max week's target
-     is in [pace Claude quota](/docs/rules/process/pace-claude-quota.md));
+     it by its reset without running out early (the Claude Max week's ceiling
+     and holds are in [Claude quota](/docs/rules/process/pace-claude-quota.md));
   2. when a pool drifts off plan in either direction (running out early, or
      heading to expire unspent), it messages every foreman with the routing
      change that fixes it and the orchestrator with one line per pool;
@@ -1866,11 +1862,14 @@ its observability merged.
   6. the dashboard's liveness collector computes that flag per foreman, and the
      NOW view shows it, so the check acts on a computed fact.
 
-  (Main's decision, 2026-11-07:) each pool runs on its line, paced by
-  admission (`tools/agents/admission.py`): for the Claude Max week the line
-  [pace Claude quota](/docs/rules/process/pace-claude-quota.md) sets, for the
-  others about 99% used at its reset. Its pacing is not a question for russ,
-  except as [when to notify russ](/docs/rules/process/push-notifications.md)
+  Each pool is spent by admission (`tools/agents/admission.py`, F941):
+  fit work is admitted unless the ceiling (each pool's `target` in
+  `pools.toml`; on the Claude week with russ's reserve and Thursday
+  ramp), a measured dependency reservation, or queued preferred work that
+  would be displaced before it expires holds the quota back
+  ([Claude quota](/docs/rules/process/pace-claude-quota.md)); there is no
+  pace line (F958, replacing Main's 2026-11-07 decision). Its spending is not
+  a question for russ, except as [when to notify russ](/docs/rules/process/push-notifications.md)
   says; Main checks it in the 3-hourly pass of the
   [orchestrator checklist](/docs/rules/checklist-orchestrator.md).
 - **The routing foreman routes; it does not report what waits** (russ,
@@ -1890,7 +1889,8 @@ its observability merged.
     admit it; tell the foreman through its inbox. Escalate to Main only when
     no route fits or a priority conflict needs deciding
     ([escalate to Main](/docs/rules/process/escalate-to-main.md)).
-  - **A perishable pool under pace while fit work waits is filled in the same
+  - **A perishable pool that would expire unspent while fit work waits is
+    filled in the same
     check**
     ([spend perishable quota](/docs/rules/process/spend-perishable-quota.md)).
   - **A liveness line reports what the routing foreman did** ("routed Milner
@@ -2305,37 +2305,50 @@ first.
   An outer deadline includes lock queue time and may abort a healthy queued
   Claude reader; the meter's own panel deadline starts after lock acquisition.
 - **The Claude plan is the scarce resource** (the orchestrator runs on it and
-  every coding agent does). Pace it so the week ends near 95%, never empty
-  before its reset. russ's own interactive use outside the project happens
-  throughout the week (russ, 2026-10-16: "save a little bit (maybe 5-10%?)
-  for unrelated interactive use", then "my interactive use will happen
-  throughout the week. That means as we get close to quota reset, you
-  should target getting closer to 100% (maybe 95%?)"). So the reserve for
-  him shrinks as the week runs out: the week's target is 95% at the reset,
-  and on each day the plan leaves (days left / 7) x 10% unspent for him, on
-  top of a reserve for red pushes that is released on the last day. Daily
-  budget = (95% - used - his reserve - red-push reserve) / days left.
-  **Thursday ramp (russ, 2026-10-18: "Since quotas reset on Friday, let's
-  ramp up spend on Thursday to try to get as close to 100% spent as possible
-  without going over. Don't worry about me doing out-of-band spend starting
-  on Thursday.")**, amended (2026-10-18, russ: "I don't actually think you can
-  effectively spend that slowly. Some of the items we have to do are big."):
-  the Monday to Wednesday daily targets (73.4, 76.8, 80.2) no longer apply.
-  The week overran (63% at 00:48 Sun, 83% at 12:50 Sun; the Sunday target was
-  70), so spend comes in lumps, one whole job at a time, each measured by a
-  live reading before and after it is dispatched: Mon, 17.2e's Opus re-review
-  and its fix round; Tue, 5.13's Sonnet review and merge; Wed, nothing new
-  (russ's use and red pushes only). The ceiling is about 91 at Wed end, then
-  the Thursday ramp to 97 and about 99 by the reset (Fri 01:00 PT). A Thursday
-  job starts only if its measured cost class fits what is left. From Thursday
-  on no reserve is kept for russ or for red pushes. Cause of the overrun: Opus
-  rounds on 22.5, 25.28b and 25.34 ran overnight with no pace check before
-  each dispatch.
-  russ, 2026-10-18 13:00 PT: 17.2e's Opus re-review runs now (started at 83%),
-  not Monday.
-  Measured cost class (2026-10-18, 17.2e round 3): an Opus re-review of a
-  mid-sized step: <1% of the weekly quota (83% before at 12:55, 83% after at
-  13:22). Use it to size the lumps above.
+  every coding agent does), and it is spent, never saved: russ, 2026-11-14,
+  "I'm not asking you to save quota. I'm asking you to spend it well."
+  Beside the physical checks (a pool's `concurrency` limit, model marks,
+  fresh readings, the API credit ledger), admission
+  (`tools/agents/admission.py`) holds it
+  back for three reasons, not by a daily budget:
+
+  - **russ's own interactive use** happens throughout the week (russ,
+    2026-10-16: "save a little bit (maybe 5-10%?) for unrelated interactive
+    use", then "my interactive use will happen throughout the week. That means
+    as we get close to quota reset, you should target getting closer to 100%
+    (maybe 95%?)"; 2026-10-18: "Since quotas reset on Friday, let's ramp up
+    spend on Thursday to try to get as close to 100% spent as possible
+    without going over. Don't worry about me doing out-of-band spend starting
+    on Thursday."). Until Thursday the ceiling is the pool's `target` (95%,
+    `pools.toml`) less his `reserve` (10 points, set in
+    `~/.config/dcfs/pools.toml`) times the share of the time left until
+    Thursday; from Thursday his reserve is gone and the ceiling is 99%, as
+    close to 100% as fits without reaching the hard limit. The week resets
+    Friday 00:00 PT now, so "Thursday" is read as the last 24 hours before the
+    reset (Main's reading of his words). No job passes the ceiling, a deciding
+    review included.
+  - **The coordinator turns other pools' work needs later in the week.**
+    Spending another pool needs turns of the coordinators above it, and
+    those run on Claude. That is a dependency, so the quota held for it
+    emerges from the dependency (russ, 2026-11-14: "The relationship should
+    emergently produce reserved quotas too, since we may need to save Max to
+    spend Yubaba later in the week"): each coordinator in a dispatch chain,
+    Main at its root (F941), holds its measured cost per job for the queued
+    dependent jobs that its workers' pools, and its own pool, can still run
+    before the reset; the holder itself may spend its hold. No share is
+    chosen.
+  - **Preferred work queued now.** Fit work is refused only when committed,
+    queued work earlier in russ's order of work
+    ([tests and tooling first](/docs/rules/process/tests-and-tooling-first.md))
+    would be displaced from the quota
+    before it expires (the scarcity witness, `admission_policy.py`).
+
+  Otherwise fit work is admitted (russ, 2026-11-14: "I view both free pools
+  and paid pools as the same kind of perishable quotas, just with different
+  windows. Both have work conservation properties."). The daily budget
+  formula, the Monday to Wednesday targets and the reserve for red pushes
+  this rule held until F958 are replaced by the three holds above; the
+  Thursday ramp stays, as the ceiling above.
   The orchestrator itself is the largest consumer: lean turns, hands-on work
   delegated, Opus implementers only for protocol, identity, oracle and
   security-relevant work, Sonnet for routine implementation, Haiku for

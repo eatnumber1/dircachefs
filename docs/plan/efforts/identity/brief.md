@@ -6,7 +6,7 @@ btime fix slices had merged (the trigger in the
 [subject split](/docs/plan/notes/product-subject-split-2026-11-05.md),
 "Order" 4; Main's go to Brooks by message, 2026-11-07, recorded in the
 product index, row P7). Registered under Brooks; Lamport launches and
-tracks it, and admission paces it.
+tracks it, and admission admits its work.
 
 ## Who and why
 

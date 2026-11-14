@@ -20,7 +20,7 @@ An index of links, not copies: each rule is homed in its rule file.
   2026-11-05: "Isn't Lamport supposed to be doing that?"); the mechanical
   liveness flag it will read is row F515
 - [Spend perishable quota](/docs/rules/process/spend-perishable-quota.md)
-- [Pace Claude quota](/docs/rules/process/pace-claude-quota.md)
+- [Claude quota](/docs/rules/process/pace-claude-quota.md)
 - [Live quota readings](/docs/rules/process/live-quota-readings.md)
 - [Delegate down](/docs/rules/process/delegate-down.md)
 - [Merge through merge_lane](/docs/rules/process/merge-through-merge-lane.md)

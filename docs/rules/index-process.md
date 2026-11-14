@@ -210,10 +210,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   adds it (russ, 2026-10-19; 2026-11-07: "we need a strong product before we add
   more product"). [process](/docs/rules/process/tests-and-tooling-first.md)
 - Parallelism and budget: no limit on the number of lanes or foremen running
-  (the Bazel gate holds the load); quota pacing and per-lane command caps stay
-  (russ, 2026-10-31); the per-foreman cap has ended, since its reason, machine
-  overload, is gone (russ, 2026-11-06).
-  [process](/docs/rules/process/parallelism-and-budget.md),
+  (the Bazel gate holds the load); per-lane command caps stay (russ,
+  2026-10-31); quota is held only as the Claude quota rule says (F958); the
+  per-foreman cap has ended, since its reason, machine overload, is gone (russ,
+  2026-11-06). [process](/docs/rules/process/parallelism-and-budget.md),
   [process](/docs/rules/process/resource-ready-work.md),
   [process](/docs/rules/process/pause-after-three-runs.md),
   [process](/docs/rules/process/push-points.md)
@@ -256,8 +256,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   not a bare `agy -p` (russ, 2026-10-19: "Make use of foreman a skill and put it
   in AGENTS.md."; "Use the foreman script instead of calling agy directly.").
   [process](/docs/rules/process/delegate-down.md)
-- Quota: read the pools live, pace the Claude plan, move read-only jobs off it
-  (russ, 2026-10-18). [process](/docs/rules/process/live-quota-readings.md),
+- Quota: read the pools live, hold the Claude plan only for russ's reserve,
+  dependencies and queued preferred work, move read-only jobs off it (russ,
+  2026-10-18; 2026-11-14).
+  [process](/docs/rules/process/live-quota-readings.md),
   [process](/docs/rules/process/pace-claude-quota.md),
   [process](/docs/rules/process/readonly-jobs-off-claude.md)
 - A research note lands only after `research_check.py` passes on it and a
@@ -300,19 +302,19 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   credits unless you have to.").
   [process](/docs/rules/process/non-perishable-credits.md)
 - Spend every kind of perishable quota before it expires; the routing foreman
-  tracks each pool's pacing and prompts every foreman and the orchestrator when
-  one drifts (russ, 2026-11-01: "set us up to spend every kind of perishable
-  quota before it expires"; "make sure that the foreman who manages routing is
-  aware that it needs to keep track of this, and prompt all the other foreman,
-  and you the orchestrator, when we're getting off track.").
+  tracks how each pool is spent and prompts every foreman and the orchestrator
+  when one drifts (russ, 2026-11-01: "set us up to spend every kind of
+  perishable quota before it expires"; "make sure that the foreman who manages
+  routing is aware that it needs to keep track of this, and prompt all the other
+  foreman, and you the orchestrator, when we're getting off track.").
   [process](/docs/rules/process/spend-perishable-quota.md)
 - In every scheduled check the routing foreman resolves each idle or quiet
   foreman that has fit queued work (routes it by model_chain from what is
   available now, admits it, tells it through its inbox) and fills a perishable
-  pool under pace while fit work waits; liveness lines say what it did; Main
-  hears only exceptions, among them no fitting route and a priority conflict
-  (escalate-to-main) (russ, 2026-11-05: "Isn't Lamport supposed to be doing
-  that?"). [process](/docs/rules/process/routing-duty.md)
+  pool that would expire unspent while fit work waits; liveness lines say what
+  it did; Main hears only exceptions, among them no fitting route and a priority
+  conflict (escalate-to-main) (russ, 2026-11-05: "Isn't Lamport supposed to be
+  doing that?"). [process](/docs/rules/process/routing-duty.md)
 - Main states priorities and the routing foreman admits work within each pool's
   budget by them; urgency changes the priorities, not the admission; Main's own
   dispatches on a budgeted pool are weighed against that budget too (russ,

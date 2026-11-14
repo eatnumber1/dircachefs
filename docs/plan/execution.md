@@ -12,7 +12,8 @@ merge); this file orders the steps.
   ([rule](/docs/rules/process/parallelism-and-budget.md)). Every lane's
   `user.bazelrc` still caps one command at `--jobs=4`, `--local_test_jobs=2`
   and 20 GB of build memory, and the build at `--local_resources=cpu=4`; the
-  quota pace limits how many Sonnet or Opus agents run, and the inode budget
+  quota holds of the Claude quota rule limit what Sonnet or Opus agents
+  spend, and the inode budget
   limits warm checkouts (three per foreman). A model-checking run counts its
   TLC workers against the gate like guest test slots. Watch for guest-test
   timeouts caused by contention; if they appear, the gate's capacity is wrong,

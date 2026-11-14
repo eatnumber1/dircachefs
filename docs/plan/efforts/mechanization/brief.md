@@ -75,4 +75,4 @@ russ's rule that tooling takes priority when it pulls its weight, this does.
   test first, reviewed by Backus. Waiting on Church: whether the step-number
   and long-line rules widen their scope (docstrings, F-number forms, `.cfg`,
   `.txt`, `.tla`, `.tsv`).
-- Max is paced for the whole week: batch turns, no polling.
+- Max is held only as the Claude quota rule says: batch turns, no polling.
