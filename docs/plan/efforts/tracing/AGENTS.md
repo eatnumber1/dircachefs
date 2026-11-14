@@ -14,7 +14,10 @@ Marker for a load check: FLOYD-INDEX-LOADED.
 | S1.2a | The flight stream library (frame format, decoder) | merged (a03202f5) | F498 |
 | S1.2b | The guest reader (drain per-CPU pages into frames) | merged (43ce4126) | F498 |
 | S1.2c | Two-boot file names: the file is named by the boot's log | merged (98ca33be) | F498 |
-| S1.2d | The init wait, the host keep step, the package-version and `uname -r` record, verdict tests and the time-limit kill | queued | F498 |
+| S1.2d1 | The recorder's setup and stats records | merged (42246e35, review fold 626ac0e4) | F498 |
+| S1.2d2 | The recorder program (`flight_recorder start`/`stop`), its init wiring, the `uname` record and the host stream check | merged (e69edff1) | F498 |
+| S1.2e | The recorder's `flush` command, the kill test (a hung child's `sched_switch` in the file of a run ended by `--kill-on`) and the sched_switch filter fix | merged (96b4b671) | F498 |
+| S1.2f | The host keep step by verdict, the on/off verdict test, the time-limit kill test, the package-version record, and the flight-recorder trace spec with its `gap: flight_recorder` line in `tools/repo_shape_models.txt` coming off (the design note keeps these in S1.2) | queued | F498 |
 | S2a | The request's `unique` published to the handlers and carried in `events::Request` | merged 839bed64 | F498 |
 | S2b | `unique` in the recorder's trace line and the real receive point marked | queued | F498 |
 | S3 | A non-fatal `trace_marker` sink; markers in order next to `fuse_request_send` | queued behind S2b | F498 |
