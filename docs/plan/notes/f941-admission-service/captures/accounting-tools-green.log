@@ -1,0 +1,8 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --config=fast //tools/...
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-14T06:02:55-08:00
+---
+
+Executed 23 out of 181 tests: 181 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

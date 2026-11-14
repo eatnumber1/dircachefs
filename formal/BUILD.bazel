@@ -33,6 +33,30 @@ MODEL = [
 ] + DCFS_MODULES
 
 # Horizon-aware admission: expected counterexamples precede policy changes.
+[
+    tlc_test(
+        name = "admission_reservation_ledger%s_test" % suffix,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_admission_reservation_ledger%s.cfg" % suffix,
+        spec = "MC_admission_reservation_ledger.tla",
+        srcs = ["admission_reservation_ledger.tla"],
+    )
+    for suffix in ["", "_zero", "_unit"]
+]
+
+tlc_test(
+    name = "known_bug_admission_reservation_newer_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_reservation_newer.cfg",
+    spec = "MC_admission_reservation_ledger.tla",
+    srcs = ["admission_reservation_ledger.tla"],
+    expect_violation = "Invariant CeilingSafe is violated",
+)
+
 tlc_test(
     name = "known_bug_admission_quota_withhold_test",
     resources = "small",

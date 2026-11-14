@@ -7,6 +7,9 @@
         [--running-from-proc ROOT [--exclude-pid PID ...]] [--queued JSON]
         [--pools FILE] [--history FILE] [--now WHEN] [--availability FILE]
         [--deciding] [--api-ledger FILE] [--coordinator NAME [--classes FILE]]
+        [--cost-bound-points P] [--reservations FILE]
+        [--reservation-id ID] [--reservation-owner OWNER]
+    admission.py reservation-report [--reservations FILE] [--now WHEN]
 
 With --model, a live model_chain mark on the model's provider, on the model
 or on its variant refuses the job, named or picked; the provider's
@@ -42,6 +45,16 @@ admits a job only while fewer jobs run on its `providers` than that. A
 higher-priority job queued for the same pool goes first (lower number is
 higher; the same number, the older). The functions take plain values and read
 no file; main finds them. See README.md in this directory, "admission".
+
+Every successful metered admission also reserves a whole-job cost envelope
+under the shared ledger lock, including deciding and warm turns. Supply
+--cost-bound-points or job_cost_bound_points in each pool's config. Missing
+envelopes are no answer, never priced from a median rate. All provider
+coverage is uncertain (Main 374): hold charges until their own reset; newer
+meters do not release them. window_seconds = 0 retains no charge. The report
+shows the meter observations, conservative accounted points and hold events.
+This accounting change does not yet replace the old pace/class policy with
+the P1/P2 online decision.
 """
 
 import argparse
@@ -51,10 +64,12 @@ import json
 import os
 import statistics
 import sys
+import uuid
 
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import api_credit  # noqa: E402
+import admission_reservations  # noqa: E402
 import model_chain  # noqa: E402
 import priority_class  # noqa: E402
 
@@ -64,6 +79,7 @@ SHARES = priority_class.SHARES
 class_of = priority_class.class_of
 DEFAULT_RUNS = "~/.cache/dcfs/foreman-runs"
 DEFAULT_HISTORY = "~/.cache/dcfs-dashboard/pools_history.json"
+DEFAULT_RESERVATIONS = "~/.cache/dcfs/admission_reservations.json"
 PACED_KINDS = ("weekly", "monthly", "daily")
 DEFAULT_TARGET = 95
 # The names the claude backend takes besides claude-* ids (foreman.py,
@@ -386,6 +402,19 @@ def budget_refusal(pool, history, job, now):
         return ("the last reading of %s names no reset time, which is no "
                 "answer: refused" % name)
     ceiling = pool_target(pool, latest["resets"], now)
+    reserved = job.get("reserved_points", {}).get(name, 0.0)
+    cost_bound = job.get("cost_bounds", {}).get(name,
+                                              job.get("cost_bound_points"))
+    if (not admission_reservations.points(reserved)
+            or (cost_bound is not None
+                and not admission_reservations.points(cost_bound))):
+        return ("%s has invalid reservation points, which is no answer: refused"
+                % name)
+    if latest["used_pct"] + reserved + (cost_bound or 0.0) > ceiling:
+        return ("%s at %.1f%% plus %.2f reserved and %.2f job points exceeds "
+                "its ceiling of %.1f%%: refused"
+                % (name, latest["used_pct"], reserved, cost_bound or 0.0,
+                   ceiling))
     if latest["used_pct"] >= ceiling:
         return ("%s is at %.1f%%, at its ceiling of %.1f%% (the target "
                 "less the reserve): refused" % (name, latest["used_pct"],
@@ -395,14 +424,15 @@ def budget_refusal(pool, history, job, now):
         return None
     if pool.get("hold_over_pace"):
         line = pace_line(pool, latest["resets"], now)
-        if latest["used_pct"] > line:
+        if latest["used_pct"] + reserved > line:
             return ("%s is at %.1f%%, over its pace line of %.1f%% (the "
                     "target by the share of the period gone): refused"
-                    % (name, latest["used_pct"], line))
+                    % (name, latest["used_pct"] + reserved, line))
     if job.get("turn") == "warm":
         # Inside the cache lease: the prefix is read, not written again.
         return None
-    budget = budget_rate(latest["used_pct"], ceiling, latest["resets"], now)
+    budget = budget_rate(latest["used_pct"] + reserved, ceiling,
+                         latest["resets"], now)
     share = SHARES.get(cls, 1.0)
     budget *= share
     burn = burn_rate(history, name, now) or 0.0
@@ -526,6 +556,83 @@ def read_draws(runs, now):
     return pool_draws.draws(runs, now, COST_WINDOW.total_seconds() / 3600.0)
 
 
+def reserved_decision(ledger, pools, history, job, running, queued, now,
+                      key, owner, provider, supplied_bound):
+    """Check and reserve every charged pool in the caller's one transaction.
+
+    Whole-job envelopes are explicit inputs, never cost_estimate's median.
+    Missing envelopes fail closed before a successful dispatch is reported.
+    """
+    ledger.reconcile(now)
+    charges = {}
+    bounds = {}
+    for pool in pools:
+        name = pool["name"]
+        rows = [row for row in pool_readings(history, name)
+                if parse_time(row["when"]) <= now]
+        latest = rows[-1] if rows else None
+        window_seconds = pool.get("window_seconds")
+        if window_seconds is not None and not admission_reservations.points(
+                window_seconds):
+            raise ValueError("invalid window length for " + name)
+        if (latest and latest.get("resets") and window_seconds != 0
+                and parse_time(latest["resets"]) <= now):
+            raise ValueError("expired quota window for " + name)
+        if pool.get("kind") not in PACED_KINDS and not (
+                pool.get("meter") or (latest and latest.get("resets"))):
+            continue
+        if latest and latest.get("resets"):
+            ledger.observe(name, latest)
+        bound = (supplied_bound if supplied_bound is not None
+                 else pool.get("job_cost_bound_points"))
+        if bound is not None and not admission_reservations.points(bound):
+            raise ValueError("invalid whole-job cost envelope for " + name)
+        bounds[name] = bound
+        if latest and latest.get("resets") and bound is not None:
+            end = (now.isoformat() if window_seconds == 0
+                   else latest["resets"])
+            if bound > 0 and admission_reservations.instant(end) > now:
+                charges[name] = {"points": bound, "window_end": end}
+    ledger.check_identity(key, owner, provider, charges)
+    priced = dict(job, cost_bounds=bounds, reserved_points={
+        pool["name"]: ledger.reserved(pool["name"], excluding=key)
+        for pool in pools})
+    for pool in pools:
+        decision = admit(pool, history, priced, running, queued, now)
+        if not decision.admitted:
+            return decision
+        name = pool["name"]
+        if name in bounds:
+            if bounds[name] is None:
+                raise ValueError("no whole-job cost envelope for " + name)
+            rows = [row for row in pool_readings(history, name)
+                    if parse_time(row["when"]) <= now]
+            if not rows or not rows[-1].get("resets"):
+                raise ValueError("no quota window for " + name)
+            latest = rows[-1]
+            if now - parse_time(latest["when"]) > STALE:
+                raise ValueError("no fresh quota meter for " + name)
+            if (latest["used_pct"] + priced["reserved_points"][name]
+                    + bounds[name] > pool_target(pool, latest["resets"], now)):
+                return Decision(
+                    False, name + " shared reservation exceeds ceiling")
+    ledger.reserve(key, owner, provider, charges, now)
+    return Decision(True, "admitted")
+
+
+def reservation_report(path, now, stdout, stderr):
+    try:
+        with admission_reservations.transaction(path) as ledger:
+            ledger.reconcile(now)
+            report = ledger.report(now)
+        print(json.dumps(report, allow_nan=False, sort_keys=True), file=stdout)
+        return 0
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print("admission: reservation report gave no answer (%s)" %
+              type(error).__name__, file=stderr)
+        return NOT_CAPACITY
+
+
 # The exit of a refusal that is not a pool being full: a file that cannot be
 # read, a poisoned ledger, an api/ model of no pool. foreman.py defers a
 # launch on exit 1 (capacity) and refuses it on this one.
@@ -580,8 +687,25 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     check.add_argument("--classes", default=DEFAULT_CLASSES)
     check.add_argument("--api-ledger", default=api_credit.LEDGER,
                        help="the Anthropic API credit ledger whose poison "
-                       "marker bars api/ jobs")
+                        "marker bars api/ jobs")
+    check.add_argument("--cost-bound-points", type=float, default=None,
+                       help="whole-job envelope per pool; otherwise "
+                       "use its job_cost_bound_points config, never a rate "
+                       "estimate")
+    check.add_argument("--reservation-id", default=None,
+                       help="stable id for idempotent retries of the same work")
+    check.add_argument("--reservation-owner", default=None)
+    for command in (check, sub.add_parser("reservation-report")):
+        command.add_argument("--reservations", default=DEFAULT_RESERVATIONS,
+                             help="one shared window reservation ledger")
+    report = sub.choices["reservation-report"]
+    report.add_argument("--now", default=None)
     args = parser.parse_args(argv)
+    if args.command == "reservation-report":
+        now = (parse_time(args.now) if args.now
+               else datetime.datetime.now(datetime.timezone.utc))
+        return reservation_report(
+            expand(args.reservations), now, stdout, stderr)
     try:
         pools = read_pools(args.pools)
         history = read_history(args.history)
@@ -632,8 +756,7 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
         if why:
             print("admission: %s" % why, file=stderr)
             return NOT_CAPACITY
-        decision = admit_model(args.model, pools, history, job, running,
-                               queued, now)
+        selected = pools_of(args.model, pools)
         label = args.model
     else:
         pool = next((p for p in pools if p.get("name") == args.pool), None)
@@ -647,12 +770,34 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
             if why:
                 print("admission: %s" % why, file=stderr)
                 return NOT_CAPACITY
-        decision = admit(pool, history, job, running, queued, now)
+        selected = [pool]
         label = args.pool
+    key = args.reservation_id or str(uuid.uuid4())
+    owner = args.reservation_owner or args.coordinator or label
+    provider = (provider_of(args.model) if args.model else
+                "/".join(pool.get("providers", ()))
+                or pool.get("meter") or label)
+    try:
+        path = expand(args.reservations)
+        if path is None:
+            raise ValueError("no reservation ledger path")
+        with admission_reservations.transaction(path) as ledger:
+            # A contended lock may span a reset. Explicit --now is a replay
+            # input; live checks sample time after obtaining the lock.
+            locked_now = (now if args.now else datetime.datetime.now(
+                datetime.timezone.utc))
+            decision = reserved_decision(
+                ledger, selected, history, job, running, queued, locked_now,
+                key, owner, provider, args.cost_bound_points)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print("admission: reservation accounting gave no answer (%s: %s): "
+              "refused" % (type(error).__name__, error), file=stderr)
+        return NOT_CAPACITY
     if not decision.admitted:
         print("admission: %s" % decision.reason, file=stderr)
         return 1
     print("admitted: %s" % label, file=stdout)
+    print("reservation: %s" % key, file=stdout)
     return 0
 
 

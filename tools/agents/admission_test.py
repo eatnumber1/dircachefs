@@ -509,6 +509,15 @@ class PriorityClassTest(unittest.TestCase):
         self.assertFalse(decision.admitted)
         self.assertIn("ceiling", decision.reason)
 
+    def test_outstanding_exempt_work_also_reduces_the_shared_pace_budget(self):
+        decision = admission.admit(
+            weekly(), self.HISTORY,
+            {"priority": 3, "cost_rate": 0.9,
+             "reserved_points": {"Claude week": 12.0}}, [], [], NOW)
+
+        self.assertFalse(decision.admitted)
+        self.assertIn("budget is 0.75", decision.reason)
+
     def test_a_deciding_job_of_class_2_obeys_the_pace_line(self):
         pool = weekly("Gemini week", hold_over_pace=True)
         history = [reading("Gemini week", 1, 69.0),

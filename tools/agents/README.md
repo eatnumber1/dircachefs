@@ -1331,7 +1331,10 @@ python3 -I tools/agents/admission.py check (--pool NAME | --model MODEL) --prior
     [--cost-rate R] [--queued-at WHEN] [--running PROVIDER_OR_MODEL ...] \
     [--running-from-proc ROOT [--exclude-pid PID ...]] [--queued JSON] \
     [--pools FILE] [--history FILE] [--now WHEN] [--availability FILE] \
-    [--deciding] [--api-ledger FILE] [--coordinator NAME [--classes FILE]]
+    [--deciding] [--api-ledger FILE] [--coordinator NAME [--classes FILE]] \
+    [--cost-bound-points P] [--reservations FILE] \
+    [--reservation-id ID] [--reservation-owner OWNER]
+python3 -I tools/agents/admission.py reservation-report [--reservations FILE] [--now WHEN]
 ```
 
 Whether a foreman job may start now (F430, F494). Exit 0 and `admitted`, or
@@ -1350,6 +1353,59 @@ a deferred launch (below) for the first, exit 2 for the rest and under
 `--no-defer`. A pools file named by `--pools` or `$DCFS_POOLS` must exist: a
 missing one is no answer, not "no pools". Only the default file may be
 missing; the seed pools then stand.
+
+### Shared window reservation accounting
+
+Each successful metered admission must supply a whole-job cost envelope:
+`--cost-bound-points` on each selected pool, or the pool-specific
+`job_cost_bound_points` in its configuration. No value is inferred from
+`cost_estimate` or the rate argument. An otherwise admitted job without an
+envelope is no answer (exit 3). Existing callers obtain envelopes from the
+pool configuration; no production default was invented. Before deployment
+those configurations need sourced envelopes. A declared zero envelope is
+only valid for work that consumes zero points, not an exemption for a turn.
+
+`admission_reservations.transaction` holds one stable lock across reading
+the ledger, reconciling windows, checking every selected pool and publishing
+all charges atomically. The default shared file is
+`~/.cache/dcfs/admission_reservations.json`; `--reservations` selects a file
+for an isolated installation or test, not a private budget per coordinator.
+`admission.reserved_decision` checks the meter plus outstanding reservations
+plus this job's envelope against each pool's ceiling. Deciding/exempt and
+warm work have no reservation bypass. A second pool's refusal leaves no
+partial charge. A write failure never reports an admitted dispatch.
+
+Admission prints `reservation: ID` after its existing `admitted: ENTRY`
+line. `--reservation-id` makes retries of identical work idempotent; changing
+the owner, provider, cost or window under an existing ID is refused. Without
+it, every successful check is a distinct reservation. `--reservation-owner`
+names the work for reporting, otherwise the coordinator or model/pool does.
+
+Main 373-374: provider meter coverage is currently **uncertain for all
+providers**. No external history or completion logs were read. A newer
+aggregate meter observation cannot clear a charge, even for completed work.
+The deliberately conservative meter-plus-reservations total can double-count
+already reflected spend; this artificial scarcity ends at the charge's own
+recorded window reset, not after an invented delay. Each pool charge expires
+independently. `window_seconds = 0` declares instantaneous opportunities and
+retains no reservation. An expired nonzero-window meter is no answer for a
+new dispatch; admission must obtain the new window, not launch unreserved.
+
+`reservation-report` reconciles expired windows and prints JSON containing
+the last meter observations, `accounted_points`, current reservations and
+durable `coverage uncertain` events (provider, reservation, pool, owner,
+age at recording and current age). All holds are recorded, including those
+whose work may have completed; there is no loop waiting for coverage. F949
+tracks provider lag measurements, blocked on russ's read-access decision.
+
+The accounting model is `formal/admission_reservation_ledger.tla`:
+`CeilingSafe`, `UncertainHeld`, `ZeroHoldsNothing` and `Reported`. It charges
+cost at launch, as does the quota reference. Costs consumed after reset need
+a new-window charge in a streaming-consumption model; this chunk does not
+claim an unbounded running job fits an expired launch envelope. The P1/P2
+online policy and general service/demand/dispatch breach detection follow
+this accounting chunk. The legacy pace and class behavior below still
+describes the intermediate implementation, not the completed P1/P2 policy.
 
 `--coordinator NAME` gives the job the class of that coordinator
 (`config/priority_classes.toml`, keyed by the efforts roster's names; a name in

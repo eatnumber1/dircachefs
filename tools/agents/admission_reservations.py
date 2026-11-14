@@ -1,0 +1,179 @@
+# SPDX-License-Identifier: MIT
+"""Window-scoped admission charges, shared by exempt and ordinary work.
+
+Main 373-374: all provider coverage is uncertain until measured. A newer
+meter alone never settles a charge. Each charge expires at its own window
+reset, including if its job has ended. A zero-length window holds nothing.
+The caller holds one transaction across reading, deciding and reserving all
+of a model's pools. Reported holds do not sleep, retry or prolong a turn.
+"""
+
+import contextlib
+import datetime
+import json
+import math
+import os
+import tempfile
+
+import api_credit
+
+
+def points(value):
+    try:
+        return (isinstance(value, (int, float)) and not isinstance(value, bool)
+                and math.isfinite(value) and value >= 0)
+    except OverflowError:
+        return False
+
+
+def instant(value):
+    parsed = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        raise ValueError("reservation time has no timezone")
+    return parsed
+
+
+class Ledger:
+    """One transaction's charges and durable uncertain-coverage events."""
+
+    def __init__(self, body):
+        if (not isinstance(body, dict) or type(body.get("version")) is not int
+                or body["version"] != 1
+                or not isinstance(body.get("reservations"), dict)
+                or not isinstance(body.get("breaches"), dict)):
+            raise ValueError("invalid reservation ledger")
+        self.body = body
+        if not isinstance(body.get("meters", {}), dict):
+            raise ValueError("invalid reservation meters")
+        for key, entry in body["reservations"].items():
+            if (not isinstance(key, str) or not key
+                    or not isinstance(entry, dict)
+                    or not all(isinstance(entry.get(field), str)
+                               and entry[field] for field in
+                               ("owner", "provider", "created_at"))
+                    or not isinstance(entry.get("charges"), dict)):
+                raise ValueError("invalid reservation entry")
+            instant(entry["created_at"])
+            for pool, charge in entry["charges"].items():
+                if (not isinstance(pool, str) or not pool
+                        or not isinstance(charge, dict)
+                        or not points(charge.get("points"))):
+                    raise ValueError("invalid reservation charge")
+                instant(charge["window_end"])
+        for event in body["breaches"].values():
+            if (not isinstance(event, dict)
+                    or not all(isinstance(event.get(field), str)
+                               for field in ("provider", "reservation", "pool",
+                                             "owner", "created_at", "when"))
+                    or not points(event.get("age_seconds"))):
+                raise ValueError("invalid reservation breach")
+            instant(event["created_at"])
+            instant(event["when"])
+        for pool, reading in list(body.get("meters", {}).items()):
+            if not isinstance(pool, str) or not isinstance(reading, dict):
+                raise ValueError("invalid reservation meter")
+            self.observe(pool, reading)
+
+    def observe(self, pool, reading):
+        if not points(reading["used_pct"]):
+            raise ValueError("invalid meter points")
+        instant(reading["when"])
+        instant(reading["resets"])
+        self.body.setdefault("meters", {})[pool] = {
+            key: reading[key] for key in ("used_pct", "when", "resets")}
+
+    def reconcile(self, now):
+        """Expire own-window charges without inferring meter coverage."""
+        for key, entry in list(self.body["reservations"].items()):
+            for pool, charge in list(entry["charges"].items()):
+                if now >= instant(charge["window_end"]):
+                    del entry["charges"][pool]
+                    continue
+                event_key = json.dumps([key, pool])
+                if event_key not in self.body["breaches"]:
+                    self.body["breaches"][event_key] = {
+                        "kind": "coverage uncertain",
+                        "provider": entry["provider"], "reservation": key,
+                        "pool": pool, "owner": entry["owner"],
+                        "created_at": entry["created_at"],
+                        "when": now.isoformat(),
+                        "age_seconds": max(0.0, (now - instant(
+                            entry["created_at"])).total_seconds()),
+                    }
+            if not entry["charges"]:
+                del self.body["reservations"][key]
+
+    def reserved(self, pool, excluding=None):
+        return sum(entry["charges"].get(pool, {}).get("points", 0.0)
+                   for key, entry in self.body["reservations"].items()
+                   if key != excluding)
+
+    def check_identity(self, key, owner, provider, charges):
+        previous = self.body["reservations"].get(key)
+        if previous is not None and (
+                previous["owner"] != owner or previous["provider"] != provider
+                or previous["charges"] != charges):
+            raise ValueError(
+                "reservation id reused with different work or cost")
+
+    def reserve(self, key, owner, provider, charges, now):
+        self.check_identity(key, owner, provider, charges)
+        # No reservation is held for a zero-length/already-ended window.
+        live = {pool: charge for pool, charge in charges.items()
+                if instant(charge["window_end"]) > now and charge["points"] > 0}
+        if live and key not in self.body["reservations"]:
+            self.body["reservations"][key] = {
+                "owner": owner, "provider": provider,
+                "created_at": now.isoformat(), "charges": live,
+            }
+        self.reconcile(now)
+
+    def report(self, now):
+        events = []
+        for event in self.body["breaches"].values():
+            events.append(dict(event, current_age_seconds=max(
+                0.0, (now - instant(event["created_at"])).total_seconds())))
+        return {"version": 1, "provider_coverage": "uncertain",
+                "reservations": self.body["reservations"], "breaches": events,
+                "meters": self.body.get("meters", {}),
+                "accounted_points": {
+                    pool: reading["used_pct"] + self.reserved(pool)
+                    for pool, reading in self.body.get("meters", {}).items()}}
+
+
+def write(path, body):
+    directory = os.path.dirname(os.path.abspath(path))
+    # The exclusive lock is on a separate stable file, not this replacement.
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8",
+                                     dir=directory, delete=False) as stream:
+        temporary = stream.name
+        try:
+            json.dump(body, stream, allow_nan=False, sort_keys=True)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+            os.replace(temporary, path)
+            fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+
+
+@contextlib.contextmanager
+def transaction(path):
+    # api_credit.locked documents flock(2), the Python API and crash release;
+    # the primitive is generic, and the quota ledger has its own path/schema.
+    with api_credit.locked(path):
+        try:
+            with open(path, encoding="utf-8") as stream:
+                body = json.load(stream)
+        except FileNotFoundError:
+            body = {"version": 1, "reservations": {}, "breaches": {}}
+        ledger = Ledger(body)
+        yield ledger
+        Ledger(ledger.body)
+        write(path, ledger.body)

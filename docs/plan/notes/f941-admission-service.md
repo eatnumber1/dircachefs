@@ -187,3 +187,80 @@ production bounded wait or shared reservations. The draft remains local
 until the full slice's model, accounting, breach reporting and checks pass.
 
 Delegated: none; no worker jobs started or given a deciding bypass.
+
+## Window accounting chunk after Main messages 372-374
+
+F949 records the per-provider meter-lag measurement and its access blocker.
+The denied external sources were not read or copied. Main 374 authorizes
+all providers to remain coverage uncertain, with each charge held only
+until its own recorded window reset. No measured lag value is claimed.
+
+`admission_reservations.transaction` now holds one shared stable-file lock
+across reading, reconciling, checking every selected pool and publishing
+charges. `admission.reserved_decision` checks whole-job envelopes, never
+substituting the rate estimate. Exempt and warm work use the same escrow;
+outstanding charges also reduce the remaining legacy pace budget. The
+original exempt-cost regression and the additional reserved-headroom
+regression fail on the old code and pass with the implementation.
+
+```capture=docs/plan/notes/f941-admission-service/captures/accounting-red.log
+AssertionError: True is not false
+```
+
+The shared-pace regression separately exposed counting reservations only
+at the ceiling but not against the budget rate:
+
+```capture=docs/plan/notes/f941-admission-service/captures/shared-pace-red.log
+AssertionError: True is not false
+```
+
+Tests cover simultaneous checks, idempotent retry, mismatched IDs, complete
+multi-pool charging or refusal without partial escrow, independent resets,
+zero windows, invalid/missing envelopes, corrupt ledger input, publication
+failure, and uncertain-coverage report fields. The report includes provider,
+reservation, owner, recorded age and current age; events survive expiry.
+All holds are reported, whether or not their work has completed, so no
+completion inference or loop is required by the uncertain policy.
+
+The accounting model retains a real counterexample against releasing a
+completed reservation just because another meter observation exists.
+Positive zero-, unit- and longer-window cells check conservation of held
+charges, ceiling safety and reporting. Its README gives a parametric
+conditional argument and states the launch-cost versus streaming-cost gap.
+
+The first tooling run found long lines and an agent-guard fixture that
+needed an explicit fake envelope and isolated ledger; both are corrected
+without changing its expected outcomes. The first formal-suite build found
+the new module missing from foreman's raw-script runfiles; it is now data
+beside the admission script. Failed captures are retained as failures.
+
+Deployment prerequisite: actual metered pools must supply sourced
+`job_cost_bound_points`, or callers must pass `--cost-bound-points`.
+Unknown cost is no answer, not free work; no production cost default was
+invented. This is accounting infrastructure, not a claim that production
+envelopes have been sourced or that P1/P2 online admission is complete.
+The next coherent chunk is that online decision and quota-claim inheritance;
+general service/demand/dispatch breach reporting follows it. No running
+turn was preempted and no global coordinator class table was removed.
+
+Final fast tooling checks on the accounting diff:
+
+```capture=docs/plan/notes/f941-admission-service/captures/accounting-final-tools.log
+Executed 24 out of 181 tests: 181 tests pass.
+```
+
+The final formal/inbox/accounting suite reports all targets passing, cached
+on that final invocation (earlier accounting and suite captures record the
+executed runs). This is not presented as a fresh execution of every target:
+
+```capture=docs/plan/notes/f941-admission-service/captures/accounting-final-suite.log
+Executed 0 out of 717 tests: 717 tests pass.
+```
+
+Coder checklist for this chunk: no new timer or retry loop, no invented lag
+or cost default, no weakened expected result, and no coverage-baseline
+change. Fast tooling passes. Host-only ledger tests exercise the production
+CLI and its real file lock; no product/QEMU coverage percentage is claimed.
+The accounting contract and remaining online/streaming correspondence are
+explicit above and in the ledger model README; no completed F941 outcome
+or deployment is claimed before those obligations and final review.
