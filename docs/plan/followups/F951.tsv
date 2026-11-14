@@ -1,0 +1,1 @@
+F951	2026-11-14	Knuth (model quality)	Church msg 817 and Main msg 780	tools/agents/config/model_identity.tsv: agy/gemini-4-carbon-high has no identity row, so screen_driver refuses Carbon's correctness screen; and screen_driver_test's SCREENED lacks it	done: an identity row for agy/gemini-4-carbon-high, and the entry in SCREENED
