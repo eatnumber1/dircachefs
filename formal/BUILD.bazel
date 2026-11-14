@@ -99,6 +99,7 @@ MODEL = [
     for mutation, invariant in {
         "config_seat": "ReservationFollowsSeat",
         "disjoint": "NoIdleReservation",
+        "one_breach": "StrandingReported",
         "one_hop": "ChainConservation",
         "one_meter": "NoIdleReservation",
         "rootless": "ChainConservation",
@@ -151,7 +152,7 @@ tlc_test(
     timeout = "short",
     config = "known_bugs/admission_meter_completion.cfg",
     spec = "admission_meter_coverage.tla",
-    expect_violation = "Invariant ReleaseSafe is violated",
+    expect_violation = "Invariant CeilingSafe is violated",
 )
 
 tlc_test(

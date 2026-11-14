@@ -150,5 +150,12 @@ gap: flight_recorder | formal/flight_recorder.tla is written before its code (S1
 # other and both be refused. Row F531 puts both gaps in the model.
 # formal/foreman.tla has the lane claims and the quota holds, not a per-pool
 # count; formal/admission.tla has the rule, not the count.
-admission | tools/agents/admission.py | formal/admission.tla | -
-gap: admission | formal/admission.tla models the limit, the ceiling, the budget and the deciding exemption (TLC alone; admission.py emits no events a trace spec could replay); the two gaps of the /proc count are not modelled and stay row F531's: mutual refusal of two simultaneous starters (a liveness property, to check under fairness) and overshoot from a foreman in a lane sandbox (its own PID namespace)
+admission | tools/agents/admission.py, tools/agents/admission_policy.py, tools/agents/admission_chain.py, tools/agents/admission_dependencies.py, tools/agents/admission_funding.py | formal/admission.tla | -
+gap: admission | formal/admission.tla models the concurrency limit and the ceiling (the budget and the deciding exemption left production and the model in F941, formal/README-admission.md); the online policy, dependency funding and coordinator chains are checked by the offline references admission_quota_reference.tla, admission_dependency_reference.tla and admission_chain_reference.tla, with no trace (admission.py emits no events a trace spec could replay); the two gaps of the /proc count are not modelled and stay row F531's: mutual refusal of two simultaneous starters (a liveness property, to check under fairness) and overshoot from a foreman in a lane sandbox (its own PID namespace)
+
+# The admission reservation ledger: one JSON file rewritten under a flock at
+# every check. formal/admission_reservation_ledger.tla models the lock
+# interval as one transaction; admission_meter_coverage.tla the release once
+# the meter covers a completed job's spend.
+admission_reservations | tools/agents/admission_reservations.py | formal/admission_reservation_ledger.tla | -
+gap: admission_reservations | admission_reservations.py emits no events a trace spec could replay; //tools/agents:admission_reservations_test checks the lock with two threads on one shared file

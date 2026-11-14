@@ -207,8 +207,8 @@ re-homed (and, through `ChainConservation`, re-priced) at the next check;
 `ReservationsFit` that the holds and the reachable workers' own spend fit
 every pool, so a chain's holds never refuse its own workers in a pool its
 seat shares with them; `StrandingReported` that supply the workers could
-reach but the chain cannot is reported against each level and pool that
-binds.
+reach but the chain cannot is reported, that each reported level and pool
+binds, and that every level priced in a binding pool is reported.
 
 Cells: a metered two-level chain, a free top level, a slot pool at the
 leaves, Main as the root (`_main`, Main 400), the sub-foreman seated on the
@@ -218,7 +218,10 @@ reserves) and `rootless` (every level but Main) must fail
 `ChainConservation`; `config-seat` (configured, not live, seats) must fail
 `ReservationFollowsSeat`; `one-meter` (a seat priced at one of its meters)
 and `disjoint` (the workers' cost left out of a pool a seat also draws)
-must fail `NoIdleReservation`. Captures under the F941 notes directory:
+must fail `NoIdleReservation`; `one-breach` (only one of the binding
+levels and pools reported) must fail `StrandingReported`, which passed it
+before the completeness conjunct (`chain-one-breach-red.log`). Captures
+under the F941 notes directory:
 `chain-one-hop-counterexample.log`, `chain-config-seat-counterexample.log`:
 
 ```capture=docs/plan/notes/f941-admission-service/captures/chain-providers-counterexample.log
@@ -248,5 +251,6 @@ What the live configuration has, and the cell that covers it
 | Co-drawn meters: Claude session and week; ChatGPT Plus five-hour and week; OpenCode Go five-hour, week and month; MiniMax five-hour and week | `~/.config/dcfs/pools.toml` (seed `tools/agents/config/pools.toml`) | dependency `_joint`, `_blocked`, `_windows`; chain `_multi` (a seat on two meters), leaf `short` and `week` |
 | Zero and replenishing windows | `pools.toml` (`window_seconds`, kinds) | dependency default (zero), `_windows` |
 | Worker routes of one slot (Yubaba), three slots (Ollama Pro month) and no slot limit (metered) | `pools.toml` (`concurrency`) | dependency single-slot cells, `_kslot`, `_metered`; chain `_slots` |
-| Chains: Main over every root foreman; Brooks over Gray, Saltzer, Ritchie and Liskov; Hopper over Toueg; Hoare over McKeeman | `docs/plan/efforts/README.md` | chain `_main` (three levels) |
-| Seats on the claude provider (Max) and on opencode with openai (ChatGPT Plus), and moves between them; a seat on the workers' own provider | `~/.cache/dcfs/foreman-N.session.json` | chain cells with moves; `_shared` |
+| Chain depth: Main over a root foreman over a sub-foreman (Brooks over Gray, Saltzer, Ritchie and Liskov; Hopper over Toueg; Hoare over McKeeman), three levels at most | `docs/plan/efforts/README.md` | chain `_main` (three levels) |
+| Several chains funded one after another from shared quota (every chain's root is Main, on Max) | `docs/plan/efforts/README.md`; `admission.chain_funding` | none: a gap, row F959 |
+| Seats on the claude provider (Max) and on opencode with openai (ChatGPT Plus), and moves between them; a seat on the workers' own provider | `~/.cache/dcfs/foreman-N.session.json` (read 2026-11-14: foreman-5 to foreman-27; `model` is a Claude model in all but foreman-11 and foreman-23, `openai/gpt-6.1-sol`) | chain cells with moves; `_shared` |

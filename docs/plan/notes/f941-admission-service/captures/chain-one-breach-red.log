@@ -1,0 +1,17 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=short --test_output=errors //formal:known_bug_admission_chain_one_breach_test, with StrandingReported as at bbbf5e673 (no completeness conjunct); Bazel's lines, then the test log's end, read with the Read tool
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-14T23:17:36Z
+---
+//formal:known_bug_admission_chain_one_breach_test                       FAILED in 16.6s
+Executed 1 out of 1 test: 1 fails locally.
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 9.6E-11
+104645 states generated, 21340 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 19.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 7 and the 95th percentile is 3).
+Finished in 16s at (2026-11-14 23:17:36)
+tlc_test: TLC exited with status 0
+tlc_test: FAIL: expected TLC to report a violation (exit status 12 or 13), got 0

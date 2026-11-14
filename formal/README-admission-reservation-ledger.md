@@ -83,7 +83,8 @@ policy until measured provider coverage can safely settle a charge sooner.
 `UnknownJobs` explicitly names jobs without a usable cost envelope. Their
 admission does not invent a zero bound: it creates no hold and adds a durable
 unbounded-cost event. The model keeps every event; production drops
-one only once it has gone a week unseen and its reservation is not held
+one only once its reservation is not held and a week has passed since it
+was recorded and since the last check that saw the reservation held
 (`tools/agents/admission_reservations.py:EVENT_RETENTION`). So
 `UnboundedReported` checks that each event is created, not how long it is
 kept. `MissingCostDoesNotRefuse` checks that the accounting
@@ -125,10 +126,12 @@ Error: Invariant NoLaunchAfterRelease is violated.
 ```
 
 The known bug `trust-completion` releases a charge at completion, before
-the lag has passed, and must fail `ReleaseSafe`:
+the lag has passed. With three jobs of cost 2 under a ceiling of 4, the
+release at meter 0 lets the other two launch, and six points are charged
+against the ceiling of 4, so the cell fails `CeilingSafe`:
 
 ```capture=docs/plan/notes/f941-admission-service/captures/meter-trust-completion-counterexample.log
-Error: Invariant ReleaseSafe is violated.
+Error: Invariant CeilingSafe is violated.
 ```
 
 The safety this gives is conditional on the measured bound holding; the

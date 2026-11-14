@@ -1,14 +1,14 @@
-command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=short --test_output=errors //formal:admission_meter_coverage_test //formal:admission_meter_coverage_unknown_test //formal:admission_meter_coverage_witness_relaunch_test //formal:known_bug_admission_meter_completion_test; Bazel's line for //formal:known_bug_admission_meter_completion_test, then its test log from the violation to the end
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=short --nocache_test_results //formal:known_bug_admission_meter_completion_test //formal:known_bug_admission_chain_one_hop_test //formal:known_bug_admission_chain_config_seat_test; Bazel's line for //formal:known_bug_admission_meter_completion_test, then its test log from the violation to the end, read with the Read tool
 cwd: /home/russ/Sources/dircachefs/lanes/lane-29
 exit: 0
-date: 2026-11-14T22:20:50Z
+date: 2026-11-14T23:12:58Z
 ---
-//formal:known_bug_admission_meter_completion_test                       PASSED in 1.4s
-Executed 4 out of 4 tests: 4 tests pass.
-Error: Invariant ReleaseSafe is violated.
+//formal:known_bug_admission_meter_completion_test                       PASSED in 1.3s
+Executed 3 out of 3 tests: 3 tests pass.
+Error: Invariant CeilingSafe is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
-/\ completed = (one :> -1 @@ two :> -1)
+/\ completed = (one :> -1 @@ two :> -1 @@ three :> -1)
 /\ now = 0
 /\ relaunched = {}
 /\ held = {}
@@ -16,7 +16,7 @@ State 1: <Initial predicate>
 /\ charged = {}
 
 State 2: <Launch line 18, col 5 to line 24, col 42 of module admission_meter_coverage>
-/\ completed = (one :> -1 @@ two :> -1)
+/\ completed = (one :> -1 @@ two :> -1 @@ three :> -1)
 /\ now = 0
 /\ relaunched = {}
 /\ held = {one}
@@ -24,7 +24,7 @@ State 2: <Launch line 18, col 5 to line 24, col 42 of module admission_meter_cov
 /\ charged = {one}
 
 State 3: <Complete line 26, col 5 to line 28, col 58 of module admission_meter_coverage>
-/\ completed = (one :> 0 @@ two :> -1)
+/\ completed = (one :> 0 @@ two :> -1 @@ three :> -1)
 /\ now = 0
 /\ relaunched = {}
 /\ held = {one}
@@ -32,16 +32,32 @@ State 3: <Complete line 26, col 5 to line 28, col 58 of module admission_meter_c
 /\ charged = {one}
 
 State 4: <ReadMeter line 30, col 5 to line 34, col 56 of module admission_meter_coverage>
-/\ completed = (one :> 0 @@ two :> -1)
+/\ completed = (one :> 0 @@ two :> -1 @@ three :> -1)
 /\ now = 0
 /\ relaunched = {}
 /\ held = {}
 /\ meter = 0
 /\ charged = {one}
 
-46 states generated, 28 distinct states found, 17 states left on queue.
-The depth of the complete state graph search is 4.
-The average outdegree of the complete state graph is 3 (minimum is 1, the maximum 4 and the 95th percentile is 4).
-Finished in 00s at (2026-11-14 22:20:42)
+State 5: <Launch line 18, col 5 to line 24, col 42 of module admission_meter_coverage>
+/\ completed = (one :> 0 @@ two :> -1 @@ three :> -1)
+/\ now = 0
+/\ relaunched = {two}
+/\ held = {two}
+/\ meter = 0
+/\ charged = {one, two}
+
+State 6: <Launch line 18, col 5 to line 24, col 42 of module admission_meter_coverage>
+/\ completed = (one :> 0 @@ two :> -1 @@ three :> -1)
+/\ now = 0
+/\ relaunched = {two, three}
+/\ held = {two, three}
+/\ meter = 0
+/\ charged = {one, two, three}
+
+684 states generated, 393 distinct states found, 260 states left on queue.
+The depth of the complete state graph search is 6.
+The average outdegree of the complete state graph is 3 (minimum is 1, the maximum 6 and the 95th percentile is 6).
+Finished in 00s at (2026-11-14 23:12:58)
 tlc_test: TLC exited with status 12
-tlc_test: PASS: found the expected violation: Invariant ReleaseSafe is violated
+tlc_test: PASS: found the expected violation: Invariant CeilingSafe is violated

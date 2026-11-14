@@ -64,7 +64,8 @@ LeafOnly == Max({n \in 0..Demand : Fits(n, seat, {})})
 (* coordinator; "config-seat" prices each level at its configured seat;  *)
 (* "one-meter" prices a seat at one of its meters only; "disjoint"       *)
 (* leaves the workers' cost out of a pool a seat also draws; "rootless"  *)
-(* funds every level but the root (Main, before Main 400).               *)
+(* funds every level but the root (Main, before Main 400); "one-breach"  *)
+(* reports only one of the binding levels and pools.                     *)
 PolicySeat == IF Policy = "config-seat" THEN InitialSeat ELSE seat
 PolicyDraws == IF Policy = "one-meter"
     THEN [provider \in Seats |-> {Primary[provider]}] ELSE SeatDraws
@@ -86,12 +87,14 @@ PolicyReserve == [level \in Levels |-> [pool \in Pools |->
     PolicyReachable * PolicyPrice(level, pool)]]
 (* A level whose pool cannot fund one more job strands the supply below  *)
 (* it. Every binding level and pool is named; none when nothing strands. *)
-PolicyBreaches == IF PolicyLeafOnly <= PolicyReachable THEN {} ELSE
+AllBreaches == IF PolicyLeafOnly <= PolicyReachable THEN {} ELSE
     {[level |-> level, pool |-> pool,
       stranded |-> PolicyLeafOnly - PolicyReachable] :
         <<level, pool>> \in {<<l, p>> \in Levels \X Pools :
             /\ PolicyPrice(l, p) > 0
             /\ (PolicyReachable + 1) * PolicyNeed(p) > Remaining(p)}}
+PolicyBreaches == IF Policy = "one-breach" /\ AllBreaches # {}
+    THEN {CHOOSE breach \in AllBreaches : TRUE} ELSE AllBreaches
 
 Init ==
     /\ seat = InitialSeat
@@ -150,12 +153,19 @@ ReservationsFit == fresh => \A pool \in Pools :
     Reachable * LeafCost[pool] + SumOver(
         [level \in Levels |-> reserved[level][pool]], Levels)
         <= Remaining(pool)
+(* Stranding is reported, each reported level and pool binds, and every *)
+(* level priced in a pool that binds is reported.                       *)
+Binds(level, pool) == /\ PointsPerJob(level, pool) > 0
+                      /\ (Reachable + 1) * Need(seat, pool) > Remaining(pool)
 StrandingReported == fresh =>
     /\ (LeafOnly > Reachable) = (breaches # {})
     /\ \A breach \in breaches :
         /\ breach.stranded = LeafOnly - Reachable
         /\ breach.pool \in SeatDraws[seat[breach.level]]
         /\ (Reachable + 1) * Need(seat, breach.pool) > Remaining(breach.pool)
+    /\ LeafOnly > Reachable => \A level \in Levels, pool \in Pools :
+        Binds(level, pool) => \E breach \in breaches :
+            breach.level = level /\ breach.pool = pool
 
 (* Reachability witnesses: each must be violated, so the fixture really  *)
 (* strands supply and really re-homes a priced reservation after a move. *)

@@ -599,8 +599,9 @@ and duplicate completion. The non-Claude caller also now names the producer's
 
 `formal/admission_meter_coverage.tla` separates the environmental measured
 coverage assumption from the release action. `ReleaseSafe` and `CeilingSafe`
-are checked for measured and unknown coverage; the trust-completion mutation
-must violate `ReleaseSafe`. The model charges cost at launch and omits resets;
+are checked for measured and unknown coverage; the trust-completion mutation,
+three jobs of cost 2 under a ceiling of 4, must violate `CeilingSafe`
+(Hamming 412). The model charges cost at launch and omits resets;
 the existing ledger model and production tests cover own-window expiry.
 It does not prove empirical lag bounds or automatic detection of their breach.
 
@@ -1033,3 +1034,64 @@ Executed 1 out of 1 test: 1 test passes.
 The single-chain limit, `ClosedFormSupply` at time 0 only and the online
 witness rule are rows F959, F960 and F961. Delegated: none.
 
+## The Claude week ramp (Main 411)
+
+Main 411: the Claude week's ceiling is its target less the reserve times
+the share of the time left until the last 24 hours before the reset; in
+those 24 hours the reserve is 0 and the ceiling 99. The rule text, on
+F958's branch (`docs/rules/process/pace-claude-quota.md` in lane-31, read
+2026-11-14):
+
+> Until Thursday the ceiling is the pool's `target` (95%, `pools.toml`)
+> less his `reserve` (10 points, set in `~/.config/dcfs/pools.toml`) times
+> the share of the time left until Thursday; from Thursday his reserve is
+> gone and the ceiling is 99%, as close to 100% as fits without reaching
+> the hard limit. The week resets Friday 00:00 PT now, so "Thursday" is
+> read as the last 24 hours before the reset (Main's reading of his
+> words).
+
+`admission.pool_target` takes the 24 hours and the 99 from the pool keys
+`ramp_hours` and `ramp_target`. Red first, the old ceiling 96 hours before
+the reset:
+
+```capture=docs/plan/notes/f941-admission-service/captures/ramp-ceiling-red.log
+AssertionError: 89.28571428571429 != 90.0 within 5 places (0.7142857142857082 difference) : 96
+```
+
+## Fix round 2 (Hamming 412-414)
+
+A local pools file replaces the seed's pool list whole, so russ's Claude
+week had no ramp; `admission.read_pools` now takes the ramp keys from the
+seed's pool of the same name when a pool sets neither. Leaf supply used the
+fixed `target`, 4 points short of the ramp's 99, so a ramping pool is now
+unknown supply, as a reserve pool already was. Red first:
+
+```capture=docs/plan/notes/f941-admission-service/captures/ramp-local-supply-red.log
+KeyError: 'ramp_hours'
+FAIL: test_a_ramping_pool_is_unknown_supply_like_a_reserve_pool (__main__.DependencySupplyTest.test_a_ramping_pool_is_unknown_supply_like_a_reserve_pool)
+AssertionError: 10 is not None
+```
+
+An event whose reservation was held for over a week was dropped at the
+first check after its release: retention ran from its first sighting. It
+now runs from the last check that saw the reservation held (`seen`):
+
+```capture=docs/plan/notes/f941-admission-service/captures/retention-release-red.log
+AssertionError: Lists differ: [] != [('coverage uncertain', 'held')]
+```
+
+`StrandingReported` now also requires every level priced in a binding
+pool to be reported. The known bug `one-breach`, which reports one, passed
+the invariant without that conjunct:
+
+```capture=docs/plan/notes/f941-admission-service/captures/chain-one-breach-red.log
+tlc_test: FAIL: expected TLC to report a violation (exit status 12 or 13), got 0
+```
+
+The meter coverage known bug inherited the ceiling of 4, under which two
+jobs of cost 2 cannot overspend; it now has three jobs and must fail
+`CeilingSafe`. The chain counterexamples are recaptured after the chain
+model change. `formal/admission.tla` drops the burn budget and the
+deciding exemption that F941 removed from production, and the model
+registry lists the reservation ledger and the chain, funding, policy and
+dependency modules. Delegated: none.

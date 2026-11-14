@@ -1,14 +1,13 @@
 \* SPDX-License-Identifier: MIT
 ------------------------------ MODULE admission ------------------------------
 (***************************************************************************)
-(* tools/agents/admission.py: whether a foreman job may start. Jobs        *)
-(* are of two kinds, ordinary and deciding (a land-gating review). A pool  *)
-(* has a concurrency limit and two facts the meter makes true or false at  *)
-(* any time: OverBudget (the last six hours' burn plus the job's cost does *)
-(* not fit the budget rate) and AtCeiling (the pool's use has reached its  *)
-(* target less russ's reserve). The rule: a job needs a free slot and a    *)
-(* pool below its ceiling; an ordinary job also needs a budget that fits.  *)
-(* A deciding job skips the burn-rate refusal only, never the ceiling.     *)
+(* tools/agents/admission.py: whether a foreman job may start. A pool has  *)
+(* a concurrency limit and one fact the meter makes true or false at any   *)
+(* time: AtCeiling (the pool's use has reached its target less russ's      *)
+(* reserve). The rule: a job needs a free slot and a pool below its        *)
+(* ceiling. Since F941 there is no burn budget and no deciding exemption;  *)
+(* the reservations and the chain's holds, the other refusals, are in      *)
+(* admission_reservation_ledger.tla and admission_chain_reference.tla.     *)
 (* Admission decides at dispatch and never stops a job that runs.          *)
 (*                                                                         *)
 (* The check and the start are one step: foreman asks and starts in one    *)
@@ -20,91 +19,75 @@
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS Jobs, Deciding, Limit
+CONSTANTS Jobs, Limit
 
-VARIABLES state, over, full, running, startedOver, startedFull
-vars == <<state, over, full, running, startedOver, startedFull>>
+VARIABLES state, full, running, startedFull
+vars == <<state, full, running, startedFull>>
 
 States == {"idle", "running", "done", "refused"}
-Ordinary == Jobs \ Deciding
 
 TypeOK ==
     /\ state \in [Jobs -> States]
-    /\ over \in BOOLEAN
     /\ full \in BOOLEAN
     /\ running \subseteq Jobs
-    /\ startedOver \subseteq Jobs
     /\ startedFull \subseteq Jobs
 
 Init ==
     /\ state = [j \in Jobs |-> "idle"]
-    /\ over \in BOOLEAN
     /\ full \in BOOLEAN
     /\ running = {}
-    /\ startedOver = {}
     /\ startedFull = {}
 
 \* The meter moves at any time.
-MeterBurn == /\ over' = ~over
-             /\ UNCHANGED <<state, full, running, startedOver, startedFull>>
 MeterCeiling == /\ full' = ~full
-                /\ UNCHANGED <<state, over, running, startedOver,
-                               startedFull>>
+                /\ UNCHANGED <<state, running, startedFull>>
 
-Admits(j) == /\ Cardinality(running) < Limit
-             /\ ~full
-             /\ (j \in Deciding \/ ~over)
+Admits == /\ Cardinality(running) < Limit
+          /\ ~full
 
 \* One claim: the check and the start are a single step.
 Claim(j) ==
     /\ state[j] = "idle"
-    /\ IF Admits(j)
+    /\ IF Admits
           THEN /\ state' = [state EXCEPT ![j] = "running"]
                /\ running' = running \cup {j}
-               /\ startedOver' = IF over /\ j \in Ordinary
-                                    THEN startedOver \cup {j} ELSE startedOver
                /\ startedFull' = IF full THEN startedFull \cup {j}
                                          ELSE startedFull
           ELSE /\ state' = [state EXCEPT ![j] = "refused"]
-               /\ UNCHANGED <<running, startedOver, startedFull>>
-    /\ UNCHANGED <<over, full>>
+               /\ UNCHANGED <<running, startedFull>>
+    /\ UNCHANGED full
 
 Finish(j) ==
     /\ state[j] = "running"
     /\ state' = [state EXCEPT ![j] = "done"]
     /\ running' = running \ {j}
-    /\ UNCHANGED <<over, full, startedOver, startedFull>>
+    /\ UNCHANGED <<full, startedFull>>
 
 \* A refused job asks again later (admission is asked again at the next
 \* launch attempt).
 Retry(j) ==
     /\ state[j] = "refused"
     /\ state' = [state EXCEPT ![j] = "idle"]
-    /\ UNCHANGED <<over, full, running, startedOver, startedFull>>
+    /\ UNCHANGED <<full, running, startedFull>>
 
-Next == \/ MeterBurn
-        \/ MeterCeiling
+Next == \/ MeterCeiling
         \/ \E j \in Jobs : Claim(j) \/ Finish(j) \/ Retry(j)
 
 Spec == Init /\ [][Next]_vars
 
 (***************************************************************************)
-(* Safety. The concurrency limit holds; no job started at the ceiling; no  *)
-(* ordinary job started while the budget did not fit. (A deciding job may  *)
-(* start over budget: that is the exemption.)                              *)
+(* Safety. The concurrency limit holds; no job started at the ceiling.     *)
 (***************************************************************************)
 WithinLimit == Cardinality(running) <= Limit
 NothingStartsAtCeiling == startedFull = {}
-OrdinaryNeverOverBudget == startedOver = {}
 
 (***************************************************************************)
-(* The exemption is not a hole, and not a wall: a deciding job is refused  *)
-(* only for a full pool or a pool at its ceiling, never for the burn. This *)
-(* is a property of the refusal step (the pool may have a free slot again  *)
-(* by the time the job retries).                                           *)
+(* Not a wall: a job is refused only for a full pool or a pool at its      *)
+(* ceiling. This is a property of the refusal step (the pool may have a    *)
+(* free slot again by the time the job retries).                           *)
 (***************************************************************************)
-DecidingRefusedOnlyWhenFull ==
-    [][\A j \in Deciding :
+RefusedOnlyWhenFull ==
+    [][\A j \in Jobs :
            (state[j] = "idle" /\ state'[j] = "refused")
                => (Cardinality(running) >= Limit \/ full)]_vars
 
