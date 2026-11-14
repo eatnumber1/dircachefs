@@ -3403,6 +3403,7 @@ class EvidenceFromCapturesTest(unittest.TestCase):
             "README.md": bad,
         }))
 
+
 class CiteBySymbolTest(unittest.TestCase):
     """repo_line_citations: durable text cites this repository by path and
     symbol, never by line (docs/rules/style/cite-by-symbol.md)."""
@@ -3453,6 +3454,36 @@ class CiteBySymbolTest(unittest.TestCase):
     def test_a_docstring_is_read(self):
         self.assert_one_problem(self.problems(self.with_target({
             "tools/a.py": '"""See dcfs/backing.cc:12."""\n'})), "tools/a.py")
+
+    def test_a_dotfile_an_extensionless_file_and_a_hyphen_name_are_reported(
+            self):
+        # Carbon, cite2: a dotfile and a hyphenated name have no extension
+        # the pattern knew, and a name with no dot has none at all.
+        target = {".sample-rc": "x\n", ".sample-lint": "x\n",
+                  "SAMPLE": "x\n", "test/guest/sample": "x\n"}
+        for text in (".sample-rc:35", ".sample-lint:12", "SAMPLE:10",
+                     "test/guest/sample:42"):
+            with self.subTest(text=text):
+                self.assert_one_problem(
+                    self.problems({**target, "docs/a.md":
+                                   "It is at " + text + ".\n"}),
+                    "docs/a.md")
+
+    def test_a_home_relative_checkout_path_is_reported(self):
+        for text in ("~/Sources/dircachefs/dcfs/backing.cc:12",
+                     "$HOME/Sources/dircachefs/dcfs/backing.cc:12",
+                     "/home/u/Sources/dircachefs/dcfs/backing.cc:12"):
+            with self.subTest(text=text):
+                self.assert_one_problem(
+                    self.problems(self.with_target(
+                        {"docs/a.md": "See " + text + ".\n"})),
+                    "docs/a.md")
+
+    def test_a_word_and_a_time_are_not_reported(self):
+        # The name must be a tracked file: `init: 42` and `12:30` are not.
+        self.assertEqual([], self.problems(self.with_target({
+            "docs/a.md": "At 12:30 the case:42, https://x.org/y/a.cc:3.\n"
+        })))
 
     def test_a_range_and_a_bare_file_name_are_reported(self):
         # Knuth's c22: a rule cited a function by a bare file and a line.
@@ -3751,6 +3782,7 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
         self.assertTrue(out.startswith("docs/a.md:3: "), out)
         self.assertIn("docs/captures/gone.txt", out)
         self.assertIn("see docs/rules/process/evidence-from-captures.md", out)
+
     def test_a_new_line_citation_fails(self):
         write(self.root, "dcfs/a.cc",
               "// SPDX-License-Identifier: MIT\n// See dcfs/a.cc:2\n")
@@ -3759,8 +3791,8 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
             "dcfs/a.cc: has 1 line(s) citing a line of a file of this "
             "repository, 0 known (the list "
             "tools/repo_shape_line_citations.txt does not grow); fix: cite "
-            "the path and a symbol, not a line; "
-            "see docs/rules/style/cite-by-symbol.md"]),
+            "the file and a symbol (path:Symbol, or path:heading-anchor for "
+            "Markdown), not a line; see docs/rules/style/cite-by-symbol.md"]),
                          (code, out.splitlines()))
 
     def test_a_new_long_comment_block_fails(self):

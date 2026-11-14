@@ -2369,13 +2369,19 @@ LINE_CITATION_EXEMPT = (
     "docs/plan/audits/*", "docs/plan/notes/*/runs/*",
     "docs/plan/notes/*report*", "docs/plan/notes/*audit*",
     "docs/plan/notes/*review-*")
+# Any name followed by a line: repo_line_citations keeps it only when it is a
+# tail of a tracked path, so a dotfile, a name with a hyphen and a name with
+# no dot are read like one with an extension.
 LINE_CITATION_RE = re.compile(
-    r"(?<![\w+-])([\w./+-]+\.[A-Za-z0-9]+)"
+    r"(?<![\w+-])([\w./+-]+)"
     r"(?::\d+(?:-\d+)?|#L\d+(?:-L?\d+)?)(?![\w-])")
 PATH_PREFIX_RE = re.compile(r"^(?:\.{0,2}/)+")
-# A checkout on a machine, as a path or a file:// link: the lane or main tree.
+# A checkout on a machine, as a path or a file:// link: the lane or main tree,
+# from `/home/u/`, `~/` or `$HOME/` (the pattern above starts after `~` and
+# `$`, so the prefix may begin at `/` or at `HOME/`).
 CHECKOUT_PREFIX_RE = re.compile(
-    r"^/+home/[^/]+/(?:[\w.-]+/)*dircachefs/(?:lanes/lane-\d+/)?")
+    r"^/*(?:home/[^/]+/|HOME/)?(?:[\w.-]+/)*?dircachefs/"
+    r"(?:lanes/lane-\d+/)?")
 
 
 def cited_path(text):
@@ -2403,11 +2409,17 @@ def repo_line_citations(root, tracked=None):
     Read: the files of citation_files (Markdown, C/C++, Python, shell,
     Starlark, BUILD and TLA+; not the .tsv logs). The forms: `path:LINE`,
     `path:A-B`, `path#L12` and `path#L12-L20`, with a `./`, `../` or `/`
-    prefix or a checkout path (`file:///home/u/.../dircachefs/`). Misses by
-    design: `#L12C5` and a https link to a blob. Not read: a review or a
-    report (LINE_CITATION_EXEMPT), generated pages and unmodified carried
-    copies. A file that is not tracked (an external
-    pin: libfuse, QEMU, the kernel) keeps its lines."""
+    prefix or a checkout path (`file:///home/u/.../dircachefs/`, `~/` and
+    `$HOME/` too), and a tracked file with no extension or a dot first.
+    Misses by design: `#L12C5` and a https link to a blob. Not read: a
+    review or a report (LINE_CITATION_EXEMPT), generated pages, unmodified
+    carried copies and captures/ files (Main, 2026-11-14: the check guards
+    citations we write; a capture is recorded tool output kept byte-exact
+    as evidence, so a stale line number in it is history, and third_party/
+    holds upstream's text). A citation in our own prose or code that points
+    into captures/ or third_party/ is ours and is checked. A file that is
+    not tracked (an external pin: libfuse, QEMU, the kernel) keeps its
+    lines."""
     names = path_suffixes(tracked_files(root, tracked))
     actual = {}
     for path in citation_files(root, tracked):
@@ -2425,7 +2437,8 @@ def repo_line_citations(root, tracked=None):
         actual, known_counts(root, LINE_CITATIONS_LIST),
         "tools/repo_shape_line_citations.txt",
         "line(s) citing a line of a file of this repository",
-        "cite the path and a symbol, not a line",
+        "cite the file and a symbol (path:Symbol, or path:heading-anchor for "
+        "Markdown), not a line",
         lambda path: "docs/rules/style/cite-by-symbol.md", root)
 
 
