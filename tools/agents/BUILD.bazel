@@ -1635,6 +1635,26 @@ py_library(
 )
 
 py_library(
+    name = "admission_chain_lib",
+    srcs = ["admission_chain.py"],
+    imports = ["."],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":admission_reservations_lib",
+        ":tell_lib",
+    ],
+)
+
+py_test(
+    name = "admission_chain_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["admission_chain_test.py"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":admission_chain_lib"],
+)
+
+py_library(
     name = "admission_funding_lib",
     srcs = ["admission_funding.py"],
     imports = ["."],

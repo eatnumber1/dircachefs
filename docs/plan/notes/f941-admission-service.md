@@ -826,3 +826,24 @@ slot leaves; 24k, 40k and 5k distinct states), and two witness targets show
 the fixture strands supply and re-homes a priced reservation. Main 395: the
 refused `cp` from `bazel-testlogs` in the previous turn was the Bash guard;
 these captures were read with Read and written with Write. Delegated: none.
+
+## Chain funding in production, first green point
+
+`tools/agents/admission_chain.py` follows `admission_chain_reference.tla`:
+`dispatch_tree` reads the efforts roster's `sub-foreman of NAME`, `chain`
+walks it (a cycle or an unnamed parent is no chain), `seat` reads a
+coordinator's pools from its live session state (model and backend),
+`points_per_job` prices provider-neutral tokens per job at the seat pool's
+fitted rate, and `fund` reserves every level for the jobs the whole chain
+reaches and names each level whose own pool strands the workers' supply.
+Unknown cost, rate, supply or quota reserves nothing and is reported. The
+tests mirror the model's cells (two-level, shared pool, free level, slot
+leaves, seat move). Red:
+
+```capture=docs/plan/notes/f941-admission-service/captures/chain-funding-red.log
+AttributeError: module 'admission_chain' has no attribute 'fund'
+```
+
+Not yet wired: admission does not read these reservations, and the inputs
+(demand per chain, leaf supply in jobs, tokens per job per level) are the
+next chunk. Delegated: none.
