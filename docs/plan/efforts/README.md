@@ -37,6 +37,7 @@ stay local. Handoffs are dated snapshots, not replacements for current rules.
 | runtime | Corbato (foreman-18) |
 | review-pipeline | Fagan (foreman-19) |
 | review-and-land | Hamming (foreman-26; reviews and lands, from 2026-11-08) |
+| orchestrator-process | Weinberg (foreman-27; read-only post-review of Main's transcript, lane-14, Opus; from 2026-11-14) |
 
 ## Backlogs (no foreman yet)
 
@@ -45,5 +46,4 @@ stay local. Handoffs are dated snapshots, not replacements for current rules.
 | style-matcher | future effort |
 | test-speed | future effort |
 | clang-tooling | future effort |
-| orchestrator-process | future effort |
 | main-runner | future effort |
