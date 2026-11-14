@@ -8,7 +8,7 @@ he reads, he flags, he changes nothing in the repository.
 | Slice | What it does | State | Row |
 |---|---|---|---|
 | S1 | Roster line, this index and Weinberg's class | in review | F943 |
-| S2 | The trigger: a review message to Weinberg when Main's transcript grew past his cursor, through the existing sweep | queued | F943 |
+| S2 | The trigger: a `review` set in the existing sweep, run hourly by a `sweeps-review` row in `tools/agents/cron.tsv`, sends Weinberg a message when a Main transcript grew past its offset | queued | F943 |
 
 ## Scope (russ, 2026-11-14)
 
@@ -20,7 +20,11 @@ issues to Main.
 
 ## Where the work is
 
-- His cursor: `~/.cache/dcfs/main-review/cursor` (a local file, not in the
-  repository).
-- The trigger: `tools/agents/sweeps.py` (row F943).
+- Planned (F943, unbuilt): his cursor, `~/.cache/dcfs/main-review/cursor`, one
+  offset per transcript path (a local file, not in the repository), and the
+  trigger, a `review` set in `tools/agents/sweeps.py`.
+- His flags to Main fit no category of
+  [escalate to Main](/docs/rules/process/escalate-to-main.md) yet: row F943
+  asks Main whether the rule gets a clause; until then he sends them as the
+  answer to the request of Main's msg 775.
 - Messages and escalation: `docs/rules/index-foreman.md`.

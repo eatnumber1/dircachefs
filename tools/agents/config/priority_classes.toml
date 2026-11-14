@@ -18,7 +18,7 @@
 # owner of its own starvation fix; back to class 3 when that fix lands, which
 # is F941.
 # Main, 2026-11-14 (msg 775, F943): Weinberg, the post-review foreman, to class
-# 2: no rule puts it elsewhere.
+# 2, Main's word; without a line a name is class 3.
 
 # Tests and product correctness, and the queue that reviews and lands them.
 class1 = ["Hoare", "McKeeman", "Knuth", "Brooks", "Liskov", "Gray",
