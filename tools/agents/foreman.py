@@ -231,13 +231,18 @@ OPENCODE_DENIED = ("task", "execute", "question", "skill", "todowrite")
 # at https://opencode.ai/docs/config/ puts it after the global, custom and
 # project files, so its keys win; "Configuration files are merged together").
 OPENCODE_CONFIG_ENV = ("OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR")
-# russ's approved external read trees (2026-10-25); the worker preamble and
-# OpenCode's permissions both use this one list. OpenCode takes it as its
-# permission source because project config is disabled.
+# russ's approved external read trees (2026-10-25; the dashboard 2026-11-14,
+# below); the worker preamble and OpenCode's permissions both use this one
+# list. OpenCode takes it as its permission source because project config is
+# disabled.
 APPROVED_READ_TREES = (
     "~/.cache/bazel", "~/Sources/linux", "~/Sources/libfuse",
     "~/Sources/mergerfs", "~/Sources/liburing", "~/Sources/systemd",
     "~/Sources/zfs", "~/Sources/qemu",
+    # russ, 2026-11-14: "Yes Erlang should be able to read
+    # ~/.cache/dcfs-dashboard." Admission's meter-lag and cost measurements
+    # (F941, F949) read its quota history and dispatch ledger.
+    "~/.cache/dcfs-dashboard",
 )
 
 # The history checks of a step branch (25.95), run in the lane. Their names are
@@ -2690,13 +2695,18 @@ def lane_sandbox_flags(lane, home, main, rw_dirs, is_dir=os.path.isdir,
 
     flags = [f"--lane={os.path.abspath(lane)}",
              f"--spool_root={os.path.abspath(os.path.join(home, MERGE_SPOOL))}"]
-    for flag, paths, exists in (
-            ("ro_dirs", ro, is_dir), ("rw_dirs", rw, is_dir),
-            ("credential_files",
-             [os.path.join(home, f) for f in LANE_SANDBOX_RO_HOME_FILES],
-             is_file),
-            ("devices", list(LANE_SANDBOX_DEVICES), is_device)):
-        kept = present(paths, exists)
+    # A directory the run may write (the dashboard by default, which is also
+    # an approved read tree) is bound writable, never read-only: the first
+    # naming of a directory is the one kept, so the writable ones are
+    # evaluated first; the flags keep their order.
+    rw_kept = present(rw, is_dir)
+    kept_lists = (
+        ("ro_dirs", present(ro, is_dir)), ("rw_dirs", rw_kept),
+        ("credential_files",
+         present([os.path.join(home, f) for f in LANE_SANDBOX_RO_HOME_FILES],
+                 is_file)),
+        ("devices", present(list(LANE_SANDBOX_DEVICES), is_device)))
+    for flag, kept in kept_lists:
         if kept:
             flags.append(f"--{flag}={','.join(kept)}")
     return flags

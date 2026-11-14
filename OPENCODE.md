@@ -15,7 +15,8 @@ The project config uses strict JSON (also valid JSONC) so
 `tools/agents/foreman_test.py` can check its external-tree permissions
 against foreman's generated config with the standard JSON parser. Those
 trees have edit-tool denials, with read access approved by russ on
-2026-10-25; Bazel test-log symlinks
+2026-10-25, and on 2026-11-14 for `~/.cache/dcfs-dashboard`; Bazel test-log
+symlinks
 resolve into its cache. Foreman disables project config, so it carries the
 same allowances explicitly. See `opencode_config()` for the permission and
 config documentation citations.
@@ -33,7 +34,7 @@ and tests. Their shell commands may modify an approved external tree even
 though the edit tool cannot. Redirects, `sed -i`, scripts and indirect paths
 are not proven safe by these config tests. External-directory checks, even
 when applied, allow these trees and do not distinguish reads from writes.
-The seven-tree read approval is not permission to write there; workers must
+The approved-tree read access is not permission to write there; workers must
 still obey that constraint. This configuration is not filesystem isolation.
 
 No shell-write probe was run against the approved trees. Denying bash would

@@ -22,13 +22,19 @@ created if missing; the review launchers, which are not workers, keep the
 caller's environment. The checked-in `.gitignore` ignores `.review/`, which
 is private to the lane.
 
-The approved trees are `~/.cache/bazel` and the seven source
-trees `~/Sources/linux`, `~/Sources/libfuse`, `~/Sources/mergerfs`,
+The approved trees are `~/.cache/bazel`; the seven source trees
+`~/Sources/linux`, `~/Sources/libfuse`, `~/Sources/mergerfs`,
 `~/Sources/liburing`, `~/Sources/systemd`, `~/Sources/zfs` and
-`~/Sources/qemu`; foreman's `APPROVED_READ_TREES` supplies the prompt
-preamble and OpenCode permissions. Foreman does not scan a brief's prose for
-paths (russ, 2026-10-26: "The scan goes"): a brief may mention any path and
-the run still starts.
+`~/Sources/qemu`; and the dashboard's data, `~/.cache/dcfs-dashboard` (russ,
+2026-11-14, for Erlang's admission measurements, F941 and F949: "Yes Erlang
+should be able to read ~/.cache/dcfs-dashboard."; that every writing worker
+may read it is a reading, since foreman keeps one list, not russ's words). A
+worker's edit tools may not write any approved tree; the lane sandbox still
+binds the dashboard writable, for foreman's own writes there (premerge
+stamps, the dispatch ledger). Foreman's `APPROVED_READ_TREES` supplies the
+prompt preamble and OpenCode permissions. Foreman does not scan a brief's
+prose for paths (russ, 2026-10-26: "The scan goes"): a brief may mention any
+path and the run still starts.
 
 `//tools/agents:foreman_test` covers the environment and prompt setup, and
 `//tools:gitignore_test` checks that the checked-in `.gitignore` ignores

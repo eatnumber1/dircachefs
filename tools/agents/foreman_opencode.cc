@@ -64,11 +64,15 @@ constexpr std::array<std::string_view, 4> kReadTools = {"read", "grep", "glob",
 constexpr std::array<std::string_view, 2> kWebTools = {"webfetch", "websearch"};
 
 // Read-only trees a write run may read: Bazel's cache and these source
-// trees, including QEMU (russ approved them on 2026-10-25).
-constexpr std::array<std::string_view, 8> kExternalTrees = {
-    "~/.cache/bazel/**",     "~/Sources/linux/**",    "~/Sources/libfuse/**",
-    "~/Sources/mergerfs/**", "~/Sources/liburing/**", "~/Sources/systemd/**",
-    "~/Sources/zfs/**",      "~/Sources/qemu/**"};
+// trees, including QEMU (russ approved them on 2026-10-25), and the
+// dashboard's data (russ, 2026-11-14: "Yes Erlang should be able to read
+// ~/.cache/dcfs-dashboard.").
+constexpr std::array<std::string_view, 9> kExternalTrees = {
+    "~/.cache/bazel/**",         "~/Sources/linux/**",
+    "~/Sources/libfuse/**",      "~/Sources/mergerfs/**",
+    "~/Sources/liburing/**",     "~/Sources/systemd/**",
+    "~/Sources/zfs/**",          "~/Sources/qemu/**",
+    "~/.cache/dcfs-dashboard/**"};
 
 // The variables that name more config for opencode to load, or that this
 // backend sets itself: the inherited ones are dropped. OPENCODE_CONFIG and

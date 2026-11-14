@@ -8,7 +8,8 @@
       "Read(~/Sources/liburing/**)",
       "Read(~/Sources/systemd/**)",
       "Read(~/Sources/zfs/**)",
-      "Read(~/Sources/qemu/**)"
+      "Read(~/Sources/qemu/**)",
+      "Read(~/.cache/dcfs-dashboard/**)"
     ],
     "deny": [
       "Edit(~/.cache/bazel/**)",
@@ -18,7 +19,8 @@
       "Edit(~/Sources/liburing/**)",
       "Edit(~/Sources/systemd/**)",
       "Edit(~/Sources/zfs/**)",
-      "Edit(~/Sources/qemu/**)"
+      "Edit(~/Sources/qemu/**)",
+      "Edit(~/.cache/dcfs-dashboard/**)"
     ]
   },
   "hooks": {

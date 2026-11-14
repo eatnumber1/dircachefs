@@ -13,7 +13,8 @@
       "~/Sources/liburing/**": "allow",
       "~/Sources/systemd/**": "allow",
       "~/Sources/zfs/**": "allow",
-      "~/Sources/qemu/**": "allow"
+      "~/Sources/qemu/**": "allow",
+      "~/.cache/dcfs-dashboard/**": "allow"
     },
     "edit": {
       "~/.cache/bazel/**": "deny",
@@ -23,7 +24,8 @@
       "~/Sources/liburing/**": "deny",
       "~/Sources/systemd/**": "deny",
       "~/Sources/zfs/**": "deny",
-      "~/Sources/qemu/**": "deny"
+      "~/Sources/qemu/**": "deny",
+      "~/.cache/dcfs-dashboard/**": "deny"
     }
   }
 }
