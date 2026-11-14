@@ -782,22 +782,43 @@ class KillOwnerTest(unittest.TestCase):
         self.refused("kill 22")
         self.allowed("kill 13")
 
-    def test_with_no_agent_above_the_hook_the_session_top_is_the_caller(self):
-        # A hook run by hand: the old rule, and the note says so.
+    def test_a_hook_run_by_hand_in_the_pane_shell_has_no_caller_to_anchor_on(
+            self):
+        # F852 (Carbon on slice 1): the hook's parent is the pane shell, the
+        # leader of its session, shared by every process started under it:
+        # nothing under it is the caller's, only the caller's own lane is.
+        lane9 = MAIN + "/lanes/lane-9"
         write_proc(self.root, 70, "bash", "/tmp", ppid=1, sid=70)
         write_proc(self.root, 71, "python3", LANE, ppid=70, sid=70)
         write_proc(self.root, 72, "sleep", "/tmp", ppid=70, sid=72)
+        write_proc(self.root, 73, "claude", lane9, ppid=70, sid=73)
+        write_proc(self.root, 74, "python3", lane9, ppid=70, sid=74,
+                   cmdline="python3 -I tools/agents/foreman.py x")
+        write_proc(self.root, 75, "sleep", LANE, ppid=70, sid=75)
         self.procs = bash_guard.Procs(self.root, 71)
-        self.allowed("kill 72")
+        (refusal,) = self.refused("kill 72")
+        self.assertIn("/tmp", refusal.message)
+        self.refused("kill 73")
+        self.refused("kill 74")
+        self.refused("kill 70")
         self.refused("kill %d" % FOREIGN)
+        self.allowed("kill 75")
+        self.assertEqual(self.procs.caller(), (None, None))
         self.assertTrue(any("no agent" in note for note in self.procs.notes))
+
+    def test_a_hook_whose_parent_is_gone_has_no_caller_to_anchor_on(self):
+        write_proc(self.root, 77, "python3", LANE, ppid=0, sid=77)
+        write_proc(self.root, 78, "sleep", "/tmp", ppid=1, sid=78)
+        self.procs = bash_guard.Procs(self.root, 77)
+        self.refused("kill 78")
+        self.assertEqual(self.procs.caller(), (None, None))
 
     def test_with_no_agent_above_only_the_hooks_parent_tree_is_the_callers(
             self):
         # F852 (Hamming msg 399 finding 1): the session top is russ's tmux
         # pane shell, shared by every process started under it, so with no
-        # agent CLI to anchor on the caller is the hook's parent (the shell
-        # that runs the command) and what it started, not the pane's other
+        # agent CLI to anchor on the caller is the hook's parent when it
+        # leads no session, and what it started, not the pane's other
         # children.
         write_proc(self.root, 70, "bash", "/tmp", ppid=1, sid=70)
         write_proc(self.root, 75, "bash", "/tmp", ppid=70, sid=70)
@@ -1506,16 +1527,6 @@ class EntryPointTest(unittest.TestCase):
         self.assertNotIn("Traceback", done.stderr)
 
 
-def main():
-    rest = []
-    for arg in sys.argv[1:]:
-        if arg.startswith("anchor="):
-            REAL["root"] = os.path.dirname(
-                os.path.realpath(arg[len("anchor="):]))
-        else:
-            rest.append(arg)
-    unittest.main(argv=[sys.argv[0]] + rest)
-
 class RealProcTest(unittest.TestCase):
     """The process table as the kernel writes it, not as write_proc fakes it
     (F852): the fakes could drift from /proc/PID/stat and cwd."""
@@ -1526,16 +1537,33 @@ class RealProcTest(unittest.TestCase):
                          (os.getppid(), os.getsid(0)))
         self.assertEqual(procs.cwd(os.getpid()), os.getcwd())
 
-    def test_the_caller_falls_back_to_the_parent_with_its_note(self):
+    def test_the_caller_of_this_process_is_what_its_ancestors_say(self):
+        # Never skipped: under an agent CLI the caller is that agent, else
+        # the fallback, and either way the table is the real one.
         procs = bash_guard.Procs("/proc")
-        for ancestor in procs.ancestors(os.getpid()):
-            text = procs.command_line(ancestor)
-            if text is not None and bash_guard.AGENT_PROCESS.search(text):
-                self.skipTest("run under an agent CLI: no fallback")
+        agents = [pid for pid in procs.ancestors(os.getpid())
+                  if bash_guard.AGENT_PROCESS.search(
+                      procs.command_line(pid) or "")]
         session, top = procs.caller()
-        self.assertEqual(top, os.getppid())
+        if agents:
+            self.assertEqual(top, agents[0])
+            return
+        parent = os.getppid()
+        led = parent > 0 and os.getsid(parent) == parent
+        self.assertEqual(top, None if led or parent <= 0 else parent)
+        self.assertIsNone(session)
         self.assertTrue(any("no agent" in note for note in procs.notes))
 
+
+def main():
+    rest = []
+    for arg in sys.argv[1:]:
+        if arg.startswith("anchor="):
+            REAL["root"] = os.path.dirname(
+                os.path.realpath(arg[len("anchor="):]))
+        else:
+            rest.append(arg)
+    unittest.main(argv=[sys.argv[0]] + rest)
 
 
 if __name__ == "__main__":
