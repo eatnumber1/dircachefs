@@ -1834,6 +1834,7 @@ class CheckedInIdentityTest(unittest.TestCase):
         "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free",
         "nvidia/z-ai/glm-5.3-flash",
         "agy/gemini-4-argon-high",
+        "agy/gemini-4-carbon-high",
         "agy/gemini-3.8-flash-high",
         "agy/claude-sonnet-5-5-medium",
         "agy/claude-sonnet-5-5-high",
