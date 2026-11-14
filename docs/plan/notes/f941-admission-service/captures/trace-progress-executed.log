@@ -1,0 +1,249 @@
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //formal:trace_gate_test
+-----------------------------------------------------------------------------
+gate_trace_validate: running test: formal/gate_unit_and_real_traces
+test_a_flag_and_its_value_as_two_arguments (__main__.CapsTest.test_a_flag_and_its_value_as_two_arguments) ... ok
+test_a_flag_the_caller_did_not_set_gets_the_cap (__main__.CapsTest.test_a_flag_the_caller_did_not_set_gets_the_cap) ... ok
+test_a_lower_value_is_kept (__main__.CapsTest.test_a_lower_value_is_kept) ... ok
+test_a_lower_value_is_kept_under_the_light_cap (__main__.CapsTest.test_a_lower_value_is_kept_under_the_light_cap) ... ok
+test_an_equal_or_higher_value_is_lowered_to_the_cap (__main__.CapsTest.test_an_equal_or_higher_value_is_lowered_to_the_cap) ... ok
+test_an_expression_cannot_be_compared_so_the_cap_applies (__main__.CapsTest.test_an_expression_cannot_be_compared_so_the_cap_applies) ... ok
+test_arguments_after_the_program_boundary_are_not_flags (__main__.CapsTest.test_arguments_after_the_program_boundary_are_not_flags) ... ok
+test_only_the_cpu_of_local_resources_is_compared (__main__.CapsTest.test_only_the_cpu_of_local_resources_is_compared) ... ok
+test_startup_options_and_server_mode_are_left_alone (__main__.CapsTest.test_startup_options_and_server_mode_are_left_alone) ... ok
+test_the_last_of_a_repeated_flag_is_the_one_compared (__main__.CapsTest.test_the_last_of_a_repeated_flag_is_the_one_compared) ... ok
+test_the_value_of_another_flag_is_not_a_flag (__main__.CapsTest.test_the_value_of_another_flag_is_not_a_flag) ... ok
+test_zero_is_not_a_lower_value (__main__.CapsTest.test_zero_is_not_a_lower_value) ... ok
+test_a_copy_of_the_gate_named_bazel_is_refused (__main__.ExecLoopTest.test_a_copy_of_the_gate_named_bazel_is_refused) ... ok
+test_a_link_to_the_gate_itself_is_refused (__main__.ExecLoopTest.test_a_link_to_the_gate_itself_is_refused) ... ok
+test_a_script_that_does_not_name_the_gate_runs (__main__.ExecLoopTest.test_a_script_that_does_not_name_the_gate_runs) ... ok
+test_a_shim_given_by_path_is_refused (__main__.ExecLoopTest.test_a_shim_given_by_path_is_refused) ... ok
+test_a_shim_named_bazel_that_runs_the_gate_is_refused (__main__.ExecLoopTest.test_a_shim_named_bazel_that_runs_the_gate_is_refused) ... ok
+test_an_ordinary_bazel_on_path_still_runs (__main__.ExecLoopTest.test_an_ordinary_bazel_on_path_still_runs) ... ok
+test_the_implicit_executable_is_checked_too (__main__.ExecLoopTest.test_the_implicit_executable_is_checked_too) ... ok
+test_a_mention_does_not_authorize_an_unwrapped_command (__main__.GuardTest.test_a_mention_does_not_authorize_an_unwrapped_command) ... ok
+test_ambiguous_startup_ignores_run_fast_after_program_boundary (__main__.GuardTest.test_ambiguous_startup_ignores_run_fast_after_program_boundary) ... ok
+test_ambiguous_startup_still_names_the_run_fast_rule (__main__.GuardTest.test_ambiguous_startup_still_names_the_run_fast_rule) ... ok
+test_heavy_bazel_requires_the_named_wrapper (__main__.GuardTest.test_heavy_bazel_requires_the_named_wrapper) ... ok
+test_jvm_profile_startup_value_cannot_hide_heavy_commands (__main__.GuardTest.test_jvm_profile_startup_value_cannot_hide_heavy_commands) ... ok
+test_queries_and_wrapped_commands_pass (__main__.GuardTest.test_queries_and_wrapped_commands_pass) ... ok
+test_split_startup_option_cannot_hide_a_heavy_command (__main__.GuardTest.test_split_startup_option_cannot_hide_a_heavy_command) ... ok
+test_unknown_commands_require_admission (__main__.GuardTest.test_unknown_commands_require_admission) ... ok
+test_unknown_startup_value_cannot_impersonate_a_free_command (__main__.GuardTest.test_unknown_startup_value_cannot_impersonate_a_free_command) ... ok
+test_wrapping_does_not_bypass_existing_guards (__main__.GuardTest.test_wrapping_does_not_bypass_existing_guards) ... ok
+test_a_heavy_command_takes_its_units_whatever_the_environment_says (__main__.NoSwitchTest.test_a_heavy_command_takes_its_units_whatever_the_environment_says) ... ok
+test_every_switch_at_once_does_not_turn_the_gate_off (__main__.NoSwitchTest.test_every_switch_at_once_does_not_turn_the_gate_off) ... ok
+test_a_client_that_clears_its_environment_is_not_refused (__main__.SlotsTest.test_a_client_that_clears_its_environment_is_not_refused) ... ok
+test_a_close_before_the_unlock_does_not_wake_the_waiter (__main__.SlotsTest.test_a_close_before_the_unlock_does_not_wake_the_waiter) ... ok
+test_a_gate_started_under_a_held_claim_is_refused_at_once (__main__.SlotsTest.test_a_gate_started_under_a_held_claim_is_refused_at_once) ... ok
+test_a_land_is_admitted_ahead_of_the_claims_queued_before_it (__main__.SlotsTest.test_a_land_is_admitted_ahead_of_the_claims_queued_before_it) ... ok
+test_a_lock_the_claim_does_not_take_is_let_go (__main__.SlotsTest.test_a_lock_the_claim_does_not_take_is_let_go) ... ok
+test_a_lost_wait_that_wakes_while_the_gate_exits_changes_nothing (__main__.SlotsTest.test_a_lost_wait_that_wakes_while_the_gate_exits_changes_nothing) ... ok
+test_a_lost_wait_whose_unlock_raises_reaches_no_excepthook (__main__.SlotsTest.test_a_lost_wait_whose_unlock_raises_reaches_no_excepthook) ... ok
+test_a_malformed_marker_is_not_a_holder_and_is_traced (__main__.SlotsTest.test_a_malformed_marker_is_not_a_holder_and_is_traced) ... ok
+test_a_marker_of_a_reused_pid_or_a_dead_process_is_ignored (__main__.SlotsTest.test_a_marker_of_a_reused_pid_or_a_dead_process_is_ignored) ... ok
+test_a_release_before_the_scan_is_taken_without_a_wait (__main__.SlotsTest.test_a_release_before_the_scan_is_taken_without_a_wait) ... ok
+test_a_release_without_a_close_wakes_the_waiter (__main__.SlotsTest.test_a_release_without_a_close_wakes_the_waiter) ... ok
+test_a_stale_marker_is_traced (__main__.SlotsTest.test_a_stale_marker_is_traced) ... ok
+test_a_wait_that_fails_ends_the_claim_with_its_error (__main__.SlotsTest.test_a_wait_that_fails_ends_the_claim_with_its_error) ... ok
+test_ambiguous_startup_is_reported_and_releases_full_claim (__main__.SlotsTest.test_ambiguous_startup_is_reported_and_releases_full_claim) ... ok
+test_clean_takes_no_units_and_passes_its_arguments_on_unchanged (__main__.SlotsTest.test_clean_takes_no_units_and_passes_its_arguments_on_unchanged) ... ok
+test_clients_of_a_claim_carry_the_marker (__main__.SlotsTest.test_clients_of_a_claim_carry_the_marker) ... ok
+test_daemon_outliving_client_does_not_retain_units (__main__.SlotsTest.test_daemon_outliving_client_does_not_retain_units) ... ok
+test_exception_releases_and_zero_weight_creates_nothing (__main__.SlotsTest.test_exception_releases_and_zero_weight_creates_nothing) ... ok
+test_exec_error_is_reported_and_releases (__main__.SlotsTest.test_exec_error_is_reported_and_releases) ... ok
+test_four_light_invocations_share_the_budget (__main__.SlotsTest.test_four_light_invocations_share_the_budget) ... ok
+test_full_budget_waiter_holds_later_lights_behind_it (__main__.SlotsTest.test_full_budget_waiter_holds_later_lights_behind_it) ... ok
+test_full_waiter_is_admitted_before_a_later_light (__main__.SlotsTest.test_full_waiter_is_admitted_before_a_later_light) ... ok
+test_help_prints_the_gate_usage_and_starts_no_bazel (__main__.SlotsTest.test_help_prints_the_gate_usage_and_starts_no_bazel) ... ok
+test_invalid_weights_and_lock_errors_do_not_leak (__main__.SlotsTest.test_invalid_weights_and_lock_errors_do_not_leak) ... ok
+test_missing_command_is_an_argparse_error (__main__.SlotsTest.test_missing_command_is_an_argparse_error) ... ok
+test_one_full_and_two_light_invocations_share (__main__.SlotsTest.test_one_full_and_two_light_invocations_share) ... ok
+test_only_the_premerge_command_takes_a_land_ticket (__main__.SlotsTest.test_only_the_premerge_command_takes_a_land_ticket) ... ok
+test_query_exec_takes_no_units_and_preserves_exit_status (__main__.SlotsTest.test_query_exec_takes_no_units_and_preserves_exit_status) ... ok
+test_run_program_gets_its_arguments_stdin_and_status (__main__.SlotsTest.test_run_program_gets_its_arguments_stdin_and_status) ... ok
+test_run_program_has_no_marker_and_its_nested_gate_claims (__main__.SlotsTest.test_run_program_has_no_marker_and_its_nested_gate_claims) ... ok
+test_run_program_holds_no_units (__main__.SlotsTest.test_run_program_holds_no_units) ... ok
+test_run_program_starts_a_nested_gate (__main__.SlotsTest.test_run_program_starts_a_nested_gate) ... ok
+test_run_signal_reaches_the_program (__main__.SlotsTest.test_run_signal_reaches_the_program) ... ok
+test_second_signal_while_cancelling_still_releases (__main__.SlotsTest.test_second_signal_while_cancelling_still_releases) ... ok
+test_sigkill_of_a_blocked_waiter_frees_its_claims (__main__.SlotsTest.test_sigkill_of_a_blocked_waiter_frees_its_claims) ... ok
+test_sigkill_of_a_holder_wakes_the_waiter (__main__.SlotsTest.test_sigkill_of_a_holder_wakes_the_waiter) ... ok
+test_sigkill_releases_full_reservation (__main__.SlotsTest.test_sigkill_releases_full_reservation) ... ok
+test_signal_after_a_wait_of_a_run_is_lost_and_status_is_the_programs (__main__.SlotsTest.test_signal_after_a_wait_of_a_run_is_lost_and_status_is_the_programs) ... ok
+test_signal_after_wait_returns_is_lost_and_status_is_the_clients (__main__.SlotsTest.test_signal_after_wait_returns_is_lost_and_status_is_the_clients) ... ok
+test_signal_before_the_claim_of_a_run_is_let_go_is_queued_for_it (__main__.SlotsTest.test_signal_before_the_claim_of_a_run_is_let_go_is_queued_for_it) ... ok
+test_signal_between_binding_the_client_and_its_trace_line_is_forwarded (__main__.SlotsTest.test_signal_between_binding_the_client_and_its_trace_line_is_forwarded) ... ok
+test_signal_while_the_client_starts_is_queued_for_it (__main__.SlotsTest.test_signal_while_the_client_starts_is_queued_for_it) ... ok
+test_signal_while_the_program_starts_is_queued_for_it (__main__.SlotsTest.test_signal_while_the_program_starts_is_queued_for_it) ... ok
+test_signal_with_a_whole_claim_cancels_before_the_client (__main__.SlotsTest.test_signal_with_a_whole_claim_cancels_before_the_client) ... ok
+test_signals_cancel_unit_wait_without_starting_client (__main__.SlotsTest.test_signals_cancel_unit_wait_without_starting_client) ... ok
+test_supervisor_forwards_signals_and_returns_client_status (__main__.SlotsTest.test_supervisor_forwards_signals_and_returns_client_status) ... ok
+test_supervisor_holds_locks_and_sigkill_releases_them (__main__.SlotsTest.test_supervisor_holds_locks_and_sigkill_releases_them) ... ok
+test_the_holder_itself_is_refused_with_the_right_start_time (__main__.SlotsTest.test_the_holder_itself_is_refused_with_the_right_start_time) ... ok
+test_the_name_of_a_process_cannot_move_the_start_time (__main__.SlotsTest.test_the_name_of_a_process_cannot_move_the_start_time) ... ok
+test_third_full_invocation_waits_and_exit_releases (__main__.SlotsTest.test_third_full_invocation_waits_and_exit_releases) ... ok
+test_unknown_previous_handlers_restore_default_on_spawn_error (__main__.SlotsTest.test_unknown_previous_handlers_restore_default_on_spawn_error) ... ok
+test_unmetered_commands_pass_their_arguments_on_unchanged (__main__.SlotsTest.test_unmetered_commands_pass_their_arguments_on_unchanged) ... ok
+test_waiter_blocks_on_every_occupied_unit_and_takes_each_release (__main__.SlotsTest.test_waiter_blocks_on_every_occupied_unit_and_takes_each_release) ... ok
+test_waiter_takes_free_units_and_blocks_on_every_occupied (__main__.SlotsTest.test_waiter_takes_free_units_and_blocks_on_every_occupied) ... ok
+test_waiter_wakes_on_each_release_it_waits_for (__main__.SlotsTest.test_waiter_wakes_on_each_release_it_waits_for) ... ok
+test_waiters_that_lost_let_go_of_the_units_they_get (__main__.SlotsTest.test_waiters_that_lost_let_go_of_the_units_they_get) ... ok
+test_a_wait_on_a_descriptor_that_gets_no_release_fails (__main__.WaiterMutantsTest.test_a_wait_on_a_descriptor_that_gets_no_release_fails) ... ok
+test_a_wait_that_lost_and_keeps_its_unit_fails (__main__.WaiterMutantsTest.test_a_wait_that_lost_and_keeps_its_unit_fails) ... ok
+test_a_waiter_that_lets_go_of_admission_fails (__main__.WaiterMutantsTest.test_a_waiter_that_lets_go_of_admission_fails) ... ok
+test_a_waiter_that_lets_go_of_the_unit_it_woke_for_fails (__main__.WaiterMutantsTest.test_a_waiter_that_lets_go_of_the_unit_it_woke_for_fails) ... ok
+test_a_waiter_woken_by_a_close_event_fails (__main__.WaiterMutantsTest.test_a_waiter_woken_by_a_close_event_fails) ... ok
+test_the_gate_as_it_is_passes_the_tests_the_mutants_fail (__main__.WaiterMutantsTest.test_the_gate_as_it_is_passes_the_tests_the_mutants_fail) ... ok
+test_bare_startup_options_are_ambiguous_even_without_a_value (__main__.WeightTest.test_bare_startup_options_are_ambiguous_even_without_a_value) ... ok
+test_caps_cannot_be_overridden_and_run_arguments_are_preserved (__main__.WeightTest.test_caps_cannot_be_overridden_and_run_arguments_are_preserved) ... ok
+test_commands_that_build_cost_a_claim_by_name (__main__.WeightTest.test_commands_that_build_cost_a_claim_by_name) ... ok
+test_commands_that_start_no_build_workers_are_free (__main__.WeightTest.test_commands_that_start_no_build_workers_are_free) ... ok
+test_empty_client_arguments_get_only_resource_caps (__main__.WeightTest.test_empty_client_arguments_get_only_resource_caps) ... ok
+test_fast_tools_exception_keeps_mixed_guest_selections_full (__main__.WeightTest.test_fast_tools_exception_keeps_mixed_guest_selections_full) ... ok
+test_fast_tools_wildcard_is_light_without_a_guest_query (__main__.WeightTest.test_fast_tools_wildcard_is_light_without_a_guest_query) ... ok
+test_guests_mixed_relative_and_unknown_targets_are_full_weight (__main__.WeightTest.test_guests_mixed_relative_and_unknown_targets_are_full_weight) ... ok
+test_heavy_client_preserves_explicit_server_mode (__main__.WeightTest.test_heavy_client_preserves_explicit_server_mode) ... ok
+test_host_targets_and_builds_are_light (__main__.WeightTest.test_host_targets_and_builds_are_light) ... ok
+test_jvm_profile_value_is_not_the_subcommand (__main__.WeightTest.test_jvm_profile_value_is_not_the_subcommand) ... ok
+test_non_fast_tools_wildcard_checks_for_guests (__main__.WeightTest.test_non_fast_tools_wildcard_checks_for_guests) ... ok
+test_non_heavy_commands_are_free (__main__.WeightTest.test_non_heavy_commands_are_free) ... ok
+test_parent_segments_are_full_before_any_tools_light_exception (__main__.WeightTest.test_parent_segments_are_full_before_any_tools_light_exception) ... ok
+test_query_handles_guest_and_host_results (__main__.WeightTest.test_query_handles_guest_and_host_results) ... ok
+test_query_is_unconfigured_bounded_and_failure_is_conservative (__main__.WeightTest.test_query_is_unconfigured_bounded_and_failure_is_conservative) ... ok
+test_self_contained_startup_options_keep_boundaries (__main__.WeightTest.test_self_contained_startup_options_keep_boundaries) ... ok
+test_startup_options_and_split_option_values (__main__.WeightTest.test_startup_options_and_split_option_values) ... ok
+test_startup_value_matching_command_keeps_its_position (__main__.WeightTest.test_startup_value_matching_command_keeps_its_position) ... ok
+test_unknown_commands_cost_full_weight (__main__.WeightTest.test_unknown_commands_cost_full_weight) ... ok
+test_unknown_startup_values_cost_full_weight (__main__.WeightTest.test_unknown_startup_values_cost_full_weight) ... ok
+
+----------------------------------------------------------------------
+Ran 114 tests in 23.372s
+
+OK
+gate_trace_validate: checking trace: __main__.SlotsTest.test_a_client_that_clears_its_environment_is_not_refused (11 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_a_gate_started_under_a_held_claim_is_refused_at_once (12 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_a_land_is_admitted_ahead_of_the_claims_queued_before_it (59 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_a_lost_wait_that_wakes_while_the_gate_exits_changes_nothing (39 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_a_marker_of_a_reused_pid_or_a_dead_process_is_ignored (33 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_ambiguous_startup_is_reported_and_releases_full_claim (17 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_clean_takes_no_units_and_passes_its_arguments_on_unchanged (21 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_clients_of_a_claim_carry_the_marker (11 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_daemon_outliving_client_does_not_retain_units (21 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_exception_releases_and_zero_weight_creates_nothing (16 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_exec_error_is_reported_and_releases (17 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_four_light_invocations_share_the_budget (26 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_full_budget_waiter_holds_later_lights_behind_it (36 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_full_waiter_is_admitted_before_a_later_light (42 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_invalid_weights_and_lock_errors_do_not_leak (10 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_one_full_and_two_light_invocations_share (21 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_only_the_premerge_command_takes_a_land_ticket (2 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_query_exec_takes_no_units_and_preserves_exit_status (7 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_run_program_gets_its_arguments_stdin_and_status (12 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_run_program_has_no_marker_and_its_nested_gate_claims (22 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_run_program_holds_no_units (12 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_run_program_starts_a_nested_gate (33 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_run_signal_reaches_the_program (26 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_second_signal_while_cancelling_still_releases (17 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_sigkill_of_a_blocked_waiter_frees_its_claims (22 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_sigkill_of_a_holder_wakes_the_waiter (39 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_sigkill_releases_full_reservation (14 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_signal_after_a_wait_of_a_run_is_lost_and_status_is_the_programs (26 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_signal_after_wait_returns_is_lost_and_status_is_the_clients (36 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_signal_before_the_claim_of_a_run_is_let_go_is_queued_for_it (13 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_signal_between_binding_the_client_and_its_trace_line_is_forwarded (12 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_signal_while_the_client_starts_is_queued_for_it (20 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_signal_while_the_program_starts_is_queued_for_it (21 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_signal_with_a_whole_claim_cancels_before_the_client (16 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_signals_cancel_unit_wait_without_starting_client (43 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_supervisor_forwards_signals_and_returns_client_status (80 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_supervisor_holds_locks_and_sigkill_releases_them (17 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_a_client_that_clears_its_environment_is_not_refused (11 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_a_gate_started_under_a_held_claim_is_refused_at_once (12 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_a_land_is_admitted_ahead_of_the_claims_queued_before_it (59 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_a_lost_wait_that_wakes_while_the_gate_exits_changes_nothing (39 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_a_marker_of_a_reused_pid_or_a_dead_process_is_ignored (33 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_ambiguous_startup_is_reported_and_releases_full_claim (17 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_clean_takes_no_units_and_passes_its_arguments_on_unchanged (21 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_clients_of_a_claim_carry_the_marker (11 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_daemon_outliving_client_does_not_retain_units (21 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_exception_releases_and_zero_weight_creates_nothing (16 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_exec_error_is_reported_and_releases (17 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_four_light_invocations_share_the_budget (26 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_full_budget_waiter_holds_later_lights_behind_it (36 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_full_waiter_is_admitted_before_a_later_light (42 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_invalid_weights_and_lock_errors_do_not_leak (10 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_one_full_and_two_light_invocations_share (21 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_only_the_premerge_command_takes_a_land_ticket (2 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_query_exec_takes_no_units_and_preserves_exit_status (7 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_run_program_gets_its_arguments_stdin_and_status (12 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_run_program_has_no_marker_and_its_nested_gate_claims (22 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_run_program_holds_no_units (12 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_run_program_starts_a_nested_gate (33 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_run_signal_reaches_the_program (26 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_second_signal_while_cancelling_still_releases (17 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_sigkill_of_a_blocked_waiter_frees_its_claims (22 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_sigkill_of_a_holder_wakes_the_waiter (39 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_sigkill_releases_full_reservation (14 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_signal_after_a_wait_of_a_run_is_lost_and_status_is_the_programs (26 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_signal_after_wait_returns_is_lost_and_status_is_the_clients (36 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_signal_before_the_claim_of_a_run_is_let_go_is_queued_for_it (13 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_signal_between_binding_the_client_and_its_trace_line_is_forwarded (12 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_signal_while_the_client_starts_is_queued_for_it (20 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_signal_while_the_program_starts_is_queued_for_it (21 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_signal_with_a_whole_claim_cancels_before_the_client (16 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_signals_cancel_unit_wait_without_starting_client (43 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_supervisor_forwards_signals_and_returns_client_status (80 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_supervisor_hogate_trace_validate: checking trace: __main__.SlotsTest.test_third_full_invocation_waits_and_exit_releases (31 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_unknown_previous_handlers_restore_default_on_spawn_error (9 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_unmetered_commands_pass_their_arguments_on_unchanged (28 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_waiter_blocks_on_every_occupied_unit_and_takes_each_release (39 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_waiter_takes_free_units_and_blocks_on_every_occupied (31 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_waiter_wakes_on_each_release_it_waits_for (43 events)
+gate_trace_validate: checking trace: __main__.SlotsTest.test_waiters_that_lost_let_go_of_the_units_they_get (43 events)
+gate_trace_validate: checking trace: real_info (7 events)
+gate_trace_validate: checking trace: real_nested_f237d (33 events)
+gate_trace_validate: checking trace: real_nested_failed (34 events)
+gate_trace_validate: checking trace: real_nested_main (34 events)
+gate_trace_validate: checking trace: real_overlap_f237d (44 events)
+lds_locks_and_sigkill_releases_them (17 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_third_full_invocation_waits_and_exit_releases (31 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_unknown_previous_handlers_restore_default_on_spawn_error (9 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_unmetered_commands_pass_their_arguments_on_unchanged (28 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_waiter_blocks_on_every_occupied_unit_and_takes_each_release (39 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_waiter_takes_free_units_and_blocks_on_every_occupied (31 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_waiter_wakes_on_each_release_it_waits_for (43 events)
+gate_trace_validate: valid: __main__.SlotsTest.test_waiters_that_lost_let_go_of_the_units_they_get (43 events)
+gate_trace_validate: valid: real_info (7 events)
+gate_trace_validate: valid: real_nested_f237d (33 events)
+gate_trace_validate: valid: real_nested_failed (34 events)
+gate_trace_validate: valid: real_nested_main (34 events)
+gate_trace_validate: valid: real_overlap_f237d (44 events)
+gate_trace_validate: action coverage (over the traces that ended without a TLC error):
+  T_Begin 137
+  T_Exit 52
+  T_FlockFail 1
+  T_GoWait 19
+  T_Install 64
+  T_Kill 5
+  T_Launch 56
+  T_LaunchFails 3
+  T_LockAdmission 126
+  T_ProgramExits 15
+  T_Reaped 52
+  T_Refused 1
+  T_Released 142
+  T_ServerExit 1
+  T_ServerStart 1
+  T_SigCancel 7
+  T_SigForwarded 7
+  T_SigQueue 3
+  T_SigSwallowed 6
+  T_Spawn 53
+  T_ThreadDrop 10
+  T_ThreadLock 41
+  T_ThreadTake 31
+  T_TryUnit 342
+  T_Unadmit 121
+gate_trace_validate: 49 valid, 0 invalid, 0 TLC errors
+gate_trace_validate: PASS

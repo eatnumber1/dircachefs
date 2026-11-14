@@ -3869,6 +3869,14 @@ become runnable at the same instant (a release that wakes a waiter while
 another gate scans) could write their lines in the other order; no test
 does that.
 
+For hang diagnosis, `tools/gate_trace_validate_main.cc:RunTest` streams
+the unit test's output with verbose test names rather than collecting it
+until exit. `Validate` names each nonempty trace and its event count before
+starting TLC. Thus a harness timeout can identify the active unit test or
+trace without a polling timer or a longer hang guard. The FIFO-synchronized
+`tools/gate_trace_validate_progress_test.py:ProgressTest` checks that these
+diagnostics exist while the child is still blocked, not merely after it ends.
+
 | Line | Written | Model action (`GateTrace.tla`) |
 |---|---|---|
 | `refused` (`holder`, `parent`) | `main`, first: the marker of a held claim names a live process | `T_Refused` (`Refuse`; the line has the `parent` of the client's environment, since a refused gate writes no `begin`) |

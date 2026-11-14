@@ -40,11 +40,12 @@ constexpr std::string_view kEnv = "/usr/bin/env";
 // environment: the exit status and the output.
 absl::StatusOr<dcfs::ProgramRun> RunWith(
     const std::vector<std::string> &settings,
-    const std::vector<std::string> &command) {
+    const std::vector<std::string> &command,
+    dcfs::Capture capture = dcfs::Capture::kOutput) {
   std::vector<std::string> argv = {"env"};
   absl::c_copy(settings, std::back_inserter(argv));
   absl::c_copy(command, std::back_inserter(argv));
-  return dcfs::RunProgram(kEnv, argv, dcfs::Capture::kOutput);
+  return dcfs::RunProgram(kEnv, argv, capture);
 }
 
 // TLC on one trace: -deadlock because the trace ends where the model may
@@ -94,15 +95,19 @@ absl::StatusOr<TraceResult> CheckTrace(const Options &options,
 // Runs the test with its trace directory set; whether it passed.
 absl::StatusOr<bool> RunTest(const Options &options,
                              const std::string &traces) {
-  std::vector<std::string> command = {options.test};
+  // F941/Main 388: a timeout used to erase all progress. Inherit the test's
+  // output (subprocess.h: Capture::kNothing), and name each unittest before
+  // it runs, so a blocked test remains identifiable without a timing probe.
+  absl::FPrintF(stderr, "gate_trace_validate: running test: %s\n",
+                options.test);
+  std::vector<std::string> command = {options.test, "-v"};
   for (const std::string &filter : options.test_filters) {
     command.emplace_back("-k");
     command.push_back(filter);
   }
-  ASSIGN_OR_RETURN(
-      dcfs::ProgramRun test,
-      RunWith({absl::StrCat(options.trace_env, "=", traces)}, command));
-  absl::PrintF("%s", test.output);
+  ASSIGN_OR_RETURN(dcfs::ProgramRun test,
+                   RunWith({absl::StrCat(options.trace_env, "=", traces)},
+                           command, dcfs::Capture::kNothing));
   if (test.wait_status != 0) {
     absl::PrintF(
         "gate_trace_validate: FAIL: the test failed (wait status %d)\n",
@@ -149,6 +154,9 @@ absl::StatusOr<bool> Validate(const Options &options) {
     std::string path = absl::StrCat(traces, "/", file);
     ASSIGN_OR_RETURN(std::string trace, dcfs::gate_trace::ReadFile(path));
     if (trace.empty()) continue;
+    absl::FPrintF(stderr,
+                  "gate_trace_validate: checking trace: %s (%d events)\n", name,
+                  absl::c_count(trace, '\n'));
     ASSIGN_OR_RETURN(TraceResult result,
                      CheckTrace(options, name, path, trace));
     absl::PrintF("%s", tally.Add(name, absl::c_count(trace, '\n'), result));

@@ -2037,6 +2037,15 @@ qemu_cc_test(
     ],
 )
 
+py_test(
+    name = "gate_trace_validate_progress_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["gate_trace_validate_progress_test.py"],
+    data = [":gate_trace_validate_tool"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
 style_findings_here()
 
 # ---- Step 25.32: Abseil Tip of the Week citations -----------------------

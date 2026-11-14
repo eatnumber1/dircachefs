@@ -1,0 +1,7 @@
+//formal:trace_gate_test                                                 PASSED in 148.7s
+    PASSED  .formal/trace_gate_test (0.1s)
+//tools:gate_trace_validate_progress_test                                PASSED in 0.3s
+    PASSED  .tools/gate_trace_validate_progress_test (0.0s)
+Test cases: finished with 2 passing, 0 skipped and 0 failing out of 2 test cases
+
+Executed 2 out of 2 tests: 2 tests pass.

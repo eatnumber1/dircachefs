@@ -618,3 +618,62 @@ blocked on diagnosing that timeout (or improving its observability), not on
 the new coverage models, whose measured, unknown and counterexample targets
 passed. The lag mechanism still relies on its explicitly cited empirical
 bound; automatic detection of calibration breaches remains open.
+
+## Trace timeout investigation and diagnostics (Main 388)
+
+Main reports a cached green at main tip `565d5cd23`. The lane's gate
+checkout remains outside this session's allowed directory; no workaround
+was attempted. Comparison instead used git objects in the lane and Bazel's
+dependency query (`trace-input-comparison.log`). Before instrumentation,
+`formal/BUILD.bazel` differed only by added admission targets: neither
+`trace_gate_test` nor its wrapper or trace model changed. No admission
+model is in its dependency closure. Its unit-test target still runs
+`bazel_gate_test`, not the new admission tests. The only changed source/data
+paths in that closure are `priority_class.py` and its class TOML: comments,
+the removal of `SHARES` and the equivalent `(1, 2, 3)` iteration, with no
+change to class values or lists. This establishes no added admission-model
+work inside the trace target; it does not establish the timeout's cause or
+prove that host load caused it.
+
+The validator did have a concrete observability defect: `RunTest` captured
+all unit output until child exit, and `Validate` announced no trace before
+starting its JVM. A blocked child could therefore leave an empty timeout
+log. The new host-only FIFO regression captures diagnostics while each
+fake child is still blocked; it uses no sleeps, timeout assertions or speed
+threshold. Its first working red:
+
+```capture=docs/plan/notes/f941-admission-service/captures/trace-progress-red-detail.log
+AssertionError: 'running test:' not found in ''
+```
+
+The validator now streams the unit child's output, requests verbose test
+names and writes phase/trace markers to stderr before waiting. TLC's result
+output remains captured for the existing semantic judgment. No model,
+acceptance property or Bazel hang guard was weakened or increased.
+The instrumented `trace_gate_test` executed successfully; all 17 validator
+consumers (including known-bug rejection cells and merge traces), plus the
+new regression, executed and passed (`trace-progress-consumers.log`). The
+first instrumented full trace log is `trace-progress-executed.log`.
+
+The original 300-second timeout remains historical evidence. This is a
+non-reproduction with a tested observability ratchet, not a claim that the
+underlying hang or a load-dependent defect was proved fixed. A future
+timeout will name its active phase/test/trace. No unchanged failed test was
+rerun simply to obtain a pass.
+
+Coder checklist: (1) yes, deterministic red-first host-tool regression;
+(2) yes, existing subprocess capture API and formatter docs read;
+(3-7) yes, no statistical inference, timer, retry or new numeric bound;
+branches and claims tied to the regression and captured graph comparison;
+(8) no copied limit or durable scratch dependency; (9) yes, Abseil reference
+read; (10) no guest-coverage claim for this host-only tool, baseline untouched;
+(11) tooling capture is `trace-progress-tools.log`; (12-13) commit records
+the failing-first run and actual checks, and this note preserves limitations.
+Delegated: none; no delegation lane assigned.
+
+Next is Main 385-387's model-first dependency chunk: jointly reachable
+co-drawn supply (including independently replenishing windows and continuous
+zero-window service), dependency-derived coordinator reservations and
+expiring-work claims, then production. The earlier categorical prohibition
+of reservations is superseded for measured dependency-derived reservations;
+fixed class shares remain excluded. GATE is still after that chunk.

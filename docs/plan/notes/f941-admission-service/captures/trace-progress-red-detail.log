@@ -1,0 +1,21 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_summary=detailed //tools:gate_trace_validate_progress_test; saved test.log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-14T11:22:58-08:00 (capture copy time)
+---
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //tools:gate_trace_validate_progress_test
+-----------------------------------------------------------------------------
+F
+======================================================================
+FAIL: test_blocked_unit_and_tlc_children_leave_immediate_diagnostics (__main__.ProgressTest.test_blocked_unit_and_tlc_children_leave_immediate_diagnostics)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2766/execroot/_main/bazel-out/k8-fastbuild/bin/tools/gate_trace_validate_progress_test.runfiles/_main/tools/gate_trace_validate_progress_test.py", line 71, in test_blocked_unit_and_tlc_children_leave_immediate_diagnostics
+    self.assertIn("running test:", snapshots[0])
+AssertionError: 'running test:' not found in ''
+
+----------------------------------------------------------------------
+Ran 1 test in 0.098s
+
+FAILED (failures=1)
