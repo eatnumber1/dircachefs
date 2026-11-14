@@ -437,3 +437,31 @@ PST), and no worker ran on Plus.
 Not measured yet: Claude pools (Claude turn logs carry no timestamps, the
 F949 follow-up), and the other pools. The producer that writes these as
 `version: 1` samples is the next chunk.
+
+### The producer's method (Main's ruling, for the next chunk)
+
+- **Where it runs.** In the dashboard refresh that already folds each
+  reading into `pools_history.json` (`dcfs-dashboard-refresh.timer`,
+  `dashboard.py`), right after the fold: the measurement is a function of
+  the new reading, so it adds no timer and no polling. It writes
+  `~/.cache/dcfs-dashboard/cost_measurements.json` (`version: 1`), which
+  `foreman_session` passes to admission as `--cost-measurements`.
+- **Rate per pool.** For each pool, the opencode turn logs of the
+  sessions whose model maps to it (`pools_of`) give timestamped
+  `step_finish` cache reads. Over the reading intervals of the current
+  and last window (same `resets`, meter not falling), rate = the sum of
+  the meter's rises over intervals that had logged reads, over the sum
+  of those reads. A rise with no logged read is an unlogged consumer and
+  is reported, not fitted.
+- **Samples.** Each logged turn (steps split by a gap) becomes a
+  `turn/cold` sample: points = its cache reads x the rate,
+  service_seconds = its span, source = log, turn start and the rate's
+  intervals, observed_at = the turn's end, read_at = the reading used.
+  The maximum is what admission charges.
+- **Lag.** Per pool, the shift (0, 60, 120, 300 s, ...) whose ratio
+  varies least; under the reading interval, a completed reservation is
+  released at the next reading after its end plus that lag, else it stays
+  held to the reset as now.
+- **Claude pools.** No sample until their turn logs carry end times (the
+  follow-up row); until then a Claude turn is unpriced, which is no
+  evidence and refuses nothing.
