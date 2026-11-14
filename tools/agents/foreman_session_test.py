@@ -1333,7 +1333,7 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(foreman_session.turn_claims(
             files, [ordinary, text_only]), [])
 
-    def test_a_turns_age_is_the_oldest_unread_message_not_its_last_deferral(self):
+    def test_a_turns_age_is_its_oldest_message_not_its_last_deferral(self):
         files = self.role_environment("foreman-23.session.json")
         names = self.queue_as(files, ("watch queued work", None))
         queued_at = 1_700_000_000

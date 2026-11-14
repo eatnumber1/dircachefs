@@ -379,9 +379,12 @@ def queue(files, message, deciding=False, sender=None, claims=None,
     """Makes `message` a file of the inbox under the next name (the model's
     Begin, SeqLock, Claim, Store and Link); returns the name. A deciding
     message (a land order, a verdict, Main's) starts with DECIDING. `sender`,
-    the sending coordinator's name, is recorded on the file (SENDER_ATTR); a
-    file system that keeps no user attributes records none (an error other
-    than that is named on stderr)."""
+    the sending coordinator's name, is recorded on the file (SENDER_ATTR);
+    so are `claims`, the work claims the message donates (CLAIMS_ATTR), and,
+    from `origin`, the sender's environment, its turn (SENDER_TURN_ATTR) and
+    job (JOB_ATTR), which place the message in admission_chain's dispatch
+    tree. A file system that keeps no user attributes records none (an error
+    other than that is named on stderr)."""
     if deciding:
         message = DECIDING + message
     os.makedirs(files.inbox, exist_ok=True)
@@ -415,7 +418,8 @@ def queue(files, message, deciding=False, sender=None, claims=None,
         work_claims = admission_policy.claims(claims)
         if work_claims:
             try:
-                os.setxattr(unnamed, CLAIMS_ATTR, json.dumps(work_claims).encode())
+                os.setxattr(unnamed, CLAIMS_ATTR,
+                            json.dumps(work_claims).encode())
             except OSError as error:
                 print(f"foreman_session: work claims not recorded: {error}",
                       file=sys.stderr)
@@ -1000,6 +1004,10 @@ def turn_coordinator(files, names):
 
 
 def turn_claims(files, names):
+    """The work claims the deciding messages among `names` donate to their
+    turn (admission.py check --work-claims): those recorded on each file
+    (CLAIMS_ATTR), else a claim at the class of its recorded sender. A
+    message that is not deciding donates none; each claim appears once."""
     result = []
     for name in names:
         path = os.path.join(files.inbox, name)
@@ -1033,10 +1041,15 @@ def admission_refusal(files, state, names, environ):
     that cannot run, does not answer in time or exits 0 without
     `admitted: M` is no answer, and refuses (the drainer fails closed)."""
     deciding = deciding_by_role(files.state)
+    queued_at = None
     for name in names:
         with open(os.path.join(files.inbox, name), encoding="utf-8",
                   errors="surrogateescape") as f:
             deciding = deciding or is_deciding(head_of(f))
+            # The open file's own time: a stat by name could find the
+            # message gone, which would be no queue age.
+            mtime = os.fstat(f.fileno()).st_mtime
+        queued_at = mtime if queued_at is None else min(queued_at, mtime)
     # Every Claude coordinator draws the Claude pools, whatever its alias.
     model = ("claude" if state.get("backend") == "claude"
              else state.get("model") or "")
@@ -1055,12 +1068,7 @@ def admission_refusal(files, state, names, environ):
             "--chain-from", os.path.dirname(files.state),
             "--session-state", files.state,
             "--cost-measurements", COST_MEASUREMENTS]
-    if names:
-        try:
-            queued_at = min(os.stat(os.path.join(files.inbox, name)).st_mtime
-                            for name in names)
-        except OSError as error:
-            return f"admission gave no queue age ({type(error).__name__})"
+    if queued_at is not None:
         stamp = datetime.datetime.fromtimestamp(
             queued_at, datetime.timezone.utc).isoformat()
         cmd += ["--queued-at", stamp]
@@ -1098,11 +1106,13 @@ def complete_reservation(environ):
         return
     cmd = shlex.split(environ.get("DCFS_ADMISSION_CMD") or DEFAULT_ADMISSION)
     try:
-        done = subprocess.run(cmd + ["reservation-complete", "--reservation-id", key],
-                              env=environ, capture_output=True, text=True,
-                              timeout=ADMISSION_SECONDS)
+        done = subprocess.run(
+            cmd + ["reservation-complete", "--reservation-id", key],
+            env=environ, capture_output=True, text=True,
+            timeout=ADMISSION_SECONDS)
         if done.returncode:
-            report("reservation completion not recorded: " + done.stderr.strip())
+            report("reservation completion not recorded: "
+                   + done.stderr.strip())
     except (OSError, subprocess.SubprocessError) as error:
         report(f"reservation completion not recorded ({type(error).__name__})")
 
@@ -1169,7 +1179,7 @@ def drain_held(files, environ, bins, unread, reported):
         old_mark = read_mark(files)
         write_durably(files.mark, "".join(key + "\n" for key in sorted(keys)))
         if not run_batch(files, turn_env, bins, names, legacy,
-                          keys & old_mark, unread, reported):
+                         keys & old_mark, unread, reported):
             unread |= keys
         complete_reservation(turn_env)
         liveness_scan.after_event(files.directory, environ)
@@ -1370,7 +1380,8 @@ class Turn:
                         with open(self.files.turns, "a",
                                   encoding="utf-8") as record:
                             origin = {
-                                "reservation": self.env.get("DCFS_TURN_RESERVATION"),
+                                "reservation": self.env.get(
+                                    "DCFS_TURN_RESERVATION"),
                                 "coordinator": self.env.get("DCFS_COORDINATOR"),
                                 "coordinator_state": self.files.state,
                                 "model": self.state["model"],

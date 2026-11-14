@@ -28,7 +28,8 @@ class ProgressTest(unittest.TestCase):
             child.write_text(
                 "#!/usr/bin/python3\nimport os, pathlib\n"
                 "print('unit output before wait', flush=True)\n" + wait +
-                "trace = pathlib.Path(os.environ['DCFS_BAZEL_GATE_TRACE_DIR'])\n"
+                "trace = pathlib.Path(\n"
+                "    os.environ['DCFS_BAZEL_GATE_TRACE_DIR'])\n"
                 "(trace / 'one.jsonl').write_text('{\"ev\":\"launch\"}\\n')\n",
                 encoding="utf-8")
             child.chmod(0o700)
