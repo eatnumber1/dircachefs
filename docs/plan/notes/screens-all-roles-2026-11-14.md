@@ -34,9 +34,10 @@ free entry and its checks are the review bottleneck; then by spend; then the
 rest. Spend is measured only by job kind: since 2026-11-01,
 `cost_model data` gives worker jobs about 309 pool units (percent of a weekly
 pool, summed over pools), survey about 95, review and fix about 38.
-Foreman's ledger rows record no agent role, and `cost_data` folds the Claude
-subagent rows' `task_class` (`dashboard_lanes.TASK_CLASSES`) into `worker`
-(`cost_data.CHAIN_WORK`) (F938). So the order among the worker roles
+Foreman's ledger rows record no agent role; `cost_data.TASK_ROLES` folds the
+Claude subagent rows' `task_class` (`dashboard_lanes.TASK_CLASSES`) into
+`worker`, and `cost_data.CHAIN_WORK` charges the four worker chain roles that
+one cost (F938). So the order among the worker roles
 (implementer, mechanical, investigator, protocol, researcher) is not
 measured; it follows the chains' dispatch defaults until F938 lands, then
 the measure.
