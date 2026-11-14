@@ -52,49 +52,14 @@ def joint_supply(pools, history, costs, now, ending, service_seconds, *,
     missing = []
     blocked = False
     for pool in pools:
-        name = pool["name"]
-        cost = costs.get(name)
-        if not reservations.points(cost):
-            missing.append("missing unit cost for " + name)
-            continue
-        if pool.get("window_seconds") == 0:
-            # Instantaneous local service has no retained budget; its slot
-            # and measured service envelope bound its supply before ending.
-            target = pool.get("target")
-            if target is not None and reservations.points(target):
-                if cost > target:
-                    blocked = True
-            elif cost > 0 or target is not None:
-                missing.append("missing instantaneous ceiling for " + name)
-            continue
-        rows = [row for row in history if row.get("pool") == name
-                and reservations.instant(row["when"]) <= now]
-        row = max(rows, key=lambda item: reservations.instant(item["when"]),
-                  default=None)
-        if (row is None or not row.get("resets")
-                or now - reservations.instant(row["when"]) > stale_after
-                or not reservations.points(row.get("used_pct"))):
-            missing.append("missing fresh meter for " + name)
-            continue
-        reset = reservations.instant(row["resets"])
-        target = pool.get("target")
-        if (reset <= now or not reservations.points(target)
-                or not reservations.points(held.get(name, 0))):
-            missing.append("invalid current quota envelope for " + name)
-            continue
-        if pool.get("reserve", 0):
-            missing.append(
-                "dynamic reserve needs a supply envelope for " + name)
-            continue
-        available = max(0, target - row["used_pct"] - held.get(name, 0))
-        if cost > available and reset >= ending:
-            blocked = True
-        period = pool.get("window_seconds")
-        if period is None and reservations.points(pool.get("period_hours")):
-            period = pool["period_hours"] * 3600
-        resources.append({"name": name, "cost": cost, "target": target,
-                          "available": available, "reset": reset,
-                          "period": period})
+        resource, why, blocks = _resource(pool, costs.get(pool["name"]),
+                                          history, now, ending, stale_after,
+                                          held.get(pool["name"], 0))
+        blocked = blocked or blocks
+        if why:
+            missing.append(why)
+        elif resource:
+            resources.append(resource)
     # A known co-drawn blocker proves unreachability even if another meter
     # or service envelope is unknown. It must not donate a claim or reserve.
     if blocked:
@@ -115,26 +80,83 @@ def joint_supply(pools, history, costs, now, ending, service_seconds, *,
         return unknown("missing positive worker service envelope")
     if slots is None and not any(item["cost"] > 0 for item in resources):
         return unknown("unbounded supply: no slot limit and no retained quota")
+    return _schedule(resources, slots, service_seconds, now, ending)
+
+
+def _resource(pool, cost, history, now, ending, stale_after, held):
+    """One pool of a route as (resource, missing reason, blocks): the
+    resource is None for a zero-window pool, which retains no budget, or
+    when the reason names what is missing; blocks is True when the pool
+    alone cannot pay one launch before `ending`."""
+    name = pool["name"]
+    if not reservations.points(cost):
+        return None, "missing unit cost for " + name, False
+    if pool.get("window_seconds") == 0:
+        # Instantaneous local service has no retained budget; its slot
+        # and measured service envelope bound its supply before ending.
+        target = pool.get("target")
+        if target is not None and reservations.points(target):
+            return None, None, cost > target
+        if cost > 0 or target is not None:
+            return None, "missing instantaneous ceiling for " + name, False
+        return None, None, False
+    rows = [row for row in history if row.get("pool") == name
+            and reservations.instant(row["when"]) <= now]
+    row = max(rows, key=lambda item: reservations.instant(item["when"]),
+              default=None)
+    if (row is None or not row.get("resets")
+            or now - reservations.instant(row["when"]) > stale_after
+            or not reservations.points(row.get("used_pct"))):
+        return None, "missing fresh meter for " + name, False
+    reset = reservations.instant(row["resets"])
+    target = pool.get("target")
+    if (reset <= now or not reservations.points(target)
+            or not reservations.points(held)):
+        return None, "invalid current quota envelope for " + name, False
+    if pool.get("reserve", 0):
+        why = "dynamic reserve needs a supply envelope for " + name
+        return None, why, False
+    available = max(0, target - row["used_pct"] - held)
+    period = pool.get("window_seconds")
+    if period is None and reservations.points(pool.get("period_hours")):
+        period = pool["period_hours"] * 3600
+    return ({"name": name, "cost": cost, "target": target,
+             "available": available, "reset": reset, "period": period},
+            None, cost > available and reset >= ending)
+
+
+def _replenish(resource, at, ending):
+    """Refills `resource` if its window reset by `at` and moves its reset to
+    the next one; False when its period is unknown."""
+    if resource["reset"] > at:
+        return True
+    period = resource["period"]
+    if not reservations.points(period) or period <= 0:
+        return False
+    count = math.floor((at - resource["reset"]).total_seconds() / period) + 1
+    # Never construct an out-of-range datetime just to express a reset
+    # beyond the planning horizon.
+    seconds = count * period
+    if seconds >= (ending - resource["reset"]).total_seconds():
+        resource["reset"] = ending
+    else:
+        resource["reset"] += datetime.timedelta(seconds=seconds)
+    resource["available"] = resource["target"]
+    return True
+
+
+def _schedule(resources, slots, service_seconds, now, ending):
+    """The launches `resources` pay for from `now` until `ending`, in
+    batches of at most `slots` per service interval (all at once when
+    slots is None), each waiting for every pool to afford it."""
     at = now
     total = 0
     schedule = []
     while at < ending:
         for resource in resources:
-            if resource["reset"] <= at:
-                period = resource["period"]
-                if not reservations.points(period) or period <= 0:
-                    return unknown("missing replenishment period for " +
-                                   resource["name"])
-                count = math.floor((at - resource["reset"]).total_seconds()
-                                   / period) + 1
-                # Never construct an out-of-range datetime just to express
-                # a reset beyond the planning horizon.
-                seconds = count * period
-                if seconds >= (ending - resource["reset"]).total_seconds():
-                    resource["reset"] = ending
-                else:
-                    resource["reset"] += datetime.timedelta(seconds=seconds)
-                resource["available"] = resource["target"]
+            if not _replenish(resource, at, ending):
+                return unknown("missing replenishment period for " +
+                               resource["name"])
         blockers = [resource for resource in resources
                     if resource["cost"] > resource["available"]]
         if blockers:

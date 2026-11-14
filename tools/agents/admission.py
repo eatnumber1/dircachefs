@@ -531,32 +531,56 @@ def chain_funding(ledger, pools, history, measurements, inputs, now):
     formal/admission_chain_reference.tla), read now: each level's seat from
     its live session state (Main's is the claude provider), its tokens per
     job from the measure producer (`funding.chain`), priced at its seat
-    pools' fitted rates; the demand
-    from the deferred worker launches of each chain's leaf coordinator;
-    the workers' supply in jobs from their joint pools before the
-    earliest reset of a paying seat. Chains are funded one after another
-    against the quota the earlier ones left, in the order the deferred sweep
-    starts their first launches (launcher class, then oldest). Unknown
-    inputs reserve nothing (admission_chain.fund); the reason says which
-    input."""
+    pools' fitted rates; the demand from the deferred worker launches of
+    each chain's leaf coordinator; the workers' supply in jobs from their
+    joint pools before the earliest reset of a paying seat. Chains are
+    funded one after another against the quota the earlier ones left, in
+    the order the deferred sweep starts their first launches (launcher
+    class, then oldest). Unknown inputs reserve nothing
+    (admission_chain.fund); the reason says which input."""
     try:
         with open(inputs["efforts"], encoding="utf-8") as stream:
             roster = stream.read()
     except OSError:
         return []
-    tree = admission_chain.dispatch_tree(roster)
-    numbers = tell.foremen(roster)
     measurements = measurements if isinstance(measurements, dict) else {}
     funding_body = measurements.get("funding")
     funding_body = funding_body if isinstance(funding_body, dict) else {}
-    costs_of = funding_body.get("chain") or {}
+    context = {
+        "tree": admission_chain.dispatch_tree(roster),
+        "numbers": tell.foremen(roster), "funding": funding_body,
+        "rates": _seat_rates(measurements, pools),
+        "latest": _fresh_readings(pools, history, now),
+        "ledger": ledger, "pools": pools, "history": history,
+        "inputs": inputs, "now": now}
+    latest = context["latest"]
+    context["remaining"] = {
+        pool["name"]: max(0.0, pool_target(
+            pool, latest[pool["name"]]["resets"], now)
+            - latest[pool["name"]]["used_pct"]
+            - ledger.reserved(pool["name"]))
+        for pool in pools if pool["name"] in latest}
+    demand, order = _chain_demand(inputs)
+    return [_fund_chain(leaf, model, count, context)
+            for (leaf, model), count in sorted(
+                demand.items(), key=lambda item: (order[item[0]], item[0]))]
+
+
+def _seat_rates(measurements, pools):
+    """Points per cache read of each pool, as measured; a zero-window seat
+    (a local slot pool) holds no points."""
     rates = {name: row.get("points_per_read") for name, row in
              (measurements.get("rates") or {}).items()
              if isinstance(row, dict)}
     for pool in pools:
         if pool.get("window_seconds") == 0:
-            # A zero-window seat (a local slot pool) holds no points.
             rates[pool["name"]] = 0
+    return rates
+
+
+def _fresh_readings(pools, history, now):
+    """Each pool's latest reading by `now`, if it is fresh and its window
+    has not reset."""
     latest = {}
     for pool in pools:
         rows = [row for row in pool_readings(history, pool["name"])
@@ -565,10 +589,13 @@ def chain_funding(ledger, pools, history, measurements, inputs, now):
                 and now - parse_time(rows[-1]["when"]) <= STALE
                 and parse_time(rows[-1]["resets"]) > now):
             latest[pool["name"]] = rows[-1]
-    remaining = {name: max(0.0, pool_target(pool, row["resets"], now)
-                           - row["used_pct"] - ledger.reserved(name))
-                 for pool in pools for name, row in latest.items()
-                 if pool["name"] == name}
+    return latest
+
+
+def _chain_demand(inputs):
+    """The deferred worker launches per (leaf coordinator, model), and each
+    key's funding order: the earliest (launcher class, since) of its
+    launches."""
     demand = {}
     order = {}
     for record in deferred_launch.load(inputs["deferred"]):
@@ -581,73 +608,87 @@ def chain_funding(ledger, pools, history, measurements, inputs, now):
             demand[key] = demand.get(key, 0) + 1
             first = (deferred_launch.launcher_class(record), record["since"])
             order[key] = min(order.get(key, first), first)
+    return demand, order
+
+
+def _fund_chain(leaf, model, count, context):
+    """The funding body of the chain above `leaf` for `count` jobs on
+    `model`; takes its reservations out of `context["remaining"]`."""
+    try:
+        owners = admission_chain.chain(leaf, context["tree"])
+    except ValueError as error:
+        return {"leaf": leaf, "model": model, "reservations": [],
+                "breaches": [], "uncertain": [
+                    {"owner": leaf, "reason": str(error), "chain": [leaf]}]}
+    levels, resets = _chain_levels(owners, context)
+    costs, leaf_jobs, why = _leaf_supply(model, resets, context)
+    remaining = context["remaining"]
+    body = admission_chain.fund(levels, remaining, leaf_jobs, count,
+                                leaf_costs=costs)
+    for row in body["uncertain"]:
+        if row["reason"] == "unknown dependent supply" and why:
+            row["reason"] += ": " + why
+    body.update({"leaf": leaf, "model": model, "demand": count})
+    for row in body["reservations"]:
+        remaining[row["pool"]] = max(
+            0.0, remaining[row["pool"]] - row["points"])
+    for breach in body["breaches"]:
+        breach["window_end"] = context["latest"][breach["pool"]]["resets"]
+    return body
+
+
+def _chain_levels(owners, context):
+    """Each owner's seat and price per job, and the resets of the fresh
+    seat pools that pay."""
+    pools, inputs = context["pools"], context["inputs"]
 
     def names(model):
         return [pool["name"] for pool in pools_of(model, pools)]
 
-    bodies = []
-    for (leaf, model), count in sorted(
-            demand.items(), key=lambda item: (order[item[0]], item[0])):
-        try:
-            owners = admission_chain.chain(leaf, tree)
-        except ValueError as error:
-            bodies.append({"leaf": leaf, "model": model, "reservations": [],
-                           "breaches": [], "uncertain": [
-                               {"owner": leaf, "reason": str(error),
-                                "chain": [leaf]}]})
-            continue
-        levels, resets = [], []
-        for name in owners:
-            if name == admission_chain.MAIN:
-                # Main's seat is Max, the claude provider (Main 400).
-                seat = {"pools": sorted(names("claude")),
-                        "backend": "claude"}
-            elif name in numbers:
-                seat = admission_chain.seat(os.path.join(
-                    inputs["sessions"],
-                    "foreman-%d.session.json" % numbers[name]), names)
-            else:
-                seat = None
-            tokens = (costs_of.get(name) or {}).get("tokens_per_job")
-            price = (admission_chain.points_per_job(
-                tokens, seat["pools"], rates) if seat else None)
-            levels.append({"owner": name, "points_per_job": price,
-                           "seat": seat})
-            for pool, points in (price or {}).items():
-                if points > 0 and pool in latest:
-                    resets.append(parse_time(latest[pool]["resets"]))
-        samples = [row for row in funding_body.get("samples") or []
-                   if isinstance(row, dict) and row.get("model") == model]
-        costs = {}
-        for row in samples:
-            for pool, points in (row.get("worker_costs") or {}).items():
-                costs[pool] = max(costs.get(pool, 0), points)
-        service = max((row.get("worker_service_seconds") or 0
-                       for row in samples), default=None)
-        leaf_jobs = None
-        why = ("no paying seat with a fresh reset" if not resets
-               else "no measured worker cost for " + model)
-        if resets and samples:
-            supply = dependencies.joint_supply(
-                pools_of(model, pools), history, costs, now, min(resets),
-                service, stale_after=STALE,
-                held={pool["name"]: ledger.reserved(pool["name"])
-                      for pool in pools})
-            leaf_jobs = supply["units"]
-            why = supply.get("reason")
-        body = admission_chain.fund(levels, remaining, leaf_jobs, count,
-                                    leaf_costs=costs)
-        for row in body["uncertain"]:
-            if row["reason"] == "unknown dependent supply" and why:
-                row["reason"] += ": " + why
-        body.update({"leaf": leaf, "model": model, "demand": count})
-        for row in body["reservations"]:
-            remaining[row["pool"]] = max(
-                0.0, remaining[row["pool"]] - row["points"])
-        for breach in body["breaches"]:
-            breach["window_end"] = latest[breach["pool"]]["resets"]
-        bodies.append(body)
-    return bodies
+    costs_of = context["funding"].get("chain") or {}
+    levels, resets = [], []
+    for name in owners:
+        if name == admission_chain.MAIN:
+            # Main's seat is Max, the claude provider (Main 400).
+            seat = {"pools": sorted(names("claude")), "backend": "claude"}
+        elif name in context["numbers"]:
+            seat = admission_chain.seat(os.path.join(
+                inputs["sessions"],
+                "foreman-%d.session.json" % context["numbers"][name]), names)
+        else:
+            seat = None
+        tokens = (costs_of.get(name) or {}).get("tokens_per_job")
+        price = (admission_chain.points_per_job(
+            tokens, seat["pools"], context["rates"]) if seat else None)
+        levels.append({"owner": name, "points_per_job": price, "seat": seat})
+        for pool, points in (price or {}).items():
+            if points > 0 and pool in context["latest"]:
+                resets.append(parse_time(context["latest"][pool]["resets"]))
+    return levels, resets
+
+
+def _leaf_supply(model, resets, context):
+    """The measured worker cost per pool of `model`, the jobs its joint
+    pools supply before the earliest of `resets` (None when unknown) and
+    the reason it is unknown."""
+    pools, ledger = context["pools"], context["ledger"]
+    samples = [row for row in context["funding"].get("samples") or []
+               if isinstance(row, dict) and row.get("model") == model]
+    costs = {}
+    for row in samples:
+        for pool, points in (row.get("worker_costs") or {}).items():
+            costs[pool] = max(costs.get(pool, 0), points)
+    service = max((row.get("worker_service_seconds") or 0
+                   for row in samples), default=None)
+    if not resets:
+        return costs, None, "no paying seat with a fresh reset"
+    if not samples:
+        return costs, None, "no measured worker cost for " + model
+    supply = dependencies.joint_supply(
+        pools_of(model, pools), context["history"], costs, context["now"],
+        min(resets), service, stale_after=STALE,
+        held={pool["name"]: ledger.reserved(pool["name"]) for pool in pools})
+    return costs, supply["units"], supply.get("reason")
 
 
 def reserved_decision(ledger, pools, history, job, running, queued, now,
@@ -663,69 +704,19 @@ def reserved_decision(ledger, pools, history, job, running, queued, now,
     sources = {}
     job_kind = job.get("job_kind", "job")
     for pool in pools:
-        name = pool["name"]
-        rows = [row for row in pool_readings(history, name)
-                if parse_time(row["when"]) <= now]
-        latest = rows[-1] if rows else None
-        window_seconds = pool.get("window_seconds")
-        if window_seconds is not None and not admission_reservations.points(
-                window_seconds):
-            raise ValueError("invalid window length for " + name)
-        if (latest and latest.get("resets") and window_seconds != 0
-                and parse_time(latest["resets"]) <= now):
-            raise ValueError("expired quota window for " + name)
-        if pool.get("kind") not in PACED_KINDS and not (
-                pool.get("meter") or (latest and latest.get("resets"))):
+        price = _price_pool(ledger, pool, history, job, now, key, owner,
+                            provider, supplied_bound)
+        if price is None:
             continue
-        if latest and latest.get("resets"):
-            ledger.observe(name, latest)
-        bound = (supplied_bound if supplied_bound is not None
-                 else pool.get("job_cost_bound_points"))
-        if bound is not None and not admission_reservations.points(bound):
-            raise ValueError("invalid whole-job cost envelope for " + name)
-        if bound is None:
-            # A retry of the same work keeps its first cost, even when the
-            # measurement has moved since (Hamming 402).
-            existing = ledger.existing_cost(key, name, owner, provider)
-            sample = admission_reservations.measured_maximum(
-                job.get("cost_measurements"), name, job_kind, now)
-            if existing is not None:
-                bound = existing["points"]
-                sources[name] = existing
-            elif sample is not None:
-                bound = sample["points"]
-                sources[name] = dict(sample, kind="measured maximum")
-        else:
-            sources[name] = {
-                "kind": "explicit envelope", "points": bound,
-                "job_kind": job_kind,
-                "source": ("--cost-bound-points" if supplied_bound is not None
-                           else "pool job_cost_bound_points"),
-            }
-        bounds[name] = bound
-        if latest and latest.get("resets") and bound is not None:
-            end = (now.isoformat() if window_seconds == 0
-                   else latest["resets"])
-            if bound > 0 and admission_reservations.instant(end) > now:
-                charges[name] = {"points": bound, "window_end": end}
+        bound, source, charge = price
+        bounds[pool["name"]] = bound
+        if source is not None:
+            sources[pool["name"]] = source
+        if charge is not None:
+            charges[pool["name"]] = charge
     ledger.reconcile(now, job.get("cost_measurements"))
     ledger.check_identity(key, owner, provider, charges)
-    # Quota a coordinator chain needs to dispatch its queued dependent jobs
-    # is held from other work; the reserving seat itself may spend it.
-    held, holders = {}, {}
-    if job.get("chain_inputs"):
-        for body in chain_funding(ledger, job["chain_inputs"]["pools"], history,
-                                  job.get("cost_measurements"),
-                                  job["chain_inputs"], now):
-            for row in body["reservations"]:
-                if row["owner"] != job.get("seat_owner"):
-                    held[row["pool"]] = held.get(row["pool"], 0) + row["points"]
-                    holders.setdefault(row["pool"], set()).add(row["owner"])
-            for breach in body["breaches"]:
-                ledger.stranded(dict(breach, leaf=body["leaf"],
-                                     model=body["model"]), now)
-            for row in body["uncertain"]:
-                ledger.funding_unknown(row, body["leaf"], body["model"], now)
+    held, holders = _chain_holds(ledger, history, job, now)
     priced = dict(job, cost_bounds=bounds, reserved_points={
         pool["name"]: ledger.reserved(pool["name"], excluding=key)
         for pool in pools})
@@ -733,26 +724,11 @@ def reserved_decision(ledger, pools, history, job, running, queued, now,
         decision = admit(pool, history, priced, running, queued, now)
         if not decision.admitted:
             return decision
-        name = pool["name"]
-        if name in bounds:
-            rows = [row for row in pool_readings(history, name)
-                    if parse_time(row["when"]) <= now]
-            if not rows or not rows[-1].get("resets"):
-                raise ValueError("no quota window for " + name)
-            latest = rows[-1]
-            if now - parse_time(latest["when"]) > STALE:
-                raise ValueError("no fresh quota meter for " + name)
-            used = (latest["used_pct"] + priced["reserved_points"][name]
-                    + held.get(name, 0))
-            ceiling = pool_target(pool, latest["resets"], now)
-            if ((bounds[name] is None and used >= ceiling)
-                    or used + (bounds[name] or 0.0) > ceiling):
-                because = ("" if name not in holders else
-                           " (%g held for the dependent jobs of %s)" % (
-                               held[name], ", ".join(sorted(holders[name]))))
-                return Decision(
-                    False, name + " shared reservations leave no fitting "
-                    "headroom at ceiling" + because)
+        if pool["name"] in bounds:
+            decision = _headroom_decision(pool, history, priced, held,
+                                          holders, now)
+            if not decision.admitted:
+                return decision
     for name, bound in bounds.items():
         if bound is None:
             reason = (job.get("measurement_note")
@@ -761,6 +737,107 @@ def reserved_decision(ledger, pools, history, job, running, queued, now,
                 key, name, owner, provider, job_kind, now, reason)
     ledger.reserve(key, owner, provider, charges, now, sources)
     return Decision(True, "admitted")
+
+
+def _price_pool(ledger, pool, history, job, now, key, owner, provider,
+                supplied_bound):
+    """The job's cost bound on `pool` (None when unknown), its source and
+    the charge it reserves (None when it reserves nothing), or None when
+    the pool charges nothing."""
+    name = pool["name"]
+    rows = [row for row in pool_readings(history, name)
+            if parse_time(row["when"]) <= now]
+    latest = rows[-1] if rows else None
+    window_seconds = pool.get("window_seconds")
+    if window_seconds is not None and not admission_reservations.points(
+            window_seconds):
+        raise ValueError("invalid window length for " + name)
+    if (latest and latest.get("resets") and window_seconds != 0
+            and parse_time(latest["resets"]) <= now):
+        raise ValueError("expired quota window for " + name)
+    if pool.get("kind") not in PACED_KINDS and not (
+            pool.get("meter") or (latest and latest.get("resets"))):
+        return None
+    if latest and latest.get("resets"):
+        ledger.observe(name, latest)
+    job_kind = job.get("job_kind", "job")
+    bound = (supplied_bound if supplied_bound is not None
+             else pool.get("job_cost_bound_points"))
+    if bound is not None and not admission_reservations.points(bound):
+        raise ValueError("invalid whole-job cost envelope for " + name)
+    source = None
+    if bound is None:
+        # A retry of the same work keeps its first cost, even when the
+        # measurement has moved since (Hamming 402).
+        existing = ledger.existing_cost(key, name, owner, provider)
+        sample = admission_reservations.measured_maximum(
+            job.get("cost_measurements"), name, job_kind, now)
+        if existing is not None:
+            bound, source = existing["points"], existing
+        elif sample is not None:
+            bound = sample["points"]
+            source = dict(sample, kind="measured maximum")
+    else:
+        source = {
+            "kind": "explicit envelope", "points": bound,
+            "job_kind": job_kind,
+            "source": ("--cost-bound-points" if supplied_bound is not None
+                       else "pool job_cost_bound_points"),
+        }
+    charge = None
+    if latest and latest.get("resets") and bound is not None:
+        end = now.isoformat() if window_seconds == 0 else latest["resets"]
+        if bound > 0 and admission_reservations.instant(end) > now:
+            charge = {"points": bound, "window_end": end}
+    return bound, source, charge
+
+
+def _chain_holds(ledger, history, job, now):
+    """Quota a coordinator chain needs to dispatch its queued dependent
+    jobs, held from other work per pool, and the owners holding it; the
+    reserving seat itself may spend it. Records the chains' stranded and
+    unknown funding."""
+    held, holders = {}, {}
+    if not job.get("chain_inputs"):
+        return held, holders
+    for body in chain_funding(ledger, job["chain_inputs"]["pools"], history,
+                              job.get("cost_measurements"),
+                              job["chain_inputs"], now):
+        for row in body["reservations"]:
+            if row["owner"] != job.get("seat_owner"):
+                held[row["pool"]] = held.get(row["pool"], 0) + row["points"]
+                holders.setdefault(row["pool"], set()).add(row["owner"])
+        for breach in body["breaches"]:
+            ledger.stranded(dict(breach, leaf=body["leaf"],
+                                 model=body["model"]), now)
+        for row in body["uncertain"]:
+            ledger.funding_unknown(row, body["leaf"], body["model"], now)
+    return held, holders
+
+
+def _headroom_decision(pool, history, priced, held, holders, now):
+    """Whether the job's bound on `pool` fits under its ceiling beside the
+    pool's meter, the shared reservations and the chain holds."""
+    name = pool["name"]
+    bound = priced["cost_bounds"][name]
+    rows = [row for row in pool_readings(history, name)
+            if parse_time(row["when"]) <= now]
+    if not rows or not rows[-1].get("resets"):
+        raise ValueError("no quota window for " + name)
+    latest = rows[-1]
+    if now - parse_time(latest["when"]) > STALE:
+        raise ValueError("no fresh quota meter for " + name)
+    used = (latest["used_pct"] + priced["reserved_points"][name]
+            + held.get(name, 0))
+    ceiling = pool_target(pool, latest["resets"], now)
+    if (bound is None and used >= ceiling) or used + (bound or 0.0) > ceiling:
+        because = ("" if name not in holders else
+                   " (%g held for the dependent jobs of %s)" % (
+                       held[name], ", ".join(sorted(holders[name]))))
+        return Decision(
+            False, name + " shared reservations leave no fitting "
+            "headroom at ceiling" + because)
+    return Decision(True, "fits")
 
 
 def reservation_report(path, now, stdout, stderr):
@@ -783,9 +860,57 @@ NOT_CAPACITY = 3
 
 
 def main(argv, stdout=sys.stdout, stderr=sys.stderr):
+    args = _parser().parse_args(argv)
+    if args.command == "reservation-complete":
+        return _complete(args, stderr)
+    if args.command == "reservation-report":
+        return reservation_report(
+            expand(args.reservations), _now(args), stdout, stderr)
+    if args.command == "measure":
+        return _measure(args, stderr)
+    return _check(args, stdout, stderr)
+
+
+def _now(args):
+    return (parse_time(args.now) if args.now
+            else datetime.datetime.now(datetime.timezone.utc))
+
+
+def _parser():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
     check = sub.add_parser("check", help="may this job start now")
+    _check_flags(check)
+    complete = sub.add_parser("reservation-complete")
+    complete.add_argument("--reservation-id", required=True)
+    complete.add_argument("--now", default=None)
+    for command in (check, sub.add_parser("reservation-report"), complete):
+        command.add_argument("--reservations", default=DEFAULT_RESERVATIONS,
+                             help="one shared window reservation ledger")
+    report = sub.choices["reservation-report"]
+    report.add_argument("--now", default=None)
+    measure = sub.add_parser(
+        "measure", help="write the cost measurements of the logged turns")
+    measure.add_argument("--sessions", default=DEFAULT_SESSIONS,
+                         help="the coordinator sessions and their turn logs")
+    measure.add_argument("--main-transcripts", default=None,
+                         help="Main's Claude Code session transcripts "
+                         "(admission_funding.main_transcripts); none "
+                         "leaves Main's cost per job unknown")
+    measure.add_argument("--runs", default=DEFAULT_RUNS,
+                         help="worker usage linked to stamped funding episodes")
+    measure.add_argument("--pools", default=os.environ.get(
+        "DCFS_POOLS", DEFAULT_POOLS))
+    measure.add_argument("--history", default=DEFAULT_HISTORY)
+    measure.add_argument("--out", default=DEFAULT_MEASUREMENTS)
+    measure.add_argument("--coverage-measurements", default=DEFAULT_COVERAGE,
+                         help="cited pool-specific lag calibrations, "
+                         "not cost fits")
+    measure.add_argument("--now", default=None)
+    return parser
+
+
+def _check_flags(check):
     which = check.add_mutually_exclusive_group(required=True)
     which.add_argument("--pool", help="the pool to judge the job by")
     which.add_argument("--model", help="the job's model; its provider's "
@@ -855,141 +980,134 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     check.add_argument("--deferred-launches",
                        default=deferred_launch.DEFAULT_DIR,
                        help="the queued worker launches: chain demand")
-    complete = sub.add_parser("reservation-complete")
-    complete.add_argument("--reservation-id", required=True)
-    complete.add_argument("--now", default=None)
-    for command in (check, sub.add_parser("reservation-report"), complete):
-        command.add_argument("--reservations", default=DEFAULT_RESERVATIONS,
-                             help="one shared window reservation ledger")
-    report = sub.choices["reservation-report"]
-    report.add_argument("--now", default=None)
-    measure = sub.add_parser(
-        "measure", help="write the cost measurements of the logged turns")
-    measure.add_argument("--sessions", default=DEFAULT_SESSIONS,
-                         help="the coordinator sessions and their turn logs")
-    measure.add_argument("--main-transcripts", default=None,
-                         help="Main's Claude Code session transcripts "
-                         "(admission_funding.main_transcripts); none "
-                         "leaves Main's cost per job unknown")
-    measure.add_argument("--runs", default=DEFAULT_RUNS,
-                         help="worker usage linked to stamped funding episodes")
-    measure.add_argument("--pools", default=os.environ.get(
-        "DCFS_POOLS", DEFAULT_POOLS))
-    measure.add_argument("--history", default=DEFAULT_HISTORY)
-    measure.add_argument("--out", default=DEFAULT_MEASUREMENTS)
-    measure.add_argument("--coverage-measurements", default=DEFAULT_COVERAGE,
-                         help="cited pool-specific lag calibrations, "
-                         "not cost fits")
-    measure.add_argument("--now", default=None)
-    args = parser.parse_args(argv)
-    if args.command == "reservation-complete":
-        now = (parse_time(args.now) if args.now
-               else datetime.datetime.now(datetime.timezone.utc))
-        try:
-            path = expand(args.reservations)
-            with admission_reservations.transaction(path) as ledger:
-                ledger.complete(args.reservation_id, now)
-        except (OSError, ValueError, KeyError, TypeError) as error:
-            print("admission: completion not recorded (%s)" %
-                  type(error).__name__,
-                  file=stderr)
-            return NOT_CAPACITY
-        return 0
-    if args.command == "reservation-report":
-        now = (parse_time(args.now) if args.now
-               else datetime.datetime.now(datetime.timezone.utc))
-        return reservation_report(
-            expand(args.reservations), now, stdout, stderr)
-    if args.command == "measure":
-        now = (parse_time(args.now) if args.now
-               else datetime.datetime.now(datetime.timezone.utc))
-        try:
-            pools = read_pools(args.pools)
-            history = read_history(args.history)
-            logs = turn_logs(expand(args.sessions), pools, now)
-            workers, worker_logs, worker_issues = funding.read_workers(
-                expand(args.runs), lambda model: pools_of(model, pools),
-                now - MEASURE_SPAN, now)
-            body = admission_reservations.measure(
-                history, logs, now, rate_logs=worker_logs)
-            episodes, episode_issues = funding.read_episodes(
-                expand(args.sessions), lambda model: pools_of(model, pools),
-                now - MEASURE_SPAN, now)
-            strict_logs = funding.rate_logs(episodes)
-            for pool, labels in worker_logs.items():
-                strict_logs.setdefault(pool, {}).update(labels)
-            funding_rates = admission_reservations.measure(
-                history, {}, now, rate_logs=strict_logs)["rates"]
-            calibration = dict(funding_rates)
-            for pool in pools:
-                if pool.get("window_seconds") == 0:
-                    funding_rates[pool["name"]] = {
-                        "points_per_read": 0, "source": "zero-window service; "
-                        "funding unit is a completed worker session, "
-                        "not points"}
-            body["funding"] = funding.measure(
-                episodes, workers, funding_rates, now,
-                issues=worker_issues + episode_issues)
-            body["funding"]["calibration"] = calibration
-            # Tokens per dependent job per coordinator seat (Main 392-393),
-            # named by the roster for the session that paid, not by the
-            # coordinator a turn ran as; priced at the live seat at a check.
-            turns = [{"id": episode["id"], "reads": episode["reads"],
-                      "owner": (tell.coordinator_name(episode["state"])
-                                or episode["owner"]),
-                      "origins": episode["origins"],
-                      "source": episode["source"]} for episode in episodes]
-            # Main 400: Main, every chain's root, pays from its own session
-            # transcripts; unreadable or absent, its cost stays unknown.
-            if args.main_transcripts:
-                main_reads = funding.read_main(
-                    expand(args.main_transcripts), now - MEASURE_SPAN, now)
-                if main_reads["reads"] is not None:
-                    turns.append({
-                        "id": admission_chain.session_turn(
-                            admission_chain.MAIN),
-                        "owner": admission_chain.MAIN,
-                        "reads": main_reads["reads"], "origins": [],
-                        "source": main_reads["source"]})
-                else:
-                    body["funding"].setdefault("uncertain", []).append(
-                        {"owner": admission_chain.MAIN,
-                         "reason": main_reads["reason"]})
-            body["funding"]["chain"] = admission_chain.tokens_per_job(
-                turns, funding.read_jobs(expand(args.runs),
-                                         now - MEASURE_SPAN))
-            body["funding"]["sources"] = {
-                "history": expand(args.history),
-                "sessions": expand(args.sessions),
-                "runs": expand(args.runs), "read_at": now.isoformat(),
-                "main_transcripts": (expand(args.main_transcripts)
-                                     if args.main_transcripts else None),
-                "rate_calibration": "funding.calibration.*.interval_sources"}
-            # A cost fit does not establish meter coverage. Keep separately
-            # cited calibrations across refreshes, but never invent one from
-            # a points-per-read sample (Main 374, F949).
-            try:
-                previous = read_json(args.out, "previous measurements")
-            except InputError:
-                previous = None
-            calibrated = read_json(args.coverage_measurements, "meter coverage")
-            coverage = {}
-            for pool in pools:
-                name = pool["name"]
-                evidence = (admission_reservations.measured_coverage(
-                    previous, name, now)
-                    or admission_reservations.measured_coverage(
-                        calibrated, name, now))
-                if evidence is not None:
-                    coverage[name] = evidence
-            if coverage:
-                body["coverage"] = coverage
-            admission_reservations.write(expand(args.out), body)
-        except (OSError, ValueError, InputError) as error:
-            print("admission: no measurements written (%s: %s)"
-                  % (type(error).__name__, error), file=stderr)
-            return 1
-        return 0
+
+
+def _complete(args, stderr):
+    now = _now(args)
+    try:
+        path = expand(args.reservations)
+        with admission_reservations.transaction(path) as ledger:
+            ledger.complete(args.reservation_id, now)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print("admission: completion not recorded (%s)" %
+              type(error).__name__, file=stderr)
+        return NOT_CAPACITY
+    return 0
+
+
+def _measure(args, stderr):
+    now = _now(args)
+    try:
+        pools = read_pools(args.pools)
+        history = read_history(args.history)
+        body = _measured_costs(args, pools, history, now)
+        coverage = _coverage(args, pools, now)
+        if coverage:
+            body["coverage"] = coverage
+        admission_reservations.write(expand(args.out), body)
+    except (OSError, ValueError, InputError) as error:
+        print("admission: no measurements written (%s: %s)"
+              % (type(error).__name__, error), file=stderr)
+        return 1
+    return 0
+
+
+def _measured_costs(args, pools, history, now):
+    """The cost measurements of the logged turns and the chain funding of
+    the stamped episodes, before meter coverage."""
+    logs = turn_logs(expand(args.sessions), pools, now)
+    workers, worker_logs, worker_issues = funding.read_workers(
+        expand(args.runs), lambda model: pools_of(model, pools),
+        now - MEASURE_SPAN, now)
+    body = admission_reservations.measure(
+        history, logs, now, rate_logs=worker_logs)
+    episodes, episode_issues = funding.read_episodes(
+        expand(args.sessions), lambda model: pools_of(model, pools),
+        now - MEASURE_SPAN, now)
+    strict_logs = funding.rate_logs(episodes)
+    for pool, labels in worker_logs.items():
+        strict_logs.setdefault(pool, {}).update(labels)
+    funding_rates = admission_reservations.measure(
+        history, {}, now, rate_logs=strict_logs)["rates"]
+    calibration = dict(funding_rates)
+    for pool in pools:
+        if pool.get("window_seconds") == 0:
+            funding_rates[pool["name"]] = {
+                "points_per_read": 0, "source": "zero-window service; "
+                "funding unit is a completed worker session, "
+                "not points"}
+    body["funding"] = funding.measure(
+        episodes, workers, funding_rates, now,
+        issues=worker_issues + episode_issues)
+    body["funding"]["calibration"] = calibration
+    turns = _funding_turns(args, episodes, body["funding"], now)
+    body["funding"]["chain"] = admission_chain.tokens_per_job(
+        turns, funding.read_jobs(expand(args.runs),
+                                 now - MEASURE_SPAN))
+    body["funding"]["sources"] = {
+        "history": expand(args.history),
+        "sessions": expand(args.sessions),
+        "runs": expand(args.runs), "read_at": now.isoformat(),
+        "main_transcripts": (expand(args.main_transcripts)
+                             if args.main_transcripts else None),
+        "rate_calibration": "funding.calibration.*.interval_sources"}
+    return body
+
+
+def _funding_turns(args, episodes, funding_body, now):
+    """The turns that paid for dependent jobs, Main's among them when its
+    transcripts are readable; an unreadable Main is uncertain funding."""
+    # Tokens per dependent job per coordinator seat (Main 392-393),
+    # named by the roster for the session that paid, not by the
+    # coordinator a turn ran as; priced at the live seat at a check.
+    turns = [{"id": episode["id"], "reads": episode["reads"],
+              "owner": (tell.coordinator_name(episode["state"])
+                        or episode["owner"]),
+              "origins": episode["origins"],
+              "source": episode["source"]} for episode in episodes]
+    # Main 400: Main, every chain's root, pays from its own session
+    # transcripts; unreadable or absent, its cost stays unknown.
+    if args.main_transcripts:
+        main_reads = funding.read_main(
+            expand(args.main_transcripts), now - MEASURE_SPAN, now)
+        if main_reads["reads"] is not None:
+            turns.append({
+                "id": admission_chain.session_turn(
+                    admission_chain.MAIN),
+                "owner": admission_chain.MAIN,
+                "reads": main_reads["reads"], "origins": [],
+                "source": main_reads["source"]})
+        else:
+            funding_body.setdefault("uncertain", []).append(
+                {"owner": admission_chain.MAIN,
+                 "reason": main_reads["reason"]})
+    return turns
+
+
+def _coverage(args, pools, now):
+    """Each pool's cited meter-coverage calibration, kept from the previous
+    measurements or read from the calibration file."""
+    # A cost fit does not establish meter coverage. Keep separately
+    # cited calibrations across refreshes, but never invent one from
+    # a points-per-read sample (Main 374, F949).
+    try:
+        previous = read_json(args.out, "previous measurements")
+    except InputError:
+        previous = None
+    calibrated = read_json(args.coverage_measurements, "meter coverage")
+    coverage = {}
+    for pool in pools:
+        name = pool["name"]
+        evidence = (admission_reservations.measured_coverage(
+            previous, name, now)
+            or admission_reservations.measured_coverage(
+                calibrated, name, now))
+        if evidence is not None:
+            coverage[name] = evidence
+    return coverage
+
+
+def _check(args, stdout, stderr):
     try:
         pools = read_pools(args.pools)
         history = read_history(args.history)
@@ -1007,87 +1125,19 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
               % (error.args[0] if isinstance(error, InputError)
                  else "pools or queue"), file=stderr)
         return NOT_CAPACITY
-    now = (parse_time(args.now) if args.now
-           else datetime.datetime.now(datetime.timezone.utc))
-    job = {"priority": args.priority, "queued_at": args.queued_at,
-           "deciding": args.deciding, "class": cls,
-           "coordinator": args.coordinator}
-    job["work_priority"] = args.work_priority
-    job["expires_at"] = args.work_expiry
-    job["service_seconds"] = args.service_seconds
-    job["work_claims"] = admission_policy.read_claims(args.work_claims)
-    job["job_kind"] = args.job_kind or (
-        "turn/" + args.turn if args.turn else "job")
-    if args.cost_measurements:
-        try:
-            job["cost_measurements"] = read_json(
-                args.cost_measurements, "cost measurements")
-        except InputError as error:
-            job["measurement_note"] = (
-                "cost measurements unavailable: " + str(error))
-    if args.queued_from_sessions:
-        queued += [dict(item, priority=item["work_priority"])
-                   for item in admission_policy.queued_turns(
-                       expand(args.queued_from_sessions),
-                       lambda model: pools_of(model, pools),
-                       job.get("cost_measurements"), now,
-                       priority_class.state_class,
-                       exclude=args.session_state)]
-    if args.chain_from:
-        job["chain_inputs"] = {"pools": pools,
-                               "sessions": expand(args.chain_from),
-                               "efforts": expand(args.efforts),
-                               "deferred": expand(args.deferred_launches)}
-        job["seat_owner"] = (tell.coordinator_name(
-            args.session_state, job["chain_inputs"]["efforts"])
-            if args.session_state else None)
+    now = _now(args)
+    job = _check_job(args, pools, cls, now)
+    queued += job.pop("queued_from_sessions")
     running = list(args.running)
     if args.running_from_proc:
         running += running_models(
             args.running_from_proc, {os.getpid(), *args.exclude_pid})
-    if args.model:
-        try:
-            why = mark_refusal(
-                args.model,
-                model_chain.state_path(args.availability, os.environ),
-                args.deciding, now)
-        except model_chain.ChainError as error:
-            print("admission: cannot read the marks (%s), which is no "
-                  "answer: refused" % error, file=stderr)
-            return NOT_CAPACITY
-        if why:
-            print("admission: %s" % why, file=stderr)
-            return 1
-        why = ledger_refusal(args.model, expand(args.api_ledger))
-        if not why and provider_of(args.model) == API_PROVIDER and not (
-                pools_of(args.model, pools)):
-            why = ("%s matches no pool, so nothing paces it: refused"
-                   % args.model)
-        if why:
-            print("admission: %s" % why, file=stderr)
-            return NOT_CAPACITY
-        selected = pools_of(args.model, pools)
-        label = args.model
-    else:
-        pool = next((p for p in pools if p.get("name") == args.pool), None)
-        if pool is None:
-            print("admission: no pool named %s, which is no answer: refused"
-                  % args.pool, file=stderr)
-            return NOT_CAPACITY
-        if API_PROVIDER in [name.lower()
-                            for name in pool.get("providers", ())]:
-            why = ledger_refusal(API_PROVIDER + "/", expand(args.api_ledger))
-            if why:
-                print("admission: %s" % why, file=stderr)
-                return NOT_CAPACITY
-        selected = [pool]
-        label = args.pool
+    status, selected, label, provider = _judged_pools(args, pools, now, stderr)
+    if status is not None:
+        return status
     key = args.reservation_id or str(uuid.uuid4())
     job["id"] = key
     owner = args.reservation_owner or args.coordinator or label
-    provider = (provider_of(args.model) if args.model else
-                "/".join(pool.get("providers", ()))
-                or pool.get("meter") or label)
     try:
         path = expand(args.reservations)
         if path is None:
@@ -1110,6 +1160,87 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     print("admitted: %s" % label, file=stdout)
     print("reservation: %s" % key, file=stdout)
     return 0
+
+
+def _check_job(args, pools, cls, now):
+    """The job `check` judges, read from its flags; its key
+    `queued_from_sessions` holds the other sessions' waiting turns."""
+    job = {"priority": args.priority, "queued_at": args.queued_at,
+           "deciding": args.deciding, "class": cls,
+           "coordinator": args.coordinator}
+    job["work_priority"] = args.work_priority
+    job["expires_at"] = args.work_expiry
+    job["service_seconds"] = args.service_seconds
+    job["work_claims"] = admission_policy.read_claims(args.work_claims)
+    job["job_kind"] = args.job_kind or (
+        "turn/" + args.turn if args.turn else "job")
+    if args.cost_measurements:
+        try:
+            job["cost_measurements"] = read_json(
+                args.cost_measurements, "cost measurements")
+        except InputError as error:
+            job["measurement_note"] = (
+                "cost measurements unavailable: " + str(error))
+    job["queued_from_sessions"] = []
+    if args.queued_from_sessions:
+        turns = admission_policy.queued_turns(
+            expand(args.queued_from_sessions),
+            lambda model: pools_of(model, pools),
+            job.get("cost_measurements"), now, priority_class.state_class,
+            exclude=args.session_state)
+        job["queued_from_sessions"] = [
+            dict(item, priority=item["work_priority"]) for item in turns]
+    if args.chain_from:
+        job["chain_inputs"] = {"pools": pools,
+                               "sessions": expand(args.chain_from),
+                               "efforts": expand(args.efforts),
+                               "deferred": expand(args.deferred_launches)}
+        job["seat_owner"] = (tell.coordinator_name(
+            args.session_state, job["chain_inputs"]["efforts"])
+            if args.session_state else None)
+    return job
+
+
+def _judged_pools(args, pools, now, stderr):
+    """(status, pools, label, provider) of the job: the status is the exit
+    of a refusal before any pool is judged, else None."""
+    if args.model:
+        try:
+            why = mark_refusal(
+                args.model,
+                model_chain.state_path(args.availability, os.environ),
+                args.deciding, now)
+        except model_chain.ChainError as error:
+            print("admission: cannot read the marks (%s), which is no "
+                  "answer: refused" % error, file=stderr)
+            return NOT_CAPACITY, None, None, None
+        if why:
+            print("admission: %s" % why, file=stderr)
+            return 1, None, None, None
+        why = ledger_refusal(args.model, expand(args.api_ledger))
+        if not why and provider_of(args.model) == API_PROVIDER and not (
+                pools_of(args.model, pools)):
+            why = ("%s matches no pool, so nothing paces it: refused"
+                   % args.model)
+        if why:
+            print("admission: %s" % why, file=stderr)
+            return NOT_CAPACITY, None, None, None
+        return None, pools_of(args.model, pools), args.model, provider_of(
+            args.model)
+    pool = next((p for p in pools if p.get("name") == args.pool), None)
+    if pool is None:
+        print("admission: no pool named %s, which is no answer: refused"
+              % args.pool, file=stderr)
+        return NOT_CAPACITY, None, None, None
+    if API_PROVIDER in [name.lower()
+                        for name in pool.get("providers", ())]:
+        why = ledger_refusal(API_PROVIDER + "/", expand(args.api_ledger))
+        if why:
+            print("admission: %s" % why, file=stderr)
+            return NOT_CAPACITY, None, None, None
+    provider = ("/".join(pool.get("providers", ()))
+                or pool.get("meter") or args.pool)
+    return None, [pool], args.pool, provider
 
 
 if __name__ == "__main__":
