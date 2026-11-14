@@ -159,8 +159,8 @@ RULE-ID pass|finding|n/a evidence
 
 - `pass`: the change follows the rule; the evidence is the file:line you
   looked at.
-- `finding`: the change breaks the rule; the evidence is the file:line and
-  what is wrong.
+- `finding`: the change breaks the rule; the evidence is
+  the file:line, what is wrong and the fix.
 - `n/a`: the rule does not apply to this change; the evidence says why.
 
 Judge only what the change adds or changes. Text it does not touch, and a
