@@ -126,9 +126,14 @@ so where the facts do not say, say that you cannot tell.
 {facts}
 
 Facts id: {facts_id}
-Once you have read the facts above, put the line `FACTS-READ: {facts_id}`
-in report.md; if you could not read them, leave it out: a report without
-it is thrown away.
+Once you have read the facts above, put this line, on a line of its own and
+with no quotes or backticks, in your final message (foreman saves that
+message as report.md):
+
+FACTS-READ: {facts_id}
+
+If you could not read them, leave it out: a report without it is thrown
+away.
 """,
 }
 

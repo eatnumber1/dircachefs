@@ -997,14 +997,15 @@ named Gemini Flash, never Claude Max; the summary says so. A pick that fails
 `--min-weekly-pct 5` check refuses a job when the Gemini week is nearly spent.
 The `stale-state` job reads its facts from its prompt (its sandbox binds only
 its out dir) and proves it: the prompt carries a `Facts id`, and a `report.md`
-without a `FACTS-READ: ID` line, or without a report, is a failed job, loud in
-`summary.md` and in the line to Lamport's inbox (F866), and its findings are
-not taken. The worker judges from the facts alone (the run directories are
-outside its sandbox). The line's `failed jobs: N` counts every job that did
-not run to a report, skipped ones (no lane, no route) included. Every job
-passes `--wake-cmd` for Lamport's inbox, so foreman's end notice of a job,
-success or failure, reaches the run's owner and no longer Main (a cron launch
-sets no `DCFS_DISPATCHER`, and the notice went to Main).
+without a `FACTS-READ: ID` line (the worker puts it in its final message,
+which foreman saves as `report.md`), or without a report, is a failed job,
+loud in `summary.md` and in the line to Lamport's inbox (F866), and its
+findings are not taken. The worker judges from the facts alone (the run
+directories are outside its sandbox). The line's `failed jobs: N` counts
+every job that did not run to a report, skipped ones (no lane, no route)
+included. Every job passes `--wake-cmd` for Lamport's inbox, so foreman's
+end notice of a job, success or failure, reaches the run's owner and no longer
+Main (a cron launch sets no `DCFS_DISPATCHER`, and the notice went to Main).
 F866 asks that completions go to the dashboard or nowhere: they still go to
 Lamport's inbox, which is not Main but is not nowhere either, and foreman says
 "done" for a job whose proof is missing before the sweep marks it failed, so

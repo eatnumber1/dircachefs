@@ -242,6 +242,10 @@ class SweepsTest(lane_fixture.LaneFixture):
         # directories and their summaries are outside its sandbox.
         self.assertNotIn("summary.md", prompt)
         self.assertNotIn("foreman run directories", prompt)
+        # The worker is read-only: foreman saves its final message as
+        # report.md, so the proof goes there, on a line of its own, bare.
+        self.assertIn("foreman saves that\nmessage as report.md", prompt)
+        self.assertNotIn("`FACTS-READ", prompt)
 
     def test_the_stale_state_worker_must_prove_it_read_its_facts(self):
         # The worker once judged "missing" input and wrote a report
