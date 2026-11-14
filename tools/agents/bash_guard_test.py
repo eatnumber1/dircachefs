@@ -712,6 +712,21 @@ class KillOwnerTest(unittest.TestCase):
         self.assertIn("lane-9", refusal.message)
         self.refused("kill 82")
 
+    def test_a_worker_started_through_foreman_is_killable_with_its_foreman(
+            self):
+        # Opus r1 on F851: delegate-down starts the worker by foreman.py, so
+        # foreman is between the caller and the worker CLI. It is no agent
+        # CLI, so it is not the worker's owner: caller claude -> foreman ->
+        # worker claude -> bazel.
+        lane9 = MAIN + "/lanes/lane-9"
+        write_proc(self.root, 90, "python3", lane9, ppid=CALLER_CLI, sid=90,
+                   cmdline="python3 -I tools/agents/foreman.py x")
+        write_proc(self.root, 91, "claude", lane9, ppid=90, sid=91)
+        write_proc(self.root, 92, "bazel", lane9, ppid=91, sid=92)
+        self.allowed("kill 90")
+        self.allowed("kill 91")
+        self.refused("kill 92")
+
     def test_a_process_with_no_agent_between_it_and_the_caller_is_allowed(
             self):
         lane9 = MAIN + "/lanes/lane-9"
