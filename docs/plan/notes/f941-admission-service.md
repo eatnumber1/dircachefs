@@ -803,3 +803,26 @@ capture was deleted with it. Main 392-393's unit (points per dependent job,
 tokens converted at the current seat's rate) and chains are the next chunk;
 this commit still prices per worker session at the episode's own pool.
 Final tooling: `funding-final-tools.log` (182 of 182). Delegated: none.
+
+## Chain and seat-move model (Main 392-393, Erlang on Opus)
+
+`formal/admission_chain_reference.tla` models a two-level coordinator chain
+and seat moves between admission checks; see its section in
+`formal/README-admission-quota-reference.md`. Red first: the one-hop policy
+(the dependency reference's single coordinator pool, and production's
+current per-episode funding) fails `ChainConservation`, and pricing at the
+configured seat fails `ReservationFollowsSeat` after a move:
+
+```capture=docs/plan/notes/f941-admission-service/captures/chain-one-hop-counterexample.log
+Error: Invariant ChainConservation is violated.
+```
+
+```capture=docs/plan/notes/f941-admission-service/captures/chain-config-seat-counterexample.log
+Error: Invariant ReservationFollowsSeat is violated.
+```
+
+The chain policy passes three cells (metered two-level, free top level,
+slot leaves; 24k, 40k and 5k distinct states), and two witness targets show
+the fixture strands supply and re-homes a priced reservation. Main 395: the
+refused `cp` from `bazel-testlogs` in the previous turn was the Bash guard;
+these captures were read with Read and written with Write. Delegated: none.

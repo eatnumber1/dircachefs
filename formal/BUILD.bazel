@@ -69,6 +69,54 @@ MODEL = [
     }.items()
 ]
 
+# Main 392-393: a coordinator chain and seat moves, before production.
+[
+    tlc_test(
+        name = "admission_chain_reference%s_test" % suffix,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_admission_chain_reference%s.cfg" % suffix,
+        spec = "MC_admission_chain_reference.tla",
+        srcs = ["admission_chain_reference.tla"],
+    )
+    for suffix in ["", "_free", "_slots"]
+]
+
+[
+    tlc_test(
+        name = "known_bug_admission_chain_%s_test" % mutation,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/admission_chain_%s.cfg" % mutation,
+        spec = "MC_admission_chain_reference.tla",
+        srcs = ["admission_chain_reference.tla"],
+        expect_violation = "Invariant %s is violated" % invariant,
+    )
+    for mutation, invariant in {
+        "config_seat": "ReservationFollowsSeat",
+        "one_hop": "ChainConservation",
+    }.items()
+]
+
+[
+    tlc_test(
+        name = "admission_chain_witness_%s_test" % witness,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_admission_chain_witness_%s.cfg" % witness,
+        spec = "MC_admission_chain_reference.tla",
+        srcs = ["admission_chain_reference.tla"],
+        expect_violation = "Invariant %s is violated" % invariant,
+    )
+    for witness, invariant in {
+        "rehomed": "NeverRehomed",
+        "stranded": "NeverStranded",
+    }.items()
+]
+
 [
     tlc_test(
         name = "admission_meter_coverage%s_test" % suffix,

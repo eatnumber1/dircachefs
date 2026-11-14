@@ -143,3 +143,34 @@ ratio, service rate or numerical reserve was estimated. Shared prerequisites,
 competing profiles, unknown arrivals and continuous-time consumption need
 broader envelopes. Zero windows are discrete instantaneous service
 opportunities, not a claim that every idle instant has runnable demand.
+
+## Coordinator chains and seat moves (Main 392-393)
+
+`admission_chain_reference.tla` funds a dispatch tree of any depth: each
+level (in the fixture, `top` as Brooks over `sub` as a sub-foreman over the
+workers) pays its own measured tokens per dependent job, priced at the rate
+of the pool its seat is on at the check. Seat moves and other spend happen
+between checks; a check publishes one reservation per level and the
+stranded-supply breaches. The oracle `Reachable` enumerates the jobs the
+whole chain can run with the live seats (every level's pool, the workers'
+co-drawn pools, and for a zero-window slot pool its free slot-seconds over
+the job duration); the policy computes the same by division.
+
+`ChainConservation` requires the published reservations to fund every
+reachable job at every level; `NoIdleReservation` that no level holds more
+than the chain can use, so a level whose measured cost is zero holds
+nothing; `ReservationFollowsSeat` that a moved seat's reservation is
+re-homed (and, through `ChainConservation`, re-priced) at the next check;
+`ReservationsFit` that it fits; `StrandingReported` that supply the workers
+could reach but the chain cannot is reported against each level whose own
+pool binds. Cells: a metered two-level chain, a free top level, and a slot
+pool at the leaves. The `one-hop` mutation (only the workers' own
+coordinator reserves) must fail `ChainConservation`; the `config-seat`
+mutation (configured, not live, seats) must fail `ReservationFollowsSeat`.
+Captures: `chain-one-hop-counterexample.log` and
+`chain-config-seat-counterexample.log` under the F941 notes directory. Two
+witness targets must violate `NeverStranded` and `NeverRehomed`, so the
+fixture really strands supply and really re-homes a priced reservation.
+
+Scope: one window per pool up to the horizon (replenishment and expiry are
+the dependency reference's subject), one worker profile, demand known.
