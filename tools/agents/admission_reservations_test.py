@@ -125,10 +125,30 @@ class ReservationTest(unittest.TestCase):
         self.assertEqual(self.report()["breaches"], [])
 
     def test_a_missing_cost_envelope_is_not_replaced_by_a_rate_estimate(self):
-        status, _, why = self.check("unknown", None)
-        self.assertEqual(status, admission.NOT_CAPACITY)
-        self.assertIn("no whole-job cost envelope", why)
-        self.assertEqual(self.report()["reservations"], {})
+        status, out, why = self.check("unknown", None)
+        self.assertEqual((status, why), (0, ""))
+        self.assertIn("admitted: test/model", out)
+        report = self.report()
+        self.assertEqual(report["reservations"], {})
+        event, = report["breaches"]
+        self.assertEqual((event["kind"], event["pool"], event["job"],
+                          event["owner"]),
+                         ("cost unbounded", "one", "unknown", "owner:unknown"))
+
+    def test_missing_cost_does_not_refuse_otherwise_fit_ordinary_work(self):
+        status, _, why = self.check("ordinary", None, deciding=False)
+        self.assertEqual((status, why), (0, ""))
+        event, = self.report()["breaches"]
+        self.assertEqual(event["kind"], "cost unbounded")
+
+    def test_missing_cost_is_reported_even_in_a_zero_length_window(self):
+        with open(self.pools, "a", encoding="utf-8") as stream:
+            stream.write("window_seconds = 0\n")
+        self.assertEqual(self.check("instant-unknown", None)[0], 0)
+        report = self.report()
+        self.assertEqual(report["reservations"], {})
+        event, = report["breaches"]
+        self.assertEqual(event["kind"], "cost unbounded")
 
     def test_a_pool_specific_envelope_can_be_configured(self):
         with open(self.pools, "a", encoding="utf-8") as stream:

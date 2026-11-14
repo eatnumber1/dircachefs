@@ -1,0 +1,61 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_summary=detailed //tools/agents:admission_reservations_test; captured its test log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-14T06:26:07-08:00
+---
+FAIL: //tools/agents:admission_reservations_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log)
+//tools/agents:admission_reservations_test                               FAILED in 0.7s
+    ERROR   .tools/agents/admission_reservations_test (0.0s)
+Test cases: finished with 0 passing, 0 skipped and 1 failing out of 1 test cases
+
+Executed 1 out of 1 test: 1 fails locally.
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //tools/agents:admission_reservations_test
+-----------------------------------------------------------------------------
+...F...........FF..
+======================================================================
+FAIL: test_a_missing_cost_envelope_is_not_replaced_by_a_rate_estimate (__main__.ReservationTest.test_a_missing_cost_envelope_is_not_replaced_by_a_rate_estimate)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1114/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 129, in test_a_missing_cost_envelope_is_not_replaced_by_a_rate_estimate
+    self.assertEqual((status, why), (0, ""))
+AssertionError: Tuples differ: (3, 'admission: reservation accounting gav[68 chars]d\n') != (0, '')
+
+First differing element 0:
+3
+0
+
++ (0, '')
+- (3,
+-  'admission: reservation accounting gave no answer (ValueError: no whole-job '
+-  'cost envelope for one): refused\n')
+
+======================================================================
+FAIL: test_missing_cost_does_not_refuse_otherwise_fit_ordinary_work (__main__.ReservationTest.test_missing_cost_does_not_refuse_otherwise_fit_ordinary_work)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1114/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 140, in test_missing_cost_does_not_refuse_otherwise_fit_ordinary_work
+    self.assertEqual((status, why), (0, ""))
+AssertionError: Tuples differ: (3, 'admission: reservation accounting gav[68 chars]d\n') != (0, '')
+
+First differing element 0:
+3
+0
+
++ (0, '')
+- (3,
+-  'admission: reservation accounting gave no answer (ValueError: no whole-job '
+-  'cost envelope for one): refused\n')
+
+======================================================================
+FAIL: test_missing_cost_is_reported_even_in_a_zero_length_window (__main__.ReservationTest.test_missing_cost_is_reported_even_in_a_zero_length_window)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1114/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 147, in test_missing_cost_is_reported_even_in_a_zero_length_window
+    self.assertEqual(self.check("instant-unknown", None)[0], 0)
+AssertionError: 3 != 0
+
+----------------------------------------------------------------------
+Ran 19 tests in 0.155s
+
+FAILED (failures=3)
