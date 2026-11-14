@@ -4716,6 +4716,35 @@ class LaneSandboxTest(unittest.TestCase):
             flag_list(flags, "credential_files"),
             [os.path.join(home, f) for f in (".claude.json",) + git_files])
 
+    def test_a_writable_dashboard_is_not_bound_read_only(self):
+        # The dashboard is an approved read tree and, by default, the run's
+        # writable dashboard dir (premerge stamps, the dispatch ledger): a
+        # directory the run may write is bound writable, never read-only.
+        home = self._home(dirs=(".cache/dcfs-dashboard",))
+        dashboard = os.path.join(home, ".cache", "dcfs-dashboard")
+        flags = foreman.lane_sandbox_flags(
+            self.lane, home, self.main, [dashboard])
+        self.assertIn(dashboard, flag_list(flags, "rw_dirs"))
+        self.assertNotIn(dashboard, flag_list(flags, "ro_dirs"))
+        out = os.path.join(self.root, "out")
+        os.makedirs(out)
+        flags = foreman.lane_sandbox_flags(self.lane, home, self.main, [out])
+        self.assertIn(dashboard, flag_list(flags, "ro_dirs"))
+        self.assertNotIn(dashboard, flag_list(flags, "rw_dirs"))
+        # run_foreman names the dashboard before it is made, as
+        # DCFS_DASHBOARD_DIR spells it (README: with a trailing slash), and
+        # counts it present by its normalized path.
+        fresh = os.path.join(self.root, "fresh-home")
+        os.makedirs(fresh)
+        spelled = os.path.join(fresh, ".cache", "dcfs-dashboard") + "/"
+        made = {os.path.normpath(spelled)}
+        flags = foreman.lane_sandbox_flags(
+            self.lane, fresh, self.main, [spelled],
+            is_dir=lambda path: path in made or os.path.isdir(path))
+        self.assertIn(os.path.normpath(spelled), flag_list(flags, "rw_dirs"))
+        self.assertNotIn(os.path.normpath(spelled),
+                         flag_list(flags, "ro_dirs"))
+
     def test_a_worker_gets_no_part_of_the_merge_spool(self):
         # F1: the spool's answers/ is written by the runner alone (the note,
         # section 8a; the model's AnswersWrittenOnlyByRunner), and its work/
@@ -9179,7 +9208,10 @@ class OpencodeBackendTest(unittest.TestCase):
             "permission"]
         trees = ("~/.cache/bazel", "~/Sources/linux", "~/Sources/libfuse",
                  "~/Sources/mergerfs", "~/Sources/liburing",
-                 "~/Sources/systemd", "~/Sources/zfs", "~/Sources/qemu")
+                 "~/Sources/systemd", "~/Sources/zfs", "~/Sources/qemu",
+                 # russ, 2026-11-14: "Yes Erlang should be able to read
+                 # ~/.cache/dcfs-dashboard." (quota history, dispatch ledger)
+                 "~/.cache/dcfs-dashboard")
 
         def action(tool, path):
             rules = perm[tool]
@@ -9379,6 +9411,11 @@ class OpencodeBackendTest(unittest.TestCase):
             ["read", "grep", "glob", "list"])
         for tool in listed("kWebTools"):
             self.assertEqual(perm[tool], "allow", tool)
+        write = json.loads(foreman.opencode_config(False, GO_HAIKU))[
+            "permission"]
+        self.assertEqual(
+            listed("kExternalTrees"),
+            [tree for tree in write["external_directory"] if tree != "*"])
 
     def test_the_refused_providers_are_disabled_in_the_config(self):
         # https://opencode.ai/docs/config/: "You can disable providers that

@@ -122,6 +122,7 @@ TEST(OpencodeCommandTest, AWriteRunMayEditAndRunShellCommandsInItsLane) {
                          .fields();
   EXPECT_EQ(edit.at("*").string_value(), "allow");
   EXPECT_EQ(edit.at("~/Sources/qemu/**").string_value(), "deny");
+  EXPECT_EQ(edit.at("~/.cache/dcfs-dashboard/**").string_value(), "deny");
   const auto &external = config.fields()
                              .at("permission")
                              .struct_value()
@@ -131,6 +132,7 @@ TEST(OpencodeCommandTest, AWriteRunMayEditAndRunShellCommandsInItsLane) {
                              .fields();
   EXPECT_EQ(external.at("*").string_value(), "deny");
   EXPECT_EQ(external.at("~/.cache/bazel/**").string_value(), "allow");
+  EXPECT_EQ(external.at("~/.cache/dcfs-dashboard/**").string_value(), "allow");
 }
 
 TEST(OpencodeCommandTest, AReadOnlyRunEditsAndRunsNothing) {
