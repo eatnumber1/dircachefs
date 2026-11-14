@@ -1,10 +1,9 @@
 \* SPDX-License-Identifier: MIT
 --------------------- MODULE MC_admission_placement ---------------------
-(* Small witnesses, not calibrated models of a week.                     *)
-EXTENDS Naturals, Integers
-CONSTANT Case, Policy
-VARIABLES now, starts, routes, dispatchedClass, plans, ideal,
-          bestPlan, bestIntent
+(* All horizons, costs, periods, budgets and bounds below are fixture     *)
+(* inputs chosen as small counterexamples, not production measurements.  *)
+EXTENDS admission_placement
+CONSTANT Case
 
 J == CASE Case = "unreserved" -> {"a"}
     [] Case = "competing" -> {"a", "b", "c", "d"}
@@ -47,26 +46,8 @@ By == [j \in J |-> CASE Case = "waits" -> C[j]
     [] Case = "competing" /\ j # "d" -> 3 [] OTHER -> H]
 Q == [p \in P |-> IF Case = "unreserved" THEN 2 ELSE 1]
 
-model == INSTANCE admission_placement WITH
-    Jobs <- J, Pools <- P, Horizon <- H, Eligible <- E, Arrival <- A,
-    Class <- C, Depends <- D, Exempt <- X, Cost <- K, InitialUsed <- I,
-    Ceiling <- L, Period <- R, Slots <- S, Budget <- B, Burn <- U,
-    RequiredBy <- By, Quantum <- Q, Policy <- Policy
-
-Spec == model!Spec
-TypeOK == model!TypeOK
-CeilingSafe == model!CeilingSafe
-NoAvoidableWaste == model!NoAvoidableWaste
-BoundedWait == model!BoundedWait
-EventuallyServed == model!EventuallyServed
 HorizonReached == <> (now = H)
 ExemptFirst == (\E j \in J \ X : starts[j] >= 0) => starts["c"] >= 0
-Inheritance == model!Inheritance
-ClassPrecedence == model!ClassPrecedence
-SurplusAware == model!SurplusAware
-NoExpiringIdle == model!NoExpiringIdle
 HighClassOutcome == now = H => starts["c"] >= 0
 BlockerWins == now > 0 => starts["a"] = 0
-HorizonOptimal == model!HorizonOptimal
-RequiredJobBounds == model!RequiredJobBounds
 =============================================================================

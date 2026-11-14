@@ -1,0 +1,15 @@
+command: cat .review/f892-spec-check.log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-13T14:39:23-08:00
+---
+2026-11-13T14:39:23-08:00
+/home/russ/Sources/dircachefs/lanes/lane-29
+Command: cat .review/f892-spec-check.log
+Archived output of the pre-fix gated spec_check_test run (Bazel exit 3).
+FAIL: //formal/spec_check:spec_check_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/spec_check/spec_check_test/test.log)
+//formal/spec_check:spec_check_test                                      FAILED in 209.9s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/spec_check/spec_check_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
+Archive exit status: 0

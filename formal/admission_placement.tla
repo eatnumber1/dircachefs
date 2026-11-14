@@ -44,10 +44,14 @@ Ready(j) == /\ j \notin Done
             /\ Arrival[j] <= now
             /\ \A k \in Depends[j] : starts[k] >= 0 /\ starts[k] < now
 Observed(p) == (Used(starts, routes, p, now) \div Quantum[p]) * Quantum[p]
+(* Percent-scaled tools/agents/priority_class.py:SHARES (line 38), used by *)
+(* tools/agents/admission.py:budget_refusal (lines 406-414).               *)
 Share(c) == CASE c = 1 -> 100 [] c = 2 -> 75 [] OTHER -> 50
 
 (* Current admission checks the observed ceiling, not a reservation for    *)
 (* the next job. Exempt burn is in Burn, but its jobs bypass that check.    *)
+(* budget_refusal:414 compares burn + cost with share * budget. This       *)
+(* integer abstraction omits its epsilon; Burn/Cost/Budget are fixtures.   *)
 BudgetAllows(j, p) ==
     \/ j \in Exempt
     \/ (Burn[p] + Cost[j][p]) * 100 <= Budget[p] * Share(Class[j])
@@ -128,11 +132,14 @@ AdmissibleSchedules == {s \in FeasibleSchedules :
 (* Base exceeds all job counts: these digits order class 1 before 2        *)
 (* before 3, and exempt before ordinary within each class. Future arrivals *)
 (* participate, so spending today cannot hide a class-1 refusal tomorrow.  *)
+(* Raw Class scores requested completions; inherited rank orders service, *)
+(* not extra class-1 rewards for each blocker. EffectiveExempt propagates  *)
+(* the exempt tie preference to its blockers within their raw class.      *)
 Utility(s) == Total([j \in Jobs |-> IF j \in Scheduled(s) THEN
     (Cardinality(Jobs) + 1) ^ ((3 - Class[j]) * 2
         + IF EffectiveExempt(j) THEN 1 ELSE 0) ELSE 0], Jobs)
 ReferenceBest == Max({Utility(s) : s \in AdmissibleSchedules})
-ReferenceOptimal == {s \in AdmissibleSchedules : Utility(s) = ReferenceBest}
+ReferenceOptimal(score) == {s \in AdmissibleSchedules : Utility(s) = score}
 PlannedPolicy ==
     Policy \in {"candidate", "no-surplus", "throughput", "idle-surplus",
                 "no-inheritance", "no-exempt", "no-deadline"}
@@ -169,7 +176,7 @@ Init == /\ now = 0
             {s \in PolicySchedules : PlanScore(s) = bestPlan}
             ELSE {}
         /\ ideal = IF PlannedPolicy THEN
-            {s \in AdmissibleSchedules : Utility(s) = bestIntent} ELSE {}
+            ReferenceOptimal(bestIntent) ELSE {}
 
 (* Pool cost order is fixture data: "local" precedes "quota". A busy     *)
 (* local pool is unavailable NOW, although its later slots still perish.  *)
@@ -231,9 +238,9 @@ SurplusAware == [] [\A j \in Jobs :
             Expiry(routes'[j], now) <= Expiry(p, now)]_vars
 NoExpiringIdle == [] [(now' = now + 1) => ~ExpiringReady]_vars
 
-(* "Unused eligible capacity" means avoidably unserved work under the     *)
-(* same arrivals, eligibility, dependencies, slots and period ceilings.    *)
-(* This avoids demanding that one job consume two pools simultaneously.   *)
+(* Reconstruct the committed schedule rather than inspect dispatch guards. *)
+(* The candidate preserves this membership by construction; mutations      *)
+(* exercise whether actual outcomes still match the fixed intent.          *)
 ActualSchedule == [j \in Jobs |-> [at |-> starts[j], pool |-> routes[j]]]
 HorizonOptimal == now = Horizon => ActualSchedule \in ideal
 RequiredJobs == {j \in Jobs : \A s \in ideal : j \in Scheduled(s)}

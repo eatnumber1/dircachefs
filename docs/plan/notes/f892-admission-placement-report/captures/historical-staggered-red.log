@@ -1,0 +1,149 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_summary=detailed //formal:admission_candidate_staggered_test; cat its test log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29/.review/tmp/opencode/f892-evidence
+exit: 3
+date: 2026-11-13T14:39:09-08:00
+---
+2026-11-13T14:39:09-08:00
+/home/russ/Sources/dircachefs/lanes/lane-29/.review/tmp/opencode/f892-evidence
+1eb62a76c1e9c7c2c5a0dbac9cccc284f47e0861
+Command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_summary=detailed //formal:admission_candidate_staggered_test; cat its test log
+FAIL: //formal:admission_candidate_staggered_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/1d1412e18765c59c896cb5ce445ae4d1/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_candidate_staggered_test/test.log)
+//formal:admission_candidate_staggered_test                              FAILED in 13.5s
+    ERROR   .formal/admission_candidate_staggered_test.sh (0.0s)
+Test cases: finished with 0 passing, 0 skipped and 1 failing out of 1 test cases
+
+Executed 1 out of 1 test: 1 fails locally.
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //formal:admission_candidate_staggered_test
+-----------------------------------------------------------------------------
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 80 and seed 837866812278709410 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/1d1412e18765c59c896cb5ce445ae4d1/sandbox/linux-sandbox/9/execroot/_main/_tmp/9aec0379a88bb51a57d2035d38723716/tlc/MC_admission_placement.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/1d1412e18765c59c896cb5ce445ae4d1/sandbox/linux-sandbox/9/execroot/_main/_tmp/9aec0379a88bb51a57d2035d38723716/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/1d1412e18765c59c896cb5ce445ae4d1/sandbox/linux-sandbox/9/execroot/_main/_tmp/9aec0379a88bb51a57d2035d38723716/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/1d1412e18765c59c896cb5ce445ae4d1/sandbox/linux-sandbox/9/execroot/_main/_tmp/9aec0379a88bb51a57d2035d38723716/tlc/admission_placement.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/1d1412e18765c59c896cb5ce445ae4d1/sandbox/linux-sandbox/9/execroot/_main/_tmp/9aec0379a88bb51a57d2035d38723716/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/1d1412e18765c59c896cb5ce445ae4d1/sandbox/linux-sandbox/9/execroot/_main/_tmp/9aec0379a88bb51a57d2035d38723716/tmp/TLC.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/1d1412e18765c59c896cb5ce445ae4d1/sandbox/linux-sandbox/9/execroot/_main/_tmp/9aec0379a88bb51a57d2035d38723716/tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module admission_placement
+Semantic processing of module MC_admission_placement
+Starting... (2026-11-13 22:39:16)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-13 22:39:21.
+Error: Invariant HighClassOutcome is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ routes = [a |-> "local", b |-> "local", c |-> "local"]
+/\ dispatchedClass = [a |-> 0, b |-> 0, c |-> 0]
+/\ now = 0
+/\ plans = { [ a |-> [at |-> 0, pool |-> "quota"],
+    b |-> [at |-> 1, pool |-> "quota"],
+    c |-> [at |-> -1, pool |-> "local"] ],
+  [ a |-> [at |-> 0, pool |-> "quota"],
+    b |-> [at |-> 1, pool |-> "quota"],
+    c |-> [at |-> -1, pool |-> "quota"] ],
+  [ a |-> [at |-> 0, pool |-> "quota"],
+    b |-> [at |-> 2, pool |-> "quota"],
+    c |-> [at |-> -1, pool |-> "local"] ],
+  [ a |-> [at |-> 0, pool |-> "quota"],
+    b |-> [at |-> 2, pool |-> "quota"],
+    c |-> [at |-> -1, pool |-> "quota"] ],
+  [ a |-> [at |-> 1, pool |-> "quota"],
+    b |-> [at |-> 0, pool |-> "quota"],
+    c |-> [at |-> -1, pool |-> "local"] ],
+  [ a |-> [at |-> 1, pool |-> "quota"],
+    b |-> [at |-> 0, pool |-> "quota"],
+    c |-> [at |-> -1, pool |-> "quota"] ],
+  [ a |-> [at |-> 2, pool |-> "quota"],
+    b |-> [at |-> 0, pool |-> "quota"],
+    c |-> [at |-> -1, pool |-> "local"] ],
+  [ a |-> [at |-> 2, pool |-> "quota"],
+    b |-> [at |-> 0, pool |-> "quota"],
+    c |-> [at |-> -1, pool |-> "quota"] ] }
+/\ starts = [a |-> -1, b |-> -1, c |-> -1]
+
+State 2: <Action line 47, col 1 to line 51, col 52 of module MC_admission_placement>
+/\ routes = [a |-> "quota", b |-> "local", c |-> "local"]
+/\ dispatchedClass = [a |-> 3, b |-> 0, c |-> 0]
+/\ now = 0
+/\ plans = { [ a |-> [at |-> 0, pool |-> "quota"],
+    b |-> [at |-> 1, pool |-> "quota"],
+    c |-> [at |-> -1, pool |-> "local"] ],
+  [ a |-> [at |-> 0, pool |-> "quota"],
+    b |-> [at |-> 1, pool |-> "quota"],
+    c |-> [at |-> -1, pool |-> "quota"] ],
+  [ a |-> [at |-> 0, pool |-> "quota"],
+    b |-> [at |-> 2, pool |-> "quota"],
+    c |-> [at |-> -1, pool |-> "local"] ],
+  [ a |-> [at |-> 0, pool |-> "quota"],
+    b |-> [at |-> 2, pool |-> "quota"],
+    c |-> [at |-> -1, pool |-> "quota"] ] }
+/\ starts = [a |-> 0, b |-> -1, c |-> -1]
+
+State 3: <Action line 47, col 1 to line 51, col 52 of module MC_admission_placement>
+/\ routes = [a |-> "quota", b |-> "local", c |-> "local"]
+/\ dispatchedClass = [a |-> 3, b |-> 0, c |-> 0]
+/\ now = 1
+/\ plans = { [ a |-> [at |-> 0, pool |-> "quota"],
+    b |-> [at |-> 1, pool |-> "quota"],
+    c |-> [at |-> -1, pool |-> "local"] ],
+  [ a |-> [at |-> 0, pool |-> "quota"],
+    b |-> [at |-> 1, pool |-> "quota"],
+    c |-> [at |-> -1, pool |-> "quota"] ],
+  [ a |-> [at |-> 0, pool |-> "quota"],
+    b |-> [at |-> 2, pool |-> "quota"],
+    c |-> [at |-> -1, pool |-> "local"] ],
+  [ a |-> [at |-> 0, pool |-> "quota"],
+    b |-> [at |-> 2, pool |-> "quota"],
+    c |-> [at |-> -1, pool |-> "quota"] ] }
+/\ starts = [a |-> 0, b |-> -1, c |-> -1]
+
+State 4: <Action line 47, col 1 to line 51, col 52 of module MC_admission_placement>
+/\ routes = [a |-> "quota", b |-> "local", c |-> "local"]
+/\ dispatchedClass = [a |-> 3, b |-> 0, c |-> 0]
+/\ now = 2
+/\ plans = { [ a |-> [at |-> 0, pool |-> "quota"],
+    b |-> [at |-> 2, pool |-> "quota"],
+    c |-> [at |-> -1, pool |-> "local"] ],
+  [ a |-> [at |-> 0, pool |-> "quota"],
+    b |-> [at |-> 2, pool |-> "quota"],
+    c |-> [at |-> -1, pool |-> "quota"] ] }
+/\ starts = [a |-> 0, b |-> -1, c |-> -1]
+
+State 5: <Action line 47, col 1 to line 51, col 52 of module MC_admission_placement>
+/\ routes = [a |-> "quota", b |-> "quota", c |-> "local"]
+/\ dispatchedClass = [a |-> 3, b |-> 3, c |-> 0]
+/\ now = 2
+/\ plans = { [ a |-> [at |-> 0, pool |-> "quota"],
+    b |-> [at |-> 2, pool |-> "quota"],
+    c |-> [at |-> -1, pool |-> "local"] ],
+  [ a |-> [at |-> 0, pool |-> "quota"],
+    b |-> [at |-> 2, pool |-> "quota"],
+    c |-> [at |-> -1, pool |-> "quota"] ] }
+/\ starts = [a |-> 0, b |-> 2, c |-> -1]
+
+State 6: <Action line 47, col 1 to line 51, col 52 of module MC_admission_placement>
+/\ routes = [a |-> "quota", b |-> "quota", c |-> "local"]
+/\ dispatchedClass = [a |-> 3, b |-> 3, c |-> 0]
+/\ now = 3
+/\ plans = { [ a |-> [at |-> 0, pool |-> "quota"],
+    b |-> [at |-> 2, pool |-> "quota"],
+    c |-> [at |-> -1, pool |-> "local"] ],
+  [ a |-> [at |-> 0, pool |-> "quota"],
+    b |-> [at |-> 2, pool |-> "quota"],
+    c |-> [at |-> -1, pool |-> "quota"] ] }
+/\ starts = [a |-> 0, b |-> 2, c |-> -1]
+
+34 states generated, 14 distinct states found, 3 states left on queue.
+The depth of the complete state graph search is 6.
+The average outdegree of the complete state graph is 1 (minimum is 1, the maximum 2 and the 95th percentile is 2).
+Finished in 11s at (2026-11-13 22:39:25)
+tlc_test: TLC exited with status 12
+tlc_test: FAIL: expected TLC to find no error
+Bazel exit status: 3

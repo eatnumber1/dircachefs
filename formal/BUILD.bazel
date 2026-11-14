@@ -72,10 +72,10 @@ MODEL = [
     )
     for bug, violation in {
         "throughput": "Invariant HorizonOptimal is violated",
-        "surplus": "Action property model!SurplusAware is violated",
+        "surplus": "Action property SurplusAware is violated",
         "waits": "Invariant BoundedWait is violated",
-        "idle": "Action property model!NoExpiringIdle is violated",
-        "competing": "Action property model!ClassPrecedence is violated",
+        "idle": "Action property NoExpiringIdle is violated",
+        "competing": "Action property ClassPrecedence is violated",
         "deadline": "Invariant RequiredJobBounds is violated",
         "exempt": "Invariant ExemptFirst is violated",
     }.items()

@@ -1,0 +1,21 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_summary=detailed --test_output=all //formal:admission_candidate_precedence_test //formal:admission_candidate_surplus_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29/.review/tmp/opencode/f892-evidence
+exit: 3
+date: 2026-11-13T14:37:17-08:00
+---
+2026-11-13T14:37:17-08:00
+/home/russ/Sources/dircachefs/lanes/lane-29/.review/tmp/opencode/f892-evidence
+4d9bdd952d1e70bc4e3d2b312707324ce46a087b
+Command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_summary=detailed --test_output=all //formal:admission_candidate_precedence_test //formal:admission_candidate_surplus_test
+Starting local Bazel server (9.2.0) and connecting to it...
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+FAIL: //formal:admission_candidate_precedence_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/1d1412e18765c59c896cb5ce445ae4d1/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_candidate_precedence_test/test.log)
+FAIL: //formal:admission_candidate_surplus_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/1d1412e18765c59c896cb5ce445ae4d1/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_candidate_surplus_test/test.log)
+//formal:admission_candidate_precedence_test                             FAILED in 11.7s
+    ERROR   .formal/admission_candidate_precedence_test.sh (0.0s)
+//formal:admission_candidate_surplus_test                                FAILED in 27.5s
+    ERROR   .formal/admission_candidate_surplus_test.sh (0.0s)
+Test cases: finished with 0 passing, 0 skipped and 2 failing out of 2 test cases
+
+Executed 2 out of 2 tests: 2 fail locally.
+Exit status: 3

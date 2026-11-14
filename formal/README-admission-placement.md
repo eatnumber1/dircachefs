@@ -29,11 +29,19 @@ The staggered fixture has two class-3 jobs costing one, arriving at slot 0,
 and a class-1 job costing two, arriving at slot 1, sharing a quota of two.
 The reference serves the class-1 job, not the two lower-class jobs.
 
-`ReferenceOptimal` maximizes this objective under fixed `IntentOrder` and
-completion bounds, without candidate mutation flags. The candidate walks
+`ReferenceOptimal(ReferenceBest)` collects schedules maximizing this
+objective under fixed `IntentOrder` and completion bounds, without
+candidate mutation flags. `Init` supplies its cached `bestIntent` score
+instead of repeatedly computing the same maximum. The candidate walks
 an optimal schedule step by step: launch and tick filter its `plans` set.
 This is an executable bounded oracle, not a production scheduler proved
 to refine one. All future arrivals and exact job costs are known.
+
+The score counts requested completions by raw `Class`, not inherited
+service rank: completing each blocker does not earn another class-1
+completion. `EffectiveExempt` propagates an exempt job's tie preference to
+its blockers within their raw class. Service order still uses inherited
+class and exemption; this is distinct from the completion objective.
 
 ## Properties and evidence
 
@@ -41,21 +49,24 @@ to refine one. All future arrivals and exact job costs are known.
   Exempt and ordinary jobs are charged to the same pool. Launch reserves
   exact job cost; burn refusal and quantized readings do not replace it.
 - `HorizonOptimal`: the actual schedule reconstructed from `starts` and
-  `routes` belongs to `ReferenceOptimal` at the horizon. The immutable
-  `ideal` cache is computed independently and never filtered by dispatch.
+  `routes` belongs to the reference optimum at the horizon. The immutable
+  `ideal` cache excludes mutation flags and is never filtered by dispatch.
   This checks eligibility, dependency order, deadlines and class outcomes,
   not the value of a dispatch guard or its class label.
 - `HorizonReached`: time reaches the horizon, preventing the final-outcome
   check from passing merely because the dispatcher stops advancing.
 - `RequiredJobBounds`: each job present in **every** reference optimum is
-  served before its required completion bound, without a whole-workload
+  launched before its required bound, without a whole-workload
   feasibility guard. The intersection is intentional: requiring every job
   present in *some* optimum is impossible when jobs compete for one slot.
-- `BoundedWait` and `EventuallyServed`: all jobs meet their bounds and
-  eventually start, conditional on a feasible complete workload. They say
-  nothing in infeasible fixtures. Required-job bounds still check the
-  unavoidable exempt or class-1 jobs in the shared/precedence/staggered
-  fixtures. Optional equal-ranked jobs have no individual service guarantee;
+- `BoundedWait` checks `Done` (`starts[j] >= 0`) once time reaches each
+  job's bound; `EventuallyServed` checks that each job eventually starts.
+  Both are conditional on an admissible complete schedule for
+  planned policies (a physically feasible complete schedule for legacy
+  policies). They say nothing in infeasible fixtures. Required-job bounds
+  still check unavoidable exempt or class-1 jobs in the shared, precedence
+  and staggered fixtures. Optional equal-ranked jobs have no individual
+  service guarantee;
   their achievable class counts are checked at the horizon. An oversized
   job has no service guarantee.
 - `NoAvoidableWaste`: a historical name. For planned policies this aliases
@@ -66,9 +77,12 @@ to refine one. All future arrivals and exact job costs are known.
 `Inheritance` label check largely restate candidate guards or assignments.
 Their positive runs check definitions, not independent evidence that a
 different scheduler meets the intent. The known-bug configurations check
-that each diagnostic can reject the corresponding mistake. Independent
-evidence comes from ceiling safety, progress, required-job bounds and the
-actual schedule's membership in the fixed reference set.
+that each diagnostic can reject the corresponding mistake. The outcome
+checks compare with fixed intent rather than repeating a launch guard,
+but the candidate preserves reference membership and required-job bounds
+by construction, apart from progress. Their discriminatory evidence comes
+from the mutation targets; positive runs check consistent execution of
+the bounded oracle, not an independently implemented scheduler.
 
 `ClassPrecedence` compares launches against physically eligible higher
 effective-class work, including transitive blockers; exempt work precedes
@@ -84,6 +98,8 @@ The placement fixture has two flexible jobs at slot 0 and a quota-only job
 at slot 2. Local service is already busy at slot 0, then has one slot at 1
 and 2. Waiting for local service saves the quota for the quota-only job.
 Greedy placement consumes quota now and loses a completion later.
+Here `CheapestNow` is a fixed pool order, local before quota, not a
+comparison of numerical headroom.
 
 The competing-inheritance fixture adds an unrelated class-2 job ready at
 slot 0, sharing one local slot with a class-3 blocker. The class-1 job needs
@@ -97,7 +113,11 @@ charged to insufficient shared quota, and soonest-expiry ordering with
 either pool expiring first. `RequiredBy` describes these fixture purposes;
 production purpose-derived class bounds remain outstanding.
 
-The unreserved witness has job cost two, ceiling one and zero initial use.
+The unreserved witness has job cost two, quota ceiling one and zero initial
+use. In the current fixture, local has no service slots anywhere in the
+horizon, so this job cannot be served safely. The earlier round-1 fixture
+allowed local service after slot 0 and was feasible; that earlier fixture
+must not be described as impossible.
 Its failure does not depend on `Quantum`: it was formerly misnamed
 quantization and does not exercise rounding or e414fea00's overshoot.
 The current-policy witness fixes burn over the finite horizon; it is a
@@ -140,8 +160,17 @@ parse error or absence of a violation. Every positive fixture checks
 addition to its diagnostics. Run history is in the
 [step report](../docs/plan/notes/f892-admission-placement-report.md).
 
+`MC_admission_placement.tla` extends `admission_placement.tla`; its cfgs
+substitute fixture constants explicitly and name the inherited properties
+directly. This lets `//formal/spec_check:spec_check_test` check the original
+definitions' reachability and action frames, not just wrapper aliases.
+
 These are bounded checks of explicit finite fixtures, not an unbounded
-liveness proof. Jobs complete one slot after starting; costs are exact.
+liveness proof. There is no separate completion variable: `Done` records
+launches. Feasible schedules require `starts[j] < RequiredBy[j]`; with the
+one-slot service convention, this represents completion by that bound.
+`BoundedWait` itself checks only launch membership, not completion. Costs
+are exact.
 Unlimited class-1 arrivals are incompatible with bounded lower-class waits
 on a saturated eligible pool. Guarantees require a demand/capacity envelope
 that includes exempt work, not an arbitrary aging constant.
@@ -149,6 +178,10 @@ that includes exempt work, not an arbitrary aging constant.
 Production purpose-derived bounds, durations, concurrent reservations and
 cost uncertainty, stale readings, unchanged-reset Gemini jitter, arbitrary
 resets/credit expiries and production trace correspondence remain pending.
-The full formal suite and presubmit have not been run for this slice.
+The covering rows are [F892](../docs/plan/followups/F892.tsv) (durations,
+demand envelope, online policy, liveness, resets and trace correspondence),
+[F893](../docs/plan/followups/F893.tsv) (concurrent reservations and uncertain
+costs), and [F894](../docs/plan/followups/F894.tsv) (reading age and coverage).
+Presubmit remains outstanding; formal-suite evidence is in the step report.
 Hamming's deciding review remains required. F888 stays until production
 inheritance lands; no production admission change is authorized here.
