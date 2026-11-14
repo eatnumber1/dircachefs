@@ -33,8 +33,10 @@ The order is the one Main set: the fact-checker first, since its chain has no
 free entry and its checks are the review bottleneck; then by spend; then the
 rest. Spend is measured only by job kind: since 2026-11-01,
 `cost_model data` gives worker jobs about 309 pool units (percent of a weekly
-pool, summed over pools), survey about 95, review and fix about 38. The ledger
-records no agent role (F938), so the order among the worker roles
+pool, summed over pools), survey about 95, review and fix about 38.
+Foreman's ledger rows record no agent role, and `cost_data` folds the Claude
+subagent rows' `task_class` (`dashboard_lanes.TASK_CLASSES`) into `worker`
+(`cost_data.CHAIN_WORK`) (F938). So the order among the worker roles
 (implementer, mechanical, investigator, protocol, researcher) is not
 measured; it follows the chains' dispatch defaults until F938 lands, then
 the measure.
@@ -194,8 +196,9 @@ gives, per role and per model per role: tokens and pool units spent, units
 asked, units skipped by implications and by stop-now, and the cost avoided
 (units not asked times the role's mean cost per unit). The savings are then
 measured: shared units (seeding paid once), stop-now and implications each
-show what they saved. The production side, spend per agent role, needs the
-ledger to record the role (F938).
+show what they saved. The production side, spend per agent role, needs
+foreman's rows to record the role and `cost_model data` to report by it
+(F938).
 
 ## Building order
 
