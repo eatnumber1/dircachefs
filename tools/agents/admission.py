@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Whether a foreman job may start now (F430, F494).
+"""Whether a foreman job may start now (F430, F494, F941).
 
     admission.py check (--pool NAME | --model MODEL) --priority N
         [--turn cold|warm] [--queued-at WHEN]
@@ -45,9 +45,9 @@ otherwise-fit work is admitted uncharged and records a cost-unbounded event
 Unknown provider coverage (Main 374) holds charges until reset; newer meters
 alone do not release them. Cited measured lag plus a recorded completion and
 covering same-window meter permit release. window_seconds = 0 retains no
-charge. The report
-shows the meter observations, conservative accounted points and hold events.
-The online witness uses supplied pinned commitments, not a global route planner.
+charge. The report shows the meter observations, conservative accounted
+points and hold events. The online witness uses supplied pinned
+commitments, not a global route planner.
 """
 
 import argparse
@@ -60,16 +60,16 @@ import uuid
 
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import api_credit  # noqa: E402
-import admission_reservations  # noqa: E402
-import admission_policy  # noqa: E402
+import admission_chain  # noqa: E402
 import admission_dependencies as dependencies  # noqa: E402
 import admission_funding as funding  # noqa: E402
-import admission_chain  # noqa: E402
+import admission_policy  # noqa: E402
+import admission_reservations  # noqa: E402
+import api_credit  # noqa: E402
 import deferred_launch  # noqa: E402
-import tell  # noqa: E402
 import model_chain  # noqa: E402
 import priority_class  # noqa: E402
+import tell  # noqa: E402
 
 DEFAULT_POOLS = "~/.config/dcfs/pools.toml"
 DEFAULT_CLASSES = priority_class.DEFAULT_CLASSES

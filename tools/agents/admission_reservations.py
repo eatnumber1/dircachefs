@@ -197,9 +197,9 @@ def turns(events, gap_seconds):
         if stamped:
             split = event[1] == "turn"
         else:
-            split = (event[1] == "start"
-                     and event[0] - result[-1][-1][0] > gap_seconds
-                     if result else True)
+            split = not result or (
+                event[1] == "start"
+                and event[0] - result[-1][-1][0] > gap_seconds)
         if split or not result:
             result.append([event])
         else:

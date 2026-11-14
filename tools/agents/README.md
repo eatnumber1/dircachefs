@@ -1377,11 +1377,11 @@ unknown cost. Known costs still consume the same shared headroom.
 
 `--cost-measurements` accepts an explicit measurement artifact: a JSON object
 with integer `version: 1` and a `samples` list. Each sample has `pool`,
-`job_kind`, nonnegative finite `points`, a nonempty `source`, and timezone-
-qualified `observed_at` and `read_at`, with observation no later than read
-time and read time no later than admission. Invalid, uncited, future or
-nonmatching samples are not evidence. An unavailable artifact does not
-refuse otherwise-fit work; the unbounded-cost event records that reason.
+`job_kind`, nonnegative finite `points`, a nonempty `source`, and
+timezone-qualified `observed_at` and `read_at`, with observation no later
+than read time and read time no later than admission. Invalid, uncited,
+future or nonmatching samples are not evidence. An unavailable artifact does
+not refuse otherwise-fit work; the unbounded-cost event records that reason.
 The selected maximum and provenance are retained under `cost_sources` on
 the reservation. An explicit envelope takes precedence over samples.
 If evidence is unavailable on an idempotent retry, the same work's existing

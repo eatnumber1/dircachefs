@@ -154,12 +154,13 @@ absl::StatusOr<bool> Validate(const Options &options) {
     std::string path = absl::StrCat(traces, "/", file);
     ASSIGN_OR_RETURN(std::string trace, dcfs::gate_trace::ReadFile(path));
     if (trace.empty()) continue;
+    auto events = absl::c_count(trace, '\n');
     absl::FPrintF(stderr,
                   "gate_trace_validate: checking trace: %s (%d events)\n", name,
-                  absl::c_count(trace, '\n'));
+                  events);
     ASSIGN_OR_RETURN(TraceResult result,
                      CheckTrace(options, name, path, trace));
-    absl::PrintF("%s", tally.Add(name, absl::c_count(trace, '\n'), result));
+    absl::PrintF("%s", tally.Add(name, events, result));
   }
   absl::PrintF("%s", tally.Summary());
   std::vector<std::string> map_failures;
