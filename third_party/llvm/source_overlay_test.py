@@ -53,7 +53,16 @@ def read(name):
 
 
 def keywords(call):
-    return {k.arg: ast.literal_eval(k.value) for k in call.keywords if k.arg}
+    """The call's keyword arguments: a literal as its value, anything else (a
+    name such as `ALPINE_BRANCH`) as its source text."""
+    found = {}
+    for k in call.keywords:
+        if k.arg:
+            try:
+                found[k.arg] = ast.literal_eval(k.value)
+            except ValueError:
+                found[k.arg] = ast.unparse(k.value)
+    return found
 
 
 def module_calls():
