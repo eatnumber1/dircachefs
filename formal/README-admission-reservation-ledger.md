@@ -1,19 +1,19 @@
 # Window reservation accounting
 
-Main messages 373-374 establish the current reconciliation contract:
-provider coverage is uncertain until measured; retain a charge even after
+Main messages 373-374 establish the reconciliation contract: provider
+coverage is uncertain until measured; retain a charge even after
 completion, never release it just because a meter reading is newer, void
 it at its own window reset, and retain nothing for a zero-length window.
 Uncertain holds record provider, reservation, age and owner in the report.
-F949 tracks the measurement, pending russ's external read-access decision.
-No external readings or completion logs were inspected for this chunk.
+A pool with a cited lag calibration may release a completed charge sooner
+(F949; "Measured coverage" below); every other pool is coverage uncertain.
 
 Main messages 376/378 correct the missing-cost policy: an explicit envelope
 is used where present, otherwise a measured pool/job-kind maximum is charged;
 with neither, admit otherwise-fit work uncharged and report `cost unbounded`.
-The original fail-closed rule for absent envelopes is withdrawn. Dashboard
-measurement itself remains deferred until the approved runtime permission
-lands; tests of measured fallback use cited synthetic samples only.
+The original fail-closed rule for absent envelopes is withdrawn. The
+dashboard's refresh writes the measurements (`admission.py measure`); the
+tests of measured fallback use cited synthetic samples.
 
 ## Model and implementation correspondence
 
@@ -33,10 +33,11 @@ The model's one transaction corresponds to that whole lock interval, not
 to separate unlocked reads followed by writes. The CLI tests use competing
 threads with separate real lock descriptors and one shared file.
 
-The production ledger does not need completion to release anything under
-this policy: **all** reservations are conservatively held until reset and
-all uncertain holds are recorded, active or completed. No elapsed-time
-guess about completion or backing coverage is used. The report retains
+For a coverage-uncertain pool the production ledger releases nothing on
+completion: its reservations are held until reset and all uncertain holds
+are recorded, active or completed. No elapsed-time guess about completion
+or backing coverage is used. A pool with a measured lag is the exception,
+modelled separately below. The report retains
 events after expiry, and updates current age without repeatedly adding
 events for the same reservation/pool. Multi-pool charges expire separately.
 
@@ -81,11 +82,11 @@ policy until measured provider coverage can safely settle a charge sooner.
 
 `UnknownJobs` explicitly names jobs without a usable cost envelope. Their
 admission does not invent a zero bound: it creates no hold and adds a durable
-unbounded-cost event. Production keeps an event for a week after its last
-sighting unless its reservation is still held
-(`tools/agents/admission_reservations.py:EVENT_RETENTION`); the model's
-runs end within that week, so `UnboundedReported` checks every event they
-create. `MissingCostDoesNotRefuse` checks that the accounting
+unbounded-cost event. The model keeps every event; production drops
+one only once it has gone a week unseen and its reservation is not held
+(`tools/agents/admission_reservations.py:EVENT_RETENTION`). So
+`UnboundedReported` checks that each event is created, not how long it is
+kept. `MissingCostDoesNotRefuse` checks that the accounting
 mechanism has not disabled otherwise-fit unknown-cost launches.
 `UnboundedReported` requires an event for every such launch, including in a
 zero-length window. The former refusal mutation fails immediately:
@@ -100,3 +101,36 @@ the quota, so pretending to prove otherwise would silently turn a missing
 measurement into a zero-cost assumption. Its uncertainty is reported, not
 made an admission refusal. This explicit tradeoff is Main 376's ruling;
 neither these cells nor the CLI correction completes the online P1/P2 policy.
+
+## Measured coverage (`admission_meter_coverage.tla`)
+
+F949: a completed charge may be released before its reset, but only on a
+pool whose cited calibration bounds the meter's lag
+(`config/meter_coverage.json`, `admission.py measure`). The model charges
+each job's cost at launch (`Launch` keeps meter plus held charges plus the
+cost under the ceiling), records its completion (`Complete`) and, on a
+meter reading (`ReadMeter`), releases the charges of jobs completed at
+least `Lag` ticks before; the environment assumption is that the meter
+then counts their spend. Without a measurement (`Measured = FALSE`)
+nothing is released. `CeilingSafe` bounds the jobs' total spend by the
+ceiling, `ReleaseSafe` releases only covered jobs, `UncertainHeld` holds
+every charge of an unmeasured pool, and `TypeOK` types the state. The
+cells are `MC_admission_meter_coverage.cfg` (measured) and `_unknown`, at
+ceiling 4 and cost 2, so the first job's meter reading and its own hold
+would count its spend twice: the witness `NoLaunchAfterRelease` must be
+violated, showing a second job launching only after the first's release:
+
+```capture=docs/plan/notes/f941-admission-service/captures/meter-relaunch-witness.log
+Error: Invariant NoLaunchAfterRelease is violated.
+```
+
+The known bug `trust-completion` releases a charge at completion, before
+the lag has passed, and must fail `ReleaseSafe`:
+
+```capture=docs/plan/notes/f941-admission-service/captures/meter-trust-completion-counterexample.log
+Error: Invariant ReleaseSafe is violated.
+```
+
+The safety this gives is conditional on the measured bound holding; the
+model does not treat a calibration as a provider guarantee, and it has no
+window reset (the ledger model above has).

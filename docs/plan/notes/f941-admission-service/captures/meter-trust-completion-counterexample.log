@@ -1,0 +1,47 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=short --test_output=errors //formal:admission_meter_coverage_test //formal:admission_meter_coverage_unknown_test //formal:admission_meter_coverage_witness_relaunch_test //formal:known_bug_admission_meter_completion_test; Bazel's line for //formal:known_bug_admission_meter_completion_test, then its test log from the violation to the end
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-14T22:20:50Z
+---
+//formal:known_bug_admission_meter_completion_test                       PASSED in 1.4s
+Executed 4 out of 4 tests: 4 tests pass.
+Error: Invariant ReleaseSafe is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ completed = (one :> -1 @@ two :> -1)
+/\ now = 0
+/\ relaunched = {}
+/\ held = {}
+/\ meter = 0
+/\ charged = {}
+
+State 2: <Launch line 18, col 5 to line 24, col 42 of module admission_meter_coverage>
+/\ completed = (one :> -1 @@ two :> -1)
+/\ now = 0
+/\ relaunched = {}
+/\ held = {one}
+/\ meter = 0
+/\ charged = {one}
+
+State 3: <Complete line 26, col 5 to line 28, col 58 of module admission_meter_coverage>
+/\ completed = (one :> 0 @@ two :> -1)
+/\ now = 0
+/\ relaunched = {}
+/\ held = {one}
+/\ meter = 0
+/\ charged = {one}
+
+State 4: <ReadMeter line 30, col 5 to line 34, col 56 of module admission_meter_coverage>
+/\ completed = (one :> 0 @@ two :> -1)
+/\ now = 0
+/\ relaunched = {}
+/\ held = {}
+/\ meter = 0
+/\ charged = {one}
+
+46 states generated, 28 distinct states found, 17 states left on queue.
+The depth of the complete state graph search is 4.
+The average outdegree of the complete state graph is 3 (minimum is 1, the maximum 4 and the 95th percentile is 4).
+Finished in 00s at (2026-11-14 22:20:42)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant ReleaseSafe is violated

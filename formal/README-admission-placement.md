@@ -4,7 +4,8 @@ Bounded reference model for F892. Production admission is unchanged.
 e414fea00 is preserved on `quota-reading-age` in lane-29; this model does
 not exercise its exact algorithm and must not authorize landing it.
 The first draft abstracted `tools/agents/admission.py:budget_refusal`,
-`burn_rate` and `admit_model`. Production trace correspondence is pending.
+`burn_rate` and `admit_model` as they stood on 2026-11-13; F941 deleted the
+last two. Production trace correspondence is pending.
 
 ## Intent and assumptions
 

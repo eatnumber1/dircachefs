@@ -78,6 +78,13 @@ Contents:
 28. [The land-hold model](README-land-hold.md)
 29. [The land-lock model](README-land-lock.md)
 30. [The admission model](README-admission.md)
+    ([placement](README-admission-placement.md),
+    [service](README-admission-service.md),
+    [pool service](README-admission-pool-service.md),
+    [quota, dependency and chain
+    references](README-admission-quota-reference.md),
+    [reservation ledger and measured
+    coverage](README-admission-reservation-ledger.md))
 31. [The gate-order model](README-gate-order.md)
 
 ## Running it

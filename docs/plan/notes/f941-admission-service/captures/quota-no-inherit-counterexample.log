@@ -1,0 +1,32 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=short --test_output=errors //formal:known_bug_admission_quota_no_inherit_test; Bazel's summary, then the test log from the violation to the end
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-14T22:19:34Z
+---
+//formal:known_bug_admission_quota_no_inherit_test                       PASSED in 1.9s
+Executed 1 out of 1 test: 1 test passes.
+Error: Action property PriorityInherited is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ routes = [coordinator |-> "worker", worker |-> "worker", later |-> "worker"]
+/\ now = 0
+/\ starts = [coordinator |-> -1, worker |-> -1, later |-> -1]
+/\ plan = [ coordinator |-> [pool |-> "turn", at |-> 0],
+  worker |-> [pool |-> "worker", at |-> 1],
+  later |-> [pool |-> "turn", at |-> 2] ]
+/\ dispatchedPriority = [coordinator |-> 0, worker |-> 0, later |-> 0]
+
+State 2: <Launch line 116, col 5 to line 121, col 30 of module admission_quota_reference>
+/\ routes = [coordinator |-> "turn", worker |-> "worker", later |-> "worker"]
+/\ now = 0
+/\ starts = [coordinator |-> 0, worker |-> -1, later |-> -1]
+/\ plan = [ coordinator |-> [pool |-> "turn", at |-> 0],
+  worker |-> [pool |-> "worker", at |-> 1],
+  later |-> [pool |-> "turn", at |-> 2] ]
+/\ dispatchedPriority = [coordinator |-> 3, worker |-> 0, later |-> 0]
+
+4 states generated, 4 distinct states found, 2 states left on queue.
+The depth of the complete state graph search is 2.
+Finished in 01s at (2026-11-14 22:19:26)
+tlc_test: TLC exited with status 13
+tlc_test: PASS: found the expected violation: Action property PriorityInherited is violated

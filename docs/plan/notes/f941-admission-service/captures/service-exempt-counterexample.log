@@ -1,0 +1,69 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=short --test_output=errors --nocache_test_results //formal:known_bug_admission_service_inheritance_test //formal:known_bug_admission_service_exempt_test //formal:known_bug_admission_service_unbounded_test; Bazel's line for //formal:known_bug_admission_service_exempt_test, then its test log from the violation to the end
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-14T22:21:00Z
+---
+//formal:known_bug_admission_service_exempt_test                         PASSED in 1.6s
+Executed 3 out of 3 tests: 3 tests pass.
+Error: Invariant CeilingSafe is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ active = {}
+/\ now = 0
+/\ dispatchDelay = 0
+/\ remaining = [a |-> 1, b |-> 1, c |-> 1]
+/\ finishes = [a |-> -1, b |-> -1, c |-> -1]
+/\ reserved = 0
+/\ starts = [a |-> -1, b |-> -1, c |-> -1]
+
+State 2: <Launch line 82, col 5 to line 91, col 45 of module admission_service>
+/\ active = {"c"}
+/\ now = 0
+/\ dispatchDelay = 0
+/\ remaining = [a |-> 1, b |-> 1, c |-> 1]
+/\ finishes = [a |-> -1, b |-> -1, c |-> -1]
+/\ reserved = 0
+/\ starts = [a |-> -1, b |-> -1, c |-> 0]
+
+State 3: <Tick line 94, col 5 to line 107, col 37 of module admission_service>
+/\ active = {}
+/\ now = 1
+/\ dispatchDelay = 0
+/\ remaining = [a |-> 1, b |-> 1, c |-> 0]
+/\ finishes = [a |-> -1, b |-> -1, c |-> 1]
+/\ reserved = 0
+/\ starts = [a |-> -1, b |-> -1, c |-> 0]
+
+State 4: <Launch line 82, col 5 to line 91, col 45 of module admission_service>
+/\ active = {"a"}
+/\ now = 1
+/\ dispatchDelay = 0
+/\ remaining = [a |-> 1, b |-> 1, c |-> 0]
+/\ finishes = [a |-> -1, b |-> -1, c |-> 1]
+/\ reserved = 1
+/\ starts = [a |-> 1, b |-> -1, c |-> 0]
+
+State 5: <Tick line 94, col 5 to line 107, col 37 of module admission_service>
+/\ active = {}
+/\ now = 2
+/\ dispatchDelay = 0
+/\ remaining = [a |-> 0, b |-> 1, c |-> 0]
+/\ finishes = [a |-> 2, b |-> -1, c |-> 1]
+/\ reserved = 1
+/\ starts = [a |-> 1, b |-> -1, c |-> 0]
+
+State 6: <Launch line 82, col 5 to line 91, col 45 of module admission_service>
+/\ active = {"b"}
+/\ now = 2
+/\ dispatchDelay = 0
+/\ remaining = [a |-> 0, b |-> 1, c |-> 0]
+/\ finishes = [a |-> 2, b |-> -1, c |-> 1]
+/\ reserved = 2
+/\ starts = [a |-> 1, b |-> 2, c |-> 0]
+
+8 states generated, 8 distinct states found, 1 states left on queue.
+The depth of the complete state graph search is 6.
+The average outdegree of the complete state graph is 1 (minimum is 1, the maximum 2 and the 95th percentile is 2).
+Finished in 01s at (2026-11-14 22:20:58)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant CeilingSafe is violated

@@ -86,10 +86,11 @@ that compatible with finite lower-class waits.
 ## Configurations and counterexamples
 
 Positive configurations cover immediate dispatch at a zero bound,
-multi-slot dependency service competing with unrelated class-2 work,
-bounded dispatch delay, and an arriving class-1 job. The shared-capacity
+single-slot, multi-tick dependency service competing with unrelated class-2
+work, bounded dispatch delay, and an arriving class-1 job. The shared-capacity
 configuration is intentionally outside the complete-demand envelope:
-ceiling safety and shared accounting still apply, but not full service.
+ceiling safety and shared accounting still apply, but not full service, so
+it does not check `BoundedWait`, which would hold vacuously there.
 
 The `fixed-burn` variant retains refusal despite physically available
 capacity and violates `BoundedWait`. The `no-inheritance` variant uses raw
@@ -97,6 +98,19 @@ classes for dispatch and violates the fixed-intent `ClassPrecedence`.
 `uncharged-exempt` omits exempt reservations and violates `CeilingSafe`.
 `unbounded-service` lets the first active turn run forever despite its
 declared duration; `BoundedWait` rejects it even though quota is available.
+Their counterexamples, under the F941 notes' `captures/`:
+
+```capture=docs/plan/notes/f941-admission-service/captures/service-inheritance-counterexample.log
+Error: Action property ClassPrecedence is violated.
+```
+
+```capture=docs/plan/notes/f941-admission-service/captures/service-exempt-counterexample.log
+Error: Invariant CeilingSafe is violated.
+```
+
+```capture=docs/plan/notes/f941-admission-service/captures/service-unbounded-counterexample.log
+Error: Invariant BoundedWait is violated.
+```
 Every positive configuration checks time progress; a stopped dispatcher
 is not evidence of bounded service.
 
@@ -110,13 +124,14 @@ The implementation must also account for concurrent outstanding launches;
 a pure predicate against the last meter alone is not a reservation ledger.
 
 The parameter proof does not manufacture production cost or duration
-bounds. `tools/agents/admission.py:cost_estimate` explicitly supplies an
-estimate, not a bound. `tools/agents/foreman_session.py:Turn` runs a backend
-turn without enforcing a maximum service duration. Main message 369 permits
-only a conditional production guarantee in this slice: record and report
-service, demand and dispatch breaches with bound, excess and turn/job owner;
-do not preempt a running turn. F946 tracks resumable service and preemption
-for a separate model before code. These are not optional proof details.
+bounds: production charges an explicit envelope or a measured whole-job
+maximum, never an estimate. `tools/agents/foreman_session.py:Turn` runs a
+backend turn without enforcing a maximum service duration. Main message 369
+permits only a conditional production guarantee in this slice: record and
+report service, demand and dispatch breaches with bound, excess and turn/job
+owner; do not preempt a running turn. F946 tracks resumable service and
+preemption for a separate model before code. These are not optional proof
+details.
 
 The operational blocker is therefore structural, not a request to invent
 wait numbers: a declaration of finite service cannot bound an uncapped

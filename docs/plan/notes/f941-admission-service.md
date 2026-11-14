@@ -36,9 +36,10 @@ are intentional regression evidence, not a claim that production is fixed.
 `formal/README-admission-service.md` states the finite-burst envelope and
 an explicit parametric mathematical argument for every finite wait value,
 including zero when its envelope permits it. The argument is not labelled
-as a machine-checked unbounded proof. The model has real multi-slot service,
-transitive inheritance, shared exempt reservations, online arrivals and
-bounded dispatch gaps. It does not use future arrivals to choose dispatch.
+as a machine-checked unbounded proof. The model has single-slot,
+multi-tick service, transitive inheritance, shared exempt reservations,
+online arrivals and bounded dispatch gaps. It does not use future
+arrivals to choose dispatch.
 
 The positive configurations and single-mechanism negative configurations
 are checked by the captured `model-green.log` run. Production regressions
@@ -822,7 +823,7 @@ Error: Invariant ReservationFollowsSeat is violated.
 ```
 
 The chain policy passes three cells (metered two-level, free top level,
-slot leaves; 24k, 40k and 5k distinct states), and two witness targets show
+slot leaves), and two witness targets show
 the fixture strands supply and re-homes a priced reservation. Main 395: the
 refused `cp` from `bazel-testlogs` in the previous turn was the Bash guard;
 these captures were read with Read and written with Write. Delegated: none.
@@ -933,7 +934,7 @@ The GATE inventory found that `joint_supply` gave a supply only to a
 single-slot route: Ollama Pro (three slots) and every metered pool (no slot
 limit) came out unknown, so no chain with such a leaf held anything. The
 dependency reference now has a `_kslot` and a `_metered` cell, checked
-against `ClosedFormSupply`, production's formula
+against `ClosedFormSupply`, production's formula at time 0
 (`formal/README-admission-quota-reference.md`, "k-slot and metered
 leaves"). `joint_supply` now starts k jobs per measured service interval
 on a k-slot route, and on a metered route every job its joint quota reaches
@@ -990,3 +991,44 @@ KeyError: 'main_transcripts'
 The ChainFundingTest fixture gained Main's claude pool and measured tokens,
 and the funding-unknown test now expects `main` at the end of the chain.
 Delegated: none.
+
+## Fix round 1, formal (Hamming 403)
+
+`PriorityInherited` could not fail: dispatch wrote the very value it
+checked. Dispatch now records `DispatchPriority`, and the property checks
+it against `InheritedPriority`, derived upward through the dependents
+instead of downward from each owner (`ReachableInheritedPriority` in the
+dependency cells). The known bug `no-inherit` dispatches the coordinator
+at its own class 3 while the worker that waits on it is class 1:
+
+```capture=docs/plan/notes/f941-admission-service/captures/quota-no-inherit-counterexample.log
+/\ starts = [coordinator |-> 0, worker |-> -1, later |-> -1]
+/\ plan = [ coordinator |-> [pool |-> "turn", at |-> 0],
+  worker |-> [pool |-> "worker", at |-> 1],
+  later |-> [pool |-> "turn", at |-> 2] ]
+/\ dispatchedPriority = [coordinator |-> 3, worker |-> 0, later |-> 0]
+```
+
+The meter coverage model now has `TypeOK`, ceiling 4 and a witness that a
+second job launches only after the first's release; the trust-completion
+counterexample is captured, and so are those of the service model's
+inheritance, exempt and unbounded known bugs
+(`formal/README-admission-reservation-ledger.md`,
+`formal/README-admission-service.md`). The `_multi` chain cell took 51 s
+of the 60 s short timeout at two moves, so it takes one, as `_main` and
+`_shared` do. The six chain cells pass uncached (the capture also
+holds each cell's state count):
+
+```capture=docs/plan/notes/f941-admission-service/captures/chain-cells-green.log
+Executed 6 out of 6 tests: 6 tests pass.
+```
+
+and then `_multi` again, at one move:
+
+```capture=docs/plan/notes/f941-admission-service/captures/chain-cells-green.log
+Executed 1 out of 1 test: 1 test passes.
+```
+
+The single-chain limit, `ClosedFormSupply` at time 0 only and the online
+witness rule are rows F959, F960 and F961. Delegated: none.
+

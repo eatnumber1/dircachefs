@@ -1,0 +1,1 @@
+F959	2026-11-14	Erlang (admission)	closed:F941	Model several coordinator chains funded one after another from shared quota, in production's order (admission.chain_funding: launcher class, then the oldest launch), with a funding-unknown chain holding nothing. formal/admission_chain_reference.tla funds one chain and its README says so (Hamming 403, finding 6).	open

@@ -29,7 +29,17 @@ Priority belongs to job inputs. The three-rank `Priority` input is the
 temporary bridge from the existing class table, not a permanent priority
 assignment to coordinator identities; F948 replaces that bridge.
 `EffectivePriority` propagates pending work's priority backward through
-the dependency closure and `PriorityInherited` checks dispatch records.
+the dependency closure, and dispatch records it (`DispatchPriority`).
+`PriorityInherited` checks each record against `InheritedPriority`, its
+own derivation, which walks up from the job through the jobs that depend
+on it rather than down from each owner; the dependency reference's cells
+replace it with `ReachableInheritedPriority`, which skips unreachable
+workers as `DependencyPriority` does. The known bug `no-inherit` dispatches
+a job at its own priority and must fail it:
+
+```capture=docs/plan/notes/f941-admission-service/captures/quota-no-inherit-counterexample.log
+Error: Action property PriorityInherited is violated.
+```
 
 ## Independent outcome properties
 
@@ -156,16 +166,18 @@ and the short pool's ceiling as constants. Two cells use them. In the
 with ample quota. In the `_metered` cell, the slots are at least the workers
 and the short pool's quota binds.
 `ClosedFormSupply` is production's formula
-(`tools/agents/admission_dependencies.py:joint_supply`): the fewest of the
-demand, the slots times the starts each fits before the coordinator pool's
-end, and each drawn pool's ceiling over the windows that open before it,
-over the unit cost. A zero window bounds nothing unless one unit's cost
-exceeds its ceiling. `InitialJointSupply` checks the oracle against it in
-every cell, and `FullyFundedAtStart` the reservation it implies. The
-closed form ignores arrivals, so it is asserted only in fixtures where they
-do not bind. The `single-slot` mutation is production before Main 397: it
-leaves supply unknown, reserving nothing, unless the route has one slot. It
-must fail `ReservationMatchesJointSupply` in both cells:
+(`tools/agents/admission_dependencies.py:joint_supply`) at time 0, with
+nothing used or held: the fewest of the demand, the slots times the starts
+each fits before the coordinator pool's end, and each drawn pool's ceiling
+over the windows that open before it, over the unit cost. A zero window
+bounds nothing unless one unit's cost exceeds its ceiling.
+`InitialJointSupply` checks the oracle against it in every cell, at time 0
+only, and `FullyFundedAtStart` the reservation it implies. Production also
+subtracts the quota used and held, terms no state checks: row F960 checks
+the formula in every reachable state. The closed form ignores arrivals, so
+it is asserted only in fixtures where they do not bind. The `single-slot`
+mutation is production before Main 397: it leaves supply unknown,
+reserving nothing, unless the route has one slot. It must fail `ReservationMatchesJointSupply` in both cells:
 
 ```capture=docs/plan/notes/f941-admission-service/captures/dependency-single-slot-counterexample.log
 Error: Invariant ReservationMatchesJointSupply is violated by the initial state:
@@ -215,14 +227,16 @@ Error: Invariant ChainConservation is violated.
 
 Two witness targets must violate `NeverStranded` and `NeverRehomed`, so the
 fixture really strands supply and really re-homes a priced reservation.
-The `_main` and `_shared` cells allow one seat move rather than two: the
-oracle is evaluated in every state, and two moves over three levels or
-three providers exceed the short test timeout.
+The `_main`, `_shared` and `_multi` cells allow one seat move rather than
+two: the oracle is evaluated in every state, and two moves over three
+levels, three providers or a second meter come within seconds of the short
+test timeout or exceed it.
 
 Scope: one window per pool up to the horizon (replenishment and expiry are
 the dependency reference's subject), one worker profile, demand known, and
 one chain: production funds several chains from the same quota one after
-another, which this model does not check (F941 fix round 1, F6).
+another, in the order the deferred sweep starts their launches, which this
+model does not check (row F959).
 
 ### Live structure
 

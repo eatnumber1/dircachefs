@@ -1,0 +1,32 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=short --test_output=errors --nocache_test_results //formal:known_bug_admission_service_inheritance_test //formal:known_bug_admission_service_exempt_test //formal:known_bug_admission_service_unbounded_test; Bazel's line for //formal:known_bug_admission_service_inheritance_test, then its test log from the violation to the end
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-14T22:21:00Z
+---
+//formal:known_bug_admission_service_inheritance_test                    PASSED in 1.3s
+Executed 3 out of 3 tests: 3 tests pass.
+Error: Action property ClassPrecedence is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ active = {}
+/\ now = 0
+/\ dispatchDelay = 0
+/\ remaining = [a |-> 2, b |-> 1, d |-> 1, c |-> 1]
+/\ finishes = [a |-> -1, b |-> -1, d |-> -1, c |-> -1]
+/\ reserved = 0
+/\ starts = [a |-> -1, b |-> -1, d |-> -1, c |-> -1]
+
+State 2: <Launch line 82, col 5 to line 91, col 45 of module admission_service>
+/\ active = {"d"}
+/\ now = 0
+/\ dispatchDelay = 0
+/\ remaining = [a |-> 2, b |-> 1, d |-> 1, c |-> 1]
+/\ finishes = [a |-> -1, b |-> -1, d |-> -1, c |-> -1]
+/\ reserved = 1
+/\ starts = [a |-> -1, b |-> -1, d |-> 0, c |-> -1]
+
+2 states generated, 2 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 2.
+Finished in 00s at (2026-11-14 22:20:59)
+tlc_test: TLC exited with status 13
+tlc_test: PASS: found the expected violation: Action property ClassPrecedence is violated

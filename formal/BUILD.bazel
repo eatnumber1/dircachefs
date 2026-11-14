@@ -135,6 +135,16 @@ MODEL = [
 ]
 
 tlc_test(
+    name = "admission_meter_coverage_witness_relaunch_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_admission_meter_coverage_witness_relaunch.cfg",
+    spec = "admission_meter_coverage.tla",
+    expect_violation = "Invariant NoLaunchAfterRelease is violated",
+)
+
+tlc_test(
     name = "known_bug_admission_meter_completion_test",
     resources = "small",
     size = "small",
@@ -188,6 +198,17 @@ tlc_test(
     spec = "MC_admission_quota_reference.tla",
     srcs = ["admission_quota_reference.tla"],
     expect_violation = "Invariant P1Conservation is violated",
+)
+
+tlc_test(
+    name = "known_bug_admission_quota_no_inherit_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_quota_no_inherit.cfg",
+    spec = "MC_admission_quota_reference.tla",
+    srcs = ["admission_quota_reference.tla"],
+    expect_violation = "Action property PriorityInherited is violated",
 )
 
 tlc_test(

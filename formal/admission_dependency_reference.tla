@@ -85,6 +85,13 @@ DependencyPriority(job) == Min({Priority[owner] : owner \in
         /\ starts[candidate] = -1 /\ job \in Closure(candidate, {})
         /\ (candidate \notin WorkerJobs \/ ReachableWorker(candidate))}}
     \cup {Priority[job]})
+(* PriorityInherited's derivation of DependencyPriority: up from the job, *)
+(* past the workers no supply plan reaches.                               *)
+ReachableInheritedPriority(job) == Min({Priority[owner] : owner \in
+    {owner \in Upstream(job, {}) :
+        /\ starts[owner] = -1
+        /\ (owner \notin WorkerJobs \/ ReachableWorker(owner))}}
+    \cup {Priority[job]})
 SelectedSupplyPlans == SupplyPlans(SupplyPolicy # "short-only")
 (* Known bug "single-slot": supply is left unknown, so nothing is reserved, *)
 (* unless the worker route has one slot; Main 397 rules k-slot and metered *)
@@ -95,6 +102,7 @@ ReservedCoordinatorPoints == IF SupplyKnown
     THEN CoordinatorPointsPerUnit * UnfundedUnits(SupplyPolicy # "short-only")
     ELSE 0
 (* Main 397, production's closed form (admission_dependencies.joint_supply) *)
+(* at time 0, nothing used or held (production also subtracts those; F960) *)
 (* for queued homogeneous workers: the fewest of the demand, the slots      *)
 (* times the starts each fits before the coordinator pool's end, and each  *)
 (* drawn pool's ceiling over the windows that open before it, over the     *)

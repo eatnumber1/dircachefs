@@ -38,6 +38,17 @@ Min(values) == CHOOSE value \in values :
 EffectivePriority(job) == Min({Priority[owner] : owner \in
     {owner \in Jobs : starts[owner] = -1 /\ job \in Closure(owner, {})}}
     \cup {Priority[job]})
+(* What dispatch records. Known bug "no-inherit": a job launches at its    *)
+(* own priority, not that of the pending work that waits on it.            *)
+DispatchPriority(job) == IF Policy = "no-inherit" THEN Priority[job]
+    ELSE EffectivePriority(job)
+(* The check's own derivation, independent of dispatch: walk up from the   *)
+(* job through the jobs that depend on it, not down from each owner.       *)
+RECURSIVE Upstream(_, _)
+Upstream(job, seen) == {job} \cup UNION {Upstream(other, seen \cup {job}) :
+    other \in {other \in Jobs \ (seen \cup {job}) : job \in Depends[other]}}
+InheritedPriority(job) == Min({Priority[owner] : owner \in
+    {owner \in Upstream(job, {}) : starts[owner] = -1}} \cup {Priority[job]})
 RECURSIVE Sum(_, _)
 Sum(values, domain) == IF domain = {} THEN 0 ELSE
     LET job == CHOOSE job \in domain : TRUE IN
@@ -106,7 +117,7 @@ Launch(job) ==
     /\ starts' = [starts EXCEPT ![job] = now]
     /\ routes' = [routes EXCEPT ![job] = plan[job].pool]
     /\ dispatchedPriority' = [dispatchedPriority EXCEPT
-        ![job] = EffectivePriority(job)]
+        ![job] = DispatchPriority(job)]
     /\ UNCHANGED <<now, plan>>
 Tick ==
     /\ now < Horizon
@@ -125,6 +136,6 @@ P1Conservation == now = Horizon => Actual \in ConservingSchedules
 P2ScarcityOrder == now = Horizon => Utility(Actual) = Preferred
 PriorityInherited == [] [\A job \in Jobs :
     (starts[job] = -1 /\ starts'[job] >= 0) =>
-        dispatchedPriority'[job] = EffectivePriority(job)]_vars
+        dispatchedPriority'[job] = InheritedPriority(job)]_vars
 TimeProgress == <> (now = Horizon)
 ==========================================================================

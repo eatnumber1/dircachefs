@@ -10,7 +10,7 @@ One line per finding; status is `todo`, `done <commit or note>` or
 - R2 chain cells: seat in a leaf pool, multi-window seat, live-structure
   inventory in README-admission-quota-reference.md: done 46ace4030.
 - R3 README-admission-quota-reference.md:17-19 wording: done 46ace4030.
-- R4 split the F941 row into russ's goals and Main's rulings: todo.
+- R4 split the F941 row into russ's goals and Main's rulings: done.
 - R5 admission_chain_reference.tla "russ moves a coordinator's seat": done
   46ace4030.
 
@@ -66,19 +66,39 @@ One line per finding; status is `todo`, `done <commit or note>` or
 
 ## Formal (403)
 
-- F1 PriorityInherited cannot fail; known bug with counterexample: todo.
-- F2 meter coverage: Ceiling 4+, launch-after-release witness, TypeOK: todo.
-- F3 meter coverage trust-completion counterexample capture: todo.
+- F1 PriorityInherited cannot fail; known bug with counterexample: done
+  (no-inherit).
+- F2 meter coverage: Ceiling 4+, launch-after-release witness, TypeOK:
+  done.
+- F3 meter coverage trust-completion counterexample capture: done.
 - F4 README-admission-reservation-ledger.md stale; no README for
-  admission_meter_coverage.tla: todo.
-- F5 formal/README.md contents: todo.
-- F6 chain model funds one chain: model several or state and row: todo.
-- F7 ClosedFormSupply checked only at time 0: todo.
-- F8 online witness rule has no model: model or row: todo.
-- F9 "multi-slot" in README-admission-service.md and notes: todo.
-- F10 BoundedWait vacuous in MC_admission_service_shared.cfg: todo.
-- F11 admission_service known-bug counterexamples not captured: todo.
-- F12 notes state counts without capture: todo.
-- F13 F949 row stale: todo.
+  admission_meter_coverage.tla: done (and the retention sentence).
+- F5 formal/README.md contents: done.
+- F6 chain model funds one chain: model several or state and row: stated,
+  row F959.
+- F7 ClosedFormSupply checked only at time 0: narrowed, row F960.
+- F8 online witness rule has no model: model or row: row F961.
+- F9 "multi-slot" in README-admission-service.md and notes: done.
+- F10 BoundedWait vacuous in MC_admission_service_shared.cfg: dropped,
+  with a comment.
+- F11 admission_service known-bug counterexamples not captured: done.
+- F12 notes state counts without capture: done (chain-cells-green.log).
+- F13 F949 row stale: done.
 - F14 notes: funding-unknown red's expectation edited, say so: done in
   the "Leaf supply" section (its last paragraph).
+
+## Style (405)
+
+- S1 commit bodies over 72 columns (7598f7f6d, e64ef620e, 28c20917d,
+  fa288ceac, 9396fb719, c627391a0, fa3f47811, ec6feeff4): at the history
+  rewrite, with P9.
+- S2 7598f7f6d needs a "Failing first" heading quoting
+  dependency-single-slot-counterexample.log: at the history rewrite.
+- S3 the notes' state counts: F12.
+
+## Found while fixing
+
+- formal/README-admission.md mapped `over` and `Deciding` to the deleted
+  burn budget: marked as no longer in production. Row F858 (cost_estimate)
+  closed as done.
+
