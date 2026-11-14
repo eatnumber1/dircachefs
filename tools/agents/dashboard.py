@@ -2504,6 +2504,8 @@ def write_cost_measurements(env, state):
     status = admission.main(
         ["measure", "--sessions", env.sessions, "--pools", env.pools_path,
          "--runs", env.foreman_runs,
+         "--main-transcripts", admission.funding.main_transcripts(
+             env.projects_dir, env.main_repo),
          "--history", env.path("pools_history.json"),
          "--out", env.path("cost_measurements.json"),
          "--now", env.current_time()], io.StringIO(), errors)

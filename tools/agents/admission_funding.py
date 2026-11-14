@@ -7,9 +7,10 @@ can be priced per completed worker unit and per co-drawn pool point. Mixed
 profiles cannot apportion their shared coordination cost without evidence.
 """
 
+import datetime
 import json
 import os
-import datetime
+import re
 
 import admission_reservations as reservations
 
@@ -49,6 +50,70 @@ def _reads(event):
 def _iso(seconds):
     return datetime.datetime.fromtimestamp(seconds,
         datetime.timezone.utc).isoformat()
+
+
+def main_transcripts(projects, checkout):
+    """Main's Claude Code transcript directory: the projects directory's
+    entry for the main checkout, named as Claude Code names it (each
+    character that is not a letter or digit becomes "-", as the entries
+    under ~/.claude/projects show)."""
+    return os.path.join(projects, re.sub(r"[^A-Za-z0-9]", "-",
+                                         os.path.abspath(checkout)))
+
+
+def _message_reads(usage):
+    """Cached-read tokens of one assistant message's usage; the
+    per-iteration counts when present (the top-level count is then 0)."""
+    if not isinstance(usage, dict):
+        return None
+    rows = usage.get("iterations")
+    if isinstance(rows, list) and rows:
+        values = [row.get("cache_read_input_tokens") if isinstance(row, dict)
+                  else None for row in rows]
+        if all(reservations.points(value) for value in values):
+            return sum(values)
+        return None
+    value = usage.get("cache_read_input_tokens")
+    return value if reservations.points(value) else None
+
+
+def read_main(directory, since, now):
+    """Main's cached reads between `since` and `now` from its own session
+    transcripts (Main 400): one row per assistant message (a message is
+    written once per content block, with one usage), side chains left out.
+    {"reads", "messages", "source"}; an unreadable directory is unknown."""
+    try:
+        names = sorted(os.listdir(directory))
+    except OSError as error:
+        return {"reads": None, "messages": 0, "source": directory,
+                "reason": "unreadable Main transcripts %s: %s"
+                          % (directory, error)}
+    found = {}
+    for name in names:
+        path = os.path.join(directory, name)
+        if not name.endswith(".jsonl") or not os.path.isfile(path):
+            continue
+        if os.path.getmtime(path) < since.timestamp():
+            continue
+        for event in _events(path):
+            if event.get("type") != "assistant" or event.get("isSidechain"):
+                continue
+            message = event.get("message")
+            stamp = event.get("timestamp")
+            if not isinstance(message, dict) or not isinstance(stamp, str):
+                continue
+            try:
+                when = datetime.datetime.fromisoformat(
+                    stamp.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            reads = _message_reads(message.get("usage"))
+            if not since <= when <= now or reads is None:
+                continue
+            ident = message.get("id") or event.get("uuid")
+            found[ident] = max(found.get(ident, 0), reads)
+    return {"reads": sum(found.values()), "messages": len(found),
+            "source": directory}
 
 
 def read_episodes(sessions, pools_of_model, since, now):

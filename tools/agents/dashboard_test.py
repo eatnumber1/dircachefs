@@ -895,7 +895,10 @@ class CollectPoolsTest(Fixture):
                       {"type": "step_start", "timestamp": stamp(HOUR + 1790)},
                       {"type": "step_finish", "timestamp": stamp(HOUR + 1200),
                        "part": {"tokens": {"cache": {"read": 1000000}}}})))
-        env = dataclasses.replace(self.env, sessions=sessions)
+        env = dataclasses.replace(
+            self.env, sessions=sessions,
+            projects_dir=os.path.join(self.root, "projects"),
+            main_repo="/checkout/dircachefs")
 
         dashboard.refresh(env)
 
@@ -906,6 +909,10 @@ class CollectPoolsTest(Fixture):
             [(s["pool"], round(s["points"], 6)) for s in body["samples"]],
             [("Claude week", 10.0)])
         self.assertEqual(body["funding"]["sources"]["runs"], self.runs)
+        # Main 400: Main's own transcripts price the root of every chain.
+        self.assertEqual(body["funding"]["sources"]["main_transcripts"],
+                         os.path.join(self.root, "projects",
+                                      "-checkout-dircachefs"))
 
     def test_agy_panel_rows_fill_the_agy_pools(self):
         self.write(self.pools_path, pool_toml(

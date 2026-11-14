@@ -543,8 +543,9 @@ def at(minutes):
 
 
 class ChainFundingTest(unittest.TestCase):
-    """Brooks (on "max") dispatches through Gray (on "plus") to workers on
-    "w"; two of Gray's worker launches wait. Each level reserves its
+    """Main (on the claude provider's "cmax") dispatches through Brooks (on
+    "max") and Gray (on "plus") to workers on "w"; two of Gray's worker
+    launches wait. Each level reserves its
     measured tokens per job at its live seat's rate (Main 392-393,
     formal/admission_chain_reference.tla)."""
 
@@ -579,8 +580,9 @@ class ChainFundingTest(unittest.TestCase):
         with open(path("measurements.json"), "w", encoding="utf-8") as stream:
             json.dump({"version": 1, "samples": [], "rates": {
                 pool: {"points_per_read": 1e-6}
-                for pool in ("max", "plus", "w")},
+                for pool in ("max", "plus", "w", "cmax")},
                 "funding": {"chain": {
+                    "main": {"tokens_per_job": 1e6},
                     "brooks": {"tokens_per_job": 1e6},
                     "gray": {"tokens_per_job": 1e6}},
                     "samples": [{"model": "worker/m",
@@ -595,7 +597,7 @@ class ChainFundingTest(unittest.TestCase):
         with no slot limit."""
         with open(self.path("pools.toml"), "w", encoding="utf-8") as stream:
             for name, provider in (("max", "coord"), ("plus", "sub"),
-                                   ("w", "worker")):
+                                   ("w", "worker"), ("cmax", "claude")):
                 stream.write('[[pool]]\nname = "%s"\nkind = "weekly"\n'
                              'providers = ["%s"]\ntarget = 95\n'
                              % (name, provider))
@@ -607,11 +609,12 @@ class ChainFundingTest(unittest.TestCase):
             json.dump([{"pool": pool, "when": NOW.isoformat(),
                         "resets": RESET.isoformat(),
                         "used_pct": used if pool == "max" else 0}
-                       for pool in ("max", "plus", "w")], stream)
+                       for pool in ("max", "plus", "w", "cmax")], stream)
 
-    def check(self, bound, state=None, chain=True, key="job"):
+    def check(self, bound, state=None, chain=True, key="job",
+              model="coord/other"):
         out, err = io.StringIO(), io.StringIO()
-        argv = ["check", "--model", "coord/other", "--priority", "1",
+        argv = ["check", "--model", model, "--priority", "1",
                 "--cost-rate", "0", "--pools", self.path("pools.toml"),
                 "--history", self.path("history.json"),
                 "--reservations", self.path("reservations.json"),
@@ -655,6 +658,25 @@ class ChainFundingTest(unittest.TestCase):
                 self.assertEqual(status, 1)
                 self.assertIn("brooks", why)
 
+    def test_main_holds_its_seat_for_every_chain(self):
+        # Main 400: Main is every chain's root, seated on the claude
+        # provider; its two jobs' cost is held from other claude work.
+        status, why = self.check(94, model="claude")
+        self.assertEqual(status, 1)
+        self.assertIn("main", why)
+        self.assertEqual(self.check(93, model="claude", key="fits")[0], 0)
+
+    def test_a_roster_with_no_chain_is_reported_not_refused(self):
+        with open(self.path("efforts.md"), "w", encoding="utf-8") as stream:
+            stream.write("| durability | Gray (foreman-17; sub-foreman of "
+                         "Nobody) |\n")
+        self.assertEqual(self.check(4)[0], 0)
+        unknown = [event for event in self.report()["breaches"]
+                   if event.get("kind") == "funding unknown"]
+        self.assertEqual([(event["chain"], event["reason"])
+                          for event in unknown],
+                         [(["gray"], "no dispatch chain above gray")])
+
     def test_unknown_dependent_supply_is_reported_and_holds_nothing(self):
         # Main 397: a k-slot route with no measured job duration stays
         # unknown: no reservation, and a durable event says why.
@@ -670,7 +692,8 @@ class ChainFundingTest(unittest.TestCase):
                    if event.get("kind") == "funding unknown"]
         self.assertEqual([(event["owner"], event["chain"], event["reservation"])
                           for event in unknown],
-                         [("gray", ["gray", "brooks"], "chain:gray:worker/m")])
+                         [("gray", ["gray", "brooks", "main"],
+                           "chain:gray:worker/m")])
         self.assertIn("unknown dependent supply: missing positive worker "
                       "service envelope", unknown[0]["reason"])
 

@@ -627,10 +627,11 @@ def read_draws(runs, now):
 
 def chain_funding(ledger, pools, history, measurements, inputs, now):
     """The reservations and stranded-supply breaches of every coordinator
-    chain with queued dependent jobs (Main 392-393;
+    chain with queued dependent jobs (Main 392-393, 400;
     formal/admission_chain_reference.tla), read now: each level's seat from
-    its live session state, its tokens per job from the measure producer
-    (`funding.chain`), priced at its seat pools' fitted rates; the demand
+    its live session state (Main's is the claude provider), its tokens per
+    job from the measure producer (`funding.chain`), priced at its seat
+    pools' fitted rates; the demand
     from the deferred worker launches of each chain's leaf coordinator;
     the workers' supply in jobs from their joint pools before the
     earliest reset of a paying seat. Chains are funded one after another
@@ -686,13 +687,21 @@ def chain_funding(ledger, pools, history, measurements, inputs, now):
         except ValueError as error:
             bodies.append({"leaf": leaf, "model": model, "reservations": [],
                            "breaches": [], "uncertain": [
-                               {"owner": leaf, "reason": str(error)}]})
+                               {"owner": leaf, "reason": str(error),
+                                "chain": [leaf]}]})
             continue
         levels, resets = [], []
         for name in owners:
-            seat = (admission_chain.seat(os.path.join(
-                inputs["sessions"], "foreman-%d.session.json" % numbers[name]),
-                names) if name in numbers else None)
+            if name == admission_chain.MAIN:
+                # Main's seat is Max, the claude provider (Main 400).
+                seat = {"pools": sorted(names("claude")),
+                        "backend": "claude"}
+            elif name in numbers:
+                seat = admission_chain.seat(os.path.join(
+                    inputs["sessions"],
+                    "foreman-%d.session.json" % numbers[name]), names)
+            else:
+                seat = None
             tokens = (costs_of.get(name) or {}).get("tokens_per_job")
             price = (admission_chain.points_per_job(
                 tokens, seat["pools"], rates) if seat else None)
@@ -960,6 +969,10 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
         "measure", help="write the cost measurements of the logged turns")
     measure.add_argument("--sessions", default=DEFAULT_SESSIONS,
                          help="the coordinator sessions and their turn logs")
+    measure.add_argument("--main-transcripts", default=None,
+                         help="Main's Claude Code session transcripts "
+                         "(admission_funding.main_transcripts); none "
+                         "leaves Main's cost per job unknown")
     measure.add_argument("--runs", default=DEFAULT_RUNS,
                          help="worker usage linked to stamped funding episodes")
     measure.add_argument("--pools", default=os.environ.get(
@@ -1023,17 +1036,36 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
             # Tokens per dependent job per coordinator seat (Main 392-393),
             # named by the roster for the session that paid, not by the
             # coordinator a turn ran as; priced at the live seat at a check.
+            turns = [{"id": episode["id"], "reads": episode["reads"],
+                      "owner": (tell.coordinator_name(episode["state"])
+                                or episode["owner"]),
+                      "origins": episode["origins"],
+                      "source": episode["source"]} for episode in episodes]
+            # Main 400: Main, every chain's root, pays from its own session
+            # transcripts; unreadable or absent, its cost stays unknown.
+            if args.main_transcripts:
+                main_reads = funding.read_main(
+                    expand(args.main_transcripts), now - MEASURE_SPAN, now)
+                if main_reads["reads"] is not None:
+                    turns.append({
+                        "id": admission_chain.session_turn(
+                            admission_chain.MAIN),
+                        "owner": admission_chain.MAIN,
+                        "reads": main_reads["reads"], "origins": [],
+                        "source": main_reads["source"]})
+                else:
+                    body["funding"].setdefault("uncertain", []).append(
+                        {"owner": admission_chain.MAIN,
+                         "reason": main_reads["reason"]})
             body["funding"]["chain"] = admission_chain.tokens_per_job(
-                [{"id": episode["id"], "reads": episode["reads"],
-                  "owner": (tell.coordinator_name(episode["state"])
-                            or episode["owner"]),
-                  "origins": episode["origins"],
-                  "source": episode["source"]} for episode in episodes],
-                funding.read_jobs(expand(args.runs), now - MEASURE_SPAN))
+                turns, funding.read_jobs(expand(args.runs),
+                                         now - MEASURE_SPAN))
             body["funding"]["sources"] = {
                 "history": expand(args.history),
                 "sessions": expand(args.sessions),
                 "runs": expand(args.runs), "read_at": now.isoformat(),
+                "main_transcripts": (expand(args.main_transcripts)
+                                     if args.main_transcripts else None),
                 "rate_calibration": "funding.calibration.*.interval_sources"}
             # A cost fit does not establish meter coverage. Keep separately
             # cited calibrations across refreshes, but never invent one from

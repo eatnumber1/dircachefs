@@ -30,9 +30,12 @@ class TreeTest(unittest.TestCase):
         tree = admission_chain.dispatch_tree(ROSTER)
         self.assertEqual(tree, {"brooks": None, "gray": "brooks",
                                 "erlang": None, "liskov": "brooks"})
+        # Main 400: Main is the root of every chain.
         self.assertEqual(admission_chain.chain("gray", tree),
-                         ["gray", "brooks"])
-        self.assertEqual(admission_chain.chain("erlang", tree), ["erlang"])
+                         ["gray", "brooks", "main"])
+        self.assertEqual(admission_chain.chain("erlang", tree),
+                         ["erlang", "main"])
+        self.assertEqual(admission_chain.chain("main", tree), ["main"])
 
     def test_a_cycle_or_an_unnamed_parent_is_no_chain(self):
         for text in ("| a | Gray (foreman-17; sub-foreman of Brooks) |\n"
@@ -217,6 +220,17 @@ class TokensPerJobTest(unittest.TestCase):
         body = admission_chain.tokens_per_job(
             [turn("tb", "brooks", 600)], [])
         self.assertNotIn("brooks", body)
+
+    def test_main_is_charged_for_the_jobs_its_messages_start(self):
+        # Main 400: Main's messages carry the sender "main" and no sending
+        # turn; its transcript's reads are one session-level turn.
+        turns = [{"id": admission_chain.session_turn("main"), "owner": "main",
+                  "reads": 900, "origins": [], "source": "transcript"},
+                 turn("tb", "brooks", 600, [{"sender": "main"}])]
+        jobs = [run("run-%d" % index, "tb", "brooks") for index in range(3)]
+        body = admission_chain.tokens_per_job(turns, jobs)
+        self.assertEqual(body["main"]["tokens_per_job"], 300)
+        self.assertEqual(body["brooks"]["tokens_per_job"], 200)
 
     def test_a_dispatch_cycle_terminates(self):
         turns = [turn("a", "brooks", 10, [{"turn": "b"}]),

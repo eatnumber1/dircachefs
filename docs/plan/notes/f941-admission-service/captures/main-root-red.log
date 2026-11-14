@@ -1,0 +1,30 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_summary=short //tools/agents:admission_test //tools/agents:admission_reservations_test //tools/agents:admission_chain_test; Bazel's summary, then lines of the three test logs
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-14T21:53:47Z
+---
+//tools/agents:admission_chain_test                                      FAILED in 0.2s
+//tools/agents:admission_reservations_test                               FAILED in 1.2s
+//tools/agents:admission_test                                            FAILED in 1.3s
+Executed 3 out of 3 tests: 3 fail locally.
+ERROR: test_measure_cli_reads_linked_stamped_turns_and_worker_usage (__main__.FundingMeasurementTest.test_measure_cli_reads_linked_stamped_turns_and_worker_usage)
+ERROR: test_an_unreadable_transcript_directory_is_unknown (__main__.MainTranscriptTest.test_an_unreadable_transcript_directory_is_unknown)
+AttributeError: module 'admission_funding' has no attribute 'read_main'
+ERROR: test_main_reads_count_each_message_once_inside_the_span (__main__.MainTranscriptTest.test_main_reads_count_each_message_once_inside_the_span)
+AttributeError: module 'admission_funding' has no attribute 'read_main'
+Ran 143 tests in 0.600s
+FAILED (errors=3)
+FAIL: test_a_roster_with_no_chain_is_reported_not_refused (__main__.ChainFundingTest.test_a_roster_with_no_chain_is_reported_not_refused)
+AssertionError: 3 != 0
+FAIL: test_main_holds_its_seat_for_every_chain (__main__.ChainFundingTest.test_main_holds_its_seat_for_every_chain)
+AssertionError: 0 != 1
+FAIL: test_unknown_dependent_supply_is_reported_and_holds_nothing (__main__.ChainFundingTest.test_unknown_dependent_supply_is_reported_and_holds_nothing)
+AssertionError: Lists differ: [('gray', ['gray', 'brooks'], 'chain:gray:worker/m')] != [('gray', ['gray', 'brooks', 'main'], 'chain:gray:worker/m')]
+Ran 67 tests in 0.655s
+FAILED (failures=3)
+ERROR: test_main_is_charged_for_the_jobs_its_messages_start (__main__.TokensPerJobTest.test_main_is_charged_for_the_jobs_its_messages_start)
+AttributeError: module 'admission_chain' has no attribute 'session_turn'
+FAIL: test_sub_foremen_hang_under_the_foreman_the_roster_names (__main__.TreeTest.test_sub_foremen_hang_under_the_foreman_the_roster_names)
+AssertionError: Lists differ: ['gray', 'brooks'] != ['gray', 'brooks', 'main']
+Ran 22 tests in 0.004s
+FAILED (failures=1, errors=1)

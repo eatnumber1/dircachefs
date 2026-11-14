@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: MIT
 """Funding a coordinator chain at its live seats (F941, Main 392-393).
 
-Every level of the dispatch tree (Brooks over a sub-foreman over the
-workers) pays its own measured tokens per dependent job. A level's points
-per job are those tokens at the rate of the pool its seat is on now, read
-from its live session state, so moving a seat re-homes and re-prices its
-reservation at the next check. The jobs the chain can run are the fewest
-any level's pool, the workers' own supply or the demand allows; each level
-reserves that many jobs at its own cost, and a level whose own pool cannot
-fund the workers' supply strands the rest, which is a breach.
+Every level of the dispatch tree (Main over Brooks over a sub-foreman over
+the workers; Main 400) pays its own measured tokens per dependent job. A
+level's points per job are those tokens at the rates of the pools its seat
+draws now, read from its live session state, so moving a seat re-homes and
+re-prices its reservation at the next check. The jobs the chain can run are
+the fewest any level's pool, the workers' own supply or the demand allows;
+each level reserves that many jobs at its own cost, and a level whose own
+pool cannot fund the workers' supply strands the rest, which is a breach.
 formal/admission_chain_reference.tla is the reference this follows.
 Unknown cost, rate, supply or quota is reported, never filled in.
 """
@@ -35,14 +35,26 @@ def dispatch_tree(text):
     return tree
 
 
+# Main dispatches every root foreman (Main 400); it has no roster row.
+MAIN = "main"
+
+
+def session_turn(sender):
+    """The turn id standing for a sender's whole session in the measured
+    span: Main's messages name no sending turn (Main 400)."""
+    return "session:" + sender
+
+
 def chain(owner, tree):
-    """The coordinators from `owner` up to its root, nearest first."""
+    """The coordinators from `owner` up to Main, nearest first."""
     found = [owner]
     while tree.get(found[-1]) is not None:
         parent = tree[found[-1]]
         if parent in found or parent not in tree:
             raise ValueError("no dispatch chain above " + found[-1])
         found.append(parent)
+    if found[-1] != MAIN:
+        found.append(MAIN)
     return found
 
 
@@ -87,7 +99,9 @@ def tokens_per_job(turns, jobs):
     `jobs`: [{"job", "parent", "owner"}], a run and the turn that launched it.
     A turn's jobs are those it launched, those whose result it read (an
     origin naming a job), and those of the turns its messages dispatched (an
-    origin naming it as the sending turn and no job). Its reads count once
+    origin naming it as the sending turn and no job; Main's session, whose
+    row is `session_turn("main")`, dispatched those naming only the sender
+    "main"). Its reads count once
     against the union of its owner's attributed jobs. A turn linked to no
     job is left out and counted: unattributable is unknown, not spread.
     """
@@ -97,8 +111,14 @@ def tokens_per_job(turns, jobs):
     dispatched = {}
     for row in turns:
         for origin in row["origins"]:
-            if origin.get("turn") and not origin.get("job"):
+            if origin.get("job"):
+                continue
+            if origin.get("turn"):
                 dispatched.setdefault(origin["turn"], []).append(row["id"])
+            elif origin.get("sender"):
+                # No sending turn (Main): the sender's session dispatched it.
+                dispatched.setdefault(session_turn(origin["sender"]),
+                                      []).append(row["id"])
     memo = {}
 
     def reached(ident, visiting):

@@ -1,0 +1,10 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=short //tools/agents:dashboard_test --test_arg=-k --test_arg=cost_measurements; Bazel's summary, then lines of its test log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-14T21:55:26Z
+---
+//tools/agents:dashboard_test                                            FAILED in 0.8s
+Executed 1 out of 1 test: 1 fails locally.
+ERROR: test_a_refresh_writes_the_cost_measurements_of_the_logged_turns (__main__.CollectPoolsTest.test_a_refresh_writes_the_cost_measurements_of_the_logged_turns)
+KeyError: 'main_transcripts'
+Ran 1 test in 0.015s

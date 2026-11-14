@@ -955,3 +955,38 @@ AssertionError: Lists differ: [] != [('gray', ['brooks', 'gray'], 'chain:gray:wo
 The second red expected the chain top-first; the ledger lists it
 leaf-first, as the stranded events do, and the test now expects that.
 Delegated: none.
+
+## Main as the root of every chain (Main 400), and roster errors (A1)
+
+Pacing kept Max from running dry before its reset, because Main and the
+deciding reviews run on it. Main 400 recasts that as a dependency
+reservation: `admission_chain.chain` ends every chain at `main`, whose seat
+is the claude provider. `admission.py measure --main-transcripts DIR`
+reads Main's cached reads in the measured span from its Claude Code
+transcripts (`admission_funding.read_main`). Each assistant message counts
+once, because a message is written once per content block with one usage;
+its per-iteration counts are used, since the top-level count is then 0;
+side chains are left out. Those reads become one session-level turn,
+`session:main`. Main's messages name the sender `main` and no sending turn,
+so a turn whose origin names only that sender is one Main dispatched, and
+Main's tokens per job are its reads over the union of those turns' jobs.
+The dashboard passes the projects directory's entry for the main checkout
+(`admission_funding.main_transcripts`). Unreadable transcripts leave Main's
+cost unknown, and then every chain is `funding unknown`, reported, holding
+nothing. A roster error row (a cycle or an unknown parent) now carries its
+chain, so it is reported as `funding unknown` instead of crashing the
+ledger write and refusing every check (Hamming 402, A1). The model is
+`formal/admission_chain_reference.tla`'s `_main` cell and its `rootless`
+known bug. Reds:
+
+```capture=docs/plan/notes/f941-admission-service/captures/main-root-red.log
+AssertionError: Lists differ: ['gray', 'brooks'] != ['gray', 'brooks', 'main']
+```
+
+```capture=docs/plan/notes/f941-admission-service/captures/main-dashboard-red.log
+KeyError: 'main_transcripts'
+```
+
+The ChainFundingTest fixture gained Main's claude pool and measured tokens,
+and the funding-unknown test now expects `main` at the end of the chain.
+Delegated: none.

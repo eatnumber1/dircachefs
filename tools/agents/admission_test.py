@@ -1612,6 +1612,41 @@ class DependencySupplyTest(unittest.TestCase):
                                 (short, long, used, service, horizon, result))
 
 
+class MainTranscriptTest(unittest.TestCase):
+    """Main 400: Main's cost is read from its own session transcripts."""
+
+    def entry(self, ident, seconds, reads, **extra):
+        when = NOW + datetime.timedelta(seconds=seconds)
+        return dict({"type": "assistant", "isSidechain": False,
+                     "timestamp": when.isoformat().replace("+00:00", "Z"),
+                     "message": {"id": ident, "usage": {
+                         "cache_read_input_tokens": 0, "iterations": [
+                             {"cache_read_input_tokens": reads}]}}}, **extra)
+
+    def test_main_reads_count_each_message_once_inside_the_span(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "session.jsonl"
+            # A message is written once per content block with one usage.
+            lines = [self.entry("m1", -50, 100), self.entry("m1", -50, 100),
+                     self.entry("m2", -10, 40), self.entry("old", -500, 7),
+                     self.entry("late", 10, 9),
+                     {"type": "user", "timestamp": NOW.isoformat()}]
+            path.write_text("".join(json.dumps(item) + "\n"
+                                    for item in lines) + "not json\n")
+            body = admission.funding.read_main(
+                directory, NOW - datetime.timedelta(seconds=100), NOW)
+            self.assertEqual(body["reads"], 140)
+            self.assertEqual(body["messages"], 2)
+            self.assertEqual(body["source"], directory)
+
+    def test_an_unreadable_transcript_directory_is_unknown(self):
+        with tempfile.TemporaryDirectory() as directory:
+            body = admission.funding.read_main(
+                os.path.join(directory, "missing"), NOW, NOW)
+            self.assertIsNone(body["reads"])
+            self.assertIn("missing", body["reason"])
+
+
 class FundingMeasurementTest(unittest.TestCase):
     def episode(self, **extra):
         return dict({"id": "turn-1", "owner": "owner", "state": "/sessions/one",
@@ -1749,7 +1784,8 @@ class FundingMeasurementTest(unittest.TestCase):
             origin = {"reservation": "turn-1", "coordinator": "owner",
                       "coordinator_state": str(state), "model": "coord/model",
                       "backend": "opencode"}
-            events = [event("dcfs_turn", 0, event="start", **origin),
+            events = [event("dcfs_turn", 0, event="start",
+                            origins=[{"sender": "main"}], **origin),
                 event("step_finish", 120,
                       part={"tokens": {"cache": {"read": 20}}}),
                 event("dcfs_turn", 180, event="end", **origin)]
@@ -1785,10 +1821,17 @@ class FundingMeasurementTest(unittest.TestCase):
                     ("short", 10), ("long", 20))
                 for when, points in ((NOW, 0), (ending, rise))]))
             out = root / "measurements.json"
+            transcripts = root / "main"
+            transcripts.mkdir()
+            (transcripts / "main.jsonl").write_text(json.dumps({
+                "type": "assistant", "timestamp": NOW.isoformat(),
+                "message": {"id": "m1", "usage": {
+                    "cache_read_input_tokens": 500}}}) + "\n")
             error = io.StringIO()
             status = admission.main(["measure", "--sessions", str(sessions),
                 "--runs", str(runs), "--pools", str(pools),
                 "--history", str(history), "--out", str(out),
+                "--main-transcripts", str(transcripts),
                 "--now", ending.isoformat()], io.StringIO(), error)
             self.assertEqual((status, error.getvalue()), (0, ""))
             body = json.loads(out.read_text())
@@ -1803,6 +1846,10 @@ class FundingMeasurementTest(unittest.TestCase):
             # points, so a seat move re-prices at admission.
             chain = body["funding"]["chain"]["owner"]
             self.assertEqual((chain["tokens_per_job"], chain["jobs"]), (20, 1))
+            # Main 400: Main's transcript reads, over the job its message
+            # started through the coordinator's turn.
+            chain = body["funding"]["chain"]["main"]
+            self.assertEqual((chain["tokens_per_job"], chain["jobs"]), (500, 1))
 
 
 if __name__ == "__main__":
