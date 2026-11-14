@@ -869,10 +869,11 @@ from the orchestrator on 2026-10-31).
   until row F902 renames it) counts as the MERGE it reviewed, never as its own
   model's review, since applying a round's fixes is not a review. Each
   FIXES-APPLIED of the tree, at every level, passes the FIXES-APPLIED check,
-  except one carried by a rebase (`rebased_from`), which is not checked (F821). A
-  table it cannot read, one that names a model and slice twice, a grants table
-  with other columns, a row of another width, a model twice, an unknown end or
-  words that do not start `russ, YYYY-MM-DD`, or a failing git is no answer.
+  except one carried by a rebase (`rebased_from`), which is not checked (F821).
+  A table it cannot read, one that names a model and slice twice, a grants
+  table with other columns, a row of another width, a model twice, an unknown
+  end or words that do not start `russ, YYYY-MM-DD`, or a failing git is no
+  answer.
   Opus keeps the seat that no screen has measured, except a model russ has
   granted the seat in `docs/plan/deciding-grants.tsv` until its screen
   reports; neither table is read for an Opus id, and a rule change, not a
