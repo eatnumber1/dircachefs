@@ -1369,11 +1369,12 @@ missing; the seed pools then stand.
 Cost selection is `--cost-bound-points`, then the pool-specific
 `job_cost_bound_points`, then the measured maximum for the exact pool and
 job kind. No value is inferred from a rate or a median of past runs.
-Main 376/378: if no envelope or measured maximum exists, otherwise-fit work
-is admitted uncharged and records `cost unbounded` (pool, job, owner and
-job kind) in `reservation-report`. Missing cost information is not a refusal
-or evidence for a zero-cost job. A cited measured zero is distinct from an
-unknown cost. Known costs still consume the same shared headroom.
+Main, 2026-11-14, messages 376 and 378: if no envelope or measured maximum
+exists, otherwise-fit work is admitted uncharged and records `cost unbounded`
+(pool, job, owner and job kind) in `reservation-report`. Missing cost
+information is not a refusal or evidence for a zero-cost job. A cited
+measured zero is distinct from an unknown cost. Known costs still consume
+the same shared headroom.
 
 `--cost-measurements` accepts an explicit measurement artifact: a JSON object
 with integer `version: 1` and a `samples` list. Each sample has `pool`,
@@ -1439,13 +1440,14 @@ detection remains follow-up work, not an unconditional service guarantee.
 
 `--coordinator NAME` gives the job the class of that coordinator
 (`config/priority_classes.toml`, keyed by the efforts roster's names; a name in
-no list is class 3). Main 370/379 replaced budget shares and burn/pace
-exemptions with fallback priority ranks. Explicit `--work-priority` or live
-`--work-claims` take precedence; ceilings bind all ranks. A table that cannot
-be read is no answer (exit 3). `foreman_session.py` passes the name of
-the coordinator it drains for, or `unknown` (class 3) when the roster does not
-name it; `foreman.py` passes the name of the coordinator in
-`DCFS_DISPATCHER_STATE` the same way and nothing without one. The class
+no list is class 3). Main (2026-11-14, messages 370 and 379) replaced budget
+shares and burn/pace exemptions with fallback priority ranks. Explicit
+`--work-priority` or live `--work-claims` take precedence; ceilings bind
+all ranks. A table that cannot be read is no answer (exit 3).
+`foreman_session.py` passes the name of the coordinator it drains for, or
+`unknown` (class 3) when the roster does not name it; `foreman.py` passes
+the name of the coordinator in `DCFS_DISPATCHER_STATE` the same way and
+nothing without one. The class
 travels by priority inheritance (Main, 2026-11-10, msg 272): a deciding
 message takes the class of the coordinator that sent it: the queue records
 the sender on the message file (the `user.dcfs.sender` attribute, from the
