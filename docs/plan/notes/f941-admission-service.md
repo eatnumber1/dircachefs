@@ -735,3 +735,43 @@ baseline change. The fixture enumeration removes only impossible
 arrival/deadline/route choices and unobservable unscheduled-route duplicates,
 not legal schedules in the stated fixture. Delegated: none; no delegation
 lane assigned.
+
+## Production dependency inputs, first green slice (Main 390)
+
+`admission_dependencies.py` adds the production-side primitives behind the
+reference's joint supply calculation. `worker_routes` reads the existing
+parsed role chains, retaining all co-drawn pools per model and merging
+duplicate model capabilities across roles instead of counting the same
+model twice. Model alternatives remain separate profiles, not additive
+independent pool supplies.
+
+`joint_supply` takes a worker profile's whole-unit cost vector and positive
+service envelope, fresh quota readings, current held charges, and the
+coordinator's reset horizon. It computes a serial launch schedule on a known
+single-slot route, respecting each co-drawn pool's own replenishment clock.
+The local zero-window case is bounded by its slot/service capacity, not an
+infinite quota. A depleted co-drawn pool lasting to the horizon proves zero
+reachable supply even if another input is unknown. Missing cost, meter,
+period or service is otherwise uncertainty (`units: null`), not a fabricated
+zero supply or fixed reservation. Output batches compact repeated launches
+without omitting their timing constraints; the test independently expands
+them and checks every start.
+
+The initial CLI unit-target red is `dependency-supply-red-detail.log` (the
+dependency module did not exist). A subsequent smallest-positive-float
+service test exposed an arithmetic overflow; its red is
+`dependency-supply-numeric-red-detail.log`. It now reports arithmetic
+uncertainty rather than crashing or inventing a capacity limit.
+The instantaneous-fit regression is captured in
+`dependency-supply-instant-red-detail.log`. An independent enumeration checks
+all 144 small combinations of zero/positive shorter windows, longer windows,
+used quota, service durations and horizons against the compact supply planner.
+
+This is deliberately a first committed green point, not activation of the
+whole dependency policy. The imported production helper is not yet connected
+to generated claims/reservations in `reserved_decision`. Multi-slot supply,
+dynamic dependent reserves, role ownership discovery and measured funding
+episodes still require integration. This slice does not claim a measured
+ratio, a complete global allocator, or readiness for GATE. Existing launch
+accounting and decisions remain unchanged. Delegated: none; no delegation
+lane assigned. Final tooling capture: `dependency-inputs-tools.log`.

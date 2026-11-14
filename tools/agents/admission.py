@@ -55,6 +55,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import api_credit  # noqa: E402
 import admission_reservations  # noqa: E402
 import admission_policy  # noqa: E402
+import admission_dependencies as dependencies  # noqa: E402
 import model_chain  # noqa: E402
 import priority_class  # noqa: E402
 

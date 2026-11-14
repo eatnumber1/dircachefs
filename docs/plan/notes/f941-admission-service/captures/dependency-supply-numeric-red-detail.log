@@ -1,0 +1,23 @@
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //tools/agents:admission_test
+-----------------------------------------------------------------------------
+.....................................................................E........................................................
+======================================================================
+ERROR: test_unrepresentable_service_arithmetic_is_reported_not_a_crash (__main__.DependencySupplyTest.test_unrepresentable_service_arithmetic_is_reported_not_a_crash)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3204/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1506, in test_unrepresentable_service_arithmetic_is_reported_not_a_crash
+    result = self.supply([pool], [], {"local": 0}, service=5e-324)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3204/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1447, in supply
+    return admission.dependencies.joint_supply(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3204/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_dependencies.py", line 131, in joint_supply
+    capacity = math.ceil(seconds / service_seconds)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+OverflowError: cannot convert float infinity to integer
+
+----------------------------------------------------------------------
+Ran 126 tests in 0.469s
+
+FAILED (errors=1)

@@ -1,0 +1,89 @@
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //tools/agents:admission_test
+-----------------------------------------------------------------------------
+.................................................................EEEEEEE.......................................................
+======================================================================
+ERROR: test_a_depleted_codrawn_long_pool_makes_short_supply_unreachable (__main__.DependencySupplyTest.test_a_depleted_codrawn_long_pool_makes_short_supply_unreachable)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3196/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1465, in test_a_depleted_codrawn_long_pool_makes_short_supply_unreachable
+    result = self.supply(pools, [self.history("short"),
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3196/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1447, in supply
+    return admission.dependencies.joint_supply(
+           ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'dependencies'
+
+======================================================================
+ERROR: test_chain_discovery_keeps_joint_pools_and_deduplicates_shared_models (__main__.DependencySupplyTest.test_chain_discovery_keeps_joint_pools_and_deduplicates_shared_models)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3196/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1456, in test_chain_discovery_keeps_joint_pools_and_deduplicates_shared_models
+    routes = admission.dependencies.worker_routes(
+             ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'dependencies'
+
+======================================================================
+ERROR: test_joint_supply_uses_cost_units_and_independent_reset_clocks (__main__.DependencySupplyTest.test_joint_supply_uses_cost_units_and_independent_reset_clocks)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3196/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1473, in test_joint_supply_uses_cost_units_and_independent_reset_clocks
+    result = self.supply(pools, [self.history("short"),
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3196/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1447, in supply
+    return admission.dependencies.joint_supply(
+           ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'dependencies'
+
+======================================================================
+ERROR: test_missing_period_cost_or_meter_is_uncertainty_not_zero_supply (__main__.DependencySupplyTest.test_missing_period_cost_or_meter_is_uncertainty_not_zero_supply) (pools=[{'name': 'one', 'providers': ['worker'], 'target': 10, 'window_seconds': None, 'concurrency': 1}], rows=[{'pool': 'one', 'used_pct': 0, 'when': '2026-11-04T12:00:00+00:00', 'resets': '2026-11-04T12:00:02+00:00'}], costs={'one': 1})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3196/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1496, in test_missing_period_cost_or_meter_is_uncertainty_not_zero_supply
+    self.assertIsNone(self.supply(pools, rows, costs)["units"])
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3196/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1447, in supply
+    return admission.dependencies.joint_supply(
+           ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'dependencies'
+
+======================================================================
+ERROR: test_missing_period_cost_or_meter_is_uncertainty_not_zero_supply (__main__.DependencySupplyTest.test_missing_period_cost_or_meter_is_uncertainty_not_zero_supply) (pools=[{'name': 'one', 'providers': ['worker'], 'target': 10, 'window_seconds': 2, 'concurrency': 1}], rows=[], costs={'one': 1})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3196/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1496, in test_missing_period_cost_or_meter_is_uncertainty_not_zero_supply
+    self.assertIsNone(self.supply(pools, rows, costs)["units"])
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3196/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1447, in supply
+    return admission.dependencies.joint_supply(
+           ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'dependencies'
+
+======================================================================
+ERROR: test_missing_period_cost_or_meter_is_uncertainty_not_zero_supply (__main__.DependencySupplyTest.test_missing_period_cost_or_meter_is_uncertainty_not_zero_supply) (pools=[{'name': 'one', 'providers': ['worker'], 'target': 10, 'window_seconds': 2, 'concurrency': 1}], rows=[{'pool': 'one', 'used_pct': 0, 'when': '2026-11-04T12:00:00+00:00', 'resets': '2026-11-04T12:00:02+00:00'}], costs={})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3196/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1496, in test_missing_period_cost_or_meter_is_uncertainty_not_zero_supply
+    self.assertIsNone(self.supply(pools, rows, costs)["units"])
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3196/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1447, in supply
+    return admission.dependencies.joint_supply(
+           ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'dependencies'
+
+======================================================================
+ERROR: test_zero_window_supply_is_service_capacity_not_infinite_quota (__main__.DependencySupplyTest.test_zero_window_supply_is_service_capacity_not_infinite_quota)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3196/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1482, in test_zero_window_supply_is_service_capacity_not_infinite_quota
+    result = self.supply([pool], [], {"local": 0}, seconds=4)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3196/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1447, in supply
+    return admission.dependencies.joint_supply(
+           ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'dependencies'
+
+----------------------------------------------------------------------
+Ran 125 tests in 0.460s
+
+FAILED (errors=7)

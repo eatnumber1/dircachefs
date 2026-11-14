@@ -1434,5 +1434,131 @@ class PreferredWitnessTest(unittest.TestCase):
                              (3, None, []))
 
 
+class DependencySupplyTest(unittest.TestCase):
+    def pool(self, name, **extra):
+        return dict({"name": name, "providers": ["worker"], "target": 10,
+                     "window_seconds": 2}, **extra)
+
+    def history(self, name, used=0, seconds=2):
+        reset = NOW + datetime.timedelta(seconds=seconds)
+        return {"pool": name, "used_pct": used, "when": NOW.isoformat(),
+                "resets": reset.isoformat()}
+
+    def supply(self, pools, history, costs, seconds=6, service=1):
+        ending = NOW + datetime.timedelta(seconds=seconds)
+        return admission.dependencies.joint_supply(
+            pools, history, costs, NOW, ending,
+            service, stale_after=admission.STALE)
+
+    def test_chain_discovery_keeps_joint_pools_and_deduplicates_shared_models(self):
+        role = admission.model_chain.Role(["worker/model"], ["other/model"])
+        chains = admission.model_chain.Chains(
+            {"author": role, "review": role}, {})
+        pools = [self.pool("week"), self.pool("month"),
+                 self.pool("other", providers=["other"])]
+        routes = admission.dependencies.worker_routes(
+            chains, ["author", "review"],
+            lambda model: admission.pools_of(model, pools))
+        self.assertEqual({row["model"]: row["pools"] for row in routes}, {
+            "worker/model": ["month", "week"], "other/model": ["other"]})
+        self.assertEqual(routes[0]["roles"], ["author", "review"])
+
+    def test_a_depleted_codrawn_long_pool_makes_short_supply_unreachable(self):
+        pools = [self.pool("short", concurrency=1),
+                 self.pool("long", window_seconds=100)]
+        result = self.supply(pools, [self.history("short"),
+            self.history("long", used=10, seconds=100)],
+            {"short": 1, "long": 1}, service=None)
+        self.assertEqual(result["units"], 0)
+
+    def test_joint_supply_uses_cost_units_and_independent_reset_clocks(self):
+        pools = [self.pool("short", concurrency=1),
+                 self.pool("long", window_seconds=4, target=8)]
+        result = self.supply(pools, [self.history("short"),
+            self.history("long", seconds=4)], {"short": 2, "long": 4})
+        self.assertEqual(result["units"], 4)
+        # Expand compact batches independently: still check every start, not
+        # just the aggregate capacity of the two visible meters.
+        actual = []
+        for row in result["schedule"]:
+            for index in range(row["units"]):
+                start = admission.parse_time(row["starts_at"])
+                start += datetime.timedelta(
+                    seconds=index * row["spacing_seconds"])
+                actual.append(start.isoformat())
+        self.assertEqual(actual,
+            [(NOW + datetime.timedelta(seconds=second)).isoformat()
+             for second in (0, 1, 4, 5)])
+
+    def test_zero_window_supply_is_service_capacity_not_infinite_quota(self):
+        pool = self.pool("local", window_seconds=0, concurrency=1)
+        result = self.supply([pool], [], {"local": 0}, seconds=4)
+        self.assertEqual(result["units"], 4)
+        result = self.supply([pool], [], {"local": 0}, service=None)
+        self.assertIsNone(result["units"])
+        self.assertIn("service", result["reason"])
+
+    def test_missing_period_cost_or_meter_is_uncertainty_not_zero_supply(self):
+        for pools, rows, costs in (
+                ([self.pool("one", concurrency=1, window_seconds=None)],
+                 [self.history("one")], {"one": 1}),
+                ([self.pool("one", concurrency=1)], [], {"one": 1}),
+                ([self.pool("one", concurrency=1)],
+                 [self.history("one")], {})):
+            with self.subTest(pools=pools, rows=rows, costs=costs):
+                self.assertIsNone(self.supply(pools, rows, costs)["units"])
+
+    def test_unrepresentable_service_arithmetic_is_reported_not_a_crash(self):
+        pool = self.pool("local", window_seconds=0, concurrency=1)
+        result = self.supply([pool], [], {"local": 0}, service=5e-324)
+        self.assertIsNone(result["units"])
+        self.assertIn("arithmetic", result["reason"])
+
+    def test_zero_window_service_still_requires_a_fit_instantaneous_unit(self):
+        pool = self.pool("local", window_seconds=0, concurrency=1)
+        self.assertEqual(self.supply([pool], [], {"local": 11})["units"], 0)
+
+    def test_small_joint_supply_cells_match_independent_schedule_enumeration(self):
+        # Enumerate complete subsets of integer launch instants independently
+        # of the production batch algorithm (the reference's launch charging).
+        for short in (0, 1, 2):
+            for long in (1, 2, 3):
+                for used in (0, 1):
+                    for service in (1, 2):
+                        for horizon in (1, 2, 3, 4):
+                            possible = []
+                            for mask in range(1 << horizon):
+                                starts = [tick for tick in range(horizon)
+                                          if mask & (1 << tick)]
+                                if any(b - a < service for a, b in
+                                       zip(starts, starts[1:])):
+                                    continue
+                                valid = True
+                                windows = ((short, 0), (long, used))
+                                for period, initial in windows:
+                                    epochs = {}
+                                    for tick in starts:
+                                        epoch = (tick // period
+                                                 if period else tick)
+                                        epochs[epoch] = epochs.get(epoch, 0) + 1
+                                    valid = valid and all(
+                                        count + (initial if epoch == 0
+                                                 else 0) <= 1
+                                        for epoch, count in epochs.items())
+                                if valid:
+                                    possible.append(len(starts))
+                            pools = [self.pool("short", target=1,
+                                concurrency=1, window_seconds=short),
+                                self.pool("long", target=1,
+                                          window_seconds=long)]
+                            rows = [self.history("short", seconds=short),
+                                    self.history("long", used=used,
+                                                 seconds=long)]
+                            result = self.supply(pools, rows, {"short": 1,
+                                "long": 1}, seconds=horizon, service=service)
+                            self.assertEqual(result["units"], max(possible),
+                                (short, long, used, service, horizon, result))
+
+
 if __name__ == "__main__":
     unittest.main()

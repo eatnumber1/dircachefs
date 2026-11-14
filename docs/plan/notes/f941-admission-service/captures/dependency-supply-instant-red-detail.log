@@ -1,0 +1,16 @@
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //tools/agents:admission_test
+-----------------------------------------------------------------------------
+......................................................................F........................................................
+======================================================================
+FAIL: test_zero_window_service_still_requires_a_fit_instantaneous_unit (__main__.DependencySupplyTest.test_zero_window_service_still_requires_a_fit_instantaneous_unit)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3290/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1512, in test_zero_window_service_still_requires_a_fit_instantaneous_unit
+    self.assertEqual(self.supply([pool], [], {"local": 11})["units"], 0)
+AssertionError: 6 != 0
+
+----------------------------------------------------------------------
+Ran 127 tests in 0.451s
+
+FAILED (failures=1)
