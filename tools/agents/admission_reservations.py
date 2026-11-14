@@ -374,6 +374,25 @@ class Ledger:
         else:
             event.update(counts, when=now.isoformat())
 
+    def funding_unknown(self, uncertain, leaf, model, now):
+        """A durable event for a chain whose funding is unknown (Main 392,
+        397): nothing is reserved for it, and this says why. One event per
+        chain; a later check updates its reason and last sighting."""
+        reservation = "chain:%s:%s" % (leaf, model)
+        owner = uncertain["owner"] or leaf
+        event_key = json.dumps(["funding unknown", reservation])
+        event = self.body["breaches"].get(event_key)
+        if event is None:
+            self.body["breaches"][event_key] = {
+                "kind": "funding unknown", "provider": model,
+                "reservation": reservation, "pool": "", "owner": owner,
+                "chain": uncertain["chain"], "reason": uncertain["reason"],
+                "created_at": now.isoformat(), "when": now.isoformat(),
+                "age_seconds": 0.0}
+        else:
+            event.update(owner=owner, chain=uncertain["chain"],
+                         reason=uncertain["reason"], when=now.isoformat())
+
     def reserve(self, key, owner, provider, charges, now, cost_sources=None):
         self.check_identity(key, owner, provider, charges)
         # No reservation is held for a zero-length/already-ended window.

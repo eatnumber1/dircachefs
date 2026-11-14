@@ -635,7 +635,7 @@ def chain_funding(ledger, pools, history, measurements, inputs, now):
     the workers' supply in jobs from their joint pools before the
     earliest reset of a paying seat. Chains are funded one after another
     against the quota the earlier ones left. Unknown inputs reserve
-    nothing (admission_chain.fund)."""
+    nothing (admission_chain.fund); the reason says which input."""
     try:
         with open(inputs["efforts"], encoding="utf-8") as stream:
             roster = stream.read()
@@ -710,6 +710,8 @@ def chain_funding(ledger, pools, history, measurements, inputs, now):
         service = max((row.get("worker_service_seconds") or 0
                        for row in samples), default=None)
         leaf_jobs = None
+        why = ("no paying seat with a fresh reset" if not resets
+               else "no measured worker cost for " + model)
         if resets and samples:
             supply = dependencies.joint_supply(
                 pools_of(model, pools), history, costs, now, min(resets),
@@ -717,8 +719,12 @@ def chain_funding(ledger, pools, history, measurements, inputs, now):
                 held={pool["name"]: ledger.reserved(pool["name"])
                       for pool in pools})
             leaf_jobs = supply["units"]
+            why = supply.get("reason")
         body = admission_chain.fund(levels, remaining, leaf_jobs, count,
                                     leaf_costs=costs)
+        for row in body["uncertain"]:
+            if row["reason"] == "unknown dependent supply" and why:
+                row["reason"] += ": " + why
         body.update({"leaf": leaf, "model": model, "demand": count})
         for row in body["reservations"]:
             remaining[row["pool"]] = max(
@@ -802,6 +808,8 @@ def reserved_decision(ledger, pools, history, job, running, queued, now,
             for breach in body["breaches"]:
                 ledger.stranded(dict(breach, leaf=body["leaf"],
                                      model=body["model"]), now)
+            for row in body["uncertain"]:
+                ledger.funding_unknown(row, body["leaf"], body["model"], now)
     priced = dict(job, cost_bounds=bounds, reserved_points={
         pool["name"]: ledger.reserved(pool["name"], excluding=key)
         for pool in pools})

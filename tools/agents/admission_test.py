@@ -1491,6 +1491,57 @@ class DependencySupplyTest(unittest.TestCase):
             [(NOW + datetime.timedelta(seconds=second)).isoformat()
              for second in (0, 1, 4, 5)])
 
+    def starts(self, result):
+        return [(admission.parse_time(row["starts_at"]) + datetime.timedelta(
+                    seconds=index // row["slots"] * row["spacing_seconds"]
+                    )).isoformat()
+                for row in result["schedule"] for index in range(row["units"])]
+
+    def test_a_k_slot_route_starts_k_jobs_per_service_interval(self):
+        # Main 397: k x the slot-seconds before the end over the job duration.
+        pool = self.pool("local", concurrency=3, window_seconds=100,
+                         target=100)
+        result = self.supply([pool], [self.history("local", seconds=100)],
+                             {"local": 1}, seconds=4, service=2)
+        self.assertEqual(result["units"], 6)
+        self.assertEqual(self.starts(result), [
+            (NOW + datetime.timedelta(seconds=second)).isoformat()
+            for second in (0, 0, 0, 2, 2, 2)])
+
+    def test_a_metered_route_is_bound_by_jointly_reachable_quota(self):
+        # Main 397: no slot limit, so no duration is needed; the quota that
+        # every co-drawn pool still reaches before the end bounds it.
+        pools = [self.pool("short", target=2),
+                 self.pool("long", window_seconds=100, target=10)]
+        rows = [self.history("short"), self.history("long", seconds=100)]
+        result = self.supply(pools, rows, {"short": 1, "long": 1},
+                             service=None)
+        self.assertEqual(result["units"], 6)
+        rows[1]["used_pct"] = 7
+        self.assertEqual(self.supply(pools, rows, {"short": 1, "long": 1},
+                                     service=None)["units"], 3)
+
+    def test_a_route_with_slots_and_quota_takes_the_fewer(self):
+        pool = self.pool("local", concurrency=3, window_seconds=100, target=4)
+        rows = [self.history("local", seconds=100)]
+        self.assertEqual(self.supply([pool], rows, {"local": 1}, seconds=4,
+                                     service=2)["units"], 4)
+        pool["target"] = 100
+        self.assertEqual(self.supply([pool], rows, {"local": 1}, seconds=4,
+                                     service=2)["units"], 6)
+
+    def test_slots_with_an_unknown_duration_or_no_bound_stay_unknown(self):
+        pool = self.pool("local", concurrency=3, window_seconds=100)
+        result = self.supply([pool], [self.history("local", seconds=100)],
+                             {"local": 1}, service=None)
+        self.assertIsNone(result["units"])
+        self.assertIn("service", result["reason"])
+        # A zero window with no slot limit retains no budget to bound it.
+        result = self.supply([self.pool("free", window_seconds=0)], [],
+                             {"free": 1}, service=1)
+        self.assertIsNone(result["units"])
+        self.assertIn("unbounded", result["reason"])
+
     def test_zero_window_supply_is_service_capacity_not_infinite_quota(self):
         pool = self.pool("local", window_seconds=0, concurrency=1)
         result = self.supply([pool], [], {"local": 0}, seconds=4)

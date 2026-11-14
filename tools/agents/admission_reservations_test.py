@@ -553,15 +553,7 @@ class ChainFundingTest(unittest.TestCase):
         self.addCleanup(root.cleanup)
         self.root = root.name
         path = self.path
-        with open(path("pools.toml"), "w", encoding="utf-8") as stream:
-            for name, provider in (("max", "coord"), ("plus", "sub"),
-                                   ("w", "worker")):
-                stream.write('[[pool]]\nname = "%s"\nkind = "weekly"\n'
-                             'providers = ["%s"]\ntarget = 95\n'
-                             % (name, provider))
-                if name == "w":
-                    # joint_supply plans a single-slot worker route.
-                    stream.write("concurrency = 1\n")
+        self.pools(1)
         self.meter(90)
         sessions = path("sessions")
         os.makedirs(sessions)
@@ -597,6 +589,18 @@ class ChainFundingTest(unittest.TestCase):
 
     def path(self, name):
         return os.path.join(self.root, name)
+
+    def pools(self, slots):
+        """`slots` is the worker pool's concurrency; None is a metered pool
+        with no slot limit."""
+        with open(self.path("pools.toml"), "w", encoding="utf-8") as stream:
+            for name, provider in (("max", "coord"), ("plus", "sub"),
+                                   ("w", "worker")):
+                stream.write('[[pool]]\nname = "%s"\nkind = "weekly"\n'
+                             'providers = ["%s"]\ntarget = 95\n'
+                             % (name, provider))
+                if name == "w" and slots is not None:
+                    stream.write("concurrency = %d\n" % slots)
 
     def meter(self, used):
         with open(self.path("history.json"), "w", encoding="utf-8") as stream:
@@ -639,6 +643,36 @@ class ChainFundingTest(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("brooks", why)
         self.assertEqual(self.check(3, key="fits")[0], 0)
+
+    def test_k_slot_and_metered_leaf_routes_are_funded_too(self):
+        # Main 397: Ollama (three slots) and metered pools are live routes.
+        for slots in (3, None):
+            with self.subTest(slots=slots):
+                self.pools(slots)
+                if os.path.exists(self.path("reservations.json")):
+                    os.remove(self.path("reservations.json"))
+                status, why = self.check(4)
+                self.assertEqual(status, 1)
+                self.assertIn("brooks", why)
+
+    def test_unknown_dependent_supply_is_reported_and_holds_nothing(self):
+        # Main 397: a k-slot route with no measured job duration stays
+        # unknown: no reservation, and a durable event says why.
+        self.pools(3)
+        with open(self.path("measurements.json"), encoding="utf-8") as stream:
+            body = json.load(stream)
+        del body["funding"]["samples"][0]["worker_service_seconds"]
+        with open(self.path("measurements.json"), "w",
+                  encoding="utf-8") as stream:
+            json.dump(body, stream)
+        self.assertEqual(self.check(4)[0], 0)
+        unknown = [event for event in self.report()["breaches"]
+                   if event.get("kind") == "funding unknown"]
+        self.assertEqual([(event["owner"], event["chain"], event["reservation"])
+                          for event in unknown],
+                         [("gray", ["gray", "brooks"], "chain:gray:worker/m")])
+        self.assertIn("unknown dependent supply: missing positive worker "
+                      "service envelope", unknown[0]["reason"])
 
     def test_the_reserving_coordinator_spends_its_own_reservation(self):
         self.assertEqual(self.check(4, state=self.brooks)[0], 0)

@@ -926,3 +926,32 @@ work; a deferred worker of a chain whose leaf shares a seat pool may be
 refused by its own chain's hold (only the holding coordinator is exempt);
 demand counts deferred launches only; review and land turns stay
 unattributed. Delegated: none.
+
+## Leaf supply for k-slot and metered routes (Main 397)
+
+The GATE inventory found that `joint_supply` gave a supply only to a
+single-slot route: Ollama Pro (three slots) and every metered pool (no slot
+limit) came out unknown, so no chain with such a leaf held anything. The
+dependency reference now has a `_kslot` and a `_metered` cell, checked
+against `ClosedFormSupply`, production's formula
+(`formal/README-admission-quota-reference.md`, "k-slot and metered
+leaves"). `joint_supply` now starts k jobs per measured service interval
+on a k-slot route, and on a metered route every job its joint quota reaches
+before the end, without needing a duration. A route with both takes the
+fewer. A slot limit with no measured duration, or a route with neither a
+slot limit nor a retained quota, stays unknown. An unknown chain now
+writes a durable `funding unknown` event (`Ledger.funding_unknown`) giving
+the chain, the leaf and the reason, `joint_supply`'s included, instead of
+being dropped. Reds:
+
+```capture=docs/plan/notes/f941-admission-service/captures/leaf-supply-red.log
+AssertionError: 'unbounded' not found in 'joint supply currently requires a single-slot envelope'
+```
+
+```capture=docs/plan/notes/f941-admission-service/captures/funding-unknown-red.log
+AssertionError: Lists differ: [] != [('gray', ['brooks', 'gray'], 'chain:gray:worker/m')]
+```
+
+The second red expected the chain top-first; the ledger lists it
+leaf-first, as the stranded events do, and the test now expects that.
+Delegated: none.

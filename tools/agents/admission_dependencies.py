@@ -33,7 +33,7 @@ def unknown(reason):
 
 def joint_supply(pools, history, costs, now, ending, service_seconds, *,
                  stale_after, held=None):
-    """Maximal launch supply for a homogeneous, physically single-slot route.
+    """Maximal launch supply for a homogeneous route of k slots or none.
 
     Costs and service are cited profile inputs supplied by the caller. Known
     per-pool periods replenish independently; zero windows retain no charge.
@@ -99,14 +99,20 @@ def joint_supply(pools, history, costs, now, ending, service_seconds, *,
         return {"units": 0, "schedule": []}
     if missing:
         return unknown("; ".join(missing))
-    if not reservations.points(service_seconds) or service_seconds <= 0:
-        return unknown("missing positive worker service envelope")
     limits = [pool["concurrency"] for pool in pools
               if "concurrency" in pool]
     if any(not reservations.points(limit) or limit <= 0 for limit in limits):
         return unknown("invalid worker concurrency envelope")
-    if not limits or min(limits) != 1:
-        return unknown("joint supply currently requires a single-slot envelope")
+    # Main 397: a k-slot route starts k jobs per service interval; a metered
+    # route (no slot limit) starts every job its joint quota reaches, and so
+    # needs no duration. formal/admission_dependency_reference.tla:
+    # ClosedFormSupply is the same count.
+    slots = min(limits) if limits else None
+    if slots is not None and (not reservations.points(service_seconds)
+                              or service_seconds <= 0):
+        return unknown("missing positive worker service envelope")
+    if slots is None and not any(item["cost"] > 0 for item in resources):
+        return unknown("unbounded supply: no slot limit and no retained quota")
     at = now
     total = 0
     schedule = []
@@ -133,25 +139,33 @@ def joint_supply(pools, history, costs, now, ending, service_seconds, *,
             at = max(resource["reset"] for resource in blockers)
             continue
         boundary = min([ending] + [item["reset"] for item in resources])
-        seconds = (boundary - at).total_seconds()
-        starts = seconds / service_seconds
-        if not math.isfinite(starts):
-            return unknown("unrepresentable service arithmetic")
-        capacity = math.ceil(starts)
+        capacity = math.inf
+        if slots is not None:
+            starts = (boundary - at).total_seconds() / service_seconds
+            if not math.isfinite(starts):
+                return unknown("unrepresentable service arithmetic")
+            capacity = slots * math.ceil(starts)
         for resource in resources:
             if resource["cost"] > 0:
                 units = resource["available"] / resource["cost"]
                 if not math.isfinite(units):
                     return unknown("unrepresentable unit-cost arithmetic")
                 capacity = min(capacity, math.floor(units))
-        if capacity <= 0:
+        if capacity <= 0 or not math.isfinite(capacity):
             return unknown("unrepresentable service or quota arithmetic")
+        # Unit i of a batch starts at starts_at + (i // slots) * spacing.
+        width = slots if slots is not None else capacity
+        spacing = service_seconds if slots is not None else 0
         schedule.append({"starts_at": at.isoformat(), "units": capacity,
-                         "spacing_seconds": service_seconds})
+                         "slots": width, "spacing_seconds": spacing})
         total += capacity
         for resource in resources:
             resource["available"] -= capacity * resource["cost"]
-        advance = capacity * service_seconds
+        if slots is None:
+            # Every reachable start is now; the next is at a reset.
+            at = boundary
+            continue
+        advance = math.ceil(capacity / slots) * service_seconds
         if advance >= (ending - at).total_seconds():
             at = ending
         else:
