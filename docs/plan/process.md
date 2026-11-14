@@ -1074,8 +1074,10 @@ of a session does not count: it is russ's login or tmux shell, shared by Main,
 every interactive session and every worker a foreman started under it, so a
 process a `foreman.py` run started belongs to that run's agent, not to
 Main. A hook run by hand, with no agent CLI above it, has nothing to anchor
-on: the guard then falls back to the top of the hook's session and says so in
-its context. A process whose directory
+on: the guard then falls back to the hook's parent, the shell that runs the
+command, and what that shell started (not the session's top, the tmux pane
+shared with every other process; F852), and says so in its context. A
+process whose directory
 is outside every lane (a Bazel test runs in the output base) belongs to the
 lane of the nearest ancestor that has one (its Bazel server). The refusal
 names the process and the lane that owns it.
