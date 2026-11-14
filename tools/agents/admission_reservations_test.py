@@ -415,6 +415,18 @@ class ReservationTest(unittest.TestCase):
         entry = self.report()["reservations"]["retry-evidence"]
         self.assertEqual(entry["charges"]["one"]["points"], 2)
 
+    def test_a_retry_keeps_its_first_cost_when_the_measurement_moved(self):
+        # Hamming 402: the same work retried after a new measurement is
+        # still the same work, not a reused id with a different cost.
+        evidence = ("--cost-measurements", self.measurements)
+        self.samples([2])
+        self.assertEqual(self.check("retry", None, extra=evidence)[0], 0)
+        self.samples([3])
+        status, _, why = self.check("retry", None, extra=evidence)
+        self.assertEqual((status, why), (0, ""))
+        entry = self.report()["reservations"]["retry"]
+        self.assertEqual(entry["charges"]["one"]["points"], 2)
+
     def test_turn_measurements_do_not_price_a_warm_turn_as_a_cold_one(self):
         self.samples([2], job_kind="turn/cold")
         evidence = ("--cost-measurements", self.measurements)

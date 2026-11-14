@@ -778,16 +778,17 @@ def reserved_decision(ledger, pools, history, job, running, queued, now,
         if bound is not None and not admission_reservations.points(bound):
             raise ValueError("invalid whole-job cost envelope for " + name)
         if bound is None:
+            # A retry of the same work keeps its first cost, even when the
+            # measurement has moved since (Hamming 402).
+            existing = ledger.existing_cost(key, name, owner, provider)
             sample = admission_reservations.measured_maximum(
                 job.get("cost_measurements"), name, job_kind, now)
-            if sample is not None:
+            if existing is not None:
+                bound = existing["points"]
+                sources[name] = existing
+            elif sample is not None:
                 bound = sample["points"]
                 sources[name] = dict(sample, kind="measured maximum")
-            else:
-                existing = ledger.existing_cost(key, name, owner, provider)
-                if existing is not None:
-                    bound = existing["points"]
-                    sources[name] = existing
         else:
             sources[name] = {
                 "kind": "explicit envelope", "points": bound,
