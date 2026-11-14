@@ -336,6 +336,31 @@ def recorded_sender(path):
         return None
 
 
+# The sending turn's reservation and, for a run's end, the run's job: the
+# links chain funding attributes coordinator turns along (Main 393).
+SENDER_TURN_ATTR = "user.dcfs.sender_turn"
+JOB_ATTR = "user.dcfs.job"
+
+
+def _attribute(path, name):
+    try:
+        return os.getxattr(path, name).decode("utf-8") or None
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def turn_origins(files, names):
+    """Per message of a batch, the sender, sending turn and job recorded on
+    it when it was queued (None where none was recorded)."""
+    origins = []
+    for name in names:
+        path = os.path.join(files.inbox, name)
+        origins.append({"sender": recorded_sender(path),
+                        "turn": _attribute(path, SENDER_TURN_ATTR),
+                        "job": _attribute(path, JOB_ATTR)})
+    return origins
+
+
 def sender_of_environment(environ):
     """The registered session's execution coordinator, including inheritance.
 
@@ -349,7 +374,8 @@ def sender_of_environment(environ):
     return foreman.run_coordinator(environ)
 
 
-def queue(files, message, deciding=False, sender=None, claims=None):
+def queue(files, message, deciding=False, sender=None, claims=None,
+          origin=None):
     """Makes `message` a file of the inbox under the next name (the model's
     Begin, SeqLock, Claim, Store and Link); returns the name. A deciding
     message (a land order, a verdict, Main's) starts with DECIDING. `sender`,
@@ -376,6 +402,16 @@ def queue(files, message, deciding=False, sender=None, claims=None):
                 if e.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
                     print(f"foreman_session: sender {sender!r} not recorded "
                           f"on the message: {e}", file=sys.stderr)
+        for attribute, key in ((SENDER_TURN_ATTR, "DCFS_TURN_RESERVATION"),
+                               (JOB_ATTR, "DCFS_JOB")):
+            value = (origin or {}).get(key)
+            if value:
+                try:
+                    os.setxattr(unnamed, attribute, value.encode("utf-8"))
+                except OSError as e:
+                    if e.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
+                        print(f"foreman_session: {key} not recorded on the "
+                              f"message: {e}", file=sys.stderr)
         work_claims = admission_policy.claims(claims)
         if work_claims:
             try:
@@ -1174,7 +1210,8 @@ def run_batch(files, environ, bins, names, legacy, repeated, unread,
     # The runs the turn starts ask admission as the coordinator it runs as.
     turn = Turn(files, state, dict(
         environ, DCFS_COORDINATOR=turn_coordinator(files, names),
-        DCFS_WORK_CLAIMS=json.dumps(turn_claims(files, names))), bins)
+        DCFS_WORK_CLAIMS=json.dumps(turn_claims(files, names)),
+        DCFS_TURN_ORIGINS=json.dumps(turn_origins(files, names))), bins)
     if "session" not in state:
         # The first turn only learns the session ID: the messages run after
         # the ID is saved and in the environment, so the runs they start can
@@ -1233,6 +1270,10 @@ class Turn:
         self.state = state
         self.backend = state["backend"]
         self.bins = bins
+        # The batch's origins go in the turn's start stamp, not into the
+        # environment of what the turn starts.
+        environ = dict(environ)
+        self.origins_text = environ.pop("DCFS_TURN_ORIGINS", None)
         if self.backend == "opencode":
             self.env = foreman.opencode_env(
                 environ, state["lane"],
@@ -1244,6 +1285,14 @@ class Turn:
             # sets it; the CLI stores a session per directory, which cwd
             # sets.
             self.env["PWD"] = state["lane"]
+
+    def origins(self):
+        """The batch's message origins (turn_origins), or [] if none."""
+        try:
+            value = json.loads(self.origins_text or "[]")
+        except ValueError:
+            return []
+        return value if isinstance(value, list) else []
 
     def command(self, prompt, session):
         # claude and agy read the prompt as one stream-json line and exit
@@ -1317,7 +1366,8 @@ class Turn:
                                 "coordinator_state": self.files.state,
                                 "model": self.state["model"],
                                 "backend": self.backend}
-                            record.write(turn_mark("start", **origin))
+                            record.write(turn_mark(
+                                "start", origins=self.origins(), **origin))
                             record.flush()
                             for line in cli.stdout:
                                 record.write(line)
@@ -1534,7 +1584,8 @@ def main(argv, environ=os.environ):
                   sender_of_environment(environ),
                   claims=admission_policy.read_claims(
                       args.work_claims if args.work_claims is not None else
-                      environ.get("DCFS_WORK_CLAIMS", "[]")))
+                      environ.get("DCFS_WORK_CLAIMS", "[]")),
+                  origin=environ)
         except (OSError, ValueError) as e:
             print(f"foreman_session: {args.message!r} not queued: {e}",
                   file=sys.stderr)

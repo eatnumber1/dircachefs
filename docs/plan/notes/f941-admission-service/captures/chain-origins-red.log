@@ -1,0 +1,14 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=detailed //tools/agents:foreman_session_test //tools/agents:foreman_test --test_arg=-k --test_arg=origin --test_arg=-k --test_arg=names_its_job; Bazel's summary, then lines of the two test logs
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-14T13:04:30-08:00
+---
+//tools/agents:foreman_session_test                                      FAILED in 0.8s
+//tools/agents:foreman_test                                              FAILED in 0.9s
+Executed 2 out of 2 tests: 2 fail locally.
+ERROR: test_a_message_without_a_sending_turn_has_no_origin_turn (__main__.InboxTest.test_a_message_without_a_sending_turn_has_no_origin_turn)
+AttributeError: module 'foreman_session' has no attribute 'turn_origins'
+ERROR: test_a_turn_stamps_the_origins_of_the_messages_it_reads (__main__.InboxTest.test_a_turn_stamps_the_origins_of_the_messages_it_reads)
+KeyError: 'origins'
+ERROR: test_a_run_end_wake_names_its_job_to_the_launcher (__main__.ForemanTest.test_a_run_end_wake_names_its_job_to_the_launcher)
+KeyError: 'DCFS_JOB'

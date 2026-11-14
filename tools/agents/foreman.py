@@ -2073,6 +2073,11 @@ def wake_orchestrator(wake_cmd, step, outcome, environ=os.environ):
     """
     message = (f"{step} finished: {outcome['verdict']}; "
                f"summary {outcome['summary']}")
+    # The run's directory names the job, so the launcher's turn that reads
+    # this result is linked to it (chain funding, Main 393).
+    if outcome.get("summary"):
+        environ = dict(environ, DCFS_JOB=os.path.basename(
+            os.path.dirname(outcome["summary"])))
     try:
         res = subprocess.run(
             wake_cmd + [message], env=environ, capture_output=True, text=True)

@@ -168,6 +168,27 @@ class InboxTest(unittest.TestCase):
             self.assertEqual(mark["model"], saved["model"])
             self.assertEqual(mark["backend"], "claude")
 
+    def test_a_turn_stamps_the_origins_of_the_messages_it_reads(self):
+        # Chain funding (Main 393) links a turn to the turns and jobs whose
+        # messages started it: Brooks's dispatch, a worker's completion.
+        state, fake = self.coordinator()
+        files = foreman_session.Files(state)
+        with open(state, encoding="utf-8") as f:
+            saved = json.load(f)
+        origins = [{"sender": "brooks", "turn": "turn-b", "job": None},
+                   {"sender": "gray", "turn": "turn-g", "job": "run-7"}]
+        environ = dict(self.environ, DCFS_TURN_RESERVATION="turn-identity",
+                       DCFS_COORDINATOR="owner",
+                       DCFS_TURN_ORIGINS=json.dumps(origins))
+        turn = foreman_session.Turn(files, saved, environ, {"claude": fake})
+
+        self.assertIsNone(turn.run("m1", saved["session"], None).error)
+
+        with open(files.turns, encoding="utf-8") as stream:
+            marks = [json.loads(line) for line in stream
+                     if '"dcfs_turn"' in line]
+        self.assertEqual(marks[0]["origins"], origins)
+
     def test_sends_return_while_a_turn_runs_and_are_read_in_send_order(self):
         state, fake = self.coordinator()
         fixture.hold_next_turn(fake)
@@ -1170,6 +1191,28 @@ class InboxTest(unittest.TestCase):
             os.path.join(files.inbox, plain)))
         with open(os.path.join(files.inbox, name), encoding="utf-8") as f:
             self.assertEqual(f.read(), "GATE: x")
+
+    def test_a_send_records_the_sending_turn_and_job(self):
+        sender_state = os.path.join(self.root, "foreman-14.session.json")
+        files = self.role_environment()
+        with unittest.mock.patch.object(foreman_session, "kick"), \
+                unittest.mock.patch.object(liveness_scan, "after_event"):
+            self.assertEqual(foreman_session.main(
+                [files.state, "--", "F1 finished"],
+                dict(self.environ, DCFS_DISPATCHER_STATE=sender_state,
+                     DCFS_TURN_RESERVATION="turn-b", DCFS_JOB="run-7")), 0)
+        [name] = fixture.inbox_names(files.state)
+
+        self.assertEqual(foreman_session.turn_origins(files, [name]),
+                         [{"sender": "church", "turn": "turn-b",
+                           "job": "run-7"}])
+
+    def test_a_message_without_a_sending_turn_has_no_origin_turn(self):
+        files = self.role_environment()
+        name = foreman_session.queue(files, "GATE: y")
+
+        self.assertEqual(foreman_session.turn_origins(files, [name]),
+                         [{"sender": None, "turn": None, "job": None}])
 
     def send_with(self, environ):
         """The recorded sender of "GATE: x" sent by main() to Hamming's

@@ -847,3 +847,23 @@ AttributeError: module 'admission_chain' has no attribute 'fund'
 Not yet wired: admission does not read these reservations, and the inputs
 (demand per chain, leaf supply in jobs, tokens per job per level) are the
 next chunk. Delegated: none.
+
+## Turn origins: the links chain funding attributes along
+
+A message now records, beside its sender, the sending turn's reservation
+(`user.dcfs.sender_turn`) and, for a run's completion wake, the run's
+directory as its job (`user.dcfs.job`; `foreman.wake_orchestrator` sets
+`DCFS_JOB`). A turn's start stamp carries `origins`, one
+`{sender, turn, job}` per message of its batch (`turn_origins`), kept out
+of the environment of what the turn starts. With the worker's
+`tokens.json` (its launching turn) these give the links Main 392-393 asks
+for: dispatch (Brooks's turn to Gray's), launch (Gray's turn to its runs)
+and read (a run's end to the turn that reads it). Red:
+
+```capture=docs/plan/notes/f941-admission-service/captures/chain-origins-red.log
+KeyError: 'DCFS_JOB'
+```
+
+Not yet: the measurement that walks these links into tokens per job per
+level, review and land links (a GATE message names no job), and admission
+reading the chain reservations. Delegated: none.

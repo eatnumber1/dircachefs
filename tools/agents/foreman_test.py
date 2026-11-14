@@ -876,6 +876,19 @@ class ForemanTest(unittest.TestCase):
         self.assertEqual((parsed.deciding, parsed.message),
                          (True, "run X finished"))
 
+    def test_a_run_end_wake_names_its_job_to_the_launcher(self):
+        # Chain funding (Main 393): the turn that reads a run's result is
+        # linked to that run by the message, not by its text.
+        with mock.patch.object(foreman.subprocess, "run") as run:
+            run.return_value = subprocess.CompletedProcess([], 0, "", "")
+            foreman.wake_orchestrator(
+                ["wake"], "F1", {"verdict": "done",
+                                 "summary": "/runs/run-7/summary.md"},
+                {"DCFS_TURN_RESERVATION": "turn-g"})
+        env = run.call_args.kwargs["env"]
+        self.assertEqual((env["DCFS_JOB"], env["DCFS_TURN_RESERVATION"]),
+                         ("run-7", "turn-g"))
+
     def test_unrecorded_launcher_leaves_the_orchestrator_wake(self):
         home = os.path.join(self.root, "home")
         self.assertEqual(
