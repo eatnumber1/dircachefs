@@ -1625,7 +1625,10 @@ holds a record until a time and is set by no caller yet.
 - A pool of kind weekly, monthly or daily retains its physical target and
   reserve (the reserve shrinks over its configured period until its last
   `ramp_hours`, in which the ceiling is `ramp_target`: the Claude week's
-  last 24 hours, at 99; `admission.pool_target`). No burn or pace
+  last 24 hours, at 99; `admission.pool_target`). A local pool that sets
+  neither ramp key takes both from the seed's pool of the same name; one
+  that sets either keeps its own, and `ramp_hours = 0` turns the ramp off
+  (`admission.seed_ramps`). No burn or pace
   calculation gates admission. A metered pool with no
   reading in the last day, or an unreadable file, is no
   answer and refuses
@@ -1633,19 +1636,19 @@ holds a record until a time and is set by no caller yet.
 - An `api/MODEL` job (provider `api`) is judged by the pool whose `providers`
   name `api`: the Anthropic API credit, under a ceiling like the others, from
   the Console's reading. The seed (`config/pools.toml`) carries that pool only
-  for the case of no local file: a local `pools.toml` replaces the seed's
-  pools as a whole and must restate the API credit pool with
-  `providers = ["api"]`. What guarantees the ceiling binds is the refusal of
-  an `api/` job that matches no pool, and of one whose ledger path cannot be
-  resolved (`~` with no HOME). It is also refused while the credit ledger
-  (`--api-ledger`, default the ledger of `api_credit.py`) has a poison
-  marker, because a poisoned ledger may count less than was spent; the
+  for the case of no local file: a local `pools.toml` replaces the seed's pools
+  as a whole (only the ramp keys are inherited, above) and must restate the API
+  credit pool with `providers = ["api"]`. What guarantees the ceiling binds is
+  the refusal of an `api/` job that matches no pool, and of one whose ledger
+  path cannot be resolved (`~` with no HOME). It is also refused while the
+  credit ledger (`--api-ledger`, default the ledger of `api_credit.py`) has a
+  poison marker, because a poisoned ledger may count less than was spent; the
   `--pool` form of the credit pool checks it too. Any other model ignores the
-  marker. Main's interim rule is that `api/` follows Max: it is taken only
-  when Max refused (its ceiling) and the credit pool is under its line, any
-  Claude model. Admission enforces the line and the ledger, not the order:
-  the order is by hand (a job asks for `api/MODEL` after Max refused) until
-  the chains have an `api/` entry after `max/` (F755).
+  marker. Main's interim rule is that `api/` follows Max: it is taken only when
+  Max refused (its ceiling) and the credit pool is under its line, any Claude
+  model. Admission enforces the line and the ledger, not the order: the order is
+  by hand (a job asks for `api/MODEL` after Max refused) until the chains have
+  an `api/` entry after `max/` (F755).
 - A pool with `concurrency` and `providers` keys in `pools.toml` starts a
   job only while fewer jobs run on those providers than the limit; a job's
   provider is the part of its model before the slash.
@@ -5350,9 +5353,12 @@ overlay under `~/.config/dcfs` may be missing; a path someone names
 error, not the seed. A missing seed is an error naming its path. Arrays,
 including `models`, `tiers` and `[[pool]]`, replace as a whole rather than
 appending, so a local file cannot remove one seed entry: it replaces the
-whole list. A local table that sets `models` without `tiers` drops the
-seed's `tiers`, `tier_penalty` and `non_deciding` (not its own), which
-would no longer match.
+whole list. One exception: a local `[[pool]]` that sets neither
+`ramp_hours` nor `ramp_target` takes both from the seed's pool of the same
+name (`admission.seed_ramps`); a local ramp key overrides them, and
+`ramp_hours = 0` turns the ramp off. A local table that sets `models`
+without `tiers` drops the seed's `tiers`, `tier_penalty` and
+`non_deciding` (not its own), which would no longer match.
 
 The chain overlay is `~/.config/dcfs/model_chains.toml`, with
 `$DCFS_MODEL_CHAINS` or `--chains` selecting another overlay. The pool overlay

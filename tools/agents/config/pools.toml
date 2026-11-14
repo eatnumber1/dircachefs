@@ -29,7 +29,9 @@
 #   ramp_hours, ramp_target
 #            the last hours before the reset (default 0) in which the
 #            reserve is gone and the ceiling is ramp_target (default the
-#            target).
+#            target). A local pool that sets neither takes both from the
+#            seed's pool of the same name (admission.seed_ramps); a local
+#            ramp key overrides them, and ramp_hours = 0 turns the ramp off.
 #   window_days, cap_5h, cap_week
 #            the length of the window (weekly 7, monthly 30) and, for a
 #            capped plan, the most it lets you spend in 5 hours and in a
@@ -58,8 +60,9 @@ reading = "Claude session"
 # The Anthropic API promotional credit (api/MODEL routes, spent through the
 # local forwarder): the Console's balance, read by console_balance.py. The
 # seed covers only the case of no local pools file: a local file replaces the
-# seed's [[pool]] tables as a whole, so ~/.config/dcfs/pools.toml must restate
-# this pool, with providers = ["api"]. The refusal of an api/ job that matches
+# seed's [[pool]] tables as a whole (only the ramp keys are inherited, by pool
+# name), so ~/.config/dcfs/pools.toml must restate this pool, with
+# providers = ["api"]. The refusal of an api/ job that matches
 # no pool (admission.py) is what guarantees its ceiling binds.
 [[pool]]
 name = "Anthropic API credit"

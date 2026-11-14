@@ -1094,4 +1094,31 @@ jobs of cost 2 cannot overspend; it now has three jobs and must fail
 model change. `formal/admission.tla` drops the burn budget and the
 deciding exemption that F941 removed from production, and the model
 registry lists the reservation ledger and the chain, funding, policy and
-dependency modules. Delegated: none.
+dependency modules.
+
+## Fix round 3 (Hamming 418, Main 419)
+
+The two meter coverage cells now have three jobs, so `CeilingSafe` can
+fail in them; both pass:
+
+```capture=docs/plan/notes/f941-admission-service/captures/meter-coverage-three-jobs-green.log
+tlc_test: PASS: no error found
+== admission_meter_coverage_unknown_test
+```
+
+The chain counterexamples are recaptured uncached at the tip, after the
+`one-breach` lines moved `Check` and `Move`, and `one-breach` has its own:
+
+```capture=docs/plan/notes/f941-admission-service/captures/chain-one-breach-counterexample.log
+/\ breaches = {[level |-> "top", pool |-> "plus", stranded |-> 1]}
+```
+
+F888 moved Erlang to class 1 until the admission starvation fix landed;
+F941 is that fix, so Erlang is class 3 again. Red first:
+
+```capture=docs/plan/notes/f941-admission-service/captures/f888-revert-red.log
+AssertionError: 1 != 3
+```
+
+Main 419: F958 and F941 land as a pair, by Main, F958 first; the citation
+of `pace-claude-quota.md` stands. Delegated: none.

@@ -251,8 +251,8 @@ class PriorityClassTest(unittest.TestCase):
         self.assertEqual(table["hopper"], 2)
         self.assertEqual(table["lamport"], 3)
         # Main, 2026-11-13 (F888): the owner of the starvation fix runs as
-        # class 1 until that fix lands.
-        self.assertEqual(table["erlang"], 1)
+        # class 1 until that fix lands; F941 is that fix, so class 3 again.
+        self.assertEqual(table["erlang"], 3)
         # Main, 2026-11-10 21:47 PST: the review-and-land queue serves
         # class-1 lands, and as class 3 its turns were deferred between GATEs.
         self.assertEqual(table["hamming"], 1)

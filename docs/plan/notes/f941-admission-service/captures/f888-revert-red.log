@@ -1,0 +1,10 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_summary=short --test_output=errors //tools/agents:admission_test; then the test log's failure, read with the Read tool
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-14T23:42:00Z
+---
+Executed 1 out of 1 test: 1 fails locally.
+FAIL: test_the_shipped_table_gives_every_roster_row_a_class (__main__.PriorityClassTest.test_the_shipped_table_gives_every_roster_row_a_class)
+AssertionError: 1 != 3
+Ran 111 tests in 0.288s
+FAILED (failures=1)

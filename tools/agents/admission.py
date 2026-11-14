@@ -400,9 +400,10 @@ RAMP_KEYS = ("ramp_hours", "ramp_target")
 
 def seed_ramps(pools, seeded):
     """`pools` with the ramp of the seed's pool of the same name where a
-    pool sets no ramp key: a local pools file replaces the seed's pool list
-    whole (model_chain.merge_config), and the ramp is Main's ruling for
-    every Claude week (Main 411), not a local choice."""
+    pool sets no ramp key. A local pools file replaces the seed's pool list
+    whole (model_chain.merge_config), and Main 411 rules the ramp for the
+    Claude week, so a local file that does not mention it keeps it; a local
+    ramp key overrides the seed's, and ramp_hours = 0 turns it off."""
     ramps = {pool.get("name"): {key: pool[key] for key in RAMP_KEYS
                                 if key in pool} for pool in seeded}
     return [pool if any(key in pool for key in RAMP_KEYS)
