@@ -750,6 +750,100 @@ class OneBarTest(Repo):
         commit(self.repo, "1.1: screen", name=self.TABLE, text=text)
         git(self.repo, "checkout", "-q", "step")
 
+    GRANTS = "docs/plan/deciding-grants.tsv"
+    # The records' form of the chain entry, route included
+    # (slice_score.model_name), as the slice table names it.
+    CARBON = "agy-gemini-4-carbon-high"
+    GRANT_HEADER = "model\tgranted\twords\tends\n"
+
+    def grant(self, rows=None, header=GRANT_HEADER, branch="main"):
+        """Commits a grants table holding `rows` (lines with no newline;
+        by default one grant to CARBON) on `branch`, then returns to the
+        step branch."""
+        if rows is None:
+            rows = ["%s\t2026-11-14\truss, 2026-11-14: \"Yes agreed.\"\t"
+                    "slice-screen" % self.CARBON]
+        git(self.repo, "checkout", "-q", branch)
+        commit(self.repo, "1.1: grant", name=self.GRANTS,
+               text=header + "".join(row + "\n" for row in rows))
+        git(self.repo, "checkout", "-q", "step")
+
+    def test_a_granted_model_decides_alone(self):
+        # F942 (russ, 2026-11-14: "Yes agreed. Carbon's exception ends
+        # when its screen reports."): a recorded grant seats a model the
+        # screen has not measured yet.
+        self.assertEqual(slice_score.model_name("agy/gemini-4-carbon-high"),
+                         self.CARBON)
+        self.grant()
+        self.style()
+        self.deciding(model=self.CARBON)
+
+        self.assertIsNone(self.judge()[0])
+
+    def test_a_grant_stands_while_only_other_models_have_rows(self):
+        self.grant()
+        self.screen(self.full_status(DEEPSEEK, "advisory"))
+        self.style()
+        self.deciding(model=self.CARBON)
+
+        self.assertIsNone(self.judge()[0])
+
+    def test_a_grant_that_names_an_unknown_end_is_no_answer(self):
+        self.grant(["%s\t2026-11-14\truss, 2026-11-14: w\tnever"
+                    % self.CARBON])
+        self.style()
+        self.deciding(model=self.CARBON)
+
+        problem, _ = self.judge()
+
+        self.assertIn("never", problem)
+        self.assertIn(premerge_no_answer(), problem)
+
+    def test_a_grants_table_with_no_ends_column_is_no_answer(self):
+        self.grant(["%s\t2026-11-14\twords" % self.CARBON],
+                   header="model\tgranted\twords\n")
+        self.style()
+        self.deciding(model=self.CARBON)
+
+        problem, _ = self.judge()
+
+        self.assertIn(self.GRANTS, problem)
+        self.assertIn(premerge_no_answer(), problem)
+
+    def test_a_grant_not_in_russs_words_is_no_answer(self):
+        # A grant is russ's: its words start with his name and the day,
+        # so a row any commit adds without them seats no one.
+        self.grant(["%s\t2026-11-14\tMain: \"go\"\tslice-screen"
+                    % self.CARBON])
+        self.style()
+        self.deciding(model=self.CARBON)
+
+        problem, _ = self.judge()
+
+        self.assertIn("russ, YYYY-MM-DD", problem)
+        self.assertIn(premerge_no_answer(), problem)
+
+    def test_a_grants_row_of_three_columns_is_no_answer(self):
+        self.grant(["%s\t2026-11-14\twords" % self.CARBON])
+        self.style()
+        self.deciding(model=self.CARBON)
+
+        problem, _ = self.judge()
+
+        self.assertIn("3 columns", problem)
+        self.assertIn(premerge_no_answer(), problem)
+
+    def test_a_grants_table_naming_a_model_twice_is_no_answer(self):
+        row = "%s\t2026-11-14\truss, 2026-11-14: w\tslice-screen" % self.CARBON
+        self.grant([row, row])
+        self.style()
+        self.deciding(model=self.CARBON)
+
+        problem, _ = self.judge()
+
+        self.assertIn("twice", problem)
+        self.assertIn(premerge_no_answer(), problem)
+
     def test_a_table_with_two_rows_for_a_model_and_slice_is_no_answer(self):
         rows = self.full_status(DEEPSEEK)
         self.screen(rows + [(DEEPSEEK, "tests", "advisory")])
