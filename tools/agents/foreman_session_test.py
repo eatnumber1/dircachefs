@@ -1630,6 +1630,25 @@ class InboxTest(unittest.TestCase):
         self.assertNotIn(liveness_scan.SUPPRESS, popen.call_args.kwargs["env"])
         self.assertEqual("1", environ[liveness_scan.SUPPRESS])
 
+    def test_a_drainer_does_not_inherit_its_senders_turn_or_job(self):
+        # Hamming 401: a --deciding send from a run's end carries DCFS_JOB;
+        # every turn the drainer later runs would record that job on its
+        # messages, a false read for admission_chain.tokens_per_job.
+        state, _ = self.coordinator()
+        files = foreman_session.Files(state)
+        lock = foreman_session.try_lock(files)
+        self.addCleanup(os.close, lock)
+        environ = dict(self.environ, DCFS_JOB="run-1",
+                       DCFS_TURN_RESERVATION="turn-1",
+                       DCFS_TURN_ORIGINS="[]")
+        with unittest.mock.patch.object(
+                foreman_session.subprocess, "Popen") as popen:
+            foreman_session.start_drainer(files, lock, environ, self.BINS)
+        env = popen.call_args.kwargs["env"]
+        self.assertEqual([key for key in ("DCFS_JOB", "DCFS_TURN_RESERVATION",
+                                          "DCFS_TURN_ORIGINS") if key in env],
+                         [])
+
     def lane_script(self, modules=False):
         """A main checkout holding the drainer file and a lane copy of it;
         returns (main file, lane file). With `modules`, both hold the real

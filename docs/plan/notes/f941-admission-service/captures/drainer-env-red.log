@@ -1,0 +1,9 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=short //tools/agents:foreman_session_test --test_arg=-k --test_arg=inherit; Bazel's summary, then lines of its test log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-14T21:59:23Z
+---
+//tools/agents:foreman_session_test                                      FAILED in 0.9s
+Executed 1 out of 1 test: 1 fails locally.
+FAIL: test_a_drainer_does_not_inherit_its_senders_turn_or_job (__main__.InboxTest.test_a_drainer_does_not_inherit_its_senders_turn_or_job)
+AssertionError: Lists differ: ['DCFS_JOB', 'DCFS_TURN_RESERVATION', 'DCFS_TURN_ORIGINS'] != []
