@@ -76,6 +76,7 @@ a backend field is an opencode one.
 
 import argparse
 import ctypes
+import datetime
 import errno
 import fcntl
 import json
@@ -331,12 +332,16 @@ def recorded_sender(path):
 
 
 def sender_of_environment(environ):
-    """The coordinator that runs a process with `environ`: the one its own
-    session file (DCFS_DISPATCHER_STATE, set in the environment of every turn
-    a drainer runs) names, or None for a process outside a coordinator, such
-    as Main's, or a file the roster cannot name."""
+    """The registered session's execution coordinator, including inheritance.
+
+    foreman.run_coordinator is the identity already used for worker admission
+    and cost attribution. The turn environment keeps it after acknowledgment
+    deletes the source inbox and mark; message text never supplies it.
+    """
     state = environ.get("DCFS_DISPATCHER_STATE")
-    return coordinator_name(state) if state else None
+    if not state or coordinator_name(state) is None:
+        return None
+    return foreman.run_coordinator(environ)
 
 
 def queue(files, message, deciding=False, sender=None):
@@ -957,6 +962,15 @@ def admission_refusal(files, state, names, environ):
     cmd = shlex.split(environ.get("DCFS_ADMISSION_CMD") or DEFAULT_ADMISSION)
     cmd += ["check", "--model", model, "--priority", "3", "--coordinator",
             turn_coordinator(files, names)]
+    if names:
+        try:
+            queued_at = min(os.stat(os.path.join(files.inbox, name)).st_mtime
+                            for name in names)
+        except OSError as error:
+            return f"admission gave no queue age ({type(error).__name__})"
+        stamp = datetime.datetime.fromtimestamp(
+            queued_at, datetime.timezone.utc).isoformat()
+        cmd += ["--queued-at", stamp]
     if deciding:
         cmd.append("--deciding")
     # The lease is Anthropic's one-hour cache, measured on Claude transcripts:
