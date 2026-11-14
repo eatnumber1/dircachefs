@@ -1,0 +1,9 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_arg=InboxTest.test_a_turn_is_stamped_at_its_start_and_end_in_the_turn_log //tools/agents:foreman_session_test; captured its test log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+date: 2026-11-14T07:38:25-08:00
+exit: 3
+---
+FAIL: test_a_turn_is_stamped_at_its_start_and_end_in_the_turn_log (__main__.InboxTest.test_a_turn_is_stamped_at_its_start_and_end_in_the_turn_log)
+AssertionError: Lists differ: [] != ['start', 'end']
+Ran 1 test in 0.047s
+FAILED (failures=1)

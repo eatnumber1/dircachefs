@@ -1,0 +1,17 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent //tools/agents:admission_reservations_test; captured its test log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+date: 2026-11-14T07:34:24-08:00
+exit: 3
+---
+ERROR: test_a_pool_with_no_logged_reads_has_no_rate_and_no_sample (__main__.MeasurementTest.test_a_pool_with_no_logged_reads_has_no_rate_and_no_sample)
+AttributeError: module 'admission_reservations' has no attribute 'measure'
+ERROR: test_a_reset_is_not_a_rise_and_starts_a_new_window (__main__.MeasurementTest.test_a_reset_is_not_a_rise_and_starts_a_new_window)
+AttributeError: module 'admission_reservations' has no attribute 'measure'
+ERROR: test_a_rise_with_no_logged_read_is_reported_not_fitted (__main__.MeasurementTest.test_a_rise_with_no_logged_read_is_reported_not_fitted)
+AttributeError: module 'admission_reservations' has no attribute 'measure'
+ERROR: test_a_sole_consumers_reads_fit_the_meters_rise (__main__.MeasurementTest.test_a_sole_consumers_reads_fit_the_meters_rise)
+AttributeError: module 'admission_reservations' has no attribute 'measure'
+ERROR: test_steps_apart_by_more_than_the_gap_are_separate_turns (__main__.MeasurementTest.test_steps_apart_by_more_than_the_gap_are_separate_turns)
+AttributeError: module 'admission_reservations' has no attribute 'measure'
+Ran 48 tests in 0.546s
+FAILED (errors=5)

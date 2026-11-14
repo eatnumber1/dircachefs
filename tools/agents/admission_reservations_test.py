@@ -516,5 +516,149 @@ class ReservationTest(unittest.TestCase):
         self.assertIn("no answer", why)
 
 
+def at(minutes):
+    return NOW + datetime.timedelta(minutes=minutes)
+
+
+class MeasurementTest(unittest.TestCase):
+    """The producer of cost measurements: a pool's points per cached read,
+    fitted from its meter and the logged turns that drew on it (F949)."""
+
+    def reading(self, minutes, used, reset=RESET):
+        return {"pool": "one", "when": at(minutes).isoformat(),
+                "used_pct": used, "resets": reset.isoformat()}
+
+    def steps(self, *spec):
+        """(start minute, end minute, cached reads) per step."""
+        events = []
+        for start, end, reads in spec:
+            events.append((at(start).timestamp(), "start", 0))
+            events.append((at(end).timestamp(), "finish", reads))
+        return events
+
+    def measure(self, history, logs, now=None):
+        return admission_reservations.measure(
+            history, {"one": logs}, now or at(60))
+
+    def test_a_sole_consumers_reads_fit_the_meters_rise(self):
+        history = [self.reading(0, 0), self.reading(10, 10),
+                   self.reading(20, 30)]
+        logs = {"session-a": self.steps((1, 2, 1_000_000),
+                                        (12, 15, 2_000_000))}
+
+        body = self.measure(history, logs)
+
+        self.assertEqual(body["version"], 1)
+        self.assertAlmostEqual(body["rates"]["one"]["points_per_read"], 1e-5)
+        self.assertEqual(body["rates"]["one"]["intervals"], 2)
+        points = sorted(sample["points"] for sample in body["samples"])
+        self.assertEqual([round(value, 6) for value in points], [10.0, 20.0])
+        sample = admission_reservations.measured_maximum(
+            body, "one", "turn/cold", at(60))
+        self.assertAlmostEqual(sample["points"], 20.0)
+        self.assertEqual(sample["service_seconds"], 180)
+        self.assertIn("session-a", sample["source"])
+
+    def test_steps_apart_by_more_than_the_gap_are_separate_turns(self):
+        history = [self.reading(0, 0), self.reading(30, 30)]
+        logs = {"session-a": self.steps((1, 2, 1_000_000), (3, 4, 1_000_000),
+                                        (20, 21, 1_000_000))}
+
+        body = self.measure(history, logs)
+
+        self.assertEqual(
+            sorted(round(sample["points"], 6) for sample in body["samples"]),
+            [10.0, 20.0])
+
+    def test_turn_stamps_split_turns_however_long_a_step_waits(self):
+        # foreman_session stamps each turn's start; a step that starts long
+        # after the one before it (a long build) is still the same turn.
+        history = [self.reading(0, 0), self.reading(30, 30)]
+        events = ([(at(1).timestamp(), "turn", 0)]
+                  + self.steps((1, 2, 1_000_000), (12, 13, 1_000_000))
+                  + [(at(20).timestamp(), "turn", 0)]
+                  + self.steps((20, 21, 1_000_000)))
+
+        body = self.measure(history, {"session-a": events})
+
+        self.assertEqual(
+            sorted(round(sample["points"], 6) for sample in body["samples"]),
+            [10.0, 20.0])
+
+    def test_a_rise_with_no_logged_read_is_reported_not_fitted(self):
+        history = [self.reading(0, 0), self.reading(10, 10),
+                   self.reading(20, 25)]
+        logs = {"session-a": self.steps((1, 2, 1_000_000))}
+
+        body = self.measure(history, logs)
+
+        self.assertAlmostEqual(body["rates"]["one"]["points_per_read"], 1e-5)
+        self.assertEqual(body["rates"]["one"]["unlogged_rise"], 15)
+
+    def test_a_reset_is_not_a_rise_and_starts_a_new_window(self):
+        later = RESET + datetime.timedelta(hours=5)
+        history = [self.reading(0, 80), self.reading(10, 90),
+                   self.reading(20, 5, reset=later),
+                   self.reading(30, 15, reset=later)]
+        logs = {"session-a": self.steps((1, 2, 1_000_000),
+                                        (21, 22, 1_000_000))}
+
+        body = self.measure(history, logs)
+
+        self.assertAlmostEqual(body["rates"]["one"]["points_per_read"], 1e-5)
+        self.assertEqual(body["rates"]["one"]["intervals"], 2)
+
+    def test_the_measure_command_reads_opencode_turn_logs_into_samples(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        pools = os.path.join(root.name, "pools.toml")
+        with open(pools, "w", encoding="utf-8") as stream:
+            stream.write('[[pool]]\nname = "one"\nkind = "weekly"\n'
+                         'providers = ["test"]\ntarget = 95\n')
+        history = os.path.join(root.name, "history.json")
+        with open(history, "w", encoding="utf-8") as stream:
+            json.dump([self.reading(0, 0), self.reading(10, 10)], stream)
+        sessions = os.path.join(root.name, "sessions")
+        os.makedirs(sessions)
+        state = os.path.join(sessions, "foreman-20.session.json")
+        with open(state, "w", encoding="utf-8") as stream:
+            json.dump({"model": "test/model", "backend": "opencode"}, stream)
+        with open(state + ".turns.jsonl", "w", encoding="utf-8") as stream:
+            for kind, minute, reads in (("step_start", 1, None),
+                                        ("step_finish", 2, 1_000_000)):
+                part = {"tokens": {"cache": {"read": reads}}} if reads else {}
+                stream.write(json.dumps({
+                    "type": kind, "timestamp": int(at(minute).timestamp()
+                                                   * 1000),
+                    "part": part}) + "\n")
+            stream.write("not json\n")
+        out_path = os.path.join(root.name, "cost_measurements.json")
+
+        out, err = io.StringIO(), io.StringIO()
+        status = admission.main([
+            "measure", "--sessions", sessions, "--pools", pools,
+            "--history", history, "--out", out_path,
+            "--now", at(60).isoformat()], out, err)
+
+        self.assertEqual((status, err.getvalue()), (0, ""))
+        with open(out_path, encoding="utf-8") as stream:
+            body = json.load(stream)
+        sample = admission_reservations.measured_maximum(
+            body, "one", "turn/cold", at(60))
+        self.assertAlmostEqual(sample["points"], 10.0)
+        self.assertEqual(sample["service_seconds"], 60)
+        self.assertIn("foreman-20", sample["source"])
+
+    def test_a_pool_with_no_logged_reads_has_no_rate_and_no_sample(self):
+        history = [self.reading(0, 0), self.reading(10, 10)]
+
+        body = self.measure(history, {})
+
+        self.assertNotIn("one", body["rates"])
+        self.assertEqual(body["samples"], [])
+        self.assertIsNone(admission_reservations.measured_maximum(
+            body, "one", "turn/cold", at(60)))
+
+
 if __name__ == "__main__":
     unittest.main()

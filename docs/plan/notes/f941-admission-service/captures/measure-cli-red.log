@@ -1,0 +1,11 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent //tools/agents:admission_reservations_test; captured its test log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+date: 2026-11-14T07:35:26-08:00
+exit: 3
+---
+admission_reservations_test.py: error: argument command: invalid choice: 'measure' (choose from check, reservation-report)
+ERROR: test_the_measure_command_reads_opencode_turn_logs_into_samples (__main__.MeasurementTest.test_the_measure_command_reads_opencode_turn_logs_into_samples)
+    raise ArgumentError(action, msg % args)
+argparse.ArgumentError: argument command: invalid choice: 'measure' (choose from check, reservation-report)
+Ran 49 tests in 0.543s
+FAILED (errors=1)

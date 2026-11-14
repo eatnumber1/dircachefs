@@ -134,6 +134,30 @@ class InboxTest(unittest.TestCase):
         self.assertFalse(taker.is_alive(), "the turn lock was never freed")
         return turn
 
+    def test_a_turn_is_stamped_at_its_start_and_end_in_the_turn_log(self):
+        # Measurement (F949) needs each turn's span on every backend: a
+        # Claude result line carries no time, and opencode marks no turn.
+        state, fake = self.coordinator()
+        files = foreman_session.Files(state)
+        with open(state, encoding="utf-8") as f:
+            saved = json.load(f)
+        turn = foreman_session.Turn(files, saved, self.environ,
+                                    {"claude": fake})
+
+        result = turn.run("m1", saved["session"], None)
+
+        self.assertIsNone(result.error)
+        with open(files.turns, encoding="utf-8") as stream:
+            events = [json.loads(line) for line in stream
+                      if line.startswith("{")]
+        marks = [event for event in events if event.get("type") == "dcfs_turn"]
+
+        self.assertEqual([mark["event"] for mark in marks], ["start", "end"])
+        self.assertEqual(events[0], marks[0])
+        self.assertEqual(events[-1], marks[-1])
+        self.assertLessEqual(marks[0]["timestamp"], marks[1]["timestamp"])
+        self.assertEqual(marks[1]["returncode"], 0)
+
     def test_sends_return_while_a_turn_runs_and_are_read_in_send_order(self):
         state, fake = self.coordinator()
         fixture.hold_next_turn(fake)
@@ -1048,6 +1072,11 @@ class InboxTest(unittest.TestCase):
             os.path.dirname(files.state))
         self.assertEqual(asked[asked.index("--session-state") + 1],
                          files.state)
+        # Queued turns are priced by the measurements the dashboard
+        # refresh writes (F949).
+        self.assertEqual(
+            asked[asked.index("--cost-measurements") + 1],
+            "~/.cache/dcfs-dashboard/cost_measurements.json")
 
     def queue_as(self, files, *sent):
         """Queues each (text, sender) of `sent`: the sender is what the

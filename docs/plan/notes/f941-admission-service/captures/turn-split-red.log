@@ -1,0 +1,9 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent //tools/agents:admission_reservations_test; captured its test log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+date: 2026-11-14T07:39:16-08:00
+exit: 3
+---
+FAIL: test_turn_stamps_split_turns_however_long_a_step_waits (__main__.MeasurementTest.test_turn_stamps_split_turns_however_long_a_step_waits)
+AssertionError: Lists differ: [10.0, 10.0, 10.0] != [10.0, 20.0]
+Ran 50 tests in 0.584s
+FAILED (failures=1)

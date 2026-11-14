@@ -872,6 +872,40 @@ class CollectPoolsTest(Fixture):
                   encoding="utf-8") as f:
             self.assertEqual(json.load(f), [])
 
+    def test_a_refresh_writes_the_cost_measurements_of_the_logged_turns(self):
+        # The measurements are a function of each new reading, so the
+        # refresh that folds the readings writes them (F949): no timer.
+        self.write(self.pools_path, pool_toml(
+            weekly(providers=["test"]), lane_roots=[self.new_lanes]))
+        resets = "2026-10-24T08:00:00Z"
+        self.write(os.path.join(self.dash, "pools_history.json"), json.dumps(
+            [{"pool": "Claude week", "when": iso(2 * HOUR), "used_pct": 10,
+              "resets": resets},
+             {"pool": "Claude week", "when": iso(HOUR), "used_pct": 20,
+              "resets": resets}]))
+        sessions = os.path.join(self.root, "sessions")
+        state = self.write(os.path.join(sessions, "foreman-20.session.json"),
+                           json.dumps({"model": "test/model",
+                                       "backend": "opencode"}))
+        stamp = lambda seconds_before: int(
+            (NOW.timestamp() - seconds_before) * 1000)
+        self.write(state + ".turns.jsonl", "\n".join(json.dumps(event) for
+            event in ({"type": "dcfs_turn", "event": "start",
+                       "timestamp": stamp(HOUR + 1800)},
+                      {"type": "step_start", "timestamp": stamp(HOUR + 1790)},
+                      {"type": "step_finish", "timestamp": stamp(HOUR + 1200),
+                       "part": {"tokens": {"cache": {"read": 1000000}}}})))
+        env = dataclasses.replace(self.env, sessions=sessions)
+
+        dashboard.refresh(env)
+
+        with open(os.path.join(self.dash, "cost_measurements.json"),
+                  encoding="utf-8") as f:
+            body = json.load(f)
+        self.assertEqual(
+            [(s["pool"], round(s["points"], 6)) for s in body["samples"]],
+            [("Claude week", 10.0)])
+
     def test_agy_panel_rows_fill_the_agy_pools(self):
         self.write(self.pools_path, pool_toml(
             dict(name="Gemini week", kind="weekly", meter="agy",

@@ -1,0 +1,9 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_arg=-k --test_arg=cost_measurements_of_the_logged //tools/agents:dashboard_test; captured its test log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+date: 2026-11-14T07:43:48-08:00
+exit: 3
+---
+ERROR: test_a_refresh_writes_the_cost_measurements_of_the_logged_turns (__main__.CollectPoolsTest.test_a_refresh_writes_the_cost_measurements_of_the_logged_turns)
+TypeError: Env.__init__() got an unexpected keyword argument 'sessions'
+Ran 1 test in 0.006s
+FAILED (errors=1)
