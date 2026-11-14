@@ -1748,6 +1748,10 @@ class FundingMeasurementTest(unittest.TestCase):
                 "short": 10, "long": 20, "local": 0})
             self.assertIsNone(sample["points_per_dependent_point"][
                 "coordinator"]["local"])
+            # Chain funding (Main 392-393): tokens per dependent job, not
+            # points, so a seat move re-prices at admission.
+            chain = body["funding"]["chain"]["owner"]
+            self.assertEqual((chain["tokens_per_job"], chain["jobs"]), (20, 1))
 
 
 if __name__ == "__main__":

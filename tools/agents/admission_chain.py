@@ -79,6 +79,68 @@ def points_per_job(tokens, pools, rates):
     return {pool: tokens * rates[pool] for pool in pools}
 
 
+def tokens_per_job(turns, jobs):
+    """{coordinator: {"tokens_per_job", "jobs", "turns",
+    "unattributed_turns"}} from stamped turns and worker runs.
+
+    `turns`: [{"id", "owner", "reads", "origins": [{sender, turn, job}]}];
+    `jobs`: [{"job", "parent", "owner"}], a run and the turn that launched it.
+    A turn's jobs are those it launched, those whose result it read (an
+    origin naming a job), and those of the turns its messages dispatched (an
+    origin naming it as the sending turn and no job). Its reads count once
+    against the union of its owner's attributed jobs. A turn linked to no
+    job is left out and counted: unattributable is unknown, not spread.
+    """
+    launched = {}
+    for row in jobs:
+        launched.setdefault(row["parent"], set()).add(row["job"])
+    dispatched = {}
+    for row in turns:
+        for origin in row["origins"]:
+            if origin.get("turn") and not origin.get("job"):
+                dispatched.setdefault(origin["turn"], []).append(row["id"])
+    memo = {}
+
+    def reached(ident, visiting):
+        if ident in memo:
+            return memo[ident]
+        if ident in visiting:
+            return set()
+        visiting = visiting | {ident}
+        found = set(launched.get(ident, ()))
+        found |= reading.get(ident, set())
+        for child in dispatched.get(ident, ()):
+            found |= reached(child, visiting)
+        if not visiting - {ident}:
+            memo[ident] = found
+        return found
+
+    reading = {row["id"]: {origin["job"] for origin in row["origins"]
+                           if origin.get("job")} for row in turns}
+    body = {}
+    for row in turns:
+        found = reached(row["id"], frozenset())
+        entry = body.setdefault(row["owner"], {
+            "reads": 0, "job_ids": set(), "turns": 0,
+            "unattributed_turns": 0, "sources": []})
+        if not found:
+            entry["unattributed_turns"] += 1
+            continue
+        entry["reads"] += row["reads"]
+        entry["job_ids"] |= found
+        entry["turns"] += 1
+        entry["sources"].append(row.get("source"))
+    result = {}
+    for owner, entry in body.items():
+        if entry["job_ids"]:
+            result[owner] = {
+                "tokens_per_job": entry["reads"] / len(entry["job_ids"]),
+                "jobs": len(entry["job_ids"]), "turns": entry["turns"],
+                "unattributed_turns": entry["unattributed_turns"],
+                "sources": entry["sources"]}
+    return result
+
+
 def _uncertain(levels, reason, owner=None):
     return {"reachable_jobs": None, "reservations": [], "breaches": [],
             "uncertain": [{"owner": owner, "reason": reason,

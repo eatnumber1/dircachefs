@@ -867,3 +867,30 @@ KeyError: 'DCFS_JOB'
 Not yet: the measurement that walks these links into tokens per job per
 level, review and land links (a GATE message names no job), and admission
 reading the chain reservations. Delegated: none.
+
+## Tokens per dependent job, per coordinator seat
+
+`admission_chain.tokens_per_job` walks the links: a turn's jobs are the
+runs it launched (`tokens.json`), the runs whose results it read (an origin
+naming a job) and the jobs of the turns its messages dispatched (an origin
+naming it as the sending turn, with no job). Each coordinator's attributed
+reads are divided by the union of its attributed jobs; a turn linked to no
+job is counted as unattributed and left out (Main 392: unknown, not
+spread). A run's follow-up launch from the reading turn is that turn's job,
+not the first launch's. `admission.py measure` writes the result as
+`funding.chain`, keyed by the roster name of the session that paid (not
+the coordinator a turn ran as), in cached-read tokens so admission prices
+them at the live seat. `funding.read_jobs` takes each run's launching turn
+from `tokens.json` whatever the worker's backend. Reds:
+
+```capture=docs/plan/notes/f941-admission-service/captures/chain-tokens-red.log
+AttributeError: module 'admission_chain' has no attribute 'tokens_per_job'. Did you mean: 'points_per_job'?
+```
+
+```capture=docs/plan/notes/f941-admission-service/captures/chain-measure-red.log
+KeyError: 'chain'
+```
+
+Review and land turns (Hamming's) are not yet linked to the jobs they
+review: a GATE message names no job, so those turns count as unattributed
+until it does. Delegated: none.

@@ -1,0 +1,10 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_summary=detailed //tools/agents:admission_test --test_arg=-k --test_arg=test_measure_cli_reads_linked; Bazel's summary, then lines of its test log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-14T13:10:55-08:00
+---
+//tools/agents:admission_test                                            FAILED in 0.5s
+Executed 1 out of 1 test: 1 fails locally.
+KeyError: 'chain'
+Ran 1 test in 0.011s
+FAILED (errors=1)

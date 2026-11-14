@@ -91,8 +91,12 @@ def read_episodes(sessions, pools_of_model, since, now):
                     if event.get("event") == "start":
                         if active is not None:
                             invalid.add(active["key"])
+                        origins = event.get("origins")
                         active = ({"key": key, "start": seconds,
                                    "last": seconds, "reads": 0, "events": [],
+                                   "origins": [origin for origin in (
+                                       origins if isinstance(origins, list)
+                                       else []) if isinstance(origin, dict)],
                                    "model": model, "backend": backend,
                                    "pools": sorted({pool["name"] for pool in
                                        pools_of_model("claude" if backend ==
@@ -118,7 +122,7 @@ def read_episodes(sessions, pools_of_model, since, now):
                                     "owner": key[2], "pools": active["pools"],
                                     "coordinator_model": model,
                                     "reads": 0, "service_seconds": 0,
-                                    "events": [],
+                                    "events": [], "origins": [],
                                     "started_at": _iso(active["start"]),
                                     "ended_at": _iso(seconds),
                                     "source": source})
@@ -126,6 +130,7 @@ def read_episodes(sessions, pools_of_model, since, now):
                                         or row["coordinator_model"] != model):
                                     invalid.add(key)
                                 row["reads"] += active["reads"]
+                                row["origins"].extend(active["origins"])
                                 row["events"].extend(
                                     (seconds if stamp is None else stamp,
                                      kind, count)
@@ -170,6 +175,31 @@ def rate_logs(episodes):
         for pool in episode["pools"]:
             result.setdefault(pool, {})[source] = episode["events"]
     return result
+
+
+def read_jobs(runs, since):
+    """[{"job", "parent", "owner"}]: each run whose tokens.json names the
+    coordinator turn that launched it, whatever the worker's backend. The
+    mtime only prunes old completed runs; it is no observation time."""
+    found = []
+    try:
+        names = sorted(os.listdir(runs))
+    except OSError:
+        return found
+    for name in names:
+        path = os.path.join(runs, name, "tokens.json")
+        try:
+            if os.path.getmtime(path) < since.timestamp():
+                continue
+            with open(path, encoding="utf-8") as stream:
+                body = json.load(stream)
+        except (OSError, ValueError):
+            continue
+        parent = body.get("coordinator_turn") if isinstance(body, dict) else None
+        if isinstance(parent, str) and parent:
+            found.append({"job": name, "parent": parent,
+                          "owner": body.get("coordinator")})
+    return found
 
 
 def read_workers(runs, pools_of_model, since, now):

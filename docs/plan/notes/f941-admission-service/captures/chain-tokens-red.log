@@ -1,0 +1,10 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_summary=detailed //tools/agents:admission_chain_test; Bazel's summary, then lines of its test log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-14T13:10:10-08:00
+---
+//tools/agents:admission_chain_test                                      FAILED in 0.2s
+Executed 1 out of 1 test: 1 fails locally.
+AttributeError: module 'admission_chain' has no attribute 'tokens_per_job'. Did you mean: 'points_per_job'?
+Ran 21 tests in 0.005s
+FAILED (errors=5)

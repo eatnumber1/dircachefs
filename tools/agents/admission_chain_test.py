@@ -166,5 +166,66 @@ class FundTest(unittest.TestCase):
         self.assertEqual(body["breaches"], [])
 
 
+def turn(ident, owner, reads, origins=()):
+    return {"id": ident, "owner": owner, "reads": reads,
+            "origins": [dict({"sender": None, "turn": None, "job": None},
+                             **origin) for origin in origins],
+            "source": "synthetic " + ident}
+
+
+def run(job, parent, owner):
+    return {"job": job, "parent": parent, "owner": owner}
+
+
+class TokensPerJobTest(unittest.TestCase):
+    """Each coordinator's stamped turns are attributed to the dependent jobs
+    they dispatched, launched or read (Main 392-393)."""
+
+    def test_every_level_of_a_chain_is_charged_per_dependent_job(self):
+        turns = [turn("tb", "brooks", 600),
+                 turn("tg", "gray", 300, [{"sender": "brooks",
+                                           "turn": "tb"}]),
+                 turn("tg-read", "gray", 100, [
+                     {"sender": "gray", "turn": "tg", "job": "run-1"},
+                     {"sender": "gray", "turn": "tg", "job": "run-2"}])]
+        jobs = [run("run-1", "tg", "gray"), run("run-2", "tg", "gray"),
+                run("run-3", "tg", "gray")]
+        body = admission_chain.tokens_per_job(turns, jobs)
+        self.assertEqual(body["brooks"]["tokens_per_job"], 200)
+        # Launch and read turns together, over the three jobs they touched.
+        self.assertEqual(body["gray"]["tokens_per_job"], 400 / 3)
+        self.assertEqual(body["gray"]["jobs"], 3)
+
+    def test_a_turn_linked_to_no_job_is_left_out_and_counted(self):
+        turns = [turn("plan", "gray", 1000), turn("tg", "gray", 300)]
+        body = admission_chain.tokens_per_job(
+            turns, [run("run-1", "tg", "gray")])
+        self.assertEqual(body["gray"]["tokens_per_job"], 300)
+        self.assertEqual(body["gray"]["unattributed_turns"], 1)
+
+    def test_a_follow_up_launch_is_not_credited_to_the_first_launch(self):
+        # tg-read reads run-1 and launches run-2: run-2 is tg-read's job,
+        # not tg's, so tg's cost is not spread over work it did not start.
+        turns = [turn("tg", "gray", 300),
+                 turn("tg-read", "gray", 100, [
+                     {"sender": "gray", "turn": "tg", "job": "run-1"}])]
+        jobs = [run("run-1", "tg", "gray"), run("run-2", "tg-read", "gray")]
+        body = admission_chain.tokens_per_job(turns, jobs)
+        self.assertEqual(body["gray"]["tokens_per_job"], 200)
+
+    def test_a_coordinator_with_no_attributed_job_has_no_measurement(self):
+        body = admission_chain.tokens_per_job(
+            [turn("tb", "brooks", 600)], [])
+        self.assertNotIn("brooks", body)
+
+    def test_a_dispatch_cycle_terminates(self):
+        turns = [turn("a", "brooks", 10, [{"turn": "b"}]),
+                 turn("b", "gray", 10, [{"turn": "a"}])]
+        body = admission_chain.tokens_per_job(
+            turns, [run("run-1", "b", "gray")])
+        self.assertEqual(body["gray"]["tokens_per_job"], 10)
+        self.assertEqual(body["brooks"]["tokens_per_job"], 10)
+
+
 if __name__ == "__main__":
     unittest.main()

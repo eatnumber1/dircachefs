@@ -57,6 +57,8 @@ import admission_reservations  # noqa: E402
 import admission_policy  # noqa: E402
 import admission_dependencies as dependencies  # noqa: E402
 import admission_funding as funding  # noqa: E402
+import admission_chain  # noqa: E402
+import tell  # noqa: E402
 import model_chain  # noqa: E402
 import priority_class  # noqa: E402
 
@@ -879,6 +881,16 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
                 episodes, workers, funding_rates, now,
                 issues=worker_issues + episode_issues)
             body["funding"]["calibration"] = calibration
+            # Tokens per dependent job per coordinator seat (Main 392-393),
+            # named by the roster for the session that paid, not by the
+            # coordinator a turn ran as; priced at the live seat at a check.
+            body["funding"]["chain"] = admission_chain.tokens_per_job(
+                [{"id": episode["id"], "reads": episode["reads"],
+                  "owner": (tell.coordinator_name(episode["state"])
+                            or episode["owner"]),
+                  "origins": episode["origins"],
+                  "source": episode["source"]} for episode in episodes],
+                funding.read_jobs(expand(args.runs), now - MEASURE_SPAN))
             body["funding"]["sources"] = {
                 "history": expand(args.history),
                 "sessions": expand(args.sessions),
