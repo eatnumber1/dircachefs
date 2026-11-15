@@ -117,6 +117,13 @@ if kind == "claude":
         os.unlink(state + ".mark")
     if "--replay-user-messages" in sys.argv:
         emit({"type": "user", "message": {"role": "user", "content": text}})
+    if mode == "rawout":
+        sys.stdout.write("no newline")
+        sys.stdout.flush()
+        sys.exit(0)
+    if mode == "rawerr":
+        sys.stderr.write("no newline")
+        sys.exit(1)
     if mode == "lateerr":
         devnull = os.open(os.devnull, os.O_WRONLY)
         os.dup2(devnull, 1)
@@ -255,6 +262,10 @@ def make_fake(path, kind):
         and writes NAME.idle after it; later turns call no tool;
       noecho (claude): a streamed line is logged and answered but not
         replayed;
+      rawout (claude): after its first event writes "no newline" without a
+        newline, closes and exits 0;
+      rawerr (claude): after its first event writes "no newline" on stderr
+        without a newline and exits 1;
       lateerr (claude): after its read event closes its stdout, waits for
         the release, then writes "late error" on stderr and exits 1.
     A claude fake reads stdin as a stream: each line it reads is also

@@ -536,6 +536,62 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(len(writes), 2)
         self.assertEqual(survived, [True])
 
+    @staticmethod
+    def turn_marks(state):
+        """([(event, returncode)] of the dcfs_turn marks, the lines of
+        STATE.turns.jsonl that are no mark); every mark is a whole line."""
+        marks, others = [], []
+        with open(state + ".turns.jsonl", encoding="utf-8") as f:
+            text = f.read()
+        assert text.endswith("\n"), text
+        for line in text.splitlines():
+            try:
+                event = json.loads(line)
+            except ValueError:
+                event = None
+            if isinstance(event, dict) and event.get("type") == "dcfs_turn":
+                marks.append((event["event"], event.get("returncode")))
+            else:
+                others.append(line)
+        return marks, others
+
+    def run_turn(self, mode, *, raises=False):
+        state, fake = self.coordinator()
+        fixture.set_mode(fake, mode)
+        files = foreman_session.Files(state)
+        with open(state, encoding="utf-8") as f:
+            saved = json.load(f)
+        turn = foreman_session.Turn(files, saved, self.environ,
+                                    {"claude": fake})
+        feed = foreman_session.LiveFeed(files, set(), set())
+        if raises:
+            with unittest.mock.patch.object(
+                    foreman_session.Turn, "stream_event",
+                    side_effect=RuntimeError("boom")):
+                with self.assertRaises(RuntimeError):
+                    turn.run("prompt", "sess-1", None, feed)
+        else:
+            turn.run("prompt", "sess-1", None, feed)
+        return state
+
+    def test_an_unended_last_line_of_stdout_does_not_take_the_end_mark(self):
+        state = self.run_turn("rawout")
+        marks, others = self.turn_marks(state)
+        self.assertEqual(marks, [("start", None), ("end", 0)])
+        self.assertIn("no newline", others)
+
+    def test_an_unended_stderr_does_not_take_the_next_start_mark(self):
+        state = self.run_turn("rawerr")
+        marks, others = self.turn_marks(state)
+        self.assertEqual(marks, [("start", None), ("end", 1)])
+        self.assertEqual(others[-1], "no newline")
+
+    def test_a_turn_that_raises_after_its_start_still_ends_its_record(self):
+        state = self.run_turn("ok", raises=True)
+        marks, _ = self.turn_marks(state)
+        self.assertEqual([event for event, _ in marks], ["start", "end"])
+        self.assertIsNotNone(marks[1][1])
+
     def test_a_turn_that_raises_stops_its_feed(self):
         state, fake = self.coordinator()
         files = foreman_session.Files(state)
@@ -2063,8 +2119,28 @@ class InboxTest(unittest.TestCase):
         (line,) = [
             line for line in fixture.drain_log(state).splitlines()
             if line.startswith("foreman_session: code: ")]
-        self.assertEqual(os.path.realpath(line.split()[-1]),
-                         os.path.realpath(argv[2]))
+        script = os.path.realpath(argv[2])
+        self.assertEqual(os.path.realpath(line.split()[-1]), script)
+        # The copy is its own main, and the code it runs is this tree's.
+        self.assertEqual(liveness_scan.main_copy(argv[2]), script)
+        self.assertEqual(line.split()[2], liveness_scan.code_identity(
+            foreman_session.__file__))
+
+    def test_the_copy_of_the_code_has_what_the_code_reads_beside_it(self):
+        # F967: foreman_session.py, priority_class.py and tell.py read their
+        # files relative to their own place, and each falls back silently
+        # on an OSError.
+        agents = os.path.dirname(fixture.SESSION_PY)
+        root = os.path.dirname(os.path.dirname(agents))
+        for path in (
+                "tools/agents/config/coordinator_roles.toml",
+                "tools/agents/config/priority_classes.toml",
+                "tools/agents/admission.py",
+                "tools/agents/admission_policy.py",
+                "docs/plan/efforts/README.md"):
+            with self.subTest(path):
+                self.assertTrue(os.path.isfile(os.path.join(root, path)),
+                                path)
 
     def test_an_ack_that_fails_is_reported_and_the_turn_runs_on(self):
         state, fake = self.coordinator()
@@ -2096,6 +2172,9 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(send.wait(), 0)
         fixture.wait_drained(state)
         self.assertIn("late error", fixture.drain_log(state))
+        events, lines = self.turn_marks(state)
+        self.assertEqual(events, [("start", None), ("end", 1)])
+        self.assertEqual(lines[-1], "late error")
 
     def test_a_name_given_twice_is_a_reported_bug(self):
         state, fake = self.coordinator()
