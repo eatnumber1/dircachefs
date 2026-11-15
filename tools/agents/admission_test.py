@@ -1098,6 +1098,51 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("concurrency", err)
 
+    def yubaba(self, readings):
+        """Yubaba as the live pools file has it (one slot, metered only by
+        availability marks, no window length set), with `readings`."""
+        with open(self.pools, "a", encoding="utf-8") as f:
+            f.write('\n[[pool]]\nname = "Yubaba"\nkind = "session"\n'
+                    'meter = "availability_mark"\nmark = "yubaba"\n'
+                    'concurrency = 1\nproviders = ["yubaba"]\n')
+        with open(self.history, "w", encoding="utf-8") as f:
+            json.dump(readings, f)
+
+    def test_a_local_pool_is_admitted_under_its_concurrency(self):
+        # Main 485 (F979): a local pool is a zero-length window, so only
+        # its concurrency and marks bind; a reading without a reset, or
+        # none at all, is no reason to refuse.
+        for readings in ([], [reading("Yubaba", 0, 0.0, resets=None)]):
+            with self.subTest(readings=readings):
+                self.yubaba(readings)
+
+                code, out, err = self.run_main(
+                    "--model", "yubaba/c3d-qwen3.8-27b", "--priority", "3")
+
+                self.assertEqual((code, err), (0, ""))
+                self.assertIn("admitted", out)
+
+    def test_a_local_pool_still_refuses_past_its_concurrency(self):
+        self.yubaba([reading("Yubaba", 0, 0.0, resets=None)])
+
+        code, _, err = self.run_main(
+            "--model", "yubaba/c3d-qwen3.8-27b", "--priority", "3",
+            "--running", "yubaba/c3d-qwen3.8-27b")
+
+        self.assertEqual(code, 1)
+        self.assertIn("concurrency", err)
+
+    def test_a_zero_length_window_needs_no_reading(self):
+        with open(self.pools, "a", encoding="utf-8") as f:
+            f.write('\n[[pool]]\nname = "Instant"\nkind = "session"\n'
+                    'meter = "backing"\nwindow_seconds = 0\n'
+                    'providers = ["instant"]\n')
+
+        code, _, err = self.run_main(
+            "--model", "instant/m", "--priority", "3")
+
+        self.assertEqual((code, err), (0, ""))
+
     def test_a_missing_pools_file_is_no_answer_and_refuses(self):
         os.remove(self.pools)
 
