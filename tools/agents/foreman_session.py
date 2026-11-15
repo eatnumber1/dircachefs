@@ -1384,29 +1384,36 @@ class Turn:
                                 "start", origins=self.origins(), **origin))
                             record.flush()
                             started = True
-                            for line in cli.stdout:
-                                record.write(line)
-                                result.output += line
-                                event = parse(line)
-                                if event is None:
-                                    continue
-                                result.events.append(event)
-                                if on_read and not result.read and (
-                                        is_read(event) or (
-                                            feed is not None
-                                            and event.get("type") == "result"
-                                            and not event.get("is_error"))):
-                                    self.acknowledge(result, on_read, feed)
-                                if feed is not None:
-                                    self.stream_event(feed, event)
-                            if not result.output.endswith("\n"):
-                                # A last line the CLI left unended must not
-                                # take the end mark onto it.
-                                record.write("\n")
+                            try:
+                                for line in cli.stdout:
+                                    record.write(line)
+                                    result.output += line
+                                    event = parse(line)
+                                    if event is None:
+                                        continue
+                                    result.events.append(event)
+                                    if on_read and not result.read and (
+                                            is_read(event) or (
+                                                feed is not None
+                                                and event.get("type")
+                                                == "result"
+                                                and not event.get(
+                                                    "is_error"))):
+                                        self.acknowledge(result, on_read,
+                                                         feed)
+                                    if feed is not None:
+                                        self.stream_event(feed, event)
+                            finally:
+                                # A last line the CLI left unended, or an
+                                # unwind in the middle of one, must not take
+                                # the end mark onto its line.
+                                if result.output and not (
+                                        result.output.endswith("\n")):
+                                    record.write("\n")
                         # A CLI may close its stdout and write its error
                         # after, so the error is read once the CLI has
-                        # exited. The record is closed by then (it is the
-                        # CLI's stdout).
+                        # exited. The record, STATE.turns.jsonl, is closed
+                        # at the end of cli.stdout, before cli.wait().
                         cli.wait()
                     except BaseException:
                         # Popen.__exit__ waits for the CLI, which a held

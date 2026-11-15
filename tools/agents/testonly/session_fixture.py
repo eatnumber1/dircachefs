@@ -230,31 +230,38 @@ SESSIONS = {"claude": "sess-1", "agy": "conv-1", "opencode": "ses-1"}
 MODELS = {"claude": "sonnet", "agy": "gemini-3.8-flash-medium",
           "opencode": "opencode/free-model"}
 
-def _copy_of_the_code_under_test():
+def _copy_of_the_code_under_test(agents=None, temp=None):
     """The repository's layout, in part, copied outside every lane:
     tools/agents/foreman_session.py with the sibling modules it imports,
-    admission.py (the stub-less default admission) with those it finds, the
-    config beside them, and
-    docs/plan/efforts/README.md (what the code reads relative to its own
-    place, and falls back from silently when it is missing). A send's
+    admission.py (the default admission) with the modules it imports, the
+    config beside them and docs/plan/efforts/README.md: what the code reads
+    relative to its own place, and falls back from silently when it is
+    missing. A send's
     drainer re-executes the main checkout's copy of the script it runs from
     a lane (foreman_session.main_script), so a change on main failed the
     tests of every other tree (F967); a copy that is no lane's file is its
-    own main. A sibling that foreman_session.py imports and runfiles lack
-    is an error."""
-    agents = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    own main. A module either script imports at its top level that the
+    runfiles lack is an error."""
+    agents = agents or os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__)))
     root = os.path.dirname(os.path.dirname(agents))
-    # TMPDIR may name a directory in a lane (foreman.worker_env).
-    temp = tempfile.gettempdir()
-    outside = None if liveness_scan.main_copy(temp) == os.path.realpath(
-        temp) else "/tmp"
-    copy = tempfile.mkdtemp(prefix="session_code_", dir=outside)
+    # TMPDIR may name a directory in a lane (foreman.worker_env), or the
+    # lane itself, which main_copy leaves as it is: a path below it is
+    # tried, as the copy's own would be.
+    temp = temp or tempfile.gettempdir()
+    outside = None if liveness_scan.main_copy(os.path.join(
+        temp, "session_code")) == os.path.realpath(os.path.join(
+            temp, "session_code")) else "/tmp"
+    copy = tempfile.mkdtemp(prefix="session_code_", dir=outside or temp)
     atexit.register(shutil.rmtree, copy, ignore_errors=True)
-    needed = set(liveness_scan.imported_modules(
-        os.path.join(agents, "foreman_session.py")))
-    modules = needed | set(liveness_scan.imported_modules(
-        os.path.join(agents, "admission.py")))
-    for path in sorted(needed):
+    modules = set()
+    for name in ("foreman_session.py", "admission.py"):
+        if not os.path.exists(os.path.join(agents, name)):
+            raise RuntimeError(f"{name} is not in the runfiles of "
+                               "session_fixture")
+        modules.update(liveness_scan.imported_modules(
+            os.path.join(agents, name)))
+    for path in sorted(modules):
         with open(path, encoding="utf-8") as f:
             tree = ast.parse(f.read())
         for imported in {
@@ -278,10 +285,9 @@ def _copy_of_the_code_under_test():
     for name in sorted(os.listdir(os.path.join(agents, "config"))):
         shutil.copy(os.path.join(agents, "config", name),
                     os.path.join(here, "config"))
-    efforts = os.path.join(root, "docs", "plan", "efforts", "README.md")
-    if os.path.exists(efforts):
-        os.makedirs(os.path.join(copy, "docs", "plan", "efforts"))
-        shutil.copy(efforts, os.path.join(copy, "docs", "plan", "efforts"))
+    os.makedirs(os.path.join(copy, "docs", "plan", "efforts"))
+    shutil.copy(os.path.join(root, "docs", "plan", "efforts", "README.md"),
+                os.path.join(copy, "docs", "plan", "efforts"))
     script = os.path.join(here, "foreman_session.py")
     assert liveness_scan.main_copy(script) == os.path.realpath(script), script
     return script
