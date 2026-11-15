@@ -158,27 +158,125 @@ class TurnTest(unittest.TestCase):
         self.assertEqual(code, 0)
 
 
-class HoldOverPaceTest(unittest.TestCase):
-    """A pool's old `hold_over_pace` key withholds no otherwise-fit work
-    (P1); only the ceiling refuses."""
+class PaceTest(unittest.TestCase):
+    """F976 (temporary, until F971's quota planning lands): a pool with a
+    window of a week or more is paced again, so a job whose draw would put
+    the pool ahead of its line to the reset is refused (russ, 2026-11-14:
+    "Yes, add back pacing until we have quota planning landed. Once that
+    lands we don't need pacing anymore."). The line is the pre-F941 one,
+    the target by the share of the period gone; F941's ceiling still
+    refuses on its own."""
 
-    def admit(self, used, **job):
-        # 48 hours to the reset of a 168-hour week: the old line was
+    def admit(self, used, pool=None, hours_left=48, **job):
+        # 48 hours to the reset of a 168-hour week: the line is
         # 95 * 120 / 168 = 67.857.
-        pool = weekly("Gemini week", hold_over_pace=True)
-        history = [reading("Gemini week", 1, used),
-                   reading("Gemini week", 0, used)]
+        pool = pool or weekly("Gemini week")
+        resets = (NOW + datetime.timedelta(hours=hours_left)).strftime(
+            "%Y-%m-%dT%H:%M:%SZ")
+        history = [reading(pool["name"], 1, used, resets),
+                   reading(pool["name"], 0, used, resets)]
         return admission.admit(
             pool, history, dict({"priority": 3}, **job), [], [], NOW)
 
-    def test_fit_work_on_either_side_of_the_old_line_is_admitted(self):
-        for used in (60.0, 69.0):
-            for deciding in (False, True):
-                self.assertTrue(self.admit(used, deciding=deciding).admitted,
-                                (used, deciding))
+    def test_tonights_gemini_week_is_refused_ahead_of_its_line(self):
+        # Main 458-459: the Gemini week went 66% to 88% in about 50 minutes
+        # with six days left; its line then is 95 * 24 / 168 = 13.6.
+        decision = self.admit(88.0, hours_left=144)
+        self.assertFalse(decision.admitted)
+        self.assertIn("Gemini week", decision.reason)
+        self.assertIn("pace line of 13.6%", decision.reason)
+        self.assertIn("until F971", decision.reason)
+
+    def test_a_week_behind_its_line_admits(self):
+        self.assertTrue(self.admit(60.0).admitted)
+
+    def test_the_jobs_draw_is_counted_against_the_line(self):
+        self.assertFalse(self.admit(66.0, cost_bound_points=2.0).admitted)
+        self.assertTrue(self.admit(66.0, cost_bound_points=1.0).admitted)
+
+    def test_points_held_for_other_jobs_are_counted_too(self):
+        decision = self.admit(66.0, reserved_points={"Gemini week": 2.0})
+        self.assertFalse(decision.admitted)
+        self.assertIn("2.00 reserved", decision.reason)
+
+    def test_the_old_hold_over_pace_key_changes_nothing(self):
+        pool = weekly("Gemini week", hold_over_pace=False)
+        self.assertFalse(self.admit(69.0, pool=pool).admitted)
+
+    def test_a_five_hour_window_is_not_paced(self):
+        pool = {"name": "Gemini five-hour", "kind": "session"}
+        self.assertTrue(self.admit(90.0, pool=pool, hours_left=4).admitted)
+
+    def test_a_daily_pool_is_not_paced(self):
+        # Half of its day gone, it would be ahead of a line at 47.5.
+        pool = {"name": "OpenCode free tier", "kind": "daily",
+                "period_hours": 24}
+        self.assertTrue(self.admit(60.0, pool=pool, hours_left=12).admitted)
+
+    def test_a_purchased_credit_is_not_paced(self):
+        # docs/rules/process/non-perishable-credits.md: the API credit is
+        # bought, not perishable; its ceiling still binds.
+        pool = {"name": "Anthropic API credit", "kind": "monthly",
+                "target": 95, "providers": ["api"]}
+        self.assertTrue(self.admit(50.0, pool=pool,
+                                   hours_left=360).admitted)
+
+    def test_a_month_is_paced_over_its_window(self):
+        # Half of a 30-day window gone: the line is 47.5.
+        pool = {"name": "Ollama Pro month", "kind": "monthly", "target": 95,
+                "window_days": 30}
+        self.assertFalse(self.admit(50.0, pool=pool,
+                                    hours_left=360).admitted)
+        self.assertTrue(self.admit(45.0, pool=pool, hours_left=360).admitted)
+
+    def test_period_hours_sets_the_length_of_the_line(self):
+        pool = weekly("Gemini week", period_hours=96)
+        # 48 of 96 hours left: the line is 47.5.
+        self.assertFalse(self.admit(50.0, pool=pool).admitted)
+
+    def test_the_thursday_ramp_is_not_paced(self):
+        # In the ramp's last 24 hours the ceiling is 99 (russ, 2026-10-18,
+        # "ramp up spend on Thursday"); the line at 12 hours left is 88.2.
+        pool = weekly("Claude week", ramp_hours=24, ramp_target=99)
+        self.assertTrue(self.admit(92.0, pool=pool, hours_left=12).admitted)
+
+    def test_a_deciding_review_of_class_1_is_not_paced(self):
+        # As before F941: a deciding review of class 1 (or of no class)
+        # gates a landing; one of class 2 or 3 is paced.
+        self.assertTrue(self.admit(69.0, deciding=True).admitted)
+        self.assertTrue(self.admit(69.0, deciding=True, **{"class": 1})
+                        .admitted)
+        self.assertFalse(self.admit(69.0, deciding=True, **{"class": 3})
+                         .admitted)
 
     def test_the_ceiling_still_refuses(self):
-        self.assertFalse(self.admit(95.0, deciding=True).admitted)
+        decision = self.admit(95.0, deciding=True)
+        self.assertFalse(decision.admitted)
+        self.assertIn("ceiling", decision.reason)
+
+    def test_check_refuses_a_job_ahead_of_the_line_as_capacity(self):
+        # Exit 1, a capacity refusal: foreman defers the launch.
+        argv = ["check", "--pool", "Gemini week", "--priority", "3",
+                "--cost-bound-points", "0"]
+        resets = (NOW + datetime.timedelta(hours=144)).strftime(
+            "%Y-%m-%dT%H:%M:%SZ")
+        with tempfile.TemporaryDirectory() as root:
+            pools = os.path.join(root, "pools.toml")
+            with open(pools, "w", encoding="utf-8") as f:
+                f.write('[[pool]]\nname = "Gemini week"\nkind = "weekly"\n'
+                        'target = 95\n')
+            history = os.path.join(root, "history.json")
+            with open(history, "w", encoding="utf-8") as f:
+                json.dump([reading("Gemini week", 1, 66.0, resets),
+                           reading("Gemini week", 0, 88.0, resets)], f)
+            err = io.StringIO()
+            code = admission.main(
+                argv + ["--pools", pools, "--history", history, "--now",
+                        "2026-11-04T12:00:00Z", "--reservations",
+                        os.path.join(root, "reservations.json")],
+                io.StringIO(), err)
+        self.assertEqual(code, 1)
+        self.assertIn("pace line", err.getvalue())
 
 
 class PriorityClassTest(unittest.TestCase):
@@ -446,14 +544,16 @@ class AgyRoutesTest(unittest.TestCase):
         self.assertEqual(self.names("claude-opus-5-5"), [])
         self.assertEqual(self.names("ollama-cloud/gemini-x"), [])
 
-    def test_a_hot_gemini_burn_does_not_withhold_fit_work(self):
+    def test_a_hot_gemini_week_ahead_of_its_line_is_paced(self):
+        # F976: at 26 with 9 of 168 hours gone, the line is 5.1.
         decision = self.admit("agy/gemini-3.8-flash-high", self.HOT)
 
-        self.assertTrue(decision.admitted)
+        self.assertFalse(decision.admitted)
+        self.assertIn("pace line", decision.reason)
 
     def test_a_hot_gemini_week_does_not_refuse_a_claude_job_of_agy(self):
-        cold = [reading("agy Claude/GPT week", 1, 10.0, self.RESETS),
-                reading("agy Claude/GPT week", 0, 10.0, self.RESETS)]
+        cold = [reading("agy Claude/GPT week", 1, 2.0, self.RESETS),
+                reading("agy Claude/GPT week", 0, 2.0, self.RESETS)]
 
         self.assertTrue(self.admit("agy/gpt-oss-120b-medium",
                                    self.HOT + cold).admitted)
@@ -521,7 +621,7 @@ class AgyRoutesTest(unittest.TestCase):
         self.assertFalse(decision.admitted)
         self.assertIn("concurrency", decision.reason)
 
-    def test_main_admits_a_hot_pool_with_or_without_deciding(self):
+    def test_main_paces_a_hot_pool_but_not_a_deciding_review(self):
         with tempfile.TemporaryDirectory() as tmp:
             pools = os.path.join(tmp, "pools.toml")
             history = os.path.join(tmp, "history.json")
@@ -537,8 +637,8 @@ class AgyRoutesTest(unittest.TestCase):
                     "--availability", os.path.join(tmp, "marks.json"),
                     "--now", "2026-11-04T12:00:00Z"]
             refused = io.StringIO()
-            self.assertEqual(admission.main(argv, io.StringIO(), refused), 0)
-            self.assertEqual(refused.getvalue(), "")
+            self.assertEqual(admission.main(argv, io.StringIO(), refused), 1)
+            self.assertIn("pace line", refused.getvalue())
             self.assertEqual(admission.main(
                 argv + ["--deciding"], io.StringIO(), io.StringIO()), 0)
 
