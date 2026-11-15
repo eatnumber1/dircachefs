@@ -1321,6 +1321,135 @@ class MainTranscriptTest(unittest.TestCase):
             self.assertEqual(body["messages"], 2)
             self.assertEqual(body["source"], directory)
 
+    def write(self, path, entries, mode="w"):
+        with open(path, mode, encoding="utf-8") as stream:
+            stream.write("".join(json.dumps(item) + "\n" for item in entries))
+
+    def large(self, path, count=20000):
+        """`count` old messages, outside a 100-second span, then two in it:
+        Main's transcript reached 1.34 GB (Main 469)."""
+        self.write(path, [self.entry("old%d" % index, -100000 + index, 1)
+                          for index in range(count)]
+                   + [self.entry("m1", -50, 100), self.entry("m2", -10, 40)])
+
+    def read(self, directory, state, now=NOW):
+        return admission.funding.read_main(
+            directory, now - datetime.timedelta(seconds=100), now,
+            state=state)
+
+    def test_an_appended_message_reads_only_the_appended_bytes(self):
+        # Main 469: the dashboard re-read Main's whole transcript at every
+        # refresh, under the dashboard lock; it must read only what grew.
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "session.jsonl")
+            state = os.path.join(directory, "offsets.json")
+            self.large(path)
+            self.assertEqual(self.read(directory, state)["reads"], 140)
+            before = os.path.getsize(path)
+            self.write(path, [self.entry("m3", -5, 2)], mode="a")
+            body = self.read(directory, state)
+            self.assertEqual(body["reads"], 142)
+            self.assertEqual(body["messages"], 3)
+            self.assertEqual(body["read_bytes"], os.path.getsize(path) - before)
+
+    def test_the_first_read_skips_what_is_before_the_span(self):
+        # With no saved offset, only the span's end of the file is parsed.
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "session.jsonl")
+            self.large(path)
+            body = self.read(directory, os.path.join(directory, "offsets.json"))
+            self.assertEqual(body["reads"], 140)
+            self.assertLess(body["read_bytes"], os.path.getsize(path) // 100)
+
+    def test_the_saved_offset_holds_no_partial_line(self):
+        # A message half written at one read is read whole at the next.
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "session.jsonl")
+            state = os.path.join(directory, "offsets.json")
+            self.write(path, [self.entry("m1", -50, 100)])
+            line = json.dumps(self.entry("m2", -10, 40)) + "\n"
+            with open(path, "a", encoding="utf-8") as stream:
+                stream.write(line[:20])
+            self.assertEqual(self.read(directory, state)["reads"], 100)
+            with open(path, "a", encoding="utf-8") as stream:
+                stream.write(line[20:])
+            self.assertEqual(self.read(directory, state)["reads"], 140)
+
+    def test_a_replaced_transcript_is_read_again_from_the_span_start(self):
+        # Hamming, F978 Carbon seat f978b (message 482): a new inode alone,
+        # its file no shorter than the saved offset, is a new file. A
+        # second link keeps the old inode live, so it is not reused.
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "session.jsonl")
+            state = os.path.join(directory, "offsets.json")
+            self.large(path, count=50)
+            self.assertEqual(self.read(directory, state)["reads"], 140)
+            os.link(path, path + ".old")
+            os.unlink(path)
+            # Longer than the old file, and with none of its messages.
+            self.write(path, [self.entry("new%d" % index, -100000 + index, 1)
+                              for index in range(80)]
+                       + [self.entry("n1", -20, 5)])
+            self.assertGreater(os.path.getsize(path),
+                               os.path.getsize(path + ".old"))
+            body = self.read(directory, state)
+            self.assertEqual((body["reads"], body["messages"]), (5, 1))
+
+    def test_a_transcript_cut_short_in_place_is_read_again(self):
+        # The same inode, shorter than the saved offset: rewritten in place.
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "session.jsonl")
+            state = os.path.join(directory, "offsets.json")
+            self.large(path, count=50)
+            self.assertEqual(self.read(directory, state)["reads"], 140)
+            inode = os.stat(path).st_ino
+            self.write(path, [self.entry("n1", -20, 5)])
+            self.assertEqual(os.stat(path).st_ino, inode)
+            body = self.read(directory, state)
+            self.assertEqual((body["reads"], body["messages"]), (5, 1))
+            self.assertEqual(body["read_bytes"], os.path.getsize(path))
+
+    def test_messages_leave_the_span_as_it_moves(self):
+        # Saved messages are summed by the span of each read, not kept whole;
+        # one stamped after `now` is kept for a later read (message 482).
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "session.jsonl")
+            state = os.path.join(directory, "offsets.json")
+            self.write(path, [self.entry("m1", -50, 100),
+                              self.entry("m2", -10, 40),
+                              self.entry("m3", 20, 9)])
+            self.assertEqual(self.read(directory, state)["reads"], 140)
+            later = NOW + datetime.timedelta(seconds=60)
+            body = self.read(directory, state, now=later)
+            self.assertEqual((body["reads"], body["read_bytes"]), (49, 0))
+
+    def test_an_earlier_span_is_read_again_from_its_start(self):
+        # Not from byte 0: the bisection skips what is before the span.
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "session.jsonl")
+            state = os.path.join(directory, "offsets.json")
+            self.large(path)
+            later = NOW + datetime.timedelta(seconds=60)
+            self.assertEqual(self.read(directory, state, now=later)["reads"],
+                             40)
+            body = self.read(directory, state)
+            self.assertEqual(body["reads"], 140)
+            self.assertLess(body["read_bytes"], os.path.getsize(path) // 100)
+
+    def test_a_line_written_out_of_order_is_still_in_the_span(self):
+        # Claude Code's transcripts step back in time: up to 262 s in the
+        # ones measured (transcript-inversions.log). A message in the span
+        # written before an older line is still found by the bisection.
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "session.jsonl")
+            self.write(path, [self.entry("old%d" % index, -100000 + index, 1)
+                              for index in range(20000)]
+                       + [self.entry("early", -50, 100),
+                          self.entry("older", -350, 7),
+                          self.entry("m2", -10, 40)])
+            body = self.read(directory, os.path.join(directory, "offsets.json"))
+            self.assertEqual((body["reads"], body["messages"]), (140, 2))
+
     def test_an_unreadable_transcript_directory_is_unknown(self):
         with tempfile.TemporaryDirectory() as directory:
             body = admission.funding.read_main(
@@ -1533,6 +1662,12 @@ class FundingMeasurementTest(unittest.TestCase):
             # started through the coordinator's turn.
             chain = body["funding"]["chain"]["main"]
             self.assertEqual((chain["tokens_per_job"], chain["jobs"]), (500, 1))
+            # Main 469: where Main's transcripts were read to is saved beside
+            # the measurements, so the next refresh reads only what grew.
+            offsets = json.loads(
+                (root / "main_transcript_offsets.json").read_text())
+            self.assertEqual(list(offsets["files"]),
+                             [str(transcripts / "main.jsonl")])
 
 
 if __name__ == "__main__":
