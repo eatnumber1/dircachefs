@@ -1383,17 +1383,17 @@ the benchmark checks its cost, and the result goes in a note under
   `2`. Ordering cannot help: each btrfs directory `fsync` syncs the log tree.
   Spreading is rejected (Brooks, 2026-11-14, with Main): fsyncing at most `K`
   directories a period lets the dirty set, and so recovery, grow without
-  bound under sustained mutation. **25.28f.2** gathers the evidence for a
-  third arm, C: on btrfs the periodic sync point commits the running
-  transaction (`BTRFS_IOC_START_SYNC`, then `BTRFS_IOC_WAIT_SYNC`) and clears
-  every dirty mark the commit covers. It reads the kernel source for whether that commit
+  bound under sustained mutation. **25.28f.2** gathers the evidence for a third
+  arm, C: on btrfs the periodic sync point commits the running transaction
+  (`BTRFS_IOC_START_SYNC`, then `BTRFS_IOC_WAIT_SYNC`) and clears every dirty
+  mark the commit covers. It reads the kernel source for whether that commit
   writes back unrelated client data without `flushoncommit`, and counts arm C
   exactly at `N` = 1, 100 and 10,000. A transaction commit is filesystem-wide,
   so adopting arm C departs from russ's words ("sync the database, not the
-  filesystem") while keeping their reason; btrfs commits on its own every
-  30 s (`fs/btrfs/fs.h:307`, `BTRFS_DEFAULT_COMMIT_INTERVAL`, Linux v6.18),
-  so arm C is an early commit the backing makes anyway. The decision is
-  russ's, put to him with 25.28f.2's counts and citations.
+  filesystem") while keeping their reason; btrfs commits on its own every 30 s
+  (`fs/btrfs/fs.h:307`, `BTRFS_DEFAULT_COMMIT_INTERVAL`, Linux v6.18), so arm C
+  is an early commit the backing makes anyway. The decision is russ's, put to
+  him with 25.28f.2's counts and citations.
 - **Decided: arm C on btrfs** (russ, 2026-11-14, choosing "Arm C on btrfs"
   over keeping arm A everywhere and over arm A with C past a threshold).
   25.28f.2 measured it (`docs/plan/notes/sync-point-cost-2026-11-10.md`,
