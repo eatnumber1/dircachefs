@@ -1,0 +1,16 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=short --nocache_test_results //formal:admission_reservation_ledger_test //formal:admission_reservation_ledger_zero_test //formal:admission_reservation_ledger_unit_test //formal:admission_reservation_ledger_unknown_test //formal:admission_reservation_ledger_unknown_zero_test //formal:known_bug_admission_reservation_expired_test //formal:known_bug_admission_reservation_newer_test //formal:known_bug_admission_reservation_unknown_test //formal:known_bug_admission_reservation_stale_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-15T06:03:41Z
+---
+//formal:admission_reservation_ledger_test                               PASSED in 2.7s
+//formal:admission_reservation_ledger_unit_test                          PASSED in 2.6s
+//formal:admission_reservation_ledger_unknown_test                       PASSED in 2.8s
+//formal:admission_reservation_ledger_unknown_zero_test                  PASSED in 2.4s
+//formal:admission_reservation_ledger_zero_test                          PASSED in 2.3s
+//formal:known_bug_admission_reservation_expired_test                    PASSED in 2.1s
+//formal:known_bug_admission_reservation_newer_test                      PASSED in 3.1s
+//formal:known_bug_admission_reservation_stale_test                      PASSED in 2.6s
+//formal:known_bug_admission_reservation_unknown_test                    PASSED in 2.5s
+
+Executed 9 out of 9 tests: 9 tests pass.

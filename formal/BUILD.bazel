@@ -252,6 +252,17 @@ tlc_test(
 )
 
 tlc_test(
+    name = "known_bug_admission_reservation_stale_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_reservation_stale.cfg",
+    spec = "MC_admission_reservation_ledger.tla",
+    srcs = ["admission_reservation_ledger.tla"],
+    expect_violation = "Invariant StaleMeterRefuses is violated",
+)
+
+tlc_test(
     name = "known_bug_admission_reservation_newer_test",
     resources = "small",
     size = "small",

@@ -83,6 +83,27 @@ could settle a charge sooner; F983 (Main 491) ends it for a completed
 charge an assumed hour after completion where no valid coverage entry
 names the pool.
 
+## A reset with no reading since
+
+F966 (Main 448): at a reset the meter starts again at zero, and what was
+charged since is held in the ledger, so the new window's use is known
+before the next reading. `unread` counts the resets since the last
+`ReadMeter`, up to 2. `ResetDoesNotRefuse` checks that a known-cost job
+that fits is admitted while one reset is unread; `MissingCostDoesNotRefuse`
+holds there too. Policy `refuse-expired`, production before F966, refuses
+from the first unread reset (`known_bugs/admission_reservation_expired.cfg`).
+
+Two unread resets are a whole window with no reading: the meter is stale,
+and `admission.new_window_readings` leaves it as no answer, as it does a
+window of unknown length. `StaleMeterRefuses` checks that no job is
+admitted then. Policy `admit-stale` is the model before Hamming's review of
+F966, whose boolean `expired` admitted across any number of unread resets
+(`known_bugs/admission_reservation_stale.cfg`):
+
+```capture=docs/plan/notes/f966-stale-session-reset/captures/stale-meter-counterexample.log
+Error: Invariant StaleMeterRefuses is violated.
+```
+
 ## Missing-cost conservation correction
 
 `UnknownJobs` explicitly names jobs without a usable cost envelope. Their

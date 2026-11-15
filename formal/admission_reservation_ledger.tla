@@ -4,14 +4,16 @@
 (* launch, as in the quota reference; spend after reset is outside that  *)
 (* abstraction and needs a new-window charge in a streaming-cost model.  *)
 (* At a reset the new window's use is what was charged since (Main 448): *)
-(* `expired` marks a reading of the ended window until the next one, and *)
-(* Policy "refuse-expired", production before F966, refuses meanwhile.   *)
+(* `unread` counts the resets since the last reading, up to 2. Policy    *)
+(* "refuse-expired", production before F966, refuses from the first. A   *)
+(* reset a whole window ago or more (2) is a stale meter, which every    *)
+(* policy refuses but "admit-stale", F966's model before Hamming's B2.   *)
 EXTENDS Naturals, Integers, FiniteSets, TLC
 CONSTANTS Jobs, Cost, Ceiling, WindowLength, Horizon, Policy, UnknownJobs
 VARIABLES now, meter, actual, held, charged, completed, events, unbounded,
-          expired
+          unread
 vars == <<now, meter, actual, held, charged, completed, events, unbounded,
-          expired>>
+          unread>>
 ASSUME /\ IsFiniteSet(Jobs) /\ Cost \in [Jobs -> Nat]
        /\ Ceiling \in Nat /\ WindowLength \in Nat /\ Horizon \in Nat
        /\ UnknownJobs \subseteq Jobs
@@ -21,10 +23,11 @@ Sum(jobs) == IF jobs = {} THEN 0 ELSE
 Period == IF WindowLength = 0 THEN 1 ELSE WindowLength
 Init == /\ now = 0 /\ meter = 0 /\ actual = 0
         /\ held = {} /\ charged = {} /\ completed = {} /\ events = {}
-        /\ unbounded = {} /\ expired = FALSE
+        /\ unbounded = {} /\ unread = 0
 Reserve(job) ==
     /\ job \in Jobs \ charged
-    /\ ~(Policy = "refuse-expired" /\ expired)
+    /\ ~(Policy = "refuse-expired" /\ unread > 0)
+    /\ (Policy = "admit-stale" \/ unread < 2)
     /\ IF job \in UnknownJobs THEN
         /\ Policy # "refuse-unknown"
         /\ meter + Sum(held) < Ceiling
@@ -40,43 +43,48 @@ Reserve(job) ==
     (* Zero-window opportunities have no retained escrow. Their physical *)
     (* fit is checked at the instant, not from a stale prior opportunity. *)
     /\ meter' = IF WindowLength = 0 THEN actual' ELSE meter
-    /\ UNCHANGED <<now, completed, expired>>
+    /\ UNCHANGED <<now, completed, unread>>
 Complete(job) ==
     /\ job \in charged \ completed
     /\ completed' = completed \cup {job}
     /\ UNCHANGED <<now, meter, actual, held, charged, events, unbounded,
-                   expired>>
+                   unread>>
 ReadMeter ==
     /\ WindowLength > 0
     /\ meter' \in meter..actual
     /\ held' = IF Policy = "trust-newer" THEN held \ completed ELSE held
-    /\ expired' = FALSE
+    /\ unread' = 0
     /\ UNCHANGED <<now, actual, charged, completed, events, unbounded>>
 Tick ==
     /\ now < Horizon /\ now' = now + 1
     /\ IF now' % Period = 0 THEN
         /\ actual' = 0 /\ meter' = 0 /\ held' = {}
         /\ charged' = {} /\ completed' = {}
-        /\ expired' = (WindowLength > 0)
-       ELSE UNCHANGED <<actual, meter, held, charged, completed, expired>>
+        /\ unread' = IF WindowLength > 0 /\ unread < 2 THEN unread + 1
+                      ELSE unread
+       ELSE UNCHANGED <<actual, meter, held, charged, completed, unread>>
     /\ UNCHANGED <<events, unbounded>>
 Next == Tick \/ ReadMeter \/ \E job \in Jobs : Reserve(job) \/ Complete(job)
 Spec == Init /\ [][Next]_vars /\ WF_vars(Tick)
 TypeOK == /\ now \in 0..Horizon /\ meter \in Nat /\ actual \in Nat
           /\ held \subseteq Jobs /\ charged \subseteq Jobs
           /\ completed \subseteq Jobs /\ events \subseteq Jobs
-          /\ unbounded \subseteq UnknownJobs /\ expired \in BOOLEAN
+          /\ unbounded \subseteq UnknownJobs /\ unread \in 0..2
 CeilingSafe == actual <= Ceiling
 UncertainHeld == WindowLength > 0 => held = charged \ UnknownJobs
 ZeroHoldsNothing == WindowLength = 0 => held = {}
 Reported == held \subseteq events
 UnboundedReported == charged \cap UnknownJobs \subseteq unbounded
 MissingCostDoesNotRefuse == \A job \in UnknownJobs \ charged :
-    meter + Sum(held) < Ceiling => ENABLED Reserve(job)
+    unread < 2 /\ meter + Sum(held) < Ceiling => ENABLED Reserve(job)
 (* A known-cost job that fits is admitted, between a reset and the next  *)
-(* reading too.                                                          *)
+(* reading too, unless a whole window passed with no reading.            *)
 ResetDoesNotRefuse == \A job \in (Jobs \ charged) \ UnknownJobs :
-    meter + Sum(held) + Cost[job] <= Ceiling => ENABLED Reserve(job)
+    unread < 2 /\ meter + Sum(held) + Cost[job] <= Ceiling
+        => ENABLED Reserve(job)
+(* A meter with no reading for a whole window is no answer, as in        *)
+(* admission.new_window_readings: no job is admitted on it.              *)
+StaleMeterRefuses == unread = 2 => \A job \in Jobs : ~ENABLED Reserve(job)
 ConditionalCeilingSafe == charged \cap UnknownJobs = {} => CeilingSafe
 TimeProgress == <> (now = Horizon)
 =======================================================================
