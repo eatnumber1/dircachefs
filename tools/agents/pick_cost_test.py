@@ -297,7 +297,7 @@ class TieTest(unittest.TestCase):
         self.assertEqual(choice.entry, "a")
 
     def test_the_two_tie_breaks_may_be_swapped(self):
-        # Main 433: steps (3) and (4) stay separate so that russ may swap
+        # Main 432: steps (3) and (4) stay separate so that russ may swap
         # them; TIE_BREAKS is their order.
         self.assertEqual(pick_cost.TIE_BREAKS, ("window_end", "service"))
         swapped = tuple(reversed(pick_cost.TIE_BREAKS))

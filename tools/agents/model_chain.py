@@ -1432,7 +1432,8 @@ def main(
     codex_meter.CodexStatus or raises CodexMeterError. `cloudflare_meter`
     returns a cloudflare_meter.Status or raises CloudflareMeterError; by
     default it reads the Workers AI meter with the config under $HOME.
-    `admission_view` is cmd_pick's; by default default_admission_view.
+    `admission_view` is the admission view cmd_pick asks; by default
+    default_admission_view.
     """
     out = stdout or sys.stdout
     err = stderr or sys.stderr

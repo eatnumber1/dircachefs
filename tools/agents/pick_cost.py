@@ -42,7 +42,7 @@ Choice = collections.namedtuple("Choice", ["entry", "why", "rows"])
 PRICE_PER_USD = "pp per usd"
 NO_DATA = "no cost data for this entry"
 NO_FIGURE = "no usable figure"
-# The order of the tie-breaks after the loss: Main 433 keeps them separate so
+# The order of the tie-breaks after the loss: Main 432 keeps them separate so
 # that russ may swap them.
 TIE_BREAKS = ("window_end", "service")
 TIE_TEXT = {"window_end": "its window ends first",
