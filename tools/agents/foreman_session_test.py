@@ -2052,6 +2052,20 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(fixture.drain_log(state), log)
         self.assertEqual(len(fixture.calls(fake)), 1)
 
+    def test_the_drainer_of_a_send_runs_the_code_under_test_not_mains(self):
+        # F967: a send run from a lane started a drainer that re-executed
+        # the main checkout's copy (reload_from_main), so a change to main
+        # broke tests of this tree (its admit call vs the admit stub).
+        state, fake = self.coordinator()
+        argv = fixture.session_argv(state, fake, "m1")
+        self.assertEqual(self.send(state, fake, "m1").returncode, 0)
+        fixture.wait_drained(state)
+        (line,) = [
+            line for line in fixture.drain_log(state).splitlines()
+            if line.startswith("foreman_session: code: ")]
+        self.assertEqual(os.path.realpath(line.split()[-1]),
+                         os.path.realpath(argv[2]))
+
     def test_an_ack_that_fails_is_reported_and_the_turn_runs_on(self):
         state, fake = self.coordinator()
         fixture.set_mode(fake, "unmark")
