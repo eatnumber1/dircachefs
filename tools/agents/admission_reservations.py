@@ -112,9 +112,9 @@ def measured_coverage(body, pool, now):
 # beside the meter, and on 2026-11-15 38 of them (49.03 points) refused
 # every Claude turn for six hours. An hour is 60 times the one lag measured
 # (ChatGPT Plus, under a minute: F949) and about four of the dashboard's
-# readings, some 15 minutes apart; the Claude meters' lag is not measured (their turn
-# logs carry no timestamps), so a slower meter can overspend by the
-# charges released early (formal/admission_reservation_release.tla).
+# readings, some 15 minutes apart; the Claude meters' lag is not measured
+# (their turn logs carry no timestamps), so a slower meter can overspend by
+# the charges released early (formal/admission_reservation_release.tla).
 UNMEASURED_LAG_SECONDS = 3600
 UNMEASURED_COVERAGE = {
     "lag_seconds": UNMEASURED_LAG_SECONDS,
