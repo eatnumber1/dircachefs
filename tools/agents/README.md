@@ -1622,18 +1622,25 @@ A record's buckets (F974) are the pools admission charges its entries to
 (`admission.pools_of` over admission's pools file, `DCFS_POOLS`), so pools
 drawn together block together: agy's Flash and Carbon share the Gemini week
 and five-hour pools, and an agy Opus launch, of the Claude/GPT pools, does
-not hold them. An entry no pool charges keeps its provider's turn, as do all
-entries when the pools file cannot be read (said on stderr). The sweep keeps
-on a record what it read of admission's inputs for its buckets when it tried
-it (`bucket_state`: each pool's table, its latest reading's use and reset and
-whether the reset has passed, and the reservations charged to it, from
-`pools_history.json` and `admission_reservations.json`). A record refused
-since with that unchanged gives up its turn: it is tried after the other
-records, `unchanged` when one of them took its bucket, and still tried when
-none did, since a paced pool's line moves with time alone. A bucket that is
-no pool, or a history or ledger that cannot be read, gives no state, and the
-record is tried in its turn. `screen_driver.py`'s wait behind the deferred
-launches uses the same buckets.
+not hold them. An entry no pool charges keeps its provider's turn. When the
+pools file cannot be read, or holds tables its readers cannot index (each
+`[[pool]]` needs a string `name`, and `routes` and `providers` are lists of
+strings), admission refuses every launch as no answer, so the sweep starts
+nothing and exits 1, said on stderr. The sweep keeps on a record what it read
+of admission's inputs for its buckets when it tried it (`bucket_state`, from
+`pools_history.json` and `admission_reservations.json`): each pool's table;
+its latest reading's use and reset, whether the reset has passed and whether
+the reading is within admission's day (`STALE`), and the reading's time
+while a charge to the pool has completed (a newer reading may release it);
+and the reservations charged to it, with whether each one's window has
+ended. A record refused since with that unchanged gives up its turn: it is
+tried after the other records, `unchanged` when one of them took its bucket,
+and still tried when none did, since a paced pool's line moves with time
+alone. Such records are tried the one refused longest ago first, so each has
+its turn in rotation. A bucket that is no pool, or a history or ledger that
+cannot be read, gives no state, and the record is tried in its turn.
+`screen_driver.py`'s wait behind the deferred launches uses the same
+buckets; without the pools file its launch fails.
 
 The sweep is run by
 `dashboard_lanes.py sweep-deferred`, which the `ExecStartPost` of

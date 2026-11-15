@@ -383,7 +383,8 @@ def read_pools(path):
     """The [[pool]] tables of the pools file, over the seed's. A named file
     that does not exist or cannot be read is an InputError, which main
     answers with a refusal: a wrong DCFS_POOLS would otherwise turn off every
-    limit. Only the default file may be missing (the seed then stands)."""
+    limit. Only the default file may be missing (the seed then stands).
+    Tables its readers cannot index are an InputError too (pool_table)."""
     real = expand(path)
     try:
         if real is None:
@@ -393,9 +394,24 @@ def read_pools(path):
             seed, real, expand(DEFAULT_POOLS)).get("pool", [])
         with open(seed, "rb") as f:
             seeded = tomllib.load(f).get("pool", [])
+        if not isinstance(pools, list) or not all(
+                pool_table(pool) for pool in pools):
+            raise ValueError("[[pool]] is not a list of tables, each with a "
+                             "string name and lists of strings for routes "
+                             "and providers")
     except (OSError, ValueError) as error:
         raise InputError("pools file", error) from error
     return seed_ramps(pools, seeded)
+
+
+def pool_table(pool):
+    """Whether `pool` is a [[pool]] table the readers can index: a table
+    with a string name, whose routes and providers, where given, are lists
+    of strings (pools_of, deferred_launch.buckets_of)."""
+    return (isinstance(pool, dict) and isinstance(pool.get("name"), str)
+            and all(isinstance(pool.get(key, []), list)
+                    and all(isinstance(item, str) for item in pool.get(key, []))
+                    for key in ("routes", "providers")))
 
 
 RAMP_KEYS = ("ramp_hours", "ramp_target")

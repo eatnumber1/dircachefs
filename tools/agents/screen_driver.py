@@ -1209,7 +1209,8 @@ def chain_launcher(tools, entry, tag, flags, wake_cmd, deferred_dir=None):
     without asking foreman: a pool that frees between two sweeps would
     otherwise admit the unit ahead of the launch that waited. The record
     is foreman's (deferred_launch.defer), and the sweep runs it with
-    --detach.
+    --detach. Without admission's pools file the launch fails, said in
+    its launch.log.
     Returns "started", "deferred" or "failed".
     """
     foreman = os.path.join(tools, "tools", "agents", "foreman.py")
@@ -1224,8 +1225,14 @@ def chain_launcher(tools, entry, tag, flags, wake_cmd, deferred_dir=None):
                 "--parent", "F158", "--out", out,
                 "--wake-cmd", shlex.join(wake_cmd)]
         # The sweep's key (F974): the quota buckets of admission's pools,
-        # read now as the sweep reads them.
-        pools = deferred_launch.admission_pools(sys.stderr)
+        # read now as the sweep reads them. Without them admission refuses
+        # the run as no answer, and the sweep starts nothing: it fails.
+        said = io.StringIO()
+        pools = deferred_launch.admission_pools(said)
+        if pools is None:
+            _write(os.path.join(out, "launch.log"),
+                   ("screen_driver: not launched: " + said.getvalue()).encode())
+            return "failed"
         mine = deferred_launch.record_buckets({"entries": [entry]}, pools)
         ahead = [rec["id"] for rec in deferred_launch.load(deferred_dir)
                  if deferred_launch.record_buckets(rec, pools) & mine]

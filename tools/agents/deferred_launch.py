@@ -111,14 +111,27 @@ def record_buckets(rec, pools):
 def bucket_state(keys, pools, history, ledger, now):
     """What admission reads of the buckets `keys` at `now` (seconds), which
     a refused launch is retried on: each pool's table, its latest reading
-    up to `now` (the use and the reset, and whether the reset has passed,
-    not when it was read) and the reservations charged to it. None when a
-    key is no pool (a provider's turn): unknown is no evidence that
-    nothing changed."""
+    up to `now` (the use and the reset, whether the reset has passed and
+    whether the reading is fresh; when it was read only while a charge to
+    the pool has completed) and the reservations charged to it, with
+    whether each one's window has ended. None when a key is no pool (a
+    provider's turn) or the ledger's reservations are no object: unknown
+    is no evidence that nothing changed."""
     instant = admission_reservations.instant
     at = datetime.datetime.fromtimestamp(now, datetime.timezone.utc)
     tables = {pool.get("name"): pool for pool in pools}
-    held = (ledger or {}).get("reservations", {})
+    held = ledger.get("reservations", {}) if isinstance(ledger, dict) else None
+    if not isinstance(held, dict):
+        return None
+
+    def before(value):
+        """Whether the time `value` is at or before `at`; None if it is no
+        time."""
+        try:
+            return instant(value) <= at
+        except (TypeError, ValueError, AttributeError):
+            return None
+
     state = {}
     for key in sorted(keys):
         if key not in tables:
@@ -131,20 +144,25 @@ def bucket_state(keys, pools, history, ledger, now):
                 continue
             if row.get("pool") == key and when <= at:
                 rows.append((when, row))
-        reading = None
-        if rows:
-            latest = max(rows, key=lambda item: item[0])[1]
-            try:
-                passed = instant(latest.get("resets")) <= at
-            except (TypeError, ValueError, AttributeError):
-                passed = None
-            reading = [latest.get("used_pct"), latest.get("resets"), passed]
-        state[key] = {"pool": tables[key], "reading": reading, "held": sorted(
+        charges = sorted(
             [ident, charge.get("points"), charge.get("window_end"),
-             entry.get("completed_at")]
+             entry.get("completed_at"), before(charge.get("window_end"))]
             for ident, entry in held.items() if isinstance(entry, dict)
-            for name, charge in (entry.get("charges") or {}).items()
-            if name == key and isinstance(charge, dict))}
+            and isinstance(entry.get("charges"), dict)
+            for name, charge in entry["charges"].items()
+            if name == key and isinstance(charge, dict))
+        state[key] = {"pool": tables[key], "reading": None, "held": charges}
+        if rows:
+            when, latest = max(rows, key=lambda item: item[0])
+            # Admission reads a reading a day old as none (admission.STALE).
+            state[key]["reading"] = [
+                latest.get("used_pct"), latest.get("resets"),
+                before(latest.get("resets")),
+                at - when <= _admission().STALE]
+            # A newer reading may release a completed charge
+            # (admission_reservations.Ledger.reconcile): its time counts.
+            if any(charge[3] is not None for charge in charges):
+                state[key]["read_at"] = latest.get("when")
     return json.loads(json.dumps(state, sort_keys=True, default=str))
 
 
@@ -253,7 +271,9 @@ def sweep(dir_, now, entry_gone, start, tell, pools=None, state=None):
     (Main 451: one such head was tried 24 times in a row) gives up its
     turn: it is tried after the others ("unchanged" if one of them took
     the turn), and still tried when none did, since a paced pool's line
-    moves with time alone (admission.budget_refusal)."""
+    moves with time alone (admission.budget_refusal). Such records are
+    tried the one refused longest ago first (its `checked`), so that each
+    has its turn in rotation."""
     done = []
     started = set()
     later = []
@@ -282,6 +302,9 @@ def sweep(dir_, now, entry_gone, start, tell, pools=None, state=None):
             later.append((rec, buckets, view))
             continue
         done.append(_try(dir_, rec, buckets, view, now, started, start, tell))
+    later.sort(key=lambda item: (item[0].get("checked", 0),
+                                 launcher_class(item[0]), item[0]["since"],
+                                 item[0]["id"]))
     for rec, buckets, view in later:
         done.append(_try(dir_, rec, buckets, view, now, started, start, tell,
                          busy="unchanged"))
@@ -372,7 +395,10 @@ def main(argv=None, out=sys.stdout, err=sys.stderr, clock=time.time,
                 return 0
         print("no deferred launch %s" % args.id, file=err)
         return 1
-    pools, state = sweep_inputs(err)
+    inputs = sweep_inputs(err)
+    if inputs is None:
+        return 1
+    pools, state = inputs
     for ident, what in sweep(dir_, clock(), chain_entry_gone(args.chains),
                              start or start_again, tell or tell_launcher,
                              pools=pools, state=state):
@@ -382,27 +408,29 @@ def main(argv=None, out=sys.stdout, err=sys.stderr, clock=time.time,
 
 def admission_pools(err):
     """The pools tables of admission's pools file (DCFS_POOLS), or None,
-    said on `err`, when it cannot be read: the turns are then the
-    providers'."""
+    said on `err`, when it cannot be read (admission.read_pools): then
+    admission refuses every launch as no answer, and nothing may start
+    (Hamming, F974: a start it refused was dropped by foreman)."""
     admission = _admission()
     try:
         return admission.read_pools(
             os.environ.get("DCFS_POOLS", admission.DEFAULT_POOLS))
     except admission.InputError as e:
-        print("deferred_launch: turns by provider: %s" % e, file=err)
+        print("deferred_launch: cannot read admission's pools file, so "
+              "nothing starts: %s" % e, file=err)
         return None
 
 
 def sweep_inputs(err):
     """(pools tables, state) for sweep from admission's own inputs: its
-    pools file (DCFS_POOLS), its pools history and its reservation ledger.
-    Without the pools the turns are the providers'; without the history or
-    the ledger there is no state, and every record is tried in its turn.
-    Each gap is said on `err`."""
+    pools file (DCFS_POOLS), its pools history and its reservation ledger;
+    None without the pools (admission_pools). Without the history or the
+    ledger there is no state, and every record is tried in its turn. Each
+    gap is said on `err`."""
     admission = _admission()
     pools = admission_pools(err)
     if pools is None:
-        return None, None
+        return None
     try:
         history = admission.read_history(admission.DEFAULT_HISTORY)
         path = admission.expand(admission.DEFAULT_RESERVATIONS)
@@ -411,8 +439,10 @@ def sweep_inputs(err):
                 ledger = json.load(f)
         except FileNotFoundError:
             ledger = {"reservations": {}}
-        if not isinstance(history, list) or not isinstance(ledger, dict):
-            raise ValueError("not a history list and a ledger object")
+        if (not isinstance(history, list) or not isinstance(ledger, dict)
+                or not isinstance(ledger.get("reservations", {}), dict)):
+            raise ValueError("not a history list and a ledger object of "
+                             "reservations")
     except (admission.InputError, OSError, TypeError, ValueError) as e:
         print("deferred_launch: no admission state, refused launches are "
               "retried in turn: %s" % e, file=err)
