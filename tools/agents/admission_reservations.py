@@ -4,9 +4,9 @@
 Main 373-374: provider coverage is uncertain until measured. A newer meter
 alone never settles a charge. A completed reservation releases a pool's
 charge at a same-window reading covering its cited lag bound, or the
-assumed UNMEASURED_LAG_SECONDS where no entry names the pool (F983);
-an uncompleted one's charge expires at its own reset. A zero-length window
-holds nothing.
+assumed UNMEASURED_LAG_SECONDS where no valid coverage entry names the
+pool (F983); an uncompleted one's charge expires at its own reset. A
+zero-length window holds nothing.
 The caller holds one transaction across reading, deciding and reserving all
 of a model's pools. Reported holds do not sleep, retry or prolong a turn.
 """
@@ -134,8 +134,8 @@ def release_evidence(body, pool, now):
     valid coverage entry, else UNMEASURED_COVERAGE (Main 491: a completed
     charge never holds its pool to the window's end). No file, an
     unreadable one, one with no coverage key and an invalid entry all get
-    the hour: the dashboard drops an invalid calibration (admission
-    _coverage), so none of them can cite a longer lag."""
+    the hour: the dashboard drops an invalid calibration
+    (`admission._coverage`), so none of them can cite a longer lag."""
     return measured_coverage(body, pool, now) or UNMEASURED_COVERAGE
 
 

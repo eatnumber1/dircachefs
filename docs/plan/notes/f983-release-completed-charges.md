@@ -42,14 +42,17 @@ step in it cannot be tied to one job's completion. A charge whose job
 has not completed is still held to its reset.
 
 Hamming's seat f983a asked that an invalid coverage entry hold its
-charge to the reset, since it may cite a longer lag (aaeba39c1,
-3177a1433). The seat f983b found that this cannot reach production:
-the dashboard drops an invalid calibration (`admission._coverage`), and
-a file with no calibration has no `coverage` key, which the hold rule
-read as invalid, so every pool would have been held to its reset again.
-Main 491's rule wins: every pool without a valid entry, an unreadable
-file included, gets the hour (2043ae16d, and the fix after it), so no
-production case takes the model's `hold` rule for a completed charge.
+charge to the reset, since it may cite a longer lag (the commits "F983:
+admission: tests: an invalid coverage entry holds its charge" and "F983:
+admission: only a pool with no coverage entry gets the hour"). The seat
+f983b found that this cannot reach production: the dashboard drops an
+invalid calibration (`admission._coverage`), and a file with no
+calibration has no `coverage` key, which the hold rule read as invalid,
+so every pool would have been held to its reset again. Main 491's rule
+wins: every pool without a valid entry, an unreadable file included,
+gets the hour ("F983: admission: no valid entry gets the hour; expiry
+releases none"), so no production case takes the model's `hold` rule
+for a completed charge.
 The same seat found that the expiry passes before pricing, in `reserve`
 and in `reservation-report` reconciled without the measurements, which
 released at the hour a charge whose pool's measured lag is longer; they

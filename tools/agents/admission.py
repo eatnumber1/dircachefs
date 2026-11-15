@@ -52,11 +52,11 @@ otherwise-fit work is admitted uncharged and records a cost-unbounded event
 A charge is held until its reset unless its job completes; newer meters
 alone do not release it (Main 374). A completed charge is released at a
 same-window meter reading its pool's lag after completion: the cited
-measured lag, else an assumed hour (F983, Main 491; admission_reservations
-UNMEASURED_LAG_SECONDS). window_seconds = 0 retains no charge. The report
-shows the meter observations, conservative accounted points and hold
-events. The online witness uses supplied pinned commitments, not a global
-route planner.
+measured lag, else an assumed hour (F983, Main 491;
+`admission_reservations.UNMEASURED_LAG_SECONDS`). window_seconds = 0
+retains no charge. The report shows the meter observations, conservative
+accounted points and hold events. The online witness uses supplied pinned
+commitments, not a global route planner.
 """
 
 import argparse

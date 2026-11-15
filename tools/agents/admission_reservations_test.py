@@ -955,6 +955,10 @@ class MeasuredCoverageTest(unittest.TestCase):
                          ("turn", "measured", "synthetic lag fixture"))
 
     def test_absent_invalid_or_future_coverage_evidence_keeps_the_charge(self):
+        # Kept only until the assumed hour (UNMEASURED_LAG_SECONDS) passes:
+        # this reconciles 120 s after completion. After the hour these
+        # inputs release:
+        # test_no_valid_coverage_entry_releases_at_the_assumed_hour.
         for evidence in (None, {}, self.evidence(source=""),
                          self.evidence(lag_seconds=-1),
                          self.evidence(lag_seconds=True),
