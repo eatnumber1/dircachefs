@@ -560,7 +560,8 @@ class ReservationTest(unittest.TestCase):
         self.assertEqual(
             admission_reservations.instant(charge["window_end"]),
             NOW + datetime.timedelta(days=7))
-        # 2 charged since the reset, plus 94, passes the target of 95.
+        # 2 charged since the reset, plus 94, exceeds the target of 95, so
+        # it is refused; 93 fits.
         status, _, why = self.check("second", bound="94")
         self.assertEqual(status, 1)
         self.assertIn("ceiling", why)

@@ -1511,14 +1511,14 @@ def _check(args, stdout, stderr):
             retired = retired_pools(every_pool, history, locked_now)
             judged = [pool for pool in selected
                       if pool["name"] not in retired]
+            live = [pool for pool in every_pool
+                    if pool["name"] not in retired]
             if selected and not judged:
                 raise ValueError("every window of the job ended while "
                                  "waiting for the ledger")
             decision = reserved_decision(
                 ledger, judged,
-                new_window_readings(
-                    [pool for pool in every_pool
-                     if pool["name"] not in retired], history, locked_now),
+                new_window_readings(live, history, locked_now),
                 job, running, queued, locked_now,
                 key, owner, provider, args.cost_bound_points)
     except (OSError, ValueError, KeyError, TypeError) as error:

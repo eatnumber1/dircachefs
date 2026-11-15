@@ -17,9 +17,9 @@ result served from Bazel's cache does not print, and no target line says
 | Capture | What it shows | Commit |
 |---|---|---|
 | `stale-reset-red.log`, `stale-reset-green.log` | a reading of an ended window is not current: the tests fail, then pass | 3ed4ec35b, 3ac43b50c |
-| `falsy-reset-red.log`, `falsy-reset-green.log` | an empty or missing reset is no reading | 39587016b, bd7691ca7 |
-| `reset-boundary-model.log`, `reset-boundary-counterexample.log` | the model admits a fit job across a reset; the production before F966, as a known bug, fails it | ae64ade97 |
-| `reset-boundary-red.log`, `reset-boundary-green.log` | a meter reset less than a window ago is a new window | 80e0cc1c8, c46cecc01 |
-| `retired-window-red.log`, `retired-window-green.log` | a window its meter stopped reporting is gone, not stale | 0a6199dc1, b19552488 |
-| `fold-carbon-red.log`, `fold-carbon-green.log` | a new window is read now, under the ledger's lock (Carbon's review) | c5f9c9e19, caf42a2b9 |
-| `stale-meter-model.log`, `stale-meter-counterexample.log` | a meter unread for a whole window refuses; the pre-review model (Hamming, F966 B2) fails it | d4ebf4da2 |
+| `falsy-reset-red.log`, `falsy-reset-green.log` | an empty or missing reset is no reading | 39587016b, 6469356c9 |
+| `reset-boundary-model.log`, `reset-boundary-counterexample.log` | the model admits a fit job across a reset; the production before F966, as a known bug, fails it | e00447b69 |
+| `reset-boundary-red.log`, `reset-boundary-green.log` | a meter reset less than a window ago is a new window | 9fbb284bf, 948087dce |
+| `retired-window-red.log`, `retired-window-green.log` | a window its meter stopped reporting is gone, not stale | cb4df8de2, 63fcf8eed |
+| `fold-carbon-red.log`, `fold-carbon-green.log` | a new window is read now, under the ledger's lock (Carbon's review) | 97ec260e6, bbc81a86a |
+| `stale-meter-model.log`, `stale-meter-counterexample.log` | a meter unread for a whole window refuses; the pre-review model (Hamming, F966 B2) fails it | d7e4789db |
