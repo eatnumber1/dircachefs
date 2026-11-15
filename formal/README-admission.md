@@ -32,16 +32,17 @@ property of the refusal step).
 
 ## Gaps
 
-Production also refuses for what this model leaves out: a live
+Production also refuses for what this model leaves out. A live
 `model_chain` mark on the model or its provider (and, unless `--deciding`,
-its provider's `@non-deciding` mark; `admission.mark_refusal`), a pool's
-reading that is stale or missing or names no reset
-(`admission.budget_refusal`), a poisoned Anthropic API ledger or an `api/`
-model no pool paces, and every input that gives no answer, among them an
-unreadable marks, pools, history or classes file, an unknown `--pool`, a
-malformed `--queued` list, a corrupt or unresolvable reservation ledger,
-invalid reservation or cost points, and a concurrency limit that is not a
-number.
+its provider's `@non-deciding` mark) refuses the job
+(`admission.mark_refusal`). Every input that gives no answer is refused and
+not modelled: the source is `admission.main`'s `InputError` and
+`NOT_CAPACITY` paths and the functions they cite (`read_pools`,
+`read_history`, `read_classes`, the `--queued` parser, the reservation
+ledger, `ledger_refusal` for the API credit ledger, `mark_refusal` for an
+unreadable marks file, `budget_refusal` for a stale, missing or invalid
+reading and `concurrency_refusal` for an invalid limit), not a list kept
+here.
 
 The check and the start are one step: the count comes from `/proc`, so a
 starter that is still checking is already counted, and the model has no
