@@ -1393,6 +1393,20 @@ the benchmark checks its cost, and the result goes in a note under
   filesystem") while keeping their reason; btrfs commits on its own every
   30 s, so arm C is an early commit the backing makes anyway. The decision is
   russ's, put to him with 25.28f.2's counts and citations.
+- **Decided: arm C on btrfs** (russ, 2026-11-14, choosing "Arm C on btrfs"
+  over keeping arm A everywhere and over arm A with C past a threshold).
+  25.28f.2 measured it (`docs/plan/notes/sync-point-cost-2026-11-10.md`,
+  "Arm C on btrfs"): 1 commit and 2 barrier bios at `N` = 1, 100 and 10,000,
+  and 0 client sectors, against arm A's `2N` barriers (not countable at
+  10,000) and arm B's 8,192 client sectors. A btrfs commit writes back client
+  data only under `flushoncommit` (`fs/btrfs/transaction.c:2133`, Linux
+  v6.18). So on btrfs the periodic sync point is `BTRFS_IOC_START_SYNC` then
+  `BTRFS_IOC_WAIT_SYNC` on the backing, and a successful commit clears every
+  dirty mark set before the `START_SYNC` call (a later mark may fall in the
+  next transaction, so it stays); ext4 and xfs keep the per-directory
+  `fsync` (1 commit and 1 FUA bio at any `N`). The model gets the btrfs
+  regime in the same change as the code, and the design doc says which
+  filesystems take which arm and why.
 
 Consequences to design and model in the same change (AGENTS.md, "The
 protocol has a model"):
