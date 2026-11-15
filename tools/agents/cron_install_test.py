@@ -195,10 +195,10 @@ class CronInstallTest(unittest.TestCase):
     def test_another_session_with_the_same_script_is_not_a_clash(self):
         with open(self.table, "w", encoding="utf-8") as f:
             f.write("s\t0 * * * *\tpython3 -I tools/agents/s.py "
-                    "~/.cache/dcfs/a.session.json hi\ts.log\n")
-        self.seed("1 * * * * python3 tools/agents/s.py /x/b.session.json\n")
+                    "~/.cache/dcfs/a.state hi\ts.log\n")
+        self.seed("1 * * * * python3 tools/agents/s.py /x/b.state\n")
         self.assertEqual(self.run_main()[0], 0)
-        self.seed("1 * * * * python3 tools/agents/s.py /x/a.session.json\n")
+        self.seed("1 * * * * python3 tools/agents/s.py /x/a.state\n")
         self.assertEqual(self.run_main()[0], 1)
 
     def test_a_lane_or_a_runfiles_tree_is_not_a_default_repository(self):
@@ -263,6 +263,25 @@ class CronInstallTest(unittest.TestCase):
             self.assertEqual(status, 1, text)
             self.assertIn(fragment, err)
 
+    def test_a_row_that_wakes_a_coordinator_is_refused(self):
+        # A timer that wakes a coordinator spends a turn whether or not
+        # anything happened (russ, 2026-11-14: "if it's a timer (banned!)
+        # then it may be wasting tokens doing 'nothing'"; F957): every
+        # script that queues or delivers a coordinator turn is refused.
+        for command in (
+                "python3 -I tools/agents/foreman_session.py s.json msg",
+                "python3 -I tools/agents/tell.py Lamport msg",
+                "python3 -I tools/agents/wake_orchestrator.py msg",
+                "python3 -I tools/agents/x.py ~/.cache/dcfs/foreman-11"
+                ".session.json"):
+            with self.subTest(command=command):
+                with open(self.table, "w", encoding="utf-8") as f:
+                    f.write(f"a\t* * * * *\t{command}\tl\n")
+                status, _, err = self.run_main()
+                self.assertEqual(status, 1)
+                self.assertIn("table:1: command", err)
+                self.assertIn("wakes a coordinator", err)
+
     def test_a_missing_table_is_an_error(self):
         os.remove(self.table)
         status, _, err = self.run_main()
@@ -286,18 +305,6 @@ class CronInstallTest(unittest.TestCase):
             "sweeps-")), ["sweeps-daily", "sweeps-weekly"])
         for row in rows:
             self.assertTrue(row.command.startswith("python3 -I tools/"))
-
-    def test_no_cron_row_wakes_a_coordinator_session(self):
-        # A timer that wakes a coordinator spends a turn whether or not
-        # anything happened (russ, 2026-11-14: "if it's a timer (banned!)
-        # then it may be wasting tokens doing 'nothing'"; F957): a
-        # coordinator wakes on an event, never on a schedule.
-        here = os.path.dirname(os.path.abspath(cron_install.__file__))
-        with open(os.path.join(here, "cron.tsv"), encoding="utf-8") as f:
-            rows = cron_install.parse_table(f.read())
-        self.assertEqual(
-            [row.name for row in rows if "foreman_session.py" in row.command],
-            [])
 
 
 if __name__ == "__main__":
