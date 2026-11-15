@@ -159,6 +159,7 @@ def add_one_copy(root, changed=None):
 
 
 def good_tree(root):
+    write_gate_trace_tree(root)
     write(root, "third_party/pin/README.md")
     write(root, "test/qemu/BUILD.bazel",
           'qemu_test(name = "a_test", guest_script = "guest/a.sh",\n'
@@ -350,45 +351,122 @@ class SlowShardsTest(unittest.TestCase):
             self.assertIn(field, problems[0])
 
 
+def write_gate_trace_tree(root, timeout="moderate", cases=20, reals=5,
+                          target_name="trace_gate_test",
+                          unit_name="gate_unit_and_real_traces",
+                          slots="SlotsTest", extra_data=()):
+    """The two files gate_trace_timeout reads: formal/BUILD.bazel with the
+    target and its unit test, and bazel_gate_test.py with its cases."""
+    write(root, "tools/agents/bazel_gate_test.py",
+          "class GuardTest:\n    def test_other(self):\n        pass\n"
+          "class %s:\n" % slots +
+          "".join("    def test_t%d(self):\n        pass\n" % i
+                  for i in range(cases)) +
+          "class CapsTest:\n    def test_c(self):\n        pass\n")
+    data = ["testdata/gate_recorded_real_%d.jsonl" % i
+            for i in range(reals)] + list(extra_data)
+    write(root, "formal/BUILD.bazel",
+          "# a comment before the target\n"
+          'py_test(\n    name = "%s",\n    size = "small",\n'
+          '    timeout = "short",\n    data = [\n' % unit_name +
+          "".join('        "%s",\n' % item for item in data) + "    ],\n)\n" +
+          "tla_gate_trace_test(\n    # a comment before name\n"
+          '    size = "medium",\n    name = "%s",\n'
+          '    test = ":gate_unit_and_real_traces",\n'
+          '    timeout = "%s",\n)\n' % (target_name, timeout))
+
+
 class GateTraceTimeoutTest(unittest.TestCase):
     """F963: //formal:trace_gate_test runs one TLC per trace, so its hang
-    guard grows with the traces, not with the host."""
+    guard grows with the traces, not with the host; what the check cannot
+    read it reports and does not pass."""
 
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = directory.name
 
-    def check(self, timeout, tests=25, reals=5):
-        write(self.root, "tools/agents/bazel_gate_test.py",
-              "class GuardTest:\n    def test_other(self):\n        pass\n"
-              "class SlotsTest:\n" +
-              "".join("    def test_t%d(self):\n        pass\n" % i
-                      for i in range(tests)) +
-              "class CapsTest:\n    def test_c(self):\n        pass\n")
-        write(self.root, "formal/BUILD.bazel",
-              "py_test(\n    name = \"gate_unit_and_real_traces\",\n"
-              "    data = [\n" +
-              "".join('        "testdata/gate_recorded_real_%d.jsonl",\n' % i
-                      for i in range(reals)) + "    ],\n)\n"
-              "tla_gate_trace_test(\n    name = \"trace_gate_test\",\n"
-              '    size = "medium",\n    timeout = "%s",\n)\n' % timeout)
+    def check(self, **fixture):
+        write_gate_trace_tree(self.root, **fixture)
         return repo_shape.gate_trace_timeout(self.root)
 
+    def no_answer(self, problems, *fields):
+        self.assertEqual(1, len(problems), problems)
+        for field in ("cannot be sized", "fix:") + fields:
+            self.assertIn(field, problems[0])
+
     def test_a_guard_that_covers_every_trace_is_clean(self):
-        self.assertEqual([], self.check("moderate"))
+        self.assertEqual([], self.check())
 
     def test_a_guard_under_the_traces_is_reported(self):
-        problems = self.check("moderate", tests=56, reals=5)
+        problems = self.check(cases=56, reals=5)
         self.assertEqual(1, len(problems))
-        for field in ("trace_gate_test", "61", "300", "long", "fix:"):
+        for field in ("at most 61", "56 cases", "5 recorded", "24 s",
+                      "634", "300", "'long'", "fix:"):
             self.assertIn(field, problems[0])
 
     def test_a_longer_guard_covers_more_traces(self):
-        self.assertEqual([], self.check("long", tests=56, reals=5))
+        self.assertEqual([], self.check(timeout="long", cases=56, reals=5))
 
-    def test_a_tree_without_the_target_is_clean(self):
-        self.assertEqual([], repo_shape.gate_trace_timeout(self.root))
+    def test_traces_beyond_eternal_are_to_be_split_not_given_more_time(self):
+        problems = self.check(timeout="eternal", cases=400, reals=5)
+        self.assertEqual(1, len(problems))
+        self.assertIn("split the target", problems[0])
+        self.assertNotIn("set the target's timeout", problems[0])
+
+    def test_the_recorded_traces_of_any_name_count(self):
+        problems = self.check(cases=20, reals=0, extra_data=[
+            "testdata/gate_recorded_nested_%d.jsonl" % i for i in range(10)])
+        self.assertIn("10 recorded", problems[0])
+
+    def test_a_comment_or_attribute_order_does_not_hide_the_timeout(self):
+        # write_gate_trace_tree puts a comment and the name after the size.
+        self.assertEqual(1, len(self.check(timeout="short")))
+
+    def test_a_tree_without_either_file_has_no_answer(self):
+        self.no_answer(repo_shape.gate_trace_timeout(self.root))
+        write_gate_trace_tree(self.root)
+        os.remove(os.path.join(self.root, "tools/agents/bazel_gate_test.py"))
+        self.no_answer(repo_shape.gate_trace_timeout(self.root))
+        write_gate_trace_tree(self.root)
+        os.remove(os.path.join(self.root, "formal/BUILD.bazel"))
+        self.no_answer(repo_shape.gate_trace_timeout(self.root))
+
+    def test_a_renamed_target_has_no_answer(self):
+        self.no_answer(self.check(target_name="trace_gate_renamed_test"),
+                       "0 tla_gate_trace_test")
+
+    def test_a_missing_or_unknown_timeout_has_no_answer(self):
+        write_gate_trace_tree(self.root)
+        path = os.path.join(self.root, "formal/BUILD.bazel")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        for what, replaced in (("missing", '    timeout = "moderate",\n'),
+                               ("unknown", None)):
+            with self.subTest(what):
+                new = text.replace(
+                    '    timeout = "moderate",\n',
+                    "" if replaced else '    timeout = "forever",\n')
+                write(self.root, "formal/BUILD.bazel", new)
+                self.no_answer(repo_shape.gate_trace_timeout(self.root),
+                               "its timeout is")
+
+    def test_a_renamed_unit_target_has_no_answer(self):
+        self.no_answer(self.check(unit_name="renamed_unit"), "0 py_test")
+
+    def test_a_renamed_slots_class_has_no_answer(self):
+        self.no_answer(self.check(slots="OtherTest"), "SlotsTest")
+
+    def test_a_class_line_inside_a_string_does_not_cut_the_cases(self):
+        write_gate_trace_tree(self.root, cases=40, reals=0)
+        path = os.path.join(self.root, "tools/agents/bazel_gate_test.py")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        write(self.root, "tools/agents/bazel_gate_test.py", text.replace(
+            "    def test_t30(self):\n",
+            '    def test_t30(self):\n        x = """\nclass Other:\n"""\n'))
+        (problem,) = repo_shape.gate_trace_timeout(self.root)
+        self.assertIn("40 cases", problem)
 
 
 class RepoShapeSelfCheckTest(unittest.TestCase):
@@ -4469,13 +4547,8 @@ MUTATIONS = {
         root, "tools/agents/new_tool.py", 'MODEL = "gemini-3.8-flash"\n'),
     "formal_model_registry": lambda root: write(
         root, MODELS_LIST, "# known\ngadget | widget/main | - | -\n"),
-    "gate_trace_timeout": lambda root: (
-        write(root, "tools/agents/bazel_gate_test.py",
-              "class SlotsTest:\n" +
-              "    def test_t(self):\n        pass\n" * 40),
-        write(root, "formal/BUILD.bazel",
-              "tla_gate_trace_test(\n    name = \"trace_gate_test\",\n"
-              '    timeout = "short",\n)\n')),
+    "gate_trace_timeout": lambda root: write_gate_trace_tree(
+        root, timeout="short", cases=40),
     "xfstests_slow_shards": lambda root: write(
         root, "test/qemu/guest/xfstests.xfs.slow",
         "generic/344 light\ngeneric/761 heavier\n"),
