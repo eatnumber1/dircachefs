@@ -116,6 +116,11 @@ STALE = datetime.timedelta(days=1)
 KIND_WINDOWS = {"session": datetime.timedelta(hours=5),
                 "daily": datetime.timedelta(days=1),
                 "weekly": datetime.timedelta(days=7)}
+# The meters that report a window not begun without a reset, of which the
+# dashboard records no row (dashboard.py, the opencode_go reading): the
+# absence of such a window's row is no sign its meter stopped reporting it,
+# so retired_pools retires none of their pools (Hamming, F966 B4).
+UNRECORDED_UNSTARTED_METERS = frozenset({"opencode_go"})
 
 Decision = collections.namedtuple("Decision", "admitted reason")
 
@@ -307,22 +312,27 @@ def pool_target(pool, resets, now):
 
 def window_length(pool):
     """A pool's window, its window_seconds or its kind's length, or None
-    where neither says (a monthly pool's month varies)."""
+    where neither says (a monthly pool's month varies) or the length is
+    no number of seconds a timedelta holds."""
     seconds = pool.get("window_seconds")
     if seconds is None:
         return KIND_WINDOWS.get(pool.get("kind"))
-    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
+    if not admission_reservations.points(seconds):
         return None
-    return datetime.timedelta(seconds=seconds)
+    try:
+        return datetime.timedelta(seconds=seconds)
+    except OverflowError:
+        return None
 
 
 def new_window_readings(pools, history, now):
-    """`history` plus, for each pool whose last reading's window reset at
-    most one window ago, a reading of the new window: from the reset, at
-    zero, to the reset plus the window's length (F966, Main 448).
+    """`history` plus, for each pool whose last reading's window reset less
+    than one window ago, a reading of the new window, taken `now`, at zero,
+    resetting at the reset plus the window's length (F966, Main 448).
 
     The reset zeroed the meter, and what was charged since is held in the
-    ledger, so the new window's use is known without a reading. A reset a
+    ledger, so the new window's use is known now without a reading: the
+    row is as fresh as `now`, however long ago the reset was. A reset a
     whole window ago or more is a stale meter, and a window of unknown
     length is unknown: both are left as they are, no answer. A row that
     cannot be read is left for the readers that refuse it.
@@ -339,7 +349,7 @@ def new_window_readings(pools, history, now):
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
         if reset is not None and reset <= now < reset + length:
-            added.append({"pool": pool["name"], "when": reset.isoformat(),
+            added.append({"pool": pool["name"], "when": now.isoformat(),
                           "used_pct": 0,
                           "resets": (reset + length).isoformat(),
                           "source": "new window after the reset"})
@@ -352,7 +362,8 @@ def retired_pools(pools, history, now):
     pool of the same meter was read after it ended. Such a window is gone,
     not stale. A row whose reset is not after its reading is no reading
     (the dashboard once rewrote an ended row as fresh), and a row that
-    cannot be read is left for the readers that refuse it.
+    cannot be read is left for the readers that refuse it. A meter of
+    UNRECORDED_UNSTARTED_METERS retires no pool.
     """
     def readings(name):
         try:
@@ -365,7 +376,9 @@ def retired_pools(pools, history, now):
     retired = set()
     for pool in pools:
         meter = pool.get("meter")
-        mine = readings(pool["name"]) if meter else None
+        mine = (readings(pool["name"])
+                if meter and meter not in UNRECORDED_UNSTARTED_METERS
+                else None)
         if not mine or mine[-1][1] > now:
             continue
         ended = mine[-1][1]
@@ -1468,9 +1481,9 @@ def _check(args, stdout, stderr):
     mark_chained(pools, model_chain.chains_path(args.chains, os.environ),
                  stderr)
     now = _now(args)
-    retired = retired_pools(pools, history, now)
+    every_pool = pools
+    retired = retired_pools(every_pool, history, now)
     pools = [pool for pool in pools if pool["name"] not in retired]
-    history = new_window_readings(pools, history, now)
     job = _check_job(args, pools, cls, now)
     queued += job.pop("queued_from_sessions")
     running = list(args.running)
@@ -1492,11 +1505,21 @@ def _check(args, stdout, stderr):
             raise ValueError("no reservation ledger path")
         with admission_reservations.transaction(path) as ledger:
             # A contended lock may span a reset. Explicit --now is a replay
-            # input; live checks sample time after obtaining the lock.
-            locked_now = (now if args.now else datetime.datetime.now(
-                datetime.timezone.utc))
+            # input; live checks sample time after obtaining the lock, and
+            # judge the windows that ended and began at that time.
+            locked_now = _now(args)
+            retired = retired_pools(every_pool, history, locked_now)
+            judged = [pool for pool in selected
+                      if pool["name"] not in retired]
+            if selected and not judged:
+                raise ValueError("every window of the job ended while "
+                                 "waiting for the ledger")
             decision = reserved_decision(
-                ledger, selected, history, job, running, queued, locked_now,
+                ledger, judged,
+                new_window_readings(
+                    [pool for pool in every_pool
+                     if pool["name"] not in retired], history, locked_now),
+                job, running, queued, locked_now,
                 key, owner, provider, args.cost_bound_points)
     except (OSError, ValueError, KeyError, TypeError) as error:
         print("admission: reservation accounting gave no answer (%s: %s): "
