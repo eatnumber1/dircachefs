@@ -49,6 +49,8 @@ Age(t) ==
     /\ t \in ended \ aged
     /\ aged' = aged \cup {t}
     /\ UNCHANGED <<phase, done, spent, meter, held, ended>>
+(* admission_reservations.Ledger.reconcile: a reading releases the       *)
+(* charges of the turns that completed the lag before it ("lag").         *)
 (* Environment assumption: a reading after the lag counts the aged turns' *)
 (* spend; it may count more (turns still running), never more than spent. *)
 (* "hold" is the rule of 2026-11-15 for a pool with no measured coverage: *)

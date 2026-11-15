@@ -108,18 +108,13 @@ def measured_coverage(body, pool, now):
 
 
 # The lag bound of a pool with no coverage entry (F983). Main 491 ruled
-# that a completed charge must not hold its pool to the window's end: held
-# there, it counted its spend a second time beside the meter, and on
-# 2026-11-15 38 of them (49.03 points) refused every Claude turn for six
-# hours. The hour is an assumption awaiting Main's confirmation, not a
-# measurement: 60 times the one lag measured (ChatGPT Plus, under a
-# minute: F949) and about four of the dashboard's readings, some 15 minutes
-# apart. No calibration of the Claude meters exists: the ledger's
-# completed_at and the history's readings bound a lag only to that reading
-# interval, and the meter counts every Claude session, not just admitted
-# jobs, so a step cannot be tied to one job's completion. A slower meter can
-# overspend by the charges released early
-# (formal/admission_reservation_release.tla).
+# that a completed charge must not hold its pool to the window's end (on
+# 2026-11-15, 38 held Claude-week charges refused every Claude turn for six
+# hours). The hour is an assumption awaiting Main's confirmation: 60 times
+# the one lag measured (ChatGPT Plus, F949) and about four dashboard
+# readings; why the Claude meters' lag is unmeasured is in
+# docs/plan/notes/f983-release-completed-charges.md. A slower meter can
+# overspend by the charges released early.
 UNMEASURED_LAG_SECONDS = 3600
 UNMEASURED_COVERAGE = {
     "lag_seconds": UNMEASURED_LAG_SECONDS,

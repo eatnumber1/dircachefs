@@ -55,7 +55,7 @@ Finding = collections.namedtuple(
 Foreman = collections.namedtuple(
     "Foreman", "name state lane interactive unread last_event last_offset "
     "last_result last_log turns_mtime log_mtime unread_mtime deferred "
-    "oldest_unread oldest_mtime codes")
+    "codes")
 CLAIM = re.compile(r"in flight|in the background|wake me|will wake",
                    re.IGNORECASE)
 
@@ -144,13 +144,11 @@ def read_foreman(name, state):
     unread = sorted(read_names(state + ".inbox") - marked)
     mtimes = {n: mtime_of(os.path.join(state + ".inbox", n)) for n in unread}
     unread_mtime = max(mtimes.values(), default=0.0)
-    oldest = min(mtimes, key=lambda n: (mtimes[n], n), default="")
     event, offset, result = last_json_event(state + ".turns.jsonl")
     return Foreman(name, state, lane, interactive, unread, event, offset,
                    result, last_line(state + ".drain.log"),
                    mtime_of(state + ".turns.jsonl"),
                    mtime_of(state + ".drain.log"), unread_mtime, deferred,
-                   oldest, mtimes.get(oldest, 0.0),
                    logged_code(state + ".drain.log"))
 
 
