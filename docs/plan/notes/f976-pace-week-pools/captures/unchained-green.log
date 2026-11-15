@@ -1,0 +1,13 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --nocache_test_results --test_output=streamed //tools/agents:admission_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-15T08:06:21Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+..................................................................................................................................
+----------------------------------------------------------------------
+Ran 130 tests in 0.581s
+
+OK
+
+Executed 1 out of 1 test: 1 test passes.

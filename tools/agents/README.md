@@ -1724,7 +1724,11 @@ holds a record until a time and is set by no caller yet.
   target by the share of its period gone (`period_hours`, else
   `window_days`, else a week or 30 days by kind). Five-hour and daily
   windows, the last `ramp_hours` before a reset and a deciding review of
-  class 1 or of no class are not paced. A pace refusal is a capacity
+  class 1 or of no class are not paced, nor is a pool no entry of the chain
+  file draws (`admission.chained_pools`; russ, 2026-11-15, Main 463): `check`
+  reads the chain file each time (`--chains`, else as `model_chain.py`), so
+  a pool is paced from the check after a chain entry first draws it, and a
+  chain file it cannot read exempts nothing. A pace refusal is a capacity
   refusal (exit 1). F971 deletes the check, its tests and
   [its rule](../../docs/rules/process/pace-week-pools-until-planning.md).
 

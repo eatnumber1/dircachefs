@@ -275,11 +275,11 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   researcher-plus-fact-checker-split").
   [process](/docs/rules/process/research-notes-fact-checked.md)
 - Temporary, until F971 (quota planning) lands: admission paces every perishable
-  pool with a window of a week or more again, refusing a job whose draw would
-  put the pool ahead of its line to the reset, on top of the ceiling and the
-  holds (russ, 2026-11-14: "Yes, add back pacing until we have quota planning
-  landed. Once that lands we don't need pacing anymore.").
-  [process](/docs/rules/process/pace-week-pools-until-planning.md)
+  pool with a window of a week or more that a model_chains entry draws again,
+  refusing a job whose draw would put the pool ahead of its line to the reset,
+  on top of the ceiling and the holds (russ, 2026-11-14: "Yes, add back pacing
+  until we have quota planning landed. Once that lands we don't need pacing
+  anymore."). [process](/docs/rules/process/pace-week-pools-until-planning.md)
 - Mechanical first: for every incident, review finding, chore or own mistake,
   the first question is which check, script, type or skill stops it recurring
   (russ, 2026-10-18, "prioritize mechanical first"; the orchestrator's reading,

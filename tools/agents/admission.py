@@ -387,10 +387,14 @@ def pace_refusal(pool, history, job, now):
     ceiling counts them. As before F941, a deciding review of class 1 (or of
     no class) is not paced: it gates a landing. The last ramp_hours before
     the reset are not paced: the ceiling is the ramp's (russ, 2026-10-18:
-    "ramp up spend on Thursday"). With no fresh reading budget_refusal has
-    refused already, so there is nothing to pace here."""
+    "ramp up spend on Thursday"). A pool no model_chains entry draws
+    (`chained` False, set by `check` from chained_pools) is not paced until
+    one does (russ, 2026-11-15, Main 463). With no fresh reading
+    budget_refusal has refused already, so there is nothing to pace here."""
     if pool.get("kind") not in PACED_LINE_KINDS or API_PROVIDER in [
             name.lower() for name in pool.get("providers", ())]:
+        return None
+    if pool.get("chained") is False:
         return None
     if job.get("deciding") and job.get("class") in (None, 1):
         return None
@@ -414,6 +418,29 @@ def pace_refusal(pool, history, job, now):
                 "lands): refused" % (name, latest["used_pct"], reserved,
                                      bound or 0.0, line))
     return None
+
+
+def chained_pools(chains, pools):
+    """The names of the pools some entry of `chains` (a model_chain.Chains)
+    draws, deciding or not: the pools pace_refusal paces (F976)."""
+    entries = {model for role in chains.roles.values()
+               for model in role.models + role.non_deciding}
+    return {pool["name"] for model in entries
+            for pool in pools_of(model, pools)}
+
+
+def mark_chained(pools, chains_path, stderr):
+    """Sets each pool's `chained` from the chain file at `chains_path`. A
+    file that cannot be read sets none, so every pool is paced: no answer
+    about the chains is no exemption."""
+    try:
+        drawn = chained_pools(model_chain.load_chains(chains_path), pools)
+    except model_chain.ChainError as error:
+        print("admission: cannot read the chain file (%s); every pool is "
+              "paced" % error, file=stderr)
+        return
+    for pool in pools:
+        pool["chained"] = pool["name"] in drawn
 
 
 def admit(pool, history, job, running, queued, now):
@@ -1097,6 +1124,9 @@ def _check_flags(check):
     check.add_argument("--availability", default=None,
                        help="the model_chain marks file (default: as "
                        "model_chain.py)")
+    check.add_argument("--chains", default=None,
+                       help="the chain file whose entries' pools are paced "
+                       "(default: as model_chain.py)")
     check.add_argument("--turn", choices=("cold", "warm"), default=None,
                        help="the job is a coordinator's turn, warm inside "
                        "its cache lease or cold: the default --job-kind")
@@ -1292,6 +1322,8 @@ def _check(args, stdout, stderr):
               % (error.args[0] if isinstance(error, InputError)
                  else "pools or queue"), file=stderr)
         return NOT_CAPACITY
+    mark_chained(pools, model_chain.chains_path(args.chains, os.environ),
+                 stderr)
     now = _now(args)
     job = _check_job(args, pools, cls, now)
     queued += job.pop("queued_from_sessions")

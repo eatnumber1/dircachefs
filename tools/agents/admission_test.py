@@ -159,6 +159,10 @@ class TurnTest(unittest.TestCase):
         self.assertEqual(code, 0)
 
 
+# A chain file whose entry draws the Gemini week, so check paces it.
+GEMINI_CHAIN = '[dcfs-implementer]\nmodels = ["agy/gemini-x"]\n'
+
+
 class PaceTest(unittest.TestCase):
     """F976 (temporary, until F971's quota planning lands): a pool with a
     window of a week or more is paced again, so a job whose draw would put
@@ -264,8 +268,12 @@ class PaceTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             pools = os.path.join(root, "pools.toml")
             with open(pools, "w", encoding="utf-8") as f:
+                # A chain entry draws it, so it is paced (UnchainedPaceTest).
                 f.write('[[pool]]\nname = "Gemini week"\nkind = "weekly"\n'
-                        'target = 95\n')
+                        'target = 95\nroutes = ["agy/gemini"]\n')
+            chains = os.path.join(root, "chains.toml")
+            with open(chains, "w", encoding="utf-8") as f:
+                f.write(GEMINI_CHAIN)
             history = os.path.join(root, "history.json")
             with open(history, "w", encoding="utf-8") as f:
                 json.dump([reading("Gemini week", 1, 66.0, resets),
@@ -273,7 +281,8 @@ class PaceTest(unittest.TestCase):
             err = io.StringIO()
             code = admission.main(
                 argv + ["--pools", pools, "--history", history, "--now",
-                        "2026-11-04T12:00:00Z", "--reservations",
+                        "2026-11-04T12:00:00Z", "--chains", chains,
+                        "--reservations",
                         os.path.join(root, "reservations.json")],
                 io.StringIO(), err)
         self.assertEqual(code, 1)
@@ -722,8 +731,11 @@ class AgyRoutesTest(unittest.TestCase):
                           'routes = ["agy/gemini"]\n')
             with open(history, "w", encoding="utf-8") as out:
                 json.dump(self.HOT, out)
+            chains = os.path.join(tmp, "chains.toml")
+            with open(chains, "w", encoding="utf-8") as out:
+                out.write(GEMINI_CHAIN)
             argv = ["check", "--model", "agy/gemini-x", "--priority", "3",
-                    "--cost-bound-points", "0",
+                    "--cost-bound-points", "0", "--chains", chains,
                     "--pools", pools, "--history", history,
                     "--availability", os.path.join(tmp, "marks.json"),
                     "--now", "2026-11-04T12:00:00Z"]
