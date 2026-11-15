@@ -392,6 +392,15 @@ def retired_pools(pools, history, now):
     return retired
 
 
+def judged_windows(pools, history, now):
+    """(live, view): the pools whose window is not retired (retired_pools)
+    and the history with each new window's reading (new_window_readings),
+    the windows check and the pick both judge (F966, Hamming's seat f966j)."""
+    retired = retired_pools(pools, history, now)
+    live = [pool for pool in pools if pool["name"] not in retired]
+    return live, new_window_readings(live, history, now)
+
+
 def pool_readings(history, pool):
     """The readings of `pool`, oldest first."""
     rows = [(parse_time(row["when"]), row) for row in history
@@ -608,12 +617,16 @@ def pick_view(model, pools, history, ledger_body, measurements, running, now,
     witness, which needs the queue, is not asked. `window_end` is the
     earliest reset of those pools' latest readings and `service` the longest
     measured service of such a job there; each is None when nothing says.
+    The pools and readings are those check judges (judged_windows): a
+    retired window is not weighed, and a window reset less than a window
+    ago is the new window.
     A malformed ledger raises ValueError.
     """
     ledger = admission_reservations.Ledger(copy.deepcopy(ledger_body))
     ledger.reconcile(now, measurements)
+    live, history = judged_windows(pools, history, now)
     refused, ends, services = None, [], []
-    for pool in pools_of(model, pools):
+    for pool in pools_of(model, live):
         name = pool["name"]
         sample = admission_reservations.measured_maximum(
             measurements, name, job_kind, now)
@@ -1508,17 +1521,14 @@ def _check(args, stdout, stderr):
             # input; live checks sample time after obtaining the lock, and
             # judge the windows that ended and began at that time.
             locked_now = _now(args)
-            retired = retired_pools(every_pool, history, locked_now)
-            judged = [pool for pool in selected
-                      if pool["name"] not in retired]
-            live = [pool for pool in every_pool
-                    if pool["name"] not in retired]
+            live, view = judged_windows(every_pool, history, locked_now)
+            names = {pool["name"] for pool in live}
+            judged = [pool for pool in selected if pool["name"] in names]
             if selected and not judged:
                 raise ValueError("every window of the job ended while "
                                  "waiting for the ledger")
             decision = reserved_decision(
-                ledger, judged,
-                new_window_readings(live, history, locked_now),
+                ledger, judged, view,
                 job, running, queued, locked_now,
                 key, owner, provider, args.cost_bound_points)
     except (OSError, ValueError, KeyError, TypeError) as error:

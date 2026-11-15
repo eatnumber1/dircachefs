@@ -5719,7 +5719,8 @@ The chain order is no preference among entries of one tier (Main 433: a model
 that meets the bar is weighed equally with every other that meets it). A chain
 with no tiers is still decided by its order, and admission is not asked for it.
 `pick` asks admission's view (`admission.pick_view`, read-only: the concurrency
-and budget checks) only for a role with tiers. If admission gives no answer,
+and budget checks over the windows check judges, `admission.judged_windows`)
+only for a role with tiers. If admission gives no answer,
 stderr says so and that no entry is ranked last for a refusal:
 
 ```text
