@@ -89,21 +89,39 @@ ConservingSchedules == {schedule \in FeasibleSchedules :
     ~\E other \in FeasibleSchedules : Dominates(other, schedule)}
 Max(values) == CHOOSE value \in values :
     \A other \in values : value >= other
+(* F970: a job's stage, 1 to 5, orders work of one priority by what is    *)
+(* left to land it: 1 is the nearest landing. Fixtures override this     *)
+(* operator as they do Draws; the default puts every job at one stage.   *)
+Stage(job) == 1
 (* Temporary three-rank priority input; no class shares or bypass. Each   *)
 (* requested job counts once; dependency launches are physically required *)
-(* to obtain its utility, not separately promoted class-1 rewards.         *)
-Utility(schedule) == Sum([job \in Jobs |->
+(* to obtain its utility, not separately promoted class-1 rewards. Each   *)
+(* priority is a band of five digits, one a stage (Main: the exponent is  *)
+(* (3 - P) * 5 + (5 - Stage)), so a stage never outranks a priority.      *)
+Digit(job, staged) == (3 - Priority[job]) * 5
+    + IF staged THEN 5 - Stage(job) ELSE 0
+(* The power is the digit's rank among the digits the jobs have: the same *)
+(* order as the digit itself, without TLC's 32-bit overflow at 6 ^ 14.     *)
+Rank(job, staged) == Cardinality({Digit(other, staged) : other \in Jobs}
+    \cap 0..(Digit(job, staged) - 1))
+Score(schedule, staged) == Sum([job \in Jobs |->
     IF job \in Scheduled(schedule)
-    THEN (Cardinality(Jobs) + 1) ^ (3 - Priority[job]) ELSE 0], Jobs)
+    THEN (Cardinality(Jobs) + 1) ^ Rank(job, staged) ELSE 0], Jobs)
+Utility(schedule) == Score(schedule, TRUE)
 Preferred == Max({Utility(schedule) : schedule \in ConservingSchedules})
 IntentSchedules == {schedule \in ConservingSchedules :
     Utility(schedule) = Preferred}
+(* Known bug "ignore-stage": the utility of priority alone.               *)
+PriorityOnly == Max({Score(schedule, FALSE) :
+    schedule \in ConservingSchedules})
 (* Mutation models withholding a lower-rank job even when every pool has  *)
 (* enough capacity. It must fail P1, not be excused by a wait envelope.     *)
 PolicySchedules == IF Policy = "withhold-lower" THEN
     {schedule \in FeasibleSchedules :
         \A job \in Scheduled(schedule) : Priority[job] = 1}
     ELSE IF Policy = "ignore-priority" THEN ConservingSchedules
+    ELSE IF Policy = "ignore-stage" THEN {schedule \in ConservingSchedules :
+        Score(schedule, FALSE) = PriorityOnly}
     ELSE IntentSchedules
 
 Init ==

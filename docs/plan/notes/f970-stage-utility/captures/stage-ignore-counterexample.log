@@ -1,0 +1,93 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --nocache_test_results --test_output=streamed //formal:known_bug_admission_quota_ignore_stage_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-15T08:00:08Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 96 and seed -987183969638800339 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 27] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9804/execroot/_main/_tmp/0066dfc5931a12d064bd8dac6d055bb8/tlc/MC_admission_quota_reference.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9804/execroot/_main/_tmp/0066dfc5931a12d064bd8dac6d055bb8/tlc/admission_quota_reference.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9804/execroot/_main/_tmp/0066dfc5931a12d064bd8dac6d055bb8/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9804/execroot/_main/_tmp/0066dfc5931a12d064bd8dac6d055bb8/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9804/execroot/_main/_tmp/0066dfc5931a12d064bd8dac6d055bb8/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9804/execroot/_main/_tmp/0066dfc5931a12d064bd8dac6d055bb8/tmp/TLC.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9804/execroot/_main/_tmp/0066dfc5931a12d064bd8dac6d055bb8/tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module admission_quota_reference
+Semantic processing of module MC_admission_quota_reference
+Starting... (2026-11-15 08:00:18)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Computed 2 initial states...
+Computed 4 initial states...
+Computed 8 initial states...
+Finished computing initial states: 12 distinct states generated at 2026-11-15 08:00:25.
+Error: Invariant P2ScarcityOrder is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ routes = [urgent |-> "turn", near |-> "turn", far |-> "turn"]
+/\ now = 0
+/\ starts = [urgent |-> -1, near |-> -1, far |-> -1]
+/\ plan = [ urgent |-> [pool |-> "turn", at |-> 0],
+  near |-> [pool |-> "turn", at |-> -1],
+  far |-> [pool |-> "turn", at |-> 1] ]
+/\ dispatchedPriority = [urgent |-> 0, near |-> 0, far |-> 0]
+
+State 2: <Launch line 134, col 5 to line 139, col 30 of module admission_quota_reference>
+/\ routes = [urgent |-> "turn", near |-> "turn", far |-> "turn"]
+/\ now = 0
+/\ starts = [urgent |-> 0, near |-> -1, far |-> -1]
+/\ plan = [ urgent |-> [pool |-> "turn", at |-> 0],
+  near |-> [pool |-> "turn", at |-> -1],
+  far |-> [pool |-> "turn", at |-> 1] ]
+/\ dispatchedPriority = [urgent |-> 2, near |-> 0, far |-> 0]
+
+State 3: <Tick line 141, col 5 to line 144, col 61 of module admission_quota_reference>
+/\ routes = [urgent |-> "turn", near |-> "turn", far |-> "turn"]
+/\ now = 1
+/\ starts = [urgent |-> 0, near |-> -1, far |-> -1]
+/\ plan = [ urgent |-> [pool |-> "turn", at |-> 0],
+  near |-> [pool |-> "turn", at |-> -1],
+  far |-> [pool |-> "turn", at |-> 1] ]
+/\ dispatchedPriority = [urgent |-> 2, near |-> 0, far |-> 0]
+
+State 4: <Launch line 134, col 5 to line 139, col 30 of module admission_quota_reference>
+/\ routes = [urgent |-> "turn", near |-> "turn", far |-> "turn"]
+/\ now = 1
+/\ starts = [urgent |-> 0, near |-> -1, far |-> 1]
+/\ plan = [ urgent |-> [pool |-> "turn", at |-> 0],
+  near |-> [pool |-> "turn", at |-> -1],
+  far |-> [pool |-> "turn", at |-> 1] ]
+/\ dispatchedPriority = [urgent |-> 2, near |-> 0, far |-> 3]
+
+State 5: <Tick line 141, col 5 to line 144, col 61 of module admission_quota_reference>
+/\ routes = [urgent |-> "turn", near |-> "turn", far |-> "turn"]
+/\ now = 2
+/\ starts = [urgent |-> 0, near |-> -1, far |-> 1]
+/\ plan = [ urgent |-> [pool |-> "turn", at |-> 0],
+  near |-> [pool |-> "turn", at |-> -1],
+  far |-> [pool |-> "turn", at |-> 1] ]
+/\ dispatchedPriority = [urgent |-> 2, near |-> 0, far |-> 3]
+
+State 6: <Tick line 141, col 5 to line 144, col 61 of module admission_quota_reference>
+/\ routes = [urgent |-> "turn", near |-> "turn", far |-> "turn"]
+/\ now = 3
+/\ starts = [urgent |-> 0, near |-> -1, far |-> 1]
+/\ plan = [ urgent |-> [pool |-> "turn", at |-> 0],
+  near |-> [pool |-> "turn", at |-> -1],
+  far |-> [pool |-> "turn", at |-> 1] ]
+/\ dispatchedPriority = [urgent |-> 2, near |-> 0, far |-> 3]
+
+61 states generated, 61 distinct states found, 11 states left on queue.
+The depth of the complete state graph search is 6.
+The average outdegree of the complete state graph is 1 (minimum is 1, the maximum 1 and the 95th percentile is 1).
+Finished in 11s at (2026-11-15 08:00:26)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant P2ScarcityOrder is violated
+
+Executed 1 out of 1 test: 1 test passes.
