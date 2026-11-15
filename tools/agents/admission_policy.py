@@ -122,6 +122,12 @@ def queued_turns(sessions, pools_of_model, measurements, now, rank_of,
 
 
 def inherited(job, now):
+    """`job`'s (rank, expiry, live claims) at `now`: its explicit work
+    priority, else its class or priority (3 if none is valid), lowered to
+    the best priority among the work claims that can still finish before
+    their expiry; its expiry is the earliest of its own and those claims'
+    latest starts. An expired or unfinishable claim gives nothing, and an
+    unreadable expiry of the job is no expiry, never an invented one."""
     rank = job.get("work_priority")
     explicit = reservations.points(rank) and rank > 0
     if rank is None:
@@ -199,6 +205,12 @@ def schedule(jobs, now):
 
 
 def scarcity_refusal(pool, history, job, queued, now, ceiling):
+    """The preferred-work witness against `job` in `pool`, or None: the
+    `queued` jobs that outrank it (inherited) and can be scheduled to spend
+    before the window's reset under `ceiling`, when `job`'s cost or service
+    would displace them. With no reading, no reset or a zero window there
+    is no witness: none is invented, and an unknown cost displaces
+    nothing (the caller reports it)."""
     if pool.get("window_seconds") == 0:
         return None
     rows = [row for row in history if row.get("pool") == pool["name"]

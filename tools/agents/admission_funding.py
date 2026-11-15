@@ -344,6 +344,11 @@ def read_workers(runs, pools_of_model, since, now):
 
 
 def measure(episodes, workers, rates, now, issues=()):
+    """{"samples", "uncertain"}: each funding episode with its attributed
+    worker usage and measured pool `rates` priced per completed worker
+    session, or, when any of that evidence is missing, inconsistent, from
+    the future or not representable, an uncertain entry with the reason;
+    no cost is invented for an episode the evidence does not price."""
     samples = []
     uncertain = list(issues)
     identities = [episode["id"] for episode in episodes]

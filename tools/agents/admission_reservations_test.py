@@ -834,7 +834,7 @@ class LedgerRetentionTest(unittest.TestCase):
 
 
 class MeasuredCoverageTest(unittest.TestCase):
-    def test_completion_cli_records_an_end_and_releases_no_uncertain_spend(self):
+    def test_completion_cli_records_an_end_and_keeps_uncertain_spend(self):
         with tempfile.TemporaryDirectory() as root:
             path = os.path.join(root, "reservations.json")
             admission_reservations.write(path, self.ledger().body)
