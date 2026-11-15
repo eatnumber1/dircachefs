@@ -428,6 +428,17 @@ class TextTest(unittest.TestCase):
             "ends 2026-11-20T00:00:00Z, service 300 s, refused by admission "
             "(full)")
 
+    def test_a_measured_zero_cost_is_no_surplus(self):
+        # Hamming, F965 style seat (message 470, item 7): the surplus is the
+        # plan's fact, not inferred from a loss of zero on a priced pool.
+        choice = pick_cost.choose([candidate(
+            "e", 0, 0.5, 0.0, pool="Claude week", surplus=False)], 2.0)
+        self.assertFalse(choice.rows[0]["surplus"])
+        self.assertEqual(
+            pick_cost.row_text(choice.rows[0]),
+            "e: tier 0, Claude week, price 0.50, per merge 0.00 pp, cost "
+            "0.00, loss 0.00, penalty 0.00, total 0.00")
+
     def test_a_damaged_figure_is_unmeasured_not_a_number(self):
         for bad in ("1.0", True, float("nan"), float("inf"), None, [1]):
             with self.subTest(bad=bad):
