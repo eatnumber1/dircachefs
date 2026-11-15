@@ -10,7 +10,7 @@
 (* exemption; the reservations and the chain's holds are in                *)
 (* admission_reservation_ledger.tla and admission_chain_reference.tla, and *)
 (* the refusals for live model_chain marks, stale readings, the API ledger *)
-(* and every input that gives no answer are not modelled                 *)
+(* and every input that gives no answer are not modelled                   *)
 (* (README-admission.md, Gaps).                                            *)
 (* Admission decides at dispatch and never stops a job that runs.          *)
 (*                                                                         *)
