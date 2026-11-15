@@ -482,9 +482,10 @@ def screen_refusal(pool, job):
 
 def admit(pool, history, job, running, queued, now):
     """Whether `job` may start in `pool` now: a Decision."""
-    # No burn/share/age refusal: only physical constraints, the pace line
-    # (F976, until F971 lands) or an explicit before-expiry preferred-work
-    # witness can withhold otherwise-fit work.
+    # No burn/share/age refusal: only physical constraints, one screen at a
+    # time per pool (screen_refusal), the pace line (F976, until F971 lands)
+    # or an explicit before-expiry preferred-work witness can withhold
+    # otherwise-fit work.
     reason = (concurrency_refusal(pool, running)
               or screen_refusal(pool, job)
               or budget_refusal(pool, history, job, now)
