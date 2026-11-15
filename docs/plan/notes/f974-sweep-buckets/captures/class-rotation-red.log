@@ -1,0 +1,30 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast //tools/agents:deferred_launch_test --test_output=streamed --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-15T12:38:06Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+.....F............................................
+======================================================================
+FAIL: test_a_refused_class_1_record_still_goes_before_class_3 (__main__.BucketTest.test_a_refused_class_1_record_still_goes_before_class_3)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/807/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 560, in test_a_refused_class_1_record_still_goes_before_class_3
+    self.assertEqual(dict(self.sweep(now=BNOW + at)),
+AssertionError: {'dl-1794720600-874e38': 'tried', 'dl-1794720601-6d9100': 'unchanged'} != {'dl-1794720601-6d9100': 'tried', 'dl-1794720600-874e38': 'unchanged'}
+- {'dl-1794720600-874e38': 'tried', 'dl-1794720601-6d9100': 'unchanged'}
+?                           ^^^                              ^^^^^^^
+
++ {'dl-1794720600-874e38': 'unchanged', 'dl-1794720601-6d9100': 'tried'}
+?                           ^^^^^^^                              ^^^
+ : 2700
+
+----------------------------------------------------------------------
+Ran 50 tests in 1.723s
+
+FAILED (failures=1)
+FAIL: //tools/agents:deferred_launch_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/deferred_launch_test/test.log)
+//tools/agents:deferred_launch_test                                      FAILED in 2.6s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/deferred_launch_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

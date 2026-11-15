@@ -1636,9 +1636,11 @@ and the reservations charged to it, with whether each one's window has
 ended. A record refused since with that unchanged gives up its turn: it is
 tried after the other records, `unchanged` when one of them took its bucket,
 and still tried when none did, since a paced pool's line moves with time
-alone. Such records are tried the one refused longest ago first, so each has
-its turn in rotation. A bucket that is no pool, or a history or ledger that
-cannot be read, gives no state, and the record is tried in its turn.
+alone. Such records are tried by class, then within a class the one refused
+longest ago first, so each has its turn in rotation within its class; a
+class 3 record refused earlier never takes a class 1 record's turn. A bucket
+that is no pool, or a history or ledger that cannot be read, gives no state,
+and the record is tried in its turn.
 `screen_driver.py`'s wait behind the deferred launches uses the same
 buckets; without the pools file its launch fails.
 

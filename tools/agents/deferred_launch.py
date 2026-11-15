@@ -272,8 +272,8 @@ def sweep(dir_, now, entry_gone, start, tell, pools=None, state=None):
     turn: it is tried after the others ("unchanged" if one of them took
     the turn), and still tried when none did, since a paced pool's line
     moves with time alone (admission.budget_refusal). Such records are
-    tried the one refused longest ago first (its `checked`), so that each
-    has its turn in rotation."""
+    tried by class, then the one refused longest ago first (its
+    `checked`), so that each has its turn in rotation within its class."""
     done = []
     started = set()
     later = []
@@ -302,8 +302,8 @@ def sweep(dir_, now, entry_gone, start, tell, pools=None, state=None):
             later.append((rec, buckets, view))
             continue
         done.append(_try(dir_, rec, buckets, view, now, started, start, tell))
-    later.sort(key=lambda item: (item[0].get("checked", 0),
-                                 launcher_class(item[0]), item[0]["since"],
+    later.sort(key=lambda item: (launcher_class(item[0]),
+                                 item[0].get("checked", 0), item[0]["since"],
                                  item[0]["id"]))
     for rec, buckets, view in later:
         done.append(_try(dir_, rec, buckets, view, now, started, start, tell,
