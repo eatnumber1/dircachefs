@@ -1,0 +1,9 @@
+command: python3 -I /tmp/f978-perf/inversions.py /home/russ/.claude/projects/-home-russ-Sources-dircachefs-lanes-lane-29/06792721-e7e1-45bb-8a83-f0743770701e.jsonl /home/russ/.claude/projects/-home-russ-Sources-dircachefs-lanes-lane-29/60af80b4-9836-4675-9ab9-9ef1a6b1daf7.jsonl /home/russ/.claude/projects/-home-russ-Sources-dircachefs-lanes-lane-29/84b14350-c810-49c3-a02c-fb3851f997c7.jsonl
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-15T11:02:58Z
+---
+06792721-e7e1-45bb-8a83-f0743770701e.jsonl lines=36 inversions=6 worst_back_s=0.003
+60af80b4-9836-4675-9ab9-9ef1a6b1daf7.jsonl lines=9818 inversions=1186 worst_back_s=262.360
+84b14350-c810-49c3-a02c-fb3851f997c7.jsonl lines=3 inversions=2 worst_back_s=0.003
+worst over all files: 262.360 s

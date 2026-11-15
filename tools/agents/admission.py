@@ -84,6 +84,9 @@ DEFAULT_COVERAGE = os.path.join(os.path.dirname(__file__), "config",
                                 "meter_coverage.json")
 # The turn-log span measure reads: the pools' longest window, a week.
 MEASURE_SPAN = datetime.timedelta(days=7)
+# Where `measure` last stopped in each of Main's transcripts (Main 469),
+# beside its --out.
+MAIN_OFFSETS = "main_transcript_offsets.json"
 PACED_KINDS = ("weekly", "monthly", "daily")
 DEFAULT_TARGET = 95
 # The names the claude backend takes besides claude-* ids (foreman.py,
@@ -1099,8 +1102,12 @@ def _funding_turns(args, episodes, funding_body, now):
     # Main 400: Main, every chain's root, pays from its own session
     # transcripts; unreadable or absent, its cost stays unknown.
     if args.main_transcripts:
+        # Main 469: read from where the last measure stopped, saved beside
+        # the measurements, not the whole transcript at every refresh.
         main_reads = funding.read_main(
-            expand(args.main_transcripts), now - MEASURE_SPAN, now)
+            expand(args.main_transcripts), now - MEASURE_SPAN, now,
+            state=os.path.join(os.path.dirname(os.path.abspath(
+                expand(args.out))), MAIN_OFFSETS))
         if main_reads["reads"] is not None:
             turns.append({
                 "id": admission_chain.session_turn(

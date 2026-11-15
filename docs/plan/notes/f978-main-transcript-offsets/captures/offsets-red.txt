@@ -1,0 +1,127 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast //tools/agents:admission_test --test_output=streamed --nocache_test_results --test_arg=MainTranscriptTest --test_arg=FundingMeasurementTest
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-15T11:03:33Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+EEEEE..EEE.....E...
+======================================================================
+ERROR: test_a_line_written_out_of_order_is_still_in_the_span (__main__.MainTranscriptTest.test_a_line_written_out_of_order_is_still_in_the_span)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/529/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1450, in test_a_line_written_out_of_order_is_still_in_the_span
+    body = self.read(directory, os.path.join(directory, "offsets.json"))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/529/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1336, in read
+    return admission.funding.read_main(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: read_main() got an unexpected keyword argument 'state'
+
+======================================================================
+ERROR: test_a_replaced_transcript_is_read_again_from_the_span_start (__main__.MainTranscriptTest.test_a_replaced_transcript_is_read_again_from_the_span_start)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/529/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1386, in test_a_replaced_transcript_is_read_again_from_the_span_start
+    self.assertEqual(self.read(directory, state)["reads"], 140)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/529/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1336, in read
+    return admission.funding.read_main(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: read_main() got an unexpected keyword argument 'state'
+
+======================================================================
+ERROR: test_a_transcript_cut_short_in_place_is_read_again (__main__.MainTranscriptTest.test_a_transcript_cut_short_in_place_is_read_again)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/529/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1404, in test_a_transcript_cut_short_in_place_is_read_again
+    self.assertEqual(self.read(directory, state)["reads"], 140)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/529/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1336, in read
+    return admission.funding.read_main(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: read_main() got an unexpected keyword argument 'state'
+
+======================================================================
+ERROR: test_an_appended_message_reads_only_the_appended_bytes (__main__.MainTranscriptTest.test_an_appended_message_reads_only_the_appended_bytes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/529/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1347, in test_an_appended_message_reads_only_the_appended_bytes
+    self.assertEqual(self.read(directory, state)["reads"], 140)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/529/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1336, in read
+    return admission.funding.read_main(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: read_main() got an unexpected keyword argument 'state'
+
+======================================================================
+ERROR: test_an_earlier_span_is_read_again_from_its_start (__main__.MainTranscriptTest.test_an_earlier_span_is_read_again_from_its_start)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/529/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1433, in test_an_earlier_span_is_read_again_from_its_start
+    self.assertEqual(self.read(directory, state, now=later)["reads"],
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/529/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1336, in read
+    return admission.funding.read_main(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: read_main() got an unexpected keyword argument 'state'
+
+======================================================================
+ERROR: test_messages_leave_the_span_as_it_moves (__main__.MainTranscriptTest.test_messages_leave_the_span_as_it_moves)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/529/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1421, in test_messages_leave_the_span_as_it_moves
+    self.assertEqual(self.read(directory, state)["reads"], 140)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/529/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1336, in read
+    return admission.funding.read_main(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: read_main() got an unexpected keyword argument 'state'
+
+======================================================================
+ERROR: test_the_first_read_skips_what_is_before_the_span (__main__.MainTranscriptTest.test_the_first_read_skips_what_is_before_the_span)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/529/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1360, in test_the_first_read_skips_what_is_before_the_span
+    body = self.read(directory, os.path.join(directory, "offsets.json"))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/529/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1336, in read
+    return admission.funding.read_main(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: read_main() got an unexpected keyword argument 'state'
+
+======================================================================
+ERROR: test_the_saved_offset_holds_no_partial_line (__main__.MainTranscriptTest.test_the_saved_offset_holds_no_partial_line)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/529/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1373, in test_the_saved_offset_holds_no_partial_line
+    self.assertEqual(self.read(directory, state)["reads"], 100)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/529/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1336, in read
+    return admission.funding.read_main(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: read_main() got an unexpected keyword argument 'state'
+
+======================================================================
+ERROR: test_measure_cli_reads_linked_stamped_turns_and_worker_usage (__main__.FundingMeasurementTest.test_measure_cli_reads_linked_stamped_turns_and_worker_usage)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/529/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1668, in test_measure_cli_reads_linked_stamped_turns_and_worker_usage
+    (root / "main_transcript_offsets.json").read_text())
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/pathlib.py", line 1027, in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/pathlib.py", line 1013, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-29/.review/tmp/tmpifexes25/main_transcript_offsets.json'
+
+----------------------------------------------------------------------
+Ran 19 tests in 0.881s
+
+FAILED (errors=9)
+FAIL: //tools/agents:admission_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log)
+//tools/agents:admission_test                                            FAILED in 1.3s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

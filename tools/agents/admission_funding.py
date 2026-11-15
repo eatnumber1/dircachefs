@@ -77,43 +77,170 @@ def _message_reads(usage):
     return value if reservations.points(value) else None
 
 
-def read_main(directory, since, now):
+def _instant(stamp):
+    """A transcript timestamp as an aware datetime, or None."""
+    if not isinstance(stamp, str):
+        return None
+    try:
+        when = datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return when if when.tzinfo is not None else None
+
+
+def _in_span(stamp, since, now):
+    """Whether `stamp` is at or after `since` and, given `now`, not after
+    it; a stamp that is no timestamp is in no span."""
+    when = _instant(stamp)
+    return when is not None and since <= when and (now is None or when <= now)
+
+
+def _line_instant(line):
+    """The timestamp of one transcript line, or None."""
+    try:
+        event = json.loads(line)
+    except ValueError:
+        return None
+    return _instant(event.get("timestamp")) if isinstance(event, dict) else None
+
+
+def _span_start(stream, size, since):
+    """A byte offset at a line start at or before the first line stamped at
+    or after `since`, found by bisection: a transcript is appended nearly
+    in time order, so with no saved offset only the span's end of it is
+    parsed (Main 469: Main's transcript reached 1.34 GB). Its stamps do
+    step back, by up to 262 s in the transcripts measured
+    (docs/plan/notes/f978-main-transcript-offsets/captures/
+    transcript-inversions.log); an hour of slack covers that with room."""
+    target = since - datetime.timedelta(hours=1)
+    low, high = 0, size
+    while low < high:
+        middle = (low + high) // 2
+        # The first line that starts at or after `middle`.
+        stream.seek(max(middle - 1, 0))
+        if middle:
+            stream.readline()
+        start = stream.tell()
+        when = None
+        while when is None and stream.tell() < size:
+            when = _line_instant(stream.readline())
+        if when is None or when >= target:
+            high = middle
+        else:
+            # Every line before `start` is older than the target too.
+            low = max(start, middle + 1)
+    if low:
+        stream.seek(low - 1)
+        if stream.read(1) != b"\n":
+            stream.readline()
+            low = stream.tell()
+    return low
+
+
+def _new_messages(stream, end, messages):
+    """Folds the assistant messages of whole lines up to `end` into
+    `messages`, {ident: {stamp: reads}}, side chains left out; the offset
+    after the last whole line, so a line half written is read next time."""
+    done = stream.tell()
+    while done < end:
+        line = stream.readline()
+        if not line.endswith(b"\n"):
+            break
+        done = stream.tell()
+        if b'"assistant"' not in line:
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if (not isinstance(event, dict) or event.get("type") != "assistant"
+                or event.get("isSidechain")):
+            continue
+        message = event.get("message")
+        stamp = event.get("timestamp")
+        if not isinstance(message, dict) or _instant(stamp) is None:
+            continue
+        reads = _message_reads(message.get("usage"))
+        if reads is None:
+            continue
+        ident = message.get("id") or event.get("uuid")
+        stamps = messages.setdefault(str(ident), {})
+        stamps[stamp] = max(stamps.get(stamp, 0), reads)
+    return done
+
+
+def _read_state(state):
+    try:
+        with open(state, encoding="utf-8") as stream:
+            body = json.load(stream)
+    except (OSError, ValueError):
+        return {}
+    files = body.get("files") if isinstance(body, dict) else None
+    return files if isinstance(files, dict) else {}
+
+
+def read_main(directory, since, now, state=None):
     """Main's cached reads between `since` and `now` from its own session
     transcripts (Main 400): one row per assistant message (a message is
     written once per content block, with one usage), side chains left out.
-    {"reads", "messages", "source"}; an unreadable directory is unknown."""
+    {"reads", "messages", "source", "read_bytes"}; an unreadable directory
+    is unknown.
+
+    Each file is read from where the last read stopped (Main 469): `state`
+    keeps, per file, its inode, the offset after its last whole line, the
+    span start it was read for and its messages from that start on. A new
+    inode, a shorter file or an earlier span reads the file again, from the
+    span's start; with no `state`, every read is such a first read."""
     try:
         names = sorted(os.listdir(directory))
     except OSError as error:
         return {"reads": None, "messages": 0, "source": directory,
-                "reason": "unreadable Main transcripts %s: %s"
-                          % (directory, error)}
-    found = {}
+                "read_bytes": 0, "reason": "unreadable Main transcripts %s: %s"
+                                           % (directory, error)}
+    saved = _read_state(state) if state else {}
+    files = {}
+    read_bytes = 0
     for name in names:
         path = os.path.join(directory, name)
         if not name.endswith(".jsonl") or not os.path.isfile(path):
             continue
         if os.path.getmtime(path) < since.timestamp():
             continue
-        for event in _events(path):
-            if event.get("type") != "assistant" or event.get("isSidechain"):
-                continue
-            message = event.get("message")
-            stamp = event.get("timestamp")
-            if not isinstance(message, dict) or not isinstance(stamp, str):
-                continue
-            try:
-                when = datetime.datetime.fromisoformat(
-                    stamp.replace("Z", "+00:00"))
-            except ValueError:
-                continue
-            reads = _message_reads(message.get("usage"))
-            if not since <= when <= now or reads is None:
-                continue
-            ident = message.get("id") or event.get("uuid")
-            found[ident] = max(found.get(ident, 0), reads)
+        with open(path, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            entry = saved.get(path)
+            kept = _instant(entry.get("since")) if isinstance(
+                entry, dict) else None
+            if (kept is None or entry.get("inode") != info.st_ino
+                    or not isinstance(entry.get("offset"), int)
+                    or not 0 <= entry["offset"] <= info.st_size
+                    or not isinstance(entry.get("messages"), dict)
+                    or since < kept):
+                start = _span_start(stream, info.st_size, since)
+                messages = {}
+            else:
+                start = entry["offset"]
+                messages = entry["messages"]
+            stream.seek(start)
+            offset = _new_messages(stream, info.st_size, messages)
+            read_bytes += offset - start
+        messages = {ident: {stamp: reads for stamp, reads in stamps.items()
+                            if _in_span(stamp, since, None)}
+                    for ident, stamps in messages.items()}
+        files[path] = {"inode": info.st_ino, "offset": offset,
+                       "since": since.isoformat(),
+                       "messages": {ident: stamps for ident, stamps
+                                    in messages.items() if stamps}}
+    found = {}
+    for entry in files.values():
+        for ident, stamps in entry["messages"].items():
+            for stamp, reads in stamps.items():
+                if _in_span(stamp, since, now):
+                    found[ident] = max(found.get(ident, 0), reads)
+    if state:
+        reservations.write(state, {"files": files})
     return {"reads": sum(found.values()), "messages": len(found),
-            "source": directory}
+            "source": directory, "read_bytes": read_bytes}
 
 
 def read_episodes(sessions, pools_of_model, since, now):

@@ -1565,6 +1565,16 @@ Claude Code transcripts (`--main-transcripts`;
 `admission_funding.main_transcripts` names the directory, and the dashboard
 passes it): each message's cache reads once, side chains left out. Without
 the transcripts Main's cost is unknown and every chain is `funding unknown`.
+Main's transcript grows without end (1.34 GB on 2026-11-15, when re-reading
+it whole held the dashboard lock for over ten minutes: Main 469), so
+`measure` reads each file from where it last stopped. It saves, in
+`main_transcript_offsets.json` beside `--out`, each file's inode, the offset
+after its last whole line and its messages inside the span. A new inode, a
+shorter file or an earlier span reads the file again from the span's start,
+found by bisection over the timestamps, never from the start of the file. The
+stamps step back by up to 262 s in the transcripts measured
+(`docs/plan/notes/f978-main-transcript-offsets/captures/transcript-inversions.log`),
+so the bisection aims an hour before the span.
 The models are `formal/admission_chain_reference.tla` and
 `formal/admission_dependency_reference.tla`
 (`formal/README-admission-quota-reference.md`).
