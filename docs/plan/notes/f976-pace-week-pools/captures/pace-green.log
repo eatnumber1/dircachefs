@@ -1,0 +1,13 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=streamed //tools/agents:admission_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-15T06:42:34Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+...........................................................................................................................
+----------------------------------------------------------------------
+Ran 123 tests in 0.384s
+
+OK
+
+Executed 0 out of 1 test: 1 test passes.

@@ -38,6 +38,12 @@ priority and expiry through prerequisites. No running turn is preempted.
 Physical ceilings (including russ's configured reserve), freshness, marks and
 concurrency checks remain. See admission_policy.py and README.md, "admission".
 
+F976, temporary until F971's quota planning lands: a pool with a window of a
+week or more is paced again (pace_refusal), on top of the ceiling and the
+holds (russ, 2026-11-14: "Yes, add back pacing until we have quota planning
+landed. Once that lands we don't need pacing anymore.";
+docs/rules/process/pace-week-pools-until-planning.md).
+
 Metered admission reserves an explicit whole-job envelope under the shared
 lock, or the measured maximum for the pool and job kind. With neither,
 otherwise-fit work is admitted uncharged and records a cost-unbounded event
@@ -95,6 +101,10 @@ DEFAULT_TARGET = 95
 CLAUDE_ALIASES = ("haiku", "sonnet", "opus", "fable", "opusplan")
 # A weekly pool's length, over which a reserve shrinks to nothing.
 WEEK_HOURS = 168.0
+# F976: the kinds paced to a line, the pools with a window of a week or
+# more; a five-hour (session) or daily window only caps. Their windows'
+# lengths when a pool gives neither period_hours nor window_days.
+PACED_LINE_KINDS = {"weekly": WEEK_HOURS, "monthly": 30 * 24.0}
 # A reading older than this says nothing of the pool now.
 STALE = datetime.timedelta(days=1)
 
@@ -348,12 +358,72 @@ def budget_refusal(pool, history, job, now):
     return None
 
 
+def period_hours(pool):
+    """The length of `pool`'s window in hours: its period_hours, else its
+    window_days, else that of its kind (PACED_LINE_KINDS)."""
+    if pool.get("period_hours") is not None:
+        return pool["period_hours"]
+    if pool.get("window_days") is not None:
+        return pool["window_days"] * 24.0
+    return PACED_LINE_KINDS.get(pool.get("kind"), WEEK_HOURS)
+
+
+def pace_line(pool, resets, now):
+    """The percent `pool` would be at if it drew evenly to its target: the
+    target by the share of the period gone (as before F941)."""
+    hours = (parse_time(resets) - now).total_seconds() / 3600.0
+    gone = 1.0 - min(max(hours / period_hours(pool), 0.0), 1.0)
+    return pool.get("target", DEFAULT_TARGET) * gone
+
+
+def pace_refusal(pool, history, job, now):
+    """The reason the job's draw would put `pool` ahead of its pace line,
+    or None (F976, temporary: it ends when F971's quota planning lands).
+
+    Only a perishable pool with a window of a week or more is paced
+    (PACED_LINE_KINDS): not the bought API credit
+    (docs/rules/process/non-perishable-credits.md).
+    The draw is the points held for other jobs and the job's bound, as the
+    ceiling counts them. As before F941, a deciding review of class 1 (or of
+    no class) is not paced: it gates a landing. The last ramp_hours before
+    the reset are not paced: the ceiling is the ramp's (russ, 2026-10-18:
+    "ramp up spend on Thursday"). With no fresh reading budget_refusal has
+    refused already, so there is nothing to pace here."""
+    if pool.get("kind") not in PACED_LINE_KINDS or API_PROVIDER in [
+            name.lower() for name in pool.get("providers", ())]:
+        return None
+    if job.get("deciding") and job.get("class") in (None, 1):
+        return None
+    name = pool["name"]
+    readings = [row for row in pool_readings(history, name)
+                if now - parse_time(row["when"]) <= STALE
+                and row.get("resets")]
+    if not readings:
+        return None
+    latest = readings[-1]
+    hours = (parse_time(latest["resets"]) - now).total_seconds() / 3600.0
+    if pool.get("ramp_hours") and hours <= pool["ramp_hours"]:
+        return None
+    line = pace_line(pool, latest["resets"], now)
+    reserved = job.get("reserved_points", {}).get(name, 0.0)
+    bound = job.get("cost_bounds", {}).get(name, job.get("cost_bound_points"))
+    if latest["used_pct"] + reserved + (bound or 0.0) > line:
+        return ("%s at %.1f%% plus %.2f reserved and %.2f job points would "
+                "be ahead of its pace line of %.1f%% (the target by the "
+                "share of its period gone; paced until F971's quota planning "
+                "lands): refused" % (name, latest["used_pct"], reserved,
+                                     bound or 0.0, line))
+    return None
+
+
 def admit(pool, history, job, running, queued, now):
     """Whether `job` may start in `pool` now: a Decision."""
-    # No burn/share/age refusal: only physical constraints or an explicit
-    # before-expiry preferred-work witness can withhold otherwise-fit work.
+    # No burn/share/age refusal: only physical constraints, the pace line
+    # (F976, until F971 lands) or an explicit before-expiry preferred-work
+    # witness can withhold otherwise-fit work.
     reason = (concurrency_refusal(pool, running)
               or budget_refusal(pool, history, job, now)
+              or pace_refusal(pool, history, job, now)
               or priority_refusal(pool, job, queued, history, now))
     return Decision(reason is None, reason or "admitted")
 

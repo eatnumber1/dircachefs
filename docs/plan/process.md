@@ -752,7 +752,9 @@ Bazel admission is always on: the gate has no switch (F214; see
     holds it back is admission, by the
     [Claude quota](/docs/rules/process/pace-claude-quota.md) rule: the
     ceiling with russ's reserve, measured dependency holds and queued
-    preferred work; the daily rate and the count of concurrent Sonnet or
+    preferred work, and until F971 lands the pace line of the
+    [week pools](/docs/rules/process/pace-week-pools-until-planning.md);
+    the daily rate and the count of concurrent Sonnet or
     Opus agents this bullet set until F958 are gone. Opus reviews follow [one
     quality bar](/docs/rules/process/one-quality-bar.md), not the path;
     rules are front-loaded into
@@ -1937,8 +1939,11 @@ its observability merged.
   `pools.toml`; on the Claude week with russ's reserve and Thursday
   ramp), a measured dependency reservation, or queued preferred work that
   would be displaced before it expires holds the quota back
-  ([Claude quota](/docs/rules/process/pace-claude-quota.md)); there is no
-  pace line (F958, replacing Main's 2026-11-07 decision). Its spending is not
+  ([Claude quota](/docs/rules/process/pace-claude-quota.md)). The pace line
+  F958 removed is back until F971's quota planning lands, for the pools with a
+  window of a week or more
+  ([pace week pools](/docs/rules/process/pace-week-pools-until-planning.md),
+  russ, 2026-11-14). Its spending is not
   a question for russ, except as [when to notify russ](/docs/rules/process/push-notifications.md)
   says; Main checks it in the 3-hourly pass of the
   [orchestrator checklist](/docs/rules/checklist-orchestrator.md).
@@ -2413,6 +2418,10 @@ first.
     would be displaced from the quota
     before it expires (the scarcity witness, `admission_policy.py`).
 
+  Until F971's quota planning lands, a fourth refusal stands on top of them:
+  [week pools are paced](/docs/rules/process/pace-week-pools-until-planning.md)
+  to their line (russ, 2026-11-14).
+
   Otherwise fit work is admitted (russ, 2026-11-14: "I view both free pools
   and paid pools as the same kind of perishable quotas, just with different
   windows. Both have work conservation properties."). The daily budget
@@ -2424,6 +2433,35 @@ first.
   security-relevant work, Sonnet for routine implementation, Haiku for
   mechanical batches. Reviews are not paced down by path: they follow [one
   quality bar](/docs/rules/process/one-quality-bar.md).
+- **Until quota planning lands, week pools are paced** (russ, 2026-11-14,
+  answering whether F941's ceiling and holds should stand alone while F971 is
+  built: "Yes, add back pacing until we have quota planning landed. Once that
+  lands we don't need pacing anymore."). The case that asked it: the Gemini
+  week went from 66% to 88% in about 50 minutes (05:27Z to 06:14Z on
+  2026-11-15) with six days to its reset (Main 458); Carbon, the deciding
+  reviewer of another family for most steps, draws on the same pool.
+
+  - **What is paced**: every perishable pool with a window of a week or more,
+    the `weekly` and `monthly` pools of `pools.toml`. As before F958, each
+    pool runs on its line: the target by the share of its period gone (Main's
+    decision, 2026-11-07, "each pool runs on its line, paced by admission"),
+    the period being the pool's `period_hours`, else its `window_days`, else
+    a week or 30 days by its kind. Admission (`tools/agents/admission.py`,
+    `pace_refusal`) refuses a job whose draw, the points held for other jobs
+    plus the job's own bound, would put the pool ahead of that line. The
+    refusal is one of capacity (exit 1), so foreman defers the launch.
+  - **What is not paced**: five-hour (`session`) and `daily` windows (russ
+    said week-long), the bought Anthropic API credit
+    ([non-perishable credits](/docs/rules/process/non-perishable-credits.md)),
+    the last `ramp_hours` before a reset (the Thursday ramp of
+    [Claude quota](/docs/rules/process/pace-claude-quota.md)), and, as before
+    F941, a deciding review of class 1 or of no class, which gates a landing.
+  - **What stays**: F941's ceiling (russ's reserve and the Thursday ramp), the
+    holds of [Claude quota](/docs/rules/process/pace-claude-quota.md) and the
+    physical checks. Pacing is an extra refusal on top of them.
+  - **It is temporary.** It ends when F971 (quota planning) lands, and F971's
+    done condition includes deleting `pace_refusal`, its tests and this rule
+    file in the same change (Main 459).
 - **Move every read-only job off the Claude plan when a pool allows it:**
   reviews, investigations and audits go to agy's Claude/GPT pool first (same
   models, separate quota), then to Gemini 4 Argon (whole-repository reading),

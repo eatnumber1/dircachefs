@@ -55,8 +55,11 @@ fit work is admitted unless the ceiling (each pool's `target` in
 `pools.toml`; on the Claude week with russ's reserve and Thursday
 ramp), a measured dependency reservation, or queued preferred work that
 would be displaced before it expires holds the quota back
-([Claude quota](/docs/rules/process/pace-claude-quota.md)); there is no
-pace line (F958, replacing Main's 2026-11-07 decision). Its spending is not
+([Claude quota](/docs/rules/process/pace-claude-quota.md)). The pace line
+F958 removed is back until F971's quota planning lands, for the pools with a
+window of a week or more
+([pace week pools](/docs/rules/process/pace-week-pools-until-planning.md),
+russ, 2026-11-14). Its spending is not
 a question for russ, except as [when to notify russ](/docs/rules/process/push-notifications.md)
 says; Main checks it in the 3-hourly pass of the
 [orchestrator checklist](/docs/rules/checklist-orchestrator.md).

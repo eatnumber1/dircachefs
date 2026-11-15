@@ -1490,7 +1490,8 @@ cost and service envelopes can justify withholding quota. A feasible serial
 schedule must spend their charges before reset; admitting the current job must
 displace that quota or, on a configured single-slot pool, their timely service.
 Refusal includes the schedule, expiry, points and displaced job ID. Queue age,
-burn, pace and class shares alone cannot refuse. `window_seconds = 0` disables
+burn and class shares alone cannot refuse; the pace line refuses only as the
+temporary F976 check below. `window_seconds = 0` disables
 future-priority withholding. Unknown costs retain the reporting policy above.
 
 Claims are structured `owner`, `priority`, optional `pool`, `points`,
@@ -1680,8 +1681,8 @@ holds a record until a time and is set by no caller yet.
   last 24 hours, at 99; `admission.pool_target`). A local pool that sets
   neither ramp key takes both from the seed's pool of the same name; one
   that sets either keeps its own, and `ramp_hours = 0` turns the ramp off
-  (`admission.seed_ramps`). No burn or pace
-  calculation gates admission. A metered pool with no
+  (`admission.seed_ramps`). No burn calculation gates admission. A metered
+  pool with no
   reading in the last day, or an unreadable file, is no
   answer and refuses
   ([fail-no-answer](../../docs/rules/process/fail-no-answer.md)).
@@ -1713,7 +1714,19 @@ holds a record until a time and is set by no caller yet.
   commitment list. No priority refusal is inferred from missing evidence.
 - Whole-job cost uses an explicit envelope or measured pool/job-kind maximum,
   never a median rate of past runs. A pool's old `hold_over_pace` key
-  withholds nothing.
+  changes nothing.
+- Temporarily, until F971's quota planning lands (F976; russ, 2026-11-14:
+  "Yes, add back pacing until we have quota planning landed. Once that lands
+  we don't need pacing anymore."), a perishable pool with a window of a week
+  or more (kind `weekly` or `monthly`, not the API credit) is paced:
+  `admission.pace_refusal` refuses a job whose draw, the points held for
+  other jobs plus its bound, would put the pool ahead of its line, the
+  target by the share of its period gone (`period_hours`, else
+  `window_days`, else a week or 30 days by kind). Five-hour and daily
+  windows, the last `ramp_hours` before a reset and a deciding review of
+  class 1 or of no class are not paced. A pace refusal is a capacity
+  refusal (exit 1). F971 deletes the check, its tests and
+  [its rule](../../docs/rules/process/pace-week-pools-until-planning.md).
 
 The count has two known gaps, both in row F531, which puts them in the
 model: a foreman inside a lane sandbox sees only its own PID namespace, so
