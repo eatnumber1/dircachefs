@@ -54,7 +54,8 @@ SCHEDULE_FIELDS = 5
 # 2026-11-14: "if it's a timer (banned!) then it may be wasting tokens doing
 # 'nothing'"), so the table refuses it, as it does a row naming a
 # coordinator's session file.
-COORDINATOR_WAKERS = ("foreman_session.py", "tell.py", "wake_orchestrator.py")
+COORDINATOR_WAKERS = ("foreman_session.py", "tell.py", "wake_orchestrator.py",
+                      "wake-orchestrator.sh")
 
 
 class TableError(Exception):
@@ -115,7 +116,7 @@ def parse_table(text):
                              "word list that runs a .py script") from None
         if any(token.endswith(COORDINATOR_WAKERS)
                or token.endswith(".session.json")
-               for token in command.split()):
+               for token in shlex.split(command)):
             raise TableError(
                 f"{where} command {command!r} wakes a coordinator on a "
                 "schedule; a coordinator wakes on an event, never a timer "
