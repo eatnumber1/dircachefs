@@ -138,8 +138,8 @@ Each function takes the root of a source tree and returns a list of problems
   counted per file in tools/repo_shape_line_citations.txt, a list that only
   shrinks. Not read: reviews and reports (docs/plan/review-fixes.md,
   audits/, notes named *report*, *audit* or *review-*, run logs), generated
-  pages, unmodified carried copies and captures/ files (recorded output).
-  An external pin keeps its line;
+  pages, unmodified carried copies, captures/ files (recorded output) and
+  third_party/ (upstream's text). An external pin keeps its line;
 - step_numbers_in_comments: no `step N.M` in a comment (not a Python
   docstring) of a *.cc, *.h, *.py, *.sh, *.bzl or BUILD file, except the known
   ones counted per file in tools/repo_shape_step_numbers.txt, a list that only
@@ -2414,17 +2414,20 @@ def repo_line_citations(root, tracked=None):
     `$HOME/` too), and a tracked file with no extension or a dot first.
     Misses by design: `#L12C5` and a https link to a blob. Not read: a
     review or a report (LINE_CITATION_EXEMPT), generated pages, unmodified
-    carried copies and captures/ files (Main, 2026-11-14: the check guards
-    citations we write; a capture is recorded tool output kept byte-exact
-    as evidence, so a stale line number in it is history, and third_party/
-    holds upstream's text). A citation in our own prose or code that points
-    into captures/ or third_party/ is ours and is checked. A file that is
-    not tracked (an external pin: libfuse, QEMU, the kernel) keeps its
-    lines."""
+    carried copies, files under captures/ and under third_party/ (Main,
+    2026-11-14: the check guards citations we write; a capture is recorded tool
+    output kept byte-exact as evidence, so a stale line number in it is
+    history, and third_party/ holds upstream's text). A citation in our own
+    prose or code that points into captures/ or third_party/ is ours and is
+    checked. A file that is not tracked (an external pin: libfuse, QEMU, the
+    kernel) keeps its lines."""
     names = path_suffixes(tracked_files(root, tracked))
     actual = {}
     for path in citation_files(root, tracked):
-        if any(fnmatch.fnmatch(path, glob) for glob in LINE_CITATION_EXEMPT):
+        if (any(fnmatch.fnmatch(path, glob)
+                for glob in LINE_CITATION_EXEMPT) or
+                path.startswith("third_party/") or
+                "captures" in path.split("/")[:-1]):
             continue
         text = read_bytes_text(root, path)
         if text.startswith(GENERATED_MARKER):

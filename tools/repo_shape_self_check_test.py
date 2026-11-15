@@ -3567,6 +3567,27 @@ class CiteBySymbolTest(unittest.TestCase):
             "third_party/p/x.c": "/* dcfs/backing.cc:123 */\n",
         })))
 
+    def test_a_capture_and_a_third_party_file_are_not_read(self):
+        # Main, 2026-11-14: a capture is recorded output kept byte-exact and
+        # third_party/ holds upstream's text; a stale line in them is history.
+        self.assertEqual([], self.problems(self.with_target({
+            "docs/plan/notes/x/captures/out.md": "dcfs/backing.cc:123\n",
+            "captures/out.py": "# dcfs/backing.cc:123\n",
+            "third_party/p/own.py": "# dcfs/backing.cc:123\n",
+            "third_party/p/own.md": "dcfs/backing.cc:123\n",
+        })))
+
+    def test_a_citation_into_captures_and_third_party_is_read(self):
+        # Our own prose that points into them is ours and is checked.
+        target = {"docs/plan/notes/x/captures/out.txt": "x\n",
+                  "third_party/p/up.c": "int z;\n"}
+        for text in ("docs/plan/notes/x/captures/out.txt:3",
+                     "third_party/p/up.c:12"):
+            with self.subTest(text=text):
+                self.assert_one_problem(
+                    self.problems({**target, "docs/a.md": text + "\n"}),
+                    "docs/a.md")
+
     def test_a_file_that_is_not_utf8_is_read(self):
         write(self.root, "tools/repo_shape_line_citations.txt", "# known\n")
         write(self.root, "dcfs/backing.cc", "int x;\n")
