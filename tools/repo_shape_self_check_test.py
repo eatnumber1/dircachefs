@@ -354,26 +354,37 @@ class SlowShardsTest(unittest.TestCase):
 def write_gate_trace_tree(root, timeout="moderate", cases=20, reals=5,
                           target_name="trace_gate_test",
                           unit_name="gate_unit_and_real_traces",
-                          slots="SlotsTest", extra_data=()):
+                          slots="SlotsTest", extra_data=(),
+                          test_label=":gate_unit_and_real_traces",
+                          unit_label="//tools/agents:bazel_gate_test",
+                          data_text=None):
     """The two files gate_trace_timeout reads: formal/BUILD.bazel with the
-    target and its unit test, and bazel_gate_test.py with its cases."""
+    target and its unit test, and bazel_gate_test.py with its cases.
+    `test_label` None leaves the target's test out; `data_text` is the
+    Starlark of the unit test's data (an expression, or "" to leave it
+    out)."""
     write(root, "tools/agents/bazel_gate_test.py",
           "class GuardTest:\n    def test_other(self):\n        pass\n"
-          "class %s:\n" % slots +
+          "class %s:\n    attribute = 1\n" % slots +
           "".join("    def test_t%d(self):\n        pass\n" % i
                   for i in range(cases)) +
           "class CapsTest:\n    def test_c(self):\n        pass\n")
-    data = ["testdata/gate_recorded_real_%d.jsonl" % i
-            for i in range(reals)] + list(extra_data)
+    data = ([unit_label] if unit_label else []) + [
+        "testdata/gate_recorded_real_%d.jsonl" % i
+        for i in range(reals)] + list(extra_data)
+    if data_text is None:
+        data_text = "    data = [\n%s    ],\n" % "".join(
+            '        "%s",\n' % item for item in data)
     write(root, "formal/BUILD.bazel",
           "# a comment before the target\n"
           'py_test(\n    name = "%s",\n    size = "small",\n'
-          '    timeout = "short",\n    data = [\n' % unit_name +
-          "".join('        "%s",\n' % item for item in data) + "    ],\n)\n" +
+          '    timeout = "short",\n%s)\n' % (unit_name, data_text) +
           "tla_gate_trace_test(\n    # a comment before name\n"
-          '    size = "medium",\n    name = "%s",\n'
-          '    test = ":gate_unit_and_real_traces",\n'
-          '    timeout = "%s",\n)\n' % (target_name, timeout))
+          '    size = "medium",\n    name = "%s",\n%s'
+          '    timeout = "%s",\n)\n' % (
+              target_name,
+              '    test = "%s",\n' % test_label if test_label else "",
+              timeout))
 
 
 class GateTraceTimeoutTest(unittest.TestCase):
@@ -421,7 +432,8 @@ class GateTraceTimeoutTest(unittest.TestCase):
 
     def test_a_comment_or_attribute_order_does_not_hide_the_timeout(self):
         # write_gate_trace_tree puts a comment and the name after the size.
-        self.assertEqual(1, len(self.check(timeout="short")))
+        (problem,) = self.check(timeout="short")
+        self.assertIn("gives 60 s", problem)
 
     def test_a_tree_without_either_file_has_no_answer(self):
         self.no_answer(repo_shape.gate_trace_timeout(self.root))
@@ -457,8 +469,60 @@ class GateTraceTimeoutTest(unittest.TestCase):
     def test_a_renamed_slots_class_has_no_answer(self):
         self.no_answer(self.check(slots="OtherTest"), "SlotsTest")
 
+    def test_the_unit_test_is_the_one_the_target_names(self):
+        # Another py_test holds the data a check would pass on; the target
+        # names the one with the traces.
+        write_gate_trace_tree(self.root, timeout="short", test_label=":other")
+        path = os.path.join(self.root, "formal/BUILD.bazel")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        write(self.root, "formal/BUILD.bazel", text.replace(
+            'py_test(\n    name = "gate_unit_and_real_traces"',
+            'py_test(\n    name = "other", data = ["//x:y"],\n)\n'
+            'py_test(\n    name = "gate_unit_and_real_traces"'))
+        self.no_answer(repo_shape.gate_trace_timeout(self.root),
+                       "lacks //tools/agents:bazel_gate_test")
+
+    def test_a_missing_or_foreign_test_label_has_no_answer(self):
+        for label in (None, "//tools/agents:bazel_gate_test"):
+            with self.subTest(label=label):
+                self.no_answer(self.check(test_label=label), "its test is")
+
+    def test_a_renamed_local_label_has_no_answer(self):
+        self.no_answer(self.check(test_label=":renamed_unit"), "0 py_test")
+
+    def test_data_that_is_not_a_literal_list_has_no_answer(self):
+        for what, text in (
+                ("missing", ""),
+                ("glob", '    data = ["a"] + glob(["testdata/*.jsonl"]),\n'),
+                ("variable", "    data = DATA,\n"),
+                ("kwargs", "    **DATA\n")):
+            with self.subTest(what):
+                self.no_answer(self.check(data_text=text), "the data of")
+
+    def test_a_dropped_bazel_gate_test_label_has_no_answer(self):
+        self.no_answer(self.check(unit_label=None), "lacks //tools/agents")
+
+    def test_no_recorded_traces_has_no_answer(self):
+        self.no_answer(self.check(reals=0), "holds no gate_recorded_")
+
+    def test_slots_tests_moved_away_have_no_answer(self):
+        self.no_answer(self.check(cases=0), "SlotsTest has no test_")
+
+    def test_an_unreadable_file_names_itself(self):
+        write_gate_trace_tree(self.root)
+        write(self.root, "tools/agents/bazel_gate_test.py", "def (:\n")
+        problems = repo_shape.gate_trace_timeout(self.root)
+        self.no_answer(problems, "unreadable")
+        self.assertTrue(problems[0].startswith(
+            "tools/agents/bazel_gate_test.py:"), problems[0])
+        write_gate_trace_tree(self.root)
+        write(self.root, "formal/BUILD.bazel", "x = (\n")
+        self.assertTrue(repo_shape.gate_trace_timeout(self.root)[0].startswith(
+            "formal/BUILD.bazel:"))
+
     def test_a_class_line_inside_a_string_does_not_cut_the_cases(self):
-        write_gate_trace_tree(self.root, cases=40, reals=0)
+        write_gate_trace_tree(self.root, cases=40)
         path = os.path.join(self.root, "tools/agents/bazel_gate_test.py")
         with open(path, encoding="utf-8") as f:
             text = f.read()
