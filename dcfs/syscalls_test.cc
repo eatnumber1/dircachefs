@@ -671,7 +671,7 @@ TEST_F(SyscallsTest, WritevAndReadvRoundTrip) {
   // writev(2) scatters two buffers into the file, readv(2) gathers them back.
   std::string first = "hello ";
   std::string second = "vectored world";
-  std::vector<struct iovec> out = {
+  absl::FixedArray<struct iovec> out = {
       {.iov_base = first.data(), .iov_len = first.size()},
       {.iov_base = second.data(), .iov_len = second.size()}};
   ASSERT_OK_AND_ASSIGN(size_t written,
@@ -681,7 +681,7 @@ TEST_F(SyscallsTest, WritevAndReadvRoundTrip) {
   EXPECT_EQ(at, 0);
 
   std::string got(first.size() + second.size(), '\0');
-  std::vector<struct iovec> in = {
+  absl::FixedArray<struct iovec> in = {
       {.iov_base = got.data(), .iov_len = first.size()},
       {.iov_base = got.data() + first.size(), .iov_len = second.size()}};
   ASSERT_OK_AND_ASSIGN(size_t n, syscalls::readv(file_, in.data(), in.size()));
