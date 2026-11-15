@@ -339,7 +339,11 @@ py_library(
     srcs = ["deferred_launch.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    # The sweep's buckets are admission's pools (F974), but admission_lib
+    # depends on this library: deferred_launch.py imports admission when
+    # first used, and the binary and the test depend on admission_lib.
     deps = [
+        ":admission_reservations_lib",
         ":model_chain_lib",
         ":priority_class_lib",
     ],
@@ -360,7 +364,10 @@ py_binary(
     srcs = ["deferred_launch.py"],
     main = "deferred_launch.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":deferred_launch_lib"],
+    deps = [
+        ":admission_lib",
+        ":deferred_launch_lib",
+    ],
 )
 
 py_test(
@@ -370,7 +377,10 @@ py_test(
     srcs = ["deferred_launch_test.py"],
     data = ["//:docs/plan/efforts/README.md"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":deferred_launch_lib"],
+    deps = [
+        ":admission_lib",
+        ":deferred_launch_lib",
+    ],
 )
 
 # The class of a coordinator (F833): its share of a pool's budget and the
@@ -971,6 +981,7 @@ py_library(
     srcs = ["screen_driver.py"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":admission_lib",
         ":deferred_launch_lib",
         ":slice_score_lib",
     ],

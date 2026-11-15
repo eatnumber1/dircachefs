@@ -1478,7 +1478,7 @@ is a timer, and class 3 earns its place by unblocking class 1, which then
 inherits class 1): `dashboard_lanes.py sweep-deferred` starts the sweeps of
 the deferred coordinators class 1 first, the coordinator deferred first within
 a class (`since` in STATE.deferred, kept over later refusals; a deferral that
-says no time last), and `deferred_launch.py sweep` gives a pool's one start
+says no time last), and `deferred_launch.py sweep` gives a bucket's one start
 per sweep to the class 1 launch before an older class 3 one
 (`launcher_class`). The order changes which sweep starts first, by
 milliseconds. Shared reservations account for admitted known-cost work before
@@ -1602,8 +1602,8 @@ refused for good or crashes (the launcher is told), or when a sweep cannot
 start it (the launcher is told). A re-run that finds its record gone, at
 the start or after its checks, is cancelled: it is refused with exit 2.
 
-`deferred_launch.py sweep` walks the records oldest first and, for each
-provider, starts at most one: the job's argv again with `--detach` (so it has
+`deferred_launch.py sweep` walks the records oldest first and, for each quota
+bucket, starts at most one: the job's argv again with `--detach` (so it has
 its `run.log` and `run.pid`) and `--deferred-id ID`, in the launcher's
 `DCFS_DISPATCHER*` environment and otherwise in the sweep's own (the
 dashboard unit's `PATH`, `DCFS_MAIN_REPO`, `DCFS_POOLS`), which may differ
@@ -1617,6 +1617,24 @@ refused), so the next sweep starts it. A re-run whose record was cancelled
 meanwhile is refused (exit 2) and records nothing; a re-run that is refused
 for good or crashes ends its record and wakes the launcher once; a re-run that
 is deferred again does not wake the launcher. `list` prints the records.
+
+A record's buckets (F974) are the pools admission charges its entries to
+(`admission.pools_of` over admission's pools file, `DCFS_POOLS`), so pools
+drawn together block together: agy's Flash and Carbon share the Gemini week
+and five-hour pools, and an agy Opus launch, of the Claude/GPT pools, does
+not hold them. An entry no pool charges keeps its provider's turn, as do all
+entries when the pools file cannot be read (said on stderr). The sweep keeps
+on a record what it read of admission's inputs for its buckets when it tried
+it (`bucket_state`: each pool's table, its latest reading's use and reset and
+whether the reset has passed, and the reservations charged to it, from
+`pools_history.json` and `admission_reservations.json`). A record refused
+since with that unchanged gives up its turn: it is tried after the other
+records, `unchanged` when one of them took its bucket, and still tried when
+none did, since a paced pool's line moves with time alone. A bucket that is
+no pool, or a history or ledger that cannot be read, gives no state, and the
+record is tried in its turn. `screen_driver.py`'s wait behind the deferred
+launches uses the same buckets.
+
 The sweep is run by
 `dashboard_lanes.py sweep-deferred`, which the `ExecStartPost` of
 `dcfs-dashboard-refresh.service` calls (F653); the foreman exit does not

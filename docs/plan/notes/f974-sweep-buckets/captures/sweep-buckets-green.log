@@ -1,0 +1,70 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_size_filters=small,medium --test_output=streamed //tools/agents:deferred_launch_test //tools/agents:screen_driver_test //tools/agents:admission_test //tools/agents:foreman_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-15T05:45:43Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+..........................................
+----------------------------------------------------------------------
+Ran 42 tests in 0.326s
+
+OK
+usage: screen_driver_test.py [-h] --repo REPO [--tools TOOLS] --corpus CORPUS
+                             --narrow-map NARROW_MAP --runs RUNS
+                             [--trees TREES] [--flags FLAGS] [--wake WAKE]
+                             [--chain] [--keys KEYS]
+                             [--balance-start BALANCE_START]
+                             [--balance-cap BALANCE_CAP]
+                             [--cf-stop-pct CF_STOP_PCT]
+                             [--max-week-pct MAX_WEEK_PCT]
+                             [--codex-5h-stop CODEX_5H_STOP]
+                             [--codex-week-stop CODEX_WEEK_STOP]
+                             [--max-share MAX_SHARE] [--max-line MAX_LINE]
+                             entry tag [units ...]
+screen_driver_test.py: error: --chain needs --keys
+.usage: screen_driver_test.py [-h] --repo REPO [--tools TOOLS] --corpus CORPUS
+                             --narrow-map NARROW_MAP --runs RUNS
+                             [--trees TREES] [--flags FLAGS] [--wake WAKE]
+                             [--chain] [--keys KEYS]
+                             [--balance-start BALANCE_START]
+                             [--balance-cap BALANCE_CAP]
+                             [--cf-stop-pct CF_STOP_PCT]
+                             [--max-week-pct MAX_WEEK_PCT]
+                             [--codex-5h-stop CODEX_5H_STOP]
+                             [--codex-week-stop CODEX_WEEK_STOP]
+                             [--max-share MAX_SHARE] [--max-line MAX_LINE]
+                             entry tag [units ...]
+screen_driver_test.py: error: a max/ entry needs --max-line
+.....usage: screen_driver_test.py [-h] --repo REPO [--tools TOOLS] --corpus CORPUS
+                             --narrow-map NARROW_MAP --runs RUNS
+                             [--trees TREES] [--flags FLAGS] [--wake WAKE]
+                             [--chain] [--keys KEYS]
+                             [--balance-start BALANCE_START]
+                             [--balance-cap BALANCE_CAP]
+                             [--cf-stop-pct CF_STOP_PCT]
+                             [--max-week-pct MAX_WEEK_PCT]
+                             [--codex-5h-stop CODEX_5H_STOP]
+                             [--codex-week-stop CODEX_WEEK_STOP]
+                             [--max-share MAX_SHARE] [--max-line MAX_LINE]
+                             entry tag [units ...]
+screen_driver_test.py: error: --trees must lie outside --runs
+.usage: screen_driver_test.py [-h] --repo REPO [--tools TOOLS] --corpus CORPUS
+                             --narrow-map NARROW_MAP --runs RUNS
+                             [--trees TREES] [--flags FLAGS] [--wake WAKE]
+                             [--chain] [--keys KEYS]
+                             [--balance-start BALANCE_START]
+                             [--balance-cap BALANCE_CAP]
+                             [--cf-stop-pct CF_STOP_PCT]
+                             [--max-week-pct MAX_WEEK_PCT]
+                             [--codex-5h-stop CODEX_5H_STOP]
+                             [--codex-week-stop CODEX_WEEK_STOP]
+                             [--max-share MAX_SHARE] [--max-line MAX_LINE]
+                             entry tag [units ...]
+screen_driver_test.py: error: --trees must lie outside --runs
+...........................................................................................................................................................
+----------------------------------------------------------------------
+Ran 162 tests in 8.206s
+
+OK
+
+Executed 0 out of 4 tests: 4 tests pass.

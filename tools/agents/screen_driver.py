@@ -1204,7 +1204,8 @@ def chain_launcher(tools, entry, tag, flags, wake_cmd, deferred_dir=None):
     any pool check, which its detached run makes (tools/agents/README.md,
     "foreman.py"); a deferral there wakes the driver with "deferred:", for
     chain_step. While another
-    launch is deferred on the entry's pool, the unit is deferred behind it
+    launch is deferred on one of the entry's quota buckets (the sweep's key,
+    deferred_launch.record_buckets), the unit is deferred behind it
     without asking foreman: a pool that frees between two sweeps would
     otherwise admit the unit ahead of the launch that waited. The record
     is foreman's (deferred_launch.defer), and the sweep runs it with
@@ -1215,7 +1216,6 @@ def chain_launcher(tools, entry, tag, flags, wake_cmd, deferred_dir=None):
     extra = ["--min-weekly-pct", "0"] if entry.startswith("agy/") else []
     if deferred_dir is None:
         deferred_dir = os.path.expanduser(deferred_launch.DEFAULT_DIR)
-    pools = deferred_launch.providers_of([entry])
 
     def launch(unit, tree, out, prompt, defer=None):
         """`defer`: why the unit waits; it is deferred without foreman."""
@@ -1223,8 +1223,12 @@ def chain_launcher(tools, entry, tag, flags, wake_cmd, deferred_dir=None):
                 prompt, "--single", "--read-only", *flags, *extra,
                 "--parent", "F158", "--out", out,
                 "--wake-cmd", shlex.join(wake_cmd)]
+        # The sweep's key (F974): the quota buckets of admission's pools,
+        # read now as the sweep reads them.
+        pools = deferred_launch.admission_pools(sys.stderr)
+        mine = deferred_launch.record_buckets({"entries": [entry]}, pools)
         ahead = [rec["id"] for rec in deferred_launch.load(deferred_dir)
-                 if set(rec.get("pools", ())) & set(pools)]
+                 if deferred_launch.record_buckets(rec, pools) & mine]
         if defer or ahead:
             why = defer or f"behind the deferred launches {', '.join(ahead)}"
             ident = deferred_launch.defer(
