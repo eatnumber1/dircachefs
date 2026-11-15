@@ -927,6 +927,30 @@ class MeasuredCoverageTest(unittest.TestCase):
             ledger.reconcile(NOW + datetime.timedelta(seconds=120), evidence)
             self.assertEqual(ledger.reserved("measured"), 2)
 
+    def test_an_invalid_coverage_entry_holds_past_the_assumed_hour(self):
+        # F983 (Hamming's seat f983a): the assumed hour is for a pool with
+        # no coverage entry. An entry that fails its checks may cite a
+        # longer lag, so its charge stays held, as before F983.
+        later = NOW + datetime.timedelta(days=1)
+        hours = 2 * admission_reservations.UNMEASURED_LAG_SECONDS
+        cases = (("no entry", None, 0),
+                 ("empty source", self.evidence(source=""), 2),
+                 ("negative lag", self.evidence(lag_seconds=-1), 2),
+                 ("boolean lag", self.evidence(lag_seconds=True), 2),
+                 ("future read", self.evidence(read_at=later.isoformat()), 2),
+                 ("version 2", dict(self.evidence(), version=2), 2))
+        for name, evidence, held in cases:
+            with self.subTest(name):
+                ledger = admission_reservations.Ledger({
+                    "version": 1, "reservations": {}, "breaches": {}})
+                ledger.reserve("turn", "owner", "provider", {"measured": {
+                    "points": 2, "window_end": later.isoformat()}}, NOW)
+                ledger.complete("turn", NOW)
+                self.reading(ledger, hours, later)
+                ledger.reconcile(NOW + datetime.timedelta(seconds=hours),
+                                 evidence)
+                self.assertEqual(ledger.reserved("measured"), held)
+
     def test_wrong_window_and_future_meters_cannot_cover_a_charge(self):
         for seconds, reset in ((120, RESET + datetime.timedelta(days=1)),
                                (121, RESET)):
