@@ -422,6 +422,41 @@ TEST(SyncTraceTest, RejectsClientWritebackInBtrfsCommitArm) {
                        HasSubstr("client writeback at trace line 2")));
 }
 
+// The commit arm issues btrfs ioctls (fs/btrfs/ioctl.c:3090,
+// btrfs_ioctl_start_sync, Linux v6.18): on ext4 or xfs it is a caller bug,
+// and the count rules refuse it before judging any count.
+TEST(SyncCountsTest, CommitArmIsBtrfsOnly) {
+  SyncCounts ext4{.bios = {.preflush = 1, .fua = 1}, .commits = 1};
+  EXPECT_THAT(
+      CheckSyncCounts(
+          Case(SyncFilesystem::kExt4, kDirectories, SyncArm::kCommit), ext4),
+      StatusIs(absl::StatusCode::kFailedPrecondition,
+               HasSubstr("commit arm is btrfs-only")));
+  SyncCounts xfs{.bios = {.preflush = 1, .fua = 1}, .forces = 2};
+  EXPECT_THAT(
+      CheckSyncCounts(
+          Case(SyncFilesystem::kXfs, kDirectories, SyncArm::kCommit), xfs),
+      StatusIs(absl::StatusCode::kFailedPrecondition,
+               HasSubstr("commit arm is btrfs-only")));
+}
+
+// The btrfs-transacti kthread exists only on btrfs: a bio carrying its comm
+// in another filesystem's window is background work, commit arm or not.
+TEST(SyncTraceTest, RejectsBtrfsTransactiBiosOutsideBtrfs) {
+  for (auto filesystem : {SyncFilesystem::kExt4, SyncFilesystem::kXfs}) {
+    auto spec = Case(filesystem, kDirectories, SyncArm::kCommit);
+    EXPECT_THAT(
+        ParseSyncTrace(
+            "run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
+            "btrfs-trans [000] .... 2: block_bio_queue: 254,16 WM 0 + 8 "
+            "[btrfs-transacti]\n"
+            "run-100 [000] .... 3: tracing_mark_write: sync_end\n",
+            spec, "254:16"),
+        StatusIs(absl::StatusCode::kFailedPrecondition,
+                 HasSubstr("background kthread at trace line 2")));
+  }
+}
+
 TEST(SyncTraceTest, CountsBtrfsLogSyncsFromTheDynamicProbe) {
   auto spec = Case(SyncFilesystem::kBtrfs, 2);
   std::string trace =
