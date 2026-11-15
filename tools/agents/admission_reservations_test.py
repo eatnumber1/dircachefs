@@ -549,8 +549,44 @@ class ReservationTest(unittest.TestCase):
         self.assertEqual(self.check("configured", None)[0], 0)
         self.assertEqual(len(self.report()["reservations"]), 1)
 
-    def test_an_expired_meter_cannot_create_an_unreserved_dispatch(self):
-        self.meter(0, reset=NOW)
+    def test_a_reset_meter_is_a_new_window_at_what_was_charged_since(self):
+        # F966 (Main 448): at a reset the meter starts again at zero, and
+        # what was charged since is held in the ledger; no reading is
+        # needed to know it.
+        self.meter(92, reset=NOW, when=NOW - datetime.timedelta(hours=2))
+        self.assertEqual(self.check("first")[0], 0)
+        charge = self.report()["reservations"]["first"]["charges"]["one"]
+        self.assertEqual(
+            admission_reservations.instant(charge["window_end"]),
+            NOW + datetime.timedelta(days=7))
+        # 2 charged since the reset, plus 94, passes the target of 95.
+        status, _, why = self.check("second", bound="94")
+        self.assertEqual(status, 1)
+        self.assertIn("ceiling", why)
+        self.assertEqual(self.check("third", bound="93")[0], 0)
+
+    def test_a_reset_a_second_short_of_a_window_ago_is_a_new_window(self):
+        week = datetime.timedelta(days=7)
+        self.meter(92, reset=NOW - week + datetime.timedelta(seconds=1),
+                   when=NOW - week)
+        # An answer, whatever the ceiling says a second before the end.
+        status, _, why = self.check("new")
+        self.assertNotEqual(status, admission.NOT_CAPACITY)
+        self.assertNotIn("expired quota window", why)
+
+    def test_a_reset_a_window_ago_is_still_no_answer(self):
+        # A whole window with no reading: the meter is stale, not reset.
+        week = datetime.timedelta(days=7)
+        self.meter(0, reset=NOW - week, when=NOW - week)
+        status, _, why = self.check("expired")
+        self.assertEqual(status, admission.NOT_CAPACITY)
+        self.assertIn("expired quota window", why)
+
+    def test_a_reset_of_a_window_of_unknown_length_is_no_answer(self):
+        with open(self.pools, "w", encoding="utf-8") as stream:
+            stream.write('[[pool]]\nname = "one"\nkind = "monthly"\n'
+                         'providers = ["test"]\ntarget = 95\n')
+        self.meter(0, reset=NOW, when=NOW - datetime.timedelta(hours=1))
         status, _, why = self.check("expired")
         self.assertEqual(status, admission.NOT_CAPACITY)
         self.assertIn("expired quota window", why)

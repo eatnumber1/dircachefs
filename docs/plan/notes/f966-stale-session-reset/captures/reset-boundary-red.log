@@ -1,0 +1,32 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_summary=short --test_output=streamed --nocache_test_results //tools/agents:admission_reservations_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-15T05:07:44Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+.....................................F.F....................................
+======================================================================
+FAIL: test_a_reset_a_second_short_of_a_window_ago_is_a_new_window (__main__.ReservationTest.test_a_reset_a_second_short_of_a_window_ago_is_a_new_window)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8018/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 505, in test_a_reset_a_second_short_of_a_window_ago_is_a_new_window
+    self.assertNotEqual(status, admission.NOT_CAPACITY)
+AssertionError: 3 == 3
+
+======================================================================
+FAIL: test_a_reset_meter_is_a_new_window_at_what_was_charged_since (__main__.ReservationTest.test_a_reset_meter_is_a_new_window_at_what_was_charged_since)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8018/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 488, in test_a_reset_meter_is_a_new_window_at_what_was_charged_since
+    self.assertEqual(self.check("first")[0], 0)
+AssertionError: 3 != 0
+
+----------------------------------------------------------------------
+Ran 76 tests in 2.244s
+
+FAILED (failures=2)
+FAIL: //tools/agents:admission_reservations_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log)
+//tools/agents:admission_reservations_test                               FAILED in 3.1s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
