@@ -179,7 +179,7 @@ class PaceTest(unittest.TestCase):
             pool, history, dict({"priority": 3}, **job), [], [], NOW)
 
     def test_tonights_gemini_week_is_refused_ahead_of_its_line(self):
-        # Main 458-459: the Gemini week went 66% to 88% in about 50 minutes
+        # Main 458-459: the Gemini week went 66% to 88% in 47 minutes
         # with six days left; its line then is 95 * 24 / 168 = 13.6.
         decision = self.admit(88.0, hours_left=144)
         self.assertFalse(decision.admitted)

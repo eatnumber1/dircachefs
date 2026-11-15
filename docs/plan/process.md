@@ -2433,25 +2433,30 @@ first.
   security-relevant work, Sonnet for routine implementation, Haiku for
   mechanical batches. Reviews are not paced down by path: they follow [one
   quality bar](/docs/rules/process/one-quality-bar.md).
-- **Until quota planning lands, week pools are paced** (russ, 2026-11-14,
-  answering whether F941's ceiling and holds should stand alone while F971 is
-  built: "Yes, add back pacing until we have quota planning landed. Once that
-  lands we don't need pacing anymore."). The case that asked it: the Gemini
-  week went from 66% to 88% in about 50 minutes (05:27Z to 06:14Z on
-  2026-11-15) with six days to its reset (Main 458); Carbon, the deciding
-  reviewer of another family for most steps, draws on the same pool.
+- **Until quota planning lands, week pools are paced** (russ, 2026-11-14:
+  "Yes, add back pacing until we have quota planning landed. Once that lands
+  we don't need pacing anymore."; Main's paraphrase of the question: whether
+  F941's ceiling and holds should stand alone while F971 is built). The case
+  that asked it: the Gemini week went from 66% to 88% in 47 minutes (05:27Z to
+  06:14Z on 2026-11-15, the evening of 2026-11-14 PT) with six days to its
+  reset (Main 458); Carbon, the deciding reviewer of another family for most
+  steps, draws on the same pool.
+
+  How to apply (Main's reading, 2026-11-14, of "add back pacing": the pre-F941
+  pace line, not russ's words):
 
   - **What is paced**: every perishable pool with a window of a week or more,
     the `weekly` and `monthly` pools of `pools.toml`. As before F958, each
     pool runs on its line: the target by the share of its period gone (Main's
-    decision, 2026-11-07, "each pool runs on its line, paced by admission"),
-    the period being the pool's `period_hours`, else its `window_days`, else
-    a week or 30 days by its kind. Admission (`tools/agents/admission.py`,
+    decision, 2026-11-07, which F958 replaced: "each pool runs on its line,
+    paced by admission"; see `docs/plan/followups/F958.tsv`), the period
+    being the pool's `period_hours`, else its `window_days`, else a week or
+    30 days by its kind. Admission (`tools/agents/admission.py`,
     `pace_refusal`) refuses a job whose draw, the points held for other jobs
     plus the job's own bound, would put the pool ahead of that line. The
     refusal is one of capacity (exit 1), so foreman defers the launch.
-  - **What is not paced**: five-hour (`session`) and `daily` windows (russ
-    said week-long), the bought Anthropic API credit
+  - **What is not paced**: five-hour (`session`) and `daily` windows (Main
+    458 asked about week pools; Main's reading), the bought Anthropic API credit
     ([non-perishable credits](/docs/rules/process/non-perishable-credits.md)),
     the last `ramp_hours` before a reset (the Thursday ramp of
     [Claude quota](/docs/rules/process/pace-claude-quota.md)), and, as before
@@ -2460,8 +2465,9 @@ first.
     holds of [Claude quota](/docs/rules/process/pace-claude-quota.md) and the
     physical checks. Pacing is an extra refusal on top of them.
   - **It is temporary.** It ends when F971 (quota planning) lands, and F971's
-    done condition includes deleting `pace_refusal`, its tests and this rule
-    file in the same change (Main 459).
+    done condition (`docs/plan/followups/F971.tsv`) includes deleting
+    `admission.pace_refusal`, its tests (`PaceTest` and the F976 cases in
+    `AgyRoutesTest`) and this rule file in the same change (Main 459).
 - **Move every read-only job off the Claude plan when a pool allows it:**
   reviews, investigations and audits go to agy's Claude/GPT pool first (same
   models, separate quota), then to Gemini 4 Argon (whole-repository reading),
