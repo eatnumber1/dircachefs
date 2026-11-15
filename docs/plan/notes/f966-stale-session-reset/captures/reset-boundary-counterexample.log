@@ -1,0 +1,70 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=short --test_output=streamed --nocache_test_results //formal:known_bug_admission_reservation_expired_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-15T05:05:12Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 92 and seed -6117076102426588952 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8010/execroot/_main/_tmp/dca3942d251954d359f34f41f4fc3ee4/tlc/MC_admission_reservation_ledger.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8010/execroot/_main/_tmp/dca3942d251954d359f34f41f4fc3ee4/tlc/admission_reservation_ledger.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8010/execroot/_main/_tmp/dca3942d251954d359f34f41f4fc3ee4/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8010/execroot/_main/_tmp/dca3942d251954d359f34f41f4fc3ee4/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8010/execroot/_main/_tmp/dca3942d251954d359f34f41f4fc3ee4/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8010/execroot/_main/_tmp/dca3942d251954d359f34f41f4fc3ee4/tmp/TLC.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8010/execroot/_main/_tmp/dca3942d251954d359f34f41f4fc3ee4/tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module admission_reservation_ledger
+Semantic processing of module MC_admission_reservation_ledger
+Starting... (2026-11-15 05:05:13)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-15 05:05:13.
+Error: Invariant ResetDoesNotRefuse is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ completed = {}
+/\ now = 0
+/\ expired = FALSE
+/\ unbounded = {}
+/\ actual = 0
+/\ held = {}
+/\ meter = 0
+/\ events = {}
+/\ charged = {}
+
+State 2: <Tick line 56, col 5 to line 62, col 38 of module admission_reservation_ledger>
+/\ completed = {}
+/\ now = 1
+/\ expired = FALSE
+/\ unbounded = {}
+/\ actual = 0
+/\ held = {}
+/\ meter = 0
+/\ events = {}
+/\ charged = {}
+
+State 3: <Tick line 56, col 5 to line 62, col 38 of module admission_reservation_ledger>
+/\ completed = {}
+/\ now = 2
+/\ expired = TRUE
+/\ unbounded = {}
+/\ actual = 0
+/\ held = {}
+/\ meter = 0
+/\ events = {}
+/\ charged = {}
+
+6 states generated, 5 distinct states found, 2 states left on queue.
+The depth of the complete state graph search is 3.
+The average outdegree of the complete state graph is 3 (minimum is 3, the maximum 3 and the 95th percentile is 3).
+Finished in 00s at (2026-11-15 05:05:13)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant ResetDoesNotRefuse is violated
+//formal:known_bug_admission_reservation_expired_test                    PASSED in 1.5s
+
+Executed 1 out of 1 test: 1 test passes.
