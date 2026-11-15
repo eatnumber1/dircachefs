@@ -1823,13 +1823,21 @@ CHECKED_IN_TABLE = screen_driver.identity_table(
 
 
 class CheckedInIdentityTest(unittest.TestCase):
-    """The checked-in table holds every entry screened by 2026-11-12."""
+    """The checked-in table holds every entry screened by 2026-11-12 and
+    the Cloudflare free-tier entries F973 screens."""
 
     SCREENED = (
         "yubaba/qwen3.8-27b#medium",
         "openrouter/thinkingmachines/inkling-2-small:free",
         "cloudflare-workers-ai/@cf/zai-org/glm-4.7-flash",
         "cloudflare-workers-ai/@cf/nvidia/nemotron-3-120b-a12b",
+        "cloudflare-workers-ai/@cf/google/gemma-4-26b-a4b-it",
+        "cloudflare-workers-ai/@cf/openai/gpt-oss-20b",
+        "cloudflare-workers-ai/@cf/openai/gpt-oss-120b",
+        "cloudflare-workers-ai/@cf/meta/llama-4-scout-17b-16e-instruct",
+        "cloudflare-workers-ai/@cf/mistralai/mistral-small-3.1-24b-instruct",
+        "cloudflare-workers-ai/@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        "cloudflare-workers-ai/@cf/qwen/qwen2.5-coder-32b-instruct",
         "openrouter/nvidia/nemotron-3.5-super-vl:free",
         "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free",
         "nvidia/z-ai/glm-5.3-flash",
