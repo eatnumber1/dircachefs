@@ -28,10 +28,6 @@ import time
 
 SUPPRESS = "DCFS_LIVENESS_SCAN"
 LAMPORT = "foreman-11"
-# How long a deferral (STATE.deferred) is a stated reason, not a stall: two
-# of the 15-minute refresh-and-sweep cycles (tools/agents/README.md, the
-# dashboard refresh and `sweep-deferred`) in which admission is asked again.
-DEFERRED_GRACE = 30 * 60
 CORBATO = "foreman-18"
 BROOKS = "Brooks"
 LEDGER = "liveness_scan.json"
@@ -348,19 +344,13 @@ def evaluate(foremen, procs, locks, main_info, now):
         findings.append(held(foreman, drainers, procs))
         findings.append(stale(foreman, drainers, main_info))
         findings.append(claimed_run(foreman, drainers, procs))
-        # A deferred coordinator waits for admission, a stated reason, until
-        # its oldest unread message is DEFERRED_GRACE old (every refusal
-        # rewrites STATE.deferred, so its age says nothing); after that it
-        # is P3 once per oldest unread.
-        waiting = (foreman.deferred
-                   and now - foreman.oldest_mtime < DEFERRED_GRACE)
+        # A deferred coordinator waits for admission, a stated reason the
+        # sweep retries, however old its unread: F983 (Main 491), after
+        # 219 notices in six hours that nobody could act on.
         if (foreman.unread and not drainers and not foreman.interactive
-                and not waiting):
+                and not foreman.deferred):
             findings.append(Finding(
-                foreman.name, "P3", CORBATO,
-                "unread, no drainer" + (f", deferred, oldest "
-                                        f"{foreman.oldest_unread}"
-                                        if foreman.deferred else ""),
+                foreman.name, "P3", CORBATO, "unread, no drainer",
                 [f"unread {len(foreman.unread)}: {' '.join(foreman.unread)}",
                  "no drainer alive"], None))
         if "permission denied:" in foreman.last_log and \

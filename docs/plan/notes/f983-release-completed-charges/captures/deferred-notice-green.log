@@ -1,0 +1,16 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast //tools/agents:liveness_scan_test --test_output=streamed --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-15T19:07:00Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+............................................................../home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/30/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/liveness_scan_test.runfiles/_main/tools/agents/liveness_scan_test.py:547: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/russ/Sources/dircachefs/lanes/lane-29/.review/tmp/tmpp_keng_x/scan.log' mode='r' encoding='utf-8'>
+  text = open(self.log, encoding="utf-8").read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.....................
+----------------------------------------------------------------------
+Ran 83 tests in 0.147s
+
+OK
+
+Executed 1 out of 1 test: 1 test passes.

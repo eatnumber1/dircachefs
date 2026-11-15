@@ -52,12 +52,11 @@ Unread messages of a foreman = names in `STATE.inbox/` minus names in
   own, a start before main's files. Report only,
   once per set of drainer pids. Owner: Corbato.
 - P3 undelivered: unread messages, `mode` not interactive, no live drainer,
-  and no `STATE.deferred` whose oldest unread message is younger than 30
-  minutes (a deferred coordinator waits for admission, a stated reason;
-  every refusal rewrites `STATE.deferred`, so the age is the oldest unread
-  message's). An older deferral is P3, once per oldest unread (its name is
-  in the fingerprint), because nobody else sees a coordinator never admitted
-  until F750.
+  and no `STATE.deferred` (a deferred coordinator waits for admission, a
+  stated reason the sweep retries, however old its unread). Until F983 an
+  older deferral was P3 once per oldest unread; each sweep's try cleared
+  it for a scan, and on 2026-11-15 Corbato got 219 notices in six hours
+  he could not act on (Main 491).
   Report only. Owner: Corbato.
 - P4 denied: the last line of `STATE.drain.log` is a hard
   `permission denied: ...` line and `turns.jsonl` is not newer than the log.
@@ -99,8 +98,7 @@ fingerprint too. Every report and remedy is appended to
 `~/.cache/dcfs/liveness_scan.log`.
 
 No finding's fingerprint carries the full unread list (P1, P3 and P5: it
-grows with every report, so each report would be a new finding); the one
-exception is a deferred P3, which carries the oldest unread's name. A
+grows with every report, so each report would be a new finding). A
 finding goes to its owner when the owner has a session here, else to
 Lamport; P1 and P3 about the owner's own inbox go to Lamport, never into
 that inbox. When Lamport himself is the stuck foreman and Corbato has no

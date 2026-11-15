@@ -1,0 +1,57 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast //tools/agents:liveness_scan_test --test_output=streamed --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-15T19:05:10Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+.................F..............................F............./home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/28/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/liveness_scan_test.runfiles/_main/tools/agents/liveness_scan_test.py:547: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/russ/Sources/dircachefs/lanes/lane-29/.review/tmp/tmpku4u06td/scan.log' mode='r' encoding='utf-8'>
+  text = open(self.log, encoding="utf-8").read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.....................
+======================================================================
+FAIL: test_a_deferral_with_an_old_unread_is_not_undelivered (__main__.DeliveryTest.test_a_deferral_with_an_old_unread_is_not_undelivered)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/28/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/liveness_scan_test.runfiles/_main/tools/agents/liveness_scan_test.py", line 322, in test_a_deferral_with_an_old_unread_is_not_undelivered
+    self.assertEqual([], self.found([], "P3", now=later))
+AssertionError: Lists differ: [] != [Finding(foreman='foreman-9', predicate='P[191 chars]one)]
+
+Second list contains 1 additional elements.
+First extra element 0:
+Finding(foreman='foreman-9', predicate='P3', owner='foreman-18', fingerprint='unread, no drainer, deferred, oldest 00000000000000000003', evidence=['unread 2: 00000000000000000003 00000000000000000004', 'no drainer alive'], remedy=None)
+
+- []
++ [Finding(foreman='foreman-9', predicate='P3', owner='foreman-18', fingerprint='unread, no drainer, deferred, oldest 00000000000000000003', evidence=['unread 2: 00000000000000000003 00000000000000000004', 'no drainer alive'], remedy=None)]
+
+======================================================================
+FAIL: test_a_deferral_whose_sweep_tries_it_sends_no_notice (__main__.ScanTest.test_a_deferral_whose_sweep_tries_it_sends_no_notice)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/28/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/liveness_scan_test.runfiles/_main/tools/agents/liveness_scan_test.py", line 511, in test_a_deferral_whose_sweep_tries_it_sends_no_notice
+    self.assertEqual([], self.sent)
+AssertionError: Lists differ: [] != [('foreman-11', 'liveness scan: foreman-9 [433 chars]ne')]
+
+Second list contains 3 additional elements.
+First extra element 0:
+('foreman-11', 'liveness scan: foreman-9 P3; owner foreman-18; evidence: unread 2: 00000000000000000003 00000000000000000004; no drainer alive; remedy: None')
+
+- []
++ [('foreman-11',
++   'liveness scan: foreman-9 P3; owner foreman-18; evidence: unread 2: '
++   '00000000000000000003 00000000000000000004; no drainer alive; remedy: None'),
++  ('foreman-11',
++   'liveness scan: foreman-9 P3; owner foreman-18; evidence: unread 2: '
++   '00000000000000000003 00000000000000000004; no drainer alive; remedy: None'),
++  ('foreman-11',
++   'liveness scan: foreman-9 P3; owner foreman-18; evidence: unread 2: '
++   '00000000000000000003 00000000000000000004; no drainer alive; remedy: None')]
+
+----------------------------------------------------------------------
+Ran 83 tests in 0.185s
+
+FAILED (failures=2)
+FAIL: //tools/agents:liveness_scan_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/liveness_scan_test/test.log)
+//tools/agents:liveness_scan_test                                        FAILED in 0.4s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/liveness_scan_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
