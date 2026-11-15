@@ -4057,9 +4057,17 @@ class PlanCollectTest(Fixture):
                    'models = ["max/claude-sonnet-5-5#medium",'
                    ' "yubaba/qwen3.8-27b#medium"]\n'
                    'tiers = [0, 0]\ntier_penalty = 1.0\n')
-        pick = self.plan()["picks"][0]
-        # The Claude week costs a share of 20 points; the local server none.
-        self.assertEqual(pick["model"], "yubaba/qwen3.8-27b#medium")
+        plan = self.plan()
+        pick = plan["picks"][0]
+        facts = plan["facts"]["dcfs-implementer"]
+        # A step costs a share of 20 points of the Claude week, the local
+        # server none; but the week's demand leaves a surplus that would
+        # expire, so it loses nothing either, and a known window end ranks
+        # before none (F965).
+        claude = facts["max/claude-sonnet-5-5#medium"]
+        self.assertEqual((claude["surplus"], claude["window_end"]),
+                         (True, "2026-10-30T08:00:00Z"))
+        self.assertEqual(pick["model"], "max/claude-sonnet-5-5#medium")
         self.assertIn("lowest total", pick["why"])
         self.assertEqual(len(pick["candidates"]), 2)
 

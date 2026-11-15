@@ -1,0 +1,1116 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=streamed //tools/agents:pick_cost_test //tools/agents:model_chain_test //tools/agents:admission_test //tools/agents:cost_model_test //tools/agents:dashboard_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-15T06:49:43Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+EEEEEEE......F....FEF..FFEEFEFEEEE.....EFFF.F.FF.
+======================================================================
+ERROR: test_a_refused_entry_ranks_after_an_unmeasured_one (__main__.AdmissionTest.test_a_refused_entry_ranks_after_an_unmeasured_one)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 216, in test_a_refused_entry_ranks_after_an_unmeasured_one
+    candidate("free", 0, 0.0, 3.0,
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 23, in candidate
+    return pick_cost.Candidate(entry, tier, facts, admission)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: Candidate.__new__() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_a_refused_entry_ranks_last_however_cheap (__main__.AdmissionTest.test_a_refused_entry_ranks_last_however_cheap)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 206, in test_a_refused_entry_ranks_last_however_cheap
+    candidate("free", 0, 0.0, 3.0,
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 23, in candidate
+    return pick_cost.Candidate(entry, tier, facts, admission)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: Candidate.__new__() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_when_every_entry_is_refused_the_least_loss_is_still_named (__main__.AdmissionTest.test_when_every_entry_is_refused_the_least_loss_is_still_named)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 223, in test_when_every_entry_is_refused_the_least_loss_is_still_named
+    candidate("dear", 0, 1.0, 3.0, admission={"refused": "full"}),
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 23, in candidate
+    return pick_cost.Candidate(entry, tier, facts, admission)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: Candidate.__new__() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_a_paid_dollar_has_no_surplus (__main__.LossTest.test_a_paid_dollar_has_no_surplus)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 189, in test_a_paid_dollar_has_no_surplus
+    self.assertAlmostEqual(row["loss"], 1.0)
+                           ~~~^^^^^^^^
+KeyError: 'loss'
+
+======================================================================
+ERROR: test_a_pool_with_no_surplus_loses_its_cost (__main__.LossTest.test_a_pool_with_no_surplus_loses_its_cost)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 177, in test_a_pool_with_no_surplus_loses_its_cost
+    self.assertAlmostEqual(row["loss"], 1.5)
+                           ~~~^^^^^^^^
+KeyError: 'loss'
+
+======================================================================
+ERROR: test_a_surplus_has_no_loss_even_with_no_cost_per_merge (__main__.LossTest.test_a_surplus_has_no_loss_even_with_no_cost_per_merge)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 183, in test_a_surplus_has_no_loss_even_with_no_cost_per_merge
+    self.assertEqual(row["loss"], 0.0)
+                     ~~~^^^^^^^^
+KeyError: 'loss'
+
+======================================================================
+ERROR: test_a_surplus_that_would_expire_has_no_loss (__main__.LossTest.test_a_surplus_that_would_expire_has_no_loss)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 170, in test_a_surplus_that_would_expire_has_no_loss
+    self.assertEqual(row_of(choice, "surplus")["loss"], 0.0)
+                     ~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^
+KeyError: 'loss'
+
+======================================================================
+ERROR: test_a_step_down_past_a_refused_tier_says_admission_refused_it (__main__.SteppedDownTest.test_a_step_down_past_a_refused_tier_says_admission_refused_it)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 365, in test_a_step_down_past_a_refused_tier_says_admission_refused_it
+    candidate("top", 0, 0.0, 3.0, admission={"refused": "full"}),
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 23, in candidate
+    return pick_cost.Candidate(entry, tier, facts, admission)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: Candidate.__new__() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_a_surplus_and_a_refusal_are_said_on_the_line (__main__.TextTest.test_a_surplus_and_a_refusal_are_said_on_the_line)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 420, in test_a_surplus_and_a_refusal_are_said_on_the_line
+    choice = pick_cost.choose([candidate(
+                               ^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 23, in candidate
+    return pick_cost.Candidate(entry, tier, facts, admission)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: Candidate.__new__() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_a_known_window_end_beats_an_unknown_one (__main__.TieTest.test_a_known_window_end_beats_an_unknown_one)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 257, in test_a_known_window_end_beats_an_unknown_one
+    candidate("b", 0, 0.0, 3.0,
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 23, in candidate
+    return pick_cost.Candidate(entry, tier, facts, admission)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: Candidate.__new__() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_admissions_window_end_is_newer_than_the_plans (__main__.TieTest.test_admissions_window_end_is_newer_than_the_plans)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 246, in test_admissions_window_end_is_newer_than_the_plans
+    candidate("a", 0, 0.0, 3.0, window_end="2026-11-15T00:00:00Z",
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 23, in candidate
+    return pick_cost.Candidate(entry, tier, facts, admission)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: Candidate.__new__() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_the_shortest_service_wins_a_tie_of_window_ends (__main__.TieTest.test_the_shortest_service_wins_a_tie_of_window_ends)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 265, in test_the_shortest_service_wins_a_tie_of_window_ends
+    candidate("a", 0, 0.0, 3.0,
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 23, in candidate
+    return pick_cost.Candidate(entry, tier, facts, admission)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: Candidate.__new__() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_the_two_tie_breaks_may_be_swapped (__main__.TieTest.test_the_two_tie_breaks_may_be_swapped)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 285, in test_the_two_tie_breaks_may_be_swapped
+    self.assertEqual(pick_cost.TIE_BREAKS, ("window_end", "service"))
+                     ^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'pick_cost' has no attribute 'TIE_BREAKS'
+
+======================================================================
+ERROR: test_the_window_comes_before_the_service (__main__.TieTest.test_the_window_comes_before_the_service)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 275, in test_the_window_comes_before_the_service
+    candidate("a", 0, 0.0, 3.0, admission={
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 23, in candidate
+    return pick_cost.Candidate(entry, tier, facts, admission)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: Candidate.__new__() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_the_window_that_ends_first_wins_a_tie (__main__.TieTest.test_the_window_that_ends_first_wins_a_tie)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 236, in test_the_window_that_ends_first_wins_a_tie
+    candidate("a", 0, 0.0, 3.0,
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 23, in candidate
+    return pick_cost.Candidate(entry, tier, facts, admission)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: Candidate.__new__() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_a_free_pool_has_no_loss_whatever_its_cost_per_merge (__main__.UnmeasuredTest.test_a_free_pool_has_no_loss_whatever_its_cost_per_merge)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 157, in test_a_free_pool_has_no_loss_whatever_its_cost_per_merge
+    self.assertEqual(row_of(choice, "b")["loss"], 0.0)
+                     ~~~~~~~~~~~~~~~~~~~^^^^^^^^
+KeyError: 'loss'
+
+======================================================================
+FAIL: test_equal_totals_go_by_name_not_by_the_chain_order (__main__.SameTierTest.test_equal_totals_go_by_name_not_by_the_chain_order)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 51, in test_equal_totals_go_by_name_not_by_the_chain_order
+    self.assertEqual(choice.entry, "a")
+AssertionError: 'b' != 'a'
+- b
++ a
+
+
+======================================================================
+FAIL: test_a_lower_tier_choice_says_it_stepped_down_and_by_how_much (__main__.SteppedDownTest.test_a_lower_tier_choice_says_it_stepped_down_and_by_how_much)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 358, in test_a_lower_tier_choice_says_it_stepped_down_and_by_how_much
+    self.assertEqual(
+AssertionError: 'step[47 chars]1 (lower, total 2.00): the cost saved is more than the penalty' != 'step[47 chars]1 (lower, total 2.00): the loss saved is more than the penalty'
+- stepped down from tier 0 (top, total 3.00) to tier 1 (lower, total 2.00): the cost saved is more than the penalty
+?                                                                               ^  ^
++ stepped down from tier 0 (top, total 3.00) to tier 1 (lower, total 2.00): the loss saved is more than the penalty
+?                                                                               ^  ^
+
+
+======================================================================
+FAIL: test_a_step_down_past_an_unmeasured_tier_says_so (__main__.SteppedDownTest.test_a_step_down_past_an_unmeasured_tier_says_so)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 377, in test_a_step_down_past_an_unmeasured_tier_says_so
+    self.assertEqual(choice.entry, "lower")
+AssertionError: 'top' != 'lower'
+- top
++ lower
+
+
+======================================================================
+FAIL: test_a_paid_price_is_in_points_per_dollar_and_its_cost_in_dollars (__main__.TextTest.test_a_paid_price_is_in_points_per_dollar_and_its_cost_in_dollars)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 414, in test_a_paid_price_is_in_points_per_dollar_and_its_cost_in_dollars
+    self.assertEqual(
+AssertionError: 'e: t[46 chars]merge 0.50 usd, cost 1.14, penalty 0.00, total 1.14' != 'e: t[46 chars]merge 0.50 usd, cost 1.14, loss 1.14, penalty 0.00, total 1.14'
+- e: tier 0, paid:anthropic, price 2.27 pp/usd, per merge 0.50 usd, cost 1.14, penalty 0.00, total 1.14
++ e: tier 0, paid:anthropic, price 2.27 pp/usd, per merge 0.50 usd, cost 1.14, loss 1.14, penalty 0.00, total 1.14
+?                                                                             +++++++++++
+
+
+======================================================================
+FAIL: test_a_row_is_one_line_of_its_figures (__main__.TextTest.test_a_row_is_one_line_of_its_figures)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 405, in test_a_row_is_one_line_of_its_figures
+    self.assertEqual(
+AssertionError: 'e: t[35 chars] merge 4.00 pp, cost 2.00, penalty 0.00, total 2.00' != 'e: t[35 chars] merge 4.00 pp, cost 2.00, loss 2.00, penalty 0.00, total 2.00'
+- e: tier 1, Claude week, price 0.50, per merge 4.00 pp, cost 2.00, penalty 0.00, total 2.00
++ e: tier 1, Claude week, price 0.50, per merge 4.00 pp, cost 2.00, loss 2.00, penalty 0.00, total 2.00
+?                                                                  +++++++++++
+
+
+======================================================================
+FAIL: test_a_tie_on_everything_goes_by_name (__main__.TieTest.test_a_tie_on_everything_goes_by_name)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 307, in test_a_tie_on_everything_goes_by_name
+    self.assertEqual(choice.entry, "a")
+AssertionError: 'b' != 'a'
+- b
++ a
+
+
+======================================================================
+FAIL: test_local_capacity_comes_before_a_free_provider_in_a_tie (__main__.TieTest.test_local_capacity_comes_before_a_free_provider_in_a_tie)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 302, in test_local_capacity_comes_before_a_free_provider_in_a_tie
+    self.assertEqual(choice.entry, "yubaba/m")
+AssertionError: 'nvidia/m' != 'yubaba/m'
+- nvidia/m
++ yubaba/m
+
+
+======================================================================
+FAIL: test_an_entry_missing_from_the_cost_data_is_unmeasured (__main__.UnmeasuredTest.test_an_entry_missing_from_the_cost_data_is_unmeasured)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 149, in test_an_entry_missing_from_the_cost_data_is_unmeasured
+    self.assertEqual(choice.entry, "b")
+AssertionError: 'a' != 'b'
+- a
++ b
+
+
+======================================================================
+FAIL: test_an_entry_with_no_cost_per_merge_ranks_after_too (__main__.UnmeasuredTest.test_an_entry_with_no_cost_per_merge_ranks_after_too)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 118, in test_an_entry_with_no_cost_per_merge_ranks_after_too
+    self.assertEqual(choice.entry, "b")
+AssertionError: 'a' != 'b'
+- a
++ b
+
+
+======================================================================
+FAIL: test_an_entry_with_no_price_ranks_after_a_measured_one (__main__.UnmeasuredTest.test_an_entry_with_no_price_ranks_after_a_measured_one)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 108, in test_an_entry_with_no_price_ranks_after_a_measured_one
+    self.assertEqual(choice.entry, "b")
+AssertionError: 'a' != 'b'
+- a
++ b
+
+
+======================================================================
+FAIL: test_an_unmeasured_first_entry_does_not_stop_the_comparison (__main__.UnmeasuredTest.test_an_unmeasured_first_entry_does_not_stop_the_comparison)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 125, in test_an_unmeasured_first_entry_does_not_stop_the_comparison
+    self.assertEqual(choice.entry, "c")
+AssertionError: 'a' != 'c'
+- a
++ c
+
+
+======================================================================
+FAIL: test_no_figure_at_all_is_a_choice_by_name_not_a_failure (__main__.UnmeasuredTest.test_no_figure_at_all_is_a_choice_by_name_not_a_failure)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 141, in test_no_figure_at_all_is_a_choice_by_name_not_a_failure
+    self.assertEqual(choice.entry, "a")
+AssertionError: 'b' != 'a'
+- b
++ a
+
+
+======================================================================
+FAIL: test_a_first_entry_that_wins_says_what_it_beat_too (__main__.WhyTest.test_a_first_entry_that_wins_says_what_it_beat_too)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pick_cost_test.runfiles/_main/tools/agents/pick_cost_test.py", line 349, in test_a_first_entry_that_wins_says_what_it_beat_too
+    self.assertIn("below b at 3.00", choice.why)
+AssertionError: 'below b at 3.00' not found in 'first in the chain, total 0.00, and no later entry totals less'
+
+----------------------------------------------------------------------
+Ran 49 tests in 0.010s
+
+FAILED (failures=13, errors=16)
+FAIL: //tools/agents:pick_cost_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/pick_cost_test/test.log)
+...............................................................................................EEEEEEE................
+======================================================================
+ERROR: test_a_model_on_no_pool_has_nothing_to_say (__main__.PickViewTest.test_a_model_on_no_pool_has_nothing_to_say)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9410/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1041, in test_a_model_on_no_pool_has_nothing_to_say
+    self.assertEqual(self.view("free-host/model"), {
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9410/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1009, in view
+    return admission.pick_view(
+           ^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'pick_view'
+
+======================================================================
+ERROR: test_a_pool_at_its_concurrency_limit_refuses (__main__.PickViewTest.test_a_pool_at_its_concurrency_limit_refuses)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9410/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1036, in test_a_pool_at_its_concurrency_limit_refuses
+    view = self.view("ollama-cloud/kimi", running=["ollama-cloud"])
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9410/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1009, in view
+    return admission.pick_view(
+           ^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'pick_view'
+
+======================================================================
+ERROR: test_a_pool_with_room_is_not_refused_and_says_its_window (__main__.PickViewTest.test_a_pool_with_room_is_not_refused_and_says_its_window)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9410/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1015, in test_a_pool_with_room_is_not_refused_and_says_its_window
+    view = self.view("max/opus", measurements=self.measured(2.0))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9410/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1009, in view
+    return admission.pick_view(
+           ^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'pick_view'
+
+======================================================================
+ERROR: test_a_stale_reading_is_no_answer_and_refuses (__main__.PickViewTest.test_a_stale_reading_is_no_answer_and_refuses)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9410/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1030, in test_a_stale_reading_is_no_answer_and_refuses
+    view = admission.pick_view(
+           ^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'pick_view'
+
+======================================================================
+ERROR: test_points_held_by_other_jobs_count_against_the_ceiling (__main__.PickViewTest.test_points_held_by_other_jobs_count_against_the_ceiling)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9410/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1020, in test_points_held_by_other_jobs_count_against_the_ceiling
+    view = self.view("max/opus", used=90, body=self.HELD)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9410/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1009, in view
+    return admission.pick_view(
+           ^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'pick_view'
+
+======================================================================
+ERROR: test_the_measured_bound_of_a_job_counts_against_the_ceiling (__main__.PickViewTest.test_the_measured_bound_of_a_job_counts_against_the_ceiling)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9410/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1025, in test_the_measured_bound_of_a_job_counts_against_the_ceiling
+    view = self.view("max/opus", used=90,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9410/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1009, in view
+    return admission.pick_view(
+           ^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'pick_view'
+
+======================================================================
+ERROR: test_the_view_changes_no_ledger (__main__.PickViewTest.test_the_view_changes_no_ledger)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9410/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1046, in test_the_view_changes_no_ledger
+    self.view("max/opus", body=body)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9410/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1009, in view
+    return admission.pick_view(
+           ^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'pick_view'
+
+----------------------------------------------------------------------
+Ran 118 tests in 0.447s
+
+FAILED (errors=7)
+FAIL: //tools/agents:admission_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log)
+...usage: cost_model_test.py [-h] {data,price,plan,reserve} ...
+cost_model_test.py: error: unrecognized arguments: --bogus
+.............................EEE.EE....EEE...........................................................................................................FE........
+======================================================================
+ERROR: test_a_paid_or_unread_pool_says_nothing_of_a_surplus (__main__.FactsTest.test_a_paid_or_unread_pool_says_nothing_of_a_surplus) (entry='anthropic/claude-sonnet-5-5#medium')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9412/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/cost_model_test.runfiles/_main/tools/agents/cost_model_test.py", line 1477, in test_a_paid_or_unread_pool_says_nothing_of_a_surplus
+    self.assertIsNone(facts_of(self.result, entry)["surplus"])
+                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^
+KeyError: 'surplus'
+
+======================================================================
+ERROR: test_a_paid_or_unread_pool_says_nothing_of_a_surplus (__main__.FactsTest.test_a_paid_or_unread_pool_says_nothing_of_a_surplus) (entry='openrouter/deepseek/deepseek-v4-pro')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9412/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/cost_model_test.runfiles/_main/tools/agents/cost_model_test.py", line 1477, in test_a_paid_or_unread_pool_says_nothing_of_a_surplus
+    self.assertIsNone(facts_of(self.result, entry)["surplus"])
+                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^
+KeyError: 'surplus'
+
+======================================================================
+ERROR: test_a_paid_or_unread_pool_says_nothing_of_a_surplus (__main__.FactsTest.test_a_paid_or_unread_pool_says_nothing_of_a_surplus)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9412/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/cost_model_test.runfiles/_main/tools/agents/cost_model_test.py", line 1479, in test_a_paid_or_unread_pool_says_nothing_of_a_surplus
+    self.assertIsNone(facts_of(
+                      ^^^^^^^^^
+KeyError: 'surplus'
+
+======================================================================
+ERROR: test_a_pool_the_forecast_overdraws_has_no_surplus (__main__.FactsTest.test_a_pool_the_forecast_overdraws_has_no_surplus)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9412/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/cost_model_test.runfiles/_main/tools/agents/cost_model_test.py", line 1455, in test_a_pool_the_forecast_overdraws_has_no_surplus
+    facts[IMPLEMENTER]["max/claude-sonnet-5-5#high"]["surplus"],
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^
+KeyError: 'surplus'
+
+======================================================================
+ERROR: test_a_pool_whose_forecast_leaves_points_unspent_has_a_surplus (__main__.FactsTest.test_a_pool_whose_forecast_leaves_points_unspent_has_a_surplus)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9412/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/cost_model_test.runfiles/_main/tools/agents/cost_model_test.py", line 1436, in test_a_pool_whose_forecast_leaves_points_unspent_has_a_surplus
+    self.assertIs(facts_of(
+                  ^^^^^^^^^
+KeyError: 'surplus'
+
+======================================================================
+ERROR: test_an_exhausted_pool_has_no_surplus (__main__.FactsTest.test_an_exhausted_pool_has_no_surplus)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9412/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/cost_model_test.runfiles/_main/tools/agents/cost_model_test.py", line 1444, in test_an_exhausted_pool_has_no_surplus
+    self.assertIs(facts["surplus"], False)
+                  ~~~~~^^^^^^^^^^^
+KeyError: 'surplus'
+
+======================================================================
+ERROR: test_each_entry_carries_its_providers_kind (__main__.FactsTest.test_each_entry_carries_its_providers_kind)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9412/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/cost_model_test.runfiles/_main/tools/agents/cost_model_test.py", line 1467, in test_each_entry_carries_its_providers_kind
+    facts_of(self.result, "yubaba/qwen3.8-27b#medium")["kind"],
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^
+KeyError: 'kind'
+
+======================================================================
+ERROR: test_each_entry_carries_when_its_pools_window_ends (__main__.FactsTest.test_each_entry_carries_when_its_pools_window_ends)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9412/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/cost_model_test.runfiles/_main/tools/agents/cost_model_test.py", line 1460, in test_each_entry_carries_when_its_pools_window_ends
+    facts_of(self.result, "opencode-go/kimi-k3")["window_end"],
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+KeyError: 'window_end'
+
+======================================================================
+ERROR: test_every_candidate_is_listed_with_its_figures (__main__.TieredPicksTest.test_every_candidate_is_listed_with_its_figures)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9412/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/cost_model_test.runfiles/_main/tools/agents/cost_model_test.py", line 1563, in test_every_candidate_is_listed_with_its_figures
+    self.assertEqual(max_row["loss"], 0.0)
+                     ~~~~~~~^^^^^^^^
+KeyError: 'loss'
+
+======================================================================
+FAIL: test_a_mark_changes_the_pick_as_it_does_for_pick (__main__.TieredPicksTest.test_a_mark_changes_the_pick_as_it_does_for_pick)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9412/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/cost_model_test.runfiles/_main/tools/agents/cost_model_test.py", line 1583, in test_a_mark_changes_the_pick_as_it_does_for_pick
+    self.assertEqual(pick_of(result, IMPLEMENTER)["model"],
+AssertionError: 'yubaba/qwen3.8-27b#medium' != 'max/claude-sonnet-5-5#medium'
+- yubaba/qwen3.8-27b#medium
++ max/claude-sonnet-5-5#medium
+
+
+----------------------------------------------------------------------
+Ran 160 tests in 0.541s
+
+FAILED (failures=1, errors=9)
+FAIL: //tools/agents:cost_model_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/cost_model_test/test.log)
+..........EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE............................................................................................................................................................
+======================================================================
+ERROR: test_a_boolean_is_not_a_figure (__main__.CostPickTest.test_a_boolean_is_not_a_figure)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1986, in test_a_boolean_is_not_a_figure
+    self.assertEqual(self.pick()[:2], (0, "pb/large#medium\n"))
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_a_chain_exhausted_is_still_exit_3_with_its_message (__main__.CostPickTest.test_a_chain_exhausted_is_still_exit_3_with_its_message)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1915, in test_a_chain_exhausted_is_still_exit_3_with_its_message
+    self.mark(provider)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1768, in mark
+    code, _, _ = self.run_tool(
+                 ^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_a_cheap_expiring_pool_beats_a_scarce_one_at_the_same_tier (__main__.CostPickTest.test_a_cheap_expiring_pool_beats_a_scarce_one_at_the_same_tier)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1776, in test_a_cheap_expiring_pool_beats_a_scarce_one_at_the_same_tier
+    self.assertEqual(self.pick(), (0, "pb/large#medium\n", ""))
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_a_corrupt_state_file_is_said_and_the_chain_order_stands (__main__.CostPickTest.test_a_corrupt_state_file_is_said_and_the_chain_order_stands)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1960, in test_a_corrupt_state_file_is_said_and_the_chain_order_stands
+    self.assert_falls_back(self.costs)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1948, in assert_falls_back
+    code, out, err = self.pick()
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_a_go_entry_with_its_window_used_up_is_not_chosen (__main__.CostPickTest.test_a_go_entry_with_its_window_used_up_is_not_chosen)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1928, in test_a_go_entry_with_its_window_used_up_is_not_chosen
+    code, out, err = self.pick("survey")
+                     ^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_a_lower_tier_loses_when_the_gap_is_less_than_the_penalty (__main__.CostPickTest.test_a_lower_tier_loses_when_the_gap_is_less_than_the_penalty)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1792, in test_a_lower_tier_loses_when_the_gap_is_less_than_the_penalty
+    self.assertEqual(self.pick(), (0, "pa/mid#medium\n", ""))
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_a_lower_tier_wins_when_the_price_gap_exceeds_the_penalty (__main__.CostPickTest.test_a_lower_tier_wins_when_the_price_gap_exceeds_the_penalty)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1781, in test_a_lower_tier_wins_when_the_price_gap_exceeds_the_penalty
+    code, out, err = self.pick()
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_a_missing_state_file_is_said_and_the_chain_order_stands (__main__.CostPickTest.test_a_missing_state_file_is_said_and_the_chain_order_stands)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1956, in test_a_missing_state_file_is_said_and_the_chain_order_stands
+    self.assert_falls_back(self.costs)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1948, in assert_falls_back
+    code, out, err = self.pick()
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_a_provider_mark_excludes_all_its_entries (__main__.CostPickTest.test_a_provider_mark_excludes_all_its_entries)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1909, in test_a_provider_mark_excludes_all_its_entries
+    self.mark("pb")
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1768, in mark
+    code, _, _ = self.run_tool(
+                 ^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_a_role_without_tiers_does_not_need_the_cost_data (__main__.CostPickTest.test_a_role_without_tiers_does_not_need_the_cost_data)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1886, in test_a_role_without_tiers_does_not_need_the_cost_data
+    self.assertEqual(self.pick("dcfs-protocol"),
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_a_role_without_tiers_is_chosen_by_order_as_before (__main__.CostPickTest.test_a_role_without_tiers_is_chosen_by_order_as_before)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1881, in test_a_role_without_tiers_is_chosen_by_order_as_before
+    self.assertEqual(self.pick("dcfs-protocol"),
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_a_state_file_of_another_shape_is_said (__main__.CostPickTest.test_a_state_file_of_another_shape_is_said)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1964, in test_a_state_file_of_another_shape_is_said
+    self.assert_falls_back("plan")
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1948, in assert_falls_back
+    code, out, err = self.pick()
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_a_state_whose_plan_section_is_stale_is_not_used (__main__.CostPickTest.test_a_state_whose_plan_section_is_stale_is_not_used)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1976, in test_a_state_whose_plan_section_is_stale_is_not_used
+    self.assert_falls_back("stale")
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1948, in assert_falls_back
+    code, out, err = self.pick()
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_a_state_without_the_facts_of_the_role_is_said (__main__.CostPickTest.test_a_state_without_the_facts_of_the_role_is_said)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1968, in test_a_state_without_the_facts_of_the_role_is_said
+    self.assert_falls_back("dcfs-implementer")
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1948, in assert_falls_back
+    code, out, err = self.pick()
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_a_surplus_that_would_expire_beats_a_cheaper_pool (__main__.CostPickTest.test_a_surplus_that_would_expire_beats_a_cheaper_pool)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1817, in test_a_surplus_that_would_expire_beats_a_cheaper_pool
+    self.assertEqual(self.pick(), (0, "pb/large#medium\n", ""))
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_admission_is_asked_of_the_available_entries_only (__main__.CostPickTest.test_admission_is_asked_of_the_available_entries_only)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1832, in test_admission_is_asked_of_the_available_entries_only
+    self.mark("pb/large#medium")
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1768, in mark
+    code, _, _ = self.run_tool(
+                 ^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_an_admission_with_no_answer_is_said_and_the_pick_goes_on (__main__.CostPickTest.test_an_admission_with_no_answer_is_said_and_the_pick_goes_on)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1847, in test_an_admission_with_no_answer_is_said_and_the_pick_goes_on
+    code, out, err = self.run_tool(
+                     ^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_an_entry_admission_refuses_now_ranks_last (__main__.CostPickTest.test_an_entry_admission_refuses_now_ranks_last)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1823, in test_an_entry_admission_refuses_now_ranks_last
+    code, out, err = self.pick()
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_an_entry_the_cost_data_does_not_list_is_unmeasured (__main__.CostPickTest.test_an_entry_the_cost_data_does_not_list_is_unmeasured)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1812, in test_an_entry_the_cost_data_does_not_list_is_unmeasured
+    self.assertEqual(self.pick(), (0, "pb/large#medium\n", ""))
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_an_entry_with_no_merged_step_ranks_after_a_measured_one (__main__.CostPickTest.test_an_entry_with_no_merged_step_ranks_after_a_measured_one)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1806, in test_an_entry_with_no_merged_step_ranks_after_a_measured_one
+    code, out, _ = self.pick()
+                   ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_an_entry_with_no_price_ranks_after_a_measured_one (__main__.CostPickTest.test_an_entry_with_no_price_ranks_after_a_measured_one)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1800, in test_an_entry_with_no_price_ranks_after_a_measured_one
+    self.assertEqual(self.pick(), (0, "pb/large#medium\n", ""))
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_an_exhausted_entry_is_not_chosen_however_cheap (__main__.CostPickTest.test_an_exhausted_entry_is_not_chosen_however_cheap)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1900, in test_an_exhausted_entry_is_not_chosen_however_cheap
+    self.mark("pb/large#medium")
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1768, in mark
+    code, _, _ = self.run_tool(
+                 ^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_damaged_figures_of_one_entry_leave_only_it_unmeasured (__main__.CostPickTest.test_damaged_figures_of_one_entry_leave_only_it_unmeasured)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1981, in test_damaged_figures_of_one_entry_leave_only_it_unmeasured
+    code, out, err = self.pick()
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_explain_exhausted_is_still_exit_3 (__main__.CostPickTest.test_explain_exhausted_is_still_exit_3)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 2088, in test_explain_exhausted_is_still_exit_3
+    self.mark(provider)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1768, in mark
+    code, _, _ = self.run_tool(
+                 ^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_explain_follows_the_entry_with_each_candidates_figures (__main__.CostPickTest.test_explain_follows_the_entry_with_each_candidates_figures)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 2013, in test_explain_follows_the_entry_with_each_candidates_figures
+    code, out, err = self.pick("dcfs-implementer", "--explain")
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_explain_keeps_the_non_deciding_lines_before_it (__main__.CostPickTest.test_explain_keeps_the_non_deciding_lines_before_it)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 2082, in test_explain_keeps_the_non_deciding_lines_before_it
+    _, out, _ = self.pick("dcfs-reviewer", "--explain")
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_explain_names_the_penalty_and_where_the_data_is_from (__main__.CostPickTest.test_explain_names_the_penalty_and_where_the_data_is_from)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 2037, in test_explain_names_the_penalty_and_where_the_data_is_from
+    _, out, _ = self.pick("dcfs-implementer", "--explain")
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_explain_names_what_was_left_out_and_why (__main__.CostPickTest.test_explain_names_what_was_left_out_and_why)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 2043, in test_explain_names_what_was_left_out_and_why
+    self.mark("pb/large#medium")
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1768, in mark
+    code, _, _ = self.run_tool(
+                 ^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_explain_of_a_role_without_tiers_says_it_is_the_order (__main__.CostPickTest.test_explain_of_a_role_without_tiers_says_it_is_the_order)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 2064, in test_explain_of_a_role_without_tiers_says_it_is_the_order
+    code, out, err = self.pick("dcfs-protocol", "--explain")
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_explain_says_what_is_unmeasured (__main__.CostPickTest.test_explain_says_what_is_unmeasured)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 2053, in test_explain_says_what_is_unmeasured
+    code, out, _ = self.pick("dcfs-implementer", "--explain")
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_explain_says_why_the_winner_won (__main__.CostPickTest.test_explain_says_why_the_winner_won)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 2030, in test_explain_says_why_the_winner_won
+    _, out, _ = self.pick("dcfs-implementer", "--explain")
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_explain_without_cost_data_still_explains_the_order (__main__.CostPickTest.test_explain_without_cost_data_still_explains_the_order)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 2073, in test_explain_without_cost_data_still_explains_the_order
+    code, out, err = self.pick("dcfs-implementer", "--explain")
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_the_default_admission_view_reads_admissions_files (__main__.CostPickTest.test_the_default_admission_view_reads_admissions_files)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1863, in test_the_default_admission_view_reads_admissions_files
+    default_admission_view({"HOME": home, "DCFS_POOLS": pools}, NOW))
+    ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'model_chain' has no attribute 'default_admission_view'
+
+======================================================================
+ERROR: test_the_default_state_is_in_the_dashboard_directory (__main__.CostPickTest.test_the_default_state_is_in_the_dashboard_directory)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1992, in test_the_default_state_is_in_the_dashboard_directory
+    code, out, err = self.run_tool(
+                     ^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_the_default_state_without_the_variable_is_under_home (__main__.CostPickTest.test_the_default_state_without_the_variable_is_under_home)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 2002, in test_the_default_state_without_the_variable_is_under_home
+    code, out, _ = self.run_tool(
+                   ^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_the_go_meter_is_read_once_for_the_whole_chain (__main__.CostPickTest.test_the_go_meter_is_read_once_for_the_whole_chain)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1941, in test_the_go_meter_is_read_once_for_the_whole_chain
+    code, out, _ = self.pick("survey")
+                   ^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_the_output_is_the_entry_then_the_non_deciding_ones (__main__.CostPickTest.test_the_output_is_the_entry_then_the_non_deciding_ones)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1895, in test_the_output_is_the_entry_then_the_non_deciding_ones
+    self.pick("dcfs-reviewer"),
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_the_window_that_ends_first_wins_a_tie (__main__.CostPickTest.test_the_window_that_ends_first_wins_a_tie)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1840, in test_the_window_that_ends_first_wins_a_tie
+    self.assertEqual(self.pick(), (0, "pb/large#medium\n", ""))
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+======================================================================
+ERROR: test_unmeasured_entries_do_not_stop_the_measured_ones_comparing (__main__.CostPickTest.test_unmeasured_entries_do_not_stop_the_measured_ones_comparing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1871, in test_unmeasured_entries_do_not_stop_the_measured_ones_comparing
+    code, out, err = self.pick()
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1765, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9414/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1757, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admission_view'
+
+----------------------------------------------------------------------
+Ran 205 tests in 0.679s
+
+FAILED (errors=39)
+FAIL: //tools/agents:model_chain_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/model_chain_test/test.log)
+.....................................................................................................................................................................................................................................................................E....................................................................................................................................................................................................................
+======================================================================
+ERROR: test_a_role_with_tiers_is_picked_by_cost_in_the_refresh (__main__.PlanCollectTest.test_a_role_with_tiers_is_picked_by_cost_in_the_refresh)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/9416/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 4068, in test_a_role_with_tiers_is_picked_by_cost_in_the_refresh
+    self.assertEqual((claude["surplus"], claude["window_end"]),
+                      ~~~~~~^^^^^^^^^^^
+KeyError: 'surplus'
+
+----------------------------------------------------------------------
+Ran 474 tests in 2.763s
+
+FAILED (errors=1)
+FAIL: //tools/agents:dashboard_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_test/test.log)
+//tools/agents:admission_test                                            FAILED in 1.0s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log
+//tools/agents:cost_model_test                                           FAILED in 1.5s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/cost_model_test/test.log
+//tools/agents:dashboard_test                                            FAILED in 3.7s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_test/test.log
+//tools/agents:model_chain_test                                          FAILED in 1.5s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/model_chain_test/test.log
+//tools/agents:pick_cost_test                                            FAILED in 0.5s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/pick_cost_test/test.log
+
+Executed 5 out of 5 tests: 5 fail locally.

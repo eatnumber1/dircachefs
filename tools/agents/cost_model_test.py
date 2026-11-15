@@ -1430,6 +1430,56 @@ class FactsTest(unittest.TestCase):
         self.assertIn("no figure", facts["per_merge_why"])
         self.assertEqual(facts["merged_steps"], 0)
 
+    def test_a_pool_whose_forecast_leaves_points_unspent_has_a_surplus(self):
+        # The Claude week's demand before its reset is half what is left
+        # (price 0.5): the rest would expire unspent (F965, Main 431).
+        self.assertIs(facts_of(
+            self.result, "max/claude-sonnet-5-5#medium")["surplus"], True)
+
+    def test_an_exhausted_pool_has_no_surplus(self):
+        pools = pool_changed("Claude week", used_pct=100)
+        facts = facts_of(plan_of(pools, chains=TIERED,
+                                 role_costs=role_costs_of()),
+                         "max/claude-sonnet-5-5#medium")
+        self.assertIs(facts["surplus"], False)
+
+    def test_a_pool_the_forecast_overdraws_has_no_surplus(self):
+        chains = model_chain.Chains(
+            {IMPLEMENTER: model_chain.Role(
+                ("max/claude-sonnet-5-5#high",), ())}, {})
+        facts = cost_data.chain_facts(
+            chains, {"Claude week": {"price": 1.0, "unit": "pp per pp",
+                                     "reason": None, "load": 1.5}},
+            role_costs_of())
+        self.assertIs(
+            facts[IMPLEMENTER]["max/claude-sonnet-5-5#high"]["surplus"],
+            False)
+
+    def test_each_entry_carries_when_its_pools_window_ends(self):
+        self.assertEqual(
+            facts_of(self.result, "opencode-go/kimi-k3")["window_end"],
+            "2026-10-26T00:00:00Z")
+        self.assertIsNone(
+            facts_of(self.result, "yubaba/qwen3.8-27b#medium")["window_end"])
+
+    def test_each_entry_carries_its_providers_kind(self):
+        self.assertEqual(
+            facts_of(self.result, "yubaba/qwen3.8-27b#medium")["kind"],
+            "local")
+        self.assertEqual(
+            facts_of(self.result, "max/claude-sonnet-5-5#medium")["kind"],
+            model_chain.ROUTE_KIND)
+
+    def test_a_paid_or_unread_pool_says_nothing_of_a_surplus(self):
+        for entry in ("anthropic/claude-sonnet-5-5#medium",
+                      "openrouter/deepseek/deepseek-v4-pro"):
+            with self.subTest(entry=entry):
+                self.assertIsNone(facts_of(self.result, entry)["surplus"])
+        pools = pool_changed("Claude week", used_pct=None)
+        self.assertIsNone(facts_of(
+            plan_of(pools, chains=TIERED, role_costs=role_costs_of()),
+            "max/claude-sonnet-5-5#medium")["surplus"])
+
     def test_every_entry_of_every_chain_has_facts_even_when_blocked(self):
         self.assertEqual(len(self.result["facts"][IMPLEMENTER]), 7)
 
@@ -1490,8 +1540,12 @@ class TieredPicksTest(unittest.TestCase):
         self.result = plan_of(chains=TIERED, role_costs=role_costs_of())
         self.pick = pick_of(self.result, IMPLEMENTER)
 
-    def test_the_cheapest_total_is_picked_not_the_first_entry(self):
-        # Max costs 0.5 x 6 = 3; Go 0 x 3 = 0.
+    def test_the_least_loss_is_picked_and_a_tie_by_the_window_ending_first(
+            self):
+        # Max costs 0.5 x 6 = 3 and Go 0 x 3 = 0, but the Claude week's
+        # demand leaves half of what is left unspent: neither loses a
+        # point (F965). The Go week ends 10-26, before the Claude week
+        # (10-27) and the Gemini week (10-31).
         self.assertEqual(self.pick["model"], "opencode-go/kimi-k3")
         self.assertEqual(self.pick["pool"], "OpenCode Go week")
         self.assertEqual(self.pick["cost"], 0.0)
@@ -1506,8 +1560,10 @@ class TieredPicksTest(unittest.TestCase):
         self.assertAlmostEqual(max_row["price"], 0.5)
         self.assertAlmostEqual(max_row["per_merge"], 6.0)
         self.assertAlmostEqual(max_row["cost"], 3.0)
+        self.assertEqual(max_row["loss"], 0.0)
+        self.assertEqual(max_row["window_end"], "2026-10-27T00:00:00Z")
         self.assertEqual(max_row["penalty"], 0)
-        self.assertAlmostEqual(max_row["total"], 3.0)
+        self.assertAlmostEqual(max_row["total"], 0.0)
         local = rows["yubaba/qwen3.8-27b#medium"]
         self.assertAlmostEqual(local["penalty"], 1.0)
         self.assertAlmostEqual(local["total"], 1.0)
@@ -1523,7 +1579,18 @@ class TieredPicksTest(unittest.TestCase):
                                  "reason": "week used"}}
         result = plan_of(chains=TIERED, role_costs=role_costs_of(),
                          marks=marks)
-        # Max 3.0 against the local server's 0 + 1 penalty.
+        # The Claude week's surplus ends next, 10-27.
+        self.assertEqual(pick_of(result, IMPLEMENTER)["model"],
+                         "max/claude-sonnet-5-5#medium")
+
+    def test_yubaba_stays_first_when_the_paid_pools_are_scarce(self):
+        # Main 431. With the subscriptions marked, the local server and
+        # NVIDIA's free tier both lose nothing at one tier down; local
+        # capacity, which no other user's limit shares, comes first.
+        marks = {name: {"until": "2026-10-25T00:00:00Z", "reason": "used"}
+                 for name in ("opencode-go", "max", "agy")}
+        result = plan_of(chains=TIERED, role_costs=role_costs_of(),
+                         marks=marks)
         self.assertEqual(pick_of(result, IMPLEMENTER)["model"],
                          "yubaba/qwen3.8-27b#medium")
 

@@ -2,20 +2,25 @@
 """Tests for pick_cost.py: the choice among a role's available entries.
 
 Every figure is worked out by hand. An entry costs `price x per_merge` pool
-points a merged step, plus `penalty` for each tier below the best available
-tier.
+points a merged step; its loss is that cost, or zero where the pool is free or
+has a surplus that would expire unspent; it totals its loss plus `penalty`
+for each tier below the best available tier (F965, Main 431-433).
 """
 
 import unittest
+import unittest.mock
 
 import pick_cost
 
 
-def candidate(entry, tier, price, per_merge, **extra):
-    """A candidate whose cost figures are the given ones."""
+def candidate(entry, tier, price, per_merge, admission=None, **extra):
+    """A candidate whose cost figures are the given ones, and admission's
+    view of it (pick_cost.Candidate) if given."""
     facts = {"pool": "Some week", "price": price, "per_merge": per_merge}
     facts.update(extra)
-    return pick_cost.Candidate(entry, tier, facts)
+    if admission is None:
+        return pick_cost.Candidate(entry, tier, facts)
+    return pick_cost.Candidate(entry, tier, facts, admission)
 
 
 def row_of(choice, entry):
@@ -38,9 +43,11 @@ class SameTierTest(unittest.TestCase):
         self.assertAlmostEqual(row_of(choice, "b")["cost"], 1.0)
         self.assertEqual(choice.entry, "b")
 
-    def test_equal_totals_keep_the_chain_order(self):
+    def test_equal_totals_go_by_name_not_by_the_chain_order(self):
+        # Main 433: a model that meets the bar is considered equally to all
+        # others that met it; the stable last tie-break is the entry's name.
         choice = pick_cost.choose([
-            candidate("a", 0, 0.5, 2.0), candidate("b", 0, 0.25, 4.0)], 2.0)
+            candidate("b", 0, 0.5, 2.0), candidate("a", 0, 0.25, 4.0)], 2.0)
         self.assertEqual(choice.entry, "a")
 
     def test_the_first_entry_wins_when_nothing_is_cheaper(self):
@@ -91,30 +98,33 @@ class TierTest(unittest.TestCase):
 
 
 class UnmeasuredTest(unittest.TestCase):
+    """An unmeasured loss is unknown: it ranks after every known one and
+    never stops the comparison (Brooks's openai/gpt-6.1-sol, F965)."""
 
-    def test_an_entry_with_no_price_keeps_its_place_in_the_order(self):
+    def test_an_entry_with_no_price_ranks_after_a_measured_one(self):
         choice = pick_cost.choose([
             candidate("a", 0, None, 3.0, price_why="no meter reading"),
             candidate("b", 0, 0.0, 3.0)], 2.0)
-        self.assertEqual(choice.entry, "a")
+        self.assertEqual(choice.entry, "b")
         self.assertIsNone(row_of(choice, "a")["cost"])
+        self.assertIsNone(row_of(choice, "a")["loss"])
         self.assertIn("no meter reading", row_of(choice, "a")["note"])
-        self.assertIn("chain order", choice.why)
+        self.assertIn("1 unmeasured, ranked after", choice.why)
 
-    def test_an_entry_with_no_cost_per_merge_keeps_its_place_too(self):
+    def test_an_entry_with_no_cost_per_merge_ranks_after_too(self):
         choice = pick_cost.choose([
             candidate("a", 0, 0.5, None, per_merge_why="no merged step"),
-            candidate("b", 0, 0.0, 3.0)], 2.0)
-        self.assertEqual(choice.entry, "a")
+            candidate("b", 0, 1.0, 3.0)], 2.0)
+        self.assertEqual(choice.entry, "b")
         self.assertIn("no merged step", row_of(choice, "a")["note"])
 
-    def test_an_unmeasured_entry_is_not_displaced_by_a_later_one(self):
+    def test_an_unmeasured_first_entry_does_not_stop_the_comparison(self):
         choice = pick_cost.choose([
-            candidate("a", 0, None, None), candidate("b", 0, 0.0, 3.0),
+            candidate("a", 0, None, None), candidate("b", 0, 0.5, 3.0),
             candidate("c", 0, 0.0, 1.0)], 2.0)
-        self.assertEqual(choice.entry, "a")
+        self.assertEqual(choice.entry, "c")
 
-    def test_an_unmeasured_entry_does_not_displace_an_earlier_one(self):
+    def test_an_unmeasured_entry_does_not_displace_a_measured_one(self):
         choice = pick_cost.choose([
             candidate("a", 0, 1.0, 3.0), candidate("b", 0, None, None)], 2.0)
         self.assertEqual(choice.entry, "a")
@@ -125,18 +135,177 @@ class UnmeasuredTest(unittest.TestCase):
             candidate("c", 0, 0.0, 3.0)], 2.0)
         self.assertEqual(choice.entry, "c")
 
-    def test_no_figure_at_all_is_the_chain_order_not_a_failure(self):
+    def test_no_figure_at_all_is_a_choice_by_name_not_a_failure(self):
         choice = pick_cost.choose([
-            candidate("a", 0, None, None), candidate("b", 0, None, None)], 2.0)
+            candidate("b", 0, None, None), candidate("a", 0, None, None)], 2.0)
         self.assertEqual(choice.entry, "a")
         self.assertEqual([r["total"] for r in choice.rows], [None, None])
+        self.assertIn("no entry's loss is measured", choice.why)
 
     def test_an_entry_missing_from_the_cost_data_is_unmeasured(self):
         choice = pick_cost.choose([
             pick_cost.Candidate("a", 0, None),
-            candidate("b", 0, 0.0, 3.0)], 2.0)
-        self.assertEqual(choice.entry, "a")
+            candidate("b", 0, 1.0, 3.0)], 2.0)
+        self.assertEqual(choice.entry, "b")
         self.assertIn("no cost data", row_of(choice, "a")["note"])
+
+    def test_a_free_pool_has_no_loss_whatever_its_cost_per_merge(self):
+        choice = pick_cost.choose([
+            candidate("a", 0, 1.0, 3.0),
+            candidate("b", 0, 0.0, None, per_merge_why="no merged step")],
+            2.0)
+        self.assertEqual(row_of(choice, "b")["loss"], 0.0)
+        self.assertEqual(choice.entry, "b")
+
+
+class LossTest(unittest.TestCase):
+    """Loss is zero for free capacity and for a surplus that would expire
+    unspent; otherwise it is the cost (Main 431)."""
+
+    def test_a_surplus_that_would_expire_has_no_loss(self):
+        choice = pick_cost.choose([
+            candidate("dear", 0, 0.2, 3.0, surplus=False),
+            candidate("surplus", 0, 0.9, 3.0, surplus=True)], 2.0)
+        self.assertAlmostEqual(row_of(choice, "surplus")["cost"], 2.7)
+        self.assertEqual(row_of(choice, "surplus")["loss"], 0.0)
+        self.assertAlmostEqual(row_of(choice, "dear")["loss"], 0.6)
+        self.assertEqual(choice.entry, "surplus")
+
+    def test_a_pool_with_no_surplus_loses_its_cost(self):
+        row = pick_cost.choose(
+            [candidate("a", 0, 0.5, 3.0, surplus=False)], 2.0).rows[0]
+        self.assertAlmostEqual(row["loss"], 1.5)
+        self.assertAlmostEqual(row["total"], 1.5)
+
+    def test_a_surplus_has_no_loss_even_with_no_cost_per_merge(self):
+        row = pick_cost.choose(
+            [candidate("a", 0, 0.5, None, surplus=True)], 2.0).rows[0]
+        self.assertEqual(row["loss"], 0.0)
+
+    def test_a_paid_dollar_has_no_surplus(self):
+        row = pick_cost.choose([candidate(
+            "a", 0, 2.0, 0.5, surplus=True,
+            price_unit=pick_cost.PRICE_PER_USD)], 2.0).rows[0]
+        self.assertAlmostEqual(row["loss"], 1.0)
+
+    def test_the_penalty_still_counts_against_a_lower_tier_with_no_loss(self):
+        choice = pick_cost.choose([
+            candidate("top", 0, 0.5, 3.0, surplus=False),
+            candidate("lower", 1, 0.9, 3.0, surplus=True)], 2.0)
+        # 1.5 against 0 + 2.
+        self.assertEqual(choice.entry, "top")
+
+
+class AdmissionTest(unittest.TestCase):
+    """An entry admission would refuse now ranks last (Main 431): no job
+    queues behind a full pool or a busy slot while another entry can start
+    now."""
+
+    def test_a_refused_entry_ranks_last_however_cheap(self):
+        choice = pick_cost.choose([
+            candidate("free", 0, 0.0, 3.0,
+                      admission={"refused": "Plus week at its ceiling"}),
+            candidate("dear", 0, 1.0, 3.0)], 2.0)
+        self.assertEqual(choice.entry, "dear")
+        self.assertEqual(row_of(choice, "free")["refused"],
+                         "Plus week at its ceiling")
+        self.assertIn("1 refused by admission now, ranked last", choice.why)
+
+    def test_a_refused_entry_ranks_after_an_unmeasured_one(self):
+        choice = pick_cost.choose([
+            candidate("free", 0, 0.0, 3.0,
+                      admission={"refused": "at its concurrency limit"}),
+            candidate("unknown", 0, None, None)], 2.0)
+        self.assertEqual(choice.entry, "unknown")
+
+    def test_when_every_entry_is_refused_the_least_loss_is_still_named(self):
+        choice = pick_cost.choose([
+            candidate("dear", 0, 1.0, 3.0, admission={"refused": "full"}),
+            candidate("free", 0, 0.0, 3.0, admission={"refused": "busy"})],
+            2.0)
+        self.assertEqual(choice.entry, "free")
+        self.assertIn("admission refuses every entry now", choice.why)
+
+
+class TieTest(unittest.TestCase):
+    """Equal totals go to the window that ends first, then the shortest
+    measured service, then the name (Main 431)."""
+
+    def test_the_window_that_ends_first_wins_a_tie(self):
+        choice = pick_cost.choose([
+            candidate("a", 0, 0.0, 3.0,
+                      admission={"window_end": "2026-11-20T00:00:00Z"}),
+            candidate("b", 0, 0.0, 3.0,
+                      admission={"window_end": "2026-11-15T00:00:00Z"})],
+            2.0)
+        self.assertEqual(choice.entry, "b")
+        self.assertIn("window ends first", choice.why)
+
+    def test_admissions_window_end_is_newer_than_the_plans(self):
+        choice = pick_cost.choose([
+            candidate("a", 0, 0.0, 3.0, window_end="2026-11-15T00:00:00Z",
+                      admission={"window_end": "2026-11-22T00:00:00Z"}),
+            candidate("b", 0, 0.0, 3.0, window_end="2026-11-20T00:00:00Z")],
+            2.0)
+        self.assertEqual(row_of(choice, "a")["window_end"],
+                         "2026-11-22T00:00:00Z")
+        self.assertEqual(choice.entry, "b")
+
+    def test_a_known_window_end_beats_an_unknown_one(self):
+        choice = pick_cost.choose([
+            candidate("a", 0, 0.0, 3.0),
+            candidate("b", 0, 0.0, 3.0,
+                      admission={"window_end": "2026-11-20T00:00:00Z"})],
+            2.0)
+        self.assertEqual(choice.entry, "b")
+
+    def test_the_shortest_service_wins_a_tie_of_window_ends(self):
+        end = "2026-11-20T00:00:00Z"
+        choice = pick_cost.choose([
+            candidate("a", 0, 0.0, 3.0,
+                      admission={"window_end": end, "service": 900.0}),
+            candidate("b", 0, 0.0, 3.0,
+                      admission={"window_end": end, "service": 300.0})],
+            2.0)
+        self.assertEqual(choice.entry, "b")
+        self.assertIn("shortest measured service", choice.why)
+
+    def test_the_window_comes_before_the_service(self):
+        choice = pick_cost.choose([
+            candidate("a", 0, 0.0, 3.0, admission={
+                "window_end": "2026-11-15T00:00:00Z", "service": 900.0}),
+            candidate("b", 0, 0.0, 3.0, admission={
+                "window_end": "2026-11-20T00:00:00Z", "service": 300.0})],
+            2.0)
+        self.assertEqual(choice.entry, "a")
+
+    def test_the_two_tie_breaks_may_be_swapped(self):
+        # Main 433: steps (3) and (4) stay separate so that russ may swap
+        # them; TIE_BREAKS is their order.
+        self.assertEqual(pick_cost.TIE_BREAKS, ("window_end", "service"))
+        swapped = tuple(reversed(pick_cost.TIE_BREAKS))
+        with unittest.mock.patch.object(pick_cost, "TIE_BREAKS", swapped):
+            choice = pick_cost.choose([
+                candidate("a", 0, 0.0, 3.0, admission={
+                    "window_end": "2026-11-15T00:00:00Z", "service": 900.0}),
+                candidate("b", 0, 0.0, 3.0, admission={
+                    "window_end": "2026-11-20T00:00:00Z", "service": 300.0})],
+                2.0)
+        self.assertEqual(choice.entry, "b")
+
+    def test_local_capacity_comes_before_a_free_provider_in_a_tie(self):
+        # Main 431: Yubaba stays first. Its capacity is ours; a free
+        # provider's rate limit is shared with every other user of it.
+        choice = pick_cost.choose([
+            candidate("nvidia/m", 1, 0.0, 0.0, kind="free"),
+            candidate("yubaba/m", 1, 0.0, 0.0, kind="local")], 2.0)
+        self.assertEqual(choice.entry, "yubaba/m")
+
+    def test_a_tie_on_everything_goes_by_name(self):
+        choice = pick_cost.choose([
+            candidate("b", 0, 0.0, 3.0), candidate("a", 0, 0.0, 3.0)], 2.0)
+        self.assertEqual(choice.entry, "a")
+        self.assertIn("by name", choice.why)
 
 
 class OrderTest(unittest.TestCase):
@@ -174,10 +343,10 @@ class WhyTest(unittest.TestCase):
         self.assertIn("0.00", choice.why)
         self.assertIn("3.00", choice.why)
 
-    def test_a_kept_first_entry_says_no_later_one_totals_less(self):
+    def test_a_first_entry_that_wins_says_what_it_beat_too(self):
         choice = pick_cost.choose([
             candidate("a", 0, 0.0, 3.0), candidate("b", 0, 1.0, 3.0)], 2.0)
-        self.assertIn("no later entry", choice.why)
+        self.assertIn("below b at 3.00", choice.why)
 
 
 class SteppedDownTest(unittest.TestCase):
@@ -189,7 +358,25 @@ class SteppedDownTest(unittest.TestCase):
         self.assertEqual(
             pick_cost.stepped_down(choice),
             "stepped down from tier 0 (top, total 3.00) to tier 1 (lower, "
-            "total 2.00): the cost saved is more than the penalty")
+            "total 2.00): the loss saved is more than the penalty")
+
+    def test_a_step_down_past_a_refused_tier_says_admission_refused_it(self):
+        choice = pick_cost.choose([
+            candidate("top", 0, 0.0, 3.0, admission={"refused": "full"}),
+            candidate("lower", 1, 1.0, 3.0)], 2.0)
+        self.assertEqual(choice.entry, "lower")
+        self.assertEqual(
+            pick_cost.stepped_down(choice),
+            "stepped down from tier 0 to tier 1 (lower): admission refuses "
+            "every tier 0 entry now (top: full)")
+
+    def test_a_step_down_past_an_unmeasured_tier_says_so(self):
+        choice = pick_cost.choose([
+            candidate("top", 0, None, None), candidate("lower", 1, 0.0, 3.0)],
+            2.0)
+        self.assertEqual(choice.entry, "lower")
+        self.assertIn("(top, total unmeasured)",
+                      pick_cost.stepped_down(choice))
 
     def test_a_choice_of_the_best_tier_is_not_a_step_down(self):
         choice = pick_cost.choose([
@@ -218,7 +405,7 @@ class TextTest(unittest.TestCase):
         self.assertEqual(
             pick_cost.row_text(choice.rows[0]),
             "e: tier 1, Claude week, price 0.50, per merge 4.00 pp, cost "
-            "2.00, penalty 0.00, total 2.00")
+            "2.00, loss 2.00, penalty 0.00, total 2.00")
 
     def test_a_paid_price_is_in_points_per_dollar_and_its_cost_in_dollars(self):
         choice = pick_cost.choose([candidate(
@@ -227,7 +414,19 @@ class TextTest(unittest.TestCase):
         self.assertEqual(
             pick_cost.row_text(choice.rows[0]),
             "e: tier 0, paid:anthropic, price 2.27 pp/usd, per merge 0.50 "
-            "usd, cost 1.14, penalty 0.00, total 1.14")
+            "usd, cost 1.14, loss 1.14, penalty 0.00, total 1.14")
+
+    def test_a_surplus_and_a_refusal_are_said_on_the_line(self):
+        choice = pick_cost.choose([candidate(
+            "e", 0, 0.5, 4.0, pool="Claude week", surplus=True,
+            admission={"refused": "full", "window_end": "2026-11-20T00:00:00Z",
+                       "service": 300.0})], 2.0)
+        self.assertEqual(
+            pick_cost.row_text(choice.rows[0]),
+            "e: tier 0, Claude week, price 0.50, per merge 4.00 pp, cost "
+            "2.00, loss 0.00 (surplus), penalty 0.00, total 0.00, window "
+            "ends 2026-11-20T00:00:00Z, service 300 s, refused by admission "
+            "(full)")
 
     def test_a_damaged_figure_is_unmeasured_not_a_number(self):
         for bad in ("1.0", True, float("nan"), float("inf"), None, [1]):

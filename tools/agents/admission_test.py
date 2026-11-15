@@ -997,6 +997,71 @@ class ApiCreditTest(unittest.TestCase):
         self.assertEqual(self.run_main("ollama-cloud/kimi-k3")[0], 0)
 
 
+class PickViewTest(unittest.TestCase):
+    """pick_view: what the model chain's pick weighs of admission for an
+    entry now, changing nothing (F965, Main 431: the pick skips or ranks
+    last an entry admission would refuse now)."""
+
+    POOLS = [weekly(providers=["claude"]),
+             {"name": "Ollama Pro", "kind": "session", "concurrency": 1,
+              "providers": ["ollama-cloud"]}]
+    HELD = {"version": 1, "breaches": {}, "reservations": {"r1": {
+        "owner": "someone", "provider": "claude",
+        "created_at": "2026-11-04T11:00:00+00:00",
+        "charges": {"Claude week": {"points": 10.0,
+                                    "window_end": RESETS}}}}}
+    EMPTY = {"version": 1, "breaches": {}, "reservations": {}}
+
+    def measured(self, points):
+        return {"version": 1, "samples": [{
+            "pool": "Claude week", "job_kind": "job", "points": points,
+            "source": "a measured job", "service_seconds": 420.0,
+            "observed_at": "2026-11-04T10:00:00+00:00",
+            "read_at": "2026-11-04T11:00:00+00:00"}]}
+
+    def view(self, model, used=50, body=None, measurements=None,
+             running=()):
+        return admission.pick_view(
+            model, self.POOLS, [reading("Claude week", 1, used)],
+            self.EMPTY if body is None else body, measurements,
+            list(running), NOW)
+
+    def test_a_pool_with_room_is_not_refused_and_says_its_window(self):
+        view = self.view("max/opus", measurements=self.measured(2.0))
+        self.assertEqual(view, {"refused": None, "window_end": RESETS,
+                                "service": 420.0})
+
+    def test_points_held_by_other_jobs_count_against_the_ceiling(self):
+        view = self.view("max/opus", used=90, body=self.HELD)
+        self.assertIn("Claude week", view["refused"])
+        self.assertIn("10.00 reserved", view["refused"])
+
+    def test_the_measured_bound_of_a_job_counts_against_the_ceiling(self):
+        view = self.view("max/opus", used=90,
+                         measurements=self.measured(6.0))
+        self.assertIn("6.00 job points", view["refused"])
+
+    def test_a_stale_reading_is_no_answer_and_refuses(self):
+        view = admission.pick_view(
+            "max/opus", self.POOLS, [reading("Claude week", 30, 10)],
+            self.EMPTY, None, [], NOW)
+        self.assertIn("no reading of Claude week", view["refused"])
+
+    def test_a_pool_at_its_concurrency_limit_refuses(self):
+        view = self.view("ollama-cloud/kimi", running=["ollama-cloud"])
+        self.assertIn("concurrency limit", view["refused"])
+        self.assertIsNone(view["window_end"])
+
+    def test_a_model_on_no_pool_has_nothing_to_say(self):
+        self.assertEqual(self.view("free-host/model"), {
+            "refused": None, "window_end": None, "service": None})
+
+    def test_the_view_changes_no_ledger(self):
+        body = json.loads(json.dumps(self.HELD))
+        self.view("max/opus", body=body)
+        self.assertEqual(body, self.HELD)
+
+
 class MarkTest(unittest.TestCase):
     """A model whose provider the model_chain marks exhausted is refused,
     named or picked (Main's rule for F430, 2026-11-05)."""

@@ -1722,6 +1722,14 @@ class CostPickTest(unittest.TestCase):
         self.chains = self.write(os.path.join(self.dir, "chains.toml"),
                                  TIERED_CHAINS)
         self.go_meter = None
+        # Admission's view of each entry (admission.pick_view): none
+        # refused, no window or service known, unless a test says.
+        self.views = {}
+        self.asked = []
+
+    def admission_view(self, entries):
+        self.asked.append(list(entries))
+        return {e: self.views.get(e, {}) for e in entries}
 
     def write(self, path, text):
         with open(path, "w", encoding="utf-8") as f:
@@ -1741,7 +1749,7 @@ class CostPickTest(unittest.TestCase):
             "pa/mid#medium": mid, "pb/large#medium": large,
             "pc/big#medium": big}})
 
-    def run_tool(self, *args, environ=None, costs=True):
+    def run_tool(self, *args, environ=None, costs=True, admission_view=None):
         out, err = io.StringIO(), io.StringIO()
         flags = ["--chains", self.chains, "--state", self.state]
         if costs:
@@ -1749,7 +1757,8 @@ class CostPickTest(unittest.TestCase):
         code = model_chain.main(
             flags + list(args), stdout=out, stderr=err,
             clock=lambda: NOW, environ=environ or {},
-            go_meter=self.go_meter)
+            go_meter=self.go_meter, admission_view=admission_view
+            if admission_view is not None else self.admission_view)
         return code, out.getvalue(), err.getvalue()
 
     def pick(self, role="dcfs-implementer", *flags):
@@ -1774,7 +1783,7 @@ class CostPickTest(unittest.TestCase):
         # A pick never goes down a tier silently.
         self.assertEqual(
             err, "pick: stepped down from tier 0 (pa/mid#medium, total 3.00) "
-            "to tier 1 (pc/big#medium, total 2.60): the cost saved is more "
+            "to tier 1 (pc/big#medium, total 2.60): the loss saved is more "
             "than the penalty\n")
 
     def test_a_lower_tier_loses_when_the_gap_is_less_than_the_penalty(self):
@@ -1782,22 +1791,80 @@ class CostPickTest(unittest.TestCase):
         self.implementer(facts(0.6, 3.0), facts(0.6, 3.0), facts(0.0, 3.0))
         self.assertEqual(self.pick(), (0, "pa/mid#medium\n", ""))
 
-    def test_an_entry_with_no_price_falls_back_to_the_chain_order(self):
+    def test_an_entry_with_no_price_ranks_after_a_measured_one(self):
+        # Brooks's case (F965): an unmeasured first entry was chosen and no
+        # later entry compared with it; admission then deferred it.
         self.implementer(
             facts(None, 3.0, price_why="no reading of the pool"),
             facts(0.0, 3.0), facts(0.0, 3.0))
-        self.assertEqual(self.pick(), (0, "pa/mid#medium\n", ""))
+        self.assertEqual(self.pick(), (0, "pb/large#medium\n", ""))
 
-    def test_an_entry_with_no_merged_step_falls_back_to_the_chain_order(self):
+    def test_an_entry_with_no_merged_step_ranks_after_a_measured_one(self):
         self.implementer(
             facts(0.5, None, merged_steps=0, per_merge_why="no merged step"),
-            facts(0.0, 3.0), facts(0.0, 3.0))
-        self.assertEqual(self.pick(), (0, "pa/mid#medium\n", ""))
+            facts(0.5, 3.0), facts(0.0, 3.0))
+        code, out, _ = self.pick()
+        self.assertEqual((code, out), (0, "pb/large#medium\n"))
 
     def test_an_entry_the_cost_data_does_not_list_is_unmeasured(self):
         self.write_costs({"dcfs-implementer": {
-            "pb/large#medium": facts(0.0, 3.0)}})
-        self.assertEqual(self.pick(), (0, "pa/mid#medium\n", ""))
+            "pb/large#medium": facts(0.5, 3.0)}})
+        self.assertEqual(self.pick(), (0, "pb/large#medium\n", ""))
+
+    def test_a_surplus_that_would_expire_beats_a_cheaper_pool(self):
+        self.implementer(facts(0.2, 3.0, surplus=False),
+                         facts(0.9, 3.0, surplus=True), facts(0.0, 3.0))
+        self.assertEqual(self.pick(), (0, "pb/large#medium\n", ""))
+
+    def test_an_entry_admission_refuses_now_ranks_last(self):
+        self.implementer(facts(0.5, 3.0), facts(0.0, 3.0), facts(0.0, 3.0))
+        self.views["pb/large#medium"] = {
+            "refused": "ChatGPT Plus week is at its ceiling"}
+        code, out, err = self.pick()
+        # pa costs 1.5 against pc's 0 + 2.
+        self.assertEqual((code, out), (0, "pa/mid#medium\n"))
+        self.assertEqual(
+            err, "pick: ranked last: pb/large#medium (admission refuses it "
+            "now: ChatGPT Plus week is at its ceiling)\n")
+
+    def test_admission_is_asked_of_the_available_entries_only(self):
+        self.implementer(facts(0.5, 3.0), facts(0.0, 3.0), facts(0.0, 3.0))
+        self.mark("pb/large#medium")
+        self.pick()
+        self.assertEqual(self.asked, [["pa/mid#medium", "pc/big#medium"]])
+
+    def test_the_window_that_ends_first_wins_a_tie(self):
+        self.implementer(facts(0.0, 3.0), facts(0.0, 3.0), facts(0.0, 3.0))
+        self.views["pb/large#medium"] = {"window_end": "2026-10-22T00:00:00Z"}
+        self.views["pa/mid#medium"] = {"window_end": "2026-10-25T00:00:00Z"}
+        self.assertEqual(self.pick(), (0, "pb/large#medium\n", ""))
+
+    def test_an_admission_with_no_answer_is_said_and_the_pick_goes_on(self):
+        self.implementer(facts(0.5, 3.0), facts(0.0, 3.0), facts(0.0, 3.0))
+
+        def broken(entries):
+            raise model_chain.ChainError("cannot read the pools file")
+        code, out, err = self.run_tool(
+            "pick", "dcfs-implementer", admission_view=broken)
+        self.assertEqual((code, out), (0, "pb/large#medium\n"))
+        self.assertEqual(
+            err, "pick: admission gave no answer (cannot read the pools "
+            "file); no entry is ranked last for a refusal\n")
+
+    def test_the_default_admission_view_reads_admissions_files(self):
+        self.implementer(facts(0.5, 3.0), facts(0.0, 3.0), facts(0.0, 3.0))
+        home = os.path.join(self.dir, "home")
+        os.makedirs(home)
+        pools = self.write(os.path.join(self.dir, "pools.toml"),
+                           '[[pool]]\nname = "PB week"\nkind = "weekly"\n'
+                           'providers = ["pb"]\n')
+        code, out, err = self.run_tool(
+            "pick", "dcfs-implementer", admission_view=model_chain.
+            default_admission_view({"HOME": home, "DCFS_POOLS": pools}, NOW))
+        # PB week has no reading, which admission answers with a refusal.
+        self.assertEqual((code, out), (0, "pa/mid#medium\n"))
+        self.assertIn("pick: ranked last: pb/large#medium (admission "
+                      "refuses it now: no reading of PB week", err)
 
     def test_unmeasured_entries_do_not_stop_the_measured_ones_comparing(self):
         self.implementer(facts(1.0, 3.0), {"price": None}, facts(0.0, 3.0))
@@ -1882,7 +1949,7 @@ class CostPickTest(unittest.TestCase):
         self.assertEqual((code, out), (0, "pa/mid#medium\n"))
         self.assertIn("pick: no cost data", err)
         self.assertIn(said, err)
-        self.assertIn("chain order", err)
+        self.assertIn("every entry's loss is unknown", err)
         self.assertEqual(err.count("\n"), 1, err)
 
     def test_a_missing_state_file_is_said_and_the_chain_order_stands(self):
@@ -1910,13 +1977,13 @@ class CostPickTest(unittest.TestCase):
 
     def test_damaged_figures_of_one_entry_leave_only_it_unmeasured(self):
         self.implementer(
-            facts("cheap", 3.0), facts(0.0, 3.0), facts(0.0, 3.0))
+            facts("cheap", 3.0), facts(0.5, 3.0), facts(0.0, 3.0))
         code, out, err = self.pick()
-        self.assertEqual((code, out, err), (0, "pa/mid#medium\n", ""))
+        self.assertEqual((code, out, err), (0, "pb/large#medium\n", ""))
 
     def test_a_boolean_is_not_a_figure(self):
-        self.implementer(facts(True, 3.0), facts(0.0, 3.0), facts(0.0, 3.0))
-        self.assertEqual(self.pick()[:2], (0, "pa/mid#medium\n"))
+        self.implementer(facts(True, 3.0), facts(0.5, 3.0), facts(0.0, 3.0))
+        self.assertEqual(self.pick()[:2], (0, "pb/large#medium\n"))
 
     def test_the_default_state_is_in_the_dashboard_directory(self):
         self.implementer(facts(1.0, 3.0), facts(0.0, 3.0), facts(0.0, 3.0))
@@ -1949,13 +2016,14 @@ class CostPickTest(unittest.TestCase):
         self.assertEqual(lines[0], "pb/large#medium")
         self.assertIn(
             "  pa/mid#medium: tier 0, Claude week, price 1.00, per merge "
-            "3.00 pp, cost 3.00, penalty 0.00, total 3.00", lines)
+            "3.00 pp, cost 3.00, loss 3.00, penalty 0.00, total 3.00", lines)
         self.assertIn(
             "  pb/large#medium: tier 0, OpenCode Go week, price 0.00, per "
-            "merge 3.00 pp, cost 0.00, penalty 0.00, total 0.00", lines)
+            "merge 3.00 pp, cost 0.00, loss 0.00, penalty 0.00, total 0.00",
+            lines)
         self.assertIn(
             "  pc/big#medium: tier 1, Some week, price 0.20, per merge "
-            "4.00 pp, cost 0.80, penalty 2.00, total 2.80", lines)
+            "4.00 pp, cost 0.80, loss 0.80, penalty 2.00, total 2.80", lines)
 
     def test_explain_says_why_the_winner_won(self):
         self.implementer(facts(1.0, 3.0), facts(0.0, 3.0), facts(0.2, 4.0))
@@ -1983,7 +2051,8 @@ class CostPickTest(unittest.TestCase):
             facts(0.0, None, per_merge_why="no merged step"),
             facts(0.2, 4.0))
         code, out, _ = self.pick("dcfs-implementer", "--explain")
-        self.assertEqual(out.splitlines()[0], "pa/mid#medium")
+        # pb's pool is free: it loses nothing, whatever a merge costs.
+        self.assertEqual(out.splitlines()[0], "pb/large#medium")
         self.assertIn("price unmeasured (no reading of the pool)", out)
         self.assertIn("per merge unmeasured (no merged step)", out)
         self.assertIn("total unmeasured", out)
@@ -1997,7 +2066,8 @@ class CostPickTest(unittest.TestCase):
         self.assertEqual(out.splitlines()[0], "pa/big#high")
         self.assertIn("declares no tiers", out)
         self.assertIn("  pb/large#high: tier -, Some week, price 0.00, per "
-                      "merge 3.00 pp, cost 0.00, penalty -, total -", out)
+                      "merge 3.00 pp, cost 0.00, loss 0.00, penalty -, total -",
+                      out)
 
     def test_explain_without_cost_data_still_explains_the_order(self):
         code, out, err = self.pick("dcfs-implementer", "--explain")
