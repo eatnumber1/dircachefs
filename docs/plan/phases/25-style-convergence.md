@@ -1433,17 +1433,43 @@ protocol has a model"):
   then `BTRFS_IOC_WAIT_SYNC`) and why, and the rule that a mark clears only
   after the step that makes its state durable (above, "What a commit may
   clear").
-- The TLA+ model: a per-directory durable step (which fsync persists what,
-  under each backing regime), ClearDirty guarded by that fsync (SyncDriven and
-  the periodic sync, the ClearDirty guards), a failed directory fsync keeping
-  the mark (interacting with 25.28d's failed-fsync handling), and a
-  `formal/known_bugs/` variant that clears without the fsync. A btrfs regime
-  for arm C: a commit of T persists the directory state snapshotted before
-  `START_SYNC` and no unflushed file data; ClearDirty after it clears only
-  what T committed, a failed `START_SYNC` or `WAIT_SYNC` keeps every mark,
-  and a `formal/known_bugs/` variant clears a regular-file row on the
-  commit. Trace validation,
-  the fault_power scenarios and the ClockTests follow.
+- **The model step comes first, as its own commit range, before any code**
+  (russ, 2026-11-14: "Model first. Always model first. Anything we don't
+  have a model for is a gap."). Today `formal/dcfs_sync.tla` models the sync
+  point's syncfs as one `SyncBarrier` ("every backing write so far is
+  durable"), so the model cannot say which step persists what. Because of
+  that, the per-directory design missed the dirty set's regular-file rows
+  (`cache::BeginAttrChange`, `BeginXattrChange`, `BeginAttrChanges`:
+  setattr, writable opens, fallback writes, fallocate, xattrs) until russ
+  asked. The model step:
+  - models the backing's durability per object and per kind: a directory's
+    entries, an inode's metadata (mode, owner, times, xattrs), and a regular
+    file's size and data, extending `dcfs_base.tla`'s crash regimes
+    (`Reorder`, `DirFsyncPersistsFiles`) rather than replacing them;
+  - gives each sync step the kinds it persists, per backing regime: a
+    directory `fsync`, a file `fsync`, the journal commit or log force that
+    the first `fsync` triggers on ext4 and xfs, the btrfs transaction commit
+    (arm C, with and without `flushoncommit`), syncfs, and the kernel's
+    FSYNC and FSYNCDIR;
+  - guards ClearDirty so that a row clears only when the step taken
+    persisted every kind the row stands for, with a mutation in flight
+    across the step keeping its mark, and a failed step keeping every mark
+    (interacting with 25.28d);
+  - leaves the open choice for a written file's row as a constant: `fsync`
+    that file at the sync point, or keep the row dirty until a client's
+    fsync or syncfs, or a clean shutdown. TLC shows each choice's
+    properties, and the bound on the dirty set and recovery, before russ
+    chooses;
+  - adds one `formal/known_bugs/` variant per tempting shortcut: clearing a
+    file row on a directory `fsync`, clearing a written file's row on a
+    btrfs commit without `flushoncommit`, clearing a row whose mutation
+    straddled `btrfs_attach_transaction_barrier`, and clearing without the
+    step;
+  - updates the `tools/repo_shape_models.txt` row of the component it
+    changes, and names the trace events the code will emit for its
+    `*Trace.tla` (trace validation follows with the code).
+
+  The fault_power scenarios and the ClockTests follow with the code.
 - The five guest tests that drive the periodic point with `date -s` change
   with it: `fault_ace.sh:188`, `fault_power.sh:430` and `:613`,
   `sqlite_durability.sh:294`, `syscall_traces.sh:416`.
