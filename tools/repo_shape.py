@@ -138,7 +138,8 @@ Each function takes the root of a source tree and returns a list of problems
   counted per file in tools/repo_shape_line_citations.txt, a list that only
   shrinks. Not read: reviews and reports (docs/plan/review-fixes.md,
   audits/, notes named *report*, *audit* or *review-*, run logs), generated
-  pages and unmodified carried copies. An external pin keeps its line;
+  pages, unmodified carried copies and captures/ files (recorded output).
+  An external pin keeps its line;
 - step_numbers_in_comments: no `step N.M` in a comment (not a Python
   docstring) of a *.cc, *.h, *.py, *.sh, *.bzl or BUILD file, except the known
   ones counted per file in tools/repo_shape_step_numbers.txt, a list that only

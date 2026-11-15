@@ -3410,10 +3410,8 @@ class CiteBySymbolTest(unittest.TestCase):
 
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
         self.root = self.dir.name
-
-    def tearDown(self):
-        self.dir.cleanup()
 
     def problems(self, files, allow=""):
         write(self.root, "tools/repo_shape_line_citations.txt",

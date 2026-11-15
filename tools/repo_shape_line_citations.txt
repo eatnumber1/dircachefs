@@ -34,6 +34,7 @@ docs/plan/notes/dependency-injection-2026-10-18.md 41
 docs/plan/notes/embeddings-benchmark-2026-10-24/results/use0.md 126
 docs/plan/notes/embeddings-survey-2026-10-24.md 56
 docs/plan/notes/external-fs-test-suites-2026-11-02.md 31
+docs/plan/notes/f941-admission-service/fix-round-1.md 11
 docs/plan/notes/foreman-compaction-sites-2026-10-22.md 60
 docs/plan/notes/foreman-cpp-design-2026-10-27.md 2
 docs/plan/notes/foreman-port-2026-10-31.md 26
