@@ -6,10 +6,11 @@ completion, never release it just because a meter reading is newer, void
 it at its own window reset, and retain nothing for a zero-length window.
 Uncertain holds record provider, reservation, age and owner in the report.
 A pool with a cited lag calibration may release a completed charge sooner
-(F949; "Measured coverage" below). Since F983 (Main 491) every other pool
-releases one at a reading an assumed hour after completion, not at its
-reset ("Release after the lag" below); a charge whose job has not completed
-is still held to its reset.
+(F949; "Measured coverage" below). Since F983 (Main 491) a pool that no
+coverage entry names releases one at a reading an assumed hour after
+completion, not at its reset ("Release after the lag" below); a charge
+whose job has not completed, or whose pool's entry is invalid, is still
+held to its reset.
 
 Main messages 376/378 correct the missing-cost policy: an explicit envelope
 is used where present, otherwise a measured pool/job-kind maximum is charged;
@@ -80,7 +81,8 @@ The deliberately conservative meter-plus-held sum can count reflected
 spend twice. Main bounded that artificial scarcity by the charged window,
 not by an arbitrary retention interval, until measured provider coverage
 could settle a charge sooner; F983 (Main 491) ends it for a completed
-charge an assumed hour after completion where no lag is measured.
+charge an assumed hour after completion where no coverage entry names
+the pool.
 
 ## Missing-cost conservation correction
 

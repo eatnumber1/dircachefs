@@ -4,7 +4,7 @@
 Main 373-374: provider coverage is uncertain until measured. A newer meter
 alone never settles a charge. A completed reservation releases a pool's
 charge at a same-window reading covering its cited lag bound, or the
-assumed UNMEASURED_LAG_SECONDS where none is measured (F983, Main 491);
+assumed UNMEASURED_LAG_SECONDS where no entry names the pool (F983);
 an uncompleted one's charge expires at its own reset. A zero-length window
 holds nothing.
 The caller holds one transaction across reading, deciding and reserving all
@@ -107,19 +107,38 @@ def measured_coverage(body, pool, now):
     return evidence
 
 
-# The lag bound of a pool with no measured coverage (F983, Main 491). Held
-# to the window's end, a completed charge counted its spend a second time
-# beside the meter, and on 2026-11-15 38 of them (49.03 points) refused
-# every Claude turn for six hours. An hour is 60 times the one lag measured
-# (ChatGPT Plus, under a minute: F949) and about four of the dashboard's
-# readings, some 15 minutes apart; the Claude meters' lag is not measured
-# (their turn logs carry no timestamps), so a slower meter can overspend by
-# the charges released early (formal/admission_reservation_release.tla).
+# The lag bound of a pool with no coverage entry (F983). Main 491 ruled
+# that a completed charge must not hold its pool to the window's end: held
+# there, it counted its spend a second time beside the meter, and on
+# 2026-11-15 38 of them (49.03 points) refused every Claude turn for six
+# hours. The hour is an assumption awaiting Main's confirmation, not a
+# measurement: 60 times the one lag measured (ChatGPT Plus, under a
+# minute: F949) and about four of the dashboard's readings, some 15 minutes
+# apart. No calibration of the Claude meters exists: the ledger's
+# completed_at and the history's readings bound a lag only to that reading
+# interval, and the meter counts every Claude session, not just admitted
+# jobs, so a step cannot be tied to one job's completion. A slower meter can
+# overspend by the charges released early
+# (formal/admission_reservation_release.tla).
 UNMEASURED_LAG_SECONDS = 3600
 UNMEASURED_COVERAGE = {
     "lag_seconds": UNMEASURED_LAG_SECONDS,
-    "source": "assumed: no measured lag for the pool (F983, Main 491)",
+    "source": "assumed: the pool has no coverage entry (F983)",
 }
+
+
+def release_evidence(body, pool, now):
+    """The lag bound reconcile releases `pool`'s completed charges by.
+
+    UNMEASURED_COVERAGE when no coverage entry names the pool; else the
+    entry if it is valid (measured_coverage), or None, which holds the
+    charge to its reset: an invalid entry may cite a longer lag.
+    """
+    if body is None or (isinstance(body, dict) and body.get("version") == 1
+                        and isinstance(body.get("coverage"), dict)
+                        and pool not in body["coverage"]):
+        return UNMEASURED_COVERAGE
+    return measured_coverage(body, pool, now)
 
 
 # Steps of one session further apart than this are separate turns: a turn's
@@ -304,16 +323,16 @@ class Ledger:
 
     def reconcile(self, now, measurements=None):
         """Expire charges, or release a completed charge at a same-window
-        reading its pool's lag after completion: the measured lag, else
-        UNMEASURED_COVERAGE's."""
+        reading its pool's lag after completion (release_evidence)."""
         held = set(self.body["reservations"])
         for key, entry in list(self.body["reservations"].items()):
             for pool, charge in list(entry["charges"].items()):
                 if now >= instant(charge["window_end"]):
                     del entry["charges"][pool]
                     continue
-                evidence = (measured_coverage(measurements, pool, now)
-                            or UNMEASURED_COVERAGE)
+                # None: an invalid coverage entry or measurements file, which
+                # holds the charge to its reset.
+                evidence = release_evidence(measurements, pool, now)
                 meter = self.body.get("meters", {}).get(pool)
                 ended = entry.get("completed_at")
                 if (evidence is not None and meter is not None and ended

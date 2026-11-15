@@ -28,12 +28,19 @@ lag release, with and without a paused coordinator, passes.
 
 ## Fix
 
-`reconcile` falls back to `UNMEASURED_COVERAGE` where no lag is
-measured: a completed charge releases at a same-window reading an hour
-after completion. The hour is an assumption, not a measurement (F949
-measured the ChatGPT meter's lag at under a minute; the dashboard reads
-about four times an hour); Main should confirm it. A charge whose job
-has not completed is still held to its reset.
+Main 491 ruled that completed charges must never hold a pool to its
+window end; the length of the lag is not ruled. `reconcile` falls back to
+`UNMEASURED_COVERAGE` where no coverage entry names the pool: a
+completed charge releases at a same-window reading an hour after
+completion. The hour is an assumption awaiting Main's confirmation, not
+a measurement (F949 measured the ChatGPT meter's lag at under a minute;
+the dashboard reads about four times an hour). The Claude meters' lag is
+not measured: the ledger's `completed_at` and the history's timestamped
+readings bound it only to the reading interval, about 15 minutes, and
+the meter counts every Claude session, interactive ones included, so a
+step in it cannot be tied to one job's completion. An invalid coverage
+entry (Hamming's seat f983a) holds the charge to its reset, since it may
+cite a longer lag; so does a charge whose job has not completed.
 
 ## Liveness scan (3a)
 
@@ -66,5 +73,7 @@ subtract `.mark`).
 | `captures/model-paused_hold-counterexample.log` | TLC: a paused hold violates it |
 | `captures/release-red.log` | the release test on main's code: refused |
 | `captures/release-green.log` | the same on the fix: OK |
+| `captures/invalid-coverage-red.log` | an invalid coverage entry on the hour fallback: 5 failures; no entry releases |
+| `captures/invalid-coverage-green.log` | the same on the fix: OK |
 | `captures/deferred-notice-red.log` | the P3 tests on main's code: 2 failures |
 | `captures/deferred-notice-green.log` | the same on the fix: 83 tests, OK |
