@@ -56,8 +56,8 @@ StageSlots == [pool \in StagePools |-> 1]
 StagePriority == [job \in StageJobs |->
     IF job = "urgent" THEN 2 ELSE 3]
 StageOf(job) == CASE job = "near" -> 1 [] job = "far" -> 4 [] OTHER -> 5
-(* The fixture's outcome, independent of Utility: the urgent job and the  *)
-(* one nearer landing run, and the quota left for neither is the far one. *)
+(* The fixture outcome, independent of Utility: the urgent job and the    *)
+(* one nearer landing run; the far one does not.                          *)
 NearerLandingFirst == now = Horizon =>
     /\ starts["urgent"] >= 0 /\ starts["near"] >= 0 /\ starts["far"] = -1
 =======================================================================

@@ -69,8 +69,11 @@ under the priority: the exponent is `(3 - P) * 5 + (5 - Stage)` (Main), so
 a stage orders work of one priority and never outranks a priority. The
 default puts every job at stage 1; a fixture overrides the operator, as it
 does `Draws`. The power is that digit's rank among the digits the jobs
-have, which orders alike and keeps TLC within 32 bits (`6 ^ 14` overflowed
-in the five-job dependency cells). The `_stage` cell has room for two of
+have, which orders alike and keeps TLC within its integers: with the digit
+itself as the power, `admission_dependency_reference_test` stops on "Overflow
+when computing 6^14"
+(`docs/plan/notes/f970-stage-utility/captures/stage-power-overflow.log`). The
+`_stage` cell has room for two of
 three jobs: an urgent job of priority 2 at stage 5, and two of priority 3
 at stages 1 and 4. Its own check `NearerLandingFirst`, which does not read
 `Utility`, failed on the priority-only utility:

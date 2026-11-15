@@ -1,0 +1,69 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=streamed --nocache_test_results //formal:admission_dependency_reference_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-15T10:25:16Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 76 and seed 6813721706145094089 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 30] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/183/execroot/_main/_tmp/8ec7ba47a67fd4b7ce782d7963993fd8/tlc/MC_admission_dependency_reference.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/183/execroot/_main/_tmp/8ec7ba47a67fd4b7ce782d7963993fd8/tlc/admission_dependency_reference.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/183/execroot/_main/_tmp/8ec7ba47a67fd4b7ce782d7963993fd8/tlc/admission_quota_reference.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/183/execroot/_main/_tmp/8ec7ba47a67fd4b7ce782d7963993fd8/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/183/execroot/_main/_tmp/8ec7ba47a67fd4b7ce782d7963993fd8/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/183/execroot/_main/_tmp/8ec7ba47a67fd4b7ce782d7963993fd8/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/183/execroot/_main/_tmp/8ec7ba47a67fd4b7ce782d7963993fd8/tmp/TLC.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/183/execroot/_main/_tmp/8ec7ba47a67fd4b7ce782d7963993fd8/tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module admission_quota_reference
+Semantic processing of module admission_dependency_reference
+Semantic processing of module MC_admission_dependency_reference
+Starting... (2026-11-15 10:25:20)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Error: Overflow when computing 6^14
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 128, column 5 to line 132, column 31 in admission_quota_reference
+1. Line 128, column 8 to line 128, column 14 in admission_quota_reference
+2. Line 129, column 8 to line 129, column 37 in admission_quota_reference
+3. Line 130, column 8 to line 130, column 63 in admission_quota_reference
+4. Line 131, column 8 to line 131, column 48 in admission_quota_reference
+5. Line 132, column 8 to line 132, column 31 in admission_quota_reference
+6. Line 132, column 17 to line 132, column 31 in admission_quota_reference
+7. Line 53, column 26 to line 55, column 24 in MC_admission_dependency_reference
+8. Line 55, column 10 to line 55, column 24 in MC_admission_dependency_reference
+9. Line 112, column 20 to line 113, column 34 in admission_quota_reference
+10. Line 113, column 5 to line 113, column 33 in admission_quota_reference
+11. Line 113, column 5 to line 113, column 21 in admission_quota_reference
+12. Line 110, column 22 to line 110, column 42 in admission_quota_reference
+13. Line 107, column 28 to line 109, column 68 in admission_quota_reference
+14. Line 53, column 24 to line 55, column 49 in admission_quota_reference
+15. Line 54, column 5 to line 55, column 49 in admission_quota_reference
+16. Line 55, column 9 to line 55, column 49 in admission_quota_reference
+17. Line 55, column 23 to line 55, column 49 in admission_quota_reference
+18. Line 53, column 24 to line 55, column 49 in admission_quota_reference
+19. Line 54, column 5 to line 55, column 49 in admission_quota_reference
+20. Line 55, column 9 to line 55, column 49 in admission_quota_reference
+21. Line 55, column 23 to line 55, column 49 in admission_quota_reference
+22. Line 53, column 24 to line 55, column 49 in admission_quota_reference
+23. Line 54, column 5 to line 55, column 49 in admission_quota_reference
+24. Line 55, column 9 to line 55, column 49 in admission_quota_reference
+25. Line 55, column 9 to line 55, column 19 in admission_quota_reference
+26. Line 108, column 5 to line 109, column 60 in admission_quota_reference
+27. Line 109, column 10 to line 109, column 53 in admission_quota_reference
+
+
+0 states generated, 0 distinct states found, 0 states left on queue.
+Finished in 01s at (2026-11-15 10:25:20)
+tlc_test: TLC exited with status 75
+tlc_test: FAIL: expected TLC to find no error
+FAIL: //formal:admission_dependency_reference_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_dependency_reference_test/test.log)
+//formal:admission_dependency_reference_test                             FAILED in 2.6s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_dependency_reference_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

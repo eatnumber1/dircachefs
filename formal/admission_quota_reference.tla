@@ -90,8 +90,8 @@ ConservingSchedules == {schedule \in FeasibleSchedules :
 Max(values) == CHOOSE value \in values :
     \A other \in values : value >= other
 (* F970: a job's stage, 1 to 5, orders work of one priority by what is    *)
-(* left to land it: 1 is the nearest landing. Fixtures override this     *)
-(* operator as they do Draws; the default puts every job at one stage.   *)
+(* left to land it: 1 is the nearest landing. Fixtures override this      *)
+(* operator as they do Draws; the default puts every job at one stage.    *)
 Stage(job) == 1
 (* Temporary three-rank priority input; no class shares or bypass. Each   *)
 (* requested job counts once; dependency launches are physically required *)
@@ -101,7 +101,9 @@ Stage(job) == 1
 Digit(job, staged) == (3 - Priority[job]) * 5
     + IF staged THEN 5 - Stage(job) ELSE 0
 (* The power is the digit's rank among the digits the jobs have: the same *)
-(* order as the digit itself, without TLC's 32-bit overflow at 6 ^ 14.     *)
+(* order as the digit itself, without TLC's overflow at 6 ^ 14 (captured  *)
+(* in docs/plan/notes/f970-stage-utility/captures/                        *)
+(* stage-power-overflow.log, with the digit itself as the power).         *)
 Rank(job, staged) == Cardinality({Digit(other, staged) : other \in Jobs}
     \cap 0..(Digit(job, staged) - 1))
 Score(schedule, staged) == Sum([job \in Jobs |->
