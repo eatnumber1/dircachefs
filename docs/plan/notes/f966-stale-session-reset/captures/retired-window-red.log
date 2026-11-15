@@ -1,0 +1,48 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_summary=short --test_output=streamed --nocache_test_results //tools/agents:admission_reservations_test //tools/agents:dashboard_lanes_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-15T05:11:20Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+.................................................F.............................
+======================================================================
+FAIL: test_a_window_its_meter_stopped_reporting_drops_out (__main__.ReservationTest.test_a_window_its_meter_stopped_reporting_drops_out)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8026/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 545, in test_a_window_its_meter_stopped_reporting_drops_out
+    self.assertEqual(self.check("job")[0], 0)
+AssertionError: 3 != 0
+
+----------------------------------------------------------------------
+Ran 79 tests in 1.182s
+
+FAILED (failures=1)
+FAIL: //tools/agents:admission_reservations_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log)
+.............................................................................................................................................................................................................................................FF.............................................................
+======================================================================
+FAIL: test_a_window_its_read_meter_no_longer_reports_is_dropped (__main__.QuotaCommandTest.test_a_window_its_read_meter_no_longer_reports_is_dropped)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8028/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2226, in test_a_window_its_read_meter_no_longer_reports_is_dropped
+    self.assertNotIn("Claude session", rows)
+AssertionError: 'Claude session' unexpectedly found in {'Claude session': {'pool': 'Claude session', 'used_pct': 27, 'resets': '2026-10-17T18:00:00Z'}, 'Claude week': {'pool': 'Claude week', 'used_pct': 57, 'resets': '2026-10-23T08:00:00Z'}, 'Gemini week': {'pool': 'Gemini week', 'used_pct': 58, 'resets': '2026-10-24T03:07:32Z'}, 'Gemini five-hour': {'pool': 'Gemini five-hour', 'used_pct': 44, 'resets': '2026-10-18T03:38:16Z'}, 'agy Claude/GPT week': {'pool': 'agy Claude/GPT week', 'used_pct': 56, 'resets': '2026-10-24T19:55:29Z'}, 'agy Claude/GPT five-hour': {'pool': 'agy Claude/GPT five-hour', 'used_pct': 100, 'resets': '2026-10-18T02:20:58Z'}, 'Gemini 4 Argon week': {'pool': 'Gemini 4 Argon week', 'used_pct': 72, 'resets': '2026-10-24T03:46:13Z'}, 'ChatGPT Plus five-hour': {'pool': 'ChatGPT Plus five-hour', 'used_pct': 12.5, 'resets': '2026-10-17T20:00:00Z'}, 'ChatGPT Plus week': {'pool': 'ChatGPT Plus week', 'used_pct': 34.0, 'resets': '2026-10-24T15:00:00Z'}, 'OpenCode Go five-hour': {'pool': 'OpenCode Go five-hour', 'used_pct': 12.3, 'resets': '2026-10-17T20:00:00Z'}, 'OpenCode Go week': {'pool': 'OpenCode Go week', 'used_pct': 45.6, 'resets': '2026-10-24T15:00:00Z'}, 'OpenCode Go month': {'pool': 'OpenCode Go month', 'used_pct': 78.9, 'resets': '2026-11-01T00:00:00Z'}, 'Cloudflare Workers AI daily': {'pool': 'Cloudflare Workers AI daily', 'used_pct': 25.0, 'resets': '2026-11-03T00:00:00Z'}, 'MiniMax five-hour': {'pool': 'MiniMax five-hour', 'used_pct': 1.0, 'resets': '2026-11-04T08:56:09Z'}, 'MiniMax week': {'pool': 'MiniMax week', 'used_pct': 4.0, 'resets': '2026-11-11T03:56:09Z'}, 'Ollama Pro month': {'pool': 'Ollama Pro month', 'used_pct': 25.0, 'resets': '2026-12-04T17:17:55Z'}, 'Anthropic API credit': {'pool': 'Anthropic API credit', 'used_pct': 12.5, 'resets': '2026-12-10T00:00:00Z', 'starts': '2026-11-07T01:46:14Z'}}
+
+======================================================================
+FAIL: test_an_agy_window_no_longer_reported_is_dropped (__main__.QuotaCommandTest.test_an_agy_window_no_longer_reported_is_dropped)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8028/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2246, in test_an_agy_window_no_longer_reported_is_dropped
+    self.assertNotIn("Gemini 4 Argon week", pools)
+AssertionError: 'Gemini 4 Argon week' unexpectedly found in ['Claude session', 'Claude week', 'Gemini week', 'Gemini five-hour', 'agy Claude/GPT week', 'agy Claude/GPT five-hour', 'Gemini 4 Argon week', 'ChatGPT Plus five-hour', 'ChatGPT Plus week', 'OpenCode Go five-hour', 'OpenCode Go week', 'OpenCode Go month', 'Cloudflare Workers AI daily', 'MiniMax five-hour', 'MiniMax week', 'Ollama Pro month', 'Anthropic API credit']
+
+----------------------------------------------------------------------
+Ran 300 tests in 8.224s
+
+FAILED (failures=2)
+FAIL: //tools/agents:dashboard_lanes_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_test/test.log)
+//tools/agents:admission_reservations_test                               FAILED in 1.8s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log
+//tools/agents:dashboard_lanes_test                                      FAILED in 8.9s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_test/test.log
+
+Executed 2 out of 2 tests: 2 fail locally.

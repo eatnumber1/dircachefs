@@ -2165,16 +2165,21 @@ class QuotaCommandTest(Fixture):
         self.assertIn("dashboard_lanes", err_output)
         self.assertIn("claude_usage.py", err_output)
 
-    def kept_session(self, resets):
-        """quota.json's rows after a run whose panel draws no session line,
-        when the file held a session row reset at `resets`."""
+    def kept_session(self, resets, panel_reads=False):
+        """quota.json's rows after a run, when the file held a session row
+        reset at `resets` and a week row. The Claude meter fails, so only
+        the reset decides what is kept; with `panel_reads` its panel reads
+        the week and draws no session window."""
         os.makedirs(os.path.dirname(self.env.path("quota.json")),
                     exist_ok=True)
         with open(self.env.path("quota.json"), "w", encoding="utf-8") as f:
             json.dump([{"pool": "Claude session", "used_pct": 27,
-                        "resets": resets}], f)
+                        "resets": resets},
+                       {"pool": "Claude week", "used_pct": 57,
+                        "resets": "2026-10-23T08:00:00Z"}], f)
         week = CLAUDE_USAGE_FIXTURE.index("Currentweek")
         self.claude_output = CLAUDE_USAGE_FIXTURE[week:]
+        self.claude_fail = not panel_reads
         self.err = io.StringIO()
         dashboard_lanes.main(
             ["quota"], stdin=io.StringIO(""), stdout=io.StringIO(),
@@ -2213,6 +2218,33 @@ class QuotaCommandTest(Fixture):
                 self.assertNotIn("Claude session", rows)
                 self.assertIn("Claude week", rows)
                 self.assertIn("Claude session", self.err.getvalue())
+
+    def test_a_window_its_read_meter_no_longer_reports_is_dropped(self):
+        # F966 (Main 449): the panel reads the week but draws no session
+        # window: the session row goes, though its reset is still ahead.
+        rows = self.kept_session("2026-10-17T18:00:00Z", panel_reads=True)
+        self.assertNotIn("Claude session", rows)
+        self.assertEqual(rows["Claude week"]["used_pct"], 57)
+
+    def test_a_failed_meter_keeps_a_window_whose_reset_is_ahead(self):
+        rows = self.kept_session("2026-10-17T18:00:00Z")
+        self.assertEqual(rows["Claude session"]["used_pct"], 27)
+
+    def test_an_agy_window_no_longer_reported_is_dropped(self):
+        # agy's /usage stopped listing the Argon week (Main 449).
+        def run():
+            dashboard_lanes.main(
+                ["quota"], stdin=io.StringIO(""), stdout=io.StringIO(),
+                stderr=io.StringIO(), env=self.env)
+            with open(self.env.path("quota.json"), encoding="utf-8") as f:
+                return [r["pool"] for r in json.load(f)]
+        self.assertIn("Gemini 4 Argon week", run())
+        self.agy_output = "".join(
+            line + "\n" for line in AGY_USAGE_FIXTURE.splitlines()
+            if "Argon" not in line)
+        pools = run()
+        self.assertNotIn("Gemini 4 Argon week", pools)
+        self.assertIn("Gemini week", pools)
 
     def test_a_row_with_no_reset_is_a_window_not_begun_and_stays(self):
         # parse_go_usage gives the unstarted Go five-hour window no reset.

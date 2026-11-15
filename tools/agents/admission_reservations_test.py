@@ -582,6 +582,57 @@ class ReservationTest(unittest.TestCase):
         self.assertEqual(status, admission.NOT_CAPACITY)
         self.assertIn("expired quota window", why)
 
+    def two_windows_of_one_meter(self, gone_reset, week_when,
+                                 gone_meter="m"):
+        """Pool `one` (weekly) read at `week_when`, and pool `gone`
+        (session, meter `gone_meter`) last read with a reset at
+        `gone_reset`; both charge the job's provider."""
+        with open(self.pools, "w", encoding="utf-8") as stream:
+            stream.write(
+                '[[pool]]\nname = "one"\nkind = "weekly"\nmeter = "m"\n'
+                'providers = ["test"]\ntarget = 95\n'
+                '[[pool]]\nname = "gone"\nkind = "session"\n'
+                'meter = "%s"\nproviders = ["test"]\n' % gone_meter)
+        hour = datetime.timedelta(hours=1)
+        rows = [{"pool": "gone", "when": (gone_reset - hour).isoformat(),
+                 "resets": gone_reset.isoformat(), "used_pct": 27},
+                # F966: the stale row the dashboard rewrote as fresh.
+                {"pool": "gone", "when": (NOW - hour).isoformat(),
+                 "resets": gone_reset.isoformat(), "used_pct": 27},
+                {"pool": "one", "when": week_when.isoformat(),
+                 "resets": RESET.isoformat(), "used_pct": 10}]
+        with open(self.history, "w", encoding="utf-8") as stream:
+            json.dump(rows, stream)
+
+    def test_a_window_its_meter_stopped_reporting_drops_out(self):
+        # F966 (Main 449): the Claude panel stopped drawing the session
+        # window while it kept reading the week. The session pool is gone,
+        # not stale: it neither refuses nor is charged.
+        self.two_windows_of_one_meter(
+            gone_reset=NOW - datetime.timedelta(days=14),
+            week_when=NOW - datetime.timedelta(minutes=10))
+        self.assertEqual(self.check("job")[0], 0)
+        charges = self.report()["reservations"]["job"]["charges"]
+        self.assertEqual(set(charges), {"one"})
+
+    def test_a_window_whose_meter_read_nothing_since_is_stale(self):
+        # No reading of the meter since the window ended: no answer.
+        self.two_windows_of_one_meter(
+            gone_reset=NOW - datetime.timedelta(hours=6),
+            week_when=NOW - datetime.timedelta(hours=7))
+        status, _, why = self.check("job")
+        self.assertEqual(status, admission.NOT_CAPACITY)
+        self.assertIn("expired quota window for gone", why)
+
+    def test_another_meters_reading_does_not_retire_a_window(self):
+        self.two_windows_of_one_meter(
+            gone_reset=NOW - datetime.timedelta(days=14),
+            week_when=NOW - datetime.timedelta(minutes=10),
+            gone_meter="other")
+        status, _, why = self.check("job")
+        self.assertEqual(status, admission.NOT_CAPACITY)
+        self.assertIn("expired quota window for gone", why)
+
     def test_a_reset_of_a_window_of_unknown_length_is_no_answer(self):
         with open(self.pools, "w", encoding="utf-8") as stream:
             stream.write('[[pool]]\nname = "one"\nkind = "monthly"\n'
