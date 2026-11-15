@@ -230,18 +230,18 @@ SESSIONS = {"claude": "sess-1", "agy": "conv-1", "opencode": "ses-1"}
 MODELS = {"claude": "sonnet", "agy": "gemini-3.8-flash-medium",
           "opencode": "opencode/free-model"}
 
+
 def _copy_of_the_code_under_test(agents=None, temp=None):
     """The repository's layout, in part, copied outside every lane:
     tools/agents/foreman_session.py with the sibling modules it imports,
     admission.py (the default admission) with the modules it imports, the
     config beside them and docs/plan/efforts/README.md: what the code reads
     relative to its own place, and falls back from silently when it is
-    missing. A send's
-    drainer re-executes the main checkout's copy of the script it runs from
-    a lane (foreman_session.main_script), so a change on main failed the
-    tests of every other tree (F967); a copy that is no lane's file is its
-    own main. A module either script imports at its top level that the
-    runfiles lack is an error."""
+    missing. A send's drainer re-executes the main checkout's copy of the
+    script it runs from a lane (foreman_session.main_script), so a change on
+    main failed the tests of every other tree (F967); a copy that is no
+    lane's file is its own main. A module either script imports at its top
+    level that the runfiles lack is an error."""
     agents = agents or os.path.dirname(os.path.dirname(
         os.path.abspath(__file__)))
     root = os.path.dirname(os.path.dirname(agents))

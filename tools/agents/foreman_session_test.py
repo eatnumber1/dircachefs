@@ -2109,7 +2109,7 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(fixture.drain_log(state), log)
         self.assertEqual(len(fixture.calls(fake)), 1)
 
-    def test_the_drainer_of_a_send_runs_the_code_under_test_not_the_main_checkout(self):
+    def test_the_drainer_runs_the_code_under_test_not_the_main_checkout(self):
         # F967: a send run from a lane started a drainer that re-executed
         # the main checkout's copy (reload_from_main), so a change to main
         # broke tests of this tree (its admit call vs the admit stub).

@@ -299,10 +299,7 @@ py_library(
     # The copy of the code under test (_copy_of_the_code_under_test) takes
     # foreman_session.py and admission.py with their siblings and config
     # from :foreman_lib's data, and the efforts roster tell.py reads.
-    data = [
-        "//:docs/plan/efforts/README.md",
-        "foreman_session.py",
-    ],
+    data = ["//:docs/plan/efforts/README.md"],
     imports = ["testonly"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
