@@ -3005,7 +3005,7 @@ liveness, merged and CI.
   foreman's `state` is one of `alive`, `moving`, `quiet`, `paused`,
   `retired`; a pool's `plan` is `on` or `off`. The panel shows the last
   check's age (marked `STALE` when older than 3 h, set from the former 2 h
-  timer plus 1 h of slack; F957 removed the timer and the event-triggered
+  timer plus 1 h of slack; F957 removed the timer; the event-triggered
   liveness row, F944, re-derives it), the foremen and pools, and the open
   escalations. A missing
   file is an error ("no liveness check has written liveness.json yet"), as
@@ -6427,8 +6427,13 @@ it replaces a crontab that has content, it saves the old one to
 nothing if the crontab changed since it read it. If an unmarked line already
 runs a table command (the script and its first argument), it refuses and
 names that line; remove it by hand once. That check is a best-effort guard:
-a job run through a wrapper is not seen. The repository defaults to
-`$BUILD_WORKSPACE_DIRECTORY`, else the checkout the file is in; a lane is not
+a job run through a wrapper is not seen. A row that wakes a coordinator is
+refused too (F957; russ, 2026-11-14: "if it's a timer (banned!) then it may
+be wasting tokens doing 'nothing'"): `parse_table` splits the command as the
+shell does and refuses a word that ends in `foreman_session.py`, `tell.py`,
+`wake_orchestrator.py`, `wake-orchestrator.sh` or `.session.json`, quoted or
+not, because a coordinator wakes on an event, never a timer. The repository
+defaults to `$BUILD_WORKSPACE_DIRECTORY`, else the checkout the file is in; a lane is not
 accepted as a default, so pass `--repo`. `--dry-run` prints the crontab it
 would write; `--check` exits 1 when the installed one differs. To pause a
 job, remove its row and run the installer again.
