@@ -7,8 +7,10 @@ he reads, he flags, he changes nothing in the repository.
 
 | Slice | What it does | State | Row |
 |---|---|---|---|
-| S1 | Roster line, this index and Weinberg's class | in review | F943 |
+| S1 | Roster line, this index, Weinberg's class and his restart brief | in review | F943 |
 | S2 | The trigger: a `review` set in the existing sweep, run hourly by a `sweeps-review` row in `tools/agents/cron.tsv`, sends Weinberg a message when a Main transcript grows past its offset | queued | F943 |
+
+Restart point: [brief.md](brief.md).
 
 ## Scope (russ, 2026-11-14)
 
