@@ -1,0 +1,210 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_size_filters=small,medium --test_output=streamed //tools/agents:deferred_launch_test //tools/agents:screen_driver_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-15T05:44:53Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+EEEEEEEEEF................................
+======================================================================
+ERROR: test_a_head_in_an_exhausted_bucket_does_not_hold_another_bucket (__main__.BucketTest.test_a_head_in_an_exhausted_bucket_does_not_hold_another_bucket)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8403/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 454, in test_a_head_in_an_exhausted_bucket_does_not_hold_another_bucket
+    self.assertEqual(self.sweep(), [(head, "tried"), (flash, "tried")])
+                     ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8403/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 439, in sweep
+    return deferred_launch.sweep(
+           ^^^^^^^^^^^^^^^^^^^^^^
+TypeError: sweep() got an unexpected keyword argument 'pools'
+
+======================================================================
+ERROR: test_a_head_refused_with_its_buckets_unchanged_gives_up_the_turn (__main__.BucketTest.test_a_head_refused_with_its_buckets_unchanged_gives_up_the_turn)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8403/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 475, in test_a_head_refused_with_its_buckets_unchanged_gives_up_the_turn
+    self.sweep(now=BNOW + 10)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8403/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 439, in sweep
+    return deferred_launch.sweep(
+           ^^^^^^^^^^^^^^^^^^^^^^
+TypeError: sweep() got an unexpected keyword argument 'pools'
+
+======================================================================
+ERROR: test_a_refused_head_alone_in_its_bucket_is_still_tried (__main__.BucketTest.test_a_refused_head_alone_in_its_bucket_is_still_tried)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8403/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 488, in test_a_refused_head_alone_in_its_bucket_is_still_tried
+    self.sweep(now=BNOW + 10)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8403/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 439, in sweep
+    return deferred_launch.sweep(
+           ^^^^^^^^^^^^^^^^^^^^^^
+TypeError: sweep() got an unexpected keyword argument 'pools'
+
+======================================================================
+ERROR: test_a_refused_head_is_tried_again_when_a_reservation_moves (__main__.BucketTest.test_a_refused_head_is_tried_again_when_a_reservation_moves)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8403/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 508, in test_a_refused_head_is_tried_again_when_a_reservation_moves
+    head, behind = self.refused_head_and_one_behind()
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8403/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 495, in refused_head_and_one_behind
+    self.sweep(now=BNOW + 10)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8403/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 439, in sweep
+    return deferred_launch.sweep(
+           ^^^^^^^^^^^^^^^^^^^^^^
+TypeError: sweep() got an unexpected keyword argument 'pools'
+
+======================================================================
+ERROR: test_a_refused_head_is_tried_again_when_its_bucket_changes (__main__.BucketTest.test_a_refused_head_is_tried_again_when_its_bucket_changes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8403/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 500, in test_a_refused_head_is_tried_again_when_its_bucket_changes
+    head, behind = self.refused_head_and_one_behind()
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8403/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 495, in refused_head_and_one_behind
+    self.sweep(now=BNOW + 10)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8403/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 439, in sweep
+    return deferred_launch.sweep(
+           ^^^^^^^^^^^^^^^^^^^^^^
+TypeError: sweep() got an unexpected keyword argument 'pools'
+
+======================================================================
+ERROR: test_a_refused_head_with_an_unknown_bucket_is_tried_again (__main__.BucketTest.test_a_refused_head_with_an_unknown_bucket_is_tried_again)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8403/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 521, in test_a_refused_head_with_an_unknown_bucket_is_tried_again
+    self.sweep(now=BNOW + 10)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8403/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 439, in sweep
+    return deferred_launch.sweep(
+           ^^^^^^^^^^^^^^^^^^^^^^
+TypeError: sweep() got an unexpected keyword argument 'pools'
+
+======================================================================
+ERROR: test_an_entry_no_pool_charges_keeps_its_providers_turn (__main__.BucketTest.test_an_entry_no_pool_charges_keeps_its_providers_turn)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8403/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 468, in test_an_entry_no_pool_charges_keeps_its_providers_turn
+    self.assertEqual(self.sweep(), [
+                     ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8403/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 439, in sweep
+    return deferred_launch.sweep(
+           ^^^^^^^^^^^^^^^^^^^^^^
+TypeError: sweep() got an unexpected keyword argument 'pools'
+
+======================================================================
+ERROR: test_entries_that_draw_one_pool_share_its_turn (__main__.BucketTest.test_entries_that_draw_one_pool_share_its_turn)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8403/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 461, in test_entries_that_draw_one_pool_share_its_turn
+    self.assertEqual(self.sweep(), [(flash, "tried"), (carbon, "waits")])
+                     ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8403/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 439, in sweep
+    return deferred_launch.sweep(
+           ^^^^^^^^^^^^^^^^^^^^^^
+TypeError: sweep() got an unexpected keyword argument 'pools'
+
+======================================================================
+ERROR: test_the_bucket_state_is_the_admission_inputs_not_the_read_time (__main__.BucketTest.test_the_bucket_state_is_the_admission_inputs_not_the_read_time)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8403/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 531, in test_the_bucket_state_is_the_admission_inputs_not_the_read_time
+    before = self.state(keys, now)
+             ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8403/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 435, in state
+    return deferred_launch.bucket_state(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'deferred_launch' has no attribute 'bucket_state'
+
+======================================================================
+FAIL: test_the_timers_sweep_reads_admissions_pools_and_history (__main__.BucketTest.test_the_timers_sweep_reads_admissions_pools_and_history)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8403/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 572, in test_the_timers_sweep_reads_admissions_pools_and_history
+    self.assertEqual(sweep(BNOW + 10), "%s\ttried\n%s\ttried\n" % (
+AssertionError: 'dl-1794720600-257b7a\ttried\ndl-1794720601-ebb3a6\twaits\n' != 'dl-1794720600-257b7a\ttried\ndl-1794720601-ebb3a6\ttried\n'
+  dl-1794720600-257b7a	tried
+- dl-1794720601-ebb3a6	waits
+?                     	^^ ^^
++ dl-1794720601-ebb3a6	tried
+?                     	^^ ^^
+
+
+----------------------------------------------------------------------
+Ran 42 tests in 0.464s
+
+FAILED (failures=1, errors=9)
+FAIL: //tools/agents:deferred_launch_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/deferred_launch_test/test.log)
+usage: screen_driver_test.py [-h] --repo REPO [--tools TOOLS] --corpus CORPUS
+                             --narrow-map NARROW_MAP --runs RUNS
+                             [--trees TREES] [--flags FLAGS] [--wake WAKE]
+                             [--chain] [--keys KEYS]
+                             [--balance-start BALANCE_START]
+                             [--balance-cap BALANCE_CAP]
+                             [--cf-stop-pct CF_STOP_PCT]
+                             [--max-week-pct MAX_WEEK_PCT]
+                             [--codex-5h-stop CODEX_5H_STOP]
+                             [--codex-week-stop CODEX_WEEK_STOP]
+                             [--max-share MAX_SHARE] [--max-line MAX_LINE]
+                             entry tag [units ...]
+screen_driver_test.py: error: --chain needs --keys
+.usage: screen_driver_test.py [-h] --repo REPO [--tools TOOLS] --corpus CORPUS
+                             --narrow-map NARROW_MAP --runs RUNS
+                             [--trees TREES] [--flags FLAGS] [--wake WAKE]
+                             [--chain] [--keys KEYS]
+                             [--balance-start BALANCE_START]
+                             [--balance-cap BALANCE_CAP]
+                             [--cf-stop-pct CF_STOP_PCT]
+                             [--max-week-pct MAX_WEEK_PCT]
+                             [--codex-5h-stop CODEX_5H_STOP]
+                             [--codex-week-stop CODEX_WEEK_STOP]
+                             [--max-share MAX_SHARE] [--max-line MAX_LINE]
+                             entry tag [units ...]
+screen_driver_test.py: error: a max/ entry needs --max-line
+.....usage: screen_driver_test.py [-h] --repo REPO [--tools TOOLS] --corpus CORPUS
+                             --narrow-map NARROW_MAP --runs RUNS
+                             [--trees TREES] [--flags FLAGS] [--wake WAKE]
+                             [--chain] [--keys KEYS]
+                             [--balance-start BALANCE_START]
+                             [--balance-cap BALANCE_CAP]
+                             [--cf-stop-pct CF_STOP_PCT]
+                             [--max-week-pct MAX_WEEK_PCT]
+                             [--codex-5h-stop CODEX_5H_STOP]
+                             [--codex-week-stop CODEX_WEEK_STOP]
+                             [--max-share MAX_SHARE] [--max-line MAX_LINE]
+                             entry tag [units ...]
+screen_driver_test.py: error: --trees must lie outside --runs
+.usage: screen_driver_test.py [-h] --repo REPO [--tools TOOLS] --corpus CORPUS
+                             --narrow-map NARROW_MAP --runs RUNS
+                             [--trees TREES] [--flags FLAGS] [--wake WAKE]
+                             [--chain] [--keys KEYS]
+                             [--balance-start BALANCE_START]
+                             [--balance-cap BALANCE_CAP]
+                             [--cf-stop-pct CF_STOP_PCT]
+                             [--max-week-pct MAX_WEEK_PCT]
+                             [--codex-5h-stop CODEX_5H_STOP]
+                             [--codex-week-stop CODEX_WEEK_STOP]
+                             [--max-share MAX_SHARE] [--max-line MAX_LINE]
+                             entry tag [units ...]
+screen_driver_test.py: error: --trees must lie outside --runs
+...F.......................................................................................................................................................
+======================================================================
+FAIL: test_a_launch_of_another_bucket_of_its_provider_does_not_hold_it (__main__.ChainLauncherTest.test_a_launch_of_another_bucket_of_its_provider_does_not_hold_it)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8405/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/screen_driver_test.runfiles/_main/tools/agents/screen_driver_test.py", line 840, in test_a_launch_of_another_bucket_of_its_provider_does_not_hold_it
+    self.assertEqual(how, "started")
+AssertionError: 'deferred' != 'started'
+- deferred
++ started
+
+
+----------------------------------------------------------------------
+Ran 162 tests in 9.429s
+
+FAILED (failures=1)
+FAIL: //tools/agents:screen_driver_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/screen_driver_test/test.log)
+//tools/agents:deferred_launch_test                                      FAILED in 1.2s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/deferred_launch_test/test.log
+//tools/agents:screen_driver_test                                        FAILED in 10.2s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/screen_driver_test/test.log
+
+Executed 2 out of 2 tests: 2 fail locally.

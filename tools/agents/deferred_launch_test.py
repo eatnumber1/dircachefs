@@ -2,6 +2,7 @@
 """Tests for deferred_launch.py: records, the sweep, cancel."""
 
 import io
+import json
 import os
 import subprocess
 import sys
@@ -385,6 +386,197 @@ class DeferredLaunchTest(unittest.TestCase):
         (rec,) = deferred_launch.load(self.dir)
         self.assertEqual(rec["reason"], "still full")
         self.assertEqual(rec["since"], NOW)
+
+
+AGY_POOLS = [
+    {"name": "Gemini week", "kind": "weekly", "meter": "agy",
+     "routes": ["agy/gemini"]},
+    {"name": "Gemini five-hour", "kind": "session", "meter": "agy",
+     "routes": ["agy/gemini"]},
+    {"name": "agy Claude/GPT week", "kind": "weekly", "meter": "agy",
+     "routes": ["agy/claude", "agy/gpt"]},
+    {"name": "Claude week", "kind": "weekly", "meter": "claude_usage",
+     "providers": ["claude"]},
+]
+OPUS = "agy/claude-opus-5-5-high"
+FLASH = "agy/gemini-3.8-flash"
+CARBON = "agy/gemini-4-carbon-high"
+WEEK_END = "2026-11-20T10:47:50Z"
+BNOW = 1_794_720_600  # 2026-11-15T05:30:00Z, after the readings below
+
+
+def reading(pool, used, when="2026-11-15T05:00:00Z", resets=WEEK_END):
+    return {"pool": pool, "when": when, "used_pct": used, "resets": resets}
+
+
+class BucketTest(unittest.TestCase):
+    """F974 (Main 451): a sweep's turn is the quota bucket's, the pools
+    admission charges the entry to, not the provider's; and a head refused
+    with its buckets unchanged since does not take the turn."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.dir = os.path.join(temp.name, "deferred")
+        self.started = []
+        self.history = [reading("agy Claude/GPT week", 100),
+                        reading("Gemini week", 66),
+                        reading("Gemini five-hour", 0,
+                                resets="2026-11-15T09:58:37Z")]
+        self.ledger = {"reservations": {}}
+
+    def defer(self, entry, at=BNOW):
+        return deferred_launch.defer(
+            self.dir, ["foreman.py", "--model", entry], "/lane", [entry],
+            "admission: pool over its line", [], at,
+            entry_gone=lambda e: False)
+
+    def state(self, keys, now):
+        return deferred_launch.bucket_state(
+            keys, AGY_POOLS, self.history, self.ledger, now)
+
+    def sweep(self, now=BNOW + 10):
+        return deferred_launch.sweep(
+            self.dir, now, lambda e: False, self.started.append,
+            lambda rec, message: None, pools=AGY_POOLS, state=self.state)
+
+    def refuse(self, ident, now):
+        deferred_launch.update_reason(
+            self.dir, ident, "admission: agy Claude/GPT week is used up", now)
+
+    def test_a_head_in_an_exhausted_bucket_does_not_hold_another_bucket(self):
+        # Main 451's red: an agy Opus head (Claude/GPT week used up) and a
+        # Flash launch behind it share the provider agy, so today the Flash
+        # launch waits a sweep for every try of the head.
+        head = self.defer(OPUS, at=BNOW)
+        flash = self.defer(FLASH, at=BNOW + 1)
+
+        self.assertEqual(self.sweep(), [(head, "tried"), (flash, "tried")])
+
+    def test_entries_that_draw_one_pool_share_its_turn(self):
+        # Flash and Carbon both draw agy's Gemini pools: one start a sweep.
+        flash = self.defer(FLASH, at=BNOW)
+        carbon = self.defer(CARBON, at=BNOW + 1)
+
+        self.assertEqual(self.sweep(), [(flash, "tried"), (carbon, "waits")])
+
+    def test_an_entry_no_pool_charges_keeps_its_providers_turn(self):
+        first = self.defer("nvidia/glm", at=BNOW)
+        second = self.defer("nvidia/kimi", at=BNOW + 1)
+        flash = self.defer(FLASH, at=BNOW + 2)
+
+        self.assertEqual(self.sweep(), [
+            (first, "tried"), (second, "waits"), (flash, "tried")])
+
+    def test_a_head_refused_with_its_buckets_unchanged_gives_up_the_turn(self):
+        # Main 451: the same refused head was tried 24 times in a row and
+        # took its bucket's only turn each time.
+        head = self.defer(OPUS, at=BNOW)
+        self.sweep(now=BNOW + 10)
+        self.refuse(head, BNOW + 20)
+        behind = self.defer("agy/gpt-6", at=BNOW + 30)
+        self.history.append(reading("agy Claude/GPT week", 100,
+                                    when="2026-11-15T05:15:00Z"))
+
+        self.assertEqual(dict(self.sweep(now=BNOW + 900)),
+                         {head: "unchanged", behind: "tried"})
+
+    def test_a_refused_head_alone_in_its_bucket_is_still_tried(self):
+        # The turn is nobody else's, and a paced pool's line moves with
+        # time alone (admission.budget_refusal), so the head is not held.
+        head = self.defer(OPUS, at=BNOW)
+        self.sweep(now=BNOW + 10)
+        self.refuse(head, BNOW + 20)
+
+        self.assertEqual(self.sweep(now=BNOW + 900), [(head, "tried")])
+
+    def refused_head_and_one_behind(self):
+        head = self.defer(OPUS, at=BNOW)
+        self.sweep(now=BNOW + 10)
+        self.refuse(head, BNOW + 20)
+        return head, self.defer("agy/gpt-6", at=BNOW + 30)
+
+    def test_a_refused_head_is_tried_again_when_its_bucket_changes(self):
+        head, behind = self.refused_head_and_one_behind()
+        self.history.append(reading("agy Claude/GPT week", 40,
+                                    when="2026-11-15T05:15:00Z"))
+
+        self.assertEqual(self.sweep(now=BNOW + 900),
+                         [(head, "tried"), (behind, "waits")])
+
+    def test_a_refused_head_is_tried_again_when_a_reservation_moves(self):
+        head, behind = self.refused_head_and_one_behind()
+        self.ledger["reservations"]["r1"] = {
+            "owner": "x", "provider": "agy",
+            "created_at": "2026-11-15T05:00:00Z",
+            "charges": {"agy Claude/GPT week": {
+                "points": 3, "window_end": WEEK_END}}}
+
+        self.assertEqual(self.sweep(now=BNOW + 900),
+                         [(head, "tried"), (behind, "waits")])
+
+    def test_a_refused_head_with_an_unknown_bucket_is_tried_again(self):
+        # Unknown is no evidence that nothing changed.
+        head = self.defer("nvidia/glm", at=BNOW)
+        self.sweep(now=BNOW + 10)
+        self.refuse(head, BNOW + 20)
+        behind = self.defer("nvidia/kimi", at=BNOW + 30)
+
+        self.assertEqual(self.sweep(now=BNOW + 900),
+                         [(head, "tried"), (behind, "waits")])
+
+    def test_the_bucket_state_is_the_admission_inputs_not_the_read_time(self):
+        keys = {"agy Claude/GPT week"}
+        now = 1_794_726_000  # 2026-11-15T07:00:00Z
+        before = self.state(keys, now)
+        self.history.append(reading("agy Claude/GPT week", 100,
+                                    when="2026-11-15T06:00:00Z"))
+        self.assertEqual(self.state(keys, now), before)
+        # Its reset passing is a change: admission reads a new window.
+        self.assertNotEqual(self.state(keys, 1_795_176_000), before)
+        self.assertIsNone(self.state({"nvidia"}, now))
+
+    def test_the_timers_sweep_reads_admissions_pools_and_history(self):
+        # As the refresh unit runs it: no flags, admission's DCFS_POOLS and
+        # its default history and reservations under HOME.
+        with tempfile.TemporaryDirectory() as home:
+            pools = os.path.join(home, "pools.toml")
+            with open(pools, "w", encoding="utf-8") as f:
+                f.write("".join(
+                    '[[pool]]\nname = "%s"\nkind = "weekly"\nmeter = "agy"\n'
+                    'routes = ["%s"]\n' % (name, route) for name, route in (
+                        ("Gemini week", "agy/gemini"),
+                        ("agy Claude/GPT week", "agy/claude"))))
+            history = os.path.join(home, ".cache", "dcfs-dashboard",
+                                   "pools_history.json")
+            os.makedirs(os.path.dirname(history))
+            with open(history, "w", encoding="utf-8") as f:
+                json.dump(self.history, f)
+            # Explicit entries: the seed's chains do not end the records.
+            head, flash = (deferred_launch.defer(
+                self.dir, ["foreman.py"], "/lane", [entry], "full", [], at,
+                entry_gone=lambda e: True)
+                for entry, at in ((OPUS, BNOW), (FLASH, BNOW + 1)))
+
+            def sweep(now):
+                out = io.StringIO()
+                with mock.patch.dict(os.environ, {
+                        "HOME": home, "DCFS_POOLS": pools}):
+                    deferred_launch.main(
+                        ["--dir", self.dir, "sweep"], out=out,
+                        err=io.StringIO(), clock=lambda: now,
+                        start=self.started.append,
+                        tell=lambda rec, msg: None)
+                return out.getvalue()
+
+            self.assertEqual(sweep(BNOW + 10), "%s\ttried\n%s\ttried\n" % (
+                head, flash))
+            self.refuse(head, BNOW + 20)
+            behind = deferred_launch.defer(
+                self.dir, ["foreman.py"], "/lane", ["agy/claude-sonnet-5-5"],
+                "full", [], BNOW + 30, entry_gone=lambda e: True)
+            self.assertEqual(sweep(BNOW + 900), "%s\ttried\n%s\ttried\n%s\t"
+                             "unchanged\n" % (flash, behind, head))
 
 
 if __name__ == "__main__":

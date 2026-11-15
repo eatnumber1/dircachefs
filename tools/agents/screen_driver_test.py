@@ -756,22 +756,32 @@ class ChainLauncherTest(unittest.TestCase):
 
     WAKE = ["python3", "-I", "/x/screen_driver.py", "--resume", "/s.json"]
 
-    def launch(self, foreman, waiting=()):
+    def launch(self, foreman, waiting=(), entry="yubaba/q", pools=None):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         write(os.path.join(d.name, "tools", "agents", "foreman.py"), foreman)
         out = os.path.join(d.name, "out")
         os.makedirs(out)
         self.deferred = os.path.join(d.name, "deferred")
-        for n, entry in enumerate(waiting):
+        for n, other in enumerate(waiting):
             screen_driver.deferred_launch.defer(
-                self.deferred, ["foreman.py", "style"], "/", [entry],
+                self.deferred, ["foreman.py", "style"], "/", [other],
                 "pool is at its concurrency limit", [], 100 + n,
                 entry_gone=lambda e: False)
         launch = screen_driver.chain_launcher(
-            d.name, "yubaba/q", "t1", ["--model", "yubaba/q"], self.WAKE,
+            d.name, entry, "t1", ["--model", entry], self.WAKE,
             deferred_dir=self.deferred)
-        how = launch("s01", "/snap/tree", out, os.path.join(out, "prompt.md"))
+        env = {}
+        if pools is not None:
+            # admission's pools file, as chain_launcher reads it.
+            env["DCFS_POOLS"] = os.path.join(d.name, "pools.toml")
+            write(env["DCFS_POOLS"], "".join(
+                '[[pool]]\nname = "%s"\nkind = "weekly"\nroutes = %s\n' % (
+                    pool["name"], json.dumps(pool["routes"]))
+                for pool in pools))
+        with mock.patch.dict(os.environ, env):
+            how = launch("s01", "/snap/tree", out,
+                         os.path.join(out, "prompt.md"))
         args = _read(os.path.join(d.name, "tools", "agents", "args"))
         return how, args.split("\n")
 
@@ -815,6 +825,25 @@ class ChainLauncherTest(unittest.TestCase):
     def test_another_pools_deferred_launches_do_not_hold_it(self):
         how, _ = self.launch(FAKE_FOREMAN, waiting=["nvidia/glm"])
         self.assertEqual(how, "started")
+
+    # F974 (Main 451): the wait is keyed as the sweep keys its turns, on the
+    # pools admission charges the entry to, not on the provider.
+    AGY_POOLS = [
+        {"name": "Gemini week", "kind": "weekly", "routes": ["agy/gemini"]},
+        {"name": "agy Claude/GPT week", "kind": "weekly",
+         "routes": ["agy/claude", "agy/gpt"]}]
+
+    def test_a_launch_of_another_bucket_of_its_provider_does_not_hold_it(self):
+        how, _ = self.launch(FAKE_FOREMAN, entry="agy/gemini-3.8-flash",
+                             waiting=["agy/claude-opus-5-5-high"],
+                             pools=self.AGY_POOLS)
+        self.assertEqual(how, "started")
+
+    def test_a_launch_of_its_bucket_holds_it(self):
+        how, _ = self.launch(FAKE_FOREMAN, entry="agy/gemini-3.8-flash",
+                             waiting=["agy/gemini-4-carbon-high"],
+                             pools=self.AGY_POOLS)
+        self.assertEqual(how, "deferred")
 
     def test_a_started_unit_is_not_waited_for(self):
         # FAKE_FOREMAN names its own pid, which has ended by now; a launcher
