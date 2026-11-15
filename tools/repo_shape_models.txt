@@ -123,7 +123,13 @@ gap: dashboard_lanes_allocator | formal/allocator.tla has no *Trace.tla: a Pytho
 # directory E (P6-S7: a rename between D and E, MC_rename2*.cfg) is
 # outside Trace.tla, which follows one directory's trace: a recorded rename
 # across two directories ends at a cross-directory-rename cut
-# (formal/README.md, the trace cuts).
+# (formal/README.md, the trace cuts). Step 25.28f's sync arms (dcfs_sync.tla:
+# SyncArm A or C, WrittenFileSync, the client's FUSE_SYNCFS and FSYNC of F)
+# are modelled ahead of the code, which still runs syncfs at every sync point;
+# Trace.tla replays the syncfs arm. The code step that brings the arms emits
+# the events dcfs_sync.tla lists (sync_begin with the arm, fsync_dir,
+# fsync_file, btrfs_start_sync, btrfs_wait_sync, sync_clear with its rows,
+# fuse_syncfs, fuse_fsync) and extends Trace.tla to replay them.
 dcfs_protocol | dcfs | formal/dcfs.tla | formal/Trace.tla
 dcfs_revalidation | dcfs | formal/reval.tla | formal/RevalTrace.tla
 dcfs_lifetime | dcfs | formal/lifetime.tla | formal/LifetimeTrace.tla

@@ -3,23 +3,187 @@
 EXTENDS dcfs_ns_mutations
 (***************************************************************************)
 (* A sync point (backing::SyncBacking), from the periodic                  *)
-(* DirCacheFS::MaybeSyncNow. Other requests run while it waits on syncfs,  *)
-(* as they will under coroutines. The kernel's FSYNC and FSYNCDIR are no   *)
-(* sync point (step 25.28b): FsyncFrom below.                              *)
+(* DirCacheFS::MaybeSyncNow, or a client's FUSE_SYNCFS or FSYNC of F       *)
+(* (step 25.28f). Other requests run while it waits on its backing steps,  *)
+(* as they will under coroutines. The kernel's FSYNC of a file a name of D *)
+(* holds and its FSYNCDIR are no sync point (step 25.28b): FsyncFrom       *)
+(* below.                                                                  *)
 (***************************************************************************)
+
+(***************************************************************************)
+(* Step 25.28f: the periodic sync point's arms, and what each backing step *)
+(* persists.                                                               *)
+(*                                                                         *)
+(* SyncArm, the periodic point's backing steps: "syncfs" (the code before  *)
+(* 25.28f), "A" (an fsync of each dirty directory: D if D's row is dirty,  *)
+(* E if E's) or "C" (a btrfs transaction commit: BTRFS_IOC_START_SYNC,     *)
+(* then BTRFS_IOC_WAIT_SYNC). A client's FUSE_SYNCFS runs syncfs on every  *)
+(* arm; its FSYNC of F an fsync of F.                                      *)
+(*                                                                         *)
+(* A row of F (a regular file's row in the dirty set) stands for F's       *)
+(* metadata (mode, owner, times, xattrs: a setattr's), or, with FWritten,  *)
+(* for its size and data (a write's, through delayed allocation): fset is  *)
+(* one or the other. WrittenFileSync is the open choice (russ's): "fsync"  *)
+(* fsyncs F at the periodic point whenever F's row is dirty and the arm's  *)
+(* own step does not persist F; "keep" keeps the row dirty until a client  *)
+(* FSYNC of F, a FUSE_SYNCFS or a clean shutdown. FlushOnCommit is btrfs's *)
+(* mount option. SyncCanFail lets each backing step fail.                  *)
+(*                                                                         *)
+(* What each step persists (StepsPersist; Linux v6.18). D, E: a directory's *)
+(* entries and attributes; Fm: F's metadata and access time; Fw: F's size  *)
+(* and data (FWritten); data: other files' contents.                       *)
+(*                                                                         *)
+(*   syncfs, every regime: everything. SYSCALL_DEFINE1(syncfs),            *)
+(*     fs/sync.c:149, runs sync_filesystem (fs/sync.c:30): writeback of    *)
+(*     every inode, then ->sync_fs.                                        *)
+(*   fsync of D ("fsyncD", arm A; the kernel's FSYNCDIR passes one too):   *)
+(*     D, and data only with DirFsyncPersistsFiles; no row of F.           *)
+(*     ext4: ext4_sync_file (fs/ext4/fsync.c:129) calls                    *)
+(*       ext4_fsync_journal (:97), which for a directory forces a full     *)
+(*       journal commit (ext4_force_commit, :109): every metadata change   *)
+(*       journaled so far, F's setattr among them, but no delayed          *)
+(*       allocation, so not a write's size. The model gives it D alone:   *)
+(*       the code clears no row of F on it.                                *)
+(*     xfs: xfs_dir_fsync (fs/xfs/xfs_file.c:66) forces the log to D's     *)
+(*       last change (xfs_log_force_inode): the ordered log carries every  *)
+(*       earlier change, not a later setattr of F, and no unwritten data   *)
+(*       or size. The model gives it D alone.                              *)
+(*     btrfs: btrfs_sync_file (fs/btrfs/file.c:1558) logs D               *)
+(*       (btrfs_log_dentry_safe, :1732) and syncs the log tree             *)
+(*       (btrfs_sync_log, :1770; fs/btrfs/tree-log.c:3313), or commits the *)
+(*       transaction where it cannot log (:1818). D alone.                 *)
+(*     The journal commit or log force the first fsync of a period starts *)
+(*     on ext4 and xfs is that fsync's: the later fsyncs find their        *)
+(*     changes committed, and persist D (or E) as above.                   *)
+(*   fsync of F ("fsyncF": WrittenFileSync's, and a client's FSYNC of F):  *)
+(*     Fm and Fw (and under "metaprefix" all metadata, DFSCQ). The VFS     *)
+(*     first makes lazy times dirty (vfs_fsync_range, fs/sync.c:185,      *)
+(*     I_DIRTY_TIME), so the access time goes with it. ext4: data written *)
+(*     and waited (file_write_and_wait_range), then the inode's            *)
+(*     transaction (ext4_fc_commit, fs/ext4/fsync.c:115). xfs:             *)
+(*     xfs_file_fsync (fs/xfs/xfs_file.c:122), data then                   *)
+(*     xfs_fsync_flush_log (:99), a log force to the inode's sequence      *)
+(*     (xfs_log_force_seq, :117). btrfs: btrfs_sync_file, the inode logged *)
+(*     after its ordered extents complete.                                 *)
+(*   btrfs commit ("commit", arm C): D, E and every other metadata change; *)
+(*     Fm, whose setattr and time updates join the transaction            *)
+(*     (btrfs_update_time, fs/btrfs/inode.c:6297, btrfs_dirty_inode); Fw   *)
+(*     and data only with FlushOnCommit: btrfs_start_delalloc_flush        *)
+(*     (fs/btrfs/transaction.c:2114) writes back delalloc only if          *)
+(*     FLUSHONCOMMIT (:2133; fs/btrfs/fs.h:224), and without it the        *)
+(*     committed inode item keeps the size of the extents already          *)
+(*     written. With FWritten and no FlushOnCommit the model gives the      *)
+(*     commit no part of F (ForceKinds: F's attributes go together).        *)
+(*     btrfs_ioctl_start_sync (fs/btrfs/ioctl.c:3090) attaches to the     *)
+(*     running transaction T (btrfs_attach_transaction_barrier, :3103;    *)
+(*     fs/btrfs/transaction.c:880) and starts its commit                  *)
+(*     (btrfs_commit_transaction_async, :3113); a change made after the    *)
+(*     attach is in T + 1. btrfs_ioctl_wait_sync (ioctl.c:3121) waits for  *)
+(*     T (btrfs_wait_for_commit, transaction.c:943) and returns its abort *)
+(*     status (:996).                                                      *)
+(*                                                                         *)
+(* So arm A persists no part of a row of F, on any regime, whatever F's   *)
+(* row stands for; arm C persists F's metadata, and its size and data only *)
+(* with FlushOnCommit.                                                     *)
+(*                                                                         *)
+(* The model takes BeginSync and every backing step of the point in one    *)
+(* step (S1), each step succeeding or failing there, and ClearDirty in the *)
+(* next (S2). A mutation that runs between BeginSync and a step moves the  *)
+(* clock past the snapshot, so its row stays either way; the model only    *)
+(* lets it run before BeginSync or after the steps. For arm C, S1 is the  *)
+(* attach: a mutation whose syscall comes after S1 lands in T + 1.         *)
+(*                                                                         *)
+(* The trace events the code will emit for the trace spec that follows    *)
+(* with it (Trace.tla; today's are sync_begin, syncfs, sync_clear and       *)
+(* durable): sync_begin (BeginSync's snapshot, with the arm); one event per *)
+(* backing step with its object and result: fsync_dir (D or E), fsync_file *)
+(* (F), btrfs_start_sync (the transid) and btrfs_wait_sync, syncfs; then   *)
+(* sync_clear with the rows it cleared (D, E, F, or F to atime-only) and   *)
+(* durable. A client's requests begin with fuse_syncfs or fuse_fsync (F's  *)
+(* nodeid) and end with their reply and its errno.                         *)
+(***************************************************************************)
+
+\* The arm, the choice and the options (overridden per configuration).
+SyncArm == "syncfs"
+WrittenFileSync == "keep"
+FWritten == FALSE
+FlushOnCommit == FALSE
+SyncCanFail == FALSE
+
+ASSUME /\ SyncArm \in {"syncfs", "A", "C"}
+       /\ SyncArm # "syncfs" => Reorder \in {"ext4", "xfs", "btrfs"}
+       /\ SyncArm = "C" => Reorder = "btrfs"
+       /\ WrittenFileSync \in {"fsync", "keep"}
+       /\ \A b \in {FWritten, FlushOnCommit, SyncCanFail} : b \in BOOLEAN
+
+\* Whether arm C's commit persists F's row's kind.
+CommitPersistsF == ~FWritten \/ FlushOnCommit
+
+\* The point fsyncs F (WrittenFileSync = "fsync"): F's row is dirty, F
+\* exists, and the arm's own step does not persist it.
+FsyncsF ==
+    /\ WrittenFileSync = "fsync" /\ dbCur.fDirty # "no" /\ bCur.fn
+    /\ ~(SyncArm = "C" /\ CommitPersistsF)
+
+\* The backing steps a sync point of kind `kind` takes.
+SyncSteps(kind) ==
+    CASE kind = "ffsync" -> {"fsyncF"}
+      [] kind = "sync" /\ SyncArm = "A" ->
+           (IF dbCur.dirty THEN {"fsyncD"} ELSE {})
+           \cup (IF dbCur.edirty THEN {"fsyncE"} ELSE {})
+           \cup (IF FsyncsF THEN {"fsyncF"} ELSE {})
+      [] kind = "sync" /\ SyncArm = "C" ->
+           {"commit"} \cup (IF FsyncsF THEN {"fsyncF"} ELSE {})
+      [] OTHER -> {"syncfs"}
+
+\* The steps that may fail together (each on its own: a failed fsync of D
+\* keeps D's mark and no other).
+FailOpts(steps) == IF SyncCanFail THEN SUBSET steps ELSE {{}}
+
+\* What the steps `ok` that succeeded persist (the table above). A failed
+\* step persists nothing the model relies on.
+StepsPersist(r, ok) ==
+    IF ok = {} THEN bSeq
+    ELSE IF "syncfs" \in ok THEN SyncBarrier(r)
+    ELSE LET all == Reorder = "metaprefix"
+             commit == "commit" \in ok
+         IN ForceKinds("fsyncD" \in ok \/ commit \/ all,
+                       "fsyncE" \in ok \/ commit \/ all,
+                       "fsyncF" \in ok \/ (commit /\ CommitPersistsF) \/ all,
+                       (IF commit /\ FlushOnCommit THEN Objs ELSE {})
+                       \cup (IF "fsyncD" \in ok /\ DirFsyncPersistsFiles
+                             THEN NamedObjs ELSE {}))
 
 \* cache::BeginSync (the guards' clock, in `snap`; D's row in the snapshot
 \* of the dirty set is implied: D only becomes dirty through a phase 1,
 \* which moves the clock; E's clock, P6-S7, in `snapE`, likewise), then
-\* syncfs(2): every backing write so far is durable (SyncBarrier).
+\* the backing steps (SyncSteps; before step 25.28f syncfs(2), every
+\* backing write so far durable: SyncBarrier).
 S1From(p, r) ==
-    /\ bSeq' = SyncBarrier(r)
-    /\ Syscall(p, [r EXCEPT !.pc = "S2", !.snap = seq, !.snapE = ge.seq,
-                             !.fsnap = fm.seq,
-                             !.fheld = fm.held > 0,
-                             !.fdirty = dbCur.fDirty # "no"])
+    /\ LET steps == SyncSteps(r.kind) IN
+       \E fail \in FailOpts(steps) :
+         /\ bSeq' = StepsPersist(r, steps \ fail)
+         /\ Syscall(p, [r EXCEPT !.pc = "S2", !.snap = seq, !.snapE = ge.seq,
+                                  !.fsnap = fm.seq,
+                                  !.fheld = fm.held > 0,
+                                  !.fdirty = dbCur.fDirty # "no",
+                                  !.steps = steps, !.fail = fail])
     /\ UNCHANGED bCur /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
+
+\* The rows the code takes the steps `done` to have made durable: D's on
+\* a syncfs, a commit or D's fsync; E's likewise; F's on a syncfs, F's
+\* fsync, or a commit that persists F's kind. Known bugs override them
+\* (known_bugs/sync_file_row_on_dir_fsync, sync_written_row_on_commit).
+CoversD(done) == done \cap {"syncfs", "commit", "fsyncD"} # {}
+CoversE(done) == done \cap {"syncfs", "commit", "fsyncE"} # {}
+CoversF(done) ==
+    \/ done \cap {"syncfs", "fsyncF"} # {}
+    \/ "commit" \in done /\ CommitPersistsF
+\* The steps that count: those that succeeded (a failed step keeps every
+\* mark it would have cleared). known_bugs/sync_clears_without_step
+\* overrides it.
+DoneSteps(r) == r.steps \ r.fail
 
 \* cache::ClearDirty, at normal durability: D's row goes only if no mutation
 \* of D began or ended since BeginSync and none is in flight (CanFill's
@@ -44,12 +208,22 @@ SyncKeepsDurable == FALSE
 \* and none is in flight. known_bugs/rename_sync_clears_e overrides it.
 SyncClearsE(r) ==
     BugSyncIgnoresMutations \/ (ge.inflight = 0 /\ ge.seq <= r.snapE)
+\* D's likewise, on D's guard. known_bugs/sync_straddles_attach
+\* overrides it.
+SyncClearsD(r) ==
+    BugSyncIgnoresMutations \/ (inflight = 0 /\ seq <= r.snap)
+\* Step 25.28f: a row goes only if a step that persists its kind
+\* succeeded (DoneSteps, Covers*). A client's FUSE_SYNCFS and FSYNC reply
+\* after the cache's durable point (the commit is kSync), as FsyncDurable
+\* does; a failed step's sync point replies EIO.
 S2(p) ==
     /\ At(p, "S2")
     /\ LET r == ps[p]
-           clear == BugSyncIgnoresMutations \/ (inflight = 0 /\ seq <= r.snap)
-           clearE == SyncClearsE(r)
-           coveredF == r.fdirty /\ fm.inflight = 0 /\ fm.seq <= r.fsnap
+           done == DoneSteps(r)
+           clear == CoversD(done) /\ SyncClearsD(r)
+           clearE == CoversE(done) /\ SyncClearsE(r)
+           coveredF == /\ CoversF(done)
+                       /\ r.fdirty /\ fm.inflight = 0 /\ fm.seq <= r.fsnap
            fd == dbCur.fDirty
        IN Commit([dbCur EXCEPT !.dirty = IF clear THEN FALSE ELSE dbCur.dirty,
                                !.edirty = IF clearE THEN FALSE
@@ -58,11 +232,11 @@ S2(p) ==
                                  IF ~coveredF THEN fd
                                  ELSE IF ~SyncKeepsHeld(r) THEN "no"
                                  ELSE IF fd = "mut" THEN "atime" ELSE fd],
-                 FALSE)
+                 r.kind \in ClientSyncKinds)
     /\ durableD' = FALSE
     /\ fm' = [fm EXCEPT !.durable = SyncKeepsDurable /\ @, !.expired = FALSE]
     /\ ge' = [ge EXCEPT !.durable = FALSE]
-    /\ Reply(p, ps[p], Rep("ok", {}))
+    /\ Reply(p, ps[p], Rep(IF ps[p].fail = {} THEN "ok" ELSE "EIO", {}))
     /\ UnchangedBacking /\ UNCHANGED <<seq, inflight, eseq, servedWrong, stamp>>
 
 \* The periodic sync point's durable point of the cache (step 25.28b,

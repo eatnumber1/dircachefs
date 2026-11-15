@@ -43,8 +43,9 @@ CONSTANTS
     Interrupts,     \* FUSE_INTERRUPT is modelled (Phase 22: Interrupt)
     \* The backing filesystem's crash consistency (step 12.8, Ferrite and
     \* DFSCQ; see "The backing filesystem's crash consistency" below):
-    Reorder,        \* "seq", "metaprefix" or "ext4": which states a power
-                    \* loss may leave of the writes since the last syncfs
+    Reorder,        \* "seq", "metaprefix", "ext4", "xfs" or "btrfs": which
+                    \* states a power loss may leave of the writes since
+                    \* the last durable point
     DirFsyncPersistsFiles,  \* an fsync of D also persists the data of the
                             \* files D names (FALSE: only D's own metadata)
     LongNames,      \* the names longer than the backing's f_namelen
@@ -77,11 +78,18 @@ FileKinds == {"fopen", "frelease", "fgetattr", "fset", "fcreate", "flookup"}
 \* litmus configurations, MClitmus.tla). Not in AllKinds: the
 \* configurations without them keep their state spaces.
 DataKinds == {"write", "fsync", "fsyncdir"}
+\* Step 25.28f: the client's requests that clear the dirty set besides the
+\* periodic sync point: its FUSE_SYNCFS ("syncfs", a syncfs(2) or sync(2)
+\* on the mount), and the kernel's FSYNC of F ("ffsync"), which fsyncs F
+\* and clears F's row alone (DirCacheFS::Syncfs, Fsync; dcfs_sync.tla).
+\* Not in AllKinds: the configurations without them keep their state
+\* spaces.
+ClientSyncKinds == {"syncfs", "ffsync"}
 \* The requests that sync: the periodic sync point ("sync"), and the
 \* kernel's FSYNC of a file and FSYNCDIR of D, each the backing filesystem's
 \* fsync and the cache's durable point (step 25.28b: sync points that run no
-\* syncfs).
-SyncKinds == {"sync", "fsync", "fsyncdir"}
+\* syncfs); and step 25.28f's ClientSyncKinds.
+SyncKinds == {"sync", "fsync", "fsyncdir"} \cup ClientSyncKinds
 \* The guard events of D that the kernel does not exclude by D's lock
 \* (EntriesKinds below; NotRefusedUnderTheLock): "drename", a rename of D
 \* itself within its parent (cache::BeginRename marks D's attributes
@@ -91,13 +99,13 @@ SyncKinds == {"sync", "fsync", "fsyncdir"}
 \* raises the floor under every snapshot of D and F. Not in AllKinds: the
 \* configurations without them keep their state spaces.
 UnlockedDKinds == {"drename", "prune"}
-Regimes == {"seq", "metaprefix", "ext4"}
+Regimes == {"seq", "metaprefix", "ext4", "xfs", "btrfs"}
 
 ASSUME /\ LongNames \subseteq Names
        /\ Names # {} /\ IsFiniteSet(Names) /\ Names \cap {"F@D", "F#"} = {}
        /\ Procs # {} /\ IsFiniteSet(Procs)
        /\ Requests \subseteq AllKinds \cup FileKinds \cup DataKinds
-                              \cup UnlockedDKinds
+                              \cup UnlockedDKinds \cup ClientSyncKinds
        /\ Reorder \in Regimes /\ DirFsyncPersistsFiles \in BOOLEAN
        /\ MaxMutations \in Nat /\ MaxCrashes \in Nat
        /\ \A b \in {KernelDirLock, Interrupts, BugPhase1NotDurable,
@@ -309,6 +317,9 @@ NoF == [opens |-> 0, held |-> 0, seq |-> 0, inflight |-> 0,
 \* Step 22.5: `intr`, whether the request's FUSE_INTERRUPT has arrived
 \* (InterruptArrives), and `nsys`, a ghost: how many backing syscalls the
 \* request has taken since (InterruptBound).
+\*
+\* Step 25.28f: a sync point's `steps`, the backing steps it took
+\* (SyncSteps), and `fail`, those of them that failed.
 IdleProc == [pc |-> "idle", kind |-> None, n |-> None, m |-> None,
              locked |-> FALSE, lk |-> None, cont |-> None, res |-> NoRes,
              snap |-> 0, esnap |-> 0, rdObj |-> NoObj,
@@ -318,7 +329,8 @@ IdleProc == [pc |-> "idle", kind |-> None, n |-> None, m |-> None,
              was |-> FALSE, eff |-> None, win |-> {}, rep |-> NoRep,
              rb |-> FALSE, fsnap |-> 0, fheld |-> FALSE, frel |-> 0,
              fdirty |-> FALSE, rdLink |-> FALSE, intr |-> FALSE,
-             nsys |-> 0, emseq |-> 0, snapE |-> 0]
+             nsys |-> 0, emseq |-> 0, snapE |-> 0, steps |-> {},
+             fail |-> {}]
 
 TypeOK ==
     /\ bCur \in BStates /\ bSeq \in Seq(BStates) /\ bSeq # <<>>
@@ -435,11 +447,26 @@ Commit(new, sync) ==
 (*                 setattrs and access times persist in order, against    *)
 (*                 nothing else). Anything else may persist in either      *)
 (*                 order: changes of different names of D, D's attributes *)
-(*                 against its entries, data against entries.              *)
+(*                 against its entries, data against entries;             *)
+(*   "xfs"         (step 25.28f) as "metaprefix": every metadata change is *)
+(*                 a transaction in one ordered log (the CIL, forced in    *)
+(*                 sequence order: xfs_log_force_seq), so a power loss     *)
+(*                 leaves the metadata of one state of the sequence; data  *)
+(*                 written back on its own, in any order;                  *)
+(*   "btrfs"       (step 25.28f) as "metaprefix": a power loss leaves the  *)
+(*                 last committed transaction, each a later state of the   *)
+(*                 sequence than the one before (a transaction commits     *)
+(*                 whole), with what a log tree adds of the inodes it      *)
+(*                 logged (an fsync's: the barrier below); data as the    *)
+(*                 commit or writeback left it.                            *)
 (*                                                                         *)
 (* A completed barrier makes what it orders durable: syncfs everything     *)
-(* (Syncfs, what every sync point of dcfs runs); an fsync less (FsyncOnly, *)
-(* what the kernel's FSYNC and FSYNCDIR pass through, step 25.28b).        *)
+(* (Syncfs); an fsync less (FsyncOnly, what the kernel's FSYNC and         *)
+(* FSYNCDIR pass through, step 25.28b); each step of a sync point what     *)
+(* dcfs_sync.tla's table says (StepsPersist, step 25.28f). On "xfs" and    *)
+(* "btrfs" an fsync of D makes durable more than D's own metadata (the log *)
+(* force or the log tree carries earlier changes with it); the model does *)
+(* not rely on that, and gives it D's alone.                               *)
 (***************************************************************************)
 
 \* A backing syscall that changes D or a file's data: durable only after a
@@ -521,23 +548,35 @@ Squash(s) ==
         nth(j) == CHOOSE i \in keep : Cardinality({k \in keep : k <= i}) = j
     IN [j \in 1..Cardinality(keep) |-> s[nth(j)]]
 
-\* A completed barrier that makes durable D's metadata (if `meta`), F's
-\* attributes (if `fmeta`) and the data of the files `objs`: every state
-\* of the sequence takes them from bCur, so a power loss leaves them as
-\* they are now. Under "seq" a completed barrier makes durable everything
-\* before it (the writes persist in order, so a crash that keeps it keeps
-\* them all).
-Force(meta, fmeta, objs) ==
+\* A completed barrier that makes durable, kind by kind (step 25.28f), D's
+\* metadata (its entries, its attributes and F's name in it: if `dm`),
+\* E's (its entries and attributes: if `em`), F's attributes (if `fa`:
+\* its size, its other metadata and its access time, together) and the
+\* data of the files `objs`: every state of the sequence takes them from
+\* bCur, so a power loss leaves them as they are now. Under "seq" a
+\* completed barrier makes durable everything before it (the writes
+\* persist in order, so a crash that keeps it keeps them all).
+\* F's attributes go together: `f` and `fs` are stamps of F's whole
+\* attributes (BStates), so a barrier that kept F's access time and not
+\* its size would leave a state FileOK reads as current. A step that
+\* persists one and not the other is given neither.
+ForceKinds(dm, em, fa, objs) ==
     IF Reorder = "seq" THEN <<bCur>>
     ELSE Squash([i \in 1..Len(bSeq) |->
-                  [names |-> IF meta THEN bCur.names ELSE bSeq[i].names,
-                   ver |-> IF meta THEN bCur.ver ELSE bSeq[i].ver,
-                   ever |-> IF meta THEN bCur.ever ELSE bSeq[i].ever,
-                   f |-> IF fmeta THEN bCur.f ELSE bSeq[i].f,
-                   fs |-> IF fmeta THEN bCur.fs ELSE bSeq[i].fs,
-                   fn |-> IF meta THEN bCur.fn ELSE bSeq[i].fn,
+                  [names |-> [x \in Names |->
+                                LET kept == IF x \in ENames THEN em ELSE dm
+                                IN IF kept THEN bCur.names[x]
+                                   ELSE bSeq[i].names[x]],
+                   ver |-> IF dm THEN bCur.ver ELSE bSeq[i].ver,
+                   ever |-> IF em THEN bCur.ever ELSE bSeq[i].ever,
+                   f |-> IF fa THEN bCur.f ELSE bSeq[i].f,
+                   fs |-> IF fa THEN bCur.fs ELSE bSeq[i].fs,
+                   fn |-> IF dm THEN bCur.fn ELSE bSeq[i].fn,
                    data |-> [o \in Objs |-> IF o \in objs THEN bCur.data[o]
                                             ELSE bSeq[i].data[o]]]])
+\* D's and E's metadata (if `meta`), F's attributes (if `fmeta`) and the
+\* data of the files `objs` (the barrier before step 25.28f).
+Force(meta, fmeta, objs) == ForceKinds(meta, meta, fmeta, objs)
 
 \* The files D names now.
 NamedObjs == {bCur.names[x] : x \in DNames} \ {NoObj}

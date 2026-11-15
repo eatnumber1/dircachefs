@@ -445,8 +445,10 @@ class RealModuleTest(unittest.TestCase):
     def test_the_known_survivors_are_in_the_guards_of_commit_calls(self):
         ms = [m for m in self.ms if m["operator"] == "durability"
               and m["function"] == "S2"]
+        # S2's commit is the durable point for a client's FUSE_SYNCFS or
+        # FSYNC of F, a normal commit for the periodic sync point.
         self.assertEqual([(m["before"], m["replacement"]) for m in ms],
-                         [("FALSE", "TRUE")])
+                         [("r.kind \\in ClientSyncKinds", "FALSE")])
 
     def test_ids_are_stable_across_a_move(self):
         a = {m["key"] for m in self.ms}

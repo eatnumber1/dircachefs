@@ -93,6 +93,15 @@ Arrive(p) ==
           /\ ArriveAllowed("sync", None, None)
           /\ S1From(p, NewReq("sync", None, None, "S1", None, None, FALSE))
           /\ UNCHANGED muts
+       \* Step 25.28f: a client's FUSE_SYNCFS, and its FSYNC of F (by
+       \* nodeid: F's row and F, as fopen's), each a sync point.
+       \/ /\ "syncfs" \in Requests
+          /\ ArriveAllowed("syncfs", None, None)
+          /\ S1From(p, NewReq("syncfs", None, None, "S1", None, None, FALSE))
+          /\ UNCHANGED muts
+       \/ /\ "ffsync" \in Requests /\ dbCur.fRow /\ bCur.fn
+          /\ S1From(p, NewReq("ffsync", None, None, "S1", None, None, FALSE))
+          /\ UNCHANGED muts
        \* Step 12.8: a write to the file n holds (not under D's lock), and
        \* the kernel's FSYNC of it; step 25.28b: its FSYNCDIR of D (neither
        \* under D's lock).

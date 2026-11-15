@@ -150,6 +150,10 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_reval_write_fd_last_writer_test": "small",  # 46,077
     "known_bug_reval_write_fd_never_dropped_test": "small",  # 4,352
     "known_bug_sync_by_file_fsync_test": "small",  # 644
+    "known_bug_sync_clears_without_step_test": "small",  # 111
+    "known_bug_sync_file_row_on_dir_fsync_test": "small",  # 969
+    "known_bug_sync_straddles_attach_test": "small",  # 144
+    "known_bug_sync_written_row_on_commit_test": "small",  # 136
     "known_bug_sync_during_mutation_test": "small",  # 3,638
     "known_bug_tristate_f1_unguarded_fills_test": "small",  # 1,232
     "known_bug_tristate_f4_restore_complete_test": "small",  # 16,958
@@ -225,6 +229,17 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "premise_tristate_absent_from_complete_test": "small",  # 945
     "premise_tristate_e_test": "small",  # 7,320
     "premise_writes_use_a_writable_fd_test": "small",  # 4,358
+    "sync_btrfs_c_flush_test": "small",  # 43,800
+    "sync_btrfs_c_fsync_test": "small",  # 85,937
+    "sync_btrfs_c_keep_bound_test": "small",  # 33
+    "sync_btrfs_c_keep_test": "small",  # 99,885
+    "sync_btrfs_c_setattr_test": "small",  # 43,800
+    "sync_ext4_a_fsync_test": "default",  # 163,562
+    "sync_ext4_a_keep_bound_test": "small",  # 33
+    "sync_ext4_a_keep_test": "default",  # 175,094
+    "sync_xfs_a_fsync_test": "default",  # 146,386
+    "sync_xfs_a_keep_bound_test": "small",  # 33
+    "sync_xfs_a_keep_test": "small",  # 85,246
 }
 
 def tlc_class(name):

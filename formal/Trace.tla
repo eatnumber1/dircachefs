@@ -251,7 +251,8 @@ TraceInit ==
     /\ ge = NoE
     /\ ps = [p \in Procs |->
                IF InSync /\ p = Header.sync_p
-               THEN NewReq("sync", None, None, "S2", None, None, FALSE)
+               THEN [NewReq("sync", None, None, "S2", None, None, FALSE)
+                       EXCEPT !.steps = {"syncfs"}]
                ELSE IdleProc]
     /\ servedWrong = FALSE
     /\ fm = NoF

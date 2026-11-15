@@ -146,6 +146,17 @@ ChildFilledIfDirOk(dirOk, childOk) == dirOk /\ childOk
 FillMarksIfDirNotOk(newRow, dirOk) == newRow /\ ~dirOk
 
 (***************************************************************************)
+(* Step 25.28f's configurations (MC_sync_*.cfg): the periodic sync        *)
+(* point's arm (SyncArm), WrittenFileSync's two choices, F's row standing  *)
+(* for a write (FWritten) and btrfs's flushoncommit, each overriding its   *)
+(* default in dcfs_sync.tla.                                               *)
+(***************************************************************************)
+ArmA == "A"
+ArmC == "C"
+FsyncWritten == "fsync"
+On == TRUE
+
+(***************************************************************************)
 (* MC_large, MC_nolock, MC_interrupt_nolock and MC_interrupt_muts2 leave  *)
 (* the periodic durable point out                                          *)
 (* (CacheDurable <- NoCacheDurable; step 25.28b). It only shrinks          *)

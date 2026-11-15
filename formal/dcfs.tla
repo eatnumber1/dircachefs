@@ -348,7 +348,9 @@ ReplyWitnessed(r, v) ==
               \/ v.e = "EINTR" /\ r.eff = None
       [] v.e \in {"EAGAIN", "EINTR"} -> r.eff # "ok" /\ v.a = {}
       [] r.eff # None -> v.e = r.eff /\ v.a = {}
-      [] r.kind \in SyncKinds -> v.e = "ok" /\ v.a = {}
+      \* A sync point whose backing step failed replies EIO (step 25.28f).
+      [] r.kind \in SyncKinds ->
+           v.e = (IF r.fail = {} THEN "ok" ELSE "EIO") /\ v.a = {}
       [] OTHER ->
            /\ v.a # {} /\ v.a \subseteq Window(r)
            /\ {QK(x) : x \in v.a} = QueryKinds(r.kind)
@@ -381,6 +383,30 @@ FsyncedCacheDurable ==
     [][\A p \in Procs :
          (Serving /\ ps[p].pc = "Y_reply" /\ ps'[p].pc = "idle")
            => dbOpts' = {dbCur'}]_vars
+
+\* Step 25.28f: a client's FUSE_SYNCFS or FSYNC of F replies after the
+\* cache's durable point, as FsyncedCacheDurable.
+ClientSyncCacheDurable ==
+    [][\A p \in Procs :
+         (Serving /\ ps[p].pc = "S2" /\ ps'[p].pc = "idle"
+                  /\ ps[p].kind \in ClientSyncKinds)
+           => dbOpts' = {dbCur'}]_vars
+
+\* Step 25.28f: the bound on the dirty set. A periodic sync point whose
+\* steps all succeeded, with no mutation since its snapshot nor in flight,
+\* leaves no row dirty but an access-time row of F. It holds with
+\* WrittenFileSync = "fsync", and on arm C when the commit persists F's
+\* kind; with "keep" otherwise it is a reach witness: a row of F that
+\* stays dirty until a client's FSYNC or FUSE_SYNCFS (MC_sync_*_bound).
+SyncPointEmpties ==
+    [][\A p \in Procs :
+         (/\ Serving /\ ps[p].pc = "S2" /\ ps'[p].pc = "idle"
+          /\ ps[p].kind = "sync" /\ ps[p].fail = {}
+          /\ inflight = 0 /\ seq <= ps[p].snap
+          /\ ge.inflight = 0 /\ ge.seq <= ps[p].snapE
+          /\ fm.inflight = 0 /\ fm.seq <= ps[p].fsnap)
+           => /\ ~dbCur'.dirty /\ ~dbCur'.edirty
+              /\ dbCur'.fDirty # "mut"]_vars
 
 \* An unlink's or rename's phase 1 does not verify: it writes nothing and
 \* waits to resolve again (Phase1Refusal), or replies EAGAIN (ReplyEagain).

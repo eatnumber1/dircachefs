@@ -955,6 +955,56 @@ tlc_test(
     ]
 ]
 
+# The periodic sync point's arms (dcfs_sync.tla's table of
+# what each backing step persists): arm A (an fsync of each dirty
+# directory) under ext4 and xfs, arm C (a btrfs transaction commit) under
+# btrfs, each with WrittenFileSync's two choices; under btrfs F's row as a
+# write without flushoncommit, with it, and as a setattr. Every backing
+# step may fail. Every safety invariant and property; SyncPointEmpties
+# where the dirty set's bound holds.
+[
+    tlc_test(
+        name = "sync_%s_test" % config,
+        resources = tlc_class("sync_%s_test" % config),
+        size = "medium",
+        timeout = "moderate",
+        config = "MC_sync_%s.cfg" % config,
+        spec = "MC.tla",
+        srcs = DCFS_MODULES,
+    )
+    for config in [
+        "ext4_a_keep",
+        "ext4_a_fsync",
+        "xfs_a_keep",
+        "xfs_a_fsync",
+        "btrfs_c_keep",
+        "btrfs_c_fsync",
+        "btrfs_c_flush",
+        "btrfs_c_setattr",
+    ]
+]
+
+# WrittenFileSync = "keep"'s effect on the dirty set's bound,
+# as reach witnesses: where neither the arm's step nor an fsync persists
+# F's row, a periodic sync point with nothing in flight leaves it dirty.
+[
+    tlc_test(
+        name = "sync_%s_bound_test" % config,
+        resources = tlc_class("sync_%s_bound_test" % config),
+        size = "small",
+        timeout = "short",
+        config = "MC_sync_%s_bound.cfg" % config,
+        expect_violation = "Action property SyncPointEmpties is violated",
+        spec = "MC.tla",
+        srcs = DCFS_MODULES,
+    )
+    for config in [
+        "ext4_a_keep",
+        "xfs_a_keep",
+        "btrfs_c_keep",
+    ]
+]
+
 # Step 23.11, born-dirty create (README.md, "Born-dirty create"): F's
 # create, the fills of its name, its writes, under each regime with the
 # kernel's lock and without it (the audit's G5). Every invariant and
@@ -1078,6 +1128,15 @@ KNOWN_BUGS = {
     # Not historical (the 25.28b Opus review's S3): an FSYNC that replies
     # without the cache's durable point.
     "fsync_skips_durable_point": "Action property FsyncedCacheDurable is violated",
+    # Not historical: a sync point that clears a row its
+    # backing steps did not persist. A regular file's row on an fsync of
+    # D; a written file's row on a btrfs commit without flushoncommit; a
+    # row whose mutation straddled the commit's attach; a row whose step
+    # failed.
+    "sync_file_row_on_dir_fsync": "Invariant CrashSafe is violated",
+    "sync_written_row_on_commit": "Invariant CrashSafe is violated",
+    "sync_straddles_attach": "Invariant CrashSafe is violated",
+    "sync_clears_without_step": "Invariant CrashSafe is violated",
     # Step 23.11 (not historical): born-dirty create. The row and its mark
     # in two transactions; the parent's phase 1 not durable; the audit's G5,
     # a fill that inserts the row clean, as the code does today (without

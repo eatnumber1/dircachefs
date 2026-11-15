@@ -457,8 +457,8 @@ prints. A request's first step runs inside `Arrive`.
 | `RenamePhase3Failed` | With `Phase3CanFail`: phase 3's transaction fails; nothing is recorded, `End`, the refresh, and the reply is 0 | Phase 3 | `LogPhase3Failure` in `DirCacheFS::Rename` |
 | `RenameStat`, `RenameFill`, `RenameFailed`, `RenameFailed2` | As for create (a failure re-resolves both names) | | `RefreshAfterRename`, `ReresolveAfterFailure` |
 | `RenameStatE`, `RenameFillE` | P6-S7: after a rename across D and E, D's fill (`RenameFill`) takes E's fill snapshot (of E's own guard `ge`), then E's statx and E's attributes recorded if `CanFillE`, then the reply | Phase 3 (refreshes only) | `RefreshAfterRename` (`cache::BeginFill` of E, `backing::FillAttrs`) |
-| (sync, first step) | The periodic sync point: snapshot of the fill guards' clock, then syncfs: every backing write so far is durable (`SyncBarrier`) | Sync points | `backing::SyncBacking`, `cache::BeginSync` |
-| `SyncClearDirty` | Clear D's dirty row (normal durability) unless a mutation of D began or ended since the snapshot or is in flight; forget `dirty.durable` | Sync points | `cache::ClearDirty` |
+| (sync, syncfs, ffsync, first step) | The periodic sync point, or (step 25.28f) a client's `FUSE_SYNCFS` or `FSYNC` of F: snapshot of the fill guards' clock, then the backing steps (`SyncSteps`): syncfs, every backing write so far durable (`SyncBarrier`), or step 25.28f's arm A or C, each step able to fail (`SyncCanFail`), what succeeded persisted (`StepsPersist`) | Sync points | `backing::SyncBacking`, `cache::BeginSync` |
+| `SyncClearDirty` | Clear D's dirty row (normal durability) unless no step that persists it succeeded (`CoversD`, `DoneSteps`), or a mutation of D began or ended since the snapshot or is in flight; likewise E's and F's rows; forget `dirty.durable`; a client's request commits as the durable point and replies; a failed step's sync point replies `EIO` | Sync points | `cache::ClearDirty` |
 | `CacheDurable` | Step 25.28b: the periodic sync point's durable point of the cache (an fsync of its WAL): every commit so far is durable (`dbOpts` becomes `{dbCur}`). At any moment no request is between two syscalls, which covers where the code runs it: after the reply of the request whose start ran the sync point, before the next request is read | Sync points (the cache's durable point) | `DirCacheFS::MakeCacheDurable`, `FinishSyncPoint`, `sqlite3::Connection::MakeDurable` |
 | (fsync, fsyncdir, first step), `FsyncReply` | Step 25.28b: the kernel's FSYNC of the file a name holds (`fsync`, step 12.8) or its FSYNCDIR of D (`fsyncdir`): the fsync passed through (`FsyncOnly`: what the regime's fsync makes durable, nothing more), then the cache's durable point (`CacheDurable`'s effect; `FsyncedCacheDurable` checks it, `known_bugs/fsync_skips_durable_point` leaves it out) and the reply. A sync point of a file, with no syncfs, the dirty set stays (`FsyncSyncPoint` is FALSE; `known_bugs/sync_by_file_fsync` sets it) | Sync points (fsync) | `DirCacheFS::Fsync`, `Fsyncdir`, `backing::FsyncFd`, `FsyncDir` |
 | (write, first step), `WriteSyscall`, `WriteReply` | Step 12.8: a write of new contents to the file a name holds, through its writable open (passthrough; `ENOENT` if the name holds none), then the reply. It changes the file's data only, which no record of D's covers (the open's phase 1 and release are the file's, not modelled); it gives the crash regimes data to reorder | | `fuse_ops.cc` WRITE through passthrough |
@@ -678,6 +678,7 @@ describe, its entries and attributes):
 | `"seq"` | one state of the sequence: a prefix of the writes, in order | Ferrite's sequential crash consistency (SCC); what the model had before |
 | `"metaprefix"` | the metadata (D's entries and attributes, F's attributes) as in one state of the sequence; each file's contents any value they had in it (data writes reorder freely with metadata) | DFSCQ's metadata-prefix specification (a data write applies to every tree) |
 | `"ext4"` | each name of D with its changes up to some point, a rename kept for both its names or neither; D's attributes, and F's, each as in any state of the sequence; each file's contents any value they had | an over-approximation of Ferrite's ext4 model, its Definition 7 (data=ordered): exact for D's entries and files' data, looser for D's attributes |
+| `"xfs"`, `"btrfs"` | as `"metaprefix"` (step 25.28f): xfs's log is ordered, and a btrfs transaction commits whole; what differs is what each sync step persists (below) | `dcfs_sync.tla`'s table, from Linux v6.18 |
 
 Ferrite's Definition 7 keeps two writes in program order only if (1)
 both change the same file's metadata, (2) both write the same block of a
@@ -706,7 +707,8 @@ directory changes persist in order as under `"metaprefix"`.
 
 **Barriers.** A completed barrier makes durable what it orders. Every
 sync point of dcfs (the periodic one) runs `syncfs` (`SyncBarrier` =
-`Syncfs`: the sequence becomes `<<bCur>>`, in every regime). The kernel's
+`Syncfs`: the sequence becomes `<<bCur>>`, in every regime), unless a
+configuration picks one of step 25.28f's arms (below). The kernel's
 `FSYNC` and `FSYNCDIR` are sync points that run no `syncfs` (step 25.28b): dcfs passes the
 fsync through, and `FsyncOnly` is what it makes durable, what a program
 running on the backing filesystem directly gets from its own fsync. (A
@@ -747,6 +749,40 @@ may still be lost while the database, no longer dirty, records it). Under
 `"seq"` and `"metaprefix"` the same sync point would be safe (there an
 fsync of a file makes all metadata before it durable), which is why the
 regimes are needed to see it.
+
+**The sync arms (step 25.28f).** Modelled ahead of the code. `SyncArm`
+picks the periodic sync point's backing steps: `"syncfs"` (the code
+today), `"A"` (an fsync of each directory whose row is dirty, under
+`"ext4"`, `"xfs"` or `"btrfs"`) or `"C"` (a btrfs transaction commit,
+`BTRFS_IOC_START_SYNC` then `BTRFS_IOC_WAIT_SYNC`). A client's
+`FUSE_SYNCFS` (`syncfs`) runs `syncfs` on every arm, its `FSYNC` of F
+(`ffsync`) an fsync of F; both reply after the cache's durable point
+(`ClientSyncCacheDurable`). `StepsPersist` gives what the steps that
+succeeded persist, per regime, with its Linux v6.18 citations in
+`dcfs_sync.tla`; `ForceKinds` in `dcfs_base.tla` applies it. The
+code's claim of what they persist is separate (`CoversD`, `CoversE`,
+`CoversF`): `ClearDirty` takes a row out only if a step that persists
+its kind succeeded (`DoneSteps`) and no mutation of its object began or
+ended since `BeginSync` nor is in flight. A failed step (`SyncCanFail`)
+persists nothing and keeps every mark; the sync point replies `EIO`.
+
+What a row of F stands for matters: `FWritten` says F's change is a write
+(size and data, through delayed allocation) rather than a setattr. An
+fsync of a directory persists no part of a row of F under any regime;
+the btrfs commit persists F's metadata, and its size and data only with
+`FlushOnCommit`. `WrittenFileSync` is russ's open choice: `"fsync"`
+fsyncs F at the periodic point when the arm's own step does not persist
+it, `"keep"` keeps F's row dirty until a client's `FSYNC` of F or
+`FUSE_SYNCFS`. Both are safe (`MC_sync_*.cfg`). Their difference is the
+dirty set's bound, `SyncPointEmpties`: a periodic point whose steps all
+succeeded, with nothing in flight or since, leaves no row but an
+access-time row of F. It holds under `"fsync"` and on arm C when the
+commit persists F's kind; under `"keep"` on arm A, and on arm C with a
+write and no flushoncommit, it does not (`MC_sync_*_bound.cfg`, reach
+witnesses: F's setattr, then a sync point that leaves F's row dirty).
+The known bugs `sync_file_row_on_dir_fsync`, `sync_written_row_on_commit`,
+`sync_straddles_attach` and `sync_clears_without_step` are what each
+condition is for.
 
 **Litmus tests** (`MClitmus.tla`): Ferrite's tests (section 3.4) and the
 directory fsync of step 11.2 as fixed programs run through dcfs (one
@@ -893,6 +929,9 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_atime.cfg`, `MC_atime_concurrent.cfg`, `MC_atime_crash.cfg` | `atime_test`, `atime_concurrent_test`, `atime_crash_test` (medium) | the file F (step 23.8; [Access times of a file](#access-times-of-a-file-step-238)) | 334,826; 373,534; 29,322 (step 23.11: F's setattrs also move the ghost `fs`; 260,871, 292,824, 29,322 at step 23.8b's corrected `View`; before it 263,848, 297,308, 29,950, the first two depending on TLC's workers) | ~2.5 min; ~3.5 min; ~15 s (load 10-17, 2026-10-09) |
 | `MC_borndirty.cfg`, `_ext4`; `MC_borndirty_nolock.cfg`, `_nolock_ext4`; `MC_borndirty_recovery.cfg` | `borndirty_*_test` (medium) | step 23.11 ([Born-dirty create](#born-dirty-create-step-2311)) | 326,482; 444,106; 116,224; 138,762; 3,288 (275,962; 382,710; 89,998; 108,724; 3,054 on the earlier base) | 39 s; 1.4 min; 32 s; 44 s; 7 s (load 19, 2026-10-18) |
 | `MC_crash_ext4.cfg`, `MC_crash_metaprefix.cfg` | `crash_ext4_test`, `crash_metaprefix_test` (medium) | step 12.8: the two weaker backing regimes; 2 names, 1 slot, 3 mutations, 1 crash, lookups, getattrs, creates, unlinks, renames, attribute changes of D and syncs (the litmus configurations have the writes and FSYNCs); all invariants, `CrashRefines`, the effect-point properties and `ReplyObservable` | 402,796 (ext4), 335,050 (metaprefix) (356,954 and 292,044 on the earlier base) | 1.1 min, 41 s (load 19, 2026-10-18) |
+| `MC_sync_ext4_a_keep.cfg`, `MC_sync_ext4_a_fsync.cfg`, `MC_sync_xfs_a_keep.cfg`, `MC_sync_xfs_a_fsync.cfg` | `sync_ext4_a_keep_test` and the others by name (medium) | step 25.28f's arm A under ext4 and xfs, `WrittenFileSync` `"keep"` and `"fsync"`, every backing step able to fail; 1 name, 2 slots, 2 mutations, 1 crash, D's creates, F's setattrs, sync points, the client's FSYNC of F (and `FUSE_SYNCFS` in ext4's `"keep"`); every safety invariant and property, `ClientSyncCacheDurable`, and `SyncPointEmpties` under `"fsync"` | 175,094, 163,562, 85,246, 146,386 | 1.3 min, 1.3 min, 34 s, 1 min (eight at once) |
+| `MC_sync_btrfs_c_keep.cfg`, `MC_sync_btrfs_c_fsync.cfg`, `MC_sync_btrfs_c_flush.cfg`, `MC_sync_btrfs_c_setattr.cfg` | `sync_btrfs_c_keep_test` and the others by name (medium) | arm C under btrfs: F's row a write without flushoncommit (`"keep"`, `"fsync"`), with it, and a setattr; otherwise as arm A's; `SyncPointEmpties` but in `"keep"` | 99,885, 85,937, 43,800, 43,800 | 46 s, 40 s, 20 s, 22 s (eight at once) |
+| `MC_sync_ext4_a_keep_bound.cfg`, `MC_sync_xfs_a_keep_bound.cfg`, `MC_sync_btrfs_c_keep_bound.cfg` | `sync_ext4_a_keep_bound_test` and the others (small) | reach witnesses: 1 slot, F's setattr, sync points, no crash; expected: `SyncPointEmpties` is violated (F's row left dirty by a sync point with nothing in flight) | 33 each | 2 s |
 | `MC_litmus_*.cfg` | `litmus_*_test` (small) | step 12.8: the litmus tests that must hold (`MClitmus.tla`; [the table](#the-backing-filesystems-crash-consistency)); 1 slot, 1-2 names, a fixed program of 2-3 mutations and an fsync or FSYNCDIR, 1 crash; every invariant and property besides | 761-1,874 each | seconds |
 | `no_stronger/*.cfg` | `no_stronger_than_*_test` (small) | step 25.28b: what those fsyncs do not guarantee, pinned ([Changing the model](#changing-the-model)); the same bounds, `LitmusOK` alone, the counterexample expected | 761-1,037 each | seconds |
 | `MC_durability.cfg` | `durability_test` (small) | step 25.28b: [The durability model](#the-durability-model) | 764 (440 before the sticky `failed` and `fsynced`, 2026-10-18) | seconds |
@@ -1003,6 +1042,10 @@ FALSE in the real configurations.
 | `borndirty_*` | step 23.11 | `CrashSafe` | see [Born-dirty create](#born-dirty-create-step-2311) |
 | `sync_by_file_fsync` | not historical (step 12.8): a sync point after FSYNC (`FsyncSyncPoint <- Yes`; since step 25.28b an FSYNC runs no `syncfs`) whose only barrier is the file's fsync (`SyncBarrier <- FsyncOnly`), under the `"ext4"` regime (`MClitmus.tla`'s implied-directory-fsync program) | `CrashSafe` | create f: phase 1, its syscall, phase 3 (f recorded present); write f; FSYNC of f: its fsync makes f's data durable, not its entry in D (Ferrite's Definition 7), and `ClearDirty` takes D out of the dirty set: a power loss may now lose the create while the database says f is present and recovery has nothing to forget. Under `"seq"` the same configuration finds nothing |
 | `fsync_skips_durable_point` | not historical (the 25.28b Opus review's S3): an FSYNC that replies without the cache's durable point (`FsyncSkipsDurablePoint <- Yes`), in `MClitmus.tla`'s implied-directory-fsync program under `"ext4"`. Every invariant still holds (a lost normal commit costs only a re-read); the reply's promise does not | `FsyncedCacheDurable` | create f (phase 3 a normal commit), write f, FSYNC of f replies with phase 3's commit still losable |
+| `sync_file_row_on_dir_fsync` | not the code (step 25.28f): arm A under `"ext4"` takes its fsync of D to cover F's row (`CoversF <- CoversFOnDir`) | `CrashSafe` | create a (D dirty), F's setattr (F's row `"mut"`), the sync point: its fsync of D persists D alone, `ClearDirty` takes F's row out; a power loss loses F's change |
+| `sync_written_row_on_commit` | not the code (step 25.28f): arm C under `"btrfs"`, F's row a write, no flushoncommit, the commit taken to cover it (`CoversF <- CoversFOnAnyCommit`) | `CrashSafe` | F's write, the sync point: the commit persists no part of F (no delalloc flush), `ClearDirty` takes F's row out; a power loss loses the write |
+| `sync_straddles_attach` | not the code (step 25.28f): arm C's snapshot of D's guard taken when `BTRFS_IOC_WAIT_SYNC` returns (`SyncClearsD <- ClearsIfNoneInFlight`) | `CrashSafe` | a create's phase 1, the sync point (attach and commit of T), the create's syscall (in T + 1) and phase 3, `ClearDirty` takes D out; a power loss loses the create |
+| `sync_clears_without_step` | not the code (step 25.28f): arm A under `"ext4"` clears the rows of the steps it took, failed or not (`DoneSteps <- AllTaken`) | `CrashSafe` | create a, the sync point: its fsync of D fails, `ClearDirty` takes D out; a power loss loses the create |
 
 ### Premises: every property bites (step 12.12a)
 
