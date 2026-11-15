@@ -1601,8 +1601,9 @@ attribution's and the VFS meter's own, and the per-task identity in a third
 (the stash); each holds 2048 entries, and a run fills 66 bio-read rows and
 619-621 VFS rows of the two sums maps, so a full sums map or a full stash map
 is a bug, not a load, and fails the run through the error counter. A missed
-kprobe hit, including a return probe that outgrew its `r64:` MAXACTIVE, fails
-it through the missed-hit count. Ring overruns are irrelevant to the count.
+kprobe hit, including a return probe that outgrew its MAXACTIVE
+(cost_attribution_main.cc:kReturnProbeMaxActive), fails it through the
+missed-hit count. Ring overruns are irrelevant to the count.
 `cost_collection_test` deliberately overruns a
 minimum-sized ring without a reader and checks the same repeated page-zero
 write count as with a large ring. It also forces a one-entry map to overflow
