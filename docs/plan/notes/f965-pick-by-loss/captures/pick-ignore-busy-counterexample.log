@@ -1,0 +1,74 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=short --test_output=streamed --nocache_test_results //formal:known_bug_admission_pick_ignore_busy_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-15T06:15:12Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 114 and seed -3912132751006856882 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 30] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8805/execroot/_main/_tmp/7064185a878de99324e7bf7a4b2dc9bf/tlc/MC_admission_pick_loss.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8805/execroot/_main/_tmp/7064185a878de99324e7bf7a4b2dc9bf/tlc/admission_pick_loss.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8805/execroot/_main/_tmp/7064185a878de99324e7bf7a4b2dc9bf/tlc/admission_quota_reference.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8805/execroot/_main/_tmp/7064185a878de99324e7bf7a4b2dc9bf/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8805/execroot/_main/_tmp/7064185a878de99324e7bf7a4b2dc9bf/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8805/execroot/_main/_tmp/7064185a878de99324e7bf7a4b2dc9bf/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8805/execroot/_main/_tmp/7064185a878de99324e7bf7a4b2dc9bf/tmp/TLC.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8805/execroot/_main/_tmp/7064185a878de99324e7bf7a4b2dc9bf/tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module admission_quota_reference
+Semantic processing of module admission_pick_loss
+Semantic processing of module MC_admission_pick_loss
+Starting... (2026-11-15 06:15:17)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-15 06:15:20.
+Error: Invariant P1Conservation is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ routes = [a |-> "free", b |-> "free"]
+/\ now = 0
+/\ starts = [a |-> -1, b |-> -1]
+/\ plan = [a |-> [pool |-> "free", at |-> -1], b |-> [pool |-> "free", at |-> -1]]
+/\ dispatchedPriority = [a |-> 0, b |-> 0]
+
+State 2: <PickLaunch line 69, col 5 to line 72, col 50 of module admission_pick_loss>
+/\ routes = [a |-> "free", b |-> "free"]
+/\ now = 0
+/\ starts = [a |-> 0, b |-> -1]
+/\ plan = [a |-> [pool |-> "free", at |-> -1], b |-> [pool |-> "free", at |-> -1]]
+/\ dispatchedPriority = [a |-> 0, b |-> 0]
+
+State 3: <PickTick line 75, col 5 to line 78, col 61 of module admission_pick_loss>
+/\ routes = [a |-> "free", b |-> "free"]
+/\ now = 1
+/\ starts = [a |-> 0, b |-> -1]
+/\ plan = [a |-> [pool |-> "free", at |-> -1], b |-> [pool |-> "free", at |-> -1]]
+/\ dispatchedPriority = [a |-> 0, b |-> 0]
+
+State 4: <PickTick line 75, col 5 to line 78, col 61 of module admission_pick_loss>
+/\ routes = [a |-> "free", b |-> "free"]
+/\ now = 2
+/\ starts = [a |-> 0, b |-> -1]
+/\ plan = [a |-> [pool |-> "free", at |-> -1], b |-> [pool |-> "free", at |-> -1]]
+/\ dispatchedPriority = [a |-> 0, b |-> 0]
+
+State 5: <PickTick line 75, col 5 to line 78, col 61 of module admission_pick_loss>
+/\ routes = [a |-> "free", b |-> "free"]
+/\ now = 3
+/\ starts = [a |-> 0, b |-> -1]
+/\ plan = [a |-> [pool |-> "free", at |-> -1], b |-> [pool |-> "free", at |-> -1]]
+/\ dispatchedPriority = [a |-> 0, b |-> 0]
+
+8 states generated, 8 distinct states found, 1 states left on queue.
+The depth of the complete state graph search is 5.
+The average outdegree of the complete state graph is 1 (minimum is 1, the maximum 2 and the 95th percentile is 2).
+Finished in 06s at (2026-11-15 06:15:21)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant P1Conservation is violated
+//formal:known_bug_admission_pick_ignore_busy_test                       PASSED in 7.5s
+
+Executed 1 out of 1 test: 1 test passes.

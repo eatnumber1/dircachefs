@@ -71,6 +71,40 @@ MODEL = [
     }.items()
 ]
 
+# F965 (Main 431-433): the pick prices a pool by its loss, before production.
+[
+    tlc_test(
+        name = "admission_pick_loss%s_test" % suffix,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_admission_pick_loss%s.cfg" % suffix,
+        spec = "MC_admission_pick_loss.tla",
+        srcs = [
+            "admission_pick_loss.tla",
+            "admission_quota_reference.tla",
+        ],
+    )
+    for suffix in ["", "_expiry"]
+]
+
+[
+    tlc_test(
+        name = "known_bug_admission_pick_%s_test" % mutation,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/admission_pick_%s.cfg" % mutation,
+        spec = "MC_admission_pick_loss.tla",
+        srcs = [
+            "admission_pick_loss.tla",
+            "admission_quota_reference.tla",
+        ],
+        expect_violation = "Invariant P1Conservation is violated",
+    )
+    for mutation in ["expected_cost", "ignore_busy", "ignore_expiry"]
+]
+
 # Main 392-393: a coordinator chain and seat moves, before production.
 [
     tlc_test(

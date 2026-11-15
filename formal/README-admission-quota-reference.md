@@ -278,3 +278,57 @@ What the live configuration has, and the cell that covers it
 | Chain depth: Main over a root foreman over a sub-foreman (Brooks over Gray, Saltzer, Ritchie and Liskov; Hopper over Toueg; Hoare over McKeeman), three levels at most | `docs/plan/efforts/README.md` | chain `_main` (three levels) |
 | Several chains funded one after another from shared quota (every chain's root is Main, on Max) | `docs/plan/efforts/README.md`; `admission.chain_funding` | none: a gap, row F959 |
 | Seats on the claude provider (Max) and on opencode with openai (ChatGPT Plus), and moves between them; a seat on the workers' own provider | `~/.cache/dcfs/foreman-N.session.json` (read 2026-11-14: foreman-5 to foreman-27; `model` is a Claude model in all but foreman-11 and foreman-23, `openai/gpt-6.1-sol`) | chain cells with moves; `_shared` |
+
+## The pick prices a pool by its loss (F965, Main 431-433)
+
+`admission_pick_loss.tla` is an online pick over this reference: it starts
+each ready job on a pool it chooses now, from what has arrived, and the
+reference's `P1Conservation` judges the run at the horizon. A pool's loss
+is zero when its `Price` is zero (free capacity) or when its room is
+surplus, more than the pending work eligible for it could spend; otherwise
+it is the pool's price. The pick considers only `Candidates`, the pools
+admission would admit the job to now, and takes, in order:
+
+1. the least loss;
+2. a pool with zero loss and a free slot, before queueing behind a busy one;
+3. the window that ends first (EDF).
+
+Step 4 (the shortest measured service time) and step 5 (a stable order
+that makes the choice deterministic) have no input in the model: it leaves
+their ties to every choice, so TLC checks each order. Steps 3 and 4 are
+separate so that russ may swap them (Main 432). Chain order is no step:
+"once a model meets Knuth's bar, it is considered equally to all others
+that met the bar" (russ's words, relayed in Main 433).
+
+Time passes only when the pick can start nothing, so a job waits only by
+the pick's choice. The two cells (`MC_admission_pick_loss.cfg` and its
+`_expiry` cell) pass `PhysicalSafety`, `P1Conservation` and
+`P2ScarcityOrder`. Each known bug fails `P1Conservation`. Production's pick
+before F965 (`expected-cost`, `known_bugs/admission_pick_expected_cost.cfg`)
+takes the pool of least expected cost and waits for its slot, so job "a"
+holds the free slot past the horizon while job "b" queues behind it and
+the paid window's surplus goes unspent (Main 431's red):
+
+```capture=docs/plan/notes/f965-pick-by-loss/captures/pick-expected-cost-counterexample.log
+Error: Invariant P1Conservation is violated.
+```
+
+Dropping step 2 (`ignore-busy`) queues on the busy free slot, whose window
+ends first, while the paid pool's zero-loss capacity is free:
+
+```capture=docs/plan/notes/f965-pick-by-loss/captures/pick-ignore-busy-counterexample.log
+Error: Invariant P1Conservation is violated.
+```
+
+Dropping step 3 (`ignore-expiry`) lets job "early" spend the long window,
+which job "late" alone can use, while the short window expires unspent:
+
+```capture=docs/plan/notes/f965-pick-by-loss/captures/pick-ignore-expiry-counterexample.log
+Error: Invariant P1Conservation is violated.
+```
+
+The surplus is judged from the work that has arrived, as admission can
+judge it; a pool whose room later arrivals would have spent is still paid
+for when they come. The model has one price per pool, not an unknown one:
+production reads an unmeasured price as unknown, never as a reason to stop
+comparing (row F965), which the model does not check.

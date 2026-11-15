@@ -1,0 +1,12 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=short --nocache_test_results //formal:admission_pick_loss_test //formal:admission_pick_loss_expiry_test //formal:known_bug_admission_pick_expected_cost_test //formal:known_bug_admission_pick_ignore_busy_test //formal:known_bug_admission_pick_ignore_expiry_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-15T06:15:27Z
+---
+//formal:admission_pick_loss_expiry_test                                 PASSED in 3.5s
+//formal:admission_pick_loss_test                                        PASSED in 4.9s
+//formal:known_bug_admission_pick_expected_cost_test                     PASSED in 3.8s
+//formal:known_bug_admission_pick_ignore_busy_test                       PASSED in 4.6s
+//formal:known_bug_admission_pick_ignore_expiry_test                     PASSED in 2.8s
+
+Executed 5 out of 5 tests: 5 tests pass.
