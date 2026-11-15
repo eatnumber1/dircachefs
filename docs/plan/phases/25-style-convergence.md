@@ -1399,20 +1399,22 @@ the benchmark checks its cost, and the result goes in a note under
   "Arm C on btrfs"): 1 commit and 2 barrier bios at `N` = 1, 100 and 10,000,
   and 0 client sectors, against arm A's `2N` barriers (not countable at
   10,000) and arm B's 8,192 client sectors. A btrfs commit writes back client
-  data only under `flushoncommit` (`fs/btrfs/transaction.c:2133`, Linux
-  v6.18). So on btrfs the periodic sync point is `BTRFS_IOC_START_SYNC` then
-  `BTRFS_IOC_WAIT_SYNC` on the backing (transid T); ext4 and xfs keep the
-  per-directory `fsync` (1 commit and 1 FUA bio at any `N`).
+  data only under `flushoncommit` (`fs/btrfs/transaction.c:2133`,
+  `btrfs_start_delalloc_flush`, Linux v6.18). So on btrfs the periodic sync
+  point is `BTRFS_IOC_START_SYNC` then `BTRFS_IOC_WAIT_SYNC` on the backing
+  (transid T); ext4 and xfs keep the per-directory `fsync` (1 commit and 1
+  FUA bio at any `N`).
 - **What a commit may clear.** A successful wait for T clears only the marks
   whose state T commits, under the BeginSync/ClearDirty guards: directory
   rows (entries and directory attributes) whose mutations finished before the
   `START_SYNC` call. It does not clear:
   - a mark set by a mutation still in flight across
-    `btrfs_attach_transaction_barrier` (`fs/btrfs/ioctl.c:3103`, Linux
-    v6.18): that mutation may land in T + 1;
+    `btrfs_attach_transaction_barrier` (`fs/btrfs/ioctl.c:3103`,
+    `btrfs_ioctl_start_sync`, Linux v6.18): that mutation may land in T + 1;
   - a regular-file row whose cached size or times can depend on data not yet
     written back. Without `flushoncommit` the commit does not flush delalloc
-    (`fs/btrfs/transaction.c:2133`), so the committed inode item can keep the
+    (`fs/btrfs/transaction.c:2133`, `btrfs_start_delalloc_flush`, Linux
+    v6.18), so the committed inode item can keep the
     old `i_size`, and clearing the mark would leave a stale cached size after
     a power loss (Hamming's 25.28f.2 review, round 1). Such a row stays dirty
     until that file is made durable by its own `fsync` (or a client's), or by
