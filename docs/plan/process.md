@@ -2461,25 +2461,28 @@ first.
     the last `ramp_hours` before a reset (the Thursday ramp of
     [Claude quota](/docs/rules/process/pace-claude-quota.md)), and, as before
     F941, a deciding review of class 1 or of no class, which gates a landing.
-  - **A pool no chain draws is not paced** (russ, 2026-11-15, verbatim: "I
-    want Knuth driving all applicable screens in parallel. He's not exempt
-    from our pacing rules, but for a pool like Minimax and Cloudflare which is
-    entirely unused otherwise, he's the pacing rule should be that he is free
-    to spend without limit until a model becomes part of a chain"). Main's
-    reading (Main 463): pacing applies to a pool only while some entry of
-    `model_chains.toml`, deciding or not, draws on it (`chained_pools`);
-    until then its jobs are admitted up to the physical checks and the pool's
-    own ceiling. `check` reads the chain file each time (`--chains`, else as
-    `model_chain.py`), so the exemption ends by itself when a screen passes and
-    its model joins a chain; a chain file it cannot read exempts nothing.
+  - **A pool no chain draws is not paced** (russ, 2026-11-15, relayed by Main
+    in Main 463 to Erlang, verbatim: "I want Knuth driving all applicable
+    screens in parallel. He's not exempt from our pacing rules, but for a pool
+    like Minimax and Cloudflare which is entirely unused otherwise, he's the
+    pacing rule should be that he is free to spend without limit until a model
+    becomes part of a chain"). Main's reading (Main 463 to Erlang): pacing
+    applies to a pool only while some entry of `model_chains.toml`, deciding
+    or not, draws on it (`chained_pools`); until then its jobs are admitted up
+    to the physical checks and the pool's own ceiling (the reading keeps the
+    ceiling against "without limit"). `check` reads the chain file each time
+    (`--chains`, else as `model_chain.py`), so the exemption ends by itself
+    when a screen passes and its model joins a chain; a chain file it cannot
+    read exempts nothing.
     Cloudflare's own limits stay: the free daily neurons, never the prepaid
-    credit (Main 463; `docs/plan/followups/F973.tsv`).
-  - **One screen at a time on such a pool** (russ, 2026-11-15, verbatim:
-    "Knuth should probably do one screen at a time per pool or he'll burn
-    through all the quota before any model passes"). Main's reading (Main
-    466): on a pool no chain draws, screens are unpaced but run one at a time
-    per pool. Admission (`screen_refusal`) sees the screens that run: the
-    foremen `screen_driver.py` starts with `--parent F158`, read from `/proc`
+    credit (Main 463 to Erlang; `docs/plan/followups/F973.tsv`).
+  - **One screen at a time on such a pool** (russ, 2026-11-15, relayed by Main
+    in Main 466 to Erlang, verbatim: "Knuth should probably do one screen at a
+    time per pool or he'll burn through all the quota before any model
+    passes"). Main's reading (Main 466 to Erlang): on a pool no chain draws,
+    screens are unpaced but run one at a time per pool. Admission
+    (`screen_refusal`) sees the screens that run: the foremen
+    `screen_driver.py` starts with `--parent F158`, read from `/proc`
     (`check --running-from-proc`). It is not told whether the job it judges
     is a screen, so on such a pool it refuses any job while a screen runs
     there; the only jobs there are screens. The refusal is one of capacity
@@ -2491,8 +2494,8 @@ first.
     done condition (`docs/plan/followups/F971.tsv`) includes deleting
     `admission.pace_refusal`, `chained_pools`, `mark_chained`,
     `screen_refusal`, `check`'s `--chains`, their tests (`PaceTest`,
-    `UnchainedPaceTest` and the F976
-    cases in `AgyRoutesTest`) and this rule file in the same change (Main 459).
+    `UnchainedPaceTest` and the F976 cases in `AgyRoutesTest`) and this rule
+    file in the same change (Main 459).
 - **Move every read-only job off the Claude plan when a pool allows it:**
   reviews, investigations and audits go to agy's Claude/GPT pool first (same
   models, separate quota), then to Gemini 4 Argon (whole-repository reading),
