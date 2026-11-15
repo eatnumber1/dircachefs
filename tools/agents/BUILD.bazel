@@ -867,7 +867,12 @@ py_binary(
     srcs = ["model_chain.py"],
     main = "model_chain.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":model_chain_lib"],
+    # pick asks admission (F965), which imports model_chain_lib: the
+    # binary lists both, and model_chain imports admission when asked.
+    deps = [
+        ":admission_lib",
+        ":model_chain_lib",
+    ],
 )
 
 py_test(
@@ -878,6 +883,7 @@ py_test(
     data = glob(["testdata/*"]),
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":admission_lib",
         ":cloudflare_meter_lib",
         ":codex_meter_lib",
         ":foreman_lib",

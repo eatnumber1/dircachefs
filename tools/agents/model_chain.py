@@ -1082,12 +1082,64 @@ def default_cloudflare_reader(environ, now):
     return lambda: neuron_meter.read_status(config, now)
 
 
+def default_admission_view(environ, now):
+    """A function: admission's view now (admission.pick_view) of each of
+    the entries it is given, {entry: view}, from admission's own files
+    under `environ`'s HOME (the pools file $DCFS_POOLS if set), with the
+    foreman jobs running in /proc. Raises ChainError when they cannot be
+    read, which is no answer."""
+    def view(entries):
+        # admission imports this module, so it is imported when asked; a
+        # Bazel target must list it (the model_chain binary does).
+        try:
+            import admission
+        except ImportError as e:
+            raise ChainError(f"admission is not in this build ({e})") from e
+        home = environ.get("HOME")
+        if not home:
+            raise ChainError("no HOME, so admission's files cannot be found")
+        cache = os.path.join(home, ".cache")
+        ledger = os.path.join(cache, "dcfs", "admission_reservations.json")
+        try:
+            pools = admission.read_pools(environ.get("DCFS_POOLS") or (
+                os.path.join(home, ".config", "dcfs", "pools.toml")))
+            history = admission.read_history(os.path.join(
+                cache, "dcfs-dashboard", "pools_history.json"))
+            try:
+                with open(ledger, encoding="utf-8") as f:
+                    body = json.load(f)
+            except FileNotFoundError:
+                body = {"version": 1, "reservations": {}, "breaches": {}}
+            try:
+                measurements = admission.read_json(os.path.join(
+                    cache, "dcfs-dashboard", "cost_measurements.json"),
+                    "cost measurements")
+            except admission.InputError:
+                # As admission without --cost-measurements: no bound.
+                measurements = None
+            running = admission.running_models("/proc", {os.getpid()})
+            return {e: admission.pick_view(e, pools, history, body,
+                                           measurements, running, now)
+                    for e in entries}
+        except (admission.InputError, OSError, ValueError, KeyError,
+                TypeError) as e:
+            raise ChainError(
+                f"{type(e).__name__}: {e}"
+                + (f" ({e.__cause__})" if e.__cause__ else "")) from e
+    return view
+
+
 def meter_blocking(gates, model):
     """Why a plan meter blocks `model`, or None."""
     return next((w for w in (g.blocking(model) for g in gates) if w), None)
 
 
-def cmd_pick(args, chains, avail, now, out, err, gates, cost_path):
+def cmd_pick(args, chains, avail, now, out, err, gates, cost_path,
+             admission_view=None):
+    """Prints the entry `args.role` should run now, then its non-deciding
+    entries. A role with tiers is ranked by pick_cost: by loss, with an
+    entry admission refuses now (`admission_view`, a function of the
+    available entries: {entry: admission.pick_view}) ranked last."""
     if args.role not in ROLES:
         err.write(f"unknown role {args.role!r}; roles are {', '.join(ROLES)}\n")
         return EXIT_ERROR
@@ -1129,11 +1181,19 @@ def cmd_pick(args, chains, avail, now, out, err, gates, cost_path):
             facts, when = read_cost_facts(cost_path, args.role)
             source = f"the dashboard plan of {when}"
         except CostDataError as e:
-            err.write(f"pick: no cost data ({e}); going by chain order\n")
+            err.write(f"pick: no cost data ({e}); every entry's loss is "
+                      "unknown\n")
+    views = {}
+    if role.tiers is not None and admission_view is not None:
+        try:
+            views = admission_view(available)
+        except ChainError as e:
+            err.write(f"pick: admission gave no answer ({e}); no entry is "
+                      "ranked last for a refusal\n")
     tiers = dict(zip(role.models, role.tiers or ()))
     choice = pick_cost.choose(
         [
-            pick_cost.Candidate(m, tiers.get(m), facts.get(m))
+            pick_cost.Candidate(m, tiers.get(m), facts.get(m), views.get(m))
             for m in available
         ],
         role.tier_penalty,
@@ -1142,6 +1202,15 @@ def cmd_pick(args, chains, avail, now, out, err, gates, cost_path):
         err.write(
             "pick: skipped "
             + "; ".join(f"{m} ({why})" for m, why in excluded.items())
+            + "\n"
+        )
+    last = [r for r in choice.rows
+            if r["refused"] is not None and r["entry"] != choice.entry]
+    if last:
+        err.write(
+            "pick: ranked last: "
+            + "; ".join(f"{r['entry']} (admission refuses it now: "
+                        f"{r['refused']})" for r in last)
             + "\n"
         )
     down = pick_cost.stepped_down(choice)
@@ -1353,7 +1422,7 @@ def build_parser():
 
 def main(
     argv, stdout=None, stderr=None, clock=None, environ=None, go_meter=None,
-    codex_meter=None, cloudflare_meter=None
+    codex_meter=None, cloudflare_meter=None, admission_view=None
 ):
     """Runs the tool; returns the exit code.
 
@@ -1363,6 +1432,7 @@ def main(
     codex_meter.CodexStatus or raises CodexMeterError. `cloudflare_meter`
     returns a cloudflare_meter.Status or raises CloudflareMeterError; by
     default it reads the Workers AI meter with the config under $HOME.
+    `admission_view` is cmd_pick's; by default default_admission_view.
     """
     out = stdout or sys.stdout
     err = stderr or sys.stderr
@@ -1394,15 +1464,17 @@ def main(
         chains = load_chains(chains_path(args.chains, environ), environ)
         gates = (GoGate(go_meter, err), CodexGate(codex_read, err))
         cost_path = dashboard_state_path(args.dashboard_state, environ)
+        view = admission_view or default_admission_view(environ, now)
         if args.command == "pick":
             return cmd_pick(
-                args, chains, avail, now, out, err, gates, cost_path)
+                args, chains, avail, now, out, err, gates, cost_path, view)
         if args.command == "foreman-args":
             return cmd_foreman_args(
                 args, out, err,
                 lambda role, picked: cmd_pick(
                     argparse.Namespace(role=role, explain=False),
-                    chains, avail, now, picked, err, gates, cost_path))
+                    chains, avail, now, picked, err, gates, cost_path,
+                    view))
         if args.command == "show":
             return cmd_show(chains, avail, now, out)
         return cmd_from_error(

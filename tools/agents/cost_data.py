@@ -681,19 +681,27 @@ def entry_pool(entry):
             pool_label(BACKEND_AGENTS[parsed.backend], parsed.model))
 
 
-def entry_facts(entry, role, kind, prices, costs):
+def entry_facts(entry, role, kind, prices, costs, ends=None):
     """What a pick weighs for one entry of `role`'s chain: the pool it draws,
-    the pool's price, and the cost of a merged step there.
+    the pool's price, whether the pool has a surplus, the cost of a merged
+    step there and the provider's kind.
 
     `kind` is the provider's kind in the chain file, `prices` pool_price's
     entries by label and `costs` role_costs' by (role, model, pool). A figure
     that cannot be had is None with `*_why` saying why; none is a guess.
+    `surplus` is whether the pool's demand before its reset leaves points of
+    it unspent, which would expire (F965, Main 431): its load (demand over
+    what is left) at most 1. An exhausted pool has none; a pool with no
+    load, or no pool, says nothing (None). `window_end` is when the pool's
+    window ends (`ends`, {pool: resets}), None where it is unknown: a tie
+    of losses goes to the window that ends first (pick_cost).
     """
     model, label = entry_pool(entry)
     facts = {
         "pool": label, "price": None, "price_unit": None, "price_why": None,
         "per_merge": None, "per_merge_unit": None, "per_merge_why": None,
-        "merged_steps": 0}
+        "merged_steps": 0, "surplus": None, "kind": kind,
+        "window_end": (ends or {}).get(label)}
     if label == UNPOOLED:
         if kind in UNMETERED_KINDS:
             facts.update(
@@ -714,6 +722,11 @@ def entry_facts(entry, role, kind, prices, costs):
         facts.update(price=found["price"], price_unit=found["unit"],
                      price_why=found["reason"] if found["price"] is None
                      else None)
+        load = found.get("load")
+        if isinstance(load, (int, float)) and not isinstance(load, bool):
+            facts["surplus"] = load <= 1.0
+        elif found.get("remaining_pct") == 0:
+            facts["surplus"] = False
     work = CHAIN_WORK.get(role)
     cost = costs.get((work, model, label))
     if work is None:
@@ -732,12 +745,13 @@ def entry_facts(entry, role, kind, prices, costs):
     return facts
 
 
-def chain_facts(chains, prices, role_costs):
-    """{role: {entry: entry_facts}} for every entry of every chain."""
+def chain_facts(chains, prices, role_costs, ends=None):
+    """{role: {entry: entry_facts}} for every entry of every chain; `ends`
+    is {pool: resets}."""
     costs = {(c["role"], c["model"], c["pool"]): c for c in role_costs}
     return {
         role: {entry: entry_facts(entry, role, model_chain.provider_kind(
-            chains, model_chain.provider_of(entry)), prices, costs)
+            chains, model_chain.provider_of(entry)), prices, costs, ends)
                for entry in chain.models}
         for role, chain in chains.roles.items()}
 
@@ -745,7 +759,8 @@ def chain_facts(chains, prices, role_costs):
 def role_picks(chains, avail, now, pools, prices, facts):
     """For each role with a chain, the model `pick` would answer and the pool
     it draws, with the models passed over and why, and every candidate's
-    figures (pick_cost.row_of)."""
+    figures (pick_cost.row_of). Admission's refusals, which `pick` asks
+    for, are not in the plan."""
     stopped = {p["provider"]: p for p in pools if p.get("provider")}
     picks = []
     for role in model_chain.ROLES:
@@ -808,7 +823,10 @@ def plan(pools, now, readings, queue_steps, merge_rate, drawn, chains, avail,
                       cost_reserve.review_points(jobs, pool["name"]),
                       cost_reserve.job_points(jobs, pool["name"])))
         for pool in pools if pool["kind"] in pool_price.PRICED_KINDS]
-    facts = {} if chains is None else chain_facts(chains, prices, role_costs)
+    ends = {p["name"]: p["resets"] for p in pools
+            if isinstance(p.get("resets"), str) and p["resets"]}
+    facts = {} if chains is None else chain_facts(
+        chains, prices, role_costs, ends)
     return {
         "now": base.fmt(now), "sources": PLAN_SOURCES,
         "forecast": priced["forecast"], "pools": planned, "facts": facts,
