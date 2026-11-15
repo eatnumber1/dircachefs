@@ -2165,6 +2165,55 @@ class QuotaCommandTest(Fixture):
         self.assertIn("dashboard_lanes", err_output)
         self.assertIn("claude_usage.py", err_output)
 
+    def kept_session(self, resets):
+        """quota.json's rows after a run whose panel draws no session line,
+        when the file held a session row reset at `resets`."""
+        os.makedirs(os.path.dirname(self.env.path("quota.json")),
+                    exist_ok=True)
+        with open(self.env.path("quota.json"), "w", encoding="utf-8") as f:
+            json.dump([{"pool": "Claude session", "used_pct": 27,
+                        "resets": resets}], f)
+        week = CLAUDE_USAGE_FIXTURE.index("Currentweek")
+        self.claude_output = CLAUDE_USAGE_FIXTURE[week:]
+        self.err = io.StringIO()
+        dashboard_lanes.main(
+            ["quota"], stdin=io.StringIO(""), stdout=io.StringIO(),
+            stderr=self.err, env=self.env
+        )
+        with open(self.env.path("quota.json"), encoding="utf-8") as f:
+            return {r["pool"]: r for r in json.load(f)}
+
+    def test_a_kept_row_whose_reset_has_passed_is_dropped(self):
+        # F966: the panel stopped drawing "Current session", and the row
+        # kept from 11-01 was rewritten as current every refresh.
+        rows = self.kept_session("2026-10-01T02:00:00Z")
+        self.assertNotIn("Claude session", rows)
+        self.assertIn("Claude week", rows)
+
+    def test_a_kept_row_whose_reset_is_now_is_dropped(self):
+        self.assertNotIn("Claude session",
+                         self.kept_session("2026-10-17T15:00:00Z"))
+
+    def test_a_kept_row_whose_reset_is_a_second_away_stays(self):
+        rows = self.kept_session("2026-10-17T15:00:01Z")
+        self.assertEqual(rows["Claude session"]["used_pct"], 27)
+
+    def test_a_reset_without_an_offset_is_utc(self):
+        self.assertNotIn("Claude session",
+                         self.kept_session("2026-10-17T15:00:00"))
+        self.assertIn("Claude session",
+                      self.kept_session("2026-10-17T15:00:01"))
+
+    def test_an_unreadable_reset_drops_its_row_and_says_so(self):
+        # A row whose reset cannot be read cannot show its window open:
+        # it is dropped like an ended one, and the run goes on.
+        for resets in ("soon", 123):
+            with self.subTest(resets=resets):
+                rows = self.kept_session(resets)
+                self.assertNotIn("Claude session", rows)
+                self.assertIn("Claude week", rows)
+                self.assertIn("Claude session", self.err.getvalue())
+
     def test_failing_plus_meter_drops_only_its_rows(self):
         self.codex_fail = True
         err = io.StringIO()

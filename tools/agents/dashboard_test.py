@@ -772,6 +772,61 @@ class CollectPoolsTest(Fixture):
         self.assertEqual(pool["used_pct"], 7)
         self.assertIn("quota.json", pool["source"])
 
+    def session_from_quota_file(self, resets, week=None):
+        """The session pool after a refresh whose quota.json, written an
+        hour ago, holds a session row reset at `resets` (and `week`)."""
+        self.write(self.pools_path, pool_toml(
+            dict(name="Claude session", kind="session",
+                 meter="claude_usage", reading="Claude session"),
+            weekly()))
+        rows = [{"pool": "Claude session", "used_pct": 27,
+                 "resets": resets}]
+        if week is not None:
+            rows.append(week)
+        self.write(os.path.join(self.dash, "quota.json"), json.dumps(rows),
+                   age=HOUR)
+        return dashboard.refresh(self.env)
+
+    def session_history(self):
+        path = os.path.join(self.dash, "pools_history.json")
+        with open(path, encoding="utf-8") as f:
+            return [h for h in json.load(f) if h["pool"] == "Claude session"]
+
+    def test_a_reading_whose_reset_precedes_it_is_not_recorded(self):
+        # F966: a row kept in quota.json past its reset took the file's
+        # fresh time and was recorded as the current window.
+        state = self.session_from_quota_file("2026-10-01T02:00:00Z")
+        self.assertIsNone(self.pool(state, "Claude session")["used_pct"])
+        self.assertEqual(self.session_history(), [])
+
+    def test_a_reading_whose_reset_is_its_read_time_is_not_recorded(self):
+        state = self.session_from_quota_file(iso(HOUR))
+        self.assertIsNone(self.pool(state, "Claude session")["used_pct"])
+        self.assertEqual(self.session_history(), [])
+
+    def test_a_reading_whose_reset_follows_it_by_a_second_is_recorded(self):
+        state = self.session_from_quota_file(iso(HOUR - 1))
+        self.assertEqual(self.pool(state, "Claude session")["used_pct"], 27)
+        self.assertEqual(len(self.session_history()), 1)
+
+    def test_an_unreadable_reset_is_no_reading_and_spares_the_rest(self):
+        # A reset that cannot be read cannot show its window open, so the
+        # row is skipped like an ended one; the other pools still read.
+        state = self.session_from_quota_file("soon", week={
+            "pool": "Claude week", "used_pct": 7,
+            "resets": "2026-10-30T08:00:00Z"})
+        self.assertIsNone(self.pool(state, "Claude session")["used_pct"])
+        self.assertEqual(self.pool(state, "Claude week")["used_pct"], 7)
+
+    def test_an_ended_newer_row_gives_way_to_an_older_live_reading(self):
+        # Read at 09:00Z, 02:00 Pacific: the panel's "6:20am" is 13:20Z.
+        self.write(os.path.join(self.runs, "r", "usage.after"),
+                   claude_panel(9, 2), age=3 * HOUR)
+        state = self.session_from_quota_file("2026-10-01T02:00:00Z")
+        pool = self.pool(state, "Claude session")
+        self.assertEqual(pool["used_pct"], 9)
+        self.assertIn("usage.after", pool["source"])
+
     def test_a_reset_time_is_read_against_the_readings_clock(self):
         # Read at 02:00 Pacific, "6:20am" is that morning, 13:20Z. Read
         # against the later clock below it would be the next day's.

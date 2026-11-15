@@ -1,0 +1,100 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_summary=short --test_output=streamed --nocache_test_results //tools/agents:dashboard_test //tools/agents:dashboard_lanes_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-15T04:11:14Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+...................................................................................................................................................................................................................................F.F..F....FF..........................................................
+======================================================================
+FAIL: test_a_kept_row_whose_reset_has_passed_is_dropped (__main__.QuotaCommandTest.test_a_kept_row_whose_reset_has_passed_is_dropped)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/7515/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2190, in test_a_kept_row_whose_reset_has_passed_is_dropped
+    self.assertNotIn("Claude session", rows)
+AssertionError: 'Claude session' unexpectedly found in {'Claude session': {'pool': 'Claude session', 'used_pct': 27, 'resets': '2026-10-01T02:00:00Z'}, 'Claude week': {'pool': 'Claude week', 'used_pct': 57, 'resets': '2026-10-23T08:00:00Z'}, 'Gemini week': {'pool': 'Gemini week', 'used_pct': 58, 'resets': '2026-10-24T03:07:32Z'}, 'Gemini five-hour': {'pool': 'Gemini five-hour', 'used_pct': 44, 'resets': '2026-10-18T03:38:16Z'}, 'agy Claude/GPT week': {'pool': 'agy Claude/GPT week', 'used_pct': 56, 'resets': '2026-10-24T19:55:29Z'}, 'agy Claude/GPT five-hour': {'pool': 'agy Claude/GPT five-hour', 'used_pct': 100, 'resets': '2026-10-18T02:20:58Z'}, 'Gemini 4 Argon week': {'pool': 'Gemini 4 Argon week', 'used_pct': 72, 'resets': '2026-10-24T03:46:13Z'}, 'ChatGPT Plus five-hour': {'pool': 'ChatGPT Plus five-hour', 'used_pct': 12.5, 'resets': '2026-10-17T20:00:00Z'}, 'ChatGPT Plus week': {'pool': 'ChatGPT Plus week', 'used_pct': 34.0, 'resets': '2026-10-24T15:00:00Z'}, 'OpenCode Go five-hour': {'pool': 'OpenCode Go five-hour', 'used_pct': 12.3, 'resets': '2026-10-17T20:00:00Z'}, 'OpenCode Go week': {'pool': 'OpenCode Go week', 'used_pct': 45.6, 'resets': '2026-10-24T15:00:00Z'}, 'OpenCode Go month': {'pool': 'OpenCode Go month', 'used_pct': 78.9, 'resets': '2026-11-01T00:00:00Z'}, 'Cloudflare Workers AI daily': {'pool': 'Cloudflare Workers AI daily', 'used_pct': 25.0, 'resets': '2026-11-03T00:00:00Z'}, 'MiniMax five-hour': {'pool': 'MiniMax five-hour', 'used_pct': 1.0, 'resets': '2026-11-04T08:56:09Z'}, 'MiniMax week': {'pool': 'MiniMax week', 'used_pct': 4.0, 'resets': '2026-11-11T03:56:09Z'}, 'Ollama Pro month': {'pool': 'Ollama Pro month', 'used_pct': 25.0, 'resets': '2026-12-04T17:17:55Z'}, 'Anthropic API credit': {'pool': 'Anthropic API credit', 'used_pct': 12.5, 'resets': '2026-12-10T00:00:00Z', 'starts': '2026-11-07T01:46:14Z'}}
+
+======================================================================
+FAIL: test_a_kept_row_whose_reset_is_now_is_dropped (__main__.QuotaCommandTest.test_a_kept_row_whose_reset_is_now_is_dropped)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/7515/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2194, in test_a_kept_row_whose_reset_is_now_is_dropped
+    self.assertNotIn("Claude session",
+AssertionError: 'Claude session' unexpectedly found in {'Claude session': {'pool': 'Claude session', 'used_pct': 27, 'resets': '2026-10-17T15:00:00Z'}, 'Claude week': {'pool': 'Claude week', 'used_pct': 57, 'resets': '2026-10-23T08:00:00Z'}, 'Gemini week': {'pool': 'Gemini week', 'used_pct': 58, 'resets': '2026-10-24T03:07:32Z'}, 'Gemini five-hour': {'pool': 'Gemini five-hour', 'used_pct': 44, 'resets': '2026-10-18T03:38:16Z'}, 'agy Claude/GPT week': {'pool': 'agy Claude/GPT week', 'used_pct': 56, 'resets': '2026-10-24T19:55:29Z'}, 'agy Claude/GPT five-hour': {'pool': 'agy Claude/GPT five-hour', 'used_pct': 100, 'resets': '2026-10-18T02:20:58Z'}, 'Gemini 4 Argon week': {'pool': 'Gemini 4 Argon week', 'used_pct': 72, 'resets': '2026-10-24T03:46:13Z'}, 'ChatGPT Plus five-hour': {'pool': 'ChatGPT Plus five-hour', 'used_pct': 12.5, 'resets': '2026-10-17T20:00:00Z'}, 'ChatGPT Plus week': {'pool': 'ChatGPT Plus week', 'used_pct': 34.0, 'resets': '2026-10-24T15:00:00Z'}, 'OpenCode Go five-hour': {'pool': 'OpenCode Go five-hour', 'used_pct': 12.3, 'resets': '2026-10-17T20:00:00Z'}, 'OpenCode Go week': {'pool': 'OpenCode Go week', 'used_pct': 45.6, 'resets': '2026-10-24T15:00:00Z'}, 'OpenCode Go month': {'pool': 'OpenCode Go month', 'used_pct': 78.9, 'resets': '2026-11-01T00:00:00Z'}, 'Cloudflare Workers AI daily': {'pool': 'Cloudflare Workers AI daily', 'used_pct': 25.0, 'resets': '2026-11-03T00:00:00Z'}, 'MiniMax five-hour': {'pool': 'MiniMax five-hour', 'used_pct': 1.0, 'resets': '2026-11-04T08:56:09Z'}, 'MiniMax week': {'pool': 'MiniMax week', 'used_pct': 4.0, 'resets': '2026-11-11T03:56:09Z'}, 'Ollama Pro month': {'pool': 'Ollama Pro month', 'used_pct': 25.0, 'resets': '2026-12-04T17:17:55Z'}, 'Anthropic API credit': {'pool': 'Anthropic API credit', 'used_pct': 12.5, 'resets': '2026-12-10T00:00:00Z', 'starts': '2026-11-07T01:46:14Z'}}
+
+======================================================================
+FAIL: test_a_reset_without_an_offset_is_utc (__main__.QuotaCommandTest.test_a_reset_without_an_offset_is_utc)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/7515/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2202, in test_a_reset_without_an_offset_is_utc
+    self.assertNotIn("Claude session",
+AssertionError: 'Claude session' unexpectedly found in {'Claude session': {'pool': 'Claude session', 'used_pct': 27, 'resets': '2026-10-17T15:00:00'}, 'Claude week': {'pool': 'Claude week', 'used_pct': 57, 'resets': '2026-10-23T08:00:00Z'}, 'Gemini week': {'pool': 'Gemini week', 'used_pct': 58, 'resets': '2026-10-24T03:07:32Z'}, 'Gemini five-hour': {'pool': 'Gemini five-hour', 'used_pct': 44, 'resets': '2026-10-18T03:38:16Z'}, 'agy Claude/GPT week': {'pool': 'agy Claude/GPT week', 'used_pct': 56, 'resets': '2026-10-24T19:55:29Z'}, 'agy Claude/GPT five-hour': {'pool': 'agy Claude/GPT five-hour', 'used_pct': 100, 'resets': '2026-10-18T02:20:58Z'}, 'Gemini 4 Argon week': {'pool': 'Gemini 4 Argon week', 'used_pct': 72, 'resets': '2026-10-24T03:46:13Z'}, 'ChatGPT Plus five-hour': {'pool': 'ChatGPT Plus five-hour', 'used_pct': 12.5, 'resets': '2026-10-17T20:00:00Z'}, 'ChatGPT Plus week': {'pool': 'ChatGPT Plus week', 'used_pct': 34.0, 'resets': '2026-10-24T15:00:00Z'}, 'OpenCode Go five-hour': {'pool': 'OpenCode Go five-hour', 'used_pct': 12.3, 'resets': '2026-10-17T20:00:00Z'}, 'OpenCode Go week': {'pool': 'OpenCode Go week', 'used_pct': 45.6, 'resets': '2026-10-24T15:00:00Z'}, 'OpenCode Go month': {'pool': 'OpenCode Go month', 'used_pct': 78.9, 'resets': '2026-11-01T00:00:00Z'}, 'Cloudflare Workers AI daily': {'pool': 'Cloudflare Workers AI daily', 'used_pct': 25.0, 'resets': '2026-11-03T00:00:00Z'}, 'MiniMax five-hour': {'pool': 'MiniMax five-hour', 'used_pct': 1.0, 'resets': '2026-11-04T08:56:09Z'}, 'MiniMax week': {'pool': 'MiniMax week', 'used_pct': 4.0, 'resets': '2026-11-11T03:56:09Z'}, 'Ollama Pro month': {'pool': 'Ollama Pro month', 'used_pct': 25.0, 'resets': '2026-12-04T17:17:55Z'}, 'Anthropic API credit': {'pool': 'Anthropic API credit', 'used_pct': 12.5, 'resets': '2026-12-10T00:00:00Z', 'starts': '2026-11-07T01:46:14Z'}}
+
+======================================================================
+FAIL: test_an_unreadable_reset_drops_its_row_and_says_so (__main__.QuotaCommandTest.test_an_unreadable_reset_drops_its_row_and_says_so) (resets='soon')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/7515/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2213, in test_an_unreadable_reset_drops_its_row_and_says_so
+    self.assertNotIn("Claude session", rows)
+AssertionError: 'Claude session' unexpectedly found in {'Claude session': {'pool': 'Claude session', 'used_pct': 27, 'resets': 'soon'}, 'Claude week': {'pool': 'Claude week', 'used_pct': 57, 'resets': '2026-10-23T08:00:00Z'}, 'Gemini week': {'pool': 'Gemini week', 'used_pct': 58, 'resets': '2026-10-24T03:07:32Z'}, 'Gemini five-hour': {'pool': 'Gemini five-hour', 'used_pct': 44, 'resets': '2026-10-18T03:38:16Z'}, 'agy Claude/GPT week': {'pool': 'agy Claude/GPT week', 'used_pct': 56, 'resets': '2026-10-24T19:55:29Z'}, 'agy Claude/GPT five-hour': {'pool': 'agy Claude/GPT five-hour', 'used_pct': 100, 'resets': '2026-10-18T02:20:58Z'}, 'Gemini 4 Argon week': {'pool': 'Gemini 4 Argon week', 'used_pct': 72, 'resets': '2026-10-24T03:46:13Z'}, 'ChatGPT Plus five-hour': {'pool': 'ChatGPT Plus five-hour', 'used_pct': 12.5, 'resets': '2026-10-17T20:00:00Z'}, 'ChatGPT Plus week': {'pool': 'ChatGPT Plus week', 'used_pct': 34.0, 'resets': '2026-10-24T15:00:00Z'}, 'OpenCode Go five-hour': {'pool': 'OpenCode Go five-hour', 'used_pct': 12.3, 'resets': '2026-10-17T20:00:00Z'}, 'OpenCode Go week': {'pool': 'OpenCode Go week', 'used_pct': 45.6, 'resets': '2026-10-24T15:00:00Z'}, 'OpenCode Go month': {'pool': 'OpenCode Go month', 'used_pct': 78.9, 'resets': '2026-11-01T00:00:00Z'}, 'Cloudflare Workers AI daily': {'pool': 'Cloudflare Workers AI daily', 'used_pct': 25.0, 'resets': '2026-11-03T00:00:00Z'}, 'MiniMax five-hour': {'pool': 'MiniMax five-hour', 'used_pct': 1.0, 'resets': '2026-11-04T08:56:09Z'}, 'MiniMax week': {'pool': 'MiniMax week', 'used_pct': 4.0, 'resets': '2026-11-11T03:56:09Z'}, 'Ollama Pro month': {'pool': 'Ollama Pro month', 'used_pct': 25.0, 'resets': '2026-12-04T17:17:55Z'}, 'Anthropic API credit': {'pool': 'Anthropic API credit', 'used_pct': 12.5, 'resets': '2026-12-10T00:00:00Z', 'starts': '2026-11-07T01:46:14Z'}}
+
+======================================================================
+FAIL: test_an_unreadable_reset_drops_its_row_and_says_so (__main__.QuotaCommandTest.test_an_unreadable_reset_drops_its_row_and_says_so) (resets=123)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/7515/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2213, in test_an_unreadable_reset_drops_its_row_and_says_so
+    self.assertNotIn("Claude session", rows)
+AssertionError: 'Claude session' unexpectedly found in {'Claude session': {'pool': 'Claude session', 'used_pct': 27, 'resets': 123}, 'Claude week': {'pool': 'Claude week', 'used_pct': 57, 'resets': '2026-10-23T08:00:00Z'}, 'Gemini week': {'pool': 'Gemini week', 'used_pct': 58, 'resets': '2026-10-24T03:07:32Z'}, 'Gemini five-hour': {'pool': 'Gemini five-hour', 'used_pct': 44, 'resets': '2026-10-18T03:38:16Z'}, 'agy Claude/GPT week': {'pool': 'agy Claude/GPT week', 'used_pct': 56, 'resets': '2026-10-24T19:55:29Z'}, 'agy Claude/GPT five-hour': {'pool': 'agy Claude/GPT five-hour', 'used_pct': 100, 'resets': '2026-10-18T02:20:58Z'}, 'Gemini 4 Argon week': {'pool': 'Gemini 4 Argon week', 'used_pct': 72, 'resets': '2026-10-24T03:46:13Z'}, 'ChatGPT Plus five-hour': {'pool': 'ChatGPT Plus five-hour', 'used_pct': 12.5, 'resets': '2026-10-17T20:00:00Z'}, 'ChatGPT Plus week': {'pool': 'ChatGPT Plus week', 'used_pct': 34.0, 'resets': '2026-10-24T15:00:00Z'}, 'OpenCode Go five-hour': {'pool': 'OpenCode Go five-hour', 'used_pct': 12.3, 'resets': '2026-10-17T20:00:00Z'}, 'OpenCode Go week': {'pool': 'OpenCode Go week', 'used_pct': 45.6, 'resets': '2026-10-24T15:00:00Z'}, 'OpenCode Go month': {'pool': 'OpenCode Go month', 'used_pct': 78.9, 'resets': '2026-11-01T00:00:00Z'}, 'Cloudflare Workers AI daily': {'pool': 'Cloudflare Workers AI daily', 'used_pct': 25.0, 'resets': '2026-11-03T00:00:00Z'}, 'MiniMax five-hour': {'pool': 'MiniMax five-hour', 'used_pct': 1.0, 'resets': '2026-11-04T08:56:09Z'}, 'MiniMax week': {'pool': 'MiniMax week', 'used_pct': 4.0, 'resets': '2026-11-11T03:56:09Z'}, 'Ollama Pro month': {'pool': 'Ollama Pro month', 'used_pct': 25.0, 'resets': '2026-12-04T17:17:55Z'}, 'Anthropic API credit': {'pool': 'Anthropic API credit', 'used_pct': 12.5, 'resets': '2026-12-10T00:00:00Z', 'starts': '2026-11-07T01:46:14Z'}}
+
+----------------------------------------------------------------------
+Ran 296 tests in 7.545s
+
+FAILED (failures=5)
+FAIL: //tools/agents:dashboard_lanes_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_test/test.log)
+.....................................................FF.......FE...............................................................................................................................................................................................................................................................................................................................................................................................................................
+======================================================================
+ERROR: test_an_unreadable_reset_is_no_reading_and_spares_the_rest (__main__.CollectPoolsTest.test_an_unreadable_reset_is_no_reading_and_spares_the_rest)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/7517/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 818, in test_an_unreadable_reset_is_no_reading_and_spares_the_rest
+    self.assertIsNone(self.pool(state, "Claude session")["used_pct"])
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/7517/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 312, in pool
+    return {p["name"]: p for p in state["pools"]}[name]
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+KeyError: 'Claude session'
+
+======================================================================
+FAIL: test_a_reading_whose_reset_is_its_read_time_is_not_recorded (__main__.CollectPoolsTest.test_a_reading_whose_reset_is_its_read_time_is_not_recorded)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/7517/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 804, in test_a_reading_whose_reset_is_its_read_time_is_not_recorded
+    self.assertIsNone(self.pool(state, "Claude session")["used_pct"])
+AssertionError: 27 is not None
+
+======================================================================
+FAIL: test_a_reading_whose_reset_precedes_it_is_not_recorded (__main__.CollectPoolsTest.test_a_reading_whose_reset_precedes_it_is_not_recorded)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/7517/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 799, in test_a_reading_whose_reset_precedes_it_is_not_recorded
+    self.assertIsNone(self.pool(state, "Claude session")["used_pct"])
+AssertionError: 27 is not None
+
+======================================================================
+FAIL: test_an_ended_newer_row_gives_way_to_an_older_live_reading (__main__.CollectPoolsTest.test_an_ended_newer_row_gives_way_to_an_older_live_reading)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/7517/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 827, in test_an_ended_newer_row_gives_way_to_an_older_live_reading
+    self.assertEqual(pool["used_pct"], 9)
+AssertionError: 27 != 9
+
+----------------------------------------------------------------------
+Ran 479 tests in 2.227s
+
+FAILED (failures=3, errors=1)
+FAIL: //tools/agents:dashboard_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_test/test.log)
+//tools/agents:dashboard_lanes_test                                      FAILED in 8.1s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_test/test.log
+//tools/agents:dashboard_test                                            FAILED in 3.0s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_test/test.log
+
+Executed 2 out of 2 tests: 2 fail locally.
