@@ -145,3 +145,50 @@ Error: Invariant CeilingSafe is violated.
 The safety this gives is conditional on the measured bound holding; the
 model does not treat a calibration as a provider guarantee, and it has no
 window reset (the ledger model above has).
+
+## Release after the lag (`admission_reservation_release.tla`, F983)
+
+On 2026-11-15 the Claude week had no measured coverage, so every completed
+Claude job's charge was held to the window's end, Friday: the meter counted
+the jobs' spend and the 38 held charges counted it again (49.03 points
+against a meter of 45), and from 04:44 PST every Claude turn was refused for
+six hours, Main's subagents included (Main 491). This model adds what the
+two above leave out: coordinators whose own turns go through admission,
+paused coordinators, and a liveness property.
+
+Each coordinator asks for a turn (`Request`), is admitted when the meter,
+every outstanding charge, the quota held for paused coordinators' waiting
+turns and the turn's envelope fit the ceiling (`Reserve`, as in
+`admission.reserved_decision`), and completes (`Complete`). `Age(t)` is the
+bounded lag passing after turn t completed; a meter reading after it counts
+t's spend (`ReadMeter`, the environment assumption of the coverage model).
+`Release = "hold"` is the rule of 2026-11-15 for a pool with no measured
+coverage; `"lag"` releases the aged turns' charges at that reading.
+`HoldPaused` holds quota for a paused coordinator's waiting turn, which no
+drainer takes. There is one window and no reset: the week outlasts the
+incident, so a hold to the reset is a hold forever here.
+
+`CeilingSafe` bounds the admitted spend by the ceiling. `FitTurnAdmitted`
+says that a waiting turn of a coordinator that is not paused is admitted,
+or stops fitting (the spend so far plus its envelope passes the ceiling)
+because other turns spent the room. The cells are two coordinators of
+three turns each, an envelope of 2 for a spend of 1 under a ceiling of 5:
+`MC_admission_reservation_release.cfg`, and `_paused` with c2 paused and no
+quota held for it; both pass. Tonight's rule fails first, the known bug
+`hold`: after two turns the meter is 2 and the held charges 4, so a turn
+that fits the spend (2 + 2 <= 5) is refused forever:
+
+```capture=docs/plan/notes/f983-release-completed-charges/captures/model-hold-counterexample.log
+Error: Temporal properties were violated.
+```
+
+The known bug `paused_hold` holds 2 points for paused c2's waiting turn;
+c1's third turn fits the spend but not the hold:
+
+```capture=docs/plan/notes/f983-release-completed-charges/captures/model-paused_hold-counterexample.log
+Error: Temporal properties were violated.
+```
+
+The release is safe only if the lag bound holds: a reading taken the lag
+after a turn completed must count that turn's spend. The lag is abstract
+here; production's bound is in `tools/agents/admission_reservations.py`.

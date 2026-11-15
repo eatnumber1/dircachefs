@@ -213,6 +213,33 @@ tlc_test(
     for suffix in ["", "_zero", "_unit", "_unknown", "_unknown_zero"]
 ]
 
+# F983 (Main 491): completed charges released after the meter's lag, and
+# coordinators whose own turns go through admission.
+[
+    tlc_test(
+        name = "admission_reservation_release%s_test" % suffix,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_admission_reservation_release%s.cfg" % suffix,
+        spec = "admission_reservation_release.tla",
+    )
+    for suffix in ["", "_paused"]
+]
+
+[
+    tlc_test(
+        name = "known_bug_admission_release_%s_test" % mutation,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/admission_release_%s.cfg" % mutation,
+        spec = "admission_reservation_release.tla",
+        expect_violation = "Temporal properties were violated",
+    )
+    for mutation in ["hold", "paused_hold"]
+]
+
 tlc_test(
     name = "known_bug_admission_reservation_newer_test",
     resources = "small",
