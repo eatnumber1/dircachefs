@@ -142,11 +142,13 @@ absl::Status CheckWorker(const Event &event, const SyncCase &spec) {
 
 // Arm C's commit runs in the btrfs-transacti kthread
 // (fs/btrfs/disk-io.c:1592, transaction_kthread, Linux v6.18), so its
-// metadata and barrier bios carry that comm. Every other kthread bio is
+// metadata and barrier bios carry that comm; no other filesystem has that
+// kthread and no other arm may see it. Every other kthread bio is
 // background work the sync point did not issue.
 absl::Status CheckKthreadBio(const Event &event, const SyncCase &spec) {
   if (absl::StrContains(event.payload, "[btrfs-transacti]")) {
-    if (spec.arm != SyncArm::kCommit) {
+    if (spec.filesystem != SyncFilesystem::kBtrfs ||
+        spec.arm != SyncArm::kCommit) {
       return FailedPreconditionErrorBuilder() << "background kthread";
     }
     return absl::OkStatus();
@@ -354,7 +356,7 @@ absl::Status CheckXfs(const SyncCounts &counts) {
 //   commit runs in the btrfs-transacti kthread: one full commit, no log-tree
 //   sync, one preflush and one FUA barrier of the superblock write
 //   (fs/btrfs/transaction.c:2541, btrfs_commit_transaction;
-//   fs/btrfs/disk-io.c:4001, write_all_supers).
+//   fs/btrfs/disk-io.c:4002, write_all_supers).
 absl::Status CheckBtrfs(const SyncCase &spec, const SyncCounts &counts) {
   if (counts.transaction_events != counts.full_commits) {
     return FailedPreconditionErrorBuilder()
@@ -474,6 +476,13 @@ absl::StatusOr<SyncBio> ParseSyncBio(std::string_view payload) {
 }
 
 absl::Status CheckSyncCounts(const SyncCase &spec, const SyncCounts &counts) {
+  // The commit arm issues the btrfs BTRFS_IOC_* pair
+  // (sync_point_cost_test.cc:ArmsFor selects it for btrfs only): a kCommit
+  // spec on another filesystem is a caller bug, not a count to judge.
+  if (spec.arm == SyncArm::kCommit &&
+      spec.filesystem != SyncFilesystem::kBtrfs) {
+    return FailedPreconditionErrorBuilder() << "commit arm is btrfs-only";
+  }
   uint64_t pages = spec.arm == SyncArm::kSyncfs ? spec.client_pages : 0;
   if (counts.pages != pages ||
       counts.bios.data_sectors != kSectorsPerPage * pages) {
