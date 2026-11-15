@@ -21,5 +21,5 @@ result served from Bazel's cache does not print, and no target line says
 | `reset-boundary-model.log`, `reset-boundary-counterexample.log` | the model admits a fit job across a reset; the production before F966, as a known bug, fails it | ae64ade97 |
 | `reset-boundary-red.log`, `reset-boundary-green.log` | a meter reset less than a window ago is a new window | 80e0cc1c8, c46cecc01 |
 | `retired-window-red.log`, `retired-window-green.log` | a window its meter stopped reporting is gone, not stale | 0a6199dc1, b19552488 |
-| `fold-carbon-red.log`, `fold-carbon-green.log` | a new window is read now, under the ledger's lock (Carbon's review) | c5f9c9e19, 38cae4e10 |
-| `stale-meter-model.log`, `stale-meter-counterexample.log` | a meter unread for a whole window refuses; the pre-review model (Hamming, F966 B2) fails it | 6621967fb |
+| `fold-carbon-red.log`, `fold-carbon-green.log` | a new window is read now, under the ledger's lock (Carbon's review) | c5f9c9e19, caf42a2b9 |
+| `stale-meter-model.log`, `stale-meter-counterexample.log` | a meter unread for a whole window refuses; the pre-review model (Hamming, F966 B2) fails it | d4ebf4da2 |
