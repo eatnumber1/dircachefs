@@ -180,10 +180,9 @@ SCREEN_PARENT = "F158"
 
 
 def is_screen(argv):
-    """Whether foreman's `argv` is a unit of Knuth's screens."""
-    return any(a == "--parent=" + SCREEN_PARENT
-               or (a == "--parent" and argv[i + 1:i + 2] == [SCREEN_PARENT])
-               for i, a in enumerate(argv))
+    """Whether foreman's `argv` is a unit of Knuth's screens: its last
+    --parent, as argparse reads it, is SCREEN_PARENT."""
+    return flag_values(argv, ("--parent",))[-1:] == [SCREEN_PARENT]
 
 
 def running_models(proc_root, exclude, screens_only=False):
@@ -438,7 +437,8 @@ def pace_refusal(pool, history, job, now):
 
 def chained_pools(chains, pools):
     """The names of the pools some entry of `chains` (a model_chain.Chains)
-    draws, deciding or not: the pools pace_refusal paces (F976)."""
+    draws, deciding or not: the pools pace_refusal paces and screen_refusal
+    leaves alone (F976)."""
     entries = {model for role in chains.roles.values()
                for model in role.models + role.non_deciding}
     return {pool["name"] for model in entries
@@ -447,32 +447,36 @@ def chained_pools(chains, pools):
 
 def mark_chained(pools, chains_path, stderr):
     """Sets each pool's `chained` from the chain file at `chains_path`. A
-    file that cannot be read sets none, so every pool is paced: no answer
-    about the chains is no exemption."""
+    file that cannot be read sets none, so neither exemption applies: every
+    pool is paced and held to one screen at a time, since no answer about
+    the chains is no exemption."""
     try:
         drawn = chained_pools(model_chain.load_chains(chains_path), pools)
     except model_chain.ChainError as error:
         print("admission: cannot read the chain file (%s); every pool is "
-              "paced" % error, file=stderr)
+              "paced and held to one screen at a time" % error, file=stderr)
         return
     for pool in pools:
         pool["chained"] = pool["name"] in drawn
 
 
 def screen_refusal(pool, job):
-    """The reason a screen already runs on `pool`, a pool no chain draws,
-    or None (F976; russ, 2026-11-15, Main 466: one screen at a time per
-    pool). `job["running_screens"]` are the screens' foremen now
-    (running_models with screens_only). Admission is not told whether the
-    job it judges is a screen; on a pool no chain draws, the jobs are the
-    screens, so any job there waits for the screen that runs."""
-    if pool.get("chained") is not False:
+    """The reason a screen already runs on `pool`, a pool no chain draws
+    or one whose chains are unknown, or None (F976; russ, 2026-11-15, Main
+    466: one screen at a time per pool). `job["running_screens"]` are the
+    screens' foremen now (running_models with screens_only). Admission is
+    not told whether the job it judges is a screen; on a pool no chain
+    draws, the jobs are the screens, so any job there waits for the
+    screen that runs. Only a pool a chain is known to draw is exempt."""
+    if pool.get("chained") is True:
         return None
+    why = ("which no chain draws" if pool.get("chained") is False
+           else "whose chains are unknown")
     for entries in job.get("running_screens", ()):
         if any(pool in pools_of(entry, [pool]) for entry in entries):
-            return ("a screen already runs on %s, which no chain draws: one "
-                    "screen at a time per pool (russ, 2026-11-15): refused"
-                    % pool["name"])
+            return ("a screen already runs on %s, %s: one screen at a time "
+                    "per pool (russ, 2026-11-15): refused"
+                    % (pool["name"], why))
     return None
 
 
@@ -1160,7 +1164,8 @@ def _check_flags(check):
                        "model_chain.py)")
     check.add_argument("--chains", default=None,
                        help="the chain file whose entries' pools are paced "
-                       "(default: as model_chain.py)")
+                       "and not held to one screen at a time; unreadable, "
+                       "every pool is both (default: as model_chain.py)")
     check.add_argument("--turn", choices=("cold", "warm"), default=None,
                        help="the job is a coordinator's turn, warm inside "
                        "its cache lease or cold: the default --job-kind")
