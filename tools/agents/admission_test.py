@@ -1405,6 +1405,37 @@ class PickViewTest(unittest.TestCase):
         self.view("max/opus", body=body)
         self.assertEqual(body, self.HELD)
 
+    # F966 meets F965 (Hamming's seat f966j): the pick must judge the
+    # windows check judges, or it ranks last every entry check admits.
+
+    def test_a_window_its_meter_stopped_reporting_is_not_weighed(self):
+        pools = [weekly("Gone week", providers=["claude"], meter="m"),
+                 weekly(providers=["claude"], meter="m")]
+        gone = (NOW - datetime.timedelta(days=7)).strftime(
+            "%Y-%m-%dT%H:%M:%SZ")
+        view = admission.pick_view(
+            "max/opus", pools,
+            [reading("Gone week", 14 * 24, 30, resets=gone),
+             reading("Claude week", 1, 50)], self.EMPTY, None, [], NOW)
+        self.assertEqual((view["refused"], view["window_end"]),
+                         (None, RESETS))
+
+    def new_window(self, hours_ago, reset_hours_ago):
+        reset = NOW - datetime.timedelta(hours=reset_hours_ago)
+        return admission.pick_view(
+            "max/opus", self.POOLS,
+            [reading("Claude week", hours_ago, 80, resets=reset.strftime(
+                "%Y-%m-%dT%H:%M:%SZ"))], self.EMPTY, None, [], NOW), reset
+
+    def test_a_window_reset_less_than_a_window_ago_is_not_refused(self):
+        view, reset = self.new_window(30, 24)
+        self.assertIsNone(view["refused"])
+
+    def test_the_window_end_after_a_reset_is_the_new_windows(self):
+        view, reset = self.new_window(1, 0.5)
+        self.assertEqual(view["window_end"], (
+            reset + datetime.timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+
 
 class MarkTest(unittest.TestCase):
     """A model whose provider the model_chain marks exhausted is refused,
