@@ -411,17 +411,17 @@ absl::StatusOr<Result> Measure(const SyncCase &spec) {
     // fs/btrfs/transaction.c:1968, btrfs_commit_transaction_async, Linux
     // v6.18); BTRFS_IOC_WAIT_SYNC waits for that transid
     // (fs/btrfs/ioctl.c:3121, btrfs_ioctl_wait_sync;
-    // fs/btrfs/transaction.c:993, btrfs_wait_for_commit). With no running
+    // fs/btrfs/transaction.c:995, btrfs_wait_for_commit). With no running
     // transaction START_SYNC returns the last committed transid, WAIT_SYNC
     // returns immediately, and the zero-commit window fails closed in
     // sync_point_counts.cc:CheckBtrfs.
     uint64_t transid = 0;
     RETURN_IF_ERROR(
         backing::Ioctl(work.root, BTRFS_IOC_START_SYNC, &transid).status())
-        << "START_SYNC transid=" << transid;
+        << "while starting btrfs sync";
     RETURN_IF_ERROR(
         backing::Ioctl(work.root, BTRFS_IOC_WAIT_SYNC, &transid).status())
-        << "WAIT_SYNC transid=" << transid;
+        << "while waiting for btrfs transid " << transid;
   } else {
     for (size_t i = 0; i < work.directories.size(); ++i) {
       RETURN_IF_ERROR(backing::Fsync(work.directories[i]));
@@ -522,8 +522,9 @@ std::vector<SyncArm> ArmsFor(SyncFilesystem filesystem) {
   return {SyncArm::kFsync, SyncArm::kSyncfs};
 }
 
-// The cell's name in the deferred-failure list: the same words the SYNC_SKIP
-// line prints.
+// The cell's name in the deferred-failure list: "btrfs N=10000 creates
+// arm=A" -- the SYNC_SKIP line's values without the "fs=" and "case="
+// names.
 std::string CellName(const SyncCase &spec) {
   return absl::StrCat(
       FilesystemName(spec.filesystem), " N=", spec.directories,
@@ -536,7 +537,7 @@ std::string CellName(const SyncCase &spec) {
 // on btrfs) must not hide the other arms' measurements. The test still fails
 // below, so this weakens nothing: every skipped cell is named in the failure.
 absl::Status RunOrSkip(const SyncCase &spec, const absl::Status &status,
-                       std::vector<std::string> *skipped) {
+                       std::vector<std::string> &skipped) {
   if (!absl::IsFailedPrecondition(status)) {
     RETURN_IF_ERROR(status);
     return absl::OkStatus();
@@ -545,7 +546,7 @@ absl::Status RunOrSkip(const SyncCase &spec, const absl::Status &status,
                FilesystemName(spec.filesystem), spec.directories,
                spec.unlink_rename ? "creates-unlink-rename" : "creates",
                ArmName(spec.arm), status.ToString());
-  skipped->push_back(CellName(spec));
+  skipped.push_back(CellName(spec));
   return absl::OkStatus();
 }
 
@@ -562,7 +563,7 @@ absl::Status RunMatrix() {
                         .client_pages = kClientPages,
                         .arm = arm,
                         .unlink_rename = unlink_rename};
-          RETURN_IF_ERROR(RunOrSkip(spec, RunCase(spec), &skipped));
+          RETURN_IF_ERROR(RunOrSkip(spec, RunCase(spec), skipped));
         }
       }
     }
