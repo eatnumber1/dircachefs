@@ -29,6 +29,7 @@
 #include <sys/syscall.h>
 #include <sys/syslog.h>
 #include <sys/types.h>
+#include <sys/uio.h>
 #include <sys/utsname.h>
 #include <sys/xattr.h>
 #include <syslog.h>
@@ -418,6 +419,15 @@ absl::StatusOr<size_t> read(const FileDescriptor &fd, void *buf, size_t count) {
   const ssize_t n = ::read(FdAccess::Get(fd), buf, count);
   if (n == -1) {
     return ErrnoToStatus(errno, absl::StrCat("read(", FdAccess::Get(fd), ")"));
+  }
+  return static_cast<size_t>(n);
+}
+
+absl::StatusOr<size_t> readv(const FileDescriptor &fd, const struct iovec *iov,
+                             int iovcnt) {
+  const ssize_t n = ::readv(FdAccess::Get(fd), iov, iovcnt);
+  if (n == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("readv(", FdAccess::Get(fd), ")"));
   }
   return static_cast<size_t>(n);
 }
@@ -940,6 +950,16 @@ absl::StatusOr<size_t> write(const FileDescriptor &fd, const void *buf,
   ssize_t nbytes = ::write(FdAccess::Get(fd), buf, count);
   if (nbytes == -1) {
     return ErrnoToStatus(errno, "write");
+  }
+  return nbytes;
+}
+
+absl::StatusOr<size_t> writev(const FileDescriptor &fd,
+                              const struct iovec *iov, int iovcnt) {
+  ssize_t nbytes = ::writev(FdAccess::Get(fd), iov, iovcnt);
+  if (nbytes == -1) {
+    return ErrnoToStatus(errno,
+                         absl::StrCat("writev(", FdAccess::Get(fd), ")"));
   }
   return nbytes;
 }

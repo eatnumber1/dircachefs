@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include <fcntl.h>
 #include <sys/stat.h>
-#include <sys/syscall.h>
 #include <sys/sysmacros.h>
 #include <sys/uio.h>
-#include <unistd.h>
 
 #include <cerrno>
 #include <cstdint>
@@ -23,6 +21,7 @@
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/status.h"
+#include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/process.h"
@@ -266,11 +265,12 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
   const auto ballast_mix = [&]() {
     ASSERT_OK_AND_ASSIGN(
         auto fd, dcfs::backing::Openat(dcfs::DirFd::Cwd(), ballast, O_RDWR));
-    const int raw = dcfs::testonly::DescriptorNumber(fd);
     struct iovec in = {scratch.data(), scratch.size()};
     struct iovec out = {page.data(), page.size()};
-    EXPECT_EQ(syscall(SYS_readv, raw, &in, 1), 4096L);
-    EXPECT_EQ(syscall(SYS_writev, raw, &out, 1), 4096L);
+    ASSERT_OK_AND_ASSIGN(auto got, dcfs::syscalls::readv(fd, &in, 1));
+    EXPECT_EQ(got, 4096u);
+    ASSERT_OK_AND_ASSIGN(auto put, dcfs::syscalls::writev(fd, &out, 1));
+    EXPECT_EQ(put, 4096u);
     ASSERT_OK_AND_ASSIGN(
         auto n, dcfs::backing::Pread(fd, scratch.data(), scratch.size(), 0));
     ASSERT_EQ(n, scratch.size());
@@ -311,10 +311,10 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
       // A read on the O_WRONLY fd fails with EBADF. The meter still counts the
       // returned call: count + 1 with zero bytes (vfs_add's max(ret, 0)), so a
       // failed read is a read that moved nothing, not a read that is skipped.
-      const long r = syscall(SYS_read, dcfs::testonly::DescriptorNumber(fd),
-                             scratch.data(), page.size());
-      ASSERT_EQ(r, -1);
-      ASSERT_EQ(errno, EBADF);
+      ASSERT_EQ(dcfs::StatusToErrno(
+                    dcfs::syscalls::read(fd, scratch.data(), page.size())
+                        .status()),
+                EBADF);
     }
     ballast_mix();
     ASSERT_THAT(dcfs::testonly::RunCommand({kHelper, "finish"}), IsOk());

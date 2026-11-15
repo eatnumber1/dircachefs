@@ -18,6 +18,7 @@
 #include <sys/statfs.h>
 #include <sys/syslog.h>
 #include <sys/types.h>
+#include <sys/uio.h>
 #include <syslog.h>
 
 #include <cerrno>
@@ -665,6 +666,34 @@ TEST(SyscallsWrapperTest, ReadOfADirectoryIsAStatus) {
   char buf[16];
   EXPECT_EQ(StatusToErrno(syscalls::read(dir, buf, sizeof(buf)).status()),
             EISDIR);
+}
+
+TEST_F(SyscallsTest, WritevAndReadvRoundTrip) {
+  // writev(2) scatters two buffers into the file, readv(2) gathers them back.
+  std::string first = "hello ";
+  std::string second = "vectored world";
+  std::vector<struct iovec> out = {
+      {first.data(), first.size()}, {second.data(), second.size()}};
+  ASSERT_OK_AND_ASSIGN(size_t written,
+                       syscalls::writev(file_, out.data(), out.size()));
+  EXPECT_EQ(written, first.size() + second.size());
+  ASSERT_OK_AND_ASSIGN(size_t at, syscalls::lseek(file_, 0, SEEK_SET));
+  EXPECT_EQ(at, 0);
+
+  std::string got(first.size() + second.size(), '\0');
+  std::vector<struct iovec> in = {{got.data(), first.size()},
+                                  {got.data() + first.size(), second.size()}};
+  ASSERT_OK_AND_ASSIGN(size_t n, syscalls::readv(file_, in.data(), in.size()));
+  EXPECT_EQ(n, got.size());
+  EXPECT_EQ(got, first + second);
+}
+
+TEST_F(SyscallsTest, ReadvOnAWriteOnlyDescriptorIsAStatus) {
+  ASSERT_OK_AND_ASSIGN(
+      auto write_only,
+      backing::Openat(tmpdir_, "write_only", O_WRONLY | O_CREAT, 0600));
+  EXPECT_EQ(StatusToErrno(syscalls::readv(write_only, nullptr, 0).status()),
+            EBADF);
 }
 
 TEST(SyscallsWrapperTest, SendOnAClosedPeerIsAStatusNotASignal) {

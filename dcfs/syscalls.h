@@ -14,6 +14,7 @@
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
 #include <sys/types.h>
+#include <sys/uio.h>
 #include <sys/utsname.h>
 #include <time.h>
 
@@ -260,6 +261,10 @@ absl::StatusOr<int> inotify_add_watch(const FileDescriptor &fd,
 // are dcfs's own descriptors, which is why this one has such sites.
 absl::StatusOr<size_t> read(const FileDescriptor &fd, void *buf, size_t count);
 
+// readv(2): the bytes read into `iovcnt` iovec's; 0 at the end.
+absl::StatusOr<size_t> readv(const FileDescriptor &fd, const struct iovec *iov,
+                             int iovcnt);
+
 // O_CLOEXEC is unconditionally added.
 absl::StatusOr<FileDescriptor> openat(DirFd dirfd, std::string_view pathname,
                                       int flags = 0, mode_t mode = 0);
@@ -383,6 +388,10 @@ absl::StatusOr<size_t> pwrite(const FileDescriptor &fd, const void *buf,
                               size_t count, off_t offset);
 absl::StatusOr<size_t> write(const FileDescriptor &fd, const void *buf,
                              size_t count);
+
+// writev(2): the bytes written from `iovcnt` iovec's.
+absl::StatusOr<size_t> writev(const FileDescriptor &fd,
+                              const struct iovec *iov, int iovcnt);
 
 // mount(2) and umount2(2). Null `source`, `fstype` and `data` are allowed.
 absl::Status mount(const char *source, std::string_view target,
