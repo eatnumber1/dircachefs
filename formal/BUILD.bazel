@@ -233,7 +233,7 @@ tlc_test(
         spec = "MC_admission_quota_reference.tla",
         srcs = ["admission_quota_reference.tla"],
     )
-    for suffix in ["", "_zero", "_unit", "_routes", "_scarce"]
+    for suffix in ["", "_zero", "_unit", "_routes", "_scarce", "_stage"]
 ]
 
 [

@@ -41,4 +41,23 @@ RouteWindows == [pool \in RoutePools |-> FixtureWindow]
 RouteCeiling == [pool \in RoutePools |-> 1]
 RouteSlots == [pool \in RoutePools |-> 1]
 RoutePriority == [job \in RouteJobs |-> 3]
+(* F970: two jobs of one priority that conflict, one nearer landing, and  *)
+(* an urgent one of a higher priority but the farthest stage.             *)
+StageJobs == {"urgent", "near", "far"}
+StagePools == {"turn"}
+StageArrival == [job \in StageJobs |-> 0]
+StageEligible == [job \in StageJobs |-> StagePools]
+StageDepends == [job \in StageJobs |-> {}]
+StageDuration == [job \in StageJobs |-> 1]
+StageCost == [job \in StageJobs |-> [pool \in StagePools |-> 1]]
+StageWindows == [pool \in StagePools |-> FixtureWindow]
+StageCeiling == [pool \in StagePools |-> 2]
+StageSlots == [pool \in StagePools |-> 1]
+StagePriority == [job \in StageJobs |->
+    IF job = "urgent" THEN 2 ELSE 3]
+StageOf(job) == CASE job = "near" -> 1 [] job = "far" -> 4 [] OTHER -> 5
+(* The fixture's outcome, independent of Utility: the urgent job and the  *)
+(* one nearer landing run, and the quota left for neither is the far one. *)
+NearerLandingFirst == now = Horizon =>
+    /\ starts["urgent"] >= 0 /\ starts["near"] >= 0 /\ starts["far"] = -1
 =======================================================================
