@@ -1453,10 +1453,17 @@ window's end with no new reading. A window's length is the pool's
 `window_seconds`, else its kind's (a session five hours, daily one day,
 weekly seven days). A meter whose reset is a whole window or more ago, or
 whose window has no known length (a monthly pool), is no answer for a new
-dispatch: admission needs a new reading, not an unreserved launch. A job
-running across the reset spends in the new window beyond what the ledger
-holds for it, a gap the reservation-ledger model names (spend after reset
-needs a streaming-cost model).
+dispatch: admission needs a new reading, not an unreserved launch. A pool
+whose meter stopped reporting its window is gone, not stale (F966, Main
+449): when its last reading's window has ended and a pool of the same
+`meter` was read after that, admission leaves it out, so it neither refuses
+nor is charged (Claude Code's five-hour window after 2026-11-01; agy's Argon
+week). A reading whose reset is not after its read time is no reading.
+`quota` likewise drops the kept row of a Claude or agy window once that
+meter reads other windows without it; a meter that read nothing keeps its
+rows. A job running across the reset spends in the new window beyond what
+the ledger holds for it, a gap the reservation-ledger model names (spend
+after reset needs a streaming-cost model).
 
 `reservation-report` reconciles expired windows and prints JSON containing
 the last meter observations, `accounted_points`, current reservations and

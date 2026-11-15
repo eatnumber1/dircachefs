@@ -346,6 +346,39 @@ def new_window_readings(pools, history, now):
     return history + added
 
 
+def retired_pools(pools, history, now):
+    """The names of the pools whose meter stopped reporting their window
+    (F966, Main 449): the window of the pool's last reading ended, and a
+    pool of the same meter was read after it ended. Such a window is gone,
+    not stale. A row whose reset is not after its reading is no reading
+    (the dashboard once rewrote an ended row as fresh), and a row that
+    cannot be read is left for the readers that refuse it.
+    """
+    def readings(name):
+        try:
+            return [(parse_time(row["when"]), parse_time(row["resets"]))
+                    for row in pool_readings(history, name)
+                    if parse_time(row["when"]) <= now
+                    and parse_time(row["resets"]) > parse_time(row["when"])]
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return None
+    retired = set()
+    for pool in pools:
+        meter = pool.get("meter")
+        mine = readings(pool["name"]) if meter else None
+        if not mine or mine[-1][1] > now:
+            continue
+        ended = mine[-1][1]
+        for other in pools:
+            if other is pool or other.get("meter") != meter:
+                continue
+            theirs = readings(other["name"])
+            if theirs and any(when > ended for when, _ in theirs):
+                retired.add(pool["name"])
+                break
+    return retired
+
+
 def pool_readings(history, pool):
     """The readings of `pool`, oldest first."""
     rows = [(parse_time(row["when"]), row) for row in history
@@ -1435,6 +1468,8 @@ def _check(args, stdout, stderr):
     mark_chained(pools, model_chain.chains_path(args.chains, os.environ),
                  stderr)
     now = _now(args)
+    retired = retired_pools(pools, history, now)
+    pools = [pool for pool in pools if pool["name"] not in retired]
     history = new_window_readings(pools, history, now)
     job = _check_job(args, pools, cls, now)
     queued += job.pop("queued_from_sessions")

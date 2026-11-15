@@ -1024,6 +1024,25 @@ def read_console_balance(env, runner):
     )
 
 
+# The windows each of these meters reads. A window the meter stopped
+# reporting while it reads others is gone (F966, Main 449: Claude Code's
+# five-hour window, agy's Argon week), so its kept row is dropped.
+CLAUDE_WINDOWS = ("Claude session", "Claude week")
+AGY_WINDOWS = ("Gemini week", "Gemini five-hour", "agy Claude/GPT week",
+               "agy Claude/GPT five-hour", "Gemini 4 Argon week")
+
+
+def drop_unreported(by_pool, windows, rows):
+    """Drops from `by_pool` each of the meter's `windows` its parsed
+    `rows` leave out, when they hold any: a meter that read nothing (a
+    failed or changed panel) keeps its rows."""
+    reported = {r["pool"] for r in rows}
+    if reported:
+        for name in windows:
+            if name not in reported:
+                by_pool.pop(name, None)
+
+
 def window_open(pool, row, now_dt, env):
     """Whether quota row `row` of `pool` may still describe its window.
 
@@ -1068,7 +1087,9 @@ def quota(env):
     claude_parsed = False
     if claude_out is not None:
         try:
-            for r in parse_claude_usage(claude_out, env):
+            rows = parse_claude_usage(claude_out, env)
+            drop_unreported(by_pool, CLAUDE_WINDOWS, rows)
+            for r in rows:
                 if r["pool"] == "Claude week":
                     budget = drop_regressions(budget, r["resets"], env)
                     if not week_reading_ok(budget, r, env):
@@ -1082,7 +1103,9 @@ def quota(env):
 
     if agy_out is not None:
         try:
-            for r in parse_agy_usage(agy_out):
+            rows = parse_agy_usage(agy_out)
+            drop_unreported(by_pool, AGY_WINDOWS, rows)
+            for r in rows:
                 by_pool[r["pool"]] = r
         except (ValueError, KeyError, IndexError) as e:
             env.stderr.write("dashboard_lanes: parse agy: %r\n" % e)
