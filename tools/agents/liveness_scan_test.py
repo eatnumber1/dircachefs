@@ -310,17 +310,16 @@ class DeliveryTest(Fixture):
         [after] = self.found([], "P5")
         self.assertEqual(before.fingerprint, after.fingerprint)
 
-    def test_a_deferral_with_an_old_unread_is_undelivered(self):
-        # The refusals rewrite .deferred, so its age says nothing: the
-        # oldest unread message does.
+    def test_a_deferral_with_an_old_unread_is_not_undelivered(self):
+        # F983 (Main 491): a deferred coordinator waits for admission, a
+        # stated reason the sweep asks again, however old its unread; the
+        # scan sent Corbato 219 notices in six hours about such waits.
         state = self.foreman(unread=[3, 4])
         with open(state + ".deferred", "w", encoding="utf-8") as f:
             json.dump({"reason": "quota", "at": "T9"}, f)
         os.utime(state + ".deferred", (NOW, NOW))
-        later = 4000 + scan.DEFERRED_GRACE + 1
-        [f] = self.found([], "P3", now=later)
-        self.assertIn("%020d" % 3, f.fingerprint)
-        self.assertEqual([], self.found([], "P3", now=later - 2))
+        later = 4000 + 6 * 3600
+        self.assertEqual([], self.found([], "P3", now=later))
 
 
 class DeniedTest(Fixture):
@@ -498,22 +497,18 @@ class ScanTest(Fixture):
                       send=into_inbox, kill=self.killed.append)
         self.assertEqual([LAMPORT], [to for to, _ in self.sent])
 
-    def test_an_old_deferral_is_reported_once_per_oldest_unread(self):
-        later = 4000 + scan.DEFERRED_GRACE + 1
+    def test_a_deferral_whose_sweep_tries_it_sends_no_notice(self):
+        # F983 (Main 491): each sweep's try started a drainer for a moment,
+        # which cleared the P3, so the next scans reported it again.
+        later = 4000 + 6 * 3600
         state = self.foreman(name="foreman-9", unread=[3, 4])
         with open(state + ".deferred", "w", encoding="utf-8") as f:
             json.dump({"reason": "quota", "at": "T9"}, f)
-        for _ in range(2):
+        for _ in range(3):
             self.run_scan([], now=later)
-        self.assertEqual(1, len(self.sent))
-        self.run_scan([], now=later)
-        self.assertEqual(1, len(self.sent))
-        self.foreman(name="foreman-9", unread=[4], marked=[3])
-        with open(state + ".deferred", "w", encoding="utf-8") as f:
-            json.dump({"reason": "quota", "at": "T10"}, f)
-        for _ in range(2):
             self.run_scan([], now=later)
-        self.assertEqual(2, len(self.sent))
+            self.run_scan([drainer(10, state)], now=later)
+        self.assertEqual([], self.sent)
 
     def test_p1_does_not_name_the_unread_in_its_fingerprint(self):
         state = self.foreman(unread=[1])
