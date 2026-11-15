@@ -1401,23 +1401,46 @@ the benchmark checks its cost, and the result goes in a note under
   10,000) and arm B's 8,192 client sectors. A btrfs commit writes back client
   data only under `flushoncommit` (`fs/btrfs/transaction.c:2133`, Linux
   v6.18). So on btrfs the periodic sync point is `BTRFS_IOC_START_SYNC` then
-  `BTRFS_IOC_WAIT_SYNC` on the backing, and a successful commit clears every
-  dirty mark set before the `START_SYNC` call (a later mark may fall in the
-  next transaction, so it stays); ext4 and xfs keep the per-directory
-  `fsync` (1 commit and 1 FUA bio at any `N`). The model gets the btrfs
-  regime in the same change as the code, and the design doc says which
-  filesystems take which arm and why.
+  `BTRFS_IOC_WAIT_SYNC` on the backing (transid T); ext4 and xfs keep the
+  per-directory `fsync` (1 commit and 1 FUA bio at any `N`).
+- **What a commit may clear.** A successful wait for T clears only the marks
+  whose state T commits, under the BeginSync/ClearDirty guards: directory
+  rows (entries and directory attributes) whose mutations finished before the
+  `START_SYNC` call. It does not clear:
+  - a mark set by a mutation still in flight across
+    `btrfs_attach_transaction_barrier` (`fs/btrfs/ioctl.c:3103`, Linux
+    v6.18): that mutation may land in T + 1;
+  - a regular-file row whose cached size or times can depend on data not yet
+    written back. Without `flushoncommit` the commit does not flush delalloc
+    (`fs/btrfs/transaction.c:2133`), so the committed inode item can keep the
+    old `i_size`, and clearing the mark would leave a stale cached size after
+    a power loss (Hamming's 25.28f.2 review, round 1). Such a row stays dirty
+    until that file is made durable by its own `fsync` (or a client's), or by
+    a SYNCFS.
+
+  If either ioctl fails, every mark stays. Arm A has the same regular-file
+  question (a directory `fsync` does not make a file's data or size
+  durable), so the model step states, for every backing regime, which row
+  kinds each sync arm may clear.
 
 Consequences to design and model in the same change (AGENTS.md, "The
 protocol has a model"):
 
-- `docs/design.md`: the periodic sync point and the rule that a mark clears
-  only after its directory's fsync.
+- `docs/design.md`: the periodic sync point, which filesystems take arm A
+  (per-directory `fsync`) and which arm C (btrfs: `BTRFS_IOC_START_SYNC`,
+  then `BTRFS_IOC_WAIT_SYNC`) and why, and the rule that a mark clears only
+  after the step that makes its state durable (above, "What a commit may
+  clear").
 - The TLA+ model: a per-directory durable step (which fsync persists what,
   under each backing regime), ClearDirty guarded by that fsync (SyncDriven and
   the periodic sync, the ClearDirty guards), a failed directory fsync keeping
   the mark (interacting with 25.28d's failed-fsync handling), and a
-  `formal/known_bugs/` variant that clears without the fsync. Trace validation,
+  `formal/known_bugs/` variant that clears without the fsync. A btrfs regime
+  for arm C: a commit of T persists the directory state snapshotted before
+  `START_SYNC` and no unflushed file data; ClearDirty after it clears only
+  what T committed, a failed `START_SYNC` or `WAIT_SYNC` keeps every mark,
+  and a `formal/known_bugs/` variant clears a regular-file row on the
+  commit. Trace validation,
   the fault_power scenarios and the ClockTests follow.
 - The five guest tests that drive the periodic point with `date -s` change
   with it: `fault_ace.sh:188`, `fault_power.sh:430` and `:613`,
@@ -1425,7 +1448,10 @@ protocol has a model"):
 - Test first: a fake backing that records calls shows the periodic sync point
   issues one fsync per dirty directory, clears each only after its fsync
   succeeds, issues no syncfs, and that FUSE_SYNCFS still issues one; a
-  directory whose fsync fails keeps its mark. It fails on the current code.
+  directory whose fsync fails keeps its mark. On a btrfs-regime fake backing,
+  the point issues `START_SYNC` then `WAIT_SYNC` and no directory `fsync`,
+  clears only the marks T committed, and keeps every mark when either ioctl
+  fails. It fails on the current code.
 
 Interacts with 25.28c (the interval clock), 25.28d (a failed fsync poisons
 the cache) and 25.28e (O_SYNC and O_DSYNC opens). Ordering: after 25.28b
