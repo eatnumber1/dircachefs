@@ -107,7 +107,7 @@ def measured_coverage(body, pool, now):
     return evidence
 
 
-# The lag bound of a pool with no coverage entry (F983). Main 491 ruled
+# The lag bound of a pool with no valid coverage entry (F983). Main 491 ruled
 # that a completed charge must not hold its pool to the window's end (on
 # 2026-11-15, 38 held Claude-week charges refused every Claude turn for six
 # hours). The hour is an assumption awaiting Main's confirmation: 60 times
@@ -118,22 +118,25 @@ def measured_coverage(body, pool, now):
 UNMEASURED_LAG_SECONDS = 3600
 UNMEASURED_COVERAGE = {
     "lag_seconds": UNMEASURED_LAG_SECONDS,
-    "source": "assumed: the pool has no coverage entry (F983)",
+    "source": "assumed: no valid coverage entry for the pool (F983)",
 }
 
 
-def release_evidence(body, pool, now):
-    """The lag bound reconcile releases `pool`'s completed charges by.
+# reconcile's measurements when the caller has not read them: an expiry
+# pass, which releases nothing early (Hamming's seat f983b: the passes
+# before pricing would otherwise release at the hour a charge whose pool's
+# measured lag is longer).
+NOT_READ = object()
 
-    UNMEASURED_COVERAGE when no coverage entry names the pool; else the
-    entry if it is valid (measured_coverage), or None, which holds the
-    charge to its reset: an invalid entry may cite a longer lag.
-    """
-    if body is None or (isinstance(body, dict) and body.get("version") == 1
-                        and isinstance(body.get("coverage"), dict)
-                        and pool not in body["coverage"]):
-        return UNMEASURED_COVERAGE
-    return measured_coverage(body, pool, now)
+
+def release_evidence(body, pool, now):
+    """The lag bound reconcile releases `pool`'s completed charges by: its
+    valid coverage entry, else UNMEASURED_COVERAGE (Main 491: a completed
+    charge never holds its pool to the window's end). No file, an
+    unreadable one, one with no coverage key and an invalid entry all get
+    the hour: the dashboard drops an invalid calibration (admission
+    _coverage), so none of them can cite a longer lag."""
+    return measured_coverage(body, pool, now) or UNMEASURED_COVERAGE
 
 
 # Steps of one session further apart than this are separate turns: a turn's
@@ -316,18 +319,18 @@ class Ledger:
                 entry.get("completed_at", entry["created_at"])))
             entry["completed_at"] = ended.isoformat()
 
-    def reconcile(self, now, measurements=None):
-        """Expire charges, or release a completed charge at a same-window
-        reading its pool's lag after completion (release_evidence)."""
+    def reconcile(self, now, measurements=NOT_READ):
+        """Expire charges, or, given the measurements (None: no file),
+        release a completed charge at a same-window reading its pool's lag
+        after completion (release_evidence)."""
         held = set(self.body["reservations"])
         for key, entry in list(self.body["reservations"].items()):
             for pool, charge in list(entry["charges"].items()):
                 if now >= instant(charge["window_end"]):
                     del entry["charges"][pool]
                     continue
-                # None: an invalid coverage entry or measurements file, which
-                # holds the charge to its reset.
-                evidence = release_evidence(measurements, pool, now)
+                evidence = (None if measurements is NOT_READ else
+                            release_evidence(measurements, pool, now))
                 meter = self.body.get("meters", {}).get(pool)
                 ended = entry.get("completed_at")
                 if (evidence is not None and meter is not None and ended

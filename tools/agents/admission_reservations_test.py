@@ -333,6 +333,22 @@ class ReservationTest(unittest.TestCase):
         self.assertEqual(status, 1, why)
         self.assertIn("done", self.report(later)["reservations"])
 
+    def test_an_unreadable_measurements_file_releases_at_the_hour(self):
+        # F983 (Main 491; Hamming's seat f983b): an unreadable file names no
+        # valid lag, so the charge gets the assumed hour, not the reset.
+        week = NOW + datetime.timedelta(days=5)
+        self.meter(90, reset=week)
+        self.assertEqual(self.check("done")[0], 0)
+        self.complete("done", NOW)
+        with open(self.measurements, "w", encoding="utf-8") as stream:
+            stream.write("{not json")
+        later = NOW + datetime.timedelta(hours=1)
+        self.meter(91, reset=week, when=later)
+        status, _, why = self.check("next", "4", now=later, extra=(
+            "--cost-measurements", self.measurements))
+        self.assertEqual((status, why), (0, ""))
+        self.assertEqual(set(self.report(later)["reservations"]), {"next"})
+
     def test_a_zero_length_window_keeps_no_reservation(self):
         with open(self.pools, "a", encoding="utf-8") as stream:
             stream.write("window_seconds = 0\n")

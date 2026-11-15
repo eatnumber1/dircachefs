@@ -30,7 +30,7 @@ lag release, with and without a paused coordinator, passes.
 
 Main 491 ruled that completed charges must never hold a pool to its
 window end; the length of the lag is not ruled. `reconcile` falls back to
-`UNMEASURED_COVERAGE` where no coverage entry names the pool: a
+`UNMEASURED_COVERAGE` where no valid coverage entry names the pool: a
 completed charge releases at a same-window reading an hour after
 completion. The hour is an assumption awaiting Main's confirmation, not
 a measurement (F949 measured the ChatGPT meter's lag at under a minute;
@@ -38,9 +38,22 @@ the dashboard reads about four times an hour). The Claude meters' lag is
 not measured: the ledger's `completed_at` and the history's timestamped
 readings bound it only to the reading interval, about 15 minutes, and
 the meter counts every Claude session, interactive ones included, so a
-step in it cannot be tied to one job's completion. An invalid coverage
-entry (Hamming's seat f983a) holds the charge to its reset, since it may
-cite a longer lag; so does a charge whose job has not completed.
+step in it cannot be tied to one job's completion. A charge whose job
+has not completed is still held to its reset.
+
+Hamming's seat f983a asked that an invalid coverage entry hold its
+charge to the reset, since it may cite a longer lag (aaeba39c1,
+3177a1433). The seat f983b found that this cannot reach production:
+the dashboard drops an invalid calibration (`admission._coverage`), and
+a file with no calibration has no `coverage` key, which the hold rule
+read as invalid, so every pool would have been held to its reset again.
+Main 491's rule wins: every pool without a valid entry, an unreadable
+file included, gets the hour (2043ae16d, and the fix after it), so no
+production case takes the model's `hold` rule for a completed charge.
+The same seat found that the expiry passes before pricing, in `reserve`
+and in `reservation-report` reconciled without the measurements, which
+released at the hour a charge whose pool's measured lag is longer; they
+now release nothing (`admission_reservations.NOT_READ`).
 
 ## Liveness scan (3a)
 
@@ -73,7 +86,9 @@ subtract `.mark`).
 | `captures/model-paused_hold-counterexample.log` | TLC: a paused hold violates it |
 | `captures/release-red.log` | the release test on main's code: refused |
 | `captures/release-green.log` | the same on the fix: OK |
-| `captures/invalid-coverage-red.log` | an invalid coverage entry on the hour fallback: 5 failures; no entry releases |
+| `captures/invalid-coverage-red.log` | f983a's hold for an invalid entry, since reversed: 5 failures |
 | `captures/invalid-coverage-green.log` | the same on the fix: OK |
+| `captures/every-reconcile-red.log` | 7 failures: invalid or absent coverage held to the reset, and an expiry pass released a charge under a three-hour lag |
+| `captures/every-reconcile-green.log` | the same on the fix: OK |
 | `captures/deferred-notice-red.log` | the P3 tests on main's code: 2 failures |
 | `captures/deferred-notice-green.log` | the same on the fix: 83 tests, OK |

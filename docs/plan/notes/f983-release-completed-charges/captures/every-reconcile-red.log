@@ -1,0 +1,72 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast //tools/agents:admission_reservations_test --test_output=streamed --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-15T19:38:13Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+...............FFFFFF................F...........................................
+======================================================================
+FAIL: test_no_valid_coverage_entry_releases_at_the_assumed_hour (__main__.MeasuredCoverageTest.test_no_valid_coverage_entry_releases_at_the_assumed_hour) [no coverage key]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1271/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 977, in test_no_valid_coverage_entry_releases_at_the_assumed_hour
+    self.assertEqual(ledger.reserved("measured"), 0)
+AssertionError: 2 != 0
+
+======================================================================
+FAIL: test_no_valid_coverage_entry_releases_at_the_assumed_hour (__main__.MeasuredCoverageTest.test_no_valid_coverage_entry_releases_at_the_assumed_hour) [empty source]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1271/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 977, in test_no_valid_coverage_entry_releases_at_the_assumed_hour
+    self.assertEqual(ledger.reserved("measured"), 0)
+AssertionError: 2 != 0
+
+======================================================================
+FAIL: test_no_valid_coverage_entry_releases_at_the_assumed_hour (__main__.MeasuredCoverageTest.test_no_valid_coverage_entry_releases_at_the_assumed_hour) [negative lag]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1271/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 977, in test_no_valid_coverage_entry_releases_at_the_assumed_hour
+    self.assertEqual(ledger.reserved("measured"), 0)
+AssertionError: 2 != 0
+
+======================================================================
+FAIL: test_no_valid_coverage_entry_releases_at_the_assumed_hour (__main__.MeasuredCoverageTest.test_no_valid_coverage_entry_releases_at_the_assumed_hour) [boolean lag]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1271/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 977, in test_no_valid_coverage_entry_releases_at_the_assumed_hour
+    self.assertEqual(ledger.reserved("measured"), 0)
+AssertionError: 2 != 0
+
+======================================================================
+FAIL: test_no_valid_coverage_entry_releases_at_the_assumed_hour (__main__.MeasuredCoverageTest.test_no_valid_coverage_entry_releases_at_the_assumed_hour) [future read]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1271/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 977, in test_no_valid_coverage_entry_releases_at_the_assumed_hour
+    self.assertEqual(ledger.reserved("measured"), 0)
+AssertionError: 2 != 0
+
+======================================================================
+FAIL: test_no_valid_coverage_entry_releases_at_the_assumed_hour (__main__.MeasuredCoverageTest.test_no_valid_coverage_entry_releases_at_the_assumed_hour) [version 2]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1271/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 977, in test_no_valid_coverage_entry_releases_at_the_assumed_hour
+    self.assertEqual(ledger.reserved("measured"), 0)
+AssertionError: 2 != 0
+
+======================================================================
+FAIL: test_a_measured_lag_over_the_hour_holds_through_every_reconcile (__main__.ReservationTest.test_a_measured_lag_over_the_hour_holds_through_every_reconcile)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1271/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 334, in test_a_measured_lag_over_the_hour_holds_through_every_reconcile
+    self.assertIn("done", self.report(later)["reservations"])
+AssertionError: 'done' not found in {}
+
+----------------------------------------------------------------------
+Ran 76 tests in 0.789s
+
+FAILED (failures=7)
+FAIL: //tools/agents:admission_reservations_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log)
+//tools/agents:admission_reservations_test                               FAILED in 1.2s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

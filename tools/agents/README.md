@@ -1435,11 +1435,12 @@ work. The deliberately conservative meter-plus-reservations total can
 double-count already reflected spend. For an uncompleted charge this
 artificial scarcity ends at the charge's own recorded window reset. A
 completed charge is released at a same-window reading its pool's lag after
-completion: the measured lag, or, where no coverage entry names the pool,
-an assumed hour (`admission_reservations.UNMEASURED_LAG_SECONDS`, awaiting
-Main's confirmation; F983, Main 491: held to the reset, 38 completed
-Claude-week charges refused every Claude turn for six hours on
-2026-11-15). An invalid coverage entry holds the charge to its reset. Each
+completion: the measured lag, or, where no valid coverage entry names the
+pool, an assumed hour (`admission_reservations.UNMEASURED_LAG_SECONDS`,
+awaiting Main's confirmation; F983, Main 491: held to the reset, 38
+completed Claude-week charges refused every Claude turn for six hours on
+2026-11-15). Only `check`, which reads the measurements, releases; the
+expiry passes before it and in `reservation-report` release nothing. Each
 pool charge expires independently. `window_seconds = 0` declares instantaneous
 opportunities and retains no reservation; it has no ceiling, so admission
 needs no reading for it and only concurrency and marks bind. A pool metered

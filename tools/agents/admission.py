@@ -49,12 +49,14 @@ Metered admission reserves an explicit whole-job envelope under the shared
 lock, or the measured maximum for the pool and job kind. With neither,
 otherwise-fit work is admitted uncharged and records a cost-unbounded event
 (Main 376, 378), never a fictional zero envelope or a median-rate price.
-Unknown provider coverage (Main 374) holds charges until reset; newer meters
-alone do not release them. Cited measured lag plus a recorded completion and
-covering same-window meter permit release. window_seconds = 0 retains no
-charge. The report shows the meter observations, conservative accounted
-points and hold events. The online witness uses supplied pinned
-commitments, not a global route planner.
+A charge is held until its reset unless its job completes; newer meters
+alone do not release it (Main 374). A completed charge is released at a
+same-window meter reading its pool's lag after completion: the cited
+measured lag, else an assumed hour (F983, Main 491; admission_reservations
+UNMEASURED_LAG_SECONDS). window_seconds = 0 retains no charge. The report
+shows the meter observations, conservative accounted points and hold
+events. The online witness uses supplied pinned commitments, not a global
+route planner.
 """
 
 import argparse
