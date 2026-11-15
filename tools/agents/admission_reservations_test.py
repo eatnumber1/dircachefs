@@ -8,6 +8,7 @@ import json
 import os
 import tempfile
 import threading
+import types
 import unittest
 from unittest import mock
 
@@ -569,10 +570,51 @@ class ReservationTest(unittest.TestCase):
         week = datetime.timedelta(days=7)
         self.meter(92, reset=NOW - week + datetime.timedelta(seconds=1),
                    when=NOW - week)
-        # An answer, whatever the ceiling says a second before the end.
+        # A fit job is admitted: the new window is read now, not a week
+        # ago, so it is no stale reading (Hamming, F966 B1).
         status, _, why = self.check("new")
-        self.assertNotEqual(status, admission.NOT_CAPACITY)
-        self.assertNotIn("expired quota window", why)
+        self.assertEqual(status, 0, why)
+
+    def test_a_reset_days_ago_of_a_weekly_window_is_a_fresh_window(self):
+        # A weekly window reset three days ago, with no reading since: the
+        # new window is known now, so a one-day staleness does not refuse it.
+        self.meter(92, reset=NOW - datetime.timedelta(days=3),
+                   when=NOW - datetime.timedelta(days=3, hours=1))
+        status, _, why = self.check("new")
+        self.assertEqual(status, 0, why)
+
+    def test_a_reset_crossed_while_waiting_for_the_lock_is_a_new_window(self):
+        # A live check (no --now) samples the time again once it holds the
+        # ledger's lock; the window that reset meanwhile is a new window
+        # there too, not an expired one (Hamming, F966 B3).
+        self.meter(92, reset=NOW, when=NOW - datetime.timedelta(hours=2))
+        second = datetime.timedelta(seconds=1)
+        # The first sample is before the reset, every later one after it.
+        times = [NOW - second, NOW + second]
+
+        class Clock(datetime.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                del tz
+                return times.pop(0) if len(times) > 1 else times[0]
+
+        clock = types.SimpleNamespace(**vars(datetime))
+        clock.datetime = Clock
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(admission, "datetime", clock):
+            status = admission.main([
+                "check", "--model", "test/model", "--priority", "1",
+                "--pools", self.pools, "--history", self.history,
+                "--reservations", self.ledger,
+                "--availability", os.path.join(self.root, "marks.json"),
+                "--reservation-id", "live", "--reservation-owner", "o",
+                "--cost-bound-points", "2", "--deciding"], out, err)
+        self.assertEqual(status, 0, err.getvalue())
+        charge = self.report(NOW + second)["reservations"]["live"][
+            "charges"]["one"]
+        self.assertEqual(
+            admission_reservations.instant(charge["window_end"]),
+            NOW + datetime.timedelta(days=7))
 
     def test_a_reset_a_window_ago_is_still_no_answer(self):
         # A whole window with no reading: the meter is stale, not reset.
@@ -633,6 +675,30 @@ class ReservationTest(unittest.TestCase):
         self.assertEqual(status, admission.NOT_CAPACITY)
         self.assertIn("expired quota window for gone", why)
 
+    def test_an_unstarted_go_window_is_not_retired(self):
+        # The OpenCode Go meter reports a five-hour window not begun with
+        # no reset, and the dashboard keeps no history row of it: its
+        # absence is not a meter that stopped reporting the window
+        # (Hamming, F966 B4). It stays no answer, never uncharged.
+        with open(self.pools, "w", encoding="utf-8") as stream:
+            stream.write(
+                '[[pool]]\nname = "one"\nkind = "weekly"\n'
+                'meter = "opencode_go"\nproviders = ["test"]\ntarget = 95\n'
+                '[[pool]]\nname = "gone"\nkind = "session"\n'
+                'meter = "opencode_go"\nproviders = ["test"]\n')
+        ended = NOW - datetime.timedelta(days=2)
+        with open(self.history, "w", encoding="utf-8") as stream:
+            json.dump([{"pool": "gone",
+                        "when": (ended - datetime.timedelta(hours=1))
+                        .isoformat(),
+                        "resets": ended.isoformat(), "used_pct": 27},
+                       {"pool": "one", "when": NOW.isoformat(),
+                        "resets": RESET.isoformat(), "used_pct": 10}],
+                      stream)
+        status, _, why = self.check("job")
+        self.assertEqual(status, admission.NOT_CAPACITY)
+        self.assertIn("expired quota window for gone", why)
+
     def test_a_reset_of_a_window_of_unknown_length_is_no_answer(self):
         with open(self.pools, "w", encoding="utf-8") as stream:
             stream.write('[[pool]]\nname = "one"\nkind = "monthly"\n'
@@ -648,6 +714,21 @@ class ReservationTest(unittest.TestCase):
         status, _, why = self.check("bad-window")
         self.assertEqual(status, admission.NOT_CAPACITY)
         self.assertIn("invalid window length", why)
+
+    def test_unrepresentable_window_lengths_are_no_answer_not_a_crash(self):
+        # The window of a reset meter is read before the ledger is: a
+        # length timedelta cannot hold, or not a number of points, must
+        # refuse as no answer there too (Hamming, F966 S1).
+        for seconds in ("1e300", "inf", "nan", "-1"):
+            with self.subTest(seconds=seconds):
+                with open(self.pools, "w", encoding="utf-8") as stream:
+                    stream.write('[[pool]]\nname = "one"\nkind = "weekly"\n'
+                                 'providers = ["test"]\ntarget = 95\n'
+                                 'window_seconds = %s\n' % seconds)
+                self.meter(0, reset=NOW - datetime.timedelta(hours=1),
+                           when=NOW - datetime.timedelta(hours=2))
+                status, _, _ = self.check("bad-window")
+                self.assertEqual(status, admission.NOT_CAPACITY)
 
     def test_a_metered_session_pool_cannot_silently_skip_reservations(self):
         with open(self.pools, "w", encoding="utf-8") as stream:
