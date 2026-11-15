@@ -425,11 +425,11 @@ class BucketTest(unittest.TestCase):
                                 resets="2026-11-15T09:58:37Z")]
         self.ledger = {"reservations": {}}
 
-    def defer(self, entry, at=BNOW):
+    def defer(self, entry, at=BNOW, environ=None):
         return deferred_launch.defer(
             self.dir, ["foreman.py", "--model", entry], "/lane", [entry],
             "admission: pool over its line", [], at,
-            entry_gone=lambda e: False)
+            entry_gone=lambda e: False, environ=environ)
 
     def state(self, keys, now):
         return deferred_launch.bucket_state(
@@ -542,6 +542,24 @@ class BucketTest(unittest.TestCase):
         self.refuse(first, BNOW + 1810)
         self.assertEqual(dict(self.sweep(now=BNOW + 2700)),
                          {first: "unchanged", second: "tried"})
+
+    def test_a_refused_class_1_record_still_goes_before_class_3(self):
+        # Hamming (F974 Opus seat, F875): the refused records' rotation is
+        # within a class; a class 3 record refused before a class 1 one
+        # on the same view does not take the class 1 record's turn.
+        low = self.defer(OPUS, at=BNOW, environ={"DCFS_COORDINATOR": "nobody"})
+        high = self.defer("agy/gpt-6", at=BNOW + 1,
+                          environ={"DCFS_COORDINATOR": "gray"})
+        self.assertEqual(self.sweep(now=BNOW + 10),
+                         [(high, "tried"), (low, "waits")])
+        self.refuse(high, BNOW + 20)
+        self.assertEqual(dict(self.sweep(now=BNOW + 900)),
+                         {high: "unchanged", low: "tried"})
+        self.refuse(low, BNOW + 910)
+        for at in (1800, 2700, 3600):
+            self.assertEqual(dict(self.sweep(now=BNOW + at)),
+                             {high: "tried", low: "unchanged"}, at)
+            self.refuse(high, BNOW + at + 10)
 
     # Hamming (F974 2): admission's answer changes with time where the
     # readings and the charges do not; the state holds what it changes on.
