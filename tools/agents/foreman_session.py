@@ -1398,10 +1398,13 @@ class Turn:
                                     self.acknowledge(result, on_read, feed)
                                 if feed is not None:
                                     self.stream_event(feed, event)
-                            # A CLI may close its stdout and write its error
-                            # after, so the error is read once the CLI has
-                            # exited.
-                            cli.wait()
+                        # A CLI may close its stdout and write its error
+                        # after, so the error is read once the CLI has
+                        # exited. The record is closed by then (it is the
+                        # CLI's stdout), and the end mark is appended after.
+                        cli.wait()
+                        with open(self.files.turns, "a",
+                                  encoding="utf-8") as record:
                             record.write(turn_mark(
                                 "end", returncode=cli.returncode, **origin))
                     except BaseException:
