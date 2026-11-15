@@ -336,7 +336,7 @@ class UnchainedPaceTest(unittest.TestCase):
         self.assertEqual(admission.chained_pools(chains, pools),
                          {"Ollama Pro month", "Gemini week"})
 
-    def check(self, chains_text, root):
+    def check(self, chains_text, root, extra=()):
         pools = os.path.join(root, "pools.toml")
         with open(pools, "w", encoding="utf-8") as f:
             f.write(self.POOL)
@@ -355,7 +355,7 @@ class UnchainedPaceTest(unittest.TestCase):
              "--pools", pools, "--history", history, "--chains", chains,
              "--availability", os.path.join(root, "marks.json"),
              "--reservations", os.path.join(root, "reservations.json"),
-             "--now", "2026-11-04T12:00:00Z"], io.StringIO(), err)
+             "--now", "2026-11-04T12:00:00Z", *extra], io.StringIO(), err)
         return code, err.getvalue()
 
     def test_check_does_not_pace_a_pool_the_chain_file_leaves_out(self):
@@ -369,6 +369,61 @@ class UnchainedPaceTest(unittest.TestCase):
             code, err = self.check(self.CHAINED, root)
         self.assertEqual(code, 1)
         self.assertIn("pace line", err)
+
+    # russ, 2026-11-15: "Knuth should probably do one screen at a time per
+    # pool or he'll burn through all the quota before any model passes".
+    SCREEN = ["python3", "-I", "/x/foreman.py", "knuth-s1-u2", "/t", "p",
+              "--single", "--model", "minimax-coding-plan/MiniMax-M3",
+              "--parent", "F158"]
+
+    def admit_beside(self, screens, **pool):
+        pool = dict({"name": "MiniMax week", "kind": "weekly", "target": 99,
+                     "providers": ["minimax-coding-plan"]}, **pool)
+        history = [reading("MiniMax week", 1, 10.0, self.RESETS),
+                   reading("MiniMax week", 0, 10.0, self.RESETS)]
+        return admission.admit(
+            pool, history, {"priority": 3, "running_screens": screens}, [],
+            [], NOW)
+
+    def test_a_second_screen_on_a_pool_no_chain_draws_is_refused(self):
+        decision = self.admit_beside([["minimax-coding-plan/MiniMax-M3"]],
+                                     chained=False)
+        self.assertFalse(decision.admitted)
+        self.assertIn("one screen at a time", decision.reason)
+        self.assertIn("MiniMax week", decision.reason)
+
+    def test_a_screen_on_another_pool_does_not_refuse(self):
+        self.assertTrue(self.admit_beside([["ollama-cloud/kimi-k3"]],
+                                          chained=False).admitted)
+
+    def test_the_first_screen_on_a_pool_no_chain_draws_is_admitted(self):
+        self.assertTrue(self.admit_beside([], chained=False).admitted)
+
+    def test_a_pool_a_chain_draws_is_paced_not_held_to_one_screen(self):
+        self.assertTrue(self.admit_beside([["minimax-coding-plan/MiniMax-M3"]],
+                                          chained=True).admitted)
+
+    def write_proc(self, proc, *argvs):
+        for pid, argv in enumerate(argvs, start=11):
+            os.makedirs(os.path.join(proc, str(pid)))
+            with open(os.path.join(proc, str(pid), "cmdline"), "wb") as f:
+                f.write("\0".join(argv).encode() + b"\0")
+
+    def test_the_running_screens_are_the_foremen_of_knuths_screens(self):
+        other = ["python3", "-I", "/x/foreman.py", "s", "/t", "p",
+                 "--model", "minimax-coding-plan/MiniMax-M3"]
+        with tempfile.TemporaryDirectory() as proc:
+            self.write_proc(proc, self.SCREEN, other)
+            screens = admission.running_models(proc, set(), screens_only=True)
+        self.assertEqual(screens, [["minimax-coding-plan/MiniMax-M3"]])
+
+    def test_check_refuses_a_second_screen_on_a_pool_no_chain_draws(self):
+        with tempfile.TemporaryDirectory() as root:
+            proc = os.path.join(root, "proc")
+            self.write_proc(proc, self.SCREEN)
+            code, err = self.check("", root, ["--running-from-proc", proc])
+        self.assertEqual(code, 1)
+        self.assertIn("one screen at a time", err)
 
     def test_an_unreadable_chain_file_paces_every_pool(self):
         # No answer about the chains is no exemption: the rule stands.
