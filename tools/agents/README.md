@@ -6432,10 +6432,12 @@ refused too (F957; russ, 2026-11-14: "if it's a timer (banned!) then it may
 be wasting tokens doing 'nothing'"): `parse_table` splits the command as the
 shell does and refuses a word that ends in `foreman_session.py`, `tell.py`,
 `wake_orchestrator.py`, `wake-orchestrator.sh` or `.session.json`, quoted or
-not, because a coordinator wakes on an event, never a timer. The repository
-defaults to `$BUILD_WORKSPACE_DIRECTORY`, else the checkout the file is in; a lane is not
-accepted as a default, so pass `--repo`. `--dry-run` prints the crontab it
-would write; `--check` exits 1 when the installed one differs. To pause a
+not, or runs `dashboard_lanes.py sweep-deferred` (it queues a
+`foreman_session.py` unit per coordinator), because a coordinator wakes
+on an event, never a timer. The repository defaults to
+`$BUILD_WORKSPACE_DIRECTORY`, else the checkout the file is in; a lane is
+not accepted as a default, so pass `--repo`. `--dry-run` prints the crontab
+it would write; `--check` exits 1 when the installed one differs. To pause a
 job, remove its row and run the installer again.
 
 A job whose message names a quota source, a plan or a price (the dated

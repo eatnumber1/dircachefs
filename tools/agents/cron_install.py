@@ -56,6 +56,9 @@ SCHEDULE_FIELDS = 5
 # coordinator's session file.
 COORDINATOR_WAKERS = ("foreman_session.py", "tell.py", "wake_orchestrator.py",
                       "wake-orchestrator.sh")
+# Subcommands that queue a coordinator's turn though their script does not:
+# sweep-deferred starts a foreman_session.py unit per coordinator state.
+COORDINATOR_WAKER_SUBCOMMANDS = (("dashboard_lanes.py", "sweep-deferred"),)
 
 
 class TableError(Exception):
@@ -114,9 +117,13 @@ def parse_table(text):
         except (ValueError, StopIteration):
             raise TableError(f"{where} command {command!r} must be a shell "
                              "word list that runs a .py script") from None
-        if any(token.endswith(COORDINATOR_WAKERS)
-               or token.endswith(".session.json")
-               for token in shlex.split(command)):
+        words = shlex.split(command)
+        if any(word.endswith(COORDINATOR_WAKERS)
+               or word.endswith(".session.json")
+               for word in words) or any(
+                   word.endswith(script) and following == subcommand
+                   for script, subcommand in COORDINATOR_WAKER_SUBCOMMANDS
+                   for word, following in zip(words, words[1:])):
             raise TableError(
                 f"{where} command {command!r} wakes a coordinator on a "
                 "schedule; a coordinator wakes on an event, never a timer "
