@@ -254,6 +254,17 @@ class PaceTest(unittest.TestCase):
         self.assertFalse(self.admit(69.0, deciding=True, **{"class": 3})
                          .admitted)
 
+    def test_erlangs_work_is_not_paced_until_f971(self):
+        # F984 (russ, 2026-11-15: "Ok to exempting Erlang now. Make sure
+        # the exemption is removed once we have quota planning"): pacing
+        # deferred the owner of the quota work itself. Any coordinator
+        # name case; another coordinator stays paced; the ceiling still
+        # refuses Erlang.
+        self.assertTrue(self.admit(69.0, coordinator="Erlang").admitted)
+        self.assertTrue(self.admit(69.0, coordinator="erlang").admitted)
+        self.assertFalse(self.admit(69.0, coordinator="Lamport").admitted)
+        self.assertFalse(self.admit(95.0, coordinator="Erlang").admitted)
+
     def test_the_ceiling_still_refuses(self):
         decision = self.admit(95.0, deciding=True)
         self.assertFalse(decision.admitted)
