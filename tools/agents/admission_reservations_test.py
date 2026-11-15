@@ -280,6 +280,37 @@ class ReservationTest(unittest.TestCase):
         self.assertEqual(set(report["reservations"]), {"fit"})
         self.assertEqual(report["accounted_points"], {"one": 95})
 
+    def complete(self, key, when):
+        self.assertEqual(admission.main([
+            "reservation-complete", "--reservation-id", key,
+            "--reservations", self.ledger, "--now", when.isoformat()],
+            io.StringIO(), io.StringIO()), 0)
+
+    def test_a_completed_charge_without_coverage_releases_after_the_lag(self):
+        # F983 (Main 491): with no measured coverage for the pool, every
+        # completed charge was held to the window's end beside the meter
+        # that already counted its spend, and the pool refused everyone.
+        week = NOW + datetime.timedelta(days=5)
+        self.meter(90, reset=week)
+        self.assertEqual(self.check("done")[0], 0)
+        ended = NOW + datetime.timedelta(seconds=10)
+        self.complete("done", ended)
+        # The bound a pool with no measured lag is given.
+        lag = datetime.timedelta(hours=1)
+        early = ended + lag - datetime.timedelta(seconds=1)
+        self.meter(91, reset=week, when=early)
+        status, _, why = self.check("early", "4", now=early)
+        self.assertEqual(status, 1, why)
+        later = ended + lag
+        self.meter(91, reset=week, when=later)
+        status, _, why = self.check("next", "4", now=later)
+        self.assertEqual((status, why), (0, ""))
+        report = self.report(later)
+        self.assertEqual(set(report["reservations"]), {"next"})
+        self.assertTrue(any(event["kind"] == "meter covered"
+                            and event["reservation"] == "done"
+                            for event in report["breaches"]))
+
     def test_a_zero_length_window_keeps_no_reservation(self):
         with open(self.pools, "a", encoding="utf-8") as stream:
             stream.write("window_seconds = 0\n")
