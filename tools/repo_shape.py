@@ -40,6 +40,8 @@ Each function takes the root of a source tree and returns a list of problems
   shrink (russ, 2026-10-31);
 - xfstests_slow_shards: BUILD's per-backing counts match ceil(slow tests / 2),
   keeping two per-test limits inside the run budget;
+- gate_trace_timeout: the hang guard of //formal:trace_gate_test covers its
+  traces at ten seconds each, sized from the work and not the host (F963);
 - new_guest_script_thin_glue: a guest script the guest-shell list does not
   name, whether its name ends in .sh or only in a shell shebang, sources
   lib.sh, defines no functions and ends by running one C++ binary
@@ -3391,6 +3393,51 @@ def xfstests_slow_shards(root):
     return problems
 
 
+GATE_TRACE_SECONDS_EACH = 10
+TEST_TIMEOUT_SECONDS = {"short": 60, "moderate": 300, "long": 900,
+                        "eternal": 3600}
+
+
+def gate_trace_timeout(root):
+    """//formal:trace_gate_test runs one TLC per trace (the SlotsTest cases
+    of bazel_gate_test and the recorded real traces), about two seconds each
+    when alone: its hang guard is sized from that count, never from a load
+    (F963)."""
+    build = "formal/BUILD.bazel"
+    gate_test = "tools/agents/bazel_gate_test.py"
+    if not (os.path.exists(os.path.join(root, build)) and
+            os.path.exists(os.path.join(root, gate_test))):
+        return []
+    text = read(root, build)
+    target = re.search(
+        r'tla_gate_trace_test\(\s*name = "trace_gate_test",.*?\n\)', text,
+        re.S)
+    declared = re.search(r'timeout = "(\w+)"', target.group(0)) if target \
+        else None
+    if declared is None:
+        return []
+    unit = re.search(
+        r'name = "gate_unit_and_real_traces",.*?\n\)', text, re.S)
+    reals = len(re.findall(r"gate_recorded_real_\w+\.jsonl",
+                           unit.group(0))) if unit else 0
+    slots = re.search(r"^class SlotsTest\b.*?(?=^class |\Z)",
+                      read(root, gate_test), re.S | re.M)
+    traces = reals + len(re.findall(r"^    def test_", slots.group(0),
+                                    re.M)) if slots else reals
+    allowed = TEST_TIMEOUT_SECONDS[declared.group(1)]
+    need = traces * GATE_TRACE_SECONDS_EACH
+    if allowed >= need:
+        return []
+    fitting = next((name for name, seconds in TEST_TIMEOUT_SECONDS.items()
+                    if seconds >= need), "eternal")
+    return [problem(
+        build, "trace_gate_test: %d traces at %d s each need %d s, its "
+        "timeout %r gives %d s" % (traces, GATE_TRACE_SECONDS_EACH, need,
+                                   declared.group(1), allowed),
+        "set the target's timeout to %r, or fewer traces per target" %
+        fitting, "docs/rules/style/load-agnostic-tests.md")]
+
+
 def followups_shape(root):
     """docs/plan/followups/ is what tools/agents/followups.py can read: one
     file per row, named by its id; a tree without the directory is clean.
@@ -4642,6 +4689,7 @@ CHECKS = (
     rule_slices,
     stub_audience, stub_source_anchor, checklists, checklist_briefs,
     research_notes_fact_checked, followups_shape, xfstests_slow_shards,
+    gate_trace_timeout,
     formal_model_registry, bazel_through_the_gate, slice_tables,
     one_copy_of_each_library, model_ids, evidence_from_captures)
 
