@@ -27,6 +27,13 @@ absl::StatusOr<SyncBio> ParseSyncBio(std::string_view payload);
 
 enum class SyncFilesystem { kExt4, kXfs, kBtrfs };
 
+// The sync-point arms the matrix measures
+// (docs/plan/notes/sync-point-cost-2026-11-10.md): kFsync is N x
+// fsync(dir_fd), kSyncfs is syncfs(backing_fd), and kCommit is
+// BTRFS_IOC_START_SYNC followed by BTRFS_IOC_WAIT_SYNC on the backing's
+// running btrfs transaction (btrfs only).
+enum class SyncArm { kFsync, kSyncfs, kCommit };
+
 // The kprobe_events events the benchmark registers for the btrfs counts the
 // guest kernel's static tracepoints lack (it has no btrfs_sync_log_enter and
 // its btrfs_transaction_commit carries no state; Linux v6.18,
@@ -51,7 +58,7 @@ struct SyncCase {
   SyncFilesystem filesystem;
   int directories;
   int client_pages;
-  bool syncfs;
+  SyncArm arm;
   bool unlink_rename;
 };
 

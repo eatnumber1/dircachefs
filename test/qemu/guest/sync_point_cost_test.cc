@@ -395,7 +395,7 @@ absl::StatusOr<Result> Measure(const SyncCase &spec) {
   RETURN_IF_ERROR(Dirty(spec, work));
   RETURN_IF_ERROR(Write(tracefs.Path("trace_marker"), "sync_begin"));
   ASSIGN_OR_RETURN(auto start, syscalls::clock_gettime(CLOCK_MONOTONIC));
-  if (spec.syncfs) {
+  if (spec.arm == SyncArm::kSyncfs) {
     // dcfs/backing.cc:SyncBacking and SyncfsMadeDurable, without cache work.
     RETURN_IF_ERROR(backing::Syncfs(work.root));
     ASSIGN_OR_RETURN(auto vfs, backing::Fstatvfs(work.root));
@@ -421,7 +421,17 @@ absl::StatusOr<Result> Measure(const SyncCase &spec) {
   ASSIGN_OR_RETURN(auto trace, ReadFileToString(tracefs.Path("trace")));
   ASSIGN_OR_RETURN(auto counts, ParseSyncTrace(trace, spec, bdi));
   return Result{
-      .counts = counts, .wall = wall, .root_fsync = spec.syncfs && root_fsync};
+      .counts = counts, .wall = wall,
+      .root_fsync = spec.arm == SyncArm::kSyncfs && root_fsync};
+}
+
+std::string_view ArmName(SyncArm arm) {
+  switch (arm) {
+    case SyncArm::kFsync: return "A";
+    case SyncArm::kSyncfs: return "B";
+    case SyncArm::kCommit: return "C";
+  }
+  return "unknown";
 }
 
 void Report(const SyncCase &spec, int run, const Result &result) {
@@ -433,7 +443,7 @@ void Report(const SyncCase &spec, int run, const Result &result) {
       "reported_meta_bios=%u reported_meta_sectors=%u context_wall=%s\n",
       FilesystemName(spec.filesystem), spec.directories,
       spec.unlink_rename ? "creates-unlink-rename" : "creates",
-      spec.syncfs ? "B" : "A", run, result.root_fsync, c.bios.data_sectors,
+      ArmName(spec.arm), run, result.root_fsync, c.bios.data_sectors,
       c.pages, c.commits, c.tails, c.forces, c.log_syncs, c.transaction_events,
       c.full_commits, c.bios.preflush, c.bios.fua, c.bios.meta_bios,
       c.bios.meta_sectors, absl::FormatDuration(result.wall));
@@ -443,7 +453,7 @@ absl::Status RunCase(const SyncCase &spec) {
   absl::PrintF("SYNC_BEGIN fs=%s N=%d case=%s arm=%s\n",
                FilesystemName(spec.filesystem), spec.directories,
                spec.unlink_rename ? "creates-unlink-rename" : "creates",
-               spec.syncfs ? "B" : "A");
+               ArmName(spec.arm));
   ASSIGN_OR_RETURN(auto a, Measure(spec));
   ASSIGN_OR_RETURN(auto b, Measure(spec));
   RETURN_IF_ERROR(EqualExactSyncCounts(spec, a.counts, b.counts));
@@ -487,11 +497,11 @@ absl::Status RunMatrix() {
        {SyncFilesystem::kExt4, SyncFilesystem::kXfs, SyncFilesystem::kBtrfs}) {
     for (int directories : {1, 100, 10000}) {
       for (bool unlink_rename : {false, true}) {
-        for (bool syncfs : {false, true}) {
+        for (SyncArm arm : {SyncArm::kFsync, SyncArm::kSyncfs}) {
           RETURN_IF_ERROR(RunCase({.filesystem = filesystem,
                                    .directories = directories,
                                    .client_pages = kClientPages,
-                                   .syncfs = syncfs,
+                                   .arm = arm,
                                    .unlink_rename = unlink_rename}));
         }
       }

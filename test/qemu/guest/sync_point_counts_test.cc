@@ -34,11 +34,11 @@ constexpr int kOutsideExt4Bound = 4;
 constexpr int kChangedMetadata = 200;  // Arbitrary unequal reported value.
 
 SyncCase Case(SyncFilesystem filesystem, int directories = 1,
-              bool syncfs = false, bool unlink_rename = false) {
+              SyncArm arm = SyncArm::kFsync, bool unlink_rename = false) {
   return {.filesystem = filesystem,
           .directories = directories,
           .client_pages = kPages,
-          .syncfs = syncfs,
+          .arm = arm,
           .unlink_rename = unlink_rename};
 }
 
@@ -90,7 +90,7 @@ TEST(SyncTraceTest, RejectsBackgroundWorkAtItsLine) {
 }
 
 TEST(SyncCountsTest, Ext4BoundAndTailRelationshipFailClosed) {
-  auto spec = Case(SyncFilesystem::kExt4, kDirectories, true);
+  auto spec = Case(SyncFilesystem::kExt4, kDirectories, SyncArm::kSyncfs);
   SyncCounts counts{.bios = {.data_sectors = kDataSectors,
                              .preflush = kMaxExt4Preflush,
                              .fua = 1},
@@ -153,7 +153,7 @@ TEST(SyncTraceTest, EveryForbiddenWorkerAndKthreadFailsAtItsLine) {
 }
 
 TEST(SyncTraceTest, RejectsEveryPreSyncLeakageSource) {
-  auto spec = Case(SyncFilesystem::kExt4, 1, true);
+  auto spec = Case(SyncFilesystem::kExt4, 1, SyncArm::kSyncfs);
   for (std::string_view event :
        {"jbd2_start_commit: dev 254,16", "xlog_iclog_write: dev 254:16",
         "btrfs_transaction_commit: state=0",
@@ -203,7 +203,7 @@ TEST(SyncTraceTest, ParsesCompleteWindowAndScopesWritebackToBackingBdi) {
 }
 
 TEST(SyncTraceTest, RejectsNonSyncWritebackAndMalformedWrote) {
-  auto spec = Case(SyncFilesystem::kExt4, 1, true);
+  auto spec = Case(SyncFilesystem::kExt4, 1, SyncArm::kSyncfs);
   for (std::string_view reason : {"background", "periodic"}) {
     std::string trace = absl::StrCat(
         "run-100 [000] .... 1: tracing_mark_write: sync_begin\n",
@@ -234,7 +234,7 @@ TEST(SyncTraceTest, RejectsAnyFullTransactionCommitInArmA) {
   for (bool unlink : {false, true}) {
     for (std::string_view owner : {"run-100", "worker-20"}) {
       auto spec =
-          Case(SyncFilesystem::kBtrfs, kDirectories, /*syncfs=*/false, unlink);
+          Case(SyncFilesystem::kBtrfs, kDirectories, SyncArm::kFsync, unlink);
       std::string trace = absl::StrCat(
           "run-100 [000] .... 1: tracing_mark_write: sync_begin\n", owner,
           " [000] .... 2: btrfs_transaction_commit: "
@@ -250,7 +250,7 @@ TEST(SyncTraceTest, RejectsAnyFullTransactionCommitInArmA) {
 }
 
 TEST(SyncTraceTest, RejectsBtrfsOrderedCompletionAndGcEvents) {
-  auto spec = Case(SyncFilesystem::kBtrfs, kDirectories, false, true);
+  auto spec = Case(SyncFilesystem::kBtrfs, kDirectories, SyncArm::kFsync, true);
   for (std::string_view event :
        {"btrfs_work_sched: fsid func=finish_ordered_fn",
         "xfs_inodegc_worker: dev 254:16", "xfs_blockgc_worker: dev 254:16"}) {
@@ -281,7 +281,7 @@ TEST(SyncCountsTest, RejectsSplitCommitAndClientWriteback) {
 
 TEST(SyncCountsTest, BtrfsArmAAndArmBUseDifferentPaths) {
   auto spec_a =
-      Case(SyncFilesystem::kBtrfs, kLargeDirectories, /*syncfs=*/false);
+      Case(SyncFilesystem::kBtrfs, kLargeDirectories, SyncArm::kFsync);
   SyncCounts counts_a{
       .bios = {.preflush = kLargeDirectories, .fua = kLargeDirectories},
       .log_syncs = kLargeDirectories};
@@ -291,7 +291,7 @@ TEST(SyncCountsTest, BtrfsArmAAndArmBUseDifferentPaths) {
       CheckSyncCounts(spec_a, counts_a),
       StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("btrfs")));
 
-  auto spec_b = Case(SyncFilesystem::kBtrfs, 1, /*syncfs=*/true);
+  auto spec_b = Case(SyncFilesystem::kBtrfs, 1, SyncArm::kSyncfs);
   SyncCounts counts_b{
       .bios = {.data_sectors = kDataSectors, .preflush = 1, .fua = 1},
       .pages = kPages,
@@ -308,7 +308,7 @@ TEST(SyncCountsTest, BtrfsArmAAndArmBUseDifferentPaths) {
 // must agree: a probe that missed (an inlined or unregistered probe) or an
 // extra commit fails the run.
 TEST(SyncCountsTest, BtrfsCommitTraceAndProbeCountsMustAgree) {
-  auto spec = Case(SyncFilesystem::kBtrfs, 1, true);
+  auto spec = Case(SyncFilesystem::kBtrfs, 1, SyncArm::kSyncfs);
   SyncCounts counts{
       .bios = {.data_sectors = kDataSectors, .preflush = 1, .fua = 1},
       .pages = kPages,
@@ -323,6 +323,104 @@ TEST(SyncCountsTest, BtrfsCommitTraceAndProbeCountsMustAgree) {
   EXPECT_THAT(CheckSyncCounts(spec, counts),
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        HasSubstr("btrfs commit trace/probe")));
+}
+
+// Arm C commits the backing's running transaction from BTRFS_IOC_START_SYNC
+// and BTRFS_IOC_WAIT_SYNC (fs/btrfs/ioctl.c:3090, btrfs_ioctl_start_sync,
+// Linux v6.18): the commit runs in the btrfs-transacti kthread
+// (fs/btrfs/disk-io.c:1592, transaction_kthread), so its bios carry that
+// comm, it fires the completed-path tracepoint and the zero-return probe
+// exactly once, it syncs no log tree, and it writes back no client pages
+// (without flushoncommit, fs/btrfs/transaction.c:2133,
+// btrfs_start_delalloc_flush, runs no VFS writeback).
+TEST(SyncTraceTest, ParsesBtrfsCommitArmWindowFromProbeAndTracepoint) {
+  auto spec = Case(SyncFilesystem::kBtrfs, kDirectories, SyncArm::kCommit);
+  std::string trace =
+      "run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
+      "btrfs-trans [000] .... 2: block_bio_queue: 254,16 WM 0 + 40 "
+      "[btrfs-transacti]\n"
+      "btrfs-trans [000] .... 3: block_bio_queue: 254,16 FWS 0 + 0 "
+      "[btrfs-transacti]\n"
+      "btrfs-trans [000] .... 4: block_bio_queue: 254,16 WFSM 0 + 8 "
+      "[btrfs-transacti]\n"
+      "btrfs-trans [000] .... 5: btrfs_transaction_commit: "
+      "root=5(ROOT_TREE) gen=9\n"
+      "btrfs-trans [000] .... 6: sp_commit: (0xffffffffc0083f24 <- "
+      "btrfs_commit_transaction+0x0/0xd5e) ret=0\n"
+      "run-100 [000] .... 7: tracing_mark_write: sync_end\n";
+  auto result = ParseSyncTrace(trace, spec, "254:16");
+  EXPECT_THAT(result, IsOk());
+  if (!result.ok()) return;
+  EXPECT_EQ(result->full_commits, 1);
+  EXPECT_EQ(result->transaction_events, 1);
+  EXPECT_EQ(result->log_syncs, 0);
+  EXPECT_EQ(result->bios.preflush, 1);
+  EXPECT_EQ(result->bios.fua, 1);
+  EXPECT_EQ(result->pages, 0);
+}
+
+TEST(SyncCountsTest, BtrfsCommitArmIsOneFullCommitWithoutClientWriteback) {
+  auto spec = Case(SyncFilesystem::kBtrfs, kDirectories, SyncArm::kCommit);
+  SyncCounts counts{.bios = {.preflush = 1, .fua = 1},
+                    .transaction_events = 1,
+                    .full_commits = 1};
+  EXPECT_THAT(CheckSyncCounts(spec, counts), IsOk());
+  counts.log_syncs = 1;
+  EXPECT_THAT(CheckSyncCounts(spec, counts),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("btrfs")));
+  counts.log_syncs = 0;
+  counts.full_commits = 2;
+  counts.transaction_events = 2;
+  EXPECT_THAT(CheckSyncCounts(spec, counts),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("btrfs")));
+  counts.full_commits = 1;
+  counts.transaction_events = 1;
+  counts.bios.data_sectors = kDataSectors;
+  counts.pages = kPages;
+  EXPECT_THAT(
+      CheckSyncCounts(spec, counts),
+      StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("client")));
+}
+
+// The commit arm makes no directory fsync call, so a log-tree sync in its
+// window means the trace captured work the arm did not issue: fail closed.
+TEST(SyncCountsTest, RejectsLogSyncsInTheBtrfsCommitArm) {
+  auto spec = Case(SyncFilesystem::kBtrfs, kDirectories, SyncArm::kCommit);
+  SyncCounts counts{.bios = {.preflush = 1, .fua = 1},
+                    .log_syncs = 1,
+                    .transaction_events = 1,
+                    .full_commits = 1};
+  EXPECT_THAT(CheckSyncCounts(spec, counts),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("btrfs")));
+}
+
+// Only the syncfs arm may write back client data: in the commit arm a
+// writeback of the backing BDI or of a client inode means unrelated data was
+// written, the thing arm C must not do.
+TEST(SyncTraceTest, RejectsClientWritebackInBtrfsCommitArm) {
+  auto spec = Case(SyncFilesystem::kBtrfs, kDirectories, SyncArm::kCommit);
+  EXPECT_THAT(
+      ParseSyncTrace(
+          "run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
+          "worker-20 [000] .... 2: writeback_start: bdi 254:16: reason=sync "
+          "cgroup_ino=1\nrun-100 [000] .... 3: tracing_mark_write: "
+          "sync_end\n",
+          spec, "254:16"),
+      StatusIs(absl::StatusCode::kFailedPrecondition,
+               HasSubstr("unexpected backing writeback_start at trace line "
+                         "2")));
+  EXPECT_THAT(
+      ParseSyncTrace(
+          "run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
+          "worker-20 [000] .... 2: writeback_single_inode: bdi 254:16: "
+          "ino=257 wrote=1\nrun-100 [000] .... 3: tracing_mark_write: "
+          "sync_end\n",
+          spec, "254:16"),
+      StatusIs(absl::StatusCode::kFailedPrecondition,
+               HasSubstr("client writeback at trace line 2")));
 }
 
 TEST(SyncTraceTest, CountsBtrfsLogSyncsFromTheDynamicProbe) {
@@ -366,7 +464,7 @@ TEST(SyncTraceTest, RejectsAnAbortedBtrfsCommitAtItsLine) {
 // One completed commit of the syncfs arm: the static tracepoint and a
 // zero-return probe, one barrier pair, the client pages written back.
 TEST(SyncTraceTest, ParsesBtrfsSyncfsCommitFromProbeAndTracepoint) {
-  auto spec = Case(SyncFilesystem::kBtrfs, 1, true);
+  auto spec = Case(SyncFilesystem::kBtrfs, 1, SyncArm::kSyncfs);
   std::string trace =
       "run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
       "worker-20 [000] .... 2: writeback_single_inode: bdi 254:16: ino=99 "
@@ -395,7 +493,7 @@ TEST(SyncTraceTest, ParsesBtrfsSyncfsCommitFromProbeAndTracepoint) {
 // tree-log rather than forcing a full commit (fs/btrfs/tree-log.c:7813-7814,
 // btrfs_record_unlink_dir, Linux v6.18).
 TEST(SyncTraceTest, ParsesBtrfsUnlinkRenameLogSyncs) {
-  auto spec = Case(SyncFilesystem::kBtrfs, 2, false, true);
+  auto spec = Case(SyncFilesystem::kBtrfs, 2, SyncArm::kFsync, true);
   std::string trace =
       "run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
       "run-100 [000] .... 2: sp_sync_log: (btrfs_sync_log+0x0/0xb67)\n"
@@ -434,7 +532,7 @@ TEST(SyncTraceTest, RejectsDynamicBtrfsEventsBeforeTheWindow) {
 }
 
 TEST(SyncTraceTest, RejectsAMalformedCommitProbePayload) {
-  auto spec = Case(SyncFilesystem::kBtrfs, 1, true);
+  auto spec = Case(SyncFilesystem::kBtrfs, 1, SyncArm::kSyncfs);
   EXPECT_THAT(
       ParseSyncTrace("run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
                      "run-100 [000] .... 2: sp_commit: (0x0 <- "
@@ -452,7 +550,7 @@ TEST(SyncTraceTest, RejectsAMalformedCommitProbePayload) {
 // Btrfs btree_inode (ino=1) writes metadata extent buffers during syncfs; only
 // user file inodes (ino >= 256) count towards client writeback.
 TEST(SyncTraceTest, IgnoresBtrfsBtreeInodeWritebackInClientPageCount) {
-  auto spec = Case(SyncFilesystem::kBtrfs, 1, true);
+  auto spec = Case(SyncFilesystem::kBtrfs, 1, SyncArm::kSyncfs);
   std::string trace =
       "run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
       "worker-20 [000] .... 2: writeback_single_inode: bdi btrfs-3: ino=1 "
@@ -475,7 +573,7 @@ TEST(SyncTraceTest, IgnoresBtrfsBtreeInodeWritebackInClientPageCount) {
 }
 
 TEST(SyncCountsTest, EqualityExcludesReportedCountsButIncludesExactCounts) {
-  auto spec = Case(SyncFilesystem::kExt4, 1, true);
+  auto spec = Case(SyncFilesystem::kExt4, 1, SyncArm::kSyncfs);
   SyncCounts a;
   SyncCounts b;
   b.bios.preflush = 2;

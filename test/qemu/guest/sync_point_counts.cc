@@ -131,7 +131,7 @@ absl::Status CheckWorker(const Event &event, const SyncCase &spec) {
       return FailedPreconditionErrorBuilder() << "background workqueue";
     }
   }
-  if (!spec.syncfs &&
+  if (spec.arm != SyncArm::kSyncfs &&
       (absl::StrContains(event.payload, "ext4_end_io_rsv_work") ||
        absl::StrContains(event.payload, "xfs_end_io"))) {
     return FailedPreconditionErrorBuilder()
@@ -158,18 +158,19 @@ absl::Status CheckBackground(const Event &event) {
 
 absl::Status CheckWriteback(const Event &event, const SyncCase &spec,
                             std::string_view bdi) {
-  if (!spec.syncfs && event.name == "btrfs_work_sched" &&
+  if (spec.arm != SyncArm::kSyncfs && event.name == "btrfs_work_sched" &&
       absl::StrContains(event.payload, "finish_ordered_fn")) {
     return FailedPreconditionErrorBuilder()
            << "directory fsync ordered completion";
   }
   bool backing = event.payload.starts_with(absl::StrCat("bdi ", bdi, ":"));
   if (event.name == "writeback_start" && backing &&
-      (!spec.syncfs || !absl::StrContains(event.payload, "reason=sync "))) {
+      (spec.arm != SyncArm::kSyncfs ||
+       !absl::StrContains(event.payload, "reason=sync "))) {
     return FailedPreconditionErrorBuilder()
            << "unexpected backing writeback_start";
   }
-  if (!spec.syncfs && event.wrote != 0) {
+  if (spec.arm != SyncArm::kSyncfs && event.wrote != 0) {
     return FailedPreconditionErrorBuilder()
            << "directory fsync client writeback";
   }
@@ -204,7 +205,7 @@ absl::Status CheckDynamicCommit(const Event &event) {
 // forces no full commit (fs/btrfs/tree-log.c:6931, btrfs_log_inode);
 // any such event in arm A is a protocol violation, from any task.
 absl::Status CheckTransaction(const Event &event, const SyncCase &spec) {
-  if (spec.syncfs || event.name != "btrfs_transaction_commit") {
+  if (spec.arm != SyncArm::kFsync || event.name != "btrfs_transaction_commit") {
     return absl::OkStatus();
   }
   return FailedPreconditionErrorBuilder() << "full transaction in arm A";
@@ -262,7 +263,7 @@ class Window {
     if (stage_ != Stage::kEnded) {
       return InvalidArgumentErrorBuilder() << "missing sync window";
     }
-    if (!spec.syncfs && !first_done_) {
+    if (spec.arm == SyncArm::kFsync && !first_done_) {
       return InvalidArgumentErrorBuilder()
              << "missing first directory boundary";
     }
@@ -304,7 +305,8 @@ absl::Status CheckExt4(const SyncCase &spec, const SyncCounts &counts) {
     return FailedPreconditionErrorBuilder()
            << "ext4 FUA count=" << counts.bios.fua;
   }
-  uint64_t max_preflush = spec.syncfs ? kExt4MaxPreflush : 1;
+  uint64_t max_preflush =
+      spec.arm == SyncArm::kSyncfs ? kExt4MaxPreflush : 1;
   if (counts.bios.preflush < 1 || counts.bios.preflush > max_preflush) {
     return FailedPreconditionErrorBuilder()
            << "ext4 preflush bound: " << counts.bios.preflush;
@@ -338,7 +340,7 @@ absl::Status CheckBtrfs(const SyncCase &spec, const SyncCounts &counts) {
            << "btrfs commit trace/probe: " << counts.transaction_events << "/"
            << counts.full_commits;
   }
-  if (spec.syncfs) {
+  if (spec.arm == SyncArm::kSyncfs) {
     if (counts.full_commits != 1 || counts.bios.preflush != 1 ||
         counts.bios.fua != 1 || counts.log_syncs != 0) {
       return FailedPreconditionErrorBuilder()
@@ -441,7 +443,7 @@ absl::StatusOr<SyncBio> ParseSyncBio(std::string_view payload) {
 }
 
 absl::Status CheckSyncCounts(const SyncCase &spec, const SyncCounts &counts) {
-  uint64_t pages = spec.syncfs ? spec.client_pages : 0;
+  uint64_t pages = spec.arm == SyncArm::kSyncfs ? spec.client_pages : 0;
   if (counts.pages != pages ||
       counts.bios.data_sectors != kSectorsPerPage * pages) {
     return FailedPreconditionErrorBuilder()
@@ -467,7 +469,8 @@ absl::Status EqualExactSyncCounts(const SyncCase &spec, const SyncCounts &a,
         counts.bios.data_sectors, counts.pages, counts.commits, counts.tails,
         counts.forces, counts.log_syncs, counts.transaction_events,
         counts.full_commits, counts.bios.fua,
-        spec.syncfs && spec.filesystem == SyncFilesystem::kExt4
+        spec.arm == SyncArm::kSyncfs &&
+                spec.filesystem == SyncFilesystem::kExt4
             ? 0
             : counts.bios.preflush);
   };
