@@ -3081,7 +3081,7 @@ def plan_lines(plan):
 
 
 def pick_lines(plan):
-    lines = ["  the choice model_chain.py pick makes by expected cost "
+    lines = ["  the choice model_chain.py pick makes by loss "
              "(pick_cost.py); the figures are in pool points"]
     for pick in plan["picks"]:
         lines.append("  %-18s %-36s %s" % (

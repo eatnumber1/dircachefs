@@ -1669,9 +1669,9 @@ class ModelChainTest(unittest.TestCase):
                       err)
 
 
-# A role with tiers is chosen by expected cost: `price x per_merge` pool
-# points a merged step, plus tier_penalty for each tier below the best
-# available one.
+# A role with tiers is chosen by loss: `price x per_merge` pool points a
+# merged step, or 0 on a free pool or a surplus, plus tier_penalty for each
+# tier below the best available one.
 TIERED_CHAINS = """\
 [providers]
 free-host = "free"
@@ -1952,10 +1952,10 @@ class CostPickTest(unittest.TestCase):
         self.assertIn("every entry's loss is unknown", err)
         self.assertEqual(err.count("\n"), 1, err)
 
-    def test_a_missing_state_file_is_said_and_the_chain_order_stands(self):
+    def test_a_missing_state_file_is_said_and_the_pick_still_names_one(self):
         self.assert_falls_back(self.costs)
 
-    def test_a_corrupt_state_file_is_said_and_the_chain_order_stands(self):
+    def test_a_corrupt_state_file_is_said_and_the_pick_still_names_one(self):
         self.write(self.costs, "{not json")
         self.assert_falls_back(self.costs)
 

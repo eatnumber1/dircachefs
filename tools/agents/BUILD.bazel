@@ -836,7 +836,7 @@ py_test(
     deps = [":codex_meter_lib"],
 )
 
-# The choice of a model by expected cost, from plain values: the model chain's
+# The choice of a model by its loss, from plain values: the model chain's
 # pick and the dashboard's plan both choose with it. See README.md in this
 # directory, "Cost-based pick".
 py_library(

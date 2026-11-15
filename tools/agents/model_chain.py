@@ -3,7 +3,7 @@
 
 A chain is, for one role, an ordered list of `provider/model#variant`, first
 choice first. `pick ROLE` prints the first one that is available, or, for a
-role whose chain declares `tiers`, the available one of least expected cost
+role whose chain declares `tiers`, the available one of least loss
 (pick_cost.py; `pick --explain` shows the figures); `exhausted`, `clear` and
 `from-error` keep the availability state; `show` prints every chain. The chain
 file overlays the checked-in seed (see tools/agents/README.md).
@@ -35,9 +35,9 @@ up, and marks nothing when the meter shows room, since foreman reads that
 meter before every Workers AI job anyway.
 
 The cost figures `pick` weighs are the dashboard's, cached in its state.json
-(`plan.facts`); when they cannot be read `pick` says so on stderr and goes by
-the chain order. A role without `tiers` is decided by its order and does not
-read them.
+(`plan.facts`); when they cannot be read `pick` says so on stderr, every
+entry's loss is unknown, and the entries rank by the rest of pick_cost's order.
+A role without `tiers` is decided by its order and does not read them.
 
 Exit codes: 0 done, 2 usage or configuration error, 3 `pick` found the whole
 chain exhausted, 4 `from-error` marked nothing.
@@ -1368,7 +1368,7 @@ def build_parser():
     )
     sub = parser.add_subparsers(dest="command", required=True)
     pick = sub.add_parser(
-        "pick", help="print the available model of least expected cost"
+        "pick", help="print the available model of least loss"
     )
     pick.add_argument("role")
     pick.add_argument(

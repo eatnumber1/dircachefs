@@ -123,12 +123,16 @@ PLAN_SOURCES = base.SHARE_SOURCES + [
     "~/.config/dcfs/model_chains.toml",
     "~/.cache/dcfs/model_availability.json"]
 PLAN_NOTES = [
-    "the pick is the choice by expected cost that model_chain.py pick makes "
-    "(pick_cost.py): the cheapest total of price x cost per merged step plus "
-    "a penalty per tier, among the models no mark or paused pool blocks; a "
-    "role whose chain declares no tiers, and an entry with no figure, go by "
-    "chain order; pick also gates a Go model by the console's windows, which "
-    "the plan does not",
+    "the pick is the choice by loss that model_chain.py pick makes "
+    "(pick_cost.py), among the models no mark or paused pool blocks: the "
+    "loss is price x cost per merged step, or 0 on a free pool or a "
+    "surplus; entries rank by an unknown loss after a known one, then the "
+    "lowest loss plus a penalty per tier, the window that ends first, the "
+    "shortest service, the better tier, local then free capacity and the "
+    "name; a role whose chain declares no tiers goes by chain order; pick "
+    "also ranks an entry admission refuses now last and gates a Go model by "
+    "the console's windows, which the plan does not (it asks no admission "
+    "view)",
     "forecast = points used now + the queue's demand before the reset; the "
     "price curve holds the points left at the reading, so it is the price if "
     "nothing more is spent before the reset",

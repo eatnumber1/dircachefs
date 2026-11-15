@@ -1181,10 +1181,12 @@ class PicksTest(unittest.TestCase):
         self.assertEqual(roles, ["dcfs-mechanical", "dcfs-reviewer", "clerk",
                                  "survey"])
 
-    def test_the_result_says_the_pick_is_by_expected_cost(self):
+    def test_the_result_says_the_pick_is_by_loss(self):
         notes = plan_of()["notes"]
-        self.assertTrue(any("expected cost" in n and "pick_cost" in n
+        self.assertTrue(any("by loss" in n and "pick_cost" in n
+                            and "asks no admission view" in n
                             for n in notes), notes)
+        self.assertFalse(any("expected cost" in n for n in notes), notes)
         self.assertFalse(any("later slice" in n for n in notes), notes)
 
     def test_a_role_without_tiers_says_it_goes_by_chain_order(self):
@@ -1579,7 +1581,7 @@ class TieredPicksTest(unittest.TestCase):
                                  "reason": "week used"}}
         result = plan_of(chains=TIERED, role_costs=role_costs_of(),
                          marks=marks)
-        # The Claude week's surplus ends next, 10-27.
+        # Max's total 0 against the tier-1 entry's 0 + 1.
         self.assertEqual(pick_of(result, IMPLEMENTER)["model"],
                          "max/claude-sonnet-5-5#medium")
 

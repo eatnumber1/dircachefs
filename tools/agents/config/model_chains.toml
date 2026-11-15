@@ -21,8 +21,8 @@
 # Sol mechanical 11/3/0 and survey 7/7, but answered a review decoy yes
 # (review 21/1/1), so a non-deciding reviewer; GPT-6 Luna failed review and
 # mechanical, passed survey.
-# Cost-based pick (25.117c) on from 2026-10-24: within a tier the entry of
-# least expected cost to a merge wins; tier_penalty is the pool points a
+# Cost-based pick (25.117c) on from 2026-10-24, by loss since F965: the
+# entry of least loss plus tier penalty wins; tier_penalty is the pool points a
 # better fit is worth per merged step (the orchestrator's first figures,
 # from about 0.8 Claude-week points per merged step: README, 'Cost-based
 # pick'). Protocol, researcher and fact-checker keep chain order.

@@ -3183,8 +3183,8 @@ liveness, merged and CI.
   model `model_chain.py pick` answers now, the pool that model draws and its
   price, with the models passed over (a mark, or a paused or exhausted pool),
   why it won, and every candidate's tier, price, cost per merged step, penalty
-  and total (the lines of `pick --explain`). The choice is by expected cost for
-  a role that declares tiers and by chain order for one that does not, and the
+  and total (the lines of `pick --explain`). The choice is by loss for a role
+  that declares tiers and by chain order for one that does not, and the
   panel says so ("Cost-based pick", under `model_chain`). It does not apply
   `pick`'s gate on the Go console's windows.
 
@@ -5489,8 +5489,8 @@ with `--model`, only reported without it).
 Commands:
 
 - `pick ROLE [--explain]`: prints the first available model, or for a role that
-  declares `tiers` the available model of least expected cost ("Cost-based
-  pick", below); then one `non-deciding MODEL` line per available extra.
+  declares `tiers` the available model of least loss ("Cost-based pick",
+  below); then one `non-deciding MODEL` line per available extra.
   `--explain` adds the figures of every entry after those lines. When it does
   not take the first entry it writes
   `pick: skipped A (reason); B (reason)` to stderr, so a fallback is never

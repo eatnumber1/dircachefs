@@ -4077,7 +4077,7 @@ class PlanCollectTest(Fixture):
             "~/.cache/dcfs-dashboard/dispatch_ledger.tsv",
             plan["sources"])
         self.assertIn("docs/plan/README.md", plan["sources"])
-        self.assertTrue(any("chain order" in n and "expected cost" in n
+        self.assertTrue(any("chain order" in n and "by loss" in n
                             for n in plan["notes"]), plan["notes"])
 
     def test_without_a_chain_file_the_pools_are_still_planned(self):
@@ -4291,8 +4291,8 @@ def sample_plan():
              "pool": "unpooled", "unit": None, "price": None,
              "why": "chain order: the role declares no tiers",
              "candidates": [], "skipped": []}],
-        "notes": ["the pick is the choice by expected cost that "
-                  "model_chain.py pick makes"]}
+        "notes": ["the pick is the choice by loss that model_chain.py pick "
+                  "makes"]}
 
 
 def sample_state():
