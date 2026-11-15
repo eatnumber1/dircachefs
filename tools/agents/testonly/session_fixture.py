@@ -7,6 +7,7 @@ are the ones foreman_session.py's docstring lists (STATE.inbox, STATE.lock,
 STATE.turn, STATE.mark, STATE.drain.log).
 """
 
+import ast
 import atexit
 import ctypes
 import fcntl
@@ -226,19 +227,60 @@ MODELS = {"claude": "sonnet", "agy": "gemini-3.8-flash-medium",
           "opencode": "opencode/free-model"}
 
 def _copy_of_the_code_under_test():
-    """foreman_session.py and the sibling modules it imports, copied outside
-    every lane. A send's drainer re-executes the main checkout's copy of the
-    script it runs from a lane (foreman_session.main_script), so a change on
-    main failed the tests of every other tree (F967); a copy that is no
-    lane's file is its own main."""
-    source = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-        "foreman_session.py")
-    directory = tempfile.mkdtemp(prefix="session_code_")
-    atexit.register(shutil.rmtree, directory, ignore_errors=True)
-    for path in liveness_scan.imported_modules(source):
-        shutil.copy(path, directory)
-    return os.path.join(directory, "foreman_session.py")
+    """The repository's layout, in part, copied outside every lane:
+    tools/agents/foreman_session.py with the sibling modules it imports,
+    admission.py (the stub-less default admission) with those it finds, the
+    config beside them, and
+    docs/plan/efforts/README.md (what the code reads relative to its own
+    place, and falls back from silently when it is missing). A send's
+    drainer re-executes the main checkout's copy of the script it runs from
+    a lane (foreman_session.main_script), so a change on main failed the
+    tests of every other tree (F967); a copy that is no lane's file is its
+    own main. A sibling that foreman_session.py imports and runfiles lack
+    is an error."""
+    agents = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    root = os.path.dirname(os.path.dirname(agents))
+    # TMPDIR may name a directory in a lane (foreman.worker_env).
+    temp = tempfile.gettempdir()
+    outside = None if liveness_scan.main_copy(temp) == os.path.realpath(
+        temp) else "/tmp"
+    copy = tempfile.mkdtemp(prefix="session_code_", dir=outside)
+    atexit.register(shutil.rmtree, copy, ignore_errors=True)
+    needed = set(liveness_scan.imported_modules(
+        os.path.join(agents, "foreman_session.py")))
+    modules = needed | set(liveness_scan.imported_modules(
+        os.path.join(agents, "admission.py")))
+    for path in sorted(needed):
+        with open(path, encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        for imported in {
+                alias.name.split(".")[0]
+                for node in tree.body if isinstance(node, ast.Import)
+                for alias in node.names} | {
+                node.module.split(".")[0]
+                for node in tree.body
+                if isinstance(node, ast.ImportFrom) and node.level == 0 and
+                node.module}:
+            if (imported not in sys.stdlib_module_names and
+                    not os.path.exists(os.path.join(agents,
+                                                    imported + ".py"))):
+                raise RuntimeError(
+                    f"{os.path.basename(path)} imports {imported}, which "
+                    "the runfiles of session_fixture lack")
+    here = os.path.join(copy, "tools", "agents")
+    os.makedirs(os.path.join(here, "config"))
+    for path in modules:
+        shutil.copy(path, here)
+    for name in sorted(os.listdir(os.path.join(agents, "config"))):
+        shutil.copy(os.path.join(agents, "config", name),
+                    os.path.join(here, "config"))
+    efforts = os.path.join(root, "docs", "plan", "efforts", "README.md")
+    if os.path.exists(efforts):
+        os.makedirs(os.path.join(copy, "docs", "plan", "efforts"))
+        shutil.copy(efforts, os.path.join(copy, "docs", "plan", "efforts"))
+    script = os.path.join(here, "foreman_session.py")
+    assert liveness_scan.main_copy(script) == os.path.realpath(script), script
+    return script
 
 
 SESSION_PY = _copy_of_the_code_under_test()
