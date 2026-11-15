@@ -311,6 +311,28 @@ class ReservationTest(unittest.TestCase):
                             and event["reservation"] == "done"
                             for event in report["breaches"]))
 
+    def test_a_measured_lag_over_the_hour_holds_through_every_reconcile(self):
+        # F983 (Hamming's seat f983b): the expiry passes before pricing and
+        # in the report ran without the measurements, and released at the
+        # assumed hour a charge whose pool's measured lag is longer.
+        week = NOW + datetime.timedelta(days=5)
+        self.meter(90, reset=week)
+        self.assertEqual(self.check("done")[0], 0)
+        self.complete("done", NOW)
+        with open(self.measurements, "w", encoding="utf-8") as stream:
+            json.dump({"version": 1, "coverage": {"one": {
+                "lag_seconds": 3 * 3600,
+                "source": "synthetic three-hour calibration",
+                "observed_at": NOW.isoformat(),
+                "read_at": NOW.isoformat()}}}, stream)
+        later = NOW + datetime.timedelta(hours=2)
+        self.meter(91, reset=week, when=later)
+        self.assertIn("done", self.report(later)["reservations"])
+        status, _, why = self.check("next", "4", now=later, extra=(
+            "--cost-measurements", self.measurements))
+        self.assertEqual(status, 1, why)
+        self.assertIn("done", self.report(later)["reservations"])
+
     def test_a_zero_length_window_keeps_no_reservation(self):
         with open(self.pools, "a", encoding="utf-8") as stream:
             stream.write("window_seconds = 0\n")
@@ -927,19 +949,22 @@ class MeasuredCoverageTest(unittest.TestCase):
             ledger.reconcile(NOW + datetime.timedelta(seconds=120), evidence)
             self.assertEqual(ledger.reserved("measured"), 2)
 
-    def test_an_invalid_coverage_entry_holds_past_the_assumed_hour(self):
-        # F983 (Hamming's seat f983a): the assumed hour is for a pool with
-        # no coverage entry. An entry that fails its checks may cite a
-        # longer lag, so its charge stays held, as before F983.
+    def test_no_valid_coverage_entry_releases_at_the_assumed_hour(self):
+        # F983 (Main 491): a completed charge never holds its pool to the
+        # window's end. The dashboard drops an invalid calibration
+        # (admission._coverage), and a file with none has no coverage key
+        # (Hamming's seat f983b), so every pool without a valid entry gets
+        # the assumed hour; holding them to the reset was the outage.
         later = NOW + datetime.timedelta(days=1)
         hours = 2 * admission_reservations.UNMEASURED_LAG_SECONDS
-        cases = (("no entry", None, 0),
-                 ("empty source", self.evidence(source=""), 2),
-                 ("negative lag", self.evidence(lag_seconds=-1), 2),
-                 ("boolean lag", self.evidence(lag_seconds=True), 2),
-                 ("future read", self.evidence(read_at=later.isoformat()), 2),
-                 ("version 2", dict(self.evidence(), version=2), 2))
-        for name, evidence, held in cases:
+        cases = (("no file", None),
+                 ("no coverage key", {"version": 1, "samples": []}),
+                 ("empty source", self.evidence(source="")),
+                 ("negative lag", self.evidence(lag_seconds=-1)),
+                 ("boolean lag", self.evidence(lag_seconds=True)),
+                 ("future read", self.evidence(read_at=later.isoformat())),
+                 ("version 2", dict(self.evidence(), version=2)))
+        for name, evidence in cases:
             with self.subTest(name):
                 ledger = admission_reservations.Ledger({
                     "version": 1, "reservations": {}, "breaches": {}})
@@ -949,7 +974,7 @@ class MeasuredCoverageTest(unittest.TestCase):
                 self.reading(ledger, hours, later)
                 ledger.reconcile(NOW + datetime.timedelta(seconds=hours),
                                  evidence)
-                self.assertEqual(ledger.reserved("measured"), held)
+                self.assertEqual(ledger.reserved("measured"), 0)
 
     def test_wrong_window_and_future_meters_cannot_cover_a_charge(self):
         for seconds, reset in ((120, RESET + datetime.timedelta(days=1)),
