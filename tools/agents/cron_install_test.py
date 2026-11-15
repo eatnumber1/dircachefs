@@ -277,7 +277,8 @@ class CronInstallTest(unittest.TestCase):
                 "python3 -I tools/agents/x.py wake-orchestrator.sh msg",
                 "python3 -I 'tools/agents/tell.py' Lamport msg",
                 "python3 -I tools/agents/x.py "
-                "--state=\"~/.cache/dcfs/x.session.json\""):
+                "--state=\"~/.cache/dcfs/x.session.json\"",
+                "python3 -I tools/agents/dashboard_lanes.py sweep-deferred"):
             with self.subTest(command=command):
                 with open(self.table, "w", encoding="utf-8") as f:
                     f.write(f"a\t* * * * *\t{command}\tl\n")
@@ -285,6 +286,14 @@ class CronInstallTest(unittest.TestCase):
                 self.assertEqual(status, 1)
                 self.assertIn("table:1: command", err)
                 self.assertIn("wakes a coordinator", err)
+
+    def test_another_dashboard_lanes_subcommand_is_not_refused(self):
+        # Only sweep-deferred starts coordinator turns (it queues a
+        # foreman_session.py unit per coordinator state; F957).
+        with open(self.table, "w", encoding="utf-8") as f:
+            f.write("a\t* * * * *\tpython3 -I tools/agents/dashboard_lanes.py "
+                    "ledger\tl\n")
+        self.assertEqual(self.run_main()[0], 0)
 
     def test_a_missing_table_is_an_error(self):
         os.remove(self.table)
