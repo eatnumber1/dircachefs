@@ -1368,21 +1368,22 @@ class Turn:
                     feed.finish()
                     result.error = str(e)
                     return result
+            origin = {
+                "reservation": self.env.get("DCFS_TURN_RESERVATION"),
+                "coordinator": self.env.get("DCFS_COORDINATOR"),
+                "coordinator_state": self.files.state,
+                "model": self.state["model"],
+                "backend": self.backend}
+            started = False
             try:
                 with cli:
                     try:
                         with open(self.files.turns, "a",
                                   encoding="utf-8") as record:
-                            origin = {
-                                "reservation": self.env.get(
-                                    "DCFS_TURN_RESERVATION"),
-                                "coordinator": self.env.get("DCFS_COORDINATOR"),
-                                "coordinator_state": self.files.state,
-                                "model": self.state["model"],
-                                "backend": self.backend}
                             record.write(turn_mark(
                                 "start", origins=self.origins(), **origin))
                             record.flush()
+                            started = True
                             for line in cli.stdout:
                                 record.write(line)
                                 result.output += line
@@ -1398,15 +1399,15 @@ class Turn:
                                     self.acknowledge(result, on_read, feed)
                                 if feed is not None:
                                     self.stream_event(feed, event)
+                            if not result.output.endswith("\n"):
+                                # A last line the CLI left unended must not
+                                # take the end mark onto it.
+                                record.write("\n")
                         # A CLI may close its stdout and write its error
                         # after, so the error is read once the CLI has
                         # exited. The record is closed by then (it is the
-                        # CLI's stdout), and the end mark is appended after.
+                        # CLI's stdout).
                         cli.wait()
-                        with open(self.files.turns, "a",
-                                  encoding="utf-8") as record:
-                            record.write(turn_mark(
-                                "end", returncode=cli.returncode, **origin))
                     except BaseException:
                         # Popen.__exit__ waits for the CLI, which a held
                         # wakeup keeps alive.
@@ -1418,11 +1419,20 @@ class Turn:
                 if feed is not None:
                     feed.finish()
                 raise
+            finally:
+                # The end mark of every turn that has its start, appended
+                # once the CLI is reaped, on a clean end and on an unwind.
+                if started:
+                    with open(self.files.turns, "a",
+                              encoding="utf-8") as record:
+                        record.write(turn_mark(
+                            "end", returncode=cli.returncode, **origin))
             errors.seek(0)
             stderr = errors.read().decode("utf-8", "replace")
         if stderr:
             with open(self.files.turns, "a", encoding="utf-8") as record:
-                record.write(stderr)
+                record.write(stderr if stderr.endswith("\n")
+                             else stderr + "\n")
         result.error = foreman.coordinator_error(self.backend, result.events)
         if cli.returncode:
             result.error = (f"{self.backend} exited {cli.returncode}: "
