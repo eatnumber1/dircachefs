@@ -525,6 +525,66 @@ class BucketTest(unittest.TestCase):
         self.assertEqual(self.sweep(now=BNOW + 900),
                          [(head, "tried"), (behind, "waits")])
 
+    def test_refused_records_on_one_view_take_the_turn_in_rotation(self):
+        # Hamming (F974 1): with two records refused on the same view, the
+        # one refused longest ago is tried, so time or an input the view
+        # does not hold can admit the second; it is not "unchanged" forever.
+        first = self.defer(OPUS, at=BNOW)
+        second = self.defer("agy/gpt-6", at=BNOW + 1)
+        self.assertEqual(self.sweep(now=BNOW + 10),
+                         [(first, "tried"), (second, "waits")])
+        self.refuse(first, BNOW + 20)
+        self.assertEqual(dict(self.sweep(now=BNOW + 900)),
+                         {first: "unchanged", second: "tried"})
+        self.refuse(second, BNOW + 910)
+        self.assertEqual(dict(self.sweep(now=BNOW + 1800)),
+                         {first: "tried", second: "unchanged"})
+        self.refuse(first, BNOW + 1810)
+        self.assertEqual(dict(self.sweep(now=BNOW + 2700)),
+                         {first: "unchanged", second: "tried"})
+
+    # Hamming (F974 2): admission's answer changes with time where the
+    # readings and the charges do not; the state holds what it changes on.
+    def test_a_reading_going_stale_changes_the_bucket_state(self):
+        keys = {"Gemini week"}
+        fresh = self.state(keys, BNOW)
+        # A day and a second after the 05:00 reading: admission's STALE.
+        self.assertNotEqual(self.state(keys, BNOW + 86400 - 1800 + 1), fresh)
+
+    def test_a_charge_whose_window_ended_changes_the_bucket_state(self):
+        self.ledger["reservations"]["r1"] = {
+            "charges": {"Gemini week": {
+                "points": 3, "window_end": "2026-11-15T06:00:00Z"}}}
+        keys = {"Gemini week"}
+        self.assertNotEqual(self.state(keys, BNOW + 3600),
+                            self.state(keys, BNOW))
+
+    def test_a_newer_reading_after_a_completed_charge_changes_the_state(self):
+        # Ledger.reconcile may release a completed charge on a reading
+        # read late enough after its completion: the reading's time counts.
+        self.ledger["reservations"]["r1"] = {
+            "completed_at": "2026-11-15T05:10:00Z",
+            "charges": {"Gemini week": {"points": 3,
+                                        "window_end": WEEK_END}}}
+        keys = {"Gemini week"}
+        now = BNOW + 3600
+        before = self.state(keys, now)
+        self.history.append(reading("Gemini week", 66,
+                                    when="2026-11-15T06:00:00Z"))
+        self.assertNotEqual(self.state(keys, now), before)
+
+    def test_malformed_rows_and_charges_are_no_crash(self):
+        self.history += [{"pool": "Gemini week", "when": 5, "resets": "x"},
+                         {"pool": "Gemini week", "when": "2026-11-15T05:20:00Z",
+                          "resets": ["no"], "used_pct": 1},
+                         "not a row"]
+        self.ledger["reservations"]["r1"] = {
+            "completed_at": 7,
+            "charges": {"Gemini week": {"points": 3, "window_end": "soon"}}}
+        self.assertIsNotNone(self.state({"Gemini week"}, BNOW))
+        self.ledger["reservations"] = []
+        self.assertIsNone(self.state({"Gemini week"}, BNOW))
+
     def test_the_bucket_state_is_the_admission_inputs_not_the_read_time(self):
         keys = {"agy Claude/GPT week"}
         now = 1_794_726_000  # 2026-11-15T07:00:00Z
@@ -535,6 +595,71 @@ class BucketTest(unittest.TestCase):
         # Its reset passing is a change: admission reads a new window.
         self.assertNotEqual(self.state(keys, 1_795_176_000), before)
         self.assertIsNone(self.state({"nvidia"}, now))
+
+    def explicit(self, entry):
+        """A record of `entry` as a screen defers it: explicit, so the
+        seed's chains the timer reads do not end it."""
+        return deferred_launch.defer(
+            self.dir, ["foreman.py"], "/lane", [entry], "full", [], BNOW,
+            entry_gone=lambda e: True)
+
+    def timer_sweep(self, home, pools):
+        """(status, out, err) of the sweep as the timer runs it, with
+        HOME `home` and DCFS_POOLS `pools`."""
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, {"HOME": home, "DCFS_POOLS": pools}):
+            status = deferred_launch.main(
+                ["--dir", self.dir, "sweep"], out=out, err=err,
+                clock=lambda: BNOW + 10, start=self.started.append,
+                tell=lambda rec, msg: None)
+        return status, out.getvalue(), err.getvalue()
+
+    def test_an_unreadable_pools_file_starts_nothing_and_fails(self):
+        # Hamming (F974 3): with turns by provider each start ran into
+        # admission's own refusal of the pools file, and foreman dropped
+        # the record; the sweep starts nothing and says why.
+        self.explicit(FLASH)
+        with tempfile.TemporaryDirectory() as home:
+            pools = os.path.join(home, "pools.toml")
+            with open(pools, "w", encoding="utf-8") as f:
+                f.write('[[pool]]\nname = "g"\nroutes = "agy/gemini"\n')
+            for path in (os.path.join(home, "missing.toml"), pools):
+                with self.subTest(path=path):
+                    status, out, err = self.timer_sweep(home, path)
+                    self.assertNotEqual(status, 0)
+                    self.assertEqual(out, "")
+                    self.assertIn("pools file", err)
+        self.assertEqual(self.started, [])
+        self.assertEqual(len(deferred_launch.load(self.dir)), 1)
+
+    def test_malformed_admission_state_is_said_and_records_tried(self):
+        flash = self.explicit(FLASH)
+        with tempfile.TemporaryDirectory() as home:
+            pools = os.path.join(home, "pools.toml")
+            with open(pools, "w", encoding="utf-8") as f:
+                f.write('[[pool]]\nname = "Gemini week"\nkind = "weekly"\n'
+                        'routes = ["agy/gemini"]\n')
+            cache = os.path.join(home, ".cache")
+            history = os.path.join(cache, "dcfs-dashboard",
+                                   "pools_history.json")
+            ledger = os.path.join(cache, "dcfs",
+                                  "admission_reservations.json")
+            os.makedirs(os.path.dirname(history))
+            os.makedirs(os.path.dirname(ledger))
+            for name, text in (
+                    (history, "{"), (history, '{"a": 1}'), (ledger, "{"),
+                    (ledger, "[]"), (ledger, '{"reservations": []}')):
+                with self.subTest(name=name, text=text):
+                    for path in (history, ledger):
+                        with open(path, "w", encoding="utf-8") as f:
+                            f.write(text if path == name else
+                                    "[]" if path == history else "{}")
+                    for rec in deferred_launch.load(self.dir):
+                        rec.pop("tried_at", None)
+                        deferred_launch.write(self.dir, rec)
+                    status, out, err = self.timer_sweep(home, pools)
+                    self.assertEqual((status, out), (0, flash + "\ttried\n"))
+                    self.assertIn("no admission state", err)
 
     def test_the_timers_sweep_reads_admissions_pools_and_history(self):
         # As the refresh unit runs it: no flags, admission's DCFS_POOLS and

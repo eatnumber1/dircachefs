@@ -104,6 +104,21 @@ class CeilingTest(unittest.TestCase):
         self.assertEqual(pools["Flat"]["ramp_hours"], 0)
         self.assertNotIn("ramp_target", pools["Flat"])
 
+    def test_a_pools_file_of_malformed_tables_is_an_input_error(self):
+        # Hamming (F974 3): the pools' readers index the tables, so a file
+        # that is not a list of named tables is no answer, not a crash.
+        for text in ('pool = "x"\n', 'pool = ["x"]\n',
+                     '[[pool]]\nkind = "weekly"\n', '[[pool]]\nname = 3\n',
+                     '[[pool]]\nname = "g"\nroutes = "agy/gemini"\n',
+                     '[[pool]]\nname = "g"\nproviders = ["agy", 1]\n'):
+            with self.subTest(text=text), \
+                    tempfile.TemporaryDirectory() as home:
+                path = os.path.join(home, "pools.toml")
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(text)
+                with self.assertRaises(admission.InputError):
+                    admission.read_pools(path)
+
     def test_a_pool_without_a_reserve_keeps_its_target(self):
         self.assertEqual(admission.pool_target(
             {"target": 95}, RESETS, NOW), 95)

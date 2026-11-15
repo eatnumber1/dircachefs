@@ -1,0 +1,291 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=streamed //tools/agents:deferred_launch_test //tools/agents:screen_driver_test //tools/agents:admission_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-15T06:19:51Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+F..FF.....FFF.EEF..................................
+======================================================================
+ERROR: test_malformed_admission_state_is_said_and_records_tried (__main__.BucketTest.test_malformed_admission_state_is_said_and_records_tried) (name='/home/russ/Sources/dircachefs/lanes/lane-29/.review/tmp/tmpqxugaarl/.cache/dcfs/admission_reservations.json', text='{"reservations": []}')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8982/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 660, in test_malformed_admission_state_is_said_and_records_tried
+    status, out, err = self.timer_sweep(home, pools)
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8982/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 611, in timer_sweep
+    status = deferred_launch.main(
+             ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8982/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch.py", line 376, in main
+    for ident, what in sweep(dir_, clock(), chain_entry_gone(args.chains),
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8982/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch.py", line 279, in sweep
+    view = state(buckets, now) if state else None
+           ^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8982/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch.py", line 420, in <lambda>
+    return pools, lambda keys, now: bucket_state(
+                                    ^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8982/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch.py", line 145, in bucket_state
+    for ident, entry in held.items() if isinstance(entry, dict)
+                        ^^^^^^^^^^
+AttributeError: 'list' object has no attribute 'items'
+
+======================================================================
+ERROR: test_malformed_rows_and_charges_are_no_crash (__main__.BucketTest.test_malformed_rows_and_charges_are_no_crash)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8982/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 586, in test_malformed_rows_and_charges_are_no_crash
+    self.assertIsNone(self.state({"Gemini week"}, BNOW))
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8982/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 435, in state
+    return deferred_launch.bucket_state(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8982/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch.py", line 145, in bucket_state
+    for ident, entry in held.items() if isinstance(entry, dict)
+                        ^^^^^^^^^^
+AttributeError: 'list' object has no attribute 'items'
+
+======================================================================
+FAIL: test_a_charge_whose_window_ended_changes_the_bucket_state (__main__.BucketTest.test_a_charge_whose_window_ended_changes_the_bucket_state)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8982/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 559, in test_a_charge_whose_window_ended_changes_the_bucket_state
+    self.assertNotEqual(self.state(keys, BNOW + 3600),
+AssertionError: {'Gemini week': {'held': [['r1', 3, '2026-11-15T06:00:00Z', None]], 'pool': {'kind': 'weekly', 'meter': 'agy', 'name': 'Gemini week', 'routes': ['agy/gemini']}, 'reading': [66, '2026-11-20T10:47:50Z', False]}} == {'Gemini week': {'held': [['r1', 3, '2026-11-15T06:00:00Z', None]], 'pool': {'kind': 'weekly', 'meter': 'agy', 'name': 'Gemini week', 'routes': ['agy/gemini']}, 'reading': [66, '2026-11-20T10:47:50Z', False]}}
+
+======================================================================
+FAIL: test_a_newer_reading_after_a_completed_charge_changes_the_state (__main__.BucketTest.test_a_newer_reading_after_a_completed_charge_changes_the_state)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8982/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 574, in test_a_newer_reading_after_a_completed_charge_changes_the_state
+    self.assertNotEqual(self.state(keys, now), before)
+AssertionError: {'Gemini week': {'held': [['r1', 3, '2026-11-20T10:47:50Z', '2026-11-15T05:10:00Z']], 'pool': {'kind': 'weekly', 'meter': 'agy', 'name': 'Gemini week', 'routes': ['agy/gemini']}, 'reading': [66, '2026-11-20T10:47:50Z', False]}} == {'Gemini week': {'held': [['r1', 3, '2026-11-20T10:47:50Z', '2026-11-15T05:10:00Z']], 'pool': {'kind': 'weekly', 'meter': 'agy', 'name': 'Gemini week', 'routes': ['agy/gemini']}, 'reading': [66, '2026-11-20T10:47:50Z', False]}}
+
+======================================================================
+FAIL: test_a_reading_going_stale_changes_the_bucket_state (__main__.BucketTest.test_a_reading_going_stale_changes_the_bucket_state)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8982/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 552, in test_a_reading_going_stale_changes_the_bucket_state
+    self.assertNotEqual(self.state(keys, BNOW + 86400 - 1800 + 1), fresh)
+AssertionError: {'Gemini week': {'held': [], 'pool': {'kind': 'weekly', 'meter': 'agy', 'name': 'Gemini week', 'routes': ['agy/gemini']}, 'reading': [66, '2026-11-20T10:47:50Z', False]}} == {'Gemini week': {'held': [], 'pool': {'kind': 'weekly', 'meter': 'agy', 'name': 'Gemini week', 'routes': ['agy/gemini']}, 'reading': [66, '2026-11-20T10:47:50Z', False]}}
+
+======================================================================
+FAIL: test_an_unreadable_pools_file_starts_nothing_and_fails (__main__.BucketTest.test_an_unreadable_pools_file_starts_nothing_and_fails) (path='/home/russ/Sources/dircachefs/lanes/lane-29/.review/tmp/tmpwno49r20/missing.toml')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8982/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 629, in test_an_unreadable_pools_file_starts_nothing_and_fails
+    self.assertNotEqual(status, 0)
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_an_unreadable_pools_file_starts_nothing_and_fails (__main__.BucketTest.test_an_unreadable_pools_file_starts_nothing_and_fails) (path='/home/russ/Sources/dircachefs/lanes/lane-29/.review/tmp/tmpwno49r20/pools.toml')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8982/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 629, in test_an_unreadable_pools_file_starts_nothing_and_fails
+    self.assertNotEqual(status, 0)
+AssertionError: 0 == 0
+
+======================================================================
+FAIL: test_an_unreadable_pools_file_starts_nothing_and_fails (__main__.BucketTest.test_an_unreadable_pools_file_starts_nothing_and_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8982/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 632, in test_an_unreadable_pools_file_starts_nothing_and_fails
+    self.assertEqual(self.started, [])
+AssertionError: Lists differ: [{'argv': ['foreman.py'], 'cwd': '/lane', [258 chars]one}] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+{'argv': ['foreman.py'], 'cwd': '/lane', 'entries': ['agy/gemini-3.8-flash'], 'env': {}, 'id': 'dl-1794720600-cdc502', 'not_before': None, 'notify': [], 'pools': ['agy'], 'reason': 'full', 'since': 1794720600, 'sources': {'agy/gemini-3.8-flash': 'explicit'}, 'tried_at': 1794720610, 'tried_state': None}
+
++ []
+- [{'argv': ['foreman.py'],
+-   'cwd': '/lane',
+-   'entries': ['agy/gemini-3.8-flash'],
+-   'env': {},
+-   'id': 'dl-1794720600-cdc502',
+-   'not_before': None,
+-   'notify': [],
+-   'pools': ['agy'],
+-   'reason': 'full',
+-   'since': 1794720600,
+-   'sources': {'agy/gemini-3.8-flash': 'explicit'},
+-   'tried_at': 1794720610,
+-   'tried_state': None}]
+
+======================================================================
+FAIL: test_refused_records_on_one_view_take_the_turn_in_rotation (__main__.BucketTest.test_refused_records_on_one_view_take_the_turn_in_rotation)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8982/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 543, in test_refused_records_on_one_view_take_the_turn_in_rotation
+    self.assertEqual(dict(self.sweep(now=BNOW + 2700)),
+AssertionError: {'dl-1794720600-5c1546': 'tried', 'dl-1794720601-4d1c7e': 'unchanged'} != {'dl-1794720600-5c1546': 'unchanged', 'dl-1794720601-4d1c7e': 'tried'}
+- {'dl-1794720600-5c1546': 'tried', 'dl-1794720601-4d1c7e': 'unchanged'}
+?                           ^^^                              ^^^^^^^
+
++ {'dl-1794720600-5c1546': 'unchanged', 'dl-1794720601-4d1c7e': 'tried'}
+?                           ^^^^^^^                              ^^^
+
+
+----------------------------------------------------------------------
+Ran 49 tests in 1.635s
+
+FAILED (failures=7, errors=2)
+FAIL: //tools/agents:deferred_launch_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/deferred_launch_test/test.log)
+...............................EEFFFF................................................................................
+======================================================================
+ERROR: test_a_pools_file_of_malformed_tables_is_an_input_error (__main__.CeilingTest.test_a_pools_file_of_malformed_tables_is_an_input_error) (text='pool = "x"\n')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8984/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 120, in test_a_pools_file_of_malformed_tables_is_an_input_error
+    admission.read_pools(path)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8984/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission.py", line 395, in read_pools
+    return seed_ramps(pools, seeded)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8984/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission.py", line 410, in seed_ramps
+    else dict(ramps.get(pool.get("name"), {}), **pool)
+                        ^^^^^^^^
+AttributeError: 'str' object has no attribute 'get'
+
+======================================================================
+ERROR: test_a_pools_file_of_malformed_tables_is_an_input_error (__main__.CeilingTest.test_a_pools_file_of_malformed_tables_is_an_input_error) (text='pool = ["x"]\n')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8984/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 120, in test_a_pools_file_of_malformed_tables_is_an_input_error
+    admission.read_pools(path)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8984/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission.py", line 395, in read_pools
+    return seed_ramps(pools, seeded)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8984/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission.py", line 410, in seed_ramps
+    else dict(ramps.get(pool.get("name"), {}), **pool)
+                        ^^^^^^^^
+AttributeError: 'str' object has no attribute 'get'
+
+======================================================================
+FAIL: test_a_pools_file_of_malformed_tables_is_an_input_error (__main__.CeilingTest.test_a_pools_file_of_malformed_tables_is_an_input_error) (text='[[pool]]\nkind = "weekly"\n')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8984/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 119, in test_a_pools_file_of_malformed_tables_is_an_input_error
+    with self.assertRaises(admission.InputError):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: InputError not raised
+
+======================================================================
+FAIL: test_a_pools_file_of_malformed_tables_is_an_input_error (__main__.CeilingTest.test_a_pools_file_of_malformed_tables_is_an_input_error) (text='[[pool]]\nname = 3\n')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8984/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 119, in test_a_pools_file_of_malformed_tables_is_an_input_error
+    with self.assertRaises(admission.InputError):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: InputError not raised
+
+======================================================================
+FAIL: test_a_pools_file_of_malformed_tables_is_an_input_error (__main__.CeilingTest.test_a_pools_file_of_malformed_tables_is_an_input_error) (text='[[pool]]\nname = "g"\nroutes = "agy/gemini"\n')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8984/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 119, in test_a_pools_file_of_malformed_tables_is_an_input_error
+    with self.assertRaises(admission.InputError):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: InputError not raised
+
+======================================================================
+FAIL: test_a_pools_file_of_malformed_tables_is_an_input_error (__main__.CeilingTest.test_a_pools_file_of_malformed_tables_is_an_input_error) (text='[[pool]]\nname = "g"\nproviders = ["agy", 1]\n')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8984/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 119, in test_a_pools_file_of_malformed_tables_is_an_input_error
+    with self.assertRaises(admission.InputError):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: InputError not raised
+
+----------------------------------------------------------------------
+Ran 112 tests in 0.397s
+
+FAILED (failures=4, errors=2)
+FAIL: //tools/agents:admission_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log)
+usage: screen_driver_test.py [-h] --repo REPO [--tools TOOLS] --corpus CORPUS
+                             --narrow-map NARROW_MAP --runs RUNS
+                             [--trees TREES] [--flags FLAGS] [--wake WAKE]
+                             [--chain] [--keys KEYS]
+                             [--balance-start BALANCE_START]
+                             [--balance-cap BALANCE_CAP]
+                             [--cf-stop-pct CF_STOP_PCT]
+                             [--max-week-pct MAX_WEEK_PCT]
+                             [--codex-5h-stop CODEX_5H_STOP]
+                             [--codex-week-stop CODEX_WEEK_STOP]
+                             [--max-share MAX_SHARE] [--max-line MAX_LINE]
+                             entry tag [units ...]
+screen_driver_test.py: error: --chain needs --keys
+.usage: screen_driver_test.py [-h] --repo REPO [--tools TOOLS] --corpus CORPUS
+                             --narrow-map NARROW_MAP --runs RUNS
+                             [--trees TREES] [--flags FLAGS] [--wake WAKE]
+                             [--chain] [--keys KEYS]
+                             [--balance-start BALANCE_START]
+                             [--balance-cap BALANCE_CAP]
+                             [--cf-stop-pct CF_STOP_PCT]
+                             [--max-week-pct MAX_WEEK_PCT]
+                             [--codex-5h-stop CODEX_5H_STOP]
+                             [--codex-week-stop CODEX_WEEK_STOP]
+                             [--max-share MAX_SHARE] [--max-line MAX_LINE]
+                             entry tag [units ...]
+screen_driver_test.py: error: a max/ entry needs --max-line
+.....usage: screen_driver_test.py [-h] --repo REPO [--tools TOOLS] --corpus CORPUS
+                             --narrow-map NARROW_MAP --runs RUNS
+                             [--trees TREES] [--flags FLAGS] [--wake WAKE]
+                             [--chain] [--keys KEYS]
+                             [--balance-start BALANCE_START]
+                             [--balance-cap BALANCE_CAP]
+                             [--cf-stop-pct CF_STOP_PCT]
+                             [--max-week-pct MAX_WEEK_PCT]
+                             [--codex-5h-stop CODEX_5H_STOP]
+                             [--codex-week-stop CODEX_WEEK_STOP]
+                             [--max-share MAX_SHARE] [--max-line MAX_LINE]
+                             entry tag [units ...]
+screen_driver_test.py: error: --trees must lie outside --runs
+.usage: screen_driver_test.py [-h] --repo REPO [--tools TOOLS] --corpus CORPUS
+                             --narrow-map NARROW_MAP --runs RUNS
+                             [--trees TREES] [--flags FLAGS] [--wake WAKE]
+                             [--chain] [--keys KEYS]
+                             [--balance-start BALANCE_START]
+                             [--balance-cap BALANCE_CAP]
+                             [--cf-stop-pct CF_STOP_PCT]
+                             [--max-week-pct MAX_WEEK_PCT]
+                             [--codex-5h-stop CODEX_5H_STOP]
+                             [--codex-week-stop CODEX_WEEK_STOP]
+                             [--max-share MAX_SHARE] [--max-line MAX_LINE]
+                             entry tag [units ...]
+screen_driver_test.py: error: --trees must lie outside --runs
+.........deferred_launch: turns by provider: ('pools file', FileNotFoundError(2, 'No such file or directory'))
+FF..................................................................................................................................................
+======================================================================
+FAIL: test_an_unreadable_pools_file_fails_the_launch (__main__.ChainLauncherTest.test_an_unreadable_pools_file_fails_the_launch) (text='')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8986/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/screen_driver_test.runfiles/_main/tools/agents/screen_driver_test.py", line 863, in test_an_unreadable_pools_file_fails_the_launch
+    self.assertEqual(how, "failed")
+AssertionError: 'deferred' != 'failed'
+- deferred
++ failed
+
+
+======================================================================
+FAIL: test_an_unreadable_pools_file_fails_the_launch (__main__.ChainLauncherTest.test_an_unreadable_pools_file_fails_the_launch) (text='[[pool]]\nname = "g"\nroutes = "agy/gemini"\n')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/8986/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/screen_driver_test.runfiles/_main/tools/agents/screen_driver_test.py", line 863, in test_an_unreadable_pools_file_fails_the_launch
+    self.assertEqual(how, "failed")
+AssertionError: 'deferred' != 'failed'
+- deferred
++ failed
+
+
+----------------------------------------------------------------------
+Ran 163 tests in 16.930s
+
+FAILED (failures=2)
+FAIL: //tools/agents:screen_driver_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/screen_driver_test/test.log)
+//tools/agents:admission_test                                            FAILED in 1.0s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log
+//tools/agents:deferred_launch_test                                      FAILED in 2.7s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/deferred_launch_test/test.log
+//tools/agents:screen_driver_test                                        FAILED in 18.1s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/screen_driver_test/test.log
+
+Executed 3 out of 3 tests: 3 fail locally.

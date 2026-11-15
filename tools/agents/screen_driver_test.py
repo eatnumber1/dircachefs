@@ -756,7 +756,8 @@ class ChainLauncherTest(unittest.TestCase):
 
     WAKE = ["python3", "-I", "/x/screen_driver.py", "--resume", "/s.json"]
 
-    def launch(self, foreman, waiting=(), entry="yubaba/q", pools=None):
+    def launch(self, foreman, waiting=(), entry="yubaba/q", pools=None,
+               pools_text=None):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         write(os.path.join(d.name, "tools", "agents", "foreman.py"), foreman)
@@ -779,6 +780,11 @@ class ChainLauncherTest(unittest.TestCase):
                 '[[pool]]\nname = "%s"\nkind = "weekly"\nroutes = %s\n' % (
                     pool["name"], json.dumps(pool["routes"]))
                 for pool in pools))
+        if pools_text is not None:
+            # A pools file of `pools_text`; "" names a file that is missing.
+            env["DCFS_POOLS"] = os.path.join(d.name, "pools.toml")
+            if pools_text:
+                write(env["DCFS_POOLS"], pools_text)
         with mock.patch.dict(os.environ, env):
             how = launch("s01", "/snap/tree", out,
                          os.path.join(out, "prompt.md"))
@@ -844,6 +850,20 @@ class ChainLauncherTest(unittest.TestCase):
                              waiting=["agy/gemini-4-carbon-high"],
                              pools=self.AGY_POOLS)
         self.assertEqual(how, "deferred")
+
+    def test_an_unreadable_pools_file_fails_the_launch(self):
+        # Hamming (F974 3): without admission's pools the buckets are
+        # unknown, and foreman's admission refuses the run anyway; the
+        # launch fails, and nothing is deferred.
+        for text in ("", '[[pool]]\nname = "g"\nroutes = "agy/gemini"\n'):
+            with self.subTest(text=text):
+                how, args = self.launch(
+                    FAKE_FOREMAN, entry="agy/gemini-3.8-flash",
+                    waiting=["agy/gemini-4-carbon-high"], pools_text=text)
+                self.assertEqual(how, "failed")
+                self.assertEqual(args, [""])  # foreman never ran
+                self.assertEqual(
+                    len(screen_driver.deferred_launch.load(self.deferred)), 1)
 
     def test_a_started_unit_is_not_waited_for(self):
         # FAKE_FOREMAN names its own pid, which has ended by now; a launcher
