@@ -2207,12 +2207,17 @@ class QuotaCommandTest(Fixture):
     def test_an_unreadable_reset_drops_its_row_and_says_so(self):
         # A row whose reset cannot be read cannot show its window open:
         # it is dropped like an ended one, and the run goes on.
-        for resets in ("soon", 123):
+        for resets in ("soon", 123, "", 0, False, []):
             with self.subTest(resets=resets):
                 rows = self.kept_session(resets)
                 self.assertNotIn("Claude session", rows)
                 self.assertIn("Claude week", rows)
                 self.assertIn("Claude session", self.err.getvalue())
+
+    def test_a_row_with_no_reset_is_a_window_not_begun_and_stays(self):
+        # parse_go_usage gives the unstarted Go five-hour window no reset.
+        rows = self.kept_session(None)
+        self.assertEqual(rows["Claude session"]["used_pct"], 27)
 
     def test_failing_plus_meter_drops_only_its_rows(self):
         self.codex_fail = True

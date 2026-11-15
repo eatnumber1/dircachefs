@@ -812,11 +812,17 @@ class CollectPoolsTest(Fixture):
     def test_an_unreadable_reset_is_no_reading_and_spares_the_rest(self):
         # A reset that cannot be read cannot show its window open, so the
         # row is skipped like an ended one; the other pools still read.
-        state = self.session_from_quota_file("soon", week={
-            "pool": "Claude week", "used_pct": 7,
-            "resets": "2026-10-30T08:00:00Z"})
-        self.assertIsNone(self.pool(state, "Claude session")["used_pct"])
-        self.assertEqual(self.pool(state, "Claude week")["used_pct"], 7)
+        # Every usage meter's window resets, so a missing or empty reset
+        # is unreadable too.
+        for resets in ("soon", 123, "", None):
+            with self.subTest(resets=resets):
+                state = self.session_from_quota_file(resets, week={
+                    "pool": "Claude week", "used_pct": 7,
+                    "resets": "2026-10-30T08:00:00Z"})
+                self.assertIsNone(
+                    self.pool(state, "Claude session")["used_pct"])
+                self.assertEqual(
+                    self.pool(state, "Claude week")["used_pct"], 7)
 
     def test_an_ended_newer_row_gives_way_to_an_older_live_reading(self):
         # Read at 09:00Z, 02:00 Pacific: the panel's "6:20am" is 13:20Z.
