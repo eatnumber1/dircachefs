@@ -1,0 +1,9 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_summary=short --test_output=errors --nocache_test_results //tools/agents:dashboard_test //tools/agents:dashboard_lanes_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-15T04:37:33Z
+---
+//tools/agents:dashboard_lanes_test                                      PASSED in 7.6s
+//tools/agents:dashboard_test                                            PASSED in 3.5s
+
+Executed 2 out of 2 tests: 2 tests pass.

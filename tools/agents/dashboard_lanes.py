@@ -1027,13 +1027,14 @@ def read_console_balance(env, runner):
 def window_open(pool, row, now_dt, env):
     """Whether quota row `row` of `pool` may still describe its window.
 
-    A row without a reset is kept. A reset at or before `now_dt` ended
-    the window. A reset that cannot be read cannot show the window open,
-    so its row is dropped as an ended one, with a line on stderr; a reset
+    A row whose reset is None, a window not begun (parse_go_usage), is
+    kept. A reset at or before `now_dt` ended the window. Any other reset
+    that cannot be read ("", 0, "soon") cannot show the window open, so
+    its row is dropped as an ended one, with a line on stderr; a reset
     without an offset is UTC.
     """
     resets = row.get("resets")
-    if not resets:
+    if resets is None:
         return True
     try:
         when = parse_iso_datetime(resets)

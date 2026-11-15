@@ -732,13 +732,13 @@ def newest_reading(candidates, row_name):
                 continue
             # A window that reset before the reading is not the one it read
             # (F966: a kept quota.json row took the file's fresh time). A
-            # reset that cannot be read cannot show it open: skipped too.
-            if row.get("resets"):
-                try:
-                    if base.parse_time(row["resets"]) <= read:
-                        continue
-                except (TypeError, ValueError, AttributeError):
+            # reset that cannot be read, missing or empty included (every
+            # usage meter's window resets), cannot show it open: skipped.
+            try:
+                if base.parse_time(row.get("resets")) <= read:
                     continue
+            except (TypeError, ValueError, AttributeError):
+                continue
             found = {"used_pct": row["used_pct"], "resets": row["resets"],
                      "read_at": base.fmt(read), "source": source}
             # A meter that says where its window began (the Console's
