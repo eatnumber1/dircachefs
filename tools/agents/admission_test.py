@@ -337,14 +337,14 @@ class UnchainedPaceTest(unittest.TestCase):
         self.assertEqual(admission.chained_pools(chains, pools),
                          {"Ollama Pro month", "Gemini week"})
 
-    def check(self, chains_text, root, extra=()):
+    def check(self, chains_text, root, extra=(), used=60.0):
         pools = os.path.join(root, "pools.toml")
         with open(pools, "w", encoding="utf-8") as f:
             f.write(self.POOL)
         history = os.path.join(root, "history.json")
         with open(history, "w", encoding="utf-8") as f:
-            json.dump([reading("MiniMax week", 1, 60.0, self.RESETS),
-                       reading("MiniMax week", 0, 60.0, self.RESETS)], f)
+            json.dump([reading("MiniMax week", 1, used, self.RESETS),
+                       reading("MiniMax week", 0, used, self.RESETS)], f)
         chains = os.path.join(root, "chains.toml")
         if chains_text is not None:
             with open(chains, "w", encoding="utf-8") as f:
@@ -401,6 +401,14 @@ class UnchainedPaceTest(unittest.TestCase):
     def test_the_first_screen_on_a_pool_no_chain_draws_is_admitted(self):
         self.assertTrue(self.admit_beside([], chained=False).admitted)
 
+    def test_a_pool_with_no_answer_about_the_chains_is_held_to_one(self):
+        # Hamming, F976 Carbon seat f976i (message 481): an unreadable chain
+        # file leaves `chained` unset, and that exempts from nothing.
+        decision = self.admit_beside([["minimax-coding-plan/MiniMax-M3"]])
+        self.assertFalse(decision.admitted)
+        self.assertIn("one screen at a time", decision.reason)
+        self.assertNotIn("which no chain draws", decision.reason)
+
     def test_a_pool_a_chain_draws_is_paced_not_held_to_one_screen(self):
         self.assertTrue(self.admit_beside([["minimax-coding-plan/MiniMax-M3"]],
                                           chained=True).admitted)
@@ -414,16 +422,36 @@ class UnchainedPaceTest(unittest.TestCase):
     def test_the_running_screens_are_the_foremen_of_knuths_screens(self):
         other = ["python3", "-I", "/x/foreman.py", "s", "/t", "p",
                  "--model", "minimax-coding-plan/MiniMax-M3"]
+        # As argparse reads them (message 481): the last --parent wins.
+        head = ["python3", "-I", "/x/foreman.py", "u", "/t", "p", "--single"]
+        joined = head + ["--model", "ollama-cloud/kimi-k3", "--parent=F158"]
+        overridden = self.SCREEN + ["--parent", "F999"]
+        restored = head + ["--parent", "F999", "--parent", "F158", "--model",
+                           "agy/gemini-x"]
         with tempfile.TemporaryDirectory() as proc:
-            self.write_proc(proc, self.SCREEN, other)
+            self.write_proc(proc, self.SCREEN, other, joined, overridden,
+                            restored)
             screens = admission.running_models(proc, set(), screens_only=True)
-        self.assertEqual(screens, [["minimax-coding-plan/MiniMax-M3"]])
+        self.assertEqual(sorted(screens), sorted([
+            ["minimax-coding-plan/MiniMax-M3"], ["ollama-cloud/kimi-k3"],
+            ["agy/gemini-x"]]))
 
     def test_check_refuses_a_second_screen_on_a_pool_no_chain_draws(self):
         with tempfile.TemporaryDirectory() as root:
             proc = os.path.join(root, "proc")
             self.write_proc(proc, self.SCREEN)
             code, err = self.check("", root, ["--running-from-proc", proc])
+        self.assertEqual(code, 1)
+        self.assertIn("one screen at a time", err)
+
+    def test_an_unreadable_chain_file_still_holds_screens_to_one(self):
+        # Below the pace line (10% with the line at 14.1), so only the
+        # screen limit refuses (message 481).
+        with tempfile.TemporaryDirectory() as root:
+            proc = os.path.join(root, "proc")
+            self.write_proc(proc, self.SCREEN)
+            code, err = self.check(None, root, ["--running-from-proc", proc],
+                                   used=10.0)
         self.assertEqual(code, 1)
         self.assertIn("one screen at a time", err)
 
