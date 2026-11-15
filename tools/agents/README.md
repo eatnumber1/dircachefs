@@ -1731,8 +1731,12 @@ holds a record until a time and is set by no caller yet.
   chain file it cannot read exempts nothing. On such a pool screens run one
   at a time (Main 466): with `--running-from-proc`,
   `admission.screen_refusal` refuses a job there while a foreman of
-  Knuth's screens (`--parent F158`) runs on it. A pace refusal is a capacity
-  refusal (exit 1). F971 deletes `pace_refusal`, its tests and
+  Knuth's screens (`--parent F158`) runs on it. Nor, until F971, is a job
+  whose coordinator is Erlang (inside `pace_refusal`, F984;
+  [the rule](../../docs/rules/process/pace-week-pools-until-planning.md)
+  says whose work that covers). A pace refusal is a capacity refusal
+  (exit 1). F971 deletes `pace_refusal`, the Erlang exemption in it, their
+  tests and
   [its rule](../../docs/rules/process/pace-week-pools-until-planning.md)
   (the screen limit is open in F971).
 
