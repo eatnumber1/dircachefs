@@ -147,8 +147,8 @@ def decider(winner, other):
     known total (why_text asks only then)."""
     if winner["total"] != other["total"]:
         return None
-    for index, key in enumerate(TIE_BREAKS):
-        if rank(winner)[3 + index] != rank(other)[3 + index]:
+    for key in TIE_BREAKS:
+        if winner[key] != other[key]:
             return TIE_TEXT[key]
     if winner["tier"] != other["tier"]:
         return "the better tier"
@@ -164,7 +164,8 @@ def why_text(rows, ranked, tiered):
         return "chain order: the role declares no tiers"
     if len(rows) == 1:
         return "the only entry available"
-    unknown = sum(1 for r in rows if r["loss"] is None
+    # Only what ranked below the winner is said to rank after it.
+    unknown = sum(1 for r in ranked[1:] if r["loss"] is None
                   and r["refused"] is None)
     refused = sum(1 for r in rows if r["refused"] is not None)
     tail = ""
@@ -176,7 +177,9 @@ def why_text(rows, ranked, tiered):
         return ("admission refuses every entry now; %s ranks first of them "
                 "(%s)" % (winner["entry"], winner["refused"]))
     if winner["loss"] is None:
-        return ("no entry's loss is measured; %s ranks first by its tier, "
+        # A refused entry, ranked last, may have a measured loss.
+        return ("no entry that can start now has a measured loss; %s ranks "
+                "first by its tier, "
                 "then %s%s" % (winner["entry"], ", then ".join(
                     TIE_TEXT[k] for k in TIE_BREAKS) + ", then its name",
                     tail))

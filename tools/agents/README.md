@@ -5646,8 +5646,8 @@ merge (no merged step has used the model in the role, or every one has a job
 without a figure), or is a paid provider with no pool or meter (OpenRouter,
 until a meter is added; DeepSeek has one, below): it is unmeasured, never
 zero and never a guess. Its loss is unknown: it ranks after every entry with a
-known loss, and never stops the others being compared (Main 444, Brooks's
-case of an unmeasured `gpt-6.1-sol`).
+known loss that admission does not refuse, and never stops the others being
+compared (Main 444, Brooks's case of an unmeasured `gpt-6.1-sol`).
 
 **The ranking.** The available entries are sorted by (`pick_cost.rank`):
 

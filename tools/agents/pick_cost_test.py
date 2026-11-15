@@ -140,7 +140,8 @@ class UnmeasuredTest(unittest.TestCase):
             candidate("b", 0, None, None), candidate("a", 0, None, None)], 2.0)
         self.assertEqual(choice.entry, "a")
         self.assertEqual([r["total"] for r in choice.rows], [None, None])
-        self.assertIn("no entry's loss is measured", choice.why)
+        self.assertIn("no entry that can start now has a measured loss",
+                      choice.why)
 
     def test_an_entry_missing_from_the_cost_data_is_unmeasured(self):
         choice = pick_cost.choose([
