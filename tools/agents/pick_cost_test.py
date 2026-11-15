@@ -8,7 +8,7 @@ for each tier below the best available tier (F965, Main 431-433).
 """
 
 import unittest
-import unittest.mock
+from unittest import mock
 
 import pick_cost
 
@@ -301,7 +301,7 @@ class TieTest(unittest.TestCase):
         # them; TIE_BREAKS is their order.
         self.assertEqual(pick_cost.TIE_BREAKS, ("window_end", "service"))
         swapped = tuple(reversed(pick_cost.TIE_BREAKS))
-        with unittest.mock.patch.object(pick_cost, "TIE_BREAKS", swapped):
+        with mock.patch.object(pick_cost, "TIE_BREAKS", swapped):
             choice = pick_cost.choose([
                 candidate("a", 0, 0.0, 3.0, admission={
                     "window_end": "2026-11-15T00:00:00Z", "service": 900.0}),

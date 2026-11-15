@@ -1858,9 +1858,10 @@ class CostPickTest(unittest.TestCase):
         pools = self.write(os.path.join(self.dir, "pools.toml"),
                            '[[pool]]\nname = "PB week"\nkind = "weekly"\n'
                            'providers = ["pb"]\n')
+        view = model_chain.default_admission_view(
+            {"HOME": home, "DCFS_POOLS": pools}, NOW)
         code, out, err = self.run_tool(
-            "pick", "dcfs-implementer", admission_view=model_chain.
-            default_admission_view({"HOME": home, "DCFS_POOLS": pools}, NOW))
+            "pick", "dcfs-implementer", admission_view=view)
         # PB week has no reading, which admission answers with a refusal.
         self.assertEqual((code, out), (0, "pa/mid#medium\n"))
         self.assertIn("pick: ranked last: pb/large#medium (admission "

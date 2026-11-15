@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""The choice of a model from a role's available chain entries by its loss
-(F965, Main 431-433).
+"""The choice of a model from a role's available chain entries by each
+entry's loss (F965, Main 431-433).
 
 Each entry costs `price x per_merge` pool points a merged step: the price of
 the pool it draws (pool_price.py) times what the role and model have drawn
