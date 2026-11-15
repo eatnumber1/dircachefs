@@ -7,16 +7,20 @@ are the ones foreman_session.py's docstring lists (STATE.inbox, STATE.lock,
 STATE.turn, STATE.mark, STATE.drain.log).
 """
 
+import atexit
 import ctypes
 import fcntl
 import json
 import os
 import select
+import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 
+import liveness_scan
 import python_script
 
 # A hang guard, not a measurement: a wait that passes it says the thing waited
@@ -214,9 +218,23 @@ SESSIONS = {"claude": "sess-1", "agy": "conv-1", "opencode": "ses-1"}
 MODELS = {"claude": "sonnet", "agy": "gemini-3.8-flash-medium",
           "opencode": "opencode/free-model"}
 
-SESSION_PY = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    "foreman_session.py")
+def _copy_of_the_code_under_test():
+    """foreman_session.py and the sibling modules it imports, copied outside
+    every lane. A send's drainer re-executes the main checkout's copy of the
+    script it runs from a lane (foreman_session.main_script), so a change on
+    main failed the tests of every other tree (F967); a copy that is no
+    lane's file is its own main."""
+    source = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "foreman_session.py")
+    directory = tempfile.mkdtemp(prefix="session_code_")
+    atexit.register(shutil.rmtree, directory, ignore_errors=True)
+    for path in liveness_scan.imported_modules(source):
+        shutil.copy(path, directory)
+    return os.path.join(directory, "foreman_session.py")
+
+
+SESSION_PY = _copy_of_the_code_under_test()
 
 
 def make_fake(path, kind):
