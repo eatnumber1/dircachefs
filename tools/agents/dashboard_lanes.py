@@ -1024,6 +1024,28 @@ def read_console_balance(env, runner):
     )
 
 
+def window_open(pool, row, now_dt, env):
+    """Whether quota row `row` of `pool` may still describe its window.
+
+    A row without a reset is kept. A reset at or before `now_dt` ended
+    the window. A reset that cannot be read cannot show the window open,
+    so its row is dropped as an ended one, with a line on stderr; a reset
+    without an offset is UTC.
+    """
+    resets = row.get("resets")
+    if not resets:
+        return True
+    try:
+        when = parse_iso_datetime(resets)
+    except (TypeError, ValueError, AttributeError):
+        env.stderr.write("dashboard_lanes: %s: unreadable reset %r: "
+                         "row dropped\n" % (pool, resets))
+        return False
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=datetime.timezone.utc)
+    return when > now_dt
+
+
 def quota(env):
     runner = getattr(env, "runner", None) or subprocess.run
     claude_out = read_claude_meter(env, runner)
@@ -1109,6 +1131,12 @@ def quota(env):
         except (ValueError, TypeError, KeyError, IndexError) as e:
             env.stderr.write(
                 "dashboard_lanes: parse console_balance: %r\n" % e)
+
+    # A row whose window has reset describes no current window: a kept row
+    # is otherwise dated by this write and read as current (F966).
+    now_dt = get_current_datetime(env)
+    by_pool = {p: r for p, r in by_pool.items()
+               if window_open(p, r, now_dt, env)}
 
     ordered_rows = []
     for p in POOL_ORDER:

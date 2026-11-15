@@ -728,14 +728,24 @@ def parse_panels(env, text, read):
 def newest_reading(candidates, row_name):
     for read, source, rows in reversed(candidates):
         for row in rows:
-            if row.get("pool") == row_name:
-                found = {"used_pct": row["used_pct"], "resets": row["resets"],
-                         "read_at": base.fmt(read), "source": source}
-                # A meter that says where its window began (the Console's
-                # credit does) is not second-guessed by a fixed length.
-                if row.get("starts"):
-                    found["starts"] = row["starts"]
-                return found
+            if row.get("pool") != row_name:
+                continue
+            # A window that reset before the reading is not the one it read
+            # (F966: a kept quota.json row took the file's fresh time). A
+            # reset that cannot be read cannot show it open: skipped too.
+            if row.get("resets"):
+                try:
+                    if base.parse_time(row["resets"]) <= read:
+                        continue
+                except (TypeError, ValueError, AttributeError):
+                    continue
+            found = {"used_pct": row["used_pct"], "resets": row["resets"],
+                     "read_at": base.fmt(read), "source": source}
+            # A meter that says where its window began (the Console's
+            # credit does) is not second-guessed by a fixed length.
+            if row.get("starts"):
+                found["starts"] = row["starts"]
+            return found
     return None
 
 
