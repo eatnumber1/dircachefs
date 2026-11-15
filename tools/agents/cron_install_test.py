@@ -273,7 +273,11 @@ class CronInstallTest(unittest.TestCase):
                 "python3 -I tools/agents/tell.py Lamport msg",
                 "python3 -I tools/agents/wake_orchestrator.py msg",
                 "python3 -I tools/agents/x.py ~/.cache/dcfs/foreman-11"
-                ".session.json"):
+                ".session.json",
+                "python3 -I tools/agents/x.py wake-orchestrator.sh msg",
+                "python3 -I 'tools/agents/tell.py' Lamport msg",
+                "python3 -I tools/agents/x.py "
+                "--state=\"~/.cache/dcfs/x.session.json\""):
             with self.subTest(command=command):
                 with open(self.table, "w", encoding="utf-8") as f:
                     f.write(f"a\t* * * * *\t{command}\tl\n")
