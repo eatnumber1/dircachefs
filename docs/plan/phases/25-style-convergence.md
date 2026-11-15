@@ -1378,6 +1378,21 @@ the benchmark checks its cost, and the result goes in a note under
 - If btrfs's per-directory log-tree syncs are too costly at large counts, fix
   within the design (ordering, spreading the fsyncs over periods) before any
   `syncfs` fallback.
+- 25.28f.1 measured it (`docs/plan/notes/sync-point-cost-2026-11-10.md`):
+  arm A costs `N` log syncs and `2N` barrier bios on btrfs, against arm B's
+  `2`. Ordering cannot help: each btrfs directory `fsync` syncs the log tree.
+  Spreading is rejected (Brooks, 2026-11-14, with Main): fsyncing at most `K`
+  directories a period lets the dirty set, and so recovery, grow without
+  bound under sustained mutation. **25.28f.2** gathers the evidence for a
+  third arm, C: on btrfs the periodic point commits the running transaction
+  (`BTRFS_IOC_START_SYNC`, then `BTRFS_IOC_WAIT_SYNC`) and clears every dirty
+  mark the commit covers. It reads the kernel source for whether that commit
+  writes back unrelated client data without `flushoncommit`, and counts arm C
+  exactly at `N` = 1, 100 and 10,000. A transaction commit is filesystem-wide,
+  so adopting arm C departs from russ's words ("sync the database, not the
+  filesystem") while keeping their reason; btrfs commits on its own every
+  30 s, so arm C is an early commit the backing makes anyway. The decision is
+  russ's, put to him with 25.28f.2's counts and citations.
 
 Consequences to design and model in the same change (AGENTS.md, "The
 protocol has a model"):
