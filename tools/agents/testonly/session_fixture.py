@@ -122,6 +122,10 @@ if kind == "claude":
         sys.stdout.write("no newline")
         sys.stdout.flush()
         sys.exit(0)
+    if mode == "rawevent":
+        sys.stdout.write(json.dumps({"type": "assistant"}))
+        sys.stdout.flush()
+        sys.exit(0)
     if mode == "rawerr":
         sys.stderr.write("no newline")
         sys.exit(1)
@@ -305,6 +309,8 @@ def make_fake(path, kind):
       noecho (claude): a streamed line is logged and answered but not
         replayed;
       rawout (claude): after its first event writes "no newline" without a
+        newline, closes and exits 0;
+      rawevent (claude): after its first event writes an event without a
         newline, closes and exits 0;
       rawerr (claude): after its first event writes "no newline" on stderr
         without a newline and exits 1;

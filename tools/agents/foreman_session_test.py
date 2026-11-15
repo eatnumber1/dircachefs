@@ -555,7 +555,7 @@ class InboxTest(unittest.TestCase):
                 others.append(line)
         return marks, others
 
-    def run_turn(self, mode, *, raises=False):
+    def run_turn(self, mode, *, raises=False, raise_on=1):
         state, fake = self.coordinator()
         fixture.set_mode(fake, mode)
         files = foreman_session.Files(state)
@@ -567,7 +567,8 @@ class InboxTest(unittest.TestCase):
         if raises:
             with unittest.mock.patch.object(
                     foreman_session.Turn, "stream_event",
-                    side_effect=RuntimeError("boom")):
+                    side_effect=[None] * (raise_on - 1) +
+                    [RuntimeError("boom")]):
                 with self.assertRaises(RuntimeError):
                     turn.run("prompt", "sess-1", None, feed)
         else:
@@ -2108,7 +2109,7 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(fixture.drain_log(state), log)
         self.assertEqual(len(fixture.calls(fake)), 1)
 
-    def test_the_drainer_of_a_send_runs_the_code_under_test_not_mains(self):
+    def test_the_drainer_of_a_send_runs_the_code_under_test_not_the_main_checkout(self):
         # F967: a send run from a lane started a drainer that re-executed
         # the main checkout's copy (reload_from_main), so a change to main
         # broke tests of this tree (its admit call vs the admit stub).
@@ -2125,6 +2126,80 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(liveness_scan.main_copy(argv[2]), script)
         self.assertEqual(line.split()[2], liveness_scan.code_identity(
             foreman_session.__file__))
+
+    def fake_agents(self, siblings=("foreman_session.py", "admission.py"),
+                    bad=None):
+        """A tools/agents tree for the copy: (agents directory, the root
+        above it)."""
+        root = tempfile.mkdtemp(prefix="fake_repo_")
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        agents = os.path.join(root, "tools", "agents")
+        os.makedirs(os.path.join(agents, "config"))
+        os.makedirs(os.path.join(root, "docs", "plan", "efforts"))
+        for name in siblings:
+            with open(os.path.join(agents, name), "w",
+                      encoding="utf-8") as f:
+                f.write("import os\n" + (
+                    "import absent_sibling\n" if name == bad else ""))
+        for path in (os.path.join(agents, "config", "x.toml"),
+                     os.path.join(root, "docs", "plan", "efforts",
+                                  "README.md")):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("x\n")
+        return agents, root
+
+    def copy_in(self, temp):
+        agents, _ = self.fake_agents()
+        script = fixture._copy_of_the_code_under_test(agents, temp)
+        self.addCleanup(shutil.rmtree, os.path.dirname(os.path.dirname(
+            os.path.dirname(script))), ignore_errors=True)
+        return script
+
+    def test_the_copy_lies_outside_a_lane_whatever_tmpdir_is(self):
+        # foreman.worker_env sets TMPDIR to <lane>/.review/tmp; a TMPDIR
+        # that is the lane itself must not put the copy in it either.
+        base = tempfile.mkdtemp(prefix="lanes_", dir="/tmp")
+        self.addCleanup(shutil.rmtree, base, ignore_errors=True)
+        for temp in (os.path.join(base, "lanes", "lane-7", ".review", "tmp"),
+                     os.path.join(base, "lanes", "lane-7")):
+            os.makedirs(temp, exist_ok=True)
+            with self.subTest(temp=temp):
+                script = self.copy_in(temp)
+                self.assertFalse(script.startswith(temp), script)
+                self.assertEqual(liveness_scan.main_copy(script),
+                                 os.path.realpath(script))
+        plain = os.path.join(base, "plain")
+        os.makedirs(plain)
+        self.assertTrue(self.copy_in(plain).startswith(plain))
+
+    def test_a_module_the_code_imports_that_runfiles_lack_is_an_error(self):
+        for name in ("foreman_session.py", "admission.py"):
+            agents, _ = self.fake_agents(bad=name)
+            with self.subTest("imports", name=name):
+                with self.assertRaisesRegex(
+                        RuntimeError, name + " imports absent_sibling"):
+                    fixture._copy_of_the_code_under_test(agents, None)
+
+    def test_a_script_that_runfiles_lack_is_an_error(self):
+        for name, other in (("foreman_session.py", "admission.py"),
+                            ("admission.py", "foreman_session.py")):
+            agents, _ = self.fake_agents(siblings=(other,))
+            with self.subTest("missing", name=name):
+                with self.assertRaisesRegex(RuntimeError, name):
+                    fixture._copy_of_the_code_under_test(agents, None)
+
+    def test_empty_stdout_leaves_no_blank_line_in_the_record(self):
+        state = self.run_turn("fail")
+        marks, others = self.turn_marks(state)
+        self.assertEqual(marks, [("start", None), ("end", 1)])
+        self.assertEqual(others, ["login expired"])
+
+    def test_an_unwind_on_an_unended_event_line_keeps_the_end_mark_apart(
+            self):
+        state = self.run_turn("rawevent", raises=True, raise_on=3)
+        marks, others = self.turn_marks(state)
+        self.assertEqual([event for event, _ in marks], ["start", "end"])
+        self.assertIn('{"type": "assistant"}', others)
 
     def test_the_copy_of_the_code_has_what_the_code_reads_beside_it(self):
         # F967: foreman_session.py, priority_class.py and tell.py read their
