@@ -173,12 +173,25 @@ def pools_of(model, pools):
                    for route in pool.get("routes", ()))]
 
 
-def running_models(proc_root, exclude):
+# The --parent that screen_driver.py gives every foreman of Knuth's screens
+# (foreman_launcher, chain_launcher): the screens' row.
+SCREEN_PARENT = "F158"
+
+
+def is_screen(argv):
+    """Whether foreman's `argv` is a unit of Knuth's screens."""
+    return any(a == "--parent=" + SCREEN_PARENT
+               or (a == "--parent" and argv[i + 1:i + 2] == [SCREEN_PARENT])
+               for i, a in enumerate(argv))
+
+
+def running_models(proc_root, exclude, screens_only=False):
     """One list of route-qualified model entries (job_entries) per foreman
     process
     in `proc_root` (/proc) whose pid is not in `exclude`: a python running
-    foreman.py. A process is one job, whatever its models. Counted from
-    /proc, which lags no refresh."""
+    foreman.py; with `screens_only`, only the screens' (is_screen). A
+    process is one job, whatever its models. Counted from /proc, which lags
+    no refresh."""
     jobs = []
     for pid in os.listdir(proc_root):
         if not pid.isdigit() or int(pid) in exclude:
@@ -192,6 +205,8 @@ def running_models(proc_root, exclude):
         if not (os.path.basename(argv[0]).startswith("python")
                 and any(os.path.basename(a) == "foreman.py"
                         for a in argv[1:4])):
+            continue
+        if screens_only and not is_screen(argv):
             continue
         entries = job_entries(argv)
         if entries:
@@ -443,12 +458,30 @@ def mark_chained(pools, chains_path, stderr):
         pool["chained"] = pool["name"] in drawn
 
 
+def screen_refusal(pool, job):
+    """The reason a screen already runs on `pool`, a pool no chain draws,
+    or None (F976; russ, 2026-11-15, Main 466: one screen at a time per
+    pool). `job["running_screens"]` are the screens' foremen now
+    (running_models with screens_only). Admission is not told whether the
+    job it judges is a screen; on a pool no chain draws, the jobs are the
+    screens, so any job there waits for the screen that runs."""
+    if pool.get("chained") is not False:
+        return None
+    for entries in job.get("running_screens", ()):
+        if any(pool in pools_of(entry, [pool]) for entry in entries):
+            return ("a screen already runs on %s, which no chain draws: one "
+                    "screen at a time per pool (russ, 2026-11-15): refused"
+                    % pool["name"])
+    return None
+
+
 def admit(pool, history, job, running, queued, now):
     """Whether `job` may start in `pool` now: a Decision."""
     # No burn/share/age refusal: only physical constraints, the pace line
     # (F976, until F971 lands) or an explicit before-expiry preferred-work
     # witness can withhold otherwise-fit work.
     reason = (concurrency_refusal(pool, running)
+              or screen_refusal(pool, job)
               or budget_refusal(pool, history, job, now)
               or pace_refusal(pool, history, job, now)
               or priority_refusal(pool, job, queued, history, now))
@@ -1331,6 +1364,9 @@ def _check(args, stdout, stderr):
     if args.running_from_proc:
         running += running_models(
             args.running_from_proc, {os.getpid(), *args.exclude_pid})
+        job["running_screens"] = running_models(
+            args.running_from_proc, {os.getpid(), *args.exclude_pid},
+            screens_only=True)
     status, selected, label, provider = _judged_pools(args, pools, now, stderr)
     if status is not None:
         return status
