@@ -115,7 +115,7 @@ STALE = datetime.timedelta(days=1)
 # MiniMax). A monthly window varies, so it has none.
 KIND_WINDOWS = {"session": datetime.timedelta(hours=5),
                 "daily": datetime.timedelta(days=1),
-                "weekly": datetime.timedelta(days=7)}
+                "weekly": datetime.timedelta(hours=WEEK_HOURS)}
 # The meters that report a window not begun without a reset, of which the
 # dashboard records no row (dashboard.py, the opencode_go reading): the
 # absence of such a window's row is no sign its meter stopped reporting it,

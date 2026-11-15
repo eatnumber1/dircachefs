@@ -96,8 +96,8 @@ from the first unread reset (`known_bugs/admission_reservation_expired.cfg`).
 Two unread resets are a whole window with no reading: the meter is stale,
 and `admission.new_window_readings` leaves it as no answer, as it does a
 window of unknown length. `StaleMeterRefuses` checks that no job is
-admitted then. Policy `admit-stale` is the model before Hamming's review of
-F966, whose boolean `expired` admitted across any number of unread resets
+admitted then. Policy `admit-stale` is the pre-review model (Hamming, F966
+B2), whose boolean `expired` admitted across any number of unread resets
 (`known_bugs/admission_reservation_stale.cfg`):
 
 ```capture=docs/plan/notes/f966-stale-session-reset/captures/stale-meter-counterexample.log
