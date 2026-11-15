@@ -1,0 +1,8 @@
+command: python3 .review/tmp/extract_note_captures.py green-pass
+cwd: /home/russ/Sources/dircachefs/lanes/lane-16
+exit: 0
+date: 2026-11-15T06:04:00-08:00
+sources: the passing-test line from the green run's guest log, recorded in .review/25.28f.2-out/worker.jsonl (colors stripped); the Bazel summary line from .review/armc-green.log
+---
+[  PASSED  ] 32 tests.
+Executed 1 out of 1 test: 1 test passes.

@@ -1,0 +1,9 @@
+command: python3 .review/tmp/extract_note_captures.py matrix-skips
+cwd: /home/russ/Sources/dircachefs/lanes/lane-16
+exit: 0
+date: 2026-11-15T06:04:00-08:00
+sources: the SYNC_SKIP and Actual lines grepped from the matrix run's guest log, recorded in .review/25.28f.2-out/worker.jsonl
+---
+SYNC_SKIP fs=btrfs N=10000 case=creates arm=A FAILED_PRECONDITION: background workqueue at trace line 14507:     kworker/u4:6-197     [000] .....       168428: workqueue_execute_start: work struct 0000000017345d65: function btrfs_preempt_reclaim_metadata_space [btrfs]
+SYNC_SKIP fs=btrfs N=10000 case=creates-unlink-rename arm=A FAILED_PRECONDITION: background workqueue at trace line 12762:     kworker/u4:6-197     [000] .....       219631: workqueue_execute_start: work struct 00000000b643f212: function btrfs_preempt_reclaim_metadata_space [btrfs]
+  Actual: FAILED_PRECONDITION: tripped cells: btrfs N=10000 creates arm=A; btrfs N=10000 creates-unlink-rename arm=A

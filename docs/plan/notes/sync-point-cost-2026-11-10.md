@@ -310,31 +310,33 @@ design recommendation; the decision is russ's.
 ### Kernel source, Linux v6.18
 
 - The ioctl dispatcher reaches both ioctls with no `capable()` check
-  (`fs/btrfs/ioctl.c:5303-5306`, `btrfs_ioctl`; contrast scrub's
-  `fs/btrfs/ioctl.c:3140-3141`, `btrfs_ioctl_scrub`).
+  (`fs/btrfs/ioctl.c:5302-5305`, `btrfs_ioctl`, Linux v6.18; contrast
+  scrub's `fs/btrfs/ioctl.c:3140-3141`, `btrfs_ioctl_scrub`).
 - `START_SYNC`: `fs/btrfs/ioctl.c:3090`, `btrfs_ioctl_start_sync`. It
   attaches the running transaction with the barrier variant
-  (`fs/btrfs/ioctl.c:3104` -> `fs/btrfs/transaction.c:880`,
+  (`fs/btrfs/ioctl.c:3103` -> `fs/btrfs/transaction.c:880`,
   `btrfs_attach_transaction_barrier`). With no running transaction it
   returns the last committed transid (`fs/btrfs/ioctl.c:3109`,
   `btrfs_get_last_trans_committed`) and nothing commits. With one, it hands
   the transaction to the kthread (`fs/btrfs/ioctl.c:3113` ->
   `fs/btrfs/transaction.c:1968`, `btrfs_commit_transaction_async`), which
   sets `BTRFS_FS_COMMIT_TRANS` and wakes the transaction kthread
-  (`fs/btrfs/transaction.c:1973-1975`). The commit therefore runs in the
-  `btrfs-transacti` kthread, not in the caller: its bios carry that comm.
+  (`fs/btrfs/transaction.c:1973-1975`, `btrfs_commit_transaction_async`,
+  Linux v6.18). The commit therefore runs in the `btrfs-transacti` kthread,
+  not in the caller: its bios carry that comm.
 - The kthread's age check is skipped while that bit is set
-  (`fs/btrfs/disk-io.c:1572-1577`, `transaction_kthread`), so the commit
-  runs immediately (`fs/btrfs/disk-io.c:1592`, `transaction_kthread` ->
-  `fs/btrfs/transaction.c:2180`, `btrfs_commit_transaction`). The same
-  kthread also commits on its own every `commit_interval` (30 s by default;
-  `fs/btrfs/disk-io.c:1561`, `transaction_kthread`;
-  `fs/btrfs/fs.h:307`, `BTRFS_DEFAULT_COMMIT_INTERVAL`).
+  (`fs/btrfs/disk-io.c:1572-1577`, `transaction_kthread`, Linux v6.18), so
+  the commit runs immediately (`fs/btrfs/disk-io.c:1592`,
+  `transaction_kthread` -> `fs/btrfs/transaction.c:2180`,
+  `btrfs_commit_transaction`). The same kthread also commits on its own
+  every `commit_interval` (30 s by default; `fs/btrfs/disk-io.c:1561`,
+  `transaction_kthread`; `fs/btrfs/fs.h:307`,
+  `BTRFS_DEFAULT_COMMIT_INTERVAL`).
 - Client writeback: only under `flushoncommit` does the commit flush
   delalloc (`fs/btrfs/transaction.c:2133-2134`,
-  `btrfs_start_delalloc_flush` -> `try_to_writeback_inodes_sb`;
-  `fs/btrfs/transaction.c:2141`, `btrfs_wait_delalloc_flush` ->
-  `btrfs_wait_ordered_roots`). The option is
+  `btrfs_start_delalloc_flush` -> `try_to_writeback_inodes_sb`,
+  Linux v6.18; `fs/btrfs/transaction.c:2141`,
+  `btrfs_wait_delalloc_flush` -> `btrfs_wait_ordered_roots`). The option is
   `BTRFS_MOUNT_FLUSHONCOMMIT` (`fs/btrfs/fs.h:224`), set or cleared by the
   mount option (`fs/btrfs/super.c:478-483`, `btrfs_parse_param`). The
   benchmark mounts without it, so the commit writes back no client pages.
@@ -342,9 +344,10 @@ design recommendation; the decision is russ's.
   (`fs/btrfs/transaction.c:2533`, `btrfs_commit_transaction` ->
   `fs/btrfs/transaction.c:1255`, `btrfs_write_and_wait_transaction` ->
   `fs/btrfs/transaction.c:1123`, `btrfs_write_marked_extents` ->
-  `fs/btrfs/transaction.c:1157`, `filemap_fdatawrite_range`), then the
-  superblocks (`fs/btrfs/transaction.c:2541`, `btrfs_commit_transaction` ->
-  `fs/btrfs/disk-io.c:4002`, `write_all_supers`): a preflush per device
+  `fs/btrfs/transaction.c:1157`, `filemap_fdatawrite_range`, Linux v6.18),
+  then the superblocks (`fs/btrfs/transaction.c:2541`,
+  `btrfs_commit_transaction` -> `fs/btrfs/disk-io.c:4002`,
+  `write_all_supers`): a preflush per device
   (`fs/btrfs/disk-io.c:3885-3892`, `write_dev_flush`, `REQ_PREFLUSH`) and a
   FUA primary superblock (`fs/btrfs/disk-io.c:3805`, `write_dev_supers`,
   `REQ_FUA`), waited by `wait_dev_supers` (`fs/btrfs/disk-io.c:3821`). The
@@ -354,15 +357,15 @@ design recommendation; the decision is russ's.
   static tracepoint marks (`fs/btrfs/transaction.c:2585`,
   `btrfs_commit_transaction`).
 - Directory durability: the commit commits every filesystem root and frees
-  its log (`fs/btrfs/transaction.c:1460`, `commit_fs_roots`;
+  its log (`fs/btrfs/transaction.c:1460`, `commit_fs_roots`, Linux v6.18;
   `fs/btrfs/transaction.c:1499`, `btrfs_free_log`), and zeroes the on-disk
   superblock's log root (`fs/btrfs/transaction.c:2497`,
   `btrfs_commit_transaction`). After the commit's FUA bio, every directory
   entry the committed transaction holds is durable, with no log to replay:
   the guarantee a dirty mark needs before it clears.
 - `WAIT_SYNC`: `fs/btrfs/ioctl.c:3121`, `btrfs_ioctl_wait_sync` ->
-  `fs/btrfs/transaction.c:943`, `btrfs_wait_for_commit`, which waits for
-  `TRANS_STATE_COMPLETED` of the transaction the transid names
+  `fs/btrfs/transaction.c:943`, `btrfs_wait_for_commit`, Linux v6.18, which
+  waits for `TRANS_STATE_COMPLETED` of the transaction the transid names
   (`fs/btrfs/transaction.c:995`, `btrfs_wait_for_commit`).
 
 ### What the driver measures
@@ -380,34 +383,39 @@ any client writeback. Two runs per cell must be exactly equal
 (`test/qemu/guest/sync_point_counts.cc:EqualExactSyncCounts`). No fail-closed
 check was weakened.
 
-The red commit `5eaecbf4c` replaced `SyncCase`'s `bool syncfs` with a
-`SyncArm` enum and mapped `kCommit` mechanically onto the arm A rules, which
-is knowingly wrong, so the new acceptance tests failed first:
+The parser change that replaced `SyncCase`'s `bool syncfs` with a `SyncArm`
+enum mapped `kCommit` mechanically onto the arm A rules
+(`test/qemu/guest/sync_point_counts.cc:CheckBtrfs`), which is knowingly
+wrong, so the new acceptance tests of `//test/qemu:sync_point_counts_test`
+failed first:
 
-```text
+```capture=docs/plan/notes/sync-point-cost-2026-11-10/captures/armc-red-failures.log
 [  FAILED  ] SyncTraceTest.ParsesBtrfsCommitArmWindowFromProbeAndTracepoint
 [  FAILED  ] SyncCountsTest.BtrfsCommitArmIsOneFullCommitWithoutClientWriteback
 //test/qemu:sync_point_counts_test                                       FAILED in 3.7s
 Executed 1 out of 1 test: 1 fails locally.
 ```
 
-The green commit `ae9a69910` implemented the arm C rules and the driver's
-ioctls:
+The arm C count rules
+(`test/qemu/guest/sync_point_counts.cc:CheckBtrfs`) and the driver's
+ioctls (`test/qemu/guest/sync_point_cost_test.cc:Measure`) then passed:
 
-```text
+```capture=docs/plan/notes/sync-point-cost-2026-11-10/captures/armc-green-pass.log
 [  PASSED  ] 32 tests.
 Executed 1 out of 1 test: 1 test passes.
 ```
 
-The matrix run then measured btrfs with arm C; its code is committed by
-`ae9a69910`. A cell whose fail-closed check trips is reported as `SYNC_SKIP`
+The matrix run then measured btrfs with arm C
+(`test/qemu/guest/sync_point_cost_test.cc:RunMatrix`,
+`//test/qemu:sync_point_cost_test`). A cell whose fail-closed check trips is
+reported as `SYNC_SKIP`
 and the remaining cells still run; the test fails at the end naming every
 skipped cell, so no check is weakened. Arm A tripped at N=10,000 again,
 both mixes -- the same symbol as the third run
 (`btrfs_preempt_reclaim_metadata_space`;
 `fs/btrfs/space-info.c:1036`, `need_preemptive_reclaim`, Linux v6.18):
 
-```text
+```capture=docs/plan/notes/sync-point-cost-2026-11-10/captures/armc-matrix-skips.log
 SYNC_SKIP fs=btrfs N=10000 case=creates arm=A FAILED_PRECONDITION: background workqueue at trace line 14507:     kworker/u4:6-197     [000] .....       168428: workqueue_execute_start: work struct 0000000017345d65: function btrfs_preempt_reclaim_metadata_space [btrfs]
 SYNC_SKIP fs=btrfs N=10000 case=creates-unlink-rename arm=A FAILED_PRECONDITION: background workqueue at trace line 12762:     kworker/u4:6-197     [000] .....       219631: workqueue_execute_start: work struct 00000000b643f212: function btrfs_preempt_reclaim_metadata_space [btrfs]
   Actual: FAILED_PRECONDITION: tripped cells: btrfs N=10000 creates arm=A; btrfs N=10000 creates-unlink-rename arm=A
@@ -416,7 +424,7 @@ SYNC_SKIP fs=btrfs N=10000 case=creates-unlink-rename arm=A FAILED_PRECONDITION:
 Every arm C cell measured cleanly, twice, including N=10,000. The arm C
 capture lines, verbatim:
 
-```text
+```capture=docs/plan/notes/sync-point-cost-2026-11-10/captures/armc-matrix-costs.log
 SYNC_COST fs=btrfs N=1 case=creates arm=C run=1 root_fsync=0 data_sectors=0 pages=0 commits=0 tails=0 force_events=0 log_syncs=0 transaction_events=1 full_commits=1 preflush=1 fua=1 reported_meta_bios=10 reported_meta_sectors=272 context_wall=7.020942ms
 SYNC_COST fs=btrfs N=1 case=creates arm=C run=2 root_fsync=0 data_sectors=0 pages=0 commits=0 tails=0 force_events=0 log_syncs=0 transaction_events=1 full_commits=1 preflush=1 fua=1 reported_meta_bios=10 reported_meta_sectors=272 context_wall=10.549534ms
 SYNC_COST fs=btrfs N=1 case=creates-unlink-rename arm=C run=1 root_fsync=0 data_sectors=0 pages=0 commits=0 tails=0 force_events=0 log_syncs=0 transaction_events=1 full_commits=1 preflush=1 fua=1 reported_meta_bios=10 reported_meta_sectors=272 context_wall=6.576715ms
@@ -434,9 +442,9 @@ SYNC_COST fs=btrfs N=10000 case=creates-unlink-rename arm=C run=2 root_fsync=0 d
 Arm C issues no root fsync (`root_fsync=0` in every row): the commit makes
 the root's entries durable, so the driver adds nothing.
 
-### Exact counts and reported context
+### Arm C exact counts
 
-Matrix run; code as committed by `ae9a69910`. Every measured row passed both
+Matrix run (`//test/qemu:sync_point_cost_test`). Every measured row passed both
 runs' trace-loss, setup-leakage, background-work, count-rule and
 two-run-equality checks. Each exact value is shared by the two runs. Every
 unlisted filesystem-event count is zero. Client sectors/pages are exact:
@@ -483,8 +491,9 @@ committed transid and nothing commits.
 
 Without `flushoncommit`, that commit writes back no client data: the
 delalloc flush that would write client pages runs only under that option
-(`fs/btrfs/transaction.c:2133-2134` and `fs/btrfs/transaction.c:2141`,
-Linux v6.18), which the benchmark does not set. The measured client
+(`fs/btrfs/transaction.c:2133-2134`, `btrfs_start_delalloc_flush`;
+`fs/btrfs/transaction.c:2141`, `btrfs_wait_delalloc_flush`, Linux v6.18),
+which the benchmark does not set. The measured client
 sectors/pages of arm C are 0/0 at every N and mix, against arm B's
 8192/1024. What the commit writes is the dirty btree extent buffers and the
 superblocks, and it makes every directory entry the committed transaction

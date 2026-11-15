@@ -1,0 +1,10 @@
+command: python3 .review/tmp/extract_note_captures.py red-failures
+cwd: /home/russ/Sources/dircachefs/lanes/lane-16
+exit: 0
+date: 2026-11-15T06:04:00-08:00
+sources: the two failed test names from the red run's guest log, recorded in .review/25.28f.2-out/worker.jsonl (colors stripped); the Bazel summary lines from .review/armc-red.log
+---
+[  FAILED  ] SyncTraceTest.ParsesBtrfsCommitArmWindowFromProbeAndTracepoint
+[  FAILED  ] SyncCountsTest.BtrfsCommitArmIsOneFullCommitWithoutClientWriteback
+//test/qemu:sync_point_counts_test                                       FAILED in 3.7s
+Executed 1 out of 1 test: 1 fails locally.

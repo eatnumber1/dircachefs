@@ -1,0 +1,18 @@
+command: python3 .review/tmp/extract_note_captures.py matrix-costs
+cwd: /home/russ/Sources/dircachefs/lanes/lane-16
+exit: 0
+date: 2026-11-15T06:08:48-08:00
+sources: the arm C SYNC_COST lines grepped from the matrix run's guest log, recorded in .review/25.28f.2-out/worker.jsonl
+---
+SYNC_COST fs=btrfs N=1 case=creates arm=C run=1 root_fsync=0 data_sectors=0 pages=0 commits=0 tails=0 force_events=0 log_syncs=0 transaction_events=1 full_commits=1 preflush=1 fua=1 reported_meta_bios=10 reported_meta_sectors=272 context_wall=7.020942ms
+SYNC_COST fs=btrfs N=1 case=creates arm=C run=2 root_fsync=0 data_sectors=0 pages=0 commits=0 tails=0 force_events=0 log_syncs=0 transaction_events=1 full_commits=1 preflush=1 fua=1 reported_meta_bios=10 reported_meta_sectors=272 context_wall=10.549534ms
+SYNC_COST fs=btrfs N=1 case=creates-unlink-rename arm=C run=1 root_fsync=0 data_sectors=0 pages=0 commits=0 tails=0 force_events=0 log_syncs=0 transaction_events=1 full_commits=1 preflush=1 fua=1 reported_meta_bios=10 reported_meta_sectors=272 context_wall=6.576715ms
+SYNC_COST fs=btrfs N=1 case=creates-unlink-rename arm=C run=2 root_fsync=0 data_sectors=0 pages=0 commits=0 tails=0 force_events=0 log_syncs=0 transaction_events=1 full_commits=1 preflush=1 fua=1 reported_meta_bios=10 reported_meta_sectors=272 context_wall=8.256115ms
+SYNC_COST fs=btrfs N=100 case=creates arm=C run=1 root_fsync=0 data_sectors=0 pages=0 commits=0 tails=0 force_events=0 log_syncs=0 transaction_events=1 full_commits=1 preflush=1 fua=1 reported_meta_bios=20 reported_meta_sectors=592 context_wall=11.405875ms
+SYNC_COST fs=btrfs N=100 case=creates arm=C run=2 root_fsync=0 data_sectors=0 pages=0 commits=0 tails=0 force_events=0 log_syncs=0 transaction_events=1 full_commits=1 preflush=1 fua=1 reported_meta_bios=20 reported_meta_sectors=592 context_wall=6.77794ms
+SYNC_COST fs=btrfs N=100 case=creates-unlink-rename arm=C run=1 root_fsync=0 data_sectors=0 pages=0 commits=0 tails=0 force_events=0 log_syncs=0 transaction_events=1 full_commits=1 preflush=1 fua=1 reported_meta_bios=22 reported_meta_sectors=656 context_wall=10.993639ms
+SYNC_COST fs=btrfs N=100 case=creates-unlink-rename arm=C run=2 root_fsync=0 data_sectors=0 pages=0 commits=0 tails=0 force_events=0 log_syncs=0 transaction_events=1 full_commits=1 preflush=1 fua=1 reported_meta_bios=22 reported_meta_sectors=656 context_wall=6.810189ms
+SYNC_COST fs=btrfs N=10000 case=creates arm=C run=1 root_fsync=0 data_sectors=0 pages=0 commits=0 tails=0 force_events=0 log_syncs=0 transaction_events=1 full_commits=1 preflush=1 fua=1 reported_meta_bios=856 reported_meta_sectors=27344 context_wall=50.248669ms
+SYNC_COST fs=btrfs N=10000 case=creates arm=C run=2 root_fsync=0 data_sectors=0 pages=0 commits=0 tails=0 force_events=0 log_syncs=0 transaction_events=1 full_commits=1 preflush=1 fua=1 reported_meta_bios=848 reported_meta_sectors=27088 context_wall=69.164145ms
+SYNC_COST fs=btrfs N=10000 case=creates-unlink-rename arm=C run=1 root_fsync=0 data_sectors=0 pages=0 commits=0 tails=0 force_events=0 log_syncs=0 transaction_events=1 full_commits=1 preflush=1 fua=1 reported_meta_bios=854 reported_meta_sectors=27280 context_wall=79.805787ms
+SYNC_COST fs=btrfs N=10000 case=creates-unlink-rename arm=C run=2 root_fsync=0 data_sectors=0 pages=0 commits=0 tails=0 force_events=0 log_syncs=0 transaction_events=1 full_commits=1 preflush=1 fua=1 reported_meta_bios=850 reported_meta_sectors=27152 context_wall=149.846868ms
