@@ -12,7 +12,7 @@ directory and model. Ending a turn is waiting; no completion marker is used.
 Before a turn starts, the drainer asks admission.py (F531) whether the
 coordinator's pool admits it: `check --model M --priority 3 --coordinator
 NAME`, M being `claude` for a Claude coordinator and NAME its roster name
-(its class sets its share of the budget, admission.py), with `--deciding`
+(its class is a fallback priority rank, admission.py), with `--deciding`
 when a message of the batch is deciding (is_deciding): it starts with
 "[deciding] " (a call with `--deciding` puts it there), or its first
 non-blank line starts, in any case, with one of DECIDING_FORMS (what the
@@ -125,8 +125,9 @@ SENDER_PREFIX = re.compile(r"^[A-Za-z][A-Za-z-]*(?: \([^)]*\))?:\s*")
 # "GATE" as a word, in capitals, anywhere in the first line.
 GATE_WORD = re.compile(r"\bGATE\b")
 # The coordinators that are deciding by role, and where: a coordinator named
-# there asks as deciding (Main, 2026-11-09); admission skips the burn check of
-# a deciding turn only for a class 1 coordinator (msg 260).
+# there asks as deciding (Main, 2026-11-09). Admission has no burn check since
+# F941; --deciding only lifts the provider's @non-deciding mark
+# (admission.mark_refusal).
 DEFAULT_ROLES = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "config",
     "coordinator_roles.toml")
