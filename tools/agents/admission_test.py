@@ -291,9 +291,10 @@ class PaceTest(unittest.TestCase):
 
 class UnchainedPaceTest(unittest.TestCase):
     """A pool no model_chains entry draws is not paced until one does
-    (russ, 2026-11-15: "for a pool like Minimax and Cloudflare which is
-    entirely unused otherwise, he's the pacing rule should be that he is free
-    to spend without limit until a model becomes part of a chain"). Its
+    (russ, 2026-11-15, relayed by Main in Main 463 to Erlang: "for a pool
+    like Minimax and Cloudflare which is entirely unused otherwise, he's the
+    pacing rule should be that he is free to spend without limit until a
+    model becomes part of a chain"). Its
     ceiling and the physical checks still bind. `check` reads the chain file
     each time, so the exemption ends by itself when a screen passes."""
 
@@ -370,8 +371,9 @@ class UnchainedPaceTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("pace line", err)
 
-    # russ, 2026-11-15: "Knuth should probably do one screen at a time per
-    # pool or he'll burn through all the quota before any model passes".
+    # russ, 2026-11-15, relayed by Main in Main 466 to Erlang: "Knuth should
+    # probably do one screen at a time per pool or he'll burn through all
+    # the quota before any model passes".
     SCREEN = ["python3", "-I", "/x/foreman.py", "knuth-s1-u2", "/t", "p",
               "--single", "--model", "minimax-coding-plan/MiniMax-M3",
               "--parent", "F158"]

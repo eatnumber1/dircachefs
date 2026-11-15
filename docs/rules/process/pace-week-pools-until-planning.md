@@ -65,14 +65,21 @@ pace line, not russ's words):
   `screen_driver.py` starts with `--parent F158`, read from `/proc`
   (`check --running-from-proc`). It is not told whether the job it judges
   is a screen, so on such a pool it refuses any job while a screen runs
-  there; the only jobs there are screens. The refusal is one of capacity
+  there; the only jobs there are screens (Main's reading of russ's
+  "entirely unused otherwise"). The refusal is one of capacity
   (exit 1), so foreman defers the launch.
 - **What stays**: F941's ceiling (russ's reserve and the Thursday ramp), the
   holds of [Claude quota](/docs/rules/process/pace-claude-quota.md) and the
   physical checks. Pacing is an extra refusal on top of them.
-- **It is temporary.** It ends when F971 (quota planning) lands, and F971's
+- **It is temporary.** It ends when F971 (quota planning) lands. F971's
   done condition (`docs/plan/followups/F971.tsv`) includes deleting
-  `admission.pace_refusal`, `chained_pools`, `mark_chained`,
-  `screen_refusal`, `check`'s `--chains`, their tests (`PaceTest`,
-  `UnchainedPaceTest` and the F976 cases in `AgyRoutesTest`) and this rule
-  file in the same change (Main 459).
+  `admission.pace_refusal`, its tests (`PaceTest` and the F976 cases in
+  `AgyRoutesTest`) and this rule file in the same change (Main 459). This
+  file's reading: `chained_pools`, `mark_chained` and `check`'s `--chains`
+  serve only the exemption from pacing, and go with it, with the
+  `UnchainedPaceTest` cases on pacing. Whether one screen at a time per
+  pool outlives pacing (`screen_refusal`, `is_screen`, `SCREEN_PARENT`,
+  `running_models`' `screens_only`, `running_screens` and their tests) is
+  asked of Main and recorded as open in F971; until Main rules, F971 keeps
+  them and rehomes the bullet "One screen at a time on such a pool" in a
+  rule file of its own.
