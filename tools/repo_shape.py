@@ -3408,13 +3408,17 @@ GATE_TRACE_BASE_SECONDS = 24
 GATE_TRACE_SECONDS_EACH = 10
 GATE_TRACE_BUILD = "formal/BUILD.bazel"
 GATE_TRACE_UNIT_TEST = "tools/agents/bazel_gate_test.py"
+GATE_TRACE_UNIT_LABEL = "//tools/agents:bazel_gate_test"
+NOT_A_LITERAL = object()
 GATE_TRACE_TARGET = "trace_gate_test"
 GATE_TRACE_RECORDED = "gate_recorded_"
 
 
 def build_calls(tree, function, name):
     """The calls of `function` in a parsed BUILD file whose name is `name`,
-    with their literal keyword arguments."""
+    with their keyword arguments: a literal's value, NOT_A_LITERAL for an
+    expression (a glob, a variable, `**kwargs` under the key "**"), and no
+    key for an argument not written."""
     found = []
     for node in ast.walk(tree):
         if not (isinstance(node, ast.Call) and
@@ -3423,9 +3427,10 @@ def build_calls(tree, function, name):
         keywords = {}
         for keyword in node.keywords:
             try:
-                keywords[keyword.arg] = ast.literal_eval(keyword.value)
+                value = ast.literal_eval(keyword.value)
             except ValueError:
-                keywords[keyword.arg] = None
+                value = NOT_A_LITERAL
+            keywords[keyword.arg or "**"] = value
         if keywords.get("name") == name:
             found.append(keywords)
     return found
@@ -3444,11 +3449,13 @@ def gate_trace_timeout(root):
             "restore it, or change gate_trace_timeout in tools/repo_shape.py "
             "with the new shape", rule)]
 
-    try:
-        build = ast.parse(read(root, GATE_TRACE_BUILD))
-        gate_test = ast.parse(read(root, GATE_TRACE_UNIT_TEST))
-    except (OSError, SyntaxError) as error:
-        return no_answer(GATE_TRACE_BUILD, "a file is unreadable: %s" % error)
+    parsed = []
+    for path in (GATE_TRACE_BUILD, GATE_TRACE_UNIT_TEST):
+        try:
+            parsed.append(ast.parse(read(root, path)))
+        except (OSError, SyntaxError, ValueError) as error:
+            return no_answer(path, "the file is unreadable: %s" % error)
+    build, gate_test = parsed
     targets = build_calls(build, "tla_gate_trace_test", GATE_TRACE_TARGET)
     if len(targets) != 1:
         return no_answer(GATE_TRACE_BUILD, "%d tla_gate_trace_test calls "
@@ -3464,9 +3471,22 @@ def gate_trace_timeout(root):
     if len(units) != 1:
         return no_answer(GATE_TRACE_BUILD, "%d py_test calls named %r, want 1"
                          % (len(units), label[1:]))
-    recorded = [item for item in units[0].get("data") or []
-                if isinstance(item, str) and os.path.basename(item).startswith(
-                    GATE_TRACE_RECORDED) and item.endswith(".jsonl")]
+    data = units[0].get("data")
+    if not (isinstance(data, (list, tuple)) and
+            all(isinstance(item, str) for item in data)):
+        return no_answer(GATE_TRACE_BUILD, "the data of %r is %s, not a "
+                         "literal list of strings" % (
+                             label[1:], "missing" if data is None else
+                             "an expression"))
+    if GATE_TRACE_UNIT_LABEL not in data:
+        return no_answer(GATE_TRACE_BUILD, "the data of %r lacks %s" %
+                         (label[1:], GATE_TRACE_UNIT_LABEL))
+    recorded = [item for item in data
+                if os.path.basename(item).startswith(GATE_TRACE_RECORDED) and
+                item.endswith(".jsonl")]
+    if not recorded:
+        return no_answer(GATE_TRACE_BUILD, "the data of %r holds no %s*.jsonl"
+                         % (label[1:], GATE_TRACE_RECORDED))
     slots = [node for node in ast.walk(gate_test)
              if isinstance(node, ast.ClassDef) and node.name == "SlotsTest"]
     if len(slots) != 1:
@@ -3475,6 +3495,8 @@ def gate_trace_timeout(root):
     cases = [node for node in slots[0].body
              if isinstance(node, ast.FunctionDef) and
              node.name.startswith("test_")]
+    if not cases:
+        return no_answer(GATE_TRACE_UNIT_TEST, "SlotsTest has no test_ method")
     traces = len(cases) + len(recorded)
     allowed = TEST_TIMEOUT_SECONDS[declared]
     need = GATE_TRACE_BASE_SECONDS + traces * GATE_TRACE_SECONDS_EACH
