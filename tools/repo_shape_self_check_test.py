@@ -350,6 +350,47 @@ class SlowShardsTest(unittest.TestCase):
             self.assertIn(field, problems[0])
 
 
+class GateTraceTimeoutTest(unittest.TestCase):
+    """F963: //formal:trace_gate_test runs one TLC per trace, so its hang
+    guard grows with the traces, not with the host."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = directory.name
+
+    def check(self, timeout, tests=25, reals=5):
+        write(self.root, "tools/agents/bazel_gate_test.py",
+              "class GuardTest:\n    def test_other(self):\n        pass\n"
+              "class SlotsTest:\n" +
+              "".join("    def test_t%d(self):\n        pass\n" % i
+                      for i in range(tests)) +
+              "class CapsTest:\n    def test_c(self):\n        pass\n")
+        write(self.root, "formal/BUILD.bazel",
+              "py_test(\n    name = \"gate_unit_and_real_traces\",\n"
+              "    data = [\n" +
+              "".join('        "testdata/gate_recorded_real_%d.jsonl",\n' % i
+                      for i in range(reals)) + "    ],\n)\n"
+              "tla_gate_trace_test(\n    name = \"trace_gate_test\",\n"
+              '    size = "medium",\n    timeout = "%s",\n)\n' % timeout)
+        return repo_shape.gate_trace_timeout(self.root)
+
+    def test_a_guard_that_covers_every_trace_is_clean(self):
+        self.assertEqual([], self.check("moderate"))
+
+    def test_a_guard_under_the_traces_is_reported(self):
+        problems = self.check("moderate", tests=56, reals=5)
+        self.assertEqual(1, len(problems))
+        for field in ("trace_gate_test", "61", "300", "long", "fix:"):
+            self.assertIn(field, problems[0])
+
+    def test_a_longer_guard_covers_more_traces(self):
+        self.assertEqual([], self.check("long", tests=56, reals=5))
+
+    def test_a_tree_without_the_target_is_clean(self):
+        self.assertEqual([], repo_shape.gate_trace_timeout(self.root))
+
+
 class RepoShapeSelfCheckTest(unittest.TestCase):
 
     def setUp(self):
@@ -4428,6 +4469,13 @@ MUTATIONS = {
         root, "tools/agents/new_tool.py", 'MODEL = "gemini-3.8-flash"\n'),
     "formal_model_registry": lambda root: write(
         root, MODELS_LIST, "# known\ngadget | widget/main | - | -\n"),
+    "gate_trace_timeout": lambda root: (
+        write(root, "tools/agents/bazel_gate_test.py",
+              "class SlotsTest:\n" +
+              "    def test_t(self):\n        pass\n" * 40),
+        write(root, "formal/BUILD.bazel",
+              "tla_gate_trace_test(\n    name = \"trace_gate_test\",\n"
+              '    timeout = "short",\n)\n')),
     "xfstests_slow_shards": lambda root: write(
         root, "test/qemu/guest/xfstests.xfs.slow",
         "generic/344 light\ngeneric/761 heavier\n"),
