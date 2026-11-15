@@ -272,32 +272,28 @@ __attribute__((section("vfs_entry"))) int on_vfs_entry(u64 *regs) {
 // returns with none, and its call is not the cgroup's to count. A real miss
 // is caught where it happens: a full stash map at entry, a kprobe the kernel
 // could not install. mmap'd access (SQLite -shm) is not a read or write call
-// and is never counted here.
-__attribute__((section("vfs_read_return"))) int on_vfs_read_return(u64 *regs) {
+// and is never counted here. `read` names the direction: 1 for the vfs_read
+// and vfs_readv returns, 0 for the write pair.
+INLINE void vfs_return(u64 *regs, u32 read) {
   struct CostConfig *c = config();
   if (!c) {
     lost();
-    return 0;
+    return;
   }
-  if (current_cgroup() != c->cgroup) return 0;
+  if (current_cgroup() != c->cgroup) return;
   u64 pid = current_pid_tgid() & kPidMask;
   struct CostTask *task = lookup((void *)kCostMapPerTask, &pid);
-  if (!task) return 0;  // The entry was outside the cgroup; nothing to count.
-  vfs_add(regs, task, pid, 1);
+  if (!task) return;  // The entry was outside the cgroup; nothing to count.
+  vfs_add(regs, task, pid, read);
+}
+
+__attribute__((section("vfs_read_return"))) int on_vfs_read_return(u64 *regs) {
+  vfs_return(regs, 1);
   return 0;
 }
 
 __attribute__((section("vfs_write_return"))) int on_vfs_write_return(
     u64 *regs) {
-  struct CostConfig *c = config();
-  if (!c) {
-    lost();
-    return 0;
-  }
-  if (current_cgroup() != c->cgroup) return 0;
-  u64 pid = current_pid_tgid() & kPidMask;
-  struct CostTask *task = lookup((void *)kCostMapPerTask, &pid);
-  if (!task) return 0;  // The entry was outside the cgroup; nothing to count.
-  vfs_add(regs, task, pid, 0);
+  vfs_return(regs, 0);
   return 0;
 }

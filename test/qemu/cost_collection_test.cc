@@ -212,15 +212,18 @@ TEST(CostCollectionGuestTest, ReportsNamedAndUnnamedFileReads) {
 }
 
 TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
+  const char *cgroup = std::getenv("COST_CGROUP");
+  ASSERT_NE(cgroup, nullptr) << "COST_CGROUP is not set";
+  const char *tmpdir = std::getenv("TEST_TMPDIR");
+  ASSERT_NE(tmpdir, nullptr) << "TEST_TMPDIR is not set";
   ASSERT_OK_AND_ASSIGN(auto device,
                        dcfs::testonly::ReadFileToString("/sys/block/vdb/dev"));
   device = std::string(absl::StripAsciiWhitespace(device));
   ASSERT_OK_AND_ASSIGN(
-      auto cgroup_st,
-      dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), std::getenv("COST_CGROUP")));
-  const std::string root = std::getenv("TEST_TMPDIR");
-  const std::string target = absl::StrCat(root, "/vfs-target");
-  const std::string ballast = absl::StrCat(root, "/vfs-ballast");
+      auto cgroup_st, dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), cgroup));
+  std::string root = tmpdir;
+  std::string target = absl::StrCat(root, "/vfs-target");
+  std::string ballast = absl::StrCat(root, "/vfs-ballast");
   std::string page(4096, 'v');
   std::string scratch(4096, '\0');
   // Eight pages so the window's target transfer is 32768 bytes in either
@@ -248,21 +251,21 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
   }
   ASSERT_OK_AND_ASSIGN(auto target_st,
                        dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), target));
-  const std::string identity =
-      absl::StrCat("file=", major(target_st.st_dev), ":",
-                   minor(target_st.st_dev), "/", target_st.st_ino, "/");
+  std::string identity = absl::StrCat("file=", major(target_st.st_dev), ":",
+                                      minor(target_st.st_dev), "/",
+                                      target_st.st_ino, "/");
   // The ballast's own (dev, inode) identity, so its per-file rows can be
   // asserted: it is the only file that issues readv/writev, so a missing or
   // inlined vfs_readv/vfs_writev return probe would show up here.
   ASSERT_OK_AND_ASSIGN(auto ballast_st,
                        dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), ballast));
-  const std::string ballast_identity =
+  std::string ballast_identity =
       absl::StrCat("file=", major(ballast_st.st_dev), ":",
                    minor(ballast_st.st_dev), "/", ballast_st.st_ino, "/");
   // readv(2) and writev(2) are the only syscalls no other test issues; the
   // ballast carries them, and its writeback fires the bio probe even when the
   // target's warm reads never reach the block layer.
-  const auto ballast_mix = [&]() {
+  auto ballast_mix = [&]() {
     ASSERT_OK_AND_ASSIGN(
         auto fd, dcfs::backing::Openat(dcfs::DirFd::Cwd(), ballast, O_RDWR));
     struct iovec in = {scratch.data(), scratch.size()};
@@ -279,7 +282,7 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
     ASSERT_EQ(w, page.size());
     ASSERT_THAT(dcfs::backing::Fsync(fd), IsOk());
   };
-  const auto window = [&](bool read, std::string &report) {
+  auto window = [&](bool read, std::string &report) {
     ASSERT_THAT(dcfs::testonly::RunCommand(
                     {kHelper, "start", device, absl::StrCat(cgroup_st.st_ino)}),
                 IsOk());
@@ -331,7 +334,7 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
   // are identical across all three. They are the readv/writev probes' canary:
   // no other file issues those syscalls, so a probe that cannot attach or is
   // inlined away would drop one of these two counts.
-  const auto ballast_rows = [&](const std::string &report) {
+  auto ballast_rows = [&](const std::string &report) {
     EXPECT_THAT(
         absl::StrSplit(report, '\n'),
         Contains(AllOf(HasSubstr("COST-FILE-VFS-READ " + ballast_identity),
@@ -349,20 +352,19 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
   // asserts them as a lower bound, at least the target plus the ballast; the
   // per-file rows above pin the exact per-file counts and are what catch a
   // missing or inlined vfs_readv/vfs_writev return probe.
-  const auto header_at_least = [&](const std::string &report, int reads,
-                                   int read_bytes, int writes,
-                                   int write_bytes) {
+  auto header_at_least = [&](const std::string &report, int reads,
+                             int read_bytes, int writes, int write_bytes) {
     int r = 0, rb = 0, w = 0, wb = 0;
     bool found = false;
     for (const std::string_view line : absl::StrSplit(report, '\n')) {
       if (!absl::StartsWith(line, "vfs_reads=")) continue;
       found = true;
       for (const std::string_view kv : absl::StrSplit(line, ' ')) {
-        const size_t eq = kv.find('=');
+        size_t eq = kv.find('=');
         if (eq == std::string_view::npos) continue;
         int n = 0;
         if (!absl::SimpleAtoi(kv.substr(eq + 1), &n)) continue;
-        const std::string_view key = kv.substr(0, eq);
+        std::string_view key = kv.substr(0, eq);
         if (key == "vfs_reads")
           r = n;
         else if (key == "vfs_read_bytes")

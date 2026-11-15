@@ -325,18 +325,24 @@ genrule(
         "cost_bpf_vfs_read_return.bin",
         "cost_bpf_vfs_write_return.bin",
     ],
-    cmd = "$(location @dcfs_llvm//:bin/clang) -target bpfel -O2 -Wall -Werror " +
+    cmd = "$(location @dcfs_llvm//:bin/clang) -target bpfel " +
+          "-O2 -Wall -Werror " +
           "-c $(location cost_bpf.c) -o $(@D)/cost_bpf.o && " +
           "$(location @dcfs_llvm//:bin/llvm-objcopy) -O binary " +
-          "--only-section=file_open $(@D)/cost_bpf.o $(location cost_bpf_file_open.bin) && " +
+          "--only-section=file_open $(@D)/cost_bpf.o " +
+          "$(location cost_bpf_file_open.bin) && " +
           "$(location @dcfs_llvm//:bin/llvm-objcopy) -O binary " +
-          "--only-section=bio_queue $(@D)/cost_bpf.o $(location cost_bpf_bio_queue.bin) && " +
+          "--only-section=bio_queue $(@D)/cost_bpf.o " +
+          "$(location cost_bpf_bio_queue.bin) && " +
           "$(location @dcfs_llvm//:bin/llvm-objcopy) -O binary " +
-          "--only-section=vfs_entry $(@D)/cost_bpf.o $(location cost_bpf_vfs_entry.bin) && " +
+          "--only-section=vfs_entry $(@D)/cost_bpf.o " +
+          "$(location cost_bpf_vfs_entry.bin) && " +
           "$(location @dcfs_llvm//:bin/llvm-objcopy) -O binary " +
-          "--only-section=vfs_read_return $(@D)/cost_bpf.o $(location cost_bpf_vfs_read_return.bin) && " +
+          "--only-section=vfs_read_return $(@D)/cost_bpf.o " +
+          "$(location cost_bpf_vfs_read_return.bin) && " +
           "$(location @dcfs_llvm//:bin/llvm-objcopy) -O binary " +
-          "--only-section=vfs_write_return $(@D)/cost_bpf.o $(location cost_bpf_vfs_write_return.bin)",
+          "--only-section=vfs_write_return $(@D)/cost_bpf.o " +
+          "$(location cost_bpf_vfs_write_return.bin)",
     tools = ["@dcfs_llvm//:bin/clang", "@dcfs_llvm//:bin/llvm-objcopy"],
     visibility = ["//visibility:public"],
 )

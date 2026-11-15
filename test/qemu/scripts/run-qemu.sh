@@ -941,11 +941,9 @@ if [ "${DCFS_NOISY:-0}" = 1 ]; then
 fi
 # DCFS_WALFRAMES=1 (bazel test --test_env=DCFS_WALFRAMES=1): the kernel
 # command-line word dcfs_walframes=1, which guest/fault_dcfs_lib.sh's
-# fd_start reads to print the WAL's frame count and size. Off by default:
-# the print's stat(2) warms the WAL's metadata pages in the page cache,
-# and the VFS meter (test/qemu/cost_bpf.c) counts those warmed reads, so
-# an un-gated print would move the counted read bytes it is meant to
-# measure.
+# fd_start reads to print the WAL's frame count and size. Off by default;
+# why the gate is there, in that fd_start comment
+# (test/qemu/guest/fault_dcfs_lib.sh:fd_start).
 [ "${DCFS_WALFRAMES:-0}" = 1 ] && NOISY_APPEND="$NOISY_APPEND dcfs_walframes=1"
 
 # The flight recorder's channel (docs/plan/notes/kernel-tracing-2026-10-31.md,

@@ -317,7 +317,7 @@ std::string FormatCostLine(uint64_t usage, const DiskCounts &counts,
     auto it = io.find(name);
     return it == io.end() ? 0 : it->second;
   };
-  const std::string base = absl::StrFormat(
+  std::string base = absl::StrFormat(
       "COST cpu_us=%u reads=%u writes=%u sectors_read=%u sectors_written=%u "
       "flushes=%u dcfs_reads=%u dcfs_writes=%u dcfs_read_bytes=%u "
       "dcfs_write_bytes=%u",

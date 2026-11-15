@@ -45,12 +45,14 @@ using Maps = std::array<dcfs::FileDescriptor, 7>;
 // Documentation/trace/kprobetrace.rst:32,43-45 (Linux v6.18): r[MAXACTIVE]
 // caps simultaneous return probes; 0 leaves the kernel default, max(10,
 // 2*NR_CPUS) (Documentation/trace/kprobes.rst:107, "How Does a Return
-// Probe Work?"), which is 10 on the guest's 1-2 vCPUs. A burst of blocked
-// vfs_reads, each holding its slot until it returns, can exhaust that, and
-// every exhausted entry is a missed hit that CheckProbeProfile fails the run
-// on, so the cap is a safe bound with headroom over the guest's in-flight
-// read/write calls.
-constexpr int kReturnProbeMaxActive = 64;
+// Probe Work?"), which is 10 on the guest's 1-2 vCPUs. The kernel caps
+// MAXACTIVE itself: its parser refuses anything above
+// KRETPROBE_MAXACTIVE_MAX (kernel/trace/trace_kprobe.c:27, Linux v6.18,
+// rejected at kernel/trace/trace_kprobe.c:922-925), so the probe takes
+// that maximum. A burst of blocked vfs_reads, each holding its slot until
+// it returns, can exhaust a smaller cap, and every exhausted entry is a
+// missed hit that CheckProbeProfile fails the run on.
+constexpr int kReturnProbeMaxActive = 4096;
 
 struct TracingState {
   bool mounted = false;
@@ -339,7 +341,6 @@ absl::Status Start(std::string_view devices, std::string_view cgroup,
 // generation) identity plus the file_open probe's diagnostic basename.
 struct NamedFile {
   std::string label;
-  bool found = false;
   bool shm = false;
 };
 
@@ -352,7 +353,6 @@ absl::StatusOr<NamedFile> NameFile(const dcfs::FileDescriptor &names,
   name_key.vfs = 0;
   absl::Status found = Lookup(names, &name_key, &named);
   if (!found.ok() && !absl::IsNotFound(found)) return found;
-  result.found = found.ok();
   result.shm = found.ok() && named.shm;
   // include/linux/kdev_t.h:7-11 (Linux v6.18), MAJOR and MINOR: dev_t is
   // major:u12, minor:u20.
@@ -401,7 +401,7 @@ absl::Status Finish(Maps &maps, std::vector<dcfs::FileDescriptor> &events,
   dcfs::cost::VfsCounts vfs;
   // The bio rows and the VFS meter's rows live in separate maps (maps[3] and
   // maps[6]); each is the same GET_NEXT_KEY scan.
-  const auto walk = [&](const dcfs::FileDescriptor &map,
+  auto walk = [&](const dcfs::FileDescriptor &map,
                         const auto &handle) -> absl::Status {
     CostKey previous = {};
     bool first = true;
