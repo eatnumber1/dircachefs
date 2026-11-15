@@ -8,15 +8,15 @@ he reads, he flags, he changes nothing in the repository.
 | Slice | What it does | State | Row |
 |---|---|---|---|
 | S1 | Roster line, this index and Weinberg's class | in review | F943 |
-| S2 | The trigger: a `review` set in the existing sweep, run hourly by a `sweeps-review` row in `tools/agents/cron.tsv`, sends Weinberg a message when a Main transcript grew past its offset | queued | F943 |
+| S2 | The trigger: a `review` set in the existing sweep, run hourly by a `sweeps-review` row in `tools/agents/cron.tsv`, sends Weinberg a message when a Main transcript grows past its offset | queued | F943 |
 
 ## Scope (russ, 2026-11-14)
 
 "Maybe just do post-review of everything (including what you tell me and you
-tell foremen). E.g. have a foreman who's sole job is to review the transcript
-and flag issues to you." (relayed by Main, msg 775). Weinberg reviews Main's
-transcript, what Main tells russ and what Main tells foremen, and flags the
-issues to Main.
+tell foremen). E.g. have a foreman who's [sic] sole job is to review the
+transcript and flag issues to you." (relayed by Main, msg 775). Weinberg
+reviews Main's transcript, what Main tells russ and what Main tells foremen,
+and flags the issues to Main.
 
 ## Where the work is
 
