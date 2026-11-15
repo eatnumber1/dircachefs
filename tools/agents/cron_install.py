@@ -49,6 +49,14 @@ FIELDS = 4
 SCHEDULE_FIELDS = 5
 
 
+# The scripts that queue or deliver a coordinator's turn. A cron row that
+# runs one wakes a coordinator whether or not anything happened (russ,
+# 2026-11-14: "if it's a timer (banned!) then it may be wasting tokens doing
+# 'nothing'"), so the table refuses it, as it does a row naming a
+# coordinator's session file.
+COORDINATOR_WAKERS = ("foreman_session.py", "tell.py", "wake_orchestrator.py")
+
+
 class TableError(Exception):
     """The table is malformed; the message names the line."""
 
@@ -105,6 +113,13 @@ def parse_table(text):
         except (ValueError, StopIteration):
             raise TableError(f"{where} command {command!r} must be a shell "
                              "word list that runs a .py script") from None
+        if any(token.endswith(COORDINATOR_WAKERS)
+               or token.endswith(".session.json")
+               for token in command.split()):
+            raise TableError(
+                f"{where} command {command!r} wakes a coordinator on a "
+                "schedule; a coordinator wakes on an event, never a timer "
+                "(F957)")
         if "\\%" in command:
             raise TableError(f"{where} command has \\%, which render_line "
                              "escapes itself; write a bare %")

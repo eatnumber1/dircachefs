@@ -107,7 +107,8 @@ WAKE_TIMEOUT = 300
 EMPTY_FOLLOWUPS = {"fired": [], "open": [], "closed": 0}
 # Set when a liveness check ran every 2 h: a reading older than that plus 1 h
 # of slack is shown STALE. F957 removed that timer; the event-triggered
-# liveness duty's row re-derives the bound from the events that write it.
+# liveness duty's row, F944, re-derives the bound from the events that
+# write it.
 LIVENESS_STALE = datetime.timedelta(hours=3)
 EMPTY_LIVENESS = {"checked_at": None, "foremen": [], "pools": [],
                   "escalations": []}
@@ -1692,7 +1693,7 @@ def collect_ci(env, state):
 
 
 def collect_liveness(env, state):
-    """The last scheduled liveness check, as liveness.json on disk.
+    """The last liveness check, as liveness.json on disk.
 
     A missing file is an error, not an empty reading: the first check has not
     run yet, and the panel must say so rather than look healthy.

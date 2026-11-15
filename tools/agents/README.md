@@ -3006,7 +3006,7 @@ liveness, merged and CI.
   `retired`; a pool's `plan` is `on` or `off`. The panel shows the last
   check's age (marked `STALE` when older than 3 h, set from the former 2 h
   timer plus 1 h of slack; F957 removed the timer and the event-triggered
-  liveness row re-derives it), the foremen and pools, and the open
+  liveness row, F944, re-derives it), the foremen and pools, and the open
   escalations. A missing
   file is an error ("no liveness check has written liveness.json yet"), as
   is invalid JSON, a missing `checked_at`, or an unknown state or plan.
