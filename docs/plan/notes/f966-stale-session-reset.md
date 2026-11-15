@@ -3,9 +3,16 @@
 Row `docs/plan/followups/F966.tsv`; the model is
 `formal/README-admission-reservation-ledger.md`, and the production
 behaviour is in `tools/agents/README.md` (admission). This note lists the
-captures in `f966-stale-session-reset/captures/`, each made by
-`.review/tmp/capture.sh` from the command in its header, with the commit that
-added it.
+captures in `f966-stale-session-reset/captures/`, each made by a capture
+helper (the command, working directory, exit status and date are in its
+header), with the commit that added it.
+
+`fold-carbon-red.log` and `fold-carbon-green.log` are the only two taken
+without `--nocache_test_results`. Their bodies show the tests ran: both
+stream the unittest output ("Ran 83 tests", and in the green "Ran 111
+tests" and "OK"; the red ends "FAILED (failures=4, errors=3)"), which a
+result served from Bazel's cache does not print, and no target line says
+"(cached)".
 
 | Capture | What it shows | Commit |
 |---|---|---|
