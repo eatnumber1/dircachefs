@@ -71,11 +71,14 @@ pace line, not russ's words):
 - **Erlang's work is not paced** (russ, 2026-11-15: "Ok to exempting
   Erlang now. Make sure the exemption is removed once we have quota
   planning"; row F984). Pacing had deferred Erlang, the owner of the quota
-  work it waits for. Admission passes a job whose coordinator is Erlang
-  (`admission.PACE_EXEMPT_COORDINATORS`), including a turn that runs under
-  Erlang's name by priority inheritance and the runs it starts: work on
-  Erlang's behalf is Erlang's work (Main's ruling, 2026-11-15). The ceiling,
-  the holds and the physical checks still refuse him.
+  work it waits for. Admission passes a job whose coordinator is Erlang (in
+  `admission.pace_refusal`, so the exemption goes when F971 deletes it),
+  including, by Main's reading (2026-11-15: "work on Erlang's behalf is
+  Erlang's work"), a turn that runs under Erlang's name by priority
+  inheritance and the runs it starts. While Erlang is class 3, the worst
+  class, no turn inherits his name, so today only Erlang's own turns and
+  runs are exempt. The ceiling, the holds and the physical checks still
+  refuse him.
 - **What stays**: F941's ceiling (russ's reserve and the Thursday ramp), the
   holds of [Claude quota](/docs/rules/process/pace-claude-quota.md) and the
   physical checks. Pacing is an extra refusal on top of them.
@@ -83,7 +86,7 @@ pace line, not russ's words):
   done condition (`docs/plan/followups/F971.tsv`) includes deleting
   `admission.pace_refusal`, its tests (`PaceTest` and the F976 cases in
   `AgyRoutesTest`) and this rule file in the same change (Main 459), and
-  with them `admission.PACE_EXEMPT_COORDINATORS` and
+  with them the Erlang exemption inside `pace_refusal` and
   `PaceTest.test_erlangs_work_is_not_paced_until_f971` (F984).
   Whether one screen at a time per pool outlives pacing (`screen_refusal`,
   `is_screen`, `SCREEN_PARENT`, `running_models`' `screens_only`,

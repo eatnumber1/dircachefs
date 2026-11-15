@@ -106,11 +106,6 @@ WEEK_HOURS = 168.0
 # more; a five-hour (session) or daily window only caps. Their windows'
 # lengths when a pool gives neither period_hours nor window_days.
 PACED_LINE_KINDS = {"weekly": WEEK_HOURS, "monthly": 30 * 24.0}
-# Coordinators whose work pacing does not refuse, lower-cased. F984: pacing
-# deferred Erlang, the owner of the quota work it waits for (russ,
-# 2026-11-15: "Ok to exempting Erlang now. Make sure the exemption is removed
-# once we have quota planning"). F971's change removes this with pacing.
-PACE_EXEMPT_COORDINATORS = ("erlang",)
 # A reading older than this says nothing of the pool now.
 STALE = datetime.timedelta(days=1)
 
@@ -418,7 +413,11 @@ def pace_refusal(pool, history, job, now):
         return None
     if job.get("deciding") and job.get("class") in (None, 1):
         return None
-    if (job.get("coordinator") or "").lower() in PACE_EXEMPT_COORDINATORS:
+    # F984: Erlang's work is not paced; pacing deferred the owner of the
+    # quota work it waits for (russ, 2026-11-15: "Ok to exempting Erlang
+    # now. Make sure the exemption is removed once we have quota planning").
+    # It lives here so that F971's deletion of pace_refusal takes it along.
+    if (job.get("coordinator") or "").lower() == "erlang":
         return None
     name = pool["name"]
     readings = [row for row in pool_readings(history, name)
