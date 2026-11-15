@@ -1,0 +1,33 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast //tools/agents:admission_reservations_test --test_output=streamed --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-15T19:02:38Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+............................F.............................................
+======================================================================
+FAIL: test_a_completed_charge_without_coverage_releases_after_the_lag (__main__.ReservationTest.test_a_completed_charge_without_coverage_releases_after_the_lag)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 307, in test_a_completed_charge_without_coverage_releases_after_the_lag
+    self.assertEqual((status, why), (0, ""))
+AssertionError: Tuples differ: (1, 'admission: one at 91.0% plus 2.00 res[62 chars]d\n') != (0, '')
+
+First differing element 0:
+1
+0
+
++ (0, '')
+- (1,
+-  'admission: one at 91.0% plus 2.00 reserved and 4.00 job points exceeds its '
+-  'ceiling of 95.0%: refused\n')
+
+----------------------------------------------------------------------
+Ran 74 tests in 0.767s
+
+FAILED (failures=1)
+FAIL: //tools/agents:admission_reservations_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log)
+//tools/agents:admission_reservations_test                               FAILED in 1.2s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

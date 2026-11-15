@@ -6,7 +6,10 @@ completion, never release it just because a meter reading is newer, void
 it at its own window reset, and retain nothing for a zero-length window.
 Uncertain holds record provider, reservation, age and owner in the report.
 A pool with a cited lag calibration may release a completed charge sooner
-(F949; "Measured coverage" below); every other pool is coverage uncertain.
+(F949; "Measured coverage" below). Since F983 (Main 491) every other pool
+releases one at a reading an assumed hour after completion, not at its
+reset ("Release after the lag" below); a charge whose job has not completed
+is still held to its reset.
 
 Main messages 376/378 correct the missing-cost policy: an explicit envelope
 is used where present, otherwise a measured pool/job-kind maximum is charged;
@@ -33,11 +36,11 @@ The model's one transaction corresponds to that whole lock interval, not
 to separate unlocked reads followed by writes. The CLI tests use competing
 threads with separate real lock descriptors and one shared file.
 
-For a coverage-uncertain pool the production ledger releases nothing on
-completion: its reservations are held until reset and all uncertain holds
-are recorded, active or completed. No elapsed-time guess about completion
-or backing coverage is used. A pool with a measured lag is the exception,
-modelled separately below. The report retains
+This model releases nothing on completion: its reservations are held
+until reset and all uncertain holds are recorded, active or completed.
+Production releases a completed charge after its pool's lag, measured or
+assumed, modelled separately below ("Measured coverage" and "Release after
+the lag"). The report retains
 events after expiry, and updates current age without repeatedly adding
 events for the same reservation/pool. Multi-pool charges expire separately.
 
@@ -74,9 +77,10 @@ and streaming correspondence remain later F941 work, not claims of this
 accounting chunk.
 
 The deliberately conservative meter-plus-held sum can count reflected
-spend twice. Main bounds that artificial scarcity by the charged window,
-not by an arbitrary retention interval. This is the authorized intermediate
-policy until measured provider coverage can safely settle a charge sooner.
+spend twice. Main bounded that artificial scarcity by the charged window,
+not by an arbitrary retention interval, until measured provider coverage
+could settle a charge sooner; F983 (Main 491) ends it for a completed
+charge an assumed hour after completion where no lag is measured.
 
 ## Missing-cost conservation correction
 
@@ -191,4 +195,6 @@ Error: Temporal properties were violated.
 
 The release is safe only if the lag bound holds: a reading taken the lag
 after a turn completed must count that turn's spend. The lag is abstract
-here; production's bound is in `tools/agents/admission_reservations.py`.
+here; production's bound is the measured lag where there is one, else
+`admission_reservations.UNMEASURED_LAG_SECONDS` (an hour, an assumption:
+the Claude meters' lag is not measured).

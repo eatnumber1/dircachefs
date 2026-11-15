@@ -2,9 +2,11 @@
 """Window-scoped admission charges, shared by exempt and ordinary work.
 
 Main 373-374: provider coverage is uncertain until measured. A newer meter
-alone never settles a charge. A completed reservation may release a pool's
-charge at a same-window reading covering its cited lag bound; otherwise the
-charge expires at its own reset. A zero-length window holds nothing.
+alone never settles a charge. A completed reservation releases a pool's
+charge at a same-window reading covering its cited lag bound, or the
+assumed UNMEASURED_LAG_SECONDS where none is measured (F983, Main 491);
+an uncompleted one's charge expires at its own reset. A zero-length window
+holds nothing.
 The caller holds one transaction across reading, deciding and reserving all
 of a model's pools. Reported holds do not sleep, retry or prolong a turn.
 """
@@ -103,6 +105,21 @@ def measured_coverage(body, pool, now):
     except (KeyError, ValueError, TypeError, AttributeError):
         return None
     return evidence
+
+
+# The lag bound of a pool with no measured coverage (F983, Main 491). Held
+# to the window's end, a completed charge counted its spend a second time
+# beside the meter, and on 2026-11-15 38 of them (49.03 points) refused
+# every Claude turn for six hours. An hour is 60 times the one lag measured
+# (ChatGPT Plus, under a minute: F949) and about four of the dashboard's
+# readings, some 15 minutes apart; the Claude meters' lag is not measured (their turn
+# logs carry no timestamps), so a slower meter can overspend by the
+# charges released early (formal/admission_reservation_release.tla).
+UNMEASURED_LAG_SECONDS = 3600
+UNMEASURED_COVERAGE = {
+    "lag_seconds": UNMEASURED_LAG_SECONDS,
+    "source": "assumed: no measured lag for the pool (F983, Main 491)",
+}
 
 
 # Steps of one session further apart than this are separate turns: a turn's
@@ -286,14 +303,17 @@ class Ledger:
             entry["completed_at"] = ended.isoformat()
 
     def reconcile(self, now, measurements=None):
-        """Expire charges, or release completed measured-pool covered spend."""
+        """Expire charges, or release a completed charge at a same-window
+        reading its pool's lag after completion: the measured lag, else
+        UNMEASURED_COVERAGE's."""
         held = set(self.body["reservations"])
         for key, entry in list(self.body["reservations"].items()):
             for pool, charge in list(entry["charges"].items()):
                 if now >= instant(charge["window_end"]):
                     del entry["charges"][pool]
                     continue
-                evidence = measured_coverage(measurements, pool, now)
+                evidence = (measured_coverage(measurements, pool, now)
+                            or UNMEASURED_COVERAGE)
                 meter = self.body.get("meters", {}).get(pool)
                 ended = entry.get("completed_at")
                 if (evidence is not None and meter is not None and ended

@@ -1432,8 +1432,13 @@ Main (2026-11-14, messages 373-374): provider meter coverage is uncertain
 unless a pool-specific calibration supplies evidence (F949, below). A newer
 aggregate meter observation alone cannot clear a charge, even for completed
 work. The deliberately conservative meter-plus-reservations total can
-double-count already reflected spend; this artificial scarcity ends at the
-charge's own recorded window reset, not after an invented delay. Each pool
+double-count already reflected spend. For an uncompleted charge this
+artificial scarcity ends at the charge's own recorded window reset. A
+completed charge is released at a same-window reading its pool's lag after
+completion: the measured lag, or an assumed hour where none is measured
+(`admission_reservations.UNMEASURED_LAG_SECONDS`; F983, Main 491: held to
+the reset, 38 completed Claude-week charges refused every Claude turn for
+six hours on 2026-11-15). Each pool
 charge expires independently. `window_seconds = 0` declares instantaneous
 opportunities and retains no reservation; it has no ceiling, so admission
 needs no reading for it and only concurrency and marks bind. A pool metered
