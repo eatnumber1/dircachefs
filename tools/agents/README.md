@@ -1732,8 +1732,9 @@ holds a record until a time and is set by no caller yet.
   at a time (Main 466): with `--running-from-proc`,
   `admission.screen_refusal` refuses a job there while a foreman of
   Knuth's screens (`--parent F158`) runs on it. A pace refusal is a capacity
-  refusal (exit 1). F971 deletes the check, its tests and
-  [its rule](../../docs/rules/process/pace-week-pools-until-planning.md).
+  refusal (exit 1). F971 deletes `pace_refusal`, its tests and
+  [its rule](../../docs/rules/process/pace-week-pools-until-planning.md)
+  (the screen limit is open in F971).
 
 The count has two known gaps, both in row F531, which puts them in the
 model: a foreman inside a lane sandbox sees only its own PID namespace, so
