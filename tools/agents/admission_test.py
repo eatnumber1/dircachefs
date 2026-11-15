@@ -12,6 +12,7 @@ import unittest
 from unittest import mock
 
 import admission
+import model_chain
 
 NOW = datetime.datetime(2026, 11, 4, 12, 0, 0, tzinfo=datetime.timezone.utc)
 RESETS = "2026-11-06T12:00:00Z"  # 48 hours after NOW.
@@ -277,6 +278,96 @@ class PaceTest(unittest.TestCase):
                 io.StringIO(), err)
         self.assertEqual(code, 1)
         self.assertIn("pace line", err.getvalue())
+
+
+class UnchainedPaceTest(unittest.TestCase):
+    """A pool no model_chains entry draws is not paced until one does
+    (russ, 2026-11-15: "for a pool like Minimax and Cloudflare which is
+    entirely unused otherwise, he's the pacing rule should be that he is free
+    to spend without limit until a model becomes part of a chain"). Its
+    ceiling and the physical checks still bind. `check` reads the chain file
+    each time, so the exemption ends by itself when a screen passes."""
+
+    POOL = ('[[pool]]\nname = "MiniMax week"\nkind = "weekly"\ntarget = 99\n'
+            'providers = ["minimax-coding-plan"]\n')
+    # Six days to the reset: the line is 99 * 24 / 168 = 14.1.
+    RESETS = (NOW + datetime.timedelta(hours=144)).strftime(
+        "%Y-%m-%dT%H:%M:%SZ")
+    CHAINED = ('[dcfs-implementer]\n'
+               'models = ["minimax-coding-plan/MiniMax-M3"]\n')
+
+    def admit(self, used, **pool):
+        pool = dict({"name": "MiniMax week", "kind": "weekly", "target": 99,
+                     "providers": ["minimax-coding-plan"]}, **pool)
+        history = [reading("MiniMax week", 1, used, self.RESETS),
+                   reading("MiniMax week", 0, used, self.RESETS)]
+        return admission.admit(pool, history, {"priority": 3}, [], [], NOW)
+
+    def test_a_pool_no_chain_entry_draws_is_not_paced(self):
+        self.assertTrue(self.admit(60.0, chained=False).admitted)
+
+    def test_a_pool_a_chain_entry_draws_is_paced(self):
+        decision = self.admit(60.0, chained=True)
+        self.assertFalse(decision.admitted)
+        self.assertIn("pace line", decision.reason)
+
+    def test_the_ceiling_still_binds_a_pool_no_chain_draws(self):
+        decision = self.admit(99.0, chained=False)
+        self.assertFalse(decision.admitted)
+        self.assertIn("ceiling", decision.reason)
+
+    def test_the_chained_pools_are_those_an_entry_draws(self):
+        chains = model_chain.parse_chains(
+            '[dcfs-implementer]\nmodels = ["ollama-cloud/kimi-k3"]\n'
+            'non_deciding = ["agy/gemini-x"]\n', "chains.toml")
+        pools = [
+            {"name": "Ollama Pro month", "providers": ["ollama-cloud"]},
+            {"name": "Gemini week", "routes": ["agy/gemini"]},
+            {"name": "MiniMax week", "providers": ["minimax-coding-plan"]}]
+        self.assertEqual(admission.chained_pools(chains, pools),
+                         {"Ollama Pro month", "Gemini week"})
+
+    def check(self, chains_text, root):
+        pools = os.path.join(root, "pools.toml")
+        with open(pools, "w", encoding="utf-8") as f:
+            f.write(self.POOL)
+        history = os.path.join(root, "history.json")
+        with open(history, "w", encoding="utf-8") as f:
+            json.dump([reading("MiniMax week", 1, 60.0, self.RESETS),
+                       reading("MiniMax week", 0, 60.0, self.RESETS)], f)
+        chains = os.path.join(root, "chains.toml")
+        if chains_text is not None:
+            with open(chains, "w", encoding="utf-8") as f:
+                f.write(chains_text)
+        err = io.StringIO()
+        code = admission.main(
+            ["check", "--model", "minimax-coding-plan/MiniMax-M3",
+             "--priority", "3", "--cost-bound-points", "0",
+             "--pools", pools, "--history", history, "--chains", chains,
+             "--availability", os.path.join(root, "marks.json"),
+             "--reservations", os.path.join(root, "reservations.json"),
+             "--now", "2026-11-04T12:00:00Z"], io.StringIO(), err)
+        return code, err.getvalue()
+
+    def test_check_does_not_pace_a_pool_the_chain_file_leaves_out(self):
+        # The seed's chains have no MiniMax entry, and this file adds none.
+        with tempfile.TemporaryDirectory() as root:
+            code, err = self.check("", root)
+        self.assertEqual((code, err), (0, ""))
+
+    def test_check_paces_it_once_a_chain_entry_draws_it(self):
+        with tempfile.TemporaryDirectory() as root:
+            code, err = self.check(self.CHAINED, root)
+        self.assertEqual(code, 1)
+        self.assertIn("pace line", err)
+
+    def test_an_unreadable_chain_file_paces_every_pool(self):
+        # No answer about the chains is no exemption: the rule stands.
+        with tempfile.TemporaryDirectory() as root:
+            code, err = self.check(None, root)
+        self.assertEqual(code, 1)
+        self.assertIn("cannot read the chain file", err)
+        self.assertIn("pace line", err)
 
 
 class PriorityClassTest(unittest.TestCase):
