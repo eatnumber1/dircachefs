@@ -4847,7 +4847,7 @@ tla_gate_trace_test(
     size = "medium",
     # One TLC per trace, about two seconds each alone (126 s in all for 49
     # traces); the guard is ten seconds a trace, a hang guard that a loaded
-    # host does not trip (F963, tools/repo_shape.py gate_trace_timeout).
+    # host does not trip (F963, tools/repo_shape.py:gate_trace_timeout).
     timeout = "long",
     actions = "trace_tests/gate_actions.txt",
     test = ":gate_unit_and_real_traces",

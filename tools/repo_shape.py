@@ -3393,49 +3393,103 @@ def xfstests_slow_shards(root):
     return problems
 
 
-GATE_TRACE_SECONDS_EACH = 10
+# Bazel's Test Encyclopedia gives each timeout class its seconds
+# (https://bazel.build/reference/test-encyclopedia, "Role of the test
+# runner"): short 60, moderate 300, long 900, eternal 3600.
 TEST_TIMEOUT_SECONDS = {"short": 60, "moderate": 300, "long": 900,
                         "eternal": 3600}
+# //formal:trace_gate_test alone, uncached, measured on 2026-11-14: 24 s for
+# bazel_gate_test with its trace on, then one TLC per trace, 126 to 138 s in
+# all for 49 traces (about 2.1 s a trace); the same target timed out at 300 s
+# twice in the full suite (F963). The guard allows the 24 s and five times
+# the measured 2.1 s for each trace, so a host about five times slower than
+# a quiet one still does not trip it.
+GATE_TRACE_BASE_SECONDS = 24
+GATE_TRACE_SECONDS_EACH = 10
+GATE_TRACE_BUILD = "formal/BUILD.bazel"
+GATE_TRACE_UNIT_TEST = "tools/agents/bazel_gate_test.py"
+GATE_TRACE_TARGET = "trace_gate_test"
+GATE_TRACE_RECORDED = "gate_recorded_"
+
+
+def build_calls(tree, function, name):
+    """The calls of `function` in a parsed BUILD file whose name is `name`,
+    with their literal keyword arguments."""
+    found = []
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and
+                isinstance(node.func, ast.Name) and node.func.id == function):
+            continue
+        keywords = {}
+        for keyword in node.keywords:
+            try:
+                keywords[keyword.arg] = ast.literal_eval(keyword.value)
+            except ValueError:
+                keywords[keyword.arg] = None
+        if keywords.get("name") == name:
+            found.append(keywords)
+    return found
 
 
 def gate_trace_timeout(root):
     """//formal:trace_gate_test runs one TLC per trace (the SlotsTest cases
-    of bazel_gate_test and the recorded real traces), about two seconds each
-    when alone: its hang guard is sized from that count, never from a load
-    (F963)."""
-    build = "formal/BUILD.bazel"
-    gate_test = "tools/agents/bazel_gate_test.py"
-    if not (os.path.exists(os.path.join(root, build)) and
-            os.path.exists(os.path.join(root, gate_test))):
-        return []
-    text = read(root, build)
-    target = re.search(
-        r'tla_gate_trace_test\(\s*name = "trace_gate_test",.*?\n\)', text,
-        re.S)
-    declared = re.search(r'timeout = "(\w+)"', target.group(0)) if target \
-        else None
-    if declared is None:
-        return []
-    unit = re.search(
-        r'name = "gate_unit_and_real_traces",.*?\n\)', text, re.S)
-    reals = len(re.findall(r"gate_recorded_real_\w+\.jsonl",
-                           unit.group(0))) if unit else 0
-    slots = re.search(r"^class SlotsTest\b.*?(?=^class |\Z)",
-                      read(root, gate_test), re.S | re.M)
-    traces = reals + len(re.findall(r"^    def test_", slots.group(0),
-                                    re.M)) if slots else reals
-    allowed = TEST_TIMEOUT_SECONDS[declared.group(1)]
-    need = traces * GATE_TRACE_SECONDS_EACH
+    of bazel_gate_test and the recorded traces, an upper bound: some cases
+    write none): its hang guard is sized from that work, never from a load,
+    and a tree the check cannot read is a problem, not a pass (F963)."""
+    rule = "docs/rules/style/load-agnostic-tests.md"
+
+    def no_answer(path, what):
+        return [problem(
+            path, "trace_gate_test's guard cannot be sized: " + what,
+            "restore it, or change gate_trace_timeout in tools/repo_shape.py "
+            "with the new shape", rule)]
+
+    try:
+        build = ast.parse(read(root, GATE_TRACE_BUILD))
+        gate_test = ast.parse(read(root, GATE_TRACE_UNIT_TEST))
+    except (OSError, SyntaxError) as error:
+        return no_answer(GATE_TRACE_BUILD, "a file is unreadable: %s" % error)
+    targets = build_calls(build, "tla_gate_trace_test", GATE_TRACE_TARGET)
+    if len(targets) != 1:
+        return no_answer(GATE_TRACE_BUILD, "%d tla_gate_trace_test calls "
+                         "named %r, want 1" % (len(targets), GATE_TRACE_TARGET))
+    declared, label = targets[0].get("timeout"), targets[0].get("test")
+    if declared not in TEST_TIMEOUT_SECONDS:
+        return no_answer(GATE_TRACE_BUILD, "its timeout is %r, not one of %s" %
+                         (declared, ", ".join(TEST_TIMEOUT_SECONDS)))
+    if not isinstance(label, str) or not label.startswith(":"):
+        return no_answer(GATE_TRACE_BUILD, "its test is %r, not a label of "
+                         "this package" % (label,))
+    units = build_calls(build, "py_test", label[1:])
+    if len(units) != 1:
+        return no_answer(GATE_TRACE_BUILD, "%d py_test calls named %r, want 1"
+                         % (len(units), label[1:]))
+    recorded = [item for item in units[0].get("data") or []
+                if isinstance(item, str) and os.path.basename(item).startswith(
+                    GATE_TRACE_RECORDED) and item.endswith(".jsonl")]
+    slots = [node for node in ast.walk(gate_test)
+             if isinstance(node, ast.ClassDef) and node.name == "SlotsTest"]
+    if len(slots) != 1:
+        return no_answer(GATE_TRACE_UNIT_TEST,
+                         "%d classes named SlotsTest, want 1" % len(slots))
+    cases = [node for node in slots[0].body
+             if isinstance(node, ast.FunctionDef) and
+             node.name.startswith("test_")]
+    traces = len(cases) + len(recorded)
+    allowed = TEST_TIMEOUT_SECONDS[declared]
+    need = GATE_TRACE_BASE_SECONDS + traces * GATE_TRACE_SECONDS_EACH
     if allowed >= need:
         return []
     fitting = next((name for name, seconds in TEST_TIMEOUT_SECONDS.items()
-                    if seconds >= need), "eternal")
+                    if seconds >= need), None)
     return [problem(
-        build, "trace_gate_test: %d traces at %d s each need %d s, its "
-        "timeout %r gives %d s" % (traces, GATE_TRACE_SECONDS_EACH, need,
-                                   declared.group(1), allowed),
-        "set the target's timeout to %r, or fewer traces per target" %
-        fitting, "docs/rules/style/load-agnostic-tests.md")]
+        GATE_TRACE_BUILD, "trace_gate_test: at most %d traces (%d cases and "
+        "%d recorded) at %d s each and %d s for the unit tests need %d s, its "
+        "timeout %r gives %d s" % (
+            traces, len(cases), len(recorded), GATE_TRACE_SECONDS_EACH,
+            GATE_TRACE_BASE_SECONDS, need, declared, allowed),
+        ("set the target's timeout to %r" % fitting if fitting else
+         "split the target: fewer traces per target"), rule)]
 
 
 def followups_shape(root):
