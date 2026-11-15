@@ -1445,9 +1445,18 @@ pool charge expires independently. `window_seconds = 0` declares instantaneous
 opportunities and retains no reservation; it has no ceiling, so admission
 needs no reading for it and only concurrency and marks bind. A pool metered
 only by availability marks that sets no window length (a free or local pool,
-such as Yubaba) has `window_seconds = 0` (Main 485, F979). An expired
-nonzero-window meter is no answer for a new dispatch; admission must obtain
-the new window, not launch unreserved.
+such as Yubaba) has `window_seconds = 0` (Main 485, F979). A meter whose
+window reset less than one window ago is a new window (F966, Main 448): it
+starts at the reset at zero, ends one window later, and its use is what the
+ledger charged since, so a fit job is admitted and reserved to the new
+window's end with no new reading. A window's length is the pool's
+`window_seconds`, else its kind's (a session five hours, daily one day,
+weekly seven days). A meter whose reset is a whole window or more ago, or
+whose window has no known length (a monthly pool), is no answer for a new
+dispatch: admission needs a new reading, not an unreserved launch. A job
+running across the reset spends in the new window beyond what the ledger
+holds for it, a gap the reservation-ledger model names (spend after reset
+needs a streaming-cost model).
 
 `reservation-report` reconciles expired windows and prints JSON containing
 the last meter observations, `accounted_points`, current reservations and

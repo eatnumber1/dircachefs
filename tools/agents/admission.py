@@ -110,6 +110,12 @@ WEEK_HOURS = 168.0
 PACED_LINE_KINDS = {"weekly": WEEK_HOURS, "monthly": 30 * 24.0}
 # A reading older than this says nothing of the pool now.
 STALE = datetime.timedelta(days=1)
+# The length of a pool's window by its kind, where a pool sets no
+# window_seconds: a session is a five-hour window (Claude, Gemini, agy, Go,
+# MiniMax). A monthly window varies, so it has none.
+KIND_WINDOWS = {"session": datetime.timedelta(hours=5),
+                "daily": datetime.timedelta(days=1),
+                "weekly": datetime.timedelta(days=7)}
 
 Decision = collections.namedtuple("Decision", "admitted reason")
 
@@ -297,6 +303,47 @@ def pool_target(pool, resets, now):
     # over: until the ramp, it is whole.
     left = min(max((hours - ramp) / span, 0.0), 1.0) if span > 0 else 1.0
     return target - reserve * left
+
+
+def window_length(pool):
+    """A pool's window, its window_seconds or its kind's length, or None
+    where neither says (a monthly pool's month varies)."""
+    seconds = pool.get("window_seconds")
+    if seconds is None:
+        return KIND_WINDOWS.get(pool.get("kind"))
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
+        return None
+    return datetime.timedelta(seconds=seconds)
+
+
+def new_window_readings(pools, history, now):
+    """`history` plus, for each pool whose last reading's window reset at
+    most one window ago, a reading of the new window: from the reset, at
+    zero, to the reset plus the window's length (F966, Main 448).
+
+    The reset zeroed the meter, and what was charged since is held in the
+    ledger, so the new window's use is known without a reading. A reset a
+    whole window ago or more is a stale meter, and a window of unknown
+    length is unknown: both are left as they are, no answer. A row that
+    cannot be read is left for the readers that refuse it.
+    """
+    added = []
+    for pool in pools:
+        length = window_length(pool)
+        if not length:
+            continue
+        try:
+            rows = [row for row in pool_readings(history, pool["name"])
+                    if parse_time(row["when"]) <= now]
+            reset = parse_time(rows[-1]["resets"]) if rows else None
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+        if reset is not None and reset <= now < reset + length:
+            added.append({"pool": pool["name"], "when": reset.isoformat(),
+                          "used_pct": 0,
+                          "resets": (reset + length).isoformat(),
+                          "source": "new window after the reset"})
+    return history + added
 
 
 def pool_readings(history, pool):
@@ -1388,6 +1435,7 @@ def _check(args, stdout, stderr):
     mark_chained(pools, model_chain.chains_path(args.chains, os.environ),
                  stderr)
     now = _now(args)
+    history = new_window_readings(pools, history, now)
     job = _check_job(args, pools, cls, now)
     queued += job.pop("queued_from_sessions")
     running = list(args.running)
