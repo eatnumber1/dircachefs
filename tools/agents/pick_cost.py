@@ -18,10 +18,9 @@ tier an entry is below the best tier available. The entries are ranked by:
 3. the loss plus the tier penalty;
 4. TIE_BREAKS: the window that ends first (EDF), then the shortest measured
    service of a job, each unknown after known;
-5. the better tier, KIND_ORDER, then the entry's name: a stable order.
-   The chain order
-   is no preference (Main 433: a model that meets the bar is considered
-   equally to all others that met it).
+5. the better tier, KIND_ORDER, then the entry's name: a stable order. The
+   chain order is no preference (Main 433: a model that meets the bar is
+   considered equally to all others that met it).
 
 The functions take plain values and read no file, so the model chain's
 `pick` and the dashboard's plan choose alike. See README.md in this
@@ -71,14 +70,19 @@ def reason(facts, figure, key):
     return facts.get(key) or NO_FIGURE
 
 
+def has_surplus(facts, price):
+    """Whether the plan says the pool has a surplus that would expire
+    unspent and that is why its loss is zero: not on a free pool, whose loss
+    is zero anyway, and never for a paid dollar."""
+    return (price != 0 and facts.get("surplus") is True
+            and facts.get("price_unit") != PRICE_PER_USD)
+
+
 def loss_of(facts, price, cost):
     """The points an entry's job takes from other work: none where the pool
     is free or has a surplus that would expire unspent, else its cost
-    (None when that is unmeasured). A paid dollar has no surplus."""
-    if price == 0:
-        return 0.0
-    if (facts.get("surplus") is True
-            and facts.get("price_unit") != PRICE_PER_USD):
+    (None when that is unmeasured)."""
+    if price == 0 or has_surplus(facts, price):
         return 0.0
     return cost
 
@@ -113,7 +117,7 @@ def row_of(candidate, step_penalty, best_tier):
         "price_unit": facts.get("price_unit"), "price_why": price_why,
         "per_merge": per_merge, "per_merge_unit": facts.get("per_merge_unit"),
         "per_merge_why": per_merge_why, "cost": cost, "loss": loss,
-        "surplus": loss == 0 and price != 0, "penalty": penalty,
+        "surplus": has_surplus(facts, price), "penalty": penalty,
         "kind": facts.get("kind"),
         "total": None if loss is None or penalty is None else loss + penalty,
         "refused": view.get("refused") or None,
@@ -138,12 +142,10 @@ def rank(row):
 
 
 def decider(winner, other):
-    """What put `winner` ahead of `other`, ranked next to it."""
-    if winner["refused"] is None and other["refused"] is not None:
-        return None
-    if (winner["loss"] is None) != (other["loss"] is None):
-        return None
-    if rank(winner)[2] != rank(other)[2]:
+    """What put `winner` ahead of `other`, ranked next to it, when their
+    totals tie; None when the totals decided. Both are admitted with a
+    known total (why_text asks only then)."""
+    if winner["total"] != other["total"]:
         return None
     for index, key in enumerate(TIE_BREAKS):
         if rank(winner)[3 + index] != rank(other)[3 + index]:
