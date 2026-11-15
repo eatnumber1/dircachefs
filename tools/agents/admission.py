@@ -586,7 +586,19 @@ def read_pools(path):
                              "and providers")
     except (OSError, ValueError) as error:
         raise InputError("pools file", error) from error
-    return seed_ramps(pools, seeded)
+    return zero_windows(seed_ramps(pools, seeded))
+
+
+def zero_windows(pools):
+    """`pools` with `window_seconds = 0` on each pool metered only by
+    availability marks that sets no window length. Such a pool is a free
+    or local one, which russ's one-perishable-pool model gives a
+    zero-length window: no ramp and no reserve, only the physical checks
+    (Main 485, F979)."""
+    return [dict(pool, window_seconds=0)
+            if (pool.get("meter") == "availability_mark"
+                and "window_seconds" not in pool) else pool
+            for pool in pools]
 
 
 def pool_table(pool):
@@ -1052,7 +1064,10 @@ def _chain_holds(ledger, history, job, now):
 
 def _headroom_decision(pool, history, priced, held, holders, now):
     """Whether the job's bound on `pool` fits under its ceiling beside the
-    pool's meter, the shared reservations and the chain holds."""
+    pool's meter, the shared reservations and the chain holds. A
+    zero-length window has no ceiling, so it needs no reading (Main 485)."""
+    if pool.get("window_seconds") == 0:
+        return Decision(True, "a zero-length window has no ceiling")
     name = pool["name"]
     bound = priced["cost_bounds"][name]
     rows = [row for row in pool_readings(history, name)

@@ -1435,9 +1435,12 @@ work. The deliberately conservative meter-plus-reservations total can
 double-count already reflected spend; this artificial scarcity ends at the
 charge's own recorded window reset, not after an invented delay. Each pool
 charge expires independently. `window_seconds = 0` declares instantaneous
-opportunities and retains no reservation. An expired nonzero-window meter is
-no answer for a new dispatch; admission must obtain the new window, not
-launch unreserved.
+opportunities and retains no reservation; it has no ceiling, so admission
+needs no reading for it and only concurrency and marks bind. A pool metered
+only by availability marks that sets no window length (a free or local pool,
+such as Yubaba) has `window_seconds = 0` (Main 485, F979). An expired
+nonzero-window meter is no answer for a new dispatch; admission must obtain
+the new window, not launch unreserved.
 
 `reservation-report` reconciles expired windows and prints JSON containing
 the last meter observations, `accounted_points`, current reservations and
