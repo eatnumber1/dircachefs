@@ -390,8 +390,8 @@ absl::StatusOr<size_t> write(const FileDescriptor &fd, const void *buf,
                              size_t count);
 
 // writev(2): the bytes written from `iovcnt` iovec's.
-absl::StatusOr<size_t> writev(const FileDescriptor &fd,
-                              const struct iovec *iov, int iovcnt);
+absl::StatusOr<size_t> writev(const FileDescriptor &fd, const struct iovec *iov,
+                              int iovcnt);
 
 // mount(2) and umount2(2). Null `source`, `fstype` and `data` are allowed.
 absl::Status mount(const char *source, std::string_view target,

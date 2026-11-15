@@ -18,7 +18,6 @@
 #include <sys/statfs.h>
 #include <sys/syslog.h>
 #include <sys/types.h>
-#include <sys/uio.h>
 #include <syslog.h>
 
 #include <cerrno>
@@ -673,16 +672,18 @@ TEST_F(SyscallsTest, WritevAndReadvRoundTrip) {
   std::string first = "hello ";
   std::string second = "vectored world";
   std::vector<struct iovec> out = {
-      {first.data(), first.size()}, {second.data(), second.size()}};
+      {.iov_base = first.data(), .iov_len = first.size()},
+      {.iov_base = second.data(), .iov_len = second.size()}};
   ASSERT_OK_AND_ASSIGN(size_t written,
                        syscalls::writev(file_, out.data(), out.size()));
   EXPECT_EQ(written, first.size() + second.size());
-  ASSERT_OK_AND_ASSIGN(size_t at, syscalls::lseek(file_, 0, SEEK_SET));
+  ASSERT_OK_AND_ASSIGN(size_t at, backing::Lseek(file_, 0, SEEK_SET));
   EXPECT_EQ(at, 0);
 
   std::string got(first.size() + second.size(), '\0');
-  std::vector<struct iovec> in = {{got.data(), first.size()},
-                                  {got.data() + first.size(), second.size()}};
+  std::vector<struct iovec> in = {
+      {.iov_base = got.data(), .iov_len = first.size()},
+      {.iov_base = got.data() + first.size(), .iov_len = second.size()}};
   ASSERT_OK_AND_ASSIGN(size_t n, syscalls::readv(file_, in.data(), in.size()));
   EXPECT_EQ(n, got.size());
   EXPECT_EQ(got, first + second);

@@ -402,7 +402,7 @@ absl::Status Finish(Maps &maps, std::vector<dcfs::FileDescriptor> &events,
   // The bio rows and the VFS meter's rows live in separate maps (maps[3] and
   // maps[6]); each is the same GET_NEXT_KEY scan.
   auto walk = [&](const dcfs::FileDescriptor &map,
-                        const auto &handle) -> absl::Status {
+                  const auto &handle) -> absl::Status {
     CostKey previous = {};
     bool first = true;
     while (true) {

@@ -219,8 +219,8 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
   ASSERT_OK_AND_ASSIGN(auto device,
                        dcfs::testonly::ReadFileToString("/sys/block/vdb/dev"));
   device = std::string(absl::StripAsciiWhitespace(device));
-  ASSERT_OK_AND_ASSIGN(
-      auto cgroup_st, dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), cgroup));
+  ASSERT_OK_AND_ASSIGN(auto cgroup_st,
+                       dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), cgroup));
   std::string root = tmpdir;
   std::string target = absl::StrCat(root, "/vfs-target");
   std::string ballast = absl::StrCat(root, "/vfs-ballast");
@@ -251,9 +251,9 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
   }
   ASSERT_OK_AND_ASSIGN(auto target_st,
                        dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), target));
-  std::string identity = absl::StrCat("file=", major(target_st.st_dev), ":",
-                                      minor(target_st.st_dev), "/",
-                                      target_st.st_ino, "/");
+  std::string identity =
+      absl::StrCat("file=", major(target_st.st_dev), ":",
+                   minor(target_st.st_dev), "/", target_st.st_ino, "/");
   // The ballast's own (dev, inode) identity, so its per-file rows can be
   // asserted: it is the only file that issues readv/writev, so a missing or
   // inlined vfs_readv/vfs_writev return probe would show up here.
@@ -314,10 +314,10 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
       // A read on the O_WRONLY fd fails with EBADF. The meter still counts the
       // returned call: count + 1 with zero bytes (vfs_add's max(ret, 0)), so a
       // failed read is a read that moved nothing, not a read that is skipped.
-      ASSERT_EQ(dcfs::StatusToErrno(
-                    dcfs::syscalls::read(fd, scratch.data(), page.size())
-                        .status()),
-                EBADF);
+      ASSERT_EQ(
+          dcfs::StatusToErrno(
+              dcfs::syscalls::read(fd, scratch.data(), page.size()).status()),
+          EBADF);
     }
     ballast_mix();
     ASSERT_THAT(dcfs::testonly::RunCommand({kHelper, "finish"}), IsOk());
