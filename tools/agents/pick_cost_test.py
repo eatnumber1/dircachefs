@@ -217,6 +217,22 @@ class AdmissionTest(unittest.TestCase):
                       admission={"refused": "at its concurrency limit"}),
             candidate("unknown", 0, None, None)], 2.0)
         self.assertEqual(choice.entry, "unknown")
+        # Hamming, F965 style seat f965b (message 479): the refused entry's
+        # loss is measured, and the winner does not rank after itself.
+        self.assertEqual(
+            choice.why,
+            "no entry that can start now has a measured loss; unknown ranks "
+            "first by its tier, then its window ends first, then its jobs "
+            "have the shortest measured service, then its name; 1 refused by "
+            "admission now, ranked last")
+
+    def test_only_the_unmeasured_entries_below_the_winner_are_counted(self):
+        choice = pick_cost.choose([
+            candidate("first", 0, None, None),
+            candidate("second", 0, None, None)], 2.0)
+        self.assertEqual(choice.entry, "first")
+        self.assertTrue(choice.why.endswith("; 1 unmeasured, ranked after"),
+                        choice.why)
 
     def test_when_every_entry_is_refused_the_least_loss_is_still_named(self):
         choice = pick_cost.choose([
