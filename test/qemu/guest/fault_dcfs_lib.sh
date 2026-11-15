@@ -88,8 +88,9 @@ fd_start() {
   # Gated on the kernel command-line word dcfs_walframes=1 (run-qemu.sh
   # turns DCFS_WALFRAMES=1 into it), off by default: the stat(2) below
   # warms the WAL's metadata pages in the page cache, and the VFS meter
-  # (test/qemu/cost_bpf.c) counts those warmed reads, so an un-gated
-  # print would move the counted read bytes it is meant to measure.
+  # (test/qemu/cost_bpf.c:vfs_add) counts those warmed reads, so an
+  # un-gated print would move the counted read bytes it is meant to
+  # measure.
   case " $(cat /proc/cmdline) " in *" dcfs_walframes=1 "*)
     [ -n "${MIXED_SEQ:-}" ] && [ -f "$CACHE_DIR/dcfs.db-wal" ] \
       && wf_s=$(stat -c %s "$CACHE_DIR/dcfs.db-wal") \

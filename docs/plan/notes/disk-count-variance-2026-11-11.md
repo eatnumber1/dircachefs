@@ -534,9 +534,9 @@ coalesce adjacent page reads and the per-inode row sums both read types.
 
 ### Proposed pin
 
-For 26.41 (6) "count something deterministic" - replace the disk count
+For 26.41 (6) "count something deterministic" -- replace the disk count
 budgets with syscall-layer counts so a verdict never depends on page-cache,
-readahead or journal-commit timing - the discriminating meter here is a
+readahead or journal-commit timing -- the discriminating meter here is a
 syscall-layer count of WAL reads by (length, offset), not a disk-bio budget.
 The two read types have distinct, stable signatures on the WAL file:
 
@@ -580,8 +580,9 @@ daemon starts:
 	# Gated on the kernel command-line word dcfs_walframes=1 (run-qemu.sh
 	# turns DCFS_WALFRAMES=1 into it), off by default: the stat(2) below
 	# warms the WAL's metadata pages in the page cache, and the VFS meter
-	# (test/qemu/cost_bpf.c) counts those warmed reads, so an un-gated
-	# print would move the counted read bytes it is meant to measure.
+	# (test/qemu/cost_bpf.c:vfs_add) counts those warmed reads, so an
+	# un-gated print would move the counted read bytes it is meant to
+	# measure.
 	case " $(cat /proc/cmdline) " in *" dcfs_walframes=1 "*)
 		[ -n "${MIXED_SEQ:-}" ] && [ -f "$CACHE_DIR/dcfs.db-wal" ] && \
 			wf_s=$(stat -c %s "$CACHE_DIR/dcfs.db-wal") && \
