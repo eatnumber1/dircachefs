@@ -366,15 +366,15 @@ TEST(SyncCountsTest, BtrfsCommitArmIsOneFullCommitWithoutClientWriteback) {
                     .full_commits = 1};
   EXPECT_THAT(CheckSyncCounts(spec, counts), IsOk());
   counts.log_syncs = 1;
-  EXPECT_THAT(CheckSyncCounts(spec, counts),
-              StatusIs(absl::StatusCode::kFailedPrecondition,
-                       HasSubstr("btrfs")));
+  EXPECT_THAT(
+      CheckSyncCounts(spec, counts),
+      StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("btrfs")));
   counts.log_syncs = 0;
   counts.full_commits = 2;
   counts.transaction_events = 2;
-  EXPECT_THAT(CheckSyncCounts(spec, counts),
-              StatusIs(absl::StatusCode::kFailedPrecondition,
-                       HasSubstr("btrfs")));
+  EXPECT_THAT(
+      CheckSyncCounts(spec, counts),
+      StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("btrfs")));
   counts.full_commits = 1;
   counts.transaction_events = 1;
   counts.bios.data_sectors = kDataSectors;
@@ -392,9 +392,9 @@ TEST(SyncCountsTest, RejectsLogSyncsInTheBtrfsCommitArm) {
                     .log_syncs = 1,
                     .transaction_events = 1,
                     .full_commits = 1};
-  EXPECT_THAT(CheckSyncCounts(spec, counts),
-              StatusIs(absl::StatusCode::kFailedPrecondition,
-                       HasSubstr("btrfs")));
+  EXPECT_THAT(
+      CheckSyncCounts(spec, counts),
+      StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("btrfs")));
 }
 
 // Only the syncfs arm may write back client data: in the commit arm a
@@ -412,15 +412,14 @@ TEST(SyncTraceTest, RejectsClientWritebackInBtrfsCommitArm) {
       StatusIs(absl::StatusCode::kFailedPrecondition,
                HasSubstr("unexpected backing writeback_start at trace line "
                          "2")));
-  EXPECT_THAT(
-      ParseSyncTrace(
-          "run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
-          "worker-20 [000] .... 2: writeback_single_inode: bdi 254:16: "
-          "ino=257 wrote=1\nrun-100 [000] .... 3: tracing_mark_write: "
-          "sync_end\n",
-          spec, "254:16"),
-      StatusIs(absl::StatusCode::kFailedPrecondition,
-               HasSubstr("client writeback at trace line 2")));
+  EXPECT_THAT(ParseSyncTrace(
+                  "run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
+                  "worker-20 [000] .... 2: writeback_single_inode: bdi 254:16: "
+                  "ino=257 wrote=1\nrun-100 [000] .... 3: tracing_mark_write: "
+                  "sync_end\n",
+                  spec, "254:16"),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("client writeback at trace line 2")));
 }
 
 TEST(SyncTraceTest, CountsBtrfsLogSyncsFromTheDynamicProbe) {

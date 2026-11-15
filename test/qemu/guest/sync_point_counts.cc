@@ -140,14 +140,29 @@ absl::Status CheckWorker(const Event &event, const SyncCase &spec) {
   return absl::OkStatus();
 }
 
-absl::Status CheckBackground(const Event &event) {
-  if (event.name == "block_bio_queue") {
-    for (std::string_view thread : {"[ext4lazyinit]", "[xfsaild/",
-                                    "[btrfs-transacti]", "[btrfs-cleaner]"}) {
-      if (absl::StrContains(event.payload, thread)) {
-        return FailedPreconditionErrorBuilder() << "background kthread";
-      }
+// Arm C's commit runs in the btrfs-transacti kthread
+// (fs/btrfs/disk-io.c:1592, transaction_kthread, Linux v6.18), so its
+// metadata and barrier bios carry that comm. Every other kthread bio is
+// background work the sync point did not issue.
+absl::Status CheckKthreadBio(const Event &event, const SyncCase &spec) {
+  if (absl::StrContains(event.payload, "[btrfs-transacti]")) {
+    if (spec.arm != SyncArm::kCommit) {
+      return FailedPreconditionErrorBuilder() << "background kthread";
     }
+    return absl::OkStatus();
+  }
+  for (std::string_view thread :
+       {"[ext4lazyinit]", "[xfsaild/", "[btrfs-cleaner]"}) {
+    if (absl::StrContains(event.payload, thread)) {
+      return FailedPreconditionErrorBuilder() << "background kthread";
+    }
+  }
+  return absl::OkStatus();
+}
+
+absl::Status CheckBackground(const Event &event, const SyncCase &spec) {
+  if (event.name == "block_bio_queue") {
+    return CheckKthreadBio(event, spec);
   }
   if (event.name == "xfs_blockgc_worker" ||
       event.name == "xfs_inodegc_worker") {
@@ -244,7 +259,7 @@ class Window {
       return FailedPreconditionErrorBuilder() << "event after window";
     }
     if (stage_ == Stage::kSetup) return CheckSetup(event);
-    RETURN_IF_ERROR(CheckBackground(event));
+    RETURN_IF_ERROR(CheckBackground(event, spec));
     RETURN_IF_ERROR(CheckWorker(event, spec));
     RETURN_IF_ERROR(CheckDynamicCommit(event));
     RETURN_IF_ERROR(CheckWriteback(event, spec, bdi));
@@ -305,8 +320,7 @@ absl::Status CheckExt4(const SyncCase &spec, const SyncCounts &counts) {
     return FailedPreconditionErrorBuilder()
            << "ext4 FUA count=" << counts.bios.fua;
   }
-  uint64_t max_preflush =
-      spec.arm == SyncArm::kSyncfs ? kExt4MaxPreflush : 1;
+  uint64_t max_preflush = spec.arm == SyncArm::kSyncfs ? kExt4MaxPreflush : 1;
   if (counts.bios.preflush < 1 || counts.bios.preflush > max_preflush) {
     return FailedPreconditionErrorBuilder()
            << "ext4 preflush bound: " << counts.bios.preflush;
@@ -334,6 +348,13 @@ absl::Status CheckXfs(const SyncCounts &counts) {
 //   one full commit (fs/btrfs/transaction.c:2180, btrfs_commit_transaction,
 //   ret=0, with preflush and FUA barrier); root fsync finds it committed and
 //   logs nothing.
+// - Arm C (START_SYNC + WAIT_SYNC): the running transaction is committed
+//   asynchronously (fs/btrfs/ioctl.c:3090, btrfs_ioctl_start_sync;
+//   fs/btrfs/transaction.c:1968, btrfs_commit_transaction_async) and the
+//   commit runs in the btrfs-transacti kthread: one full commit, no log-tree
+//   sync, one preflush and one FUA barrier of the superblock write
+//   (fs/btrfs/transaction.c:2541, btrfs_commit_transaction;
+//   fs/btrfs/disk-io.c:4001, write_all_supers).
 absl::Status CheckBtrfs(const SyncCase &spec, const SyncCounts &counts) {
   if (counts.transaction_events != counts.full_commits) {
     return FailedPreconditionErrorBuilder()
@@ -347,6 +368,16 @@ absl::Status CheckBtrfs(const SyncCase &spec, const SyncCounts &counts) {
              << "btrfs full-commit counts: " << counts.full_commits << "/"
              << counts.transaction_events << "/" << counts.bios.preflush << "/"
              << counts.bios.fua << "/" << counts.log_syncs;
+    }
+    return absl::OkStatus();
+  }
+  if (spec.arm == SyncArm::kCommit) {
+    if (counts.full_commits != 1 || counts.bios.preflush != 1 ||
+        counts.bios.fua != 1 || counts.log_syncs != 0) {
+      return FailedPreconditionErrorBuilder()
+             << "btrfs commit-arm counts: " << counts.full_commits << "/"
+             << counts.bios.preflush << "/" << counts.bios.fua << "/"
+             << counts.log_syncs;
     }
     return absl::OkStatus();
   }
@@ -469,8 +500,7 @@ absl::Status EqualExactSyncCounts(const SyncCase &spec, const SyncCounts &a,
         counts.bios.data_sectors, counts.pages, counts.commits, counts.tails,
         counts.forces, counts.log_syncs, counts.transaction_events,
         counts.full_commits, counts.bios.fua,
-        spec.arm == SyncArm::kSyncfs &&
-                spec.filesystem == SyncFilesystem::kExt4
+        spec.arm == SyncArm::kSyncfs && spec.filesystem == SyncFilesystem::kExt4
             ? 0
             : counts.bios.preflush);
   };

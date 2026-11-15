@@ -2,6 +2,7 @@
 // Measurement protocol: docs/plan/notes/sync-point-counts-2026-11-07.md, S4.
 #include <bits/time.h>
 #include <fcntl.h>
+#include <linux/btrfs.h>
 #include <sys/resource.h>
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
@@ -25,6 +26,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
@@ -403,6 +405,23 @@ absl::StatusOr<Result> Measure(const SyncCase &spec) {
       return FailedPreconditionErrorBuilder() << "backing went read-only";
     }
     if (root_fsync) RETURN_IF_ERROR(backing::Fsync(work.root));
+  } else if (spec.arm == SyncArm::kCommit) {
+    // BTRFS_IOC_START_SYNC attaches the running transaction and commits it
+    // asynchronously (fs/btrfs/ioctl.c:3090, btrfs_ioctl_start_sync;
+    // fs/btrfs/transaction.c:1968, btrfs_commit_transaction_async, Linux
+    // v6.18); BTRFS_IOC_WAIT_SYNC waits for that transid
+    // (fs/btrfs/ioctl.c:3121, btrfs_ioctl_wait_sync;
+    // fs/btrfs/transaction.c:993, btrfs_wait_for_commit). With no running
+    // transaction START_SYNC returns the last committed transid, WAIT_SYNC
+    // returns immediately, and the zero-commit window fails closed in
+    // sync_point_counts.cc:CheckBtrfs.
+    uint64_t transid = 0;
+    RETURN_IF_ERROR(
+        backing::Ioctl(work.root, BTRFS_IOC_START_SYNC, &transid).status())
+        << "START_SYNC transid=" << transid;
+    RETURN_IF_ERROR(
+        backing::Ioctl(work.root, BTRFS_IOC_WAIT_SYNC, &transid).status())
+        << "WAIT_SYNC transid=" << transid;
   } else {
     for (size_t i = 0; i < work.directories.size(); ++i) {
       RETURN_IF_ERROR(backing::Fsync(work.directories[i]));
@@ -420,16 +439,19 @@ absl::StatusOr<Result> Measure(const SyncCase &spec) {
   RETURN_IF_ERROR(CheckProbeMisses(probes));
   ASSIGN_OR_RETURN(auto trace, ReadFileToString(tracefs.Path("trace")));
   ASSIGN_OR_RETURN(auto counts, ParseSyncTrace(trace, spec, bdi));
-  return Result{
-      .counts = counts, .wall = wall,
-      .root_fsync = spec.arm == SyncArm::kSyncfs && root_fsync};
+  return Result{.counts = counts,
+                .wall = wall,
+                .root_fsync = spec.arm == SyncArm::kSyncfs && root_fsync};
 }
 
 std::string_view ArmName(SyncArm arm) {
   switch (arm) {
-    case SyncArm::kFsync: return "A";
-    case SyncArm::kSyncfs: return "B";
-    case SyncArm::kCommit: return "C";
+    case SyncArm::kFsync:
+      return "A";
+    case SyncArm::kSyncfs:
+      return "B";
+    case SyncArm::kCommit:
+      return "C";
   }
   return "unknown";
 }
@@ -443,8 +465,8 @@ void Report(const SyncCase &spec, int run, const Result &result) {
       "reported_meta_bios=%u reported_meta_sectors=%u context_wall=%s\n",
       FilesystemName(spec.filesystem), spec.directories,
       spec.unlink_rename ? "creates-unlink-rename" : "creates",
-      ArmName(spec.arm), run, result.root_fsync, c.bios.data_sectors,
-      c.pages, c.commits, c.tails, c.forces, c.log_syncs, c.transaction_events,
+      ArmName(spec.arm), run, result.root_fsync, c.bios.data_sectors, c.pages,
+      c.commits, c.tails, c.forces, c.log_syncs, c.transaction_events,
       c.full_commits, c.bios.preflush, c.bios.fua, c.bios.meta_bios,
       c.bios.meta_sectors, absl::FormatDuration(result.wall));
 }
@@ -491,21 +513,63 @@ absl::Status SetUpGuest() {
   return absl::OkStatus();
 }
 
+// Arms per filesystem: the commit arm is btrfs only -- its ioctls are btrfs
+// ioctls (fs/btrfs/ioctl.c:3090, btrfs_ioctl_start_sync, Linux v6.18).
+std::vector<SyncArm> ArmsFor(SyncFilesystem filesystem) {
+  if (filesystem == SyncFilesystem::kBtrfs) {
+    return {SyncArm::kFsync, SyncArm::kSyncfs, SyncArm::kCommit};
+  }
+  return {SyncArm::kFsync, SyncArm::kSyncfs};
+}
+
+// The cell's name in the deferred-failure list: the same words the SYNC_SKIP
+// line prints.
+std::string CellName(const SyncCase &spec) {
+  return absl::StrCat(
+      FilesystemName(spec.filesystem), " N=", spec.directories,
+      spec.unlink_rename ? " creates-unlink-rename" : " creates",
+      " arm=", ArmName(spec.arm));
+}
+
+// A fail-closed precondition a cell trips is reported as SYNC_SKIP and the
+// remaining cells still run: one tripped cell (for example arm A at N=10,000
+// on btrfs) must not hide the other arms' measurements. The test still fails
+// below, so this weakens nothing: every skipped cell is named in the failure.
+absl::Status RunOrSkip(const SyncCase &spec, const absl::Status &status,
+                       std::vector<std::string> *skipped) {
+  if (!absl::IsFailedPrecondition(status)) {
+    RETURN_IF_ERROR(status);
+    return absl::OkStatus();
+  }
+  absl::PrintF("SYNC_SKIP fs=%s N=%d case=%s arm=%s %s\n",
+               FilesystemName(spec.filesystem), spec.directories,
+               spec.unlink_rename ? "creates-unlink-rename" : "creates",
+               ArmName(spec.arm), status.ToString());
+  skipped->push_back(CellName(spec));
+  return absl::OkStatus();
+}
+
 absl::Status RunMatrix() {
   RETURN_IF_ERROR(SetUpGuest());
+  std::vector<std::string> skipped;
   for (auto filesystem :
        {SyncFilesystem::kExt4, SyncFilesystem::kXfs, SyncFilesystem::kBtrfs}) {
     for (int directories : {1, 100, 10000}) {
       for (bool unlink_rename : {false, true}) {
-        for (SyncArm arm : {SyncArm::kFsync, SyncArm::kSyncfs}) {
-          RETURN_IF_ERROR(RunCase({.filesystem = filesystem,
-                                   .directories = directories,
-                                   .client_pages = kClientPages,
-                                   .arm = arm,
-                                   .unlink_rename = unlink_rename}));
+        for (SyncArm arm : ArmsFor(filesystem)) {
+          SyncCase spec{.filesystem = filesystem,
+                        .directories = directories,
+                        .client_pages = kClientPages,
+                        .arm = arm,
+                        .unlink_rename = unlink_rename};
+          RETURN_IF_ERROR(RunOrSkip(spec, RunCase(spec), &skipped));
         }
       }
     }
+  }
+  if (!skipped.empty()) {
+    return FailedPreconditionErrorBuilder()
+           << "tripped cells: " << absl::StrJoin(skipped, "; ");
   }
   return absl::OkStatus();
 }
