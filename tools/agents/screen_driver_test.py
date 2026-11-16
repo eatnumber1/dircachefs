@@ -2,6 +2,7 @@
 """Tests for screen_driver: blind model-screen runs on git-archive snapshots."""
 
 import contextlib
+import datetime
 import io
 import json
 import os
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -828,6 +830,45 @@ class ChainLauncherTest(unittest.TestCase):
         self.assertEqual([r["reason"] for r in records],
                          ["daily limit: neurons"])
 
+    def held(self, until):
+        """The record of a unit held until `until`."""
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        out = os.path.join(d.name, "out")
+        os.makedirs(out)
+        deferred = os.path.join(d.name, "deferred")
+        launch = screen_driver.chain_launcher(
+            d.name, "yubaba/q", "t1", [], self.WAKE, deferred_dir=deferred)
+        self.assertEqual(launch("s01", "/t", out, os.path.join(
+            out, "prompt.md"), defer="daily limit: neurons", until=until),
+            "deferred")
+        [record] = screen_driver.deferred_launch.load(deferred)
+        return record
+
+    def test_a_unit_held_until_a_reset_is_queued_from_it(self):
+        # F971 (Main 519): a held screen is queued work like any other, so
+        # its record says when its hold ends; the sweep does not try it
+        # before, and the idle-pool event sees it from then.
+        record = self.held("2026-11-16T00:00:00Z")
+        self.assertEqual(record["not_before"], datetime.datetime(
+            2026, 11, 16, tzinfo=datetime.timezone.utc).timestamp())
+        self.assertEqual(record["entries"], ["yubaba/q"])
+        self.assertEqual(record["notify"], self.WAKE)
+
+    def test_a_unit_held_to_midnight_is_queued_from_the_next_one(self):
+        before = time.time()
+        record = self.held("next-utc-midnight")
+        self.assertGreater(record["not_before"], before)
+        self.assertLessEqual(record["not_before"], before + 86400 + 60)
+        self.assertEqual(record["not_before"] % 86400, 0)
+
+    def test_a_unit_behind_other_launches_has_no_hold_to_wait_for(self):
+        how, _ = self.launch(FAKE_FOREMAN, waiting=["yubaba/s#medium"])
+        self.assertEqual(how, "deferred")
+        self.assertIsNone(
+            screen_driver.deferred_launch.load(self.deferred)[-1][
+                "not_before"])
+
     def test_another_pools_deferred_launches_do_not_hold_it(self):
         how, _ = self.launch(FAKE_FOREMAN, waiting=["nvidia/glm"])
         self.assertEqual(how, "started")
@@ -924,13 +965,15 @@ class ChainTest(Fixture):
         self.release = None
         self.holds = []
         self.deferred = []
+        self.untils = []
 
-    def launch(self, unit, tree, out, prompt, defer=None):
+    def launch(self, unit, tree, out, prompt, defer=None, until=None):
         self.launched.append((unit, tree, out, os.path.isdir(tree),
                               os.path.exists(os.path.join(out,
                                                           "snapshot.txt"))))
         if defer:
             self.deferred.append((unit, defer, os.path.isfile(prompt)))
+            self.untils.append(until)
             return "deferred"
         return self.how
 
@@ -1250,6 +1293,25 @@ class ChainTest(Fixture):
         self.daily_limit("s01", self.CF_REFUSAL)
         self.assertEqual(self.step(resume=True), "waiting")
         self.assertEqual([until for _, until in self.holds], [reset])
+
+    def test_a_held_unit_is_deferred_until_its_hold_ends(self):
+        # F971 (Main 519): the hold's end goes with the deferred unit.
+        self.meter = self.read_meter
+        reset = "2026-11-12T00:00:00Z"
+        self.readings = [(80.0, reset), (100.0, reset)]
+        self.step()
+        self.daily_limit("s01", self.CF_REFUSAL)
+        self.assertEqual(self.step(resume=True), "waiting")
+        self.assertEqual(self.untils, [reset])
+
+    def test_a_unit_the_day_cannot_cover_is_deferred_until_the_reset(self):
+        self.meter = self.read_meter
+        reset = "2026-11-11T00:00:00Z"
+        self.readings = [(10.0, reset), (35.0, reset), (80.0, reset)]
+        self.step()
+        self.finish("s01")
+        self.assertEqual(self.step(resume=True), "waiting")
+        self.assertEqual(self.untils, [reset])
 
     def test_a_daily_limit_with_no_reading_holds_to_midnight(self):
         self.meter = self.read_meter
