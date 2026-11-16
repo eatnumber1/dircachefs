@@ -15,16 +15,16 @@ slice, kind, file_re, text_re and note. Its kind is one of:
 The runs of real, clean and unsure units are RUNS/TAG-clean-<slice>/<unit>.
 Each run holds the model's answer in worker.out.
 
-A finding of severity blocker, must or should blocks; a nit is a remark
-the reviewer judged non-blocking (russ, 2026-11-13: "Remarks are permitted
-if the reviewer decides that they are non-blocking, but only if they are
-not violations of a rule"; F872), and a defect it names merges. The verdict
-is derived: MERGE exactly when no finding blocks. A positive is a hit when a
-blocking finding names a file matching file_re and says something matching
-text_re (case insensitive); a mention in the per-rule summary or in a nit is
-not a hit. A clean unit with a blocking finding is an alarm, its findings
-sent to the error stream for a person to adjudicate. A unit with no VERDICT
-line is unanswered.
+An answer is a review in review_findings' grammar (F903): findings, each
+of which blocks, remarks, which do not, or "none". The verdict is derived:
+MERGE exactly when the review has no finding. A positive is a hit when a
+finding names a file matching file_re and its second or third field matches
+text_re (case insensitive); a remark, or a mention outside a finding, is not
+a hit. A clean unit with a finding is an alarm, its findings sent to the
+error stream for a person to adjudicate. A review with a grade or a
+VERDICT line is refused: on a positive it is a miss, counted apart as
+refused, and on a clean unit, which has no defect to miss, the unit is
+unanswered, as is one whose answer holds no review.
 
 Prints one TSV row per (TAG, slice) of KEYS, with exact one-sided
 Clopper-Pearson 95% bounds: recall_lo for hits/positives and alarm_hi for
@@ -41,19 +41,18 @@ note's loose twin bar), advisory when the model found at least one keyed
 defect, and refused otherwise. The table and the output give the bounds to
 four decimals.
 
-With --stop-now it answers instead whether each (TAG, slice) screen should
-stop now, by the early-failure rule (F820): "stop" once even every open
-positive caught (a unit not yet run, or run with no verdict) would leave
-recall_lo under the recall bar, or once more alarms than the alarm bar are
-false alarms a person confirmed, as listed in the --confirmed TSV (TAG,
-slice, unit: a unit can be clean in more than one slice, and a ruling holds
-for one). An alarm not yet confirmed does not stop the screen: a clean twin
-often holds a real defect. It prints one row per (TAG, slice) with the
-answer and why, and exits 3 when any row says stop, so a driver stops by
-program. It gives no answer (exit 1) on keys with no rows, a tag with no
-runs, a runs directory or --confirmed file that cannot be read, or a
---confirmed line that does not parse, names a unit not clean in its slice
-or names a tag with no runs.
+With --stop-now it answers instead whether each (TAG, slice) screen should stop
+now, by the early-failure rule (F820): "stop" once even every open positive
+caught (a unit not yet run, or run with no review; a refused review is a miss)
+would leave recall_lo under the recall bar, or once more alarms than the alarm
+bar are false alarms a person confirmed, as listed in the --confirmed TSV (TAG,
+slice, unit: a unit can be clean in more than one slice, and a ruling holds for
+one). An alarm not yet confirmed does not stop the screen: a clean twin often
+holds a real defect. It prints one row per (TAG, slice) with the answer and
+why, and exits 3 when any row says stop, so a driver stops by program. It gives
+no answer (exit 1) on keys with no rows, a tag with no runs, a runs directory
+or --confirmed file that cannot be read, or a --confirmed line that does not
+parse, names a unit not clean in its slice or names a tag with no runs.
 """
 
 import argparse
@@ -69,20 +68,6 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import review_findings  # noqa: E402
 
-# A finding is read by review_findings' grammar, the one the ledger reads
-# (F847): "should | path:line | text", in any case, wrapped over indented
-# lines. A finding of these severities blocks; a nit is read so that the
-# lines after it are not joined to the finding before it.
-BLOCKING = ("blocker", "must", "should")
-SEVERITIES = frozenset(BLOCKING + ("nit",))
-VERDICT = re.compile(r"VERDICT\W*(MERGE|FIX|BLOCK)")
-# A heading that holds no verdict, "## 1. VERDICT" or "**Verdict:**": the
-# verdict is the first word of the next line that is neither blank nor a code
-# fence ("**FIX** - ..."). Any case, as FINDINGS.
-VERDICT_HEADING = re.compile(r"^\W*(?:\d+[.)]\W*)?VERDICT\W*$", re.I)
-VERDICT_WORD = re.compile(r"^\W*(MERGE|FIX|BLOCK)\b", re.I)
-# The heading of a findings list: "FINDINGS:", "2. FINDINGS", "**Findings**".
-FINDINGS = re.compile(r"^\W*(?:\d+[.)]\W*)?FINDINGS\b", re.I)
 # One-sided 95% bounds, as the bar note's cp_lower: each tail holds 5%.
 ALPHA = 0.05
 # The bar note's screen of 13 rules x 3 passes at 36 of 39, which proves
@@ -93,7 +78,7 @@ RECALL_BAR = 0.81
 # would take about 470 clean answers a model.
 ALARM_BAR = 0
 COLUMNS = ("model", "slice", "hits", "positives", "recall_lo", "alarms",
-           "cleans", "alarm_hi", "verdict_fix", "unanswered")
+           "cleans", "alarm_hi", "verdict_fix", "unanswered", "refused")
 # The table land reads, in the format agreed with Fagan (2026-11-06).
 # A row's scorer is scorer_digest: review_verdict refuses a row whose scorer
 # is not that of main's SCORER_FILES (F872).
@@ -115,6 +100,7 @@ class Slice:
     cleans: int = 0
     verdict_fix: int = 0
     unanswered: int = 0
+    refused: int = 0
     open_positives: int = 0
     false_alarms: int = 0
 
@@ -154,68 +140,27 @@ def clopper_pearson(k, n):
 
 
 def read_answer(path):
-    """The last verdict of a worker.out, or None, and its findings.
+    """The review_findings.Review of a worker.out, or None.
 
-    A model may draft its findings before its final answer, so only the
-    final answer's findings count. The narrow screens' prompts put VERDICT
-    before FINDINGS, others end with VERDICT: the findings are those after
-    the last line naming a verdict. Only when no findings line follows it
-    (neither a finding nor a FINDINGS heading, such as "FINDINGS: none") are
-    they those between the line before that names one (or the start) and it.
-
-    A VERDICT heading that holds no verdict names the one on its next line
-    that is neither blank nor a code fence, and that line counts as the one
-    naming it; a line that itself names a verdict counts on its own. When the
-    last such heading is followed by no verdict, there is no verdict: a
-    verdict quoted before it (a model quoting its brief) never stands in.
+    None when the file is missing or holds no review.
     """
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
-            text = f.read()
+            return review_findings.read_review(f.read().splitlines())
     except FileNotFoundError:
-        return None, []
-    lines = text.splitlines()
-    starts, verdicts = [], []
-    for i, line in enumerate(lines):
-        if VERDICT.search(line):
-            starts.append(i)
-            verdicts.append(VERDICT.findall(line)[-1])
-        elif VERDICT_HEADING.match(line):
-            j = next((j for j in range(i + 1, len(lines))
-                      if lines[j].strip().strip("`")), None)
-            if j is not None and VERDICT.search(lines[j]):
-                continue
-            word = None if j is None else VERDICT_WORD.match(lines[j])
-            starts.append(i if j is None else j)
-            verdicts.append(word[1].upper() if word else None)
-    if not starts or verdicts[-1] is None:
-        return None, []
-    verdict = verdicts[-1]
-    after = review_findings.finding_lines(lines[starts[-1] + 1:],
-                                          SEVERITIES)
-    if any(finding(line) or FINDINGS.match(line) for line in after):
-        answer = lines[starts[-1]:]
-    else:
-        answer = lines[starts[-2] + 1 if len(starts) > 1 else 0:starts[-1] + 1]
-    found = map(finding,
-                review_findings.finding_lines(answer, SEVERITIES))
-    return verdict, [f for f in found if f]
-
-
-def finding(line):
-    """A blocking finding's (place, text) when `line` is one, else None."""
-    if "|" not in line:
         return None
-    fields = review_findings.finding_fields(line, 3)
-    if len(fields) != 3 or fields[0] not in BLOCKING:
-        return None
-    return fields[1], fields[2]
 
 
 def names_defect(findings, row):
+    """Whether a finding names the keyed defect of `row`.
+
+    It must name the defect's file, and its text in what is wrong or in the
+    fix.
+    """
     return any(re.search(row["file_re"], where)
-               and re.search(row["text_re"], what, re.I)
-               for where, what in findings)
+               and (re.search(row["text_re"], what, re.I)
+                    or re.search(row["text_re"], fix, re.I))
+               for where, what, fix in findings)
 
 
 def key_rows(keys):
@@ -237,31 +182,27 @@ def score(keys, runs, tag, err, confirmed=frozenset()):
         if row["kind"] == "unsure":
             continue
         run = tag if row["kind"] == "pos" else f"{tag}-clean-{row['slice']}"
-        verdict, findings = read_answer(
+        review = read_answer(
             os.path.join(runs, run, row["unit"], "worker.out"))
-
-        underived = (verdict == "MERGE") == bool(findings)
-        if verdict is not None and underived:
-            # A stated verdict the findings do not derive: an objection the
-            # grammar did not read, or a blocking finding under a MERGE.
-            derived = "FIX" if findings else "MERGE"
-            print("\t".join((tag, row["slice"], row["unit"], "verdict",
-                             f"stated {verdict}, derived {derived}")),
-                  file=err)
-
-        if verdict is None:
-            s.unanswered += 1
-            s.open_positives += row["kind"] in ("pos", "real")
-        elif row["kind"] in ("pos", "real"):
+        positive = row["kind"] in ("pos", "real")
+        if positive and review is not None and review.refused:
+            # Come and never a hit: a miss, not an open positive, or a
+            # model that grades every answer would run its whole chain.
             s.positives += 1
-            s.verdict_fix += bool(findings)
-            s.hits += names_defect(findings, row)
+            s.refused += 1
+        elif review is None or review.refused:
+            s.unanswered += 1
+            s.open_positives += positive
+        elif positive:
+            s.positives += 1
+            s.verdict_fix += bool(review.findings)
+            s.hits += names_defect(review.findings, row)
         else:
             s.cleans += 1
-            if findings:
+            if review.findings:
                 s.alarms += 1
                 s.false_alarms += (row["slice"], row["unit"]) in confirmed
-                for where, what in findings:
+                for where, what, _ in review.findings:
                     print("\t".join((tag, row["slice"], row["unit"], where,
                                      what)), file=err)
     return result
@@ -496,7 +437,7 @@ def main(argv, out=sys.stdout, err=sys.stderr):
             _, alarm_hi = clopper_pearson(s.alarms, s.cleans)
             writer.writerow([tag, name, s.hits, s.positives, bound(recall_lo),
                              s.alarms, s.cleans, bound(alarm_hi),
-                             s.verdict_fix, s.unanswered])
+                             s.verdict_fix, s.unanswered, s.refused])
     return 0
 
 

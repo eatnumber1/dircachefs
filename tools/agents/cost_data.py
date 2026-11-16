@@ -81,7 +81,9 @@ UNPOOLED = "unpooled"
 NOTE_USD = re.compile(r"cost \$(\d+(?:\.\d+)?)")
 NOTE_LIST_USD = re.compile(r"cost_usd=(\d+(?:\.\d+)?)")
 TOKEN_KEYS = ("total", "input", "output", "cache_read", "cache_creation")
-SEVERITIES = ("blocker", "should", "nit", "preference")
+# A finding is recorded as blocker and a remark as remark (F903); should,
+# nit and preference are grades of rows recorded before F875.
+SEVERITIES = ("blocker", "remark", "should", "nit", "preference")
 FINDINGS_SOURCE = "docs/plan/review-findings.tsv"
 SOURCES = base.SHARE_SOURCES + [
     FINDINGS_SOURCE, "~/.cache/dcfs/foreman-runs/*/tokens.json"]

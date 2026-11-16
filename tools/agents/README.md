@@ -4745,7 +4745,7 @@ separated by ` | `:
 severity | category | rule | file | summary | mechanizable | outcome
 ```
 
-`add` reads it with the grammar `slice_score` uses (F847): the severity in any
+`add` reads it with the F847 grammar: the severity in any
 case, after a list marker (`- `, `1. `, `* `) if there is one, and a finding
 wrapped over indented lines as one line until it has its seven fields. Fields
 split at ` | `; a bare `|` stays in its field only if that gives seven fields
@@ -4753,8 +4753,9 @@ and none is empty. Otherwise every `|` is a split, so `| |` is an empty field
 and a bare `|` elsewhere on that line splits too. An indented line after a
 complete finding is an error.
 
-- `severity`: `blocker`, `should`, `nit`, `none` ('none' records a review
-  that found nothing).
+- `severity`: `blocker` (a finding), `remark` (a remark, F903), `none`
+  ('none' records a review that found nothing); `should` and `nit` are the
+  grades of rows recorded before F875.
 - `category`: `correctness`, `test-gap`, `model-gap`, `dead-code`,
   `comment-accuracy`, `contract-claim`, `status-handling`, `naming`,
   `test-shape`, `commit-hygiene`, `docs`, `style-other`.
@@ -6290,18 +6291,18 @@ first one that refuses stops the run:
 - `max/`: the run has used `--max-share` points of the week, or the week has
   reached the account ceiling that the `--max-line` script prints.
 
-A launch that foreman refused is kept as `UNIT.quota-fail-N`, unscored,
-and it stops the run. Refusals are quota, or any other "not starting".
-foreman appends each attempt to `run.log`, and a deferral writes its own
-"not starting" line, so only the lines after the last
-`foreman: deferred as` line are read. A
-launch that never started (no `launched PID;` line) is kept the same way as
-`UNIT.launch-fail-N`; see its `launch.log`. A run whose worker failed (an
-error event in `worker.jsonl`) or wrote nothing, with no answer, is no
-answer, never a miss: it is kept as `UNIT.no-answer-N`, unscored, and it
-stops the run too. For an opencode entry, a model that `opencode models`
-does not list is refused before each unit; opencode would answer
-`provider.no-route` for every one. After each answered unit:
+A launch that foreman refused is kept as `UNIT.quota-fail-N`, unscored, and it
+stops the run. Refusals are quota, or any other "not starting". foreman appends
+each attempt to `run.log`, and a deferral writes its own "not starting" line, so
+only the lines after the last `foreman: deferred as` line are read. A launch
+that never started (no `launched PID;` line) is kept the same way as
+`UNIT.launch-fail-N`; see its `launch.log`. A run whose worker failed (an error
+event in `worker.jsonl`) or wrote nothing, with no answer (no line of
+`review_findings.read_review`'s grammar; a refused review is an answer, F903),
+is no answer, never a miss: it is kept as `UNIT.no-answer-N`, unscored, and it
+stops the run too. For an opencode entry, a model that `opencode models` does
+not list is refused before each unit; opencode would answer `provider.no-route`
+for every one. After each answered unit:
 
 - `outside-lane.txt` lists the absolute paths the worker named outside its
   tree, normalized so that `TREE/../x` counts as outside.
@@ -6401,19 +6402,25 @@ KEYS is a TSV (`unit slice kind file_re text_re note`), kept outside the
 repository with the screen corpus so that no model under screen can read it. Its
 `kind` is `pos` (a keyed defect for the slice), `real` (a clean unit re-keyed
 with a defect), `clean` or `unsure` (counts nowhere). The run of a `pos` unit is
-`RUNS/TAG/<unit>/worker.out`. The others are under `RUNS/TAG-clean-<slice>/`. A
-finding of severity blocker, must or should blocks; a nit is a remark the
-reviewer judged non-blocking (russ, 2026-11-13: "Remarks are permitted if the
-reviewer decides that they are non-blocking, but only if they are not violations
-of a rule"; F872), and a defect it names merges. The verdict is derived: MERGE
-exactly when no finding blocks. A hit needs a blocking finding whose location
-matches `file_re` and whose text matches `text_re`; a mention in the per-rule
-summary or in a nit does not count. A clean unit with a blocking finding is an
-alarm, and its findings go to stderr for a person to adjudicate. The output is
-one TSV row per tag and slice: hits, positives, `recall_lo`, alarms, cleans,
-`alarm_hi` (exact one-sided Clopper-Pearson 95% bounds), the positive units
-whose derived verdict is FIX and the unanswered units. The bar the bounds are
-read against is `docs/plan/notes/slice-screen-bar-2026-11-06.md`.
+`RUNS/TAG/<unit>/worker.out`. The others are under `RUNS/TAG-clean-<slice>/`. An
+answer is a review in `review_findings.read_review`'s grammar (F903): findings,
+`file:line | what | fix` (a bare path where there is no line), each of which
+blocks; remarks, `remark | file:line | text`, which do not; or the line `none`.
+Indented lines continue the line before. A grade word (`blocker`, `must`,
+`should`, `nit`, `severity`, `suggestion`, `optional`, `advisory`) as a first
+field, or a VERDICT line, refuses the review. On a positive a refused review is
+a miss, counted apart as `refused` (Church, F903: it has come and can never hit,
+and left open it would let a model that grades every answer run its whole
+chain); on a clean unit, with no defect to miss, it leaves the unit unanswered,
+as does an answer with no review. The verdict is derived: MERGE exactly when the
+review has no finding. A hit needs a finding whose file matches `file_re` and
+whose second or third field matches `text_re`; a remark, or a mention outside a
+finding, does not count. A clean unit with a finding is an alarm, and its
+findings go to stderr for a person to adjudicate. The output is one TSV row per
+tag and slice: hits, positives, `recall_lo`, alarms, cleans, `alarm_hi` (exact
+one-sided Clopper-Pearson 95% bounds), the positive units whose derived verdict
+is FIX, the unanswered units and the refused ones. The bar the bounds are read
+against is `docs/plan/notes/slice-screen-bar-2026-11-06.md`.
 
 With `--write TABLE`, `--entry ENTRY`, `--corpus C`, `--measured DATE`,
 `--evidence NOTE` and one tag, it writes those rows into the table land reads,
@@ -6443,24 +6450,22 @@ With `--stop-now`, it gives the early-failure rule's answer instead (F820). It
 prints one row per tag and slice, `model slice answer why`, and exits 3 when any
 row says `stop`, so a screen driver stops a model by program. A screen stops
 once even every open positive caught would leave `recall_lo` under 0.81; an open
-positive is a unit not yet run, or run with no verdict. With 41 positives, for
-example, four misses stop (37 of 41 proves 0.7905) and three do not (38 of 41
-proves 0.822). A screen also stops once it has more false alarms than
-`alarm_bar` allows, counting only those a person confirmed in `--confirmed TSV`
-(`TAG<TAB>SLICE<TAB>UNIT` per line: a unit can be clean in more than one slice,
-and a ruling holds for its slice only). An alarm not yet adjudicated is listed
-as one to adjudicate and does not stop the screen, since a clean twin often
-holds a real defect ("What C2 showed" in
+positive is a unit not yet run, or run with no review; a refused review is a
+miss. With 41 positives, for example, four misses stop (37 of 41 proves 0.7905)
+and three do not (38 of 41 proves 0.822). A screen also stops once it has more
+false alarms than `alarm_bar` allows, counting only those a person confirmed in
+`--confirmed TSV` (`TAG<TAB>SLICE<TAB>UNIT` per line: a unit can be clean in
+more than one slice, and a ruling holds for its slice only). An alarm not yet
+adjudicated is listed as one to adjudicate and does not stop the screen, since a
+clean twin often holds a real defect ("What C2 showed" in
 `docs/plan/notes/slice-screen-bar-2026-11-06.md`). A stop is history, never a
 verdict kept (F872): `screen_driver` logs it as
 `stop-now after UNIT: ENTRY [...] (scorer HASH): WHY; chain stopped`, HASH the
 first 12 hex digits of `scorer_digest`, read before the run (a scorer that
-cannot be read is no answer). In every mode, a stated verdict the findings do
-not derive goes to stderr as `TAG SLICE UNIT verdict stated FIX, derived MERGE`
-(tab-separated); the stop's WHY names each slice whose stdout row says stop,
-`SLICE: WHY`, joined by `; `. Nothing refuses a later start: it runs its next
-unit and asks the scorer of that day, over every answer kept, so a rule change
-reaches every past run.
+cannot be read is no answer). The stop's WHY names each slice whose stdout row
+says stop, `SLICE: WHY`, joined by `; `. Nothing refuses a later start: it runs
+its next unit and asks the scorer of that day, over every answer kept, so a rule
+change reaches every past run.
 
 It gives no answer, and exits 1, when there is nothing to answer from:
 

@@ -34,10 +34,10 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import deferred_launch  # noqa: E402
 import model_chain  # noqa: E402
+import review_findings  # noqa: E402
 import slice_score  # noqa: E402
 
 LEDGER = "docs/plan/review-findings.tsv"
-VERDICT = re.compile(r"VERDICT\W{0,20}(MERGE|FIX|BLOCK)")
 # A provider's quota, spent: what foreman's refusal line says when the
 # provider refused for its plan's limit, as against a refusal for any other
 # reason: OpenCode's provider.quota (MiniMax's Token Plan, 2026-11-11; Go
@@ -224,9 +224,12 @@ def answered(out):
     try:
         with open(os.path.join(out, "worker.out"), encoding="utf-8",
                   errors="replace") as f:
-            return bool(VERDICT.search(f.read()))
+            text = f.read()
     except FileNotFoundError:
         return False
+    # A refused review is still the model's answer: a re-run would not
+    # change the model (F903).
+    return review_findings.read_review(text.splitlines()) is not None
 
 
 def _read(path):

@@ -15,7 +15,9 @@ import re
 import subprocess
 import sys
 
-ALLOWED_SEVERITIES = {"blocker", "should", "nit", "none"}
+# A finding is recorded as blocker and a remark as remark (F903); should
+# and nit are the grades of rows recorded before F875.
+ALLOWED_SEVERITIES = {"blocker", "remark", "should", "nit", "none"}
 
 ALLOWED_CATEGORIES = {
     "correctness",
@@ -82,15 +84,22 @@ def ensure_tsv_file(tsv_path):
 
 # The finding grammar: the one reading of a reviewer's finding lines, for the
 # ledger here (seven fields) and for the screens' scorer, slice_score.py
-# (three), so that a screen scores an answer as it is recorded (F847, Main
-# msg 662). A list marker or markup before the severity ("- ", "1. ", "`")
-# is not part of it; \W skips markup but never a word.
+# (three), so that a screen scores an answer as it is recorded (F847). A
+# list marker or markup before the severity ("- ", "1. ", "`") is not part
+# of it; \W skips markup but never a word.
 FINDING_PREFIX = re.compile(r"^\W*(?:\d+[.)]\W*)?")
+# The list marker before a review's line (F903), "(1)" among them, but not
+# ".", "/", "_", "[" or "(" alone, which start a file a finding names
+# (.bazelrc, ../x.py, __init__.py). _head drops a grade's markup.
+REVIEW_PREFIX = re.compile(r"^[\s\-*+>#`]*(?:\(?\d+[.)][\s*`]*)?")
 FIELD_SEPARATOR = re.compile(r"\s*\|\s*")
 
 
-def finding_fields(line, count):
-  """The fields of a finding line, at most `count`, the severity lowercased.
+def finding_fields(line, count, review=False):
+  """The fields of a finding line, at most `count`.
+
+  A ledger's line starts with a severity, lowercased here. A `review`'s
+  line starts with a file, kept as written, so only its list marker is cut.
 
   Fields are split at " | " first, so a "|" inside a field stays in it, and
   at a bare "|" when that does not give `count` fields, or gives one that
@@ -98,14 +107,16 @@ def finding_fields(line, count):
   into "docs" and "| b.md"). The last field keeps any further "|": a
   caller that wants exactly `count` fields checks it.
   """
-  body = FINDING_PREFIX.sub("", line.strip(), count=1)
+  prefix = REVIEW_PREFIX if review else FINDING_PREFIX
+  body = prefix.sub("", line.strip(), count=1)
   for split in (lambda: body.split(" | ", count - 1),
                 lambda: FIELD_SEPARATOR.split(body, count - 1)):
     fields = [field.strip() for field in split()]
     if (len(fields) == count and "|" not in fields[-1]
         and not any(f.startswith("|") or f.endswith("|") for f in fields)):
       break
-  fields[0] = fields[0].lower()
+  if not review:
+    fields[0] = fields[0].lower()
   return fields
 
 
@@ -136,6 +147,87 @@ def finding_lines(lines, severities, count=None):
     joined.append(line)
     open_finding = starts(line)
   return joined
+
+
+# A review's grammar (F903, docs/rules/process/every-finding-blocks.md): a
+# finding is "file:line | what | fix", a bare path where there is no line; a
+# remark is "remark | file:line | text"; a review with neither is "none".
+# Indented lines continue the finding or remark before them. A grade word
+# or a VERDICT line refuses the review: a grade let a reviewer find a bug
+# and still pass the change. The words of a severity scale are grades too
+# ("HIGH", "Critical"), or the capitals of PLACE would read one as a file.
+GRADES = frozenset((
+    "blocker", "must", "should", "nit", "severity", "suggestion",
+    "optional", "advisory", "critical", "high", "medium", "low", "major",
+    "minor", "info", "note"))
+# "VERDICT: MERGE", "**Verdict:** FIX", "## 2. VERDICT".
+VERDICT_LINE = re.compile(r"^\W*(?:\d+[.)]\W*)?verdict\b", re.I)
+# The file a finding names has no white space and a "/", a "." or a ":",
+# or is a top-level name in capitals (LICENSE, BUILD): a lower-case word
+# alone is the text of a wrapped line.
+PLACE = re.compile(r"^(?:[^\s|]*[./:][^\s|]*|[A-Z][A-Z0-9_-]*)$")
+NONE = re.compile(r"^\W*none\W*$", re.I)
+
+Review = collections.namedtuple("Review", "findings remarks refused")
+
+
+def _head(line):
+    """The first field of a review's line: a grade, "remark" or a file.
+
+    A grade and "remark" come back as the word, their markup dropped
+    ("**should**", "[nit]", "_nit_"); a file comes back as written. A line
+    outside the grammar gives None, a markdown table's row, which starts
+    with "|", among them.
+    """
+    if "|" not in line or line.lstrip().startswith("|"):
+        return None
+
+    head = finding_fields(line, 2, review=True)[0]
+    word = re.sub(r"[\W_]", "", head).lower()
+    if word in GRADES or word == "remark":
+        return word
+
+    return head if PLACE.match(head) else None
+
+
+def read_review(lines):
+    """The Review in `lines`, or None when no line is of its grammar.
+
+    findings are (file, what, fix) and remarks (file, text). A review that
+    writes a grade or a VERDICT line is refused: it is still the model's
+    answer, but no review the tooling reads.
+    """
+    joined = []
+    open_item = False
+    for line in lines:
+        if (open_item and line[:1].isspace() and line.strip()
+                and _head(line) is None and not VERDICT_LINE.match(line)):
+            joined[-1] = joined[-1].rstrip() + " " + line.strip()
+            continue
+
+        joined.append(line)
+        open_item = _head(line) is not None
+
+    findings, remarks = [], []
+    refused = empty = False
+    for line in joined:
+        head = _head(line)
+        if VERDICT_LINE.match(line) or head in GRADES:
+            refused = True
+        elif NONE.match(line):
+            empty = True
+        elif head:
+            # A finding whose fix is missing still blocks.
+            fields = finding_fields(line, 3, review=True) + ["", ""]
+            if head == "remark":
+                remarks.append((fields[1], fields[2]))
+            else:
+                findings.append(tuple(fields[:3]))
+
+    if not (findings or remarks or refused or empty):
+        return None
+
+    return Review(findings, remarks, refused)
 
 
 def parse_finding_line(line, line_num):

@@ -989,6 +989,7 @@ py_library(
     deps = [
         ":admission_lib",
         ":deferred_launch_lib",
+        ":review_findings_lib",
         ":slice_score_lib",
     ],
 )
