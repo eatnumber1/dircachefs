@@ -1105,9 +1105,9 @@ def quota(env):
 
     if agy_out is not None:
         try:
-            # agy bills Argon in Gemini Models now (F536, Main 546): an
-            # Argon line of today's panel is no window; saved panels from
-            # before still read it (parse_agy_usage).
+            # agy bills Argon in Gemini Models from 2026-11-05 (F536): an
+            # Argon line in a live panel is no window; a saved panel from
+            # before still reads it (parse_agy_usage).
             rows = [r for r in parse_agy_usage(agy_out)
                     if r["pool"] != ARGON_WEEK]
             drop_unreported(by_pool, AGY_WINDOWS, rows)
