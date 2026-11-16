@@ -62,4 +62,6 @@ The cells pass (`captures/model-cells.log`).
 A planned wake comes from the plan, not a timer: the deferred sweep (the
 refresh unit's ExecStartPost, which already runs) wakes a coordinator at
 the first sweep at or after its planned start. In the model a sweep does
-not pass a planned start without sending its wakes.
+not pass a planned start without sending its wakes. F971 models the
+wakes; F986 builds them after F971 lands (Main 514's leave: too big for
+one land with planning, the idle event and the pacing switch).
