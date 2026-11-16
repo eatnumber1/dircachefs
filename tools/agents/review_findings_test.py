@@ -604,13 +604,17 @@ class AddGrammarTest(unittest.TestCase):
         self.assertIn("invalid severity 'should'", err)
 
     def test_add_refuses_a_remark_that_names_a_rule(self):
-        # A remark never names a broken rule (every-finding-blocks.md).
+        # A remark never names a broken rule, and the rule field holds only
+        # the rule a finding breaks (track-review-findings.md).
         exit_code, rows, err = self.add(
             "remark | naming | docs/style.md 2 | a.py:3 | a long name | no"
             " | noted\n")
         self.assertNotEqual(exit_code, 0)
         self.assertEqual(rows, [])
-        self.assertIn("a remark names no rule", err)
+        self.assertIn(
+            "a remark names no broken rule, and the rule field holds the"
+            " rule a finding breaks"
+            " (docs/rules/process/track-review-findings.md)", err)
         self.assertIn("'docs/style.md 2'", err)
 
     def test_add_refuses_a_finding_row_noted(self):
