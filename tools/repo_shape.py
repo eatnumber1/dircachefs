@@ -236,6 +236,7 @@ import argparse
 import ast
 import collections
 import fnmatch
+import functools
 import glob
 import hashlib
 import io
@@ -2079,12 +2080,24 @@ def shell_comment_lines(text):
     return found
 
 
+@functools.lru_cache(maxsize=None)
+def cached_comment_lines(kind, text):
+    """comment_lines as a tuple, kept for every file: four checks read the
+    comments of the same files, and a run that tokenized each again took
+    46 s of CPU (F996)."""
+    if kind == "c":
+        return tuple(cxx_comment_lines(text))
+    if kind == "sh":
+        return tuple(shell_comment_lines(text))
+    return tuple(python_comment_lines(text))
+
+
 def comment_lines(path, text):
     if path.endswith((".c", ".cc", ".h")):
-        return cxx_comment_lines(text)
+        return list(cached_comment_lines("c", text))
     if path.endswith(".sh"):
-        return shell_comment_lines(text)
-    return python_comment_lines(text)
+        return list(cached_comment_lines("sh", text))
+    return list(cached_comment_lines("py", text))
 
 
 def comment_files(root, tracked):
@@ -2176,10 +2189,16 @@ def citation_problem_line(line):
 def python_docstring_lines(text):
     """[(line number, line text, False)] for each line of a module, class or
     function docstring; none if the file does not parse."""
+    return list(cached_docstring_lines(text))
+
+
+@functools.lru_cache(maxsize=None)
+def cached_docstring_lines(text):
+    """python_docstring_lines as a tuple, parsed once per text (F996)."""
     try:
         tree = ast.parse(text)
     except (SyntaxError, ValueError):
-        return []
+        return ()
     lines = text.split("\n")
     found = []
     for node in ast.walk(tree):
@@ -2192,7 +2211,7 @@ def python_docstring_lines(text):
                 isinstance(body.value.value, str)):
             for number in range(body.lineno, body.end_lineno + 1):
                 found.append((number, lines[number - 1], False))
-    return found
+    return tuple(found)
 
 
 TLA_COMMENT_RE = re.compile(r"\(\*.*?\*\)|\\\*[^\n]*", re.DOTALL)

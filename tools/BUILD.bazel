@@ -612,6 +612,10 @@ py_library(
 py_test(
     name = "repo_shape_test",
     size = "small",
+    # 27 s of CPU measured at idle (F996). A hang inside a check emits no
+    # event, so Bazel's timeout is the only signal; 300 s is the moderate
+    # class (TEST_TIMEOUT_SECONDS in repo_shape.py).
+    timeout = "moderate",
     srcs = ["repo_shape_test.py"],
     args = [
         "anchor=$(location //:MODULE.bazel)",
@@ -635,6 +639,10 @@ py_test(
 py_test(
     name = "repo_shape_self_check_test",
     size = "small",
+    # 27 s of CPU measured at idle (F996). A hang inside a check emits no
+    # event, so Bazel's timeout is the only signal; 300 s is the moderate
+    # class (TEST_TIMEOUT_SECONDS in repo_shape.py).
+    timeout = "moderate",
     srcs = ["repo_shape_self_check_test.py"],
     args = ["anchor=$(location //:MODULE.bazel)"],
     data = ["//:MODULE.bazel"],
