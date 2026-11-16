@@ -306,11 +306,14 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   models that are set to 'high' effort and have not completed our modern screens
   indicating that 'high' is warranted, have Knuth them to medium effort."),
   which by Main's reading bounds dispatched jobs and leaves a session's own
-  effort to russ; a doubt about a screen's result goes into fixing the screen
-  (corpus, decoys, scoring), not into picking a stronger model by judgement
-  (russ, 2026-10-26: "If we trust our screening process, then we should use the
-  cheapest model that passes the screen. If we don't trust the screening
-  process, then we need to improve the screening process.").
+  effort to russ; Gemini 4 Hydrogen may take Flash's seats until its screen
+  finishes (russ, 2026-11-16: "Any chains which currently use Flash can use
+  Hydrogen instead (as a provisional exception), and the provisional ends when
+  Hydrogen's screening is finished."); a doubt about a screen's result goes into
+  fixing the screen (corpus, decoys, scoring), not into picking a stronger model
+  by judgement (russ, 2026-10-26: "If we trust our screening process, then we
+  should use the cheapest model that passes the screen. If we don't trust the
+  screening process, then we need to improve the screening process.").
   [process](/docs/rules/process/model-choice.md)
 - Model evaluation: the bar is based on the job, not the worker (russ,
   2026-11-07: "Remember to not raise the bar above what any model can do"; "Or,

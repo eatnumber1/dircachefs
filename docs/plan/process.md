@@ -1919,6 +1919,20 @@ its observability merged.
   allowed above medium before it passes. A role with no screen yet stays at
   medium.
 
+  **Gemini 4 Hydrogen may take Flash's seats until its screen finishes**
+  (russ, 2026-11-16: "Gemini 4 Hydrogen is analogous to Gemini Flash, but is
+  more recent and so likely is better at the same token cost. Any chains
+  which currently use Flash can use Hydrogen instead (as a provisional
+  exception), and the provisional ends when Hydrogen's screening is
+  finished."). It is an exception to the cheapest-pass rule above, for
+  Flash's seats only, reading and writing alike. Knuth's reading,
+  2026-11-16, not russ's words: when Hydrogen's screen for a seat finishes,
+  the seat keeps Hydrogen if Hydrogen passed; if it failed, Flash returns
+  where Flash had passed, and otherwise the chain's cheapest passing entry
+  takes the seat; a seat whose role has no screen (or no runner) yet keeps
+  Hydrogen until that screen exists and Hydrogen has run it.
+  `docs/plan/followups/F1016.tsv` tracks the screens.
+
   The cheapest-pass rule refines
   [chain free local fit](/docs/rules/orchestrator/chain-free-local-fit.md):
   that rule orders the models that fit by cost, and this one makes the screen
@@ -2251,10 +2265,9 @@ to its code site and back; every README promise to a test); and security
 reading. Not for writing code, nor for subtle protocol judgement.
 2. Gemini 3.8 Flash for volume (censuses, surveys, mechanical reading;
    Gemini 4 Hydrogen may take its seats, as
-   [readonly jobs off Claude](/docs/rules/process/readonly-jobs-off-claude.md)
-   says); Gemini 4 Argon for medium work (reviews, investigations), about
-   ten jobs a week, stopping at 10% of its limit; the general pool down to
-   5%.
+   [model choice](/docs/rules/process/model-choice.md) says); Gemini 4
+   Argon for medium work (reviews, investigations), about ten jobs a week,
+   stopping at 10% of its limit; the general pool down to 5%.
 3. Claude and GPT models through agy are fine, and worth using since that
    pool is separate and unspent quota is wasted (russ, 2026-10-16: "Feel
    free to use Claude or GPT models, especially if it's a separate pool.
@@ -2581,17 +2594,10 @@ first.
 - **Move every read-only job off the Claude plan when a pool allows it:**
   reviews, investigations and audits go to agy's Claude/GPT pool first (same
   models, separate quota), then to Gemini 4 Argon (whole-repository reading),
-  then to Gemini 3.8 Flash (volume reading). Only writing, and judgement
-  the agy models cannot be trusted with, stays on the Claude plan.
-
-  **Gemini 4 Hydrogen may take Flash's seats until Hydrogen's screen
-  finishes** (russ, 2026-11-16: "Gemini 4 Hydrogen is analogous to Gemini
-  Flash, but is more recent and so likely is better at the same token cost.
-  Any chains which currently use Flash can use Hydrogen instead (as a
-  provisional exception), and the provisional ends when Hydrogen's screening
-  is finished."). When the screen finishes, a seat keeps Hydrogen where it
-  passed and Flash returns where it failed; `docs/plan/followups/F1016.tsv`
-  tracks the screen.
+  then to Gemini 3.8 Flash (volume reading; Gemini 4 Hydrogen may take its
+  seats, as [model choice](/docs/rules/process/model-choice.md) says). Only
+  writing, and judgement the agy models cannot be trusted with, stays on the
+  Claude plan.
 - **Spend Gemini to the end of its week too**: if a day's Claude budget is
   used up and Gemini quota remains, queue read-only Gemini work (the
   consistency, duplication, dead-code and spec-tracing sweeps of the

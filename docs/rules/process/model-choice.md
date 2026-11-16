@@ -10,7 +10,7 @@ layout: bullet
 title: Model choice
 index: process
 index_order: 695
-index_text: Model choice: the cheapest model and effort level that pass the screen; nothing above medium effort until a screen warrants it (russ, 2026-11-16: "Any models that are set to 'high' effort and have not completed our modern screens indicating that 'high' is warranted, have Knuth them to medium effort."), which by Main's reading bounds dispatched jobs and leaves a session's own effort to russ; a doubt about a screen's result goes into fixing the screen (corpus, decoys, scoring), not into picking a stronger model by judgement (russ, 2026-10-26: "If we trust our screening process, then we should use the cheapest model that passes the screen. If we don't trust the screening process, then we need to improve the screening process.").
+index_text: Model choice: the cheapest model and effort level that pass the screen; nothing above medium effort until a screen warrants it (russ, 2026-11-16: "Any models that are set to 'high' effort and have not completed our modern screens indicating that 'high' is warranted, have Knuth them to medium effort."), which by Main's reading bounds dispatched jobs and leaves a session's own effort to russ; Gemini 4 Hydrogen may take Flash's seats until its screen finishes (russ, 2026-11-16: "Any chains which currently use Flash can use Hydrogen instead (as a provisional exception), and the provisional ends when Hydrogen's screening is finished."); a doubt about a screen's result goes into fixing the screen (corpus, decoys, scoring), not into picking a stronger model by judgement (russ, 2026-10-26: "If we trust our screening process, then we should use the cheapest model that passes the screen. If we don't trust the screening process, then we need to improve the screening process.").
 ---
 
 **Use the cheapest model that passes the screen** (russ, 2026-10-26: "If we
@@ -46,6 +46,20 @@ screen's result (`docs/plan/notes/screens-all-roles-2026-11-14.md` lists
 each). The screen's run at the higher effort is the one job
 allowed above medium before it passes. A role with no screen yet stays at
 medium.
+
+**Gemini 4 Hydrogen may take Flash's seats until its screen finishes**
+(russ, 2026-11-16: "Gemini 4 Hydrogen is analogous to Gemini Flash, but is
+more recent and so likely is better at the same token cost. Any chains
+which currently use Flash can use Hydrogen instead (as a provisional
+exception), and the provisional ends when Hydrogen's screening is
+finished."). It is an exception to the cheapest-pass rule above, for
+Flash's seats only, reading and writing alike. Knuth's reading,
+2026-11-16, not russ's words: when Hydrogen's screen for a seat finishes,
+the seat keeps Hydrogen if Hydrogen passed; if it failed, Flash returns
+where Flash had passed, and otherwise the chain's cheapest passing entry
+takes the seat; a seat whose role has no screen (or no runner) yet keeps
+Hydrogen until that screen exists and Hydrogen has run it.
+`docs/plan/followups/F1016.tsv` tracks the screens.
 
 The cheapest-pass rule refines
 [chain free local fit](/docs/rules/orchestrator/chain-free-local-fit.md):
