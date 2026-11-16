@@ -23,8 +23,11 @@ directory for the hook configuration.
     rule-no-direct-test-run   a test run outside Bazel: a *_test script or
                               binary, pytest, python -m unittest
     rule-kill-only-your-own   kill, pkill or killall of a process that is
-                              not the caller's (its session, its tree or
-                              its lane) and not an orphan
+                              not the caller's (the agent CLI that
+                              runs the hook, what it started or a session
+                              it leads, with no other agent CLI between;
+                              or a directory under its lane) and not an
+                              orphan
 
 The command is split with shlex into simple commands and operators. It is a
 guard against a known mistake, not a shell parser: it refuses only what a rule
@@ -398,12 +401,12 @@ class Procs:
 
     def caller(self):
         """Returns (session or None, anchor): the caller is the nearest
-        agent CLI above the hook (Main's ruling, msg 394: the session's top
-        is russ's login or tmux shell, shared by every interactive session
-        and every worker a foreman started under it). The session counts
-        only when that agent leads it. With no agent above (the hook run by
-        hand): the hook's parent when it leads no session, else no anchor
-        at all, and never a session (F852)."""
+        agent CLI above the hook (Main's ruling of 2026-11-10, F838: the
+        session's top is russ's login or tmux shell, shared by every
+        interactive session and every worker a foreman started under it).
+        The session counts only when that agent leads it. With no agent
+        above (the hook run by hand): the hook's parent when it leads no
+        session, else no anchor at all, and never a session (F852)."""
         if self._caller is None:
             entry = self.stat(self.pid)
             if entry is None:
@@ -597,7 +600,12 @@ AGENT_CLI = re.compile(
 # anchor and the orphan checks.
 AGENT_PROCESS = re.compile(
     AGENT_CLI.pattern + r"|"
-    r"^\S*python[0-9.]* (-\S+ )*\S*foreman(_session)?\.py")
+    # A short-option group as Python reads it: X and W take the rest of the
+    # group or the next word, and a group with c or m runs code, not a file.
+    r"^\S*python[0-9.]* (-(?:[^-\sXWcm]+(?:[XW](?: \S+|\S+))?|"
+    r"[XW](?: \S+|\S+)) |-- "
+    r"|--check-hash-based-pycs \S+ |--\S+ )*"
+    r"\S*foreman(_session)?\.py")
 LANE_IN_PATH = re.compile(r"/lanes/(lane-[0-9]+)(?:\.gate)?(?:/|$)")
 SIGNAL_WORD = re.compile(r"-([0-9]+|SIG[A-Z0-9+]+|[A-Z][A-Z0-9+]+)$")
 # pkill and killall options that do not change which processes match.
@@ -609,7 +617,17 @@ KILLALL_PLAIN = set("eIiqvwlrV")
 # before anything but punctuation that is a literal in both (\< \> \' \`
 # \d \A \Z ...), and a bracket class, equivalence class or collating symbol.
 ERE_ONLY = re.compile(r"\\[^.\[\](){}*+?|^$\\/\- ]|\[[:=.]")
+# A backslash inside a bracket expression: a literal in an ERE, an escape in
+# Python (`[\.]`, `a[\]]`).
+BRACKET_SCAN = re.compile(r"\\.|\[(\^?\]?[^\]]*)\]?|[^\\\[]+|.", re.S)
 COMM_LENGTH = 15  # TASK_COMM_LEN - 1: what /proc/PID/comm keeps of a name
+
+
+def bracket_backslash(pattern):
+    """True if a bracket expression of pattern holds a backslash. One pass:
+    each match consumes what it reads, so the scan is linear."""
+    return any("\\" in found.group(1) for found in
+               BRACKET_SCAN.finditer(pattern) if found.group(1))
 
 
 def own_directories(project_dir):
@@ -750,15 +768,18 @@ def signalled_pids(name, args):
             return None, [], (
                 "`%s` names an executable, which killall matches by file "
                 "and the guard cannot" % pattern)
-        if ERE_ONLY.search(pattern):
+        if name == "killall" and not regex:
+            pass  # a name, compared whole: no pattern to read
+        elif ERE_ONLY.search(pattern) or bracket_backslash(pattern):
             return None, [], (
                 "`%s` uses extended-regular-expression syntax (a word "
-                "boundary or a bracket class) that Python reads "
-                "differently" % pattern)
-        try:
-            re.compile(pattern)
-        except re.error:
-            return None, [], "its pattern is not a regular expression"
+                "boundary, a bracket class or a backslash inside a "
+                "bracket) that Python reads differently" % pattern)
+        else:
+            try:
+                re.compile(pattern)
+            except re.error:
+                return None, [], "its pattern is not a regular expression"
         if name == "killall" and not regex and len(pattern) > COMM_LENGTH:
             # killall compares the 15 characters /proc keeps of the name.
             pattern = pattern[:COMM_LENGTH]
@@ -822,7 +843,7 @@ def real_command(words):
 
 def check_kill(simple, procs, project_dir):
     """rule-kill-only-your-own: a signal for a process that is not the
-    caller's (Main msg 378, F838: an agent killed another agent's
+    caller's (Main, F838: an agent killed another agent's
     //tools/... test run without checking whose it was)."""
     words = real_command(simple.words)
     if not words:

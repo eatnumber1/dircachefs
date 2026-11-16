@@ -41,45 +41,43 @@ belongs to the lane of the nearest ancestor that has one (its Bazel server).
 The refusal names the process and the lane that owns it.
 
 What is checked: `kill [-SIG] PID...` (plain numbers; a variable, a command
-substitution, `0` or a process group cannot be checked and is refused, and so
-is any word that starts with `-` after the first PID, where bash reads `-1` as
-a process group), `pkill` and `killall` (the processes their pattern matches,
-as `pkill` matches: the command name, or with `-f` the whole command line;
-every name of a `killall`, a name cut to 15 characters, `-r` as a search; a
-selector other than a name, such as `-u`, `-P`, `-t`, `-s`, `-g` or `-F`, a
-`killall` name with a slash and a pattern with `\<`, `\>` or a bracket class
-cannot be checked and is refused), inside a pipeline, an `&&` chain, a loop or
-`if` body, a brace group or function body, or the script of `sh -c` and
-`eval`, and behind `sudo`, `env`, `nohup`, `time`, `timeout`, `nice`,
-`ionice`, `setsid`, `builtin`, `busybox`, `stdbuf`, `chrt`, `taskset` and
-`flock`, whatever those run (a kill, `sh -c`, `xargs`). A kill fed by `xargs`
-or `parallel` takes its PIDs from standard input and is refused. Patterns are
-Python regular expressions, not POSIX extended ones, so an unusual pattern may
-match differently from `pkill`'s. Gaps: a launcher this list does not name
-(`ssh host kill N`, a script that kills), a here-document, a backtick or
-`$(...)` command, `coproc kill N` and a kill in an option value the guard
-takes for text are not seen; nor is a kill behind an option cluster that
-takes a value (`sudo -iu root kill 4242`) or behind a variable (`$k 4242`).
-A Bazel server
-started by hand in a lane where no agent lives counts as an orphan, and a
+substitution, `0` or a process group cannot be checked and is refused, and so is
+any word that starts with `-` after the first PID, where bash reads `-1` as a
+process group), `pkill` and `killall` (the processes their pattern matches, as
+`pkill` matches: the command name, or with `-f` the whole command line; every
+name of a `killall`, a name cut to 15 characters, `-r` as a search; a selector
+other than a name, such as `-u`, `-P`, `-t`, `-s`, `-g` or `-F`, a `killall`
+name with a slash and a pattern with `\<`, `\>`, a bracket class or a backslash
+inside a bracket cannot be checked and is refused; a `killall` name without `-r`
+is compared whole, as text, so `c++` is a name), inside a pipeline, an `&&`
+chain, a loop or `if` body, a brace group or function body, or the script of
+`sh -c` and `eval`, and behind `sudo`, `env`, `nohup`, `time`, `timeout`,
+`nice`, `ionice`, `setsid`, `builtin`, `busybox`, `stdbuf`, `chrt`, `taskset`
+and `flock`, whatever those run (a kill, `sh -c`, `xargs`). A kill fed by
+`xargs` or `parallel` takes its PIDs from standard input and is refused.
+Patterns are Python regular expressions, not POSIX extended ones, so an unusual
+pattern may match differently from `pkill`'s. Gaps: a launcher this list does
+not name (`ssh host kill N`, a script that kills), a here-document, a backtick
+or `$(...)` command, `coproc kill N` and a kill in an option value the guard
+takes for text are not seen; nor is a kill behind an option cluster that takes a
+value (`sudo -iu root kill 4242`) or behind a variable (`$k 4242`). A Bazel
+server started by hand in a lane where no agent lives counts as an orphan, and a
 Bazel test run from the main checkout is never Main's by directory (the guard
-refuses it).
-An orphan may be killed by anyone (Main, msg 380: otherwise a run whose owner
-is gone, as in the 2026-10-07 class of about 90 orphaned loops, could be
-stopped only by russ, and stop-on-denial means nobody works around a
-refusal). A process is an orphan when it is the caller's user's, its
-working directory is in a lane, its session leader is dead or it was
+refuses it). An orphan may be killed by anyone (Main's ruling of 2026-11-10 in
+F838: otherwise a run whose owner is gone, as in the 2026-10-07 class of about
+90 orphaned loops, could be stopped only by russ, and stop-on-denial means
+nobody works around a refusal). A process is an orphan when it is the caller's
+user's, its working directory is in a lane, its session leader is dead or it was
 reparented to init or a subreaper (`systemd`), and no agent (a Claude Code,
-OpenCode or agy CLI, a foreman or its drainer) is alive as that process, as
-one of its ancestors, in its session, or anywhere with that lane as its
-directory. The last condition matters: every Bash shell is its own session
-(measured on 2026-11-10 in a Bash tool shell, not in the hook's own process:
-the shell's session is its own PID and its parent is Claude Code), so a
-backgrounded `bazel test &` or poll loop outlives the
-shell and is reparented while its agent is alive; reparenting alone is no
-proof the owner is gone, and such a run stays unkillable by anyone else.
-The permission says which case applied, as context to the agent: the PID,
-the command, the lane, and the case.
+OpenCode or agy CLI, a foreman or its drainer) is alive as that process, as one
+of its ancestors, in its session, or anywhere with that lane as its directory.
+The last condition matters: every Bash shell is its own session (measured on
+2026-11-10 in a Bash tool shell, not in the hook's own process: the shell's
+session is its own PID and its parent is Claude Code), so a backgrounded
+`bazel test &` or poll loop outlives the shell and is reparented while its agent
+is alive; reparenting alone is no proof the owner is gone, and such a run stays
+unkillable by anyone else. The permission says which case applied, as context to
+the agent: the PID, the command, the lane, and the case.
 
 Not refused: `kill -l`, `kill -0` (unless a later `-s` or `-n` changes the
 signal), `kill %1` (the shell's own jobs), `pgrep`,
