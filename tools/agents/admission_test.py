@@ -1628,19 +1628,19 @@ class OutageTest(unittest.TestCase):
                                [], list(queued), NOW)
 
     def test_the_ramped_ceiling_gives_way_to_the_pool_itself(self):
-        # 48 h left of a week: ceiling 95 - 10 * 120/168 = 87.86.
-        self.assertFalse(self.admit(90).admitted)
-        decision = self.admit(90, outage="F995")
+        # 48 h left of a week: ceiling 95 - 10 * 48/168 = 92.14.
+        self.assertFalse(self.admit(91).admitted)
+        decision = self.admit(91, outage="F995")
         self.assertTrue(decision.admitted, decision.reason)
         self.assertIn("F995", decision.reason)
         self.assertFalse(self.admit(99, outage="F995").admitted)
         self.assertFalse(self.admit(
-            90, outage="F995", reserved_points={"Claude week": 9}).admitted)
+            91, outage="F995", reserved_points={"Claude week": 9}).admitted)
 
     def test_planned_work_does_not_displace_an_outage(self):
         preferred = {"id": "preferred", "pool": "Claude week", "priority": 1,
                      "ready": True, "committed": True,
-                     "cost_bound_points": 70, "service_seconds": 1,
+                     "cost_bound_points": 71, "service_seconds": 1,
                      "expires_at": RESETS}
         self.assertFalse(self.admit(20, [preferred]).admitted)
         self.assertTrue(self.admit(20, [preferred], outage="F995").admitted)
@@ -1670,7 +1670,7 @@ class OutageTest(unittest.TestCase):
         history = [reading(pool["name"], 0, 70)]
         priced = {"cost_bounds": {"Claude week": 2},
                   "reserved_points": {"Claude week": 0}}
-        held = {"Claude week": 20}
+        held = {"Claude week": 21}
         holders = {"Claude week": {"someone"}}
         self.assertFalse(admission._headroom_decision(
             pool, history, priced, held, holders, NOW).admitted)
