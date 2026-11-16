@@ -90,7 +90,8 @@ def ensure_tsv_file(tsv_path):
 FINDING_PREFIX = re.compile(r"^\W*(?:\d+[.)]\W*)?")
 # The list marker before a review's line (F903), "(1)" among them, but not
 # ".", "/", "_", "[" or "(" alone, which start a file a finding names
-# (.bazelrc, ../x.py, __init__.py). _head drops a grade's markup.
+# (.bazelrc, ../x.py, __init__.py). _head drops a grade's markup. A file
+# named by a number and a dot ("10.patch") loses it, as in the ledger.
 REVIEW_PREFIX = re.compile(r"^[\s\-*+>#`]*(?:\(?\d+[.)][\s*`]*)?")
 FIELD_SEPARATOR = re.compile(r"\s*\|\s*")
 
@@ -155,39 +156,44 @@ def finding_lines(lines, severities, count=None):
 # Indented lines continue the finding or remark before them. A grade word
 # or a VERDICT line refuses the review: a grade let a reviewer find a bug
 # and still pass the change. The words of a severity scale are grades too
-# ("HIGH", "Critical"), or the capitals of PLACE would read one as a file.
+# ("HIGH", "Critical", "Non-blocking"), or NAME would read one as a file.
 GRADES = frozenset((
-    "blocker", "must", "should", "nit", "severity", "suggestion",
-    "optional", "advisory", "critical", "high", "medium", "low", "major",
-    "minor", "info", "note"))
+    "blocker", "blocking", "nonblocking", "must", "should", "nit",
+    "severity", "suggestion", "optional", "advisory", "critical", "high",
+    "medium", "low", "major", "minor", "info", "note"))
+GRADE = "grade"
 # "VERDICT: MERGE", "**Verdict:** FIX", "## 2. VERDICT".
 VERDICT_LINE = re.compile(r"^\W*(?:\d+[.)]\W*)?verdict\b", re.I)
-# The file a finding names has no white space and a "/", a "." or a ":",
-# or is a top-level name in capitals (LICENSE, BUILD): a lower-case word
-# alone is the text of a wrapped line.
-PLACE = re.compile(r"^(?:[^\s|]*[./:][^\s|]*|[A-Z][A-Z0-9_-]*)$")
+# The file a finding names has no white space and a "/", a "." or a ":"
+# (PATH), or is a top-level name in capitals (NAME: LICENSE, BUILD): a
+# lower-case word alone is the text of a wrapped line. A NAME before a
+# PATH is a label of the finding there ("P1 | a.py:3"), so a grade.
+PATH = re.compile(r"^[^\s|]*[./:][^\s|]*$")
+NAME = re.compile(r"^[A-Z][A-Z0-9_-]*$")
 NONE = re.compile(r"^\W*none\W*$", re.I)
 
 Review = collections.namedtuple("Review", "findings remarks refused")
 
 
 def _head(line):
-    """The first field of a review's line: a grade, "remark" or a file.
+    """The first field of a review's line: GRADE, "remark" or a file.
 
-    A grade and "remark" come back as the word, their markup dropped
-    ("**should**", "[nit]", "_nit_"); a file comes back as written. A line
-    outside the grammar gives None, a markdown table's row, which starts
-    with "|", among them.
+    A grade is read with its markup dropped ("**should**", "[nit]",
+    "_nit_"); a file comes back as written. A line outside the grammar
+    gives None, a markdown table's row, which starts with "|", among them.
     """
     if "|" not in line or line.lstrip().startswith("|"):
         return None
 
-    head = finding_fields(line, 2, review=True)[0]
+    head, second = finding_fields(line, 3, review=True)[:2]
     word = re.sub(r"[\W_]", "", head).lower()
-    if word in GRADES or word == "remark":
+    if word in GRADES or (NAME.match(head) and PATH.match(second)):
+        return GRADE
+
+    if word == "remark":
         return word
 
-    return head if PLACE.match(head) else None
+    return head if PATH.match(head) or NAME.match(head) else None
 
 
 def read_review(lines):
@@ -212,7 +218,7 @@ def read_review(lines):
     refused = empty = False
     for line in joined:
         head = _head(line)
-        if VERDICT_LINE.match(line) or head in GRADES:
+        if VERDICT_LINE.match(line) or head == GRADE:
             refused = True
         elif NONE.match(line):
             empty = True

@@ -6406,9 +6406,11 @@ with a defect), `clean` or `unsure` (counts nowhere). The run of a `pos` unit is
 answer is a review in `review_findings.read_review`'s grammar (F903): findings,
 `file:line | what | fix` (a bare path where there is no line), each of which
 blocks; remarks, `remark | file:line | text`, which do not; or the line `none`.
-Indented lines continue the line before. A grade word (`blocker`, `must`,
-`should`, `nit`, `severity`, `suggestion`, `optional`, `advisory`) as a first
-field, or a VERDICT line, refuses the review. On a positive a refused review is
+Indented lines continue the line before. A grade as a first field refuses
+the review, as does a VERDICT line: a grade word (`blocker`, `must`, `should`,
+`nit`, `blocking`, `non-blocking`, a severity scale's `high` or `minor`;
+`review_findings.GRADES` lists them all) or a label in capitals before a path
+(`P1 | a.py:3`). On a positive a refused review is
 a miss, counted apart as `refused` (Church, F903: it has come and can never hit,
 and left open it would let a model that grades every answer run its whole
 chain); on a clean unit, with no defect to miss, it leaves the unit unanswered,

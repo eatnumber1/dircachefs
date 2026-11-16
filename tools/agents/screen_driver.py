@@ -304,7 +304,7 @@ def no_answer(out):
 
     No answer is a worker error event or no worker output, with no answer
     (docs/rules/process/fail-no-answer.md). A run with output and no
-    verdict is left to slice_score.
+    review in review_findings' grammar is left to slice_score.
     """
     if answered(out):
         return None
