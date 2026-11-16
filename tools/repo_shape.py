@@ -2083,7 +2083,7 @@ def shell_comment_lines(text):
 # The prose checks (kernel citations, line citations, long comment blocks,
 # step numbers) each read the comments and docstrings of every file; these
 # memos make a run tokenize and parse each text once. Each is a pure
-# function of the text, and clear_parse_caches() empties them (F996).
+# function of the text (F996).
 @functools.lru_cache(maxsize=None)
 def _cached_cxx_comment_lines(text):
     """Returns cxx_comment_lines as a tuple, kept per text (F996)."""
@@ -2100,14 +2100,6 @@ def _cached_shell_comment_lines(text):
 def _cached_python_comment_lines(text):
     """Returns python_comment_lines as a tuple, kept per text (F996)."""
     return tuple(python_comment_lines(text))
-
-
-def clear_parse_caches():
-    """Empties the memos of the comment and docstring readers."""
-    _cached_cxx_comment_lines.cache_clear()
-    _cached_shell_comment_lines.cache_clear()
-    _cached_python_comment_lines.cache_clear()
-    _cached_docstring_lines.cache_clear()
 
 
 def comment_lines(path, text):
