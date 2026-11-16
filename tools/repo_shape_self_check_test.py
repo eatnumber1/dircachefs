@@ -1388,9 +1388,11 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
 
 
 class ParsedOncePerFileTest(unittest.TestCase):
-    """The checks that read comments and docstrings share one read of each
-    file (F996): repo_shape_test timed out under load because four checks
-    tokenized every file again, and two of them parsed it too."""
+    """The checks that read comments and docstrings share one read of a file.
+
+    repo_shape_test timed out under load (F996) because four checks
+    tokenized every file again, and two of them parsed it too.
+    """
 
     TEXT = '"""Parsed once."""\n# a comment\nx = 1\n'
 
