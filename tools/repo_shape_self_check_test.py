@@ -1825,7 +1825,7 @@ class CommentRulesTest(unittest.TestCase):
                 self.assert_one_citation_problem(
                     self.citation_problems({path: text}), path)
 
-    def test_a_kernel_line_range_is_reported(self):
+    def test_a_kernel_line_or_range_is_reported(self):
         for text in ("See fs/ext4/namei.c:1768-1790.\n",
                      "fs/ext4/namei.c:1768 (Linux v6.18.59, `ext4_rename`)\n"):
             with self.subTest(text=text):
@@ -1833,7 +1833,8 @@ class CommentRulesTest(unittest.TestCase):
                     self.citation_problems({"docs/a.md": text}), "docs/a.md")
 
     def test_a_kernel_citation_by_symbol_or_a_bare_path_is_clean(self):
-        # russ, 2026-11-16: "It is kernel-version + file:function."
+        # Only a line is reported: a bare path points to a file (Brooks's
+        # reading, docs/rules/style/kernel-citation-form.md).
         self.assertEqual([], self.citation_problems({
             "docs/a.md": (
                 "fs/ext4/super.c:ext4_sync_fs (Linux v6.18), and the rest of\n"
@@ -1842,6 +1843,19 @@ class CommentRulesTest(unittest.TestCase):
                 "// fs/ext4/namei.c:ext4_rename (Linux v6.18.59)\n"
                 "// fs/ext4/namei.c\n"),
         }))
+
+    def test_a_qemu_line_citation_is_not_a_kernel_one(self):
+        # QEMU has block/ and net/ too, and is cited at its tag with a line.
+        self.assertEqual([], self.citation_problems({
+            "docs/a.md": (
+                "See block/blkreplay.c:54 (QEMU v11.0.3) and\n"
+                "`replay_block_event` (`block/blkreplay.c:62-72`,\n"
+                "QEMU `v11.0.3`).\n"),
+        }))
+        self.assert_one_citation_problem(
+            self.citation_problems({"docs/a.md": (
+                "QEMU v11.0.3 is pinned.\n\nblock/blk-core.c:12 is not.\n")}),
+            "docs/a.md")
 
     def test_kernel_path_in_a_string_is_clean(self):
         self.assertEqual([], self.citation_problems({
@@ -2056,6 +2070,11 @@ class CommentRulesTest(unittest.TestCase):
         problems = self.block_problems({
             "dcfs/b.cc": "// c\n" * 20 + "int x;\n"})
         self.assertEqual(1, len(problems), problems)
+
+    def test_a_list_of_kernel_citations_by_symbol_may_run_to_twenty(self):
+        cited = "// fs/ext4/namei.c:ext4_rename_%d\n"
+        self.assertEqual([], self.block_problems({
+            "dcfs/a.cc": "".join(cited % n for n in range(15)) + "int x;\n"}))
 
     def test_a_longer_block_counts_once_and_two_blocks_count_twice(self):
         problems = self.block_problems({
