@@ -16,5 +16,6 @@ index_with: live-quota-readings
 **Move every read-only job off the Claude plan when a pool allows it:**
 reviews, investigations and audits go to agy's Claude/GPT pool first (same
 models, separate quota), then to Gemini 4 Argon (whole-repository reading),
-then to Gemini 3.8 Flash (volume reading). Only writing, and judgement the
-agy models cannot be trusted with, stays on the Claude plan.
+then to Gemini 3.8 Flash, or Gemini 4 Hydrogen provisionally (F1016)
+(volume reading). Only writing, and judgement the agy models cannot be
+trusted with, stays on the Claude plan.

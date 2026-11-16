@@ -1895,16 +1895,17 @@ its observability merged.
   passes; a doubt about a screen's result goes into fixing the screen (corpus,
   decoys, scoring), not into picking a stronger model by judgement.
 
-  **No dispatched job (a chain entry, an agent type's `effort:`, or an
-  effort passed by hand) runs above medium effort until a screen warrants
-  it** (russ,
+  **No job runs above medium effort until a screen warrants it** (russ,
   2026-11-16: "Any models that are set to 'high' effort and have not completed
   our modern screens indicating that 'high' is warranted, have Knuth them to
   medium effort. Make sure Knuth screens at lowest effort first, then moves
   upwards. Again, 'cheapest first'."). Main's reading, not russ's words: per
-  model and role; a level up only after the lower level fails. A session's
-  own effort (Main's, a foreman's) stays russ's to set (rule 6 of
-  [effort per dispatch](/docs/rules/process/effort-per-dispatch.md)).
+  model and role; a level up only after the lower level fails; the cap bounds
+  dispatched jobs (a chain entry, an agent type's `effort:`, or an effort
+  passed by hand). A session's own effort stays russ's to set: the
+  orchestrator's by rule 6 of "Using Gemini through `agy`" in
+  `docs/plan/process.md` ("The orchestrator's own effort is the session's,
+  which russ sets"), a foreman's by Main's reading.
   Knuth's reading, 2026-11-16 (F1012 review r1), not russ's or Main's words:
   a screen warrants an effort above medium for a model in a role when that
   role's screen has scored the model failing at the next lower effort and
@@ -2248,9 +2249,10 @@ plan; duplicate code across the tree; dead code and stale references
 (15.11's leftovers are the kind); spec-to-code tracing (every TLA+ action
 to its code site and back; every README promise to a test); and security
 reading. Not for writing code, nor for subtle protocol judgement.
-2. Gemini 3.8 Flash for volume (censuses, surveys, mechanical reading);
-   Gemini 4 Argon for medium work (reviews, investigations), about ten jobs
-   a week, stopping at 10% of its limit; the general pool down to 5%.
+2. Gemini 3.8 Flash, or Gemini 4 Hydrogen provisionally (F1016), for
+   volume (censuses, surveys, mechanical reading); Gemini 4 Argon for
+   medium work (reviews, investigations), about ten jobs a week, stopping
+   at 10% of its limit; the general pool down to 5%.
 3. Claude and GPT models through agy are fine, and worth using since that
    pool is separate and unspent quota is wasted (russ, 2026-10-16: "Feel
    free to use Claude or GPT models, especially if it's a separate pool.
@@ -2577,8 +2579,9 @@ first.
 - **Move every read-only job off the Claude plan when a pool allows it:**
   reviews, investigations and audits go to agy's Claude/GPT pool first (same
   models, separate quota), then to Gemini 4 Argon (whole-repository reading),
-  then to Gemini 3.8 Flash (volume reading). Only writing, and judgement the
-  agy models cannot be trusted with, stays on the Claude plan.
+  then to Gemini 3.8 Flash, or Gemini 4 Hydrogen provisionally (F1016)
+  (volume reading). Only writing, and judgement the agy models cannot be
+  trusted with, stays on the Claude plan.
 - **Spend Gemini to the end of its week too**: if a day's Claude budget is
   used up and Gemini quota remains, queue read-only Gemini work (the
   consistency, duplication, dead-code and spec-tracing sweeps of the

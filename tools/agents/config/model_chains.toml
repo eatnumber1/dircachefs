@@ -303,8 +303,8 @@ models = [
 [dcfs-fact-checker]
 # Another family than the researcher (docs/rules/process/
 # research-notes-fact-checked.md): Max Haiku after Gemini research, agy
-# Hydrogen (provisionally, F1016) after Claude research. The OpenRouter DeepSeek entry is gone (no
-# purchased credit, Main 2026-11-01).
+# Hydrogen (provisionally, F1016) after Claude research. The OpenRouter
+# DeepSeek entry is gone (no purchased credit, Main 2026-11-01).
 models = [
   # Claude family on agy's idle Claude/GPT week.
   "agy/claude-sonnet-5-5-medium",

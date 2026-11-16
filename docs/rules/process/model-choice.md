@@ -10,7 +10,7 @@ layout: bullet
 title: Model choice
 index: process
 index_order: 695
-index_text: Model choice: the cheapest model and effort level that pass the screen; no dispatched job (a chain entry, an agent type's effort:, or an effort passed by hand) above medium effort until a screen warrants it, a session's own effort staying russ's to set (russ, 2026-11-16); a doubt about a screen's result goes into fixing the screen (corpus, decoys, scoring), not into picking a stronger model by judgement (russ, 2026-10-26: "If we trust our screening process, then we should use the cheapest model that passes the screen. If we don't trust the screening process, then we need to improve the screening process.").
+index_text: Model choice: the cheapest model and effort level that pass the screen; nothing above medium effort until a screen warrants it (russ, 2026-11-16: "Any models that are set to 'high' effort and have not completed our modern screens indicating that 'high' is warranted, have Knuth them to medium effort."), which by Main's reading bounds dispatched jobs and leaves a session's own effort to russ; a doubt about a screen's result goes into fixing the screen (corpus, decoys, scoring), not into picking a stronger model by judgement (russ, 2026-10-26: "If we trust our screening process, then we should use the cheapest model that passes the screen. If we don't trust the screening process, then we need to improve the screening process.").
 ---
 
 **Use the cheapest model that passes the screen** (russ, 2026-10-26: "If we
@@ -23,16 +23,17 @@ model and effort level is screened; a chain uses the cheapest entry that
 passes; a doubt about a screen's result goes into fixing the screen (corpus,
 decoys, scoring), not into picking a stronger model by judgement.
 
-**No dispatched job (a chain entry, an agent type's `effort:`, or an
-effort passed by hand) runs above medium effort until a screen warrants
-it** (russ,
+**No job runs above medium effort until a screen warrants it** (russ,
 2026-11-16: "Any models that are set to 'high' effort and have not completed
 our modern screens indicating that 'high' is warranted, have Knuth them to
 medium effort. Make sure Knuth screens at lowest effort first, then moves
 upwards. Again, 'cheapest first'."). Main's reading, not russ's words: per
-model and role; a level up only after the lower level fails. A session's
-own effort (Main's, a foreman's) stays russ's to set (rule 6 of
-[effort per dispatch](/docs/rules/process/effort-per-dispatch.md)).
+model and role; a level up only after the lower level fails; the cap bounds
+dispatched jobs (a chain entry, an agent type's `effort:`, or an effort
+passed by hand). A session's own effort stays russ's to set: the
+orchestrator's by rule 6 of "Using Gemini through `agy`" in
+`docs/plan/process.md` ("The orchestrator's own effort is the session's,
+which russ sets"), a foreman's by Main's reading.
 Knuth's reading, 2026-11-16 (F1012 review r1), not russ's or Main's words:
 a screen warrants an effort above medium for a model in a role when that
 role's screen has scored the model failing at the next lower effort and
