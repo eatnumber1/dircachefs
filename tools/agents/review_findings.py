@@ -300,6 +300,13 @@ def parse_finding_line(line, line_num):
                 f" outcome is '{outcome}'"
         )
 
+    if severity == "blocker" and outcome == "noted":
+        raise ValueError(
+                f"Line {line_num}: a finding is not recorded as noted"
+                " (docs/rules/process/track-review-findings.md); noted is a"
+                " remark's outcome"
+        )
+
     if severity == "none":
         if (category and category != "none"
                 and category not in ALLOWED_CATEGORIES):

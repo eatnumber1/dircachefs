@@ -4767,7 +4767,7 @@ complete finding is an error.
 - `mechanizable`: `checked`, `could`, `no`.
 - `outcome`: `fixed <commit>`, `declined`, `question`, `open`; a remark's
   row is recorded as `noted`, and `add` refuses a remark row with any other
-  outcome.
+  outcome and a finding's row recorded as `noted`.
 
 The tests are `//tools/agents:review_findings_test`.
 

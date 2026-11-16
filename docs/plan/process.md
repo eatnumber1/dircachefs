@@ -1785,11 +1785,9 @@ its observability merged.
   lane (the tool refuses the main checkout, which no tool writes into; russ,
   2026-10-30: every foreman merges its own work with `merge_lane`, which needs a
   clean main checkout); a review with neither findings nor remarks gets a
-  `none` row. A remark's row is recorded with the outcome noted;
-  `review_findings.py add` refuses a remark row with any other outcome. At
-  merge, fill each finding's outcome on that branch: fixed with a commit,
-  declined, or question. `review_findings.py summary` reports patterns,
-  which drive which style rules to mechanize (25.39).
+  `none` row. At merge, fill each finding's outcome on that branch: fixed
+  with a commit, declined, or question. `review_findings.py summary` reports
+  patterns, which drive which style rules to mechanize (25.39).
 
   **A review ends with a findings block**, one finding or remark per line in
   the form
@@ -1808,7 +1806,10 @@ its observability merged.
   rule keep their grades as history.
 
   (Knuth's reading, F903, of every finding blocks' "never names a broken
-  rule":) a remark's row leaves the rule field empty.
+  rule":) a remark's row leaves the rule field empty and is recorded with the
+  outcome noted, which no finding's row takes; `review_findings.py add`
+  refuses a remark row that names a rule or has another outcome, and a
+  finding's row recorded as noted.
 - **Every finding blocks: a review writes findings and remarks, with no grades
   and no verdict** (russ, 2026-11-12, relayed by Main: "I agree though severity
   should be binary, but I'm not sure there should ever be any non-blocking

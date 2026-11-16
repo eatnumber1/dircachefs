@@ -24,11 +24,9 @@ in `docs/plan/review-findings.tsv` on the step's own branch, run from its
 lane (the tool refuses the main checkout, which no tool writes into; russ,
 2026-10-30: every foreman merges its own work with `merge_lane`, which needs a
 clean main checkout); a review with neither findings nor remarks gets a
-`none` row. A remark's row is recorded with the outcome noted;
-`review_findings.py add` refuses a remark row with any other outcome. At
-merge, fill each finding's outcome on that branch: fixed with a commit,
-declined, or question. `review_findings.py summary` reports patterns,
-which drive which style rules to mechanize (25.39).
+`none` row. At merge, fill each finding's outcome on that branch: fixed
+with a commit, declined, or question. `review_findings.py summary` reports
+patterns, which drive which style rules to mechanize (25.39).
 
 **A review ends with a findings block**, one finding or remark per line in
 the form
@@ -47,4 +45,7 @@ finding to `blocker`, and no reviewer writes it. Rows recorded before that
 rule keep their grades as history.
 
 (Knuth's reading, F903, of every finding blocks' "never names a broken
-rule":) a remark's row leaves the rule field empty.
+rule":) a remark's row leaves the rule field empty and is recorded with the
+outcome noted, which no finding's row takes; `review_findings.py add`
+refuses a remark row that names a rule or has another outcome, and a
+finding's row recorded as noted.
