@@ -296,9 +296,12 @@ NoE == [seq |-> 0, inflight |-> 0, durable |-> FALSE]
 \* file"), until the next record of them. `young` (step 25.28f), F has a
 \* write or a setattr younger than the kernel's writeback horizon
 \* (dcfs_sync.tla's clock, KernelWriteback; FALSE unless WritebackClock).
+\* `clk`, a ghost of the reach witnesses (dcfs_sync.tla's ClockWitness;
+\* "none" without it): the last of the kernel's writeback and the
+\* periodic sync points since the run began.
 NoF == [opens |-> 0, held |-> 0, seq |-> 0, inflight |-> 0,
          durable |-> FALSE, lost |-> FALSE, expired |-> FALSE,
-         young |-> FALSE]
+         young |-> FALSE, clk |-> "none"]
 
 \* A request slot's local state. `pc` is where its code is; `locked` whether
 \* it holds the kernel's lock on D; `lk`/`cont` are the name and the
@@ -360,7 +363,7 @@ TypeOK ==
     /\ servedWrong \in BOOLEAN
     /\ fm \in [opens : Nat, held : Nat, seq : Nat, inflight : Nat,
               durable : BOOLEAN, lost : BOOLEAN, expired : BOOLEAN,
-              young : BOOLEAN]
+              young : BOOLEAN, clk : {"none", "kw", "point", "ypoint"}]
     /\ fm.opens <= fm.held
     /\ stamp \in 1..(MaxStamp + 1) /\ muts \in 0..MaxMutations
     /\ crashes \in 0..MaxCrashes

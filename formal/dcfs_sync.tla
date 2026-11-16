@@ -155,6 +155,9 @@ SyncCanFail == FALSE
 WritebackClock == FALSE
 \* Whether "aged" decides by the clock (FsyncChoices); off, it is free.
 AgedByClock == FALSE
+\* Whether the ghost `clk` records the clock's steps and the periodic
+\* points (MC_sync_*_clock_*.cfg, reach witnesses); off, it stays "none".
+ClockWitness == FALSE
 
 ASSUME /\ SyncArm \in {"syncfs", "A", "C"}
        /\ SyncArm # "syncfs" => Reorder \in {"ext4", "xfs", "btrfs"}
@@ -162,10 +165,11 @@ ASSUME /\ SyncArm \in {"syncfs", "A", "C"}
        /\ WrittenFileSync \in {"fsync", "keep", "aged"}
        /\ FSetWrites \subseteq BOOLEAN /\ FSetWrites # {}
        /\ \A b \in {FlushOnCommit, SyncCanFail, WritebackClock,
-                    AgedByClock} :
+                    AgedByClock, ClockWitness} :
             b \in BOOLEAN
        /\ WrittenFileSync = "aged" => WritebackClock
        /\ AgedByClock => WrittenFileSync = "aged"
+       /\ ClockWitness => WritebackClock
 
 \* Whether a write of F is still in the page cache: some state of the
 \* sequence has an older last write of F (BStates' `fw`). The backing's
@@ -202,6 +206,8 @@ FsyncsF(c) ==
 
 \* A write or a setattr of F (FSSys, FCSys): F's change is young.
 Written(f) == IF WritebackClock THEN [f EXCEPT !.young = TRUE] ELSE f
+\* F's record with the ghost `clk` at `e`, under ClockWitness.
+Clocked(f, e) == IF ClockWitness THEN [f EXCEPT !.clk = e] ELSE f
 
 \* The clock: the kernel's writeback of F, the flusher's after the expiry,
 \* then the backing's periodic commit (the table above). F's attributes
@@ -211,7 +217,7 @@ Written(f) == IF WritebackClock THEN [f EXCEPT !.young = TRUE] ELSE f
 KernelWriteback ==
     /\ WritebackClock /\ fm.young /\ running = None
     /\ bSeq' = ForceKinds(FALSE, FALSE, TRUE, {})
-    /\ fm' = [fm EXCEPT !.young = FALSE]
+    /\ fm' = Clocked([fm EXCEPT !.young = FALSE], "kw")
     /\ UNCHANGED <<bCur, dbCur, dbOpts, mode, seq, inflight, eseq, durableD,
                    ge, running, ps, servedWrong, stamp, muts, crashes>>
 
@@ -293,7 +299,11 @@ S1From(p, r) ==
                                   !.ddirty = dbCur.dirty,
                                   !.fwritten = dbCur.fWritten,
                                   !.steps = steps, !.fail = fail])
-    /\ UNCHANGED bCur /\ UnchangedDB /\ UnchangedGuards
+    /\ fm' = IF r.kind = "sync"
+             THEN Clocked(fm, IF fm.young THEN "ypoint" ELSE "point")
+             ELSE fm
+    /\ UNCHANGED bCur /\ UnchangedDB
+    /\ UNCHANGED <<seq, inflight, eseq, durableD, ge>>
     /\ UNCHANGED <<servedWrong, stamp>>
 
 \* The steps that count: those that succeeded (a failed step keeps every

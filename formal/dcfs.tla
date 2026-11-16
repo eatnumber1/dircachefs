@@ -502,6 +502,23 @@ AtimeLossUnreached ==
     ~(/\ mode = "up" /\ crashes < MaxCrashes
       /\ \E s \in dbOpts :
            \A t \in MetaCrash : FBehind(RecoverDirty(s), t))
+\* The clock's, that it is not a timer of dcfs's (MC_sync_*_clock_*.cfg):
+\* the kernel's writeback lands while a periodic point that found F's
+\* change young has taken its steps and not yet cleared, and a power loss
+\* follows;
+WritebackInPointLossUnreached ==
+    [][~(/\ \E p \in Procs : /\ ps[p].pc = "S2" /\ ps[p].kind = "sync"
+                             /\ ps[p].fyoung /\ ~fm.young
+         /\ crashes' = crashes + 1 /\ PowerLoss)]_vars
+\* two periodic points begin while F's change stays young, with no
+\* writeback between them (the ghost `clk`, ClockWitness);
+YoungPointsUnreached ==
+    [][~(\E p \in Procs :
+           /\ ps[p].pc = "idle" /\ ps'[p].pc = "S2" /\ ps'[p].kind = "sync"
+           /\ fm.young /\ fm.clk = "ypoint")]_vars
+\* and the kernel's writeback twice with no periodic point between.
+WritebackTwiceUnreached ==
+    [][~(KernelWriteback /\ fm.clk = "kw")]_vars
 
 \* An unlink's or rename's phase 1 does not verify: it writes nothing and
 \* waits to resolve again (Phase1Refusal), or replies EAGAIN (ReplyEagain).

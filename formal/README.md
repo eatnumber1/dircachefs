@@ -847,7 +847,15 @@ cache database may lose the clear. A power loss or a daemon crash ends
 at its first point). Nothing safe depends on the clock: `"aged"` still
 fsyncs F before it clears the row. `Trace.tla` has no action for it: it
 is the kernel's step, like `FRead` and `AtimeExpiry`, and the code emits
-no event for it.
+no event for it. Nothing orders it with dcfs's points either; three
+reach witnesses per regime show the model does not
+(`MC_sync_*_clock_*.cfg`): `KernelWriteback` lands between a point's
+steps and its `ClearDirty` and a power loss follows
+(`WritebackInPointLossUnreached`), two points begin while F's change
+stays young (`YoungPointsUnreached`), and two `KernelWriteback`s come
+with no point between (`WritebackTwiceUnreached`). The last two read a
+ghost, `fm.clk`, that only their configurations keep (`ClockWitness`),
+so no other configuration's states change.
 
 `ClearDirty`'s transaction is a normal commit (`Commit(.., FALSE)`): a
 power loss before the cache's next durable point may drop it, and the
@@ -1039,6 +1047,7 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_sync_ext4_a_aged_atime.cfg`, `MC_sync_xfs_a_aged_atime.cfg`, `MC_sync_btrfs_c_aged_atime.cfg` | `sync_ext4_a_aged_atime_test` and the others by name (medium) | as the `aged` ones with 1 slot and F's access time: getattrs, opens, reads, releases, writes, sync points, the client's FSYNC of F; the exception of `CleanNotBehind` is taken | 30,930, 30,930, 32,684 | 32 s, 30 s, 23 s (thirty at once, 2026-11-16) |
 | `MC_sync_ext4_a_aged_window.cfg`, `MC_sync_xfs_a_aged_window.cfg`, `MC_sync_btrfs_c_aged_window.cfg` | `sync_ext4_a_aged_window_test` and the others (small) | reach witnesses: 1 slot, F's write, sync points; expected: `ClearDropUnreached` is violated (F's write durable through `KernelWriteback`, the point's fsync of F and its `ClearDirty`, which a power loss may still drop) | 91 each | 2-4 s (twenty-six at once, 2026-11-16) |
 | `MC_sync_ext4_a_aged_atime_window.cfg`, `MC_sync_xfs_a_aged_atime_window.cfg`, `MC_sync_btrfs_c_aged_atime_window.cfg` | `sync_ext4_a_aged_atime_window_test` and the others (small) | reach witnesses: 1 slot, a getattr, a cold open, reads, sync points; expected: `AtimeLossUnreached` is violated (every power loss keeps an access time the database may drop the mark of) | 460 each | 3 s (load 14-18, 2026-11-16) |
+| `MC_sync_ext4_a_clock_*.cfg`, `MC_sync_xfs_a_clock_*.cfg`, `MC_sync_btrfs_c_clock_*.cfg` | `sync_ext4_a_clock_wb_loss_test` and the others by name (small) | reach witnesses of the kernel's clock, `"aged"` with its test free: 1 slot, F's writes, sync points; expected, one each: `WritebackInPointLossUnreached` (`KernelWriteback` between a young point's steps and its `ClearDirty`, then a power loss), `YoungPointsUnreached` (two points while F's change stays young; `ClockWitness`), `WritebackTwiceUnreached` (two `KernelWriteback`s with no point between; `ClockWitness`) is violated | 137, 155, 251 each | 3-7 s (nine at once, 2026-11-16) |
 | `MC_litmus_*.cfg` | `litmus_*_test` (small) | step 12.8: the litmus tests that must hold (`MClitmus.tla`; [the table](#the-backing-filesystems-crash-consistency)); 1 slot, 1-2 names, a fixed program of 2-3 mutations and an fsync or FSYNCDIR, 1 crash; every invariant and property besides | 761-1,874 each | seconds |
 | `no_stronger/*.cfg` | `no_stronger_than_*_test` (small) | step 25.28b: what those fsyncs do not guarantee, pinned ([Changing the model](#changing-the-model)); the same bounds, `LitmusOK` alone, the counterexample expected | 761-1,037 each | seconds |
 | `MC_durability.cfg` | `durability_test` (small) | step 25.28b: [The durability model](#the-durability-model) | 764 (440 before the sticky `failed` and `fsynced`, 2026-10-18) | seconds |
@@ -1892,6 +1901,7 @@ counts unchanged; `MC_atime.cfg`, `MC_atime_concurrent.cfg` and
 | `fm.durable` | F in `Context::dirty.durable` | |
 | `fm.lost` | history: a power loss left F's cached attributes behind the backing filesystem's, until the next record | (checking only) |
 | `fm.young` | step 25.28f: F's write or setattr is younger than the kernel's writeback horizon (`WritebackClock`; ended by `KernelWriteback`, a power loss or a daemon crash) | the kernel's dirty inode, `inode->dirtied_when` (include/linux/fs.h:850, Linux v6.18) |
+| `fm.clk` | step 25.28f, a ghost of the reach witnesses (`ClockWitness`; `"none"` without it): the last of `KernelWriteback` (`"kw"`) and the periodic points (`"point"`, or `"ypoint"` if it found F's change young) since the run began | (checking only) |
 
 | Action | What it does | dcfs |
 |---|---|---|

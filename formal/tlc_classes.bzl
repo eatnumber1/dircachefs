@@ -239,6 +239,9 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "sync_btrfs_c_aged_free_test": "small",  # 9,411
     "sync_btrfs_c_aged_test": "small",  # 32,026
     "sync_btrfs_c_aged_window_test": "small",  # 91
+    "sync_btrfs_c_clock_wb_loss_test": "small",  # 137
+    "sync_btrfs_c_clock_wb_twice_test": "small",  # 251
+    "sync_btrfs_c_clock_young_points_test": "small",  # 155
     "sync_btrfs_c_flush_test": "small",  # 46,864
     "sync_btrfs_c_fsync_test": "small",  # 88,624
     "sync_btrfs_c_keep_bound_test": "small",  # 158
@@ -251,6 +254,9 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "sync_ext4_a_aged_free_test": "small",  # 9,650
     "sync_ext4_a_aged_test": "small",  # 21,454
     "sync_ext4_a_aged_window_test": "small",  # 91
+    "sync_ext4_a_clock_wb_loss_test": "small",  # 137
+    "sync_ext4_a_clock_wb_twice_test": "small",  # 251
+    "sync_ext4_a_clock_young_points_test": "small",  # 155
     "sync_ext4_a_fsync_born_test": "default",  # 179,156
     "sync_ext4_a_fsync_test": "default",  # 151,633
     "sync_ext4_a_keep_bound_test": "small",  # 158
@@ -261,6 +267,9 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "sync_xfs_a_aged_free_test": "small",  # 8,366
     "sync_xfs_a_aged_test": "small",  # 21,454
     "sync_xfs_a_aged_window_test": "small",  # 91
+    "sync_xfs_a_clock_wb_loss_test": "small",  # 137
+    "sync_xfs_a_clock_wb_twice_test": "small",  # 251
+    "sync_xfs_a_clock_young_points_test": "small",  # 155
     "sync_xfs_a_fsync_test": "default",  # 137,549
     "sync_xfs_a_keep_bound_test": "small",  # 158
     "sync_xfs_a_keep_test": "small",  # 74,244

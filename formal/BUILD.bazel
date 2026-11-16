@@ -1048,6 +1048,33 @@ tlc_test(
     ]
 ]
 
+# The kernel's writeback clock against the periodic points, as reach
+# witnesses, per regime under "aged" with its test free: the writeback
+# between a point's steps and its clear, then a power loss; two points
+# while F's change stays young; two writebacks with no point between.
+[
+    tlc_test(
+        name = "sync_%s_clock_%s_test" % (config, witness),
+        resources = tlc_class("sync_%s_clock_%s_test" % (config, witness)),
+        size = "small",
+        timeout = "short",
+        config = "MC_sync_%s_clock_%s.cfg" % (config, witness),
+        expect_violation = "Action property %s is violated" % unreached,
+        spec = "MC.tla",
+        srcs = DCFS_MODULES,
+    )
+    for config in [
+        "ext4_a",
+        "xfs_a",
+        "btrfs_c",
+    ]
+    for witness, unreached in [
+        ("wb_loss", "WritebackInPointLossUnreached"),
+        ("young_points", "YoungPointsUnreached"),
+        ("wb_twice", "WritebackTwiceUnreached"),
+    ]
+]
+
 # Step 23.11, born-dirty create (README.md, "Born-dirty create"): F's
 # create, the fills of its name, its writes, under each regime with the
 # kernel's lock and without it (the audit's G5). Every invariant and
