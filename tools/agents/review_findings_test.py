@@ -607,10 +607,21 @@ class AddGrammarTest(unittest.TestCase):
         # A remark never names a broken rule (every-finding-blocks.md).
         exit_code, rows, err = self.add(
             "remark | naming | docs/style.md 2 | a.py:3 | a long name | no"
-            " | open\n")
+            " | noted\n")
         self.assertNotEqual(exit_code, 0)
         self.assertEqual(rows, [])
-        self.assertIn("rule", err)
+        self.assertIn("a remark names no rule", err)
+        self.assertIn("'docs/style.md 2'", err)
+
+    def test_add_refuses_a_finding_row_noted(self):
+        # noted is a remark's outcome; a finding recorded as noted would
+        # drop it (track-review-findings.md).
+        exit_code, rows, err = self.add(
+            "blocker | correctness | docs/style.md 2 | a.py:3 | no timeout"
+            " | no | noted\n")
+        self.assertNotEqual(exit_code, 0)
+        self.assertEqual(rows, [])
+        self.assertIn("a finding is not recorded as noted", err)
 
 
 class ReadReviewTest(unittest.TestCase):
