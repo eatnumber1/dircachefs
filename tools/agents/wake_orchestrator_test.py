@@ -393,7 +393,11 @@ class WakeTest(unittest.TestCase):
         runner = FakeRunner(0, "")
         self.assertIsNone(self.wake_dispatched(
             runner, "run B finished", "opencode ses_owner"))
-        self.assertNotIn("for Main", runner.calls[0][0][-1])
+        # The opencode route sends the text as the last argument and the
+        # claude route on stdin: check both, so neither can carry it.
+        argv, stdin = runner.calls[0]
+        self.assertNotIn("for Main", " ".join(argv) + stdin)
+        self.assertIn("run B finished", " ".join(argv) + stdin)
         self.assertEqual(len(self.kept()), 1)
 
     def test_main_keeps_what_the_orchestrator_switch_failed_to_send(self):

@@ -1748,9 +1748,10 @@ running; a job that starts and ends between two sweeps, or ends as another
 starts, is not seen; `.idle-told.json` in the records' directory), and the
 sweep prints `ID<TAB>idle POOL`. A record with no notify command belongs to
 Main (Main 514): its line goes to Main's inbox, through `tell.py Main`
-(F972), and to the sweep's stderr, which the refresh unit's
-journal keeps and no one reads, only when that delivery fails (the wake keeps
-the message for the next one to Main). The model is `formal/admission_quota_planning.tla`.
+(F972), and to the sweep's stderr, which the refresh unit's journal keeps and
+no one reads, only when that delivery fails (the wake keeps the message for the
+next one to Main). The model is
+`formal/admission_quota_planning.tla`.
 
 The sweep is run by
 `dashboard_lanes.py sweep-deferred`, which the `ExecStartPost` of
