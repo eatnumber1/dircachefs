@@ -1808,13 +1808,13 @@ class StopNowCheckTest(unittest.TestCase):
         self.assertIn("review_findings.py", why)
 
     def test_the_stop_names_the_stop_row_not_a_line_on_stderr(self):
-        # slice_score writes alarms and verdict disagreements to stderr; the
-        # history line names the stop rule, its stdout row.
+        # slice_score writes the findings of alarms to stderr; the history
+        # line names the stop rule, its stdout row.
         why = self.check(STOP_SCORE.replace(
-            "sys.exit(3)", 'print("t1\\tcorrectness\\tk01\\tverdict\\t'
-            'stated FIX, derived MERGE", file=sys.stderr)\nsys.exit(3)'))
+            "sys.exit(3)", 'print("t1\\tcorrectness\\tk01\\tb.py:1\\t'
+            'not a defect", file=sys.stderr)\nsys.exit(3)'))
         self.assertIn("recall: at best 37 of 41", why)
-        self.assertNotIn("derived MERGE", why)
+        self.assertNotIn("not a defect", why)
 
     def test_the_stop_names_the_rows_that_stop_not_the_last_row(self):
         # slice_score prints a row per slice in KEYS order and exits 3 when
