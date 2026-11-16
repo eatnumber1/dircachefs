@@ -203,11 +203,20 @@ class TellTest(unittest.TestCase):
                          [["unknown to Main: hi"]] * 3)
 
     def test_a_failed_delivery_says_the_message_was_kept(self):
+        code, _, err = self.tell_main(
+            {"WAKE_EXIT": str(tell.WAKE_KEPT_EXIT)}, "Main", "hi")
+
+        self.assertEqual(code, tell.WAKE_KEPT_EXIT)
+        self.assertIn("was kept", err)
+        self.assertIn("next", err)
+
+    def test_a_failure_before_the_message_is_kept_does_not_say_kept(self):
         code, _, err = self.tell_main({"WAKE_EXIT": "1"}, "Main", "hi")
 
         self.assertEqual(code, 1)
-        self.assertIn("kept", err)
-        self.assertIn("next", err)
+        self.assertNotIn("was kept", err)
+        self.assertIn("may not have been kept", err)
+        self.assertIn("turn text", err)
 
     def test_the_sender_may_be_named_for_a_caller_that_is_no_foreman(self):
         self.assertEqual(

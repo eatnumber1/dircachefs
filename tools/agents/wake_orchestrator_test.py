@@ -125,7 +125,8 @@ class WakeTest(unittest.TestCase):
         with contextlib.redirect_stderr(err):
             rc = wake_orchestrator.main(
                 ["msg"], env, FakeRunner(), self.log)
-        self.assertEqual(rc, 1)
+        # The message is kept before the switch is read.
+        self.assertEqual(rc, wake_orchestrator.KEPT_EXIT)
         self.assertIn("wake_orchestrator:", err.getvalue())
         self.assertIn("malformed switch file", err.getvalue())
 
@@ -404,9 +405,43 @@ class WakeTest(unittest.TestCase):
         self.write_switch("claude-code Main")
         env = {"DCFS_ORCHESTRATOR_FILE": self.switch}
         self.assertEqual(wake_orchestrator.main(
-            ["m"], env, FakeRunner(1, "login expired"), self.log), 1)
+            ["m"], env, FakeRunner(1, "login expired"), self.log),
+            wake_orchestrator.KEPT_EXIT)
         path, = self.kept()
         self.assertEqual(wake_orchestrator.read_pending(path), ["m"])
+
+    # F972 review round 1: "failed, kept" has an exit status of its own, so
+    # tell.py claims "kept" only when the message is on disk.
+    def test_the_kept_status_is_neither_failure_nor_usage(self):
+        self.assertNotIn(wake_orchestrator.KEPT_EXIT, (0, 1, 2))
+
+    def test_a_failure_before_the_message_is_on_disk_is_not_the_kept_status(
+            self):
+        self.write_switch("claude-code Main")
+        path = os.path.join(self.pending, "orchestrator.jsonl")
+        os.makedirs(self.pending)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write('corrupt\n"B"\n')
+        env = {"DCFS_ORCHESTRATOR_FILE": self.switch}
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = wake_orchestrator.main(
+                ["m"], env, FakeRunner(0, "WAKE-SENT\n"), self.log)
+        self.assertEqual(rc, 1)
+
+    def test_a_send_that_hangs_is_a_failed_send_that_keeps_the_batch(self):
+        self.write_switch("claude-code Main")
+
+        def hangs(argv, stdin):
+            return wake_orchestrator.run_process(["sleep", "60"], stdin)
+
+        with mock.patch.object(wake_orchestrator, "SEND_TIMEOUT", 0.2):
+            error = self.wake_switched(hangs, "A")
+        self.assertIn("timed out", error)
+        self.assertIn("1 notice(s) kept", error)
+        runner = FakeRunner(0, "WAKE-SENT\n")
+        self.assertIsNone(self.wake_switched(runner, "B"))
+        self.assertTrue(runner.calls[0][1].endswith("MESSAGE: A\nB"))
 
     def test_truncated_pending_tail_does_not_block_delivery(self):
         route = "opencode ses_owner"
@@ -468,6 +503,12 @@ class RealRunnerTest(unittest.TestCase):
     def test_run_passes_stdin_and_captures_output(self):
         rc, out = wake_orchestrator.run_process(["cat"], "hi")
         self.assertEqual((rc, out), (0, "hi"))
+
+    def test_run_gives_up_on_a_child_that_outlives_the_timeout(self):
+        with mock.patch.object(wake_orchestrator, "SEND_TIMEOUT", 0.2):
+            rc, out = wake_orchestrator.run_process(["sleep", "60"], "")
+        self.assertNotEqual(rc, 0)
+        self.assertIn("timed out", out)
 
     def test_run_missing_binary(self):
         rc, out = wake_orchestrator.run_process(["/nonexistent/x"], "")
