@@ -49,7 +49,7 @@ docs/plan/phases/27-in-memory-cache.md 1
 docs/plan/process.md 3
 docs/plan/review-fixes.md 2
 docs/style.md 30
-docs/testing.md 2
+docs/testing.md 1
 formal/README.md 3
 README.md 13
 test/qemu/README.md 27

@@ -122,12 +122,12 @@ Each function takes the root of a source tree and returns a list of problems
   developer's machine into the kernel tree is never a citation, as
   docs/rules/style/kernel-citation-form.md says, except those counted in
   tools/repo_shape_kernel_citations.txt, a list that only shrinks. A line
-  citation whose next version, on its line or the next, is `QEMU vX.Y` is
-  QEMU's (QEMU has block/ and net/ too) and passes, and a review or a
-  report (LINE_CITATION_EXEMPT) keeps its lines. lib/ and tools/ are
-  not kernel paths on purpose: they are libfuse's lib/ and this
-  repository's tools/. It does not check the symbol or the kernel version;
-  a reviewer does;
+  citation whose next version, on its line or the next and before the next
+  kernel path, is `QEMU vX.Y` is QEMU's (QEMU has block/ and net/ too)
+  and passes, and a review or a report (KERNEL_LINE_EXEMPT) keeps its
+  lines. lib/ and tools/ are not kernel paths on purpose: they are
+  libfuse's lib/ and this repository's tools/. It does not check the
+  symbol or the kernel version; a reviewer does;
 - explicit_test_tier: every test target of a BUILD file, and every named
   test call in a .bzl file, sets a size and a timeout explicitly
   (docs/rules/style/test-tiers.md; Bazel fills a missing timeout from the
@@ -2263,8 +2263,9 @@ def citation_problem_line(line, after="", report=False):
     """Whether `line` holds a kernel path with a line number (or a range), or
     a path on a developer's machine cited into the kernel tree. A line
     citation is QEMU's, and allowed, when the first version after it, on
-    its line or in `after` (the next line), is written `QEMU vX.Y`. A
-    `report` (a review or a report, LINE_CITATION_EXEMPT) keeps its lines
+    its line or in `after` (the next line) and before the next kernel
+    path, is written `QEMU vX.Y`. A
+    `report` (a review or a report, KERNEL_LINE_EXEMPT) keeps its lines
     (docs/rules/style/cite-by-symbol.md item 3)."""
     if HOST_CITATION_RE.search(line):
         return True
@@ -2273,7 +2274,12 @@ def citation_problem_line(line, after="", report=False):
         if host:
             return True
         if not report and LINE_NUMBER_RE.match(line, match.end()):
-            version = PIN_VERSION_RE.search(line[match.end():] + " " + after)
+            rest = line[match.end():] + " " + after
+            # A version names the citation it follows, not one before it.
+            following = KERNEL_PATH_RE.search(rest)
+            if following:
+                rest = rest[:following.start()]
+            version = PIN_VERSION_RE.search(rest)
             if not (version and version.group(1)):
                 return True
     return False
@@ -2342,7 +2348,7 @@ def count_citation_problems(path, text):
     host path cited into the kernel tree."""
     if text.startswith(GENERATED_MARKER):
         return 0
-    report = any(fnmatch.fnmatch(path, glob) for glob in LINE_CITATION_EXEMPT)
+    report = any(fnmatch.fnmatch(path, glob) for glob in KERNEL_LINE_EXEMPT)
     lines = prose_lines(path, text)
     by_number = dict(lines)
     return len({number for number, line in lines
@@ -2373,7 +2379,8 @@ def kernel_citation_form(root, tracked=None):
         "line(s) with a kernel citation by line or a path on a developer's "
         "machine",
         "cite path:symbol and the kernel version (Linux vX.Y.Z), no line; "
-        "never a host path",
+        "never a host path; a QEMU line citation is followed by its "
+        "version, written QEMU vX.Y",
         lambda path: "docs/rules/style/kernel-citation-form.md", root)
 
 
@@ -2493,6 +2500,14 @@ LINE_CITATION_EXEMPT = (
     "docs/plan/audits/*", "docs/plan/notes/*/runs/*",
     "docs/plan/notes/*report*", "docs/plan/notes/*audit*",
     "docs/plan/notes/*review-*")
+# The reviews and reports whose kernel line citations stand: those of
+# LINE_CITATION_EXEMPT, but a review sits in a subdirectory of
+# docs/plan/notes/, and a note at its top named review-* is a design note
+# about reviews (row F1006 asks whether repo_line_citations should read
+# them too).
+KERNEL_LINE_EXEMPT = tuple(
+    glob for glob in LINE_CITATION_EXEMPT
+    if glob != "docs/plan/notes/*review-*") + ("docs/plan/notes/*/*review-*",)
 # Any name followed by a line: repo_line_citations keeps it only when it is a
 # tail of a tracked path, so a dotfile, a name with a hyphen and a name with
 # no dot are read like one with an extension.

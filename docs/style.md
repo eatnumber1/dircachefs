@@ -1589,27 +1589,33 @@ the obvious what or how." Apply the core principles:
   `docs/plan/followups/`; Church, the rules foreman, 2026-11-06) or the
   commit (`fuse_request_channel_
   test.cc:1`: "Regression test for 0795d12").
-- **A kernel citation gives the path in the kernel tree and the symbol, never
-  a line, and the kernel version it was read at (once per comment), e.g.
-  `fs/ext4/namei.c:ext4_rename` (Linux v6.18.59); never a path on a
-  developer's machine.** russ, 2026-10-17: "Yes."; and 2026-11-16, relayed by
-  Brooks: "Remember that we are moving away from line number citations, since
-  that creates reviewer churn. It is kernel-version + file:function." The
-  version is the exact release read, not a series.
+- **A kernel citation gives the path in the kernel tree, never a line, and
+  the kernel version it was read at (once per comment); the form to use adds
+  the symbol, e.g. `fs/ext4/namei.c:ext4_rename` (Linux v6.18.59), and a bare
+  path is allowed; never a path on a developer's machine.** russ, 2026-10-17:
+  "Yes."; and 2026-11-16, relayed by Brooks: "Remember that we are moving
+  away from line number citations, since that creates reviewer churn. It is
+  kernel-version + file:function." and "B. Only line numbers are wrong. A
+  bare path is allowed." The version is the exact release read, not a series
+  (Main's decision, 2026-11-01, on [cite by
+  symbol](/docs/rules/style/cite-by-symbol.md)).
 
-  Only a line is wrong: a bare kernel path is allowed (russ, 2026-11-16,
-  relayed by Brooks: "B. Only line numbers are wrong. A bare path is
-  allowed."). `tools/repo_shape.py` reports a kernel path followed by
-  `:LINE` or a range, and nothing else of the form; a citation that backs a
-  claim about behaviour names the function and the version, which the
-  reviewer judges.
+  `tools/repo_shape.py` reports a kernel path followed by `:LINE` or a range,
+  and a path on a developer's machine into the kernel tree, with two
+  exceptions. A review or a report keeps `file:line` ([cite by
+  symbol](/docs/rules/style/cite-by-symbol.md) item 3): the files
+  `KERNEL_LINE_EXEMPT` names, `docs/plan/review-fixes.md`,
+  `docs/plan/audits/`, run logs, and notes named as reports, audits or, in a
+  subdirectory of `docs/plan/notes/`, reviews. A QEMU line citation passes
+  when the first version after it, on its line or the next and before the
+  next kernel path, is written `QEMU vX.Y`, since QEMU has `block/` and
+  `net/` too. The symbol and the version are not checked.
 
-  How to apply (Brooks's reading, 2026-11-16, not russ's words): a line
-  citation you edit, or one in a comment or paragraph you rewrite, is
-  converted; the rest stay until then, counted in
-  `tools/repo_shape_kernel_citations.txt`, a list that only shrinks. A review
-  finding or a report keeps `file:line` ([cite by
-  symbol](/docs/rules/style/cite-by-symbol.md) item 3).
+  How to apply (Brooks's reading, 2026-11-16, not russ's words): a citation
+  that backs a claim about behaviour names the function and the version,
+  which the reviewer judges. A line citation you edit, or one in a comment
+  or paragraph you rewrite, is converted; the rest stay until then, counted
+  in `tools/repo_shape_kernel_citations.txt`, a list that only shrinks.
 
 **Durable text that cites this repository cites a path and a symbol, never a
 line number.** russ, 2026-11-01: "Is the file:line citation requirement
@@ -1623,11 +1629,9 @@ file:function instead? Up to you." Main decided:
    heading. Lines in this repository move with every edit and rebase, so a
    cited line goes stale at the next merge.
 2. An external source at an exact immutable pin (libfuse fuse-3.18.2, QEMU at
-   a tag) keeps `path:line` and the version. A kernel citation is the
-   version read and `path:symbol`, with no line (russ, 2026-11-16, relayed
-   by Brooks: "It is kernel-version + file:function."): `fs/ext4/namei.c:ext4_rename` (Linux
-   v6.18.59); see [how to cite the
-   kernel](/docs/rules/style/kernel-citation-form.md).
+   a tag, its version written `QEMU vX.Y` after the citation) keeps
+   `path:line` and the version. A kernel citation has no line: see [how to
+   cite the kernel](/docs/rules/style/kernel-citation-form.md).
 3. A review finding and a report describe one commit, so they keep `file:line`.
 
 `tools/agents/research_check.py` checks a research note's `path:symbol`: the
@@ -1647,8 +1651,8 @@ files that hold them are touched, not in a sweep.
   17.6 style review).
   `tools/repo_shape.py` refuses a comment block of more than ten lines
   directly above code (more than 20 when most of its lines hold a
-  `path:line` citation or a kernel `path:symbol` one; a line-1 `#!` line and an `SPDX-License-Identifier`
-  line do not count), except the blocks counted in
+  `path:line` citation or a kernel `path:symbol` one; a line-1 `#!` line and
+  an `SPDX-License-Identifier` line do not count), except the blocks counted in
   `tools/repo_shape_comment_blocks.txt`, a list that only shrinks. It reads
   the comments of `.c`, `.cc`, `.h`, `.py`, `.sh` and `.bzl` files and BUILD
   files; a `.tla` comment is not scanned.

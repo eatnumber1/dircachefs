@@ -32,7 +32,6 @@ dcfs/syscalls_test.cc 3
 dcfs/testonly/backing_fixture.h 2
 dcfs/testonly/hypervisor.h 1
 dcfs/testonly/thread_without_cap_fsetid.h 1
-docs/maintainability.md 1
 docs/plan/history.md 2
 docs/plan/log.md 10
 docs/plan/notes/25.79-survey-2026-10-24.md 1

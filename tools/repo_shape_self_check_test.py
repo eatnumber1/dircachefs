@@ -4284,7 +4284,8 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
             "path on a developer's machine, 0 known "
             "(the list tools/repo_shape_kernel_citations.txt does not grow); "
             "fix: cite path:symbol and the kernel version (Linux vX.Y.Z), "
-            "no line; never a host path; "
+            "no line; never a host path; a QEMU line citation is followed "
+            "by its version, written QEMU vX.Y; "
             "see docs/rules/style/kernel-citation-form.md"]),
                          (code, out.splitlines()))
 

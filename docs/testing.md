@@ -82,7 +82,9 @@ attributes, inode numbers), the same incremental shape (a listing streams
 pages), the same interruptibility, and no stronger or weaker guarantees. This
 gives the testing a concrete oracle: the backing filesystem itself, run
 without dcfs. Where a claim about the backing, the kernel or POSIX is made, it
-cites its source (a man page, POSIX text, or `path:line (Linux v7.3-rc7)`),
+cites its source (a man page, POSIX text, or the kernel's
+`path:symbol (Linux v7.3-rc7)`, [how to cite the
+kernel](/docs/rules/style/kernel-citation-form.md)),
 and where it can be measured a native differential test backs it
 (`AGENTS.md`).
 
@@ -712,8 +714,10 @@ sanitizers (shards are incompatible with them; a curated subset is step
 
 **Kernel facts** (`test/qemu/guest/kernel_facts_test.cc`, fifteen tests, ext4,
 xfs and btrfs, `manual`, run weekly by the `noisy` job). Each pins a fact about
-the kernel that dcfs relies on, with its citation in `path:line (Linux
-v7.3-rc7)` form, and fails when the kernel stops doing it. Today they pin three
+the kernel that dcfs relies on, with its citation (by line today, converted
+to `path:symbol (Linux v7.3-rc7)` as each is touched: [how to cite the
+kernel](/docs/rules/style/kernel-citation-form.md)), and fails when the
+kernel stops doing it. Today they pin three
 areas: `O_DIRECT` through passthrough, inotify, and the rules dcfs's own
 removal of setuid, setgid and file capabilities follows (step 17.2e: whom a
 write, truncate, fallocate, copy_file_range or chown clears them for,

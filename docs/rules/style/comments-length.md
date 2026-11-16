@@ -25,8 +25,8 @@ that version once in its header (orchestrator ruling, 2026-10-18, from the
 17.6 style review).
 `tools/repo_shape.py` refuses a comment block of more than ten lines
 directly above code (more than 20 when most of its lines hold a
-`path:line` citation or a kernel `path:symbol` one; a line-1 `#!` line and an `SPDX-License-Identifier`
-line do not count), except the blocks counted in
+`path:line` citation or a kernel `path:symbol` one; a line-1 `#!` line and
+an `SPDX-License-Identifier` line do not count), except the blocks counted in
 `tools/repo_shape_comment_blocks.txt`, a list that only shrinks. It reads
 the comments of `.c`, `.cc`, `.h`, `.py`, `.sh` and `.bzl` files and BUILD
 files; a `.tla` comment is not scanned.

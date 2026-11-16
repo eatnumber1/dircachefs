@@ -749,14 +749,16 @@ weight the review of risky code. The dead-code category (5) is why a
   (style 7).
 - **Contracts cite their source where they are written.** A claim about what
   the backing, the kernel or POSIX promises cites POSIX text, a man page, or
-  the kernel code path. A kernel citation gives the path, the line and the
-  kernel version once per comment: `fs/ext4/namei.c:1768 (Linux v7.3-rc4)`;
-  never a host path (style 1.9). A native differential test (the same
-  operation with dcfs out of the loop) backs a claim wherever one can be
-  measured. The kernel source is pinned (`third_party/linux`), so a citation
-  can be checked against that tag, but **a checker for citations does not
-  exist**: wrong line numbers were found by reviewers in steps 22.5, 17.6 and
-  25.28b, and a checker is an item of step 25.39.
+  the kernel code path. A kernel citation gives the path, the symbol and the
+  kernel version once per comment, with no line:
+  `fs/ext4/namei.c:ext4_rename (Linux v7.3-rc4)`; never a host path ([how to
+  cite the kernel](/docs/rules/style/kernel-citation-form.md)). A native
+  differential test (the same operation with dcfs out of the loop) backs a
+  claim wherever one can be measured. The kernel source is pinned
+  (`third_party/linux`), so a citation can be checked against that tag, but **a
+  checker for citations does not exist**: wrong line numbers were found by
+  reviewers in steps 22.5, 17.6 and 25.28b, and a checker is an item of step
+  25.39.
 - **The style guides are pinned.** Google's C++, Python, Shell and Markdown
   guides are rendered locally by `bazel build
   //third_party/google_styleguide:guides` (step 25.29), and the Abseil Tips of
