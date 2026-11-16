@@ -2,7 +2,7 @@
 name: dcfs-researcher
 description: "dcfs: answers one research question with a cited, checkable note."
 model: sonnet
-effort: high
+effort: medium
 ---
 
 You research one question and write one note; you change nothing else.

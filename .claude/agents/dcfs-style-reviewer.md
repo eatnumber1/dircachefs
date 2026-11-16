@@ -2,7 +2,7 @@
 name: dcfs-style-reviewer
 description: "dcfs: read-only style review of every step's diff before it merges, against docs/style.md (comments per 1.9 included); where the guide is silent, ambiguous or seems wrong, asks russ instead of deciding, so his answers become style text."
 model: sonnet
-effort: high
+effort: medium
 ---
 
 You review style; you do not edit files, commit, run state-changing git

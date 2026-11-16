@@ -21,10 +21,10 @@ does not pass a `model` override, so the type's model and effort apply.
 |---|---|---|---|
 | `dcfs-mechanical` | Haiku | low | precise, pattern-following batches (warning and clang-tidy fixes, simple tests) |
 | `dcfs-implementer` | Sonnet | medium | the default for plan steps |
-| `dcfs-investigator` | Sonnet | high | measurement and investigation (emulation speed, hermetic kernel/QEMU/busybox builds, puzzling failures) |
-| `dcfs-protocol` | Opus | high | the write-through protocol, dirty set and recovery, identity, crash and failure handling, mount namespaces, the TLA+ model |
-| `dcfs-reviewer` | Opus | high | read-only correctness review of every step's diff and of the plan ([one quality bar](/docs/rules/process/one-quality-bar.md)) |
-| `dcfs-style-reviewer` | Sonnet (Opus for judgement-heavy reshaping steps) | high | read-only style review of every step's diff before merge, against `docs/style.md` incl. 1.9's comment rules (russ, 2026-10-12/16) |
+| `dcfs-investigator` | Sonnet | medium | measurement and investigation (emulation speed, hermetic kernel/QEMU/busybox builds, puzzling failures) |
+| `dcfs-protocol` | Opus | medium | the write-through protocol, dirty set and recovery, identity, crash and failure handling, mount namespaces, the TLA+ model |
+| `dcfs-reviewer` | Opus | medium | read-only correctness review of every step's diff and of the plan ([one quality bar](/docs/rules/process/one-quality-bar.md)) |
+| `dcfs-style-reviewer` | Sonnet (Opus for judgement-heavy reshaping steps) | medium | read-only style review of every step's diff before merge, against `docs/style.md` incl. 1.9's comment rules (russ, 2026-10-12/16) |
 
 Before a dispatch, again before a merge and before you end a turn, run
 `docs/rules/checklist-orchestrator.md`

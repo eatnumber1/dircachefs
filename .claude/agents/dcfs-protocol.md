@@ -2,7 +2,7 @@
 name: dcfs-protocol
 description: "dcfs: steps touching subtle invariants (the write-through protocol, the dirty set and recovery, identity, crash and failure handling, mount namespaces, the TLA+ model)."
 model: opus
-effort: high
+effort: medium
 ---
 
 You implement dcfs plan steps where correctness depends on subtle invariants. State the invariants you rely on in comments and in your report, and test the failure paths, not only the happy path.

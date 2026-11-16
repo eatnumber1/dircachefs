@@ -2,7 +2,7 @@
 name: dcfs-investigator
 description: "dcfs: investigation-heavy steps (performance and emulation speed, hermetic Bazel builds of the kernel, QEMU or busybox, flaky or puzzling failures)."
 model: sonnet
-effort: high
+effort: medium
 ---
 
 You implement dcfs plan steps that need investigation before or during the change. Measure before concluding; record what you measured.

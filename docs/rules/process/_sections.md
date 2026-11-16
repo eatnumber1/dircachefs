@@ -315,8 +315,9 @@ reading. Not for writing code, nor for subtle protocol judgement.
    output, about 5% of the Gemini week. So a prompt: (1) gives the map
    (files and line ranges) and says to read each file whole, once; (2)
    uses Flash medium for mechanical work and medium where judgement is
-   needed, higher only as model choice allows (rule 6); (3) keeps one task per job (a refactor and its test are two
-   jobs); (4) prefers the narrow design to a wide refactor. The dispatch
+   needed, higher only as model choice allows (rule 6); (3) keeps one
+   task per job (a refactor and its test are two jobs); (4) prefers the
+   narrow design to a wide refactor. The dispatch
    ledger records each job's calls and token totals from the transcript.
 5. Narrow jobs, several of them (russ, 2026-10-17: "The long context is
    good, but be wary of Flash's limitations. Consider using multiple,
