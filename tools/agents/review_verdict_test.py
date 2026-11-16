@@ -2375,7 +2375,7 @@ class NextTest(Repo):
         self.say(STYLE, "MERGE", self.first)
 
         self.assertEqual(self.next_lines(), [
-            "FIX dcfs-reviewer: author fixes first",
+            "FIX dcfs-reviewer: author fixes or answers first",
             "HOLD dcfs-style-reviewer: MERGE on %s, waits for "
             "dcfs-reviewer" % self.first[:12]])
 
@@ -2416,7 +2416,7 @@ class NextTest(Repo):
         self.say(STYLE, "MERGE")
 
         self.assertEqual(self.next_lines(), [
-            "FIX dcfs-reviewer: author fixes first",
+            "FIX dcfs-reviewer: author fixes or answers first",
             "DONE dcfs-style-reviewer"])
 
     def test_a_fact_checker_is_a_seat_only_when_it_has_a_record(self):
@@ -2728,6 +2728,38 @@ class RecordRunTest(Repo):
             note, {"commit": self.second, "tree": self.tree,
                    "role": REVIEWER,
                    "model": "max-claude-opus-5-5-high"})
+
+    def test_note_run_refuses_a_seat_held_after_its_merge(self):
+        # russ's rule (review-seat-scheduling.md): a seat that said MERGE is
+        # sent nothing until the others say MERGE, so its run is not noted.
+        self.recorded(commit_id=self.first, role=REVIEWER, model=OPUS,
+                      verdict="MERGE", round_number="1")
+        directory = os.path.join(os.path.dirname(self.dashboard), "noted")
+        os.makedirs(directory)
+
+        code, _, err = self.run_main([
+            "note-run", "--run", directory, "--repo", self.repo,
+            "--main", "main", "--commit", "HEAD", "--role", REVIEWER,
+            "--model", OPUS])
+
+        self.assertEqual(code, 1)
+        self.assertIn("is held until", err)
+        self.assertIn("dcfs-style-reviewer", err)
+        self.assertEqual(os.listdir(directory), [])
+
+    def test_note_run_notes_a_seat_the_others_wait_for(self):
+        self.recorded(commit_id=self.first, role=REVIEWER, model=OPUS,
+                      verdict="MERGE", round_number="1")
+        directory = os.path.join(os.path.dirname(self.dashboard), "noted")
+        os.makedirs(directory)
+
+        code, _, err = self.run_main([
+            "note-run", "--run", directory, "--repo", self.repo,
+            "--main", "main", "--commit", "HEAD", "--role", STYLE,
+            "--model", "claude-haiku-5-5"])
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(os.listdir(directory), [review_verdict.RUN_NOTE])
 
     def test_note_run_of_no_commit_writes_nothing(self):
         directory = os.path.join(os.path.dirname(self.dashboard), "noted")

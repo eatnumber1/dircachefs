@@ -1362,7 +1362,7 @@ def cmd_next(args, environ, stdout, stderr):
             lines.append("HOLD %s: MERGE on %s, waits for %s" % (
                 role, commit[:12], ", ".join(waiting)))
         elif state == FIX:
-            lines.append("FIX %s: author fixes first" % role)
+            lines.append("FIX %s: author fixes or answers first" % role)
         else:
             lines.append("%s %s" % (state, role))
 
@@ -1446,9 +1446,36 @@ def report_verdict(text):
     return found.group(1)
 
 
-def cmd_note_run(args, stderr):
+def held_problem(repo, directory, commit, role, main):
+    """Why a run of `role` on `commit` must not start, or None: the seat
+    said MERGE and is held while another seat awaits a first look or a fix
+    (review-seat-scheduling.md). Only that case refuses: any other state,
+    and a range `next` cannot read, leaves note-run as it was, since a
+    run may read a commit that is on main or on no branch."""
+    full = resolve(repo, commit, "commit")
+    if full is None:
+        return None
+    try:
+        states, waiting = seat_states(repo, directory, full, main)
+    except RecordError:
+        return None
+    for seat, state, found in states:
+        if seat == role and state == HOLD:
+            return ("%s said MERGE on %s and is held until %s say MERGE: "
+                    "send it nothing (%s)" % (
+                        role, found[:12], ", ".join(waiting),
+                        "docs/rules/process/review-seat-scheduling.md"))
+    return None
+
+
+def cmd_note_run(args, environ, stderr):
     repo = checkout_of(args.repo, stderr)
     if repo is None:
+        return 1
+    held = held_problem(repo, premerge.dashboard_dir(environ), args.commit,
+                        args.role, args.main)
+    if held is not None:
+        stderr.write("review_verdict: %s\n" % held)
         return 1
     try:
         write_run_note(args.run, repo, args.commit, args.role, args.model)
@@ -1569,7 +1596,7 @@ def main(argv, environ=None, stdout=sys.stdout, stderr=sys.stderr,
     for command in (record, run, note, show, next_seats):
         command.add_argument("--repo", default=None,
                              help="the checkout (default: the current one)")
-    for command in (record, run, show, next_seats):
+    for command in (record, run, note, show, next_seats):
         command.add_argument("--main", default=DEFAULT_MAIN,
                              help="the branch the step merges into "
                              "(default: %s)" % DEFAULT_MAIN)
@@ -1579,7 +1606,7 @@ def main(argv, environ=None, stdout=sys.stdout, stderr=sys.stderr,
     if args.command == "next":
         return cmd_next(args, environ, stdout, stderr)
     if args.command == "note-run":
-        return cmd_note_run(args, stderr)
+        return cmd_note_run(args, environ, stderr)
     if args.command == "record-run":
         return cmd_record_run(args, environ, stdout, stderr, now)
     return cmd_show(args, environ, stdout, stderr)

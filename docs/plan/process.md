@@ -455,7 +455,9 @@ history checks was revisited.
       paraphrased and never written before he answers; a worker or subagent
       never writes one, and a reviewer treats a line it cannot trace to his
       message as a finding.
-   4d. (russ, 2026-11-16: "when doing reviews after a reviewer says MERGE stop
+   4d. (russ, 2026-11-16, answering "No" to whether an outage fix may
+      land on its first correctness MERGE with style folded after: "when doing
+      reviews after a reviewer says MERGE stop
       sending to that reviewer until all others say MERGE. Then do another
       round with the reviewers that didn't see the latest code yet. That
       should stop Opus repeating themselves".) Seats and states (the
@@ -478,8 +480,10 @@ history checks was revisited.
         check (`judge`) passes the tip, and `NO MERGE: <its reason>` if not
         (a deciding MERGE below the review bar, a NITS-FIXED that does not
         stand): DONE is the seat's, not land's.
-      - `FIX role: author fixes first`: its latest verdict on TIP's tree is
-        FIX or BLOCK. Send it nothing; the author fixes.
+      - `FIX role: author fixes or answers first`: its latest verdict on
+        TIP's tree is FIX or BLOCK. Send it nothing until the author has
+        fixed or answered its findings (declined, or a question); a round
+        that reads those answers on the same tree is sent to it.
       - `SEND role`: it has no verdict, or its latest verdict is FIX or BLOCK
         on an older tree (the fix is not yet read), or its latest verdict
         passes (`review_verdict.PASSING`) on an older tree and no other seat
@@ -493,9 +497,11 @@ history checks was revisited.
 
       Applying it (Main's ruling, 2026-11-16, row F1023: not russ's words) is
       the duty of whoever sends review rounds, Main or a foreman: run `next`
-      before every review round, and send a round to the SEND seats only.
-      Until a tool sends rounds from the seat states (F1023, F187), it is a
-      step of that routine.
+      before every round, and send nothing to a seat it lists as HOLD or FIX;
+      a seat it lists as SEND gets the round, and a reviewer it does not list
+      (a first fact check, a rules review) is sent as its own rule says.
+      `review_verdict.py note-run` refuses a run of a seat that `next` lists as
+      HOLD, so a launcher that notes its runs cannot repeat a MERGE seat.
 
       Why: a seat that already said MERGE and is sent the branch again
       repeats itself, spending a round and a model's tokens on a decision it
@@ -967,10 +973,11 @@ from the orchestrator on 2026-10-31).
   It leaves definitions, cases and semantics to the rule file and to the tool's
   tests. A review of a diff that only adds or changes rows judges a pointer row
   against that scope. A finding that asks the row for detail its home carries is
-  answered as declined, with the home's file:line; one that finds the home lacks
-  the detail is filed as a followups row against the home. The quality bar is
+  answered as declined, with the home's file:line; one that finds the home
+  lacks the detail is about a file outside the diff and is filed as a followups
+  row against the home. The quality bar is
   [one quality bar](/docs/rules/process/one-quality-bar.md), unchanged: every
-  other finding still blocks
+  finding against the diff blocks
   ([every finding blocks](/docs/rules/process/every-finding-blocks.md)), and a
   pointer row that omits its source words, its date or its home is a finding. A
   brief for a row-only review cites this rule and restates none of it.

@@ -1,7 +1,7 @@
 ---
 id: rule-review-seat-scheduling
 kind: local
-mechanized: none
+mechanized: //tools/agents:review_verdict_test
 audience: [orchestrator]
 strength: rule
 section: review-seat-scheduling
@@ -13,7 +13,9 @@ index_order: 121
 index_text: After a reviewer says MERGE, send it nothing until every other seat has said MERGE, then one more round to the seats that have not read the latest code; `review_verdict.py next --commit TIP` says which (russ, 2026-11-16: "when doing reviews after a reviewer says MERGE stop sending to that reviewer until all others say MERGE").
 ---
 
-   4d. (russ, 2026-11-16: "when doing reviews after a reviewer says MERGE stop
+   4d. (russ, 2026-11-16, answering "No" to whether an outage fix may
+      land on its first correctness MERGE with style folded after: "when doing
+      reviews after a reviewer says MERGE stop
       sending to that reviewer until all others say MERGE. Then do another
       round with the reviewers that didn't see the latest code yet. That
       should stop Opus repeating themselves".) Seats and states (the
@@ -36,8 +38,10 @@ index_text: After a reviewer says MERGE, send it nothing until every other seat 
         check (`judge`) passes the tip, and `NO MERGE: <its reason>` if not
         (a deciding MERGE below the review bar, a NITS-FIXED that does not
         stand): DONE is the seat's, not land's.
-      - `FIX role: author fixes first`: its latest verdict on TIP's tree is
-        FIX or BLOCK. Send it nothing; the author fixes.
+      - `FIX role: author fixes or answers first`: its latest verdict on
+        TIP's tree is FIX or BLOCK. Send it nothing until the author has
+        fixed or answered its findings (declined, or a question); a round
+        that reads those answers on the same tree is sent to it.
       - `SEND role`: it has no verdict, or its latest verdict is FIX or BLOCK
         on an older tree (the fix is not yet read), or its latest verdict
         passes (`review_verdict.PASSING`) on an older tree and no other seat
@@ -51,9 +55,11 @@ index_text: After a reviewer says MERGE, send it nothing until every other seat 
 
       Applying it (Main's ruling, 2026-11-16, row F1023: not russ's words) is
       the duty of whoever sends review rounds, Main or a foreman: run `next`
-      before every review round, and send a round to the SEND seats only.
-      Until a tool sends rounds from the seat states (F1023, F187), it is a
-      step of that routine.
+      before every round, and send nothing to a seat it lists as HOLD or FIX;
+      a seat it lists as SEND gets the round, and a reviewer it does not list
+      (a first fact check, a rules review) is sent as its own rule says.
+      `review_verdict.py note-run` refuses a run of a seat that `next` lists as
+      HOLD, so a launcher that notes its runs cannot repeat a MERGE seat.
 
       Why: a seat that already said MERGE and is sent the branch again
       repeats itself, spending a round and a model's tokens on a decision it

@@ -21,10 +21,11 @@ date, its home (the rule file or tool that carries it) and the tool it names.
 It leaves definitions, cases and semantics to the rule file and to the tool's
 tests. A review of a diff that only adds or changes rows judges a pointer row
 against that scope. A finding that asks the row for detail its home carries is
-answered as declined, with the home's file:line; one that finds the home lacks
-the detail is filed as a followups row against the home. The quality bar is
+answered as declined, with the home's file:line; one that finds the home
+lacks the detail is about a file outside the diff and is filed as a followups
+row against the home. The quality bar is
 [one quality bar](/docs/rules/process/one-quality-bar.md), unchanged: every
-other finding still blocks
+finding against the diff blocks
 ([every finding blocks](/docs/rules/process/every-finding-blocks.md)), and a
 pointer row that omits its source words, its date or its home is a finding. A
 brief for a row-only review cites this rule and restates none of it.

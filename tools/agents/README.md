@@ -1888,10 +1888,10 @@ refusal, exit 1.
 line per review seat (`dcfs-reviewer`, `dcfs-style-reviewer`, and
 `dcfs-fact-checker` once it has a record on the branch): `SEND ROLE`,
 `HOLD ROLE: MERGE on COMMIT, waits for ROLES`, `DONE ROLE` or
-`FIX ROLE: author fixes first`, and, when every seat is DONE, a last line
-`MAY MERGE`, or `NO MERGE: <why>` when land's check refuses the tip.
+`FIX ROLE: author fixes or answers first`, and, when every seat is DONE, a
+last line `MAY MERGE`, or `NO MERGE: <why>` when land's check refuses the tip.
 A foreman runs it before each review round and sends the round to the
-`SEND` seats only
+`SEND` seats only; `note-run` refuses a run of a seat listed as `HOLD`
 ([review-seat-scheduling](../../docs/rules/process/review-seat-scheduling.md)
 has the cases).
 
