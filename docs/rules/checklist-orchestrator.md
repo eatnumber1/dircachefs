@@ -19,8 +19,7 @@ identify subjects still awaiting a rule file, not additional ratified rules.
    [live quota](/docs/rules/process/live-quota-readings.md),
    [non-perishable credits](/docs/rules/process/non-perishable-credits.md),
    [spend perishable quota](/docs/rules/process/spend-perishable-quota.md),
-   [concurrency](/docs/rules/process/parallelism-and-budget.md),
-   [NVIDIA serialization, F161](/docs/plan/followups/F161.tsv)
+   [concurrency](/docs/rules/process/parallelism-and-budget.md)
 5. Does the brief carry the worker's lane and completion instructions?
    [dispatch](/docs/rules/process/dispatch-prompt.md),
    [lane](/docs/rules/process/stay-in-lane.md),

@@ -604,23 +604,6 @@ class GuardTest(unittest.TestCase):
     def test_max_stops_at_the_account_ceiling(self):
         self.assertIn("ceiling 90", self.max_guard(90, 90, start=89)("s01"))
 
-    def test_nvidia_refuses_while_another_nvidia_job_runs(self):
-        self.assertIsNotNone(screen_driver.nvidia_busy(
-            {7: "foreman.py x --model nvidia/z-ai/glm-5.3-flash"}, {1}))
-        self.assertIsNone(screen_driver.nvidia_busy(
-            {7: "foreman.py x --model yubaba/qwen"}, {1}))
-
-    def test_nvidia_never_counts_the_driver_or_its_ancestors(self):
-        # The driver's own command line holds --flags '--model nvidia/...'.
-        procs = {7: "screen_driver.py --flags --model nvidia/m",
-                 3: "bash -c screen_driver.py --flags --model nvidia/m"}
-        self.assertIsNone(screen_driver.nvidia_busy(procs, {7, 3}))
-
-    def test_the_ancestors_run_from_a_pid_to_init(self):
-        parents = {9: 7, 7: 3, 3: 1, 1: 0}
-        self.assertEqual(screen_driver.ancestors(9, parents.get),
-                         {9, 7, 3, 1})
-
 
 class ArgsTest(unittest.TestCase):
 

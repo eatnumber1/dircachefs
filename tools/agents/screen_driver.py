@@ -917,38 +917,6 @@ def minimax_guard(read_meter, stop_pct):
     return guard
 
 
-def nvidia_busy(cmdlines, own):
-    """Why an NVIDIA launch must wait (one job at a time, F161), else
-    None. `cmdlines` maps pids to command lines; the pids in `own` (the
-    driver and its ancestors, whose own lines may hold --flags '--model
-    nvidia/...') are never counted."""
-    for pid, args in cmdlines.items():
-        if pid not in own and "--model nvidia/" in args:
-            return f"an NVIDIA job is running: {args[:120]}"
-    return None
-
-
-def ancestors(pid, parent_of):
-    """`pid` and its ancestors, by `parent_of` (pid to parent pid)."""
-    seen = set()
-    while pid and pid not in seen:
-        seen.add(pid)
-        pid = parent_of(pid)
-    return seen
-
-
-def _parent(pid):
-    """The parent pid from /proc/PID/stat (proc(5)), else None."""
-    try:
-        with open(f"/proc/{pid}/stat", encoding="utf-8",
-                  errors="replace") as f:
-            # The command name may hold spaces and parentheses; the fields
-            # after its last ")" are state, then ppid.
-            return int(f.read().rsplit(")", 1)[1].split()[1])
-    except (OSError, IndexError, ValueError):
-        return None
-
-
 def percent_guard(label, read_meter, line, stop_pct, inclusive=True):
     """Stops when the meter's `line` is at (or past) stop_pct used."""
     def guard(unit):
@@ -974,20 +942,6 @@ def _command(argv, timeout):
         except (OSError, subprocess.TimeoutExpired):
             return ""
     return read
-
-
-def _cmdlines():
-    """Every process's command line, by pid (proc(5), /proc/PID/cmdline)."""
-    lines = {}
-    for pid in os.listdir("/proc"):
-        if pid.isdigit():
-            try:
-                with open(f"/proc/{pid}/cmdline", "rb") as f:
-                    lines[int(pid)] = f.read().replace(b"\0", b" ").decode(
-                        errors="replace")
-            except OSError:
-                pass
-    return lines
 
 
 # A `model_chain.py show` line of a marked entry (cmd_show, describe_mark):
@@ -1111,9 +1065,6 @@ def production_guards(entry, tools, top, args):
         guards.append(exhausted_guard(_command(
             py + [os.path.join(agents, "model_chain.py"), "show"], 60),
             entry))
-    if provider == "nvidia":
-        own = ancestors(os.getpid(), _parent)
-        guards.append(lambda unit: nvidia_busy(_cmdlines(), own))
     if provider == "deepseek":
         guards.append(deepseek_guard(
             lambda: subprocess.run(py + ["-c", DEEPSEEK_BALANCE],

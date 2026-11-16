@@ -6284,8 +6284,6 @@ Before each unit, the guards for the entry's provider are checked, and the
 first one that refuses stops the run:
 
 - `model_chain` has marked the entry or its provider exhausted.
-- `nvidia/`: another NVIDIA job is running, not counting the driver and
-  its ancestors.
 - `deepseek/`: the batch has spent `--balance-cap` dollars counted from
   `--balance-start`, or the balance is under $0.50.
 - `cloudflare-workers-ai/`: the daily use has reached `--cf-stop-pct`.
