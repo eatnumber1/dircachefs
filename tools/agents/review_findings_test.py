@@ -291,7 +291,7 @@ class ReviewFindingsTest(unittest.TestCase):
     exit_code, rows = self._add_block(
         "blocker | correctness | | a.py:117 | the forwarder is\n"
         "       left up | no | open\n"
-        "remark | docs | | b.md:1 | stale | no | open\n")
+        "remark | docs | | b.md:1 | stale | no | noted\n")
     self.assertEqual(exit_code, 0)
     self.assertEqual([r[4] for r in rows],
                      ["the forwarder is left up", "stale"])
@@ -300,7 +300,7 @@ class ReviewFindingsTest(unittest.TestCase):
     # A finding with all seven fields is closed: an indented line after it
     # is no part of its outcome, and fails as a line of its own.
     exit_code, rows = self._add_block(
-        "remark | docs | | b.md:1 | stale | no | open\n"
+        "remark | docs | | b.md:1 | stale | no | noted\n"
         "   (see also c.md)\n")
     self.assertEqual(exit_code, 1)
     self.assertEqual(rows, [])
@@ -326,7 +326,7 @@ class ReviewFindingsTest(unittest.TestCase):
   def test_add_splits_a_bare_bar_on_a_line_with_an_empty_field(self):
     # "| |" makes every "|" a split, so "a|b" is two fields: eight in all.
     exit_code, rows = self._add_block(
-        "remark | docs | | b.md:1 | a|b | no | open\n")
+        "remark | docs | | b.md:1 | a|b | no | noted\n")
     self.assertEqual(exit_code, 1)
     self.assertEqual(rows, [])
 
@@ -335,7 +335,7 @@ class ReviewFindingsTest(unittest.TestCase):
     exit_code = review_findings.main(
         ["add", "--step", "F847", "--round", "1", "--reviewer", "rev",
          "--date", "2026-11-11", "--repo", self.repo_dir],
-        stdin=io.StringIO("remark | docs | | b.md:1 | stale | no | open | x\n"),
+        stdin=io.StringIO("remark | docs | | b.md:1 | stale | no | noted | x\n"),
         stdout=io.StringIO(), stderr=stderr)
     self.assertEqual(exit_code, 1)
     self.assertIn("got 8", stderr.getvalue())
@@ -564,9 +564,18 @@ class AddGrammarTest(unittest.TestCase):
     def test_add_takes_a_remark(self):
         # A remark is recorded as one; a finding as blocker (F903).
         exit_code, rows, _ = self.add(
-            "remark | naming | | a.py:3 | a long name | no | open\n")
+            "remark | naming | | a.py:3 | a long name | no | noted\n")
         self.assertEqual(exit_code, 0)
         self.assertEqual(rows[0][0], "remark")
+
+    def test_add_refuses_a_remark_row_not_noted(self):
+        # A remark's outcome is known when it is recorded: noted.
+        exit_code, rows, err = self.add(
+            "remark | naming | | a.py:3 | a long name | no | open\n")
+        self.assertNotEqual(exit_code, 0)
+        self.assertEqual(rows, [])
+        self.assertIn("a remark is recorded as noted", err)
+        self.assertIn("'open'", err)
 
     def test_add_refuses_a_should_row(self):
         # should and nit are grades of rows recorded before F875.
