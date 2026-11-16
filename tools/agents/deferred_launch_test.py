@@ -781,10 +781,6 @@ class IdlePoolTest(unittest.TestCase):
                 BNOW - 300)
         return ident
 
-    def state(self, keys, now):
-        return deferred_launch.bucket_state(
-            keys, IDLE_POOLS, self.history, self.ledger, now)
-
     def idle(self, now=BNOW + 10, pools=IDLE_POOLS, running=()):
         def state(keys, at):
             return deferred_launch.bucket_state(

@@ -12,7 +12,7 @@ russ corrected the second (2026-11-15 ~17:40 PST, relayed in Main 516):
 as such. As stated it has issues (spend can overrun if some work is
 slower than planned and others wake). I'm just saying that with quota
 planning there needs to be a way that agents wake according to plan plus
-reality.
+reality."
 
 ## Rulings (Main 514)
 

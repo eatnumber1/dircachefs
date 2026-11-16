@@ -142,9 +142,9 @@ def blocked_launches(records, pools_of_model, blocking, measurements, now,
         argv = rec.get("argv") or []
         work = read_claims((rec.get("env") or {}).get(
             "DCFS_WORK_CLAIMS") or "[]")
-        _, _, live = inherited({"work_claims": work}, now)
-        rank = (min(claim["priority"] for claim in live) if live
-                else rank_of(rec))
+        rank, _, live = inherited({"work_claims": work}, now)
+        if not live:
+            rank = rank_of(rec)
         for entry in rec.get("entries") or ():
             mark = blocking(entry, now, "--deciding-review" in argv)
             if mark is None or mark[1].get("until") is None:

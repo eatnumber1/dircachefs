@@ -383,7 +383,7 @@ def idle_episode(view, now, freed=None):
         ramp, reading[1])
 
 
-def idle_pools(dir_, now, pools, state, tell, running=()):
+def idle_pools(dir_, now, pools, state, tell, running=(), err=None):
     """Tells of the idle pools that refused records wait for (F971; russ's
     gap at 15:4x PST, 2026-11-15) and returns [(id, pool, message)]. A
     record waits when its `not_before` has passed, no sweep is trying it
@@ -395,7 +395,8 @@ def idle_pools(dir_, now, pools, state, tell, running=()):
     first of its buckets (record_buckets) that idle_episode finds idle,
     its launcher is told through `tell`, once
     per record and episode; a record with no notify command has no
-    owner, and its message is for Main (Main 514). The [pool, episode]
+    owner, and its message is for Main (Main 514), said on `err` when
+    given. The [pool, episode]
     pairs told are kept in IDLE_TOLD, for the records that still wait."""
     path = os.path.join(dir_, IDLE_TOLD)
     try:
@@ -425,7 +426,7 @@ def idle_pools(dir_, now, pools, state, tell, running=()):
             if rec["id"] in told}
     result = []
     for rec in records:
-        if (rec.get("not_before") and now < rec["not_before"]
+        if ((rec.get("not_before") and now < rec["not_before"])
                 or now - rec.get("tried_at", -CLAIM_SECONDS) < CLAIM_SECONDS
                 or "checked" not in rec):
             continue
@@ -443,6 +444,9 @@ def idle_pools(dir_, now, pools, state, tell, running=()):
                                       rec.get("reason", "")))
             if rec.get("notify"):
                 tell(rec, message)
+            elif err is not None:
+                print("deferred_launch: for Main, no owner known: "
+                      + message, file=err)
             kept.setdefault(rec["id"], []).append([name, episode])
             result.append((rec["id"], name, message))
             break
@@ -523,13 +527,9 @@ def main(argv=None, out=sys.stdout, err=sys.stderr, clock=time.time,
     pools, state = inputs
     told = tell or tell_launcher
     running = _admission().running_models(proc_root, {os.getpid()})
-    for ident, name, message in idle_pools(dir_, clock(), pools, state,
-                                           told, running):
+    for ident, name, _ in idle_pools(dir_, clock(), pools, state, told,
+                                     running, err=err):
         print("%s\tidle %s" % (ident, name), file=out)
-        if not any(rec["id"] == ident and rec.get("notify")
-                   for rec in load(dir_)):
-            print("deferred_launch: for Main, no owner known: " + message,
-                  file=err)
     for ident, what in sweep(dir_, clock(), chain_entry_gone(args.chains),
                              start or start_again, told,
                              pools=pools, state=state):
