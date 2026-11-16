@@ -822,12 +822,16 @@ clears the row on F's fsync alone and violates `CrashSafe`: after F's
 create, a client's `FSYNC` of F, or (its second configuration) a
 periodic point on arm A whose fsync of D fails while its fsync of F
 succeeds. Conversely, a step that persists D's entry naming F persists F
-as its create left it (`ForceKinds`: ext4's, xfs's and btrfs's create is
-one transaction, and btrfs's fsync of D logs the inode each new entry of
-D's names, so arm C's commit and btrfs's fsync of D keep it too; the
-premise covers every regime but `"seq"`, where a barrier persists all
-before it), so a fill after D's fsync records attributes that are
-durable. `MC_sync_ext4_a_keep_born.cfg`, `MC_sync_ext4_a_fsync_born.cfg`
+no older than its create left it (`ForceKinds`: ext4's, xfs's and
+btrfs's create is one transaction, and btrfs's fsync of D logs the inode
+each new entry of D's names, so arm C's commit and btrfs's fsync of D
+keep F no older than that too; the premise covers every regime but
+`"seq"`, where a barrier persists all before it), so a fill after D's
+fsync records attributes that are durable. btrfs's F may mix the
+create's size with later attributes; `ForceKinds` keeps every state from
+`born` to `bCur` as a crash result, so `FileOK` rejects such a mixed F
+only where it rejects `born` or `bCur`, and the model's crash results
+cover btrfs's. `MC_sync_ext4_a_keep_born.cfg`, `MC_sync_ext4_a_fsync_born.cfg`
 and `MC_sync_btrfs_c_keep_born.cfg` check born-dirty create with the
 arms.
 

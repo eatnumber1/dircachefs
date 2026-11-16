@@ -594,9 +594,13 @@ Squash(s) ==
 \* and its other attributes as they are now, no older than the create's.
 \* Arm C's commit persists the create's whole transaction. So the premise
 \* covers every regime but "seq": a step that persists F's name persists
-\* F as its create left it (`born`, the first state of the sequence with
-\* F), so no state keeps F's name without F's attributes (step 25.28f: a
-\* fill after D's fsync records them as durable).
+\* F no older than its create left it (`born`, the first state of the
+\* sequence with F), so no state keeps F's name without F's attributes
+\* (step 25.28f: a fill after D's fsync records them as durable). btrfs's
+\* F may mix the create's size with later attributes; ForceKinds keeps
+\* every state from `born` to bCur as a crash result, so FileOK rejects
+\* such a mixed F only where it rejects `born` or bCur, and the model's
+\* crash results cover btrfs's.
 ForceKinds(dm, em, fa, objs) ==
     LET born == CHOOSE i \in 1..Len(bSeq) :
                   bSeq[i].fn /\ \A j \in 1..(i - 1) : ~bSeq[j].fn
