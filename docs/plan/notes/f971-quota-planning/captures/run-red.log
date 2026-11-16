@@ -1,0 +1,168 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=streamed --nocache_test_results //tools/agents:deferred_launch_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-16T02:37:37Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+..................................................EEEEEEEEEE.EEE
+======================================================================
+ERROR: test_a_free_pool_with_no_reading_is_idle_again_after_a_job (__main__.IdlePoolTest.test_a_free_pool_with_no_reading_is_idle_again_after_a_job)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5314/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 829, in test_a_free_pool_with_no_reading_is_idle_again_after_a_job
+    self.idle()
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5314/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 773, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'running'
+
+======================================================================
+ERROR: test_a_free_pool_with_refused_work_waiting_tells_its_owner (__main__.IdlePoolTest.test_a_free_pool_with_refused_work_waiting_tells_its_owner)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5314/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 781, in test_a_free_pool_with_refused_work_waiting_tells_its_owner
+    self.assertEqual([(i, pool) for i, pool, _ in self.idle()],
+                                                  ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5314/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 773, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'running'
+
+======================================================================
+ERROR: test_a_perishable_pool_is_idle_only_in_its_ramp (__main__.IdlePoolTest.test_a_perishable_pool_is_idle_only_in_its_ramp)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5314/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 866, in test_a_perishable_pool_is_idle_only_in_its_ramp
+    self.assertEqual(self.idle(), [])
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5314/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 773, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'running'
+
+======================================================================
+ERROR: test_a_perishable_pool_with_an_open_reservation_is_not_idle (__main__.IdlePoolTest.test_a_perishable_pool_with_an_open_reservation_is_not_idle)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5314/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 859, in test_a_perishable_pool_with_an_open_reservation_is_not_idle
+    self.assertEqual(self.idle(), [])
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5314/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 773, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'running'
+
+======================================================================
+ERROR: test_a_perishable_pool_with_no_ramp_or_no_reading_is_not_idle (__main__.IdlePoolTest.test_a_perishable_pool_with_no_ramp_or_no_reading_is_not_idle)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5314/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 874, in test_a_perishable_pool_with_no_ramp_or_no_reading_is_not_idle
+    self.assertEqual(self.idle(), [])
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5314/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 773, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'running'
+
+======================================================================
+ERROR: test_a_pool_told_once_is_not_told_again_after_another (__main__.IdlePoolTest.test_a_pool_told_once_is_not_told_again_after_another)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5314/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 812, in test_a_pool_told_once_is_not_told_again_after_another
+    self.idle(pools=pools)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5314/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 773, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'running'
+
+======================================================================
+ERROR: test_a_pool_with_a_job_running_on_it_is_not_idle (__main__.IdlePoolTest.test_a_pool_with_a_job_running_on_it_is_not_idle)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5314/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 851, in test_a_pool_with_a_job_running_on_it_is_not_idle
+    self.assertEqual(self.idle(running=[["yubaba/glm-5"]]), [])
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5314/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 773, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'running'
+
+======================================================================
+ERROR: test_a_renewal_starts_a_new_episode (__main__.IdlePoolTest.test_a_renewal_starts_a_new_episode)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5314/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 798, in test_a_renewal_starts_a_new_episode
+    self.idle()
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5314/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 773, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'running'
+
+======================================================================
+ERROR: test_a_spent_pool_is_not_idle (__main__.IdlePoolTest.test_a_spent_pool_is_not_idle)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5314/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 882, in test_a_spent_pool_is_not_idle
+    self.assertEqual(self.idle(), [])
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5314/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 773, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'running'
+
+======================================================================
+ERROR: test_its_owner_is_told_once_per_episode (__main__.IdlePoolTest.test_its_owner_is_told_once_per_episode)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5314/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 790, in test_its_owner_is_told_once_per_episode
+    self.idle()
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5314/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 773, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'running'
+
+======================================================================
+ERROR: test_work_held_until_later_is_not_waiting_yet (__main__.IdlePoolTest.test_work_held_until_later_is_not_waiting_yet)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5314/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 846, in test_work_held_until_later_is_not_waiting_yet
+    self.assertEqual(self.idle(), [])
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5314/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 773, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'running'
+
+======================================================================
+ERROR: test_work_not_refused_yet_or_being_tried_is_left_to_the_sweep (__main__.IdlePoolTest.test_work_not_refused_yet_or_being_tried_is_left_to_the_sweep)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5314/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 842, in test_work_not_refused_yet_or_being_tried_is_left_to_the_sweep
+    self.assertEqual(self.idle(), [])
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5314/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 773, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'running'
+
+======================================================================
+ERROR: test_work_with_no_owner_is_for_main (__main__.IdlePoolTest.test_work_with_no_owner_is_for_main)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5314/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 886, in test_work_with_no_owner_is_for_main
+    [(who, _, message)] = self.idle()
+                          ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5314/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 773, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'running'
+
+----------------------------------------------------------------------
+Ran 64 tests in 0.443s
+
+FAILED (errors=13)
+FAIL: //tools/agents:deferred_launch_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/deferred_launch_test/test.log)
+//tools/agents:deferred_launch_test                                      FAILED in 0.9s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/deferred_launch_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

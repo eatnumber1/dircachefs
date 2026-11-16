@@ -1689,11 +1689,13 @@ Idle pools (F971; russ's gap at 15:4x PST, 2026-11-15): before it tries the
 records, the sweep tells of a pool that waiting work could run on and nothing
 holds (`idle_pools`). A record waits when its `not_before` has passed, no
 sweep is trying it and its last run was refused. Its pool is idle when no
-reservation charged to it is open and no reading before its reset shows it
+foreman job that draws it runs (`/proc`, as `screen_refusal` reads screens),
+no reservation charged to it is open and no reading before its reset shows it
 spent; a free pool (a zero window: Yubaba, NVIDIA, Cloudflare) from its
 renewal, and a perishable one (MiniMax's windows, Main 515) only in its last
 `ramp_hours` before its reset, by a fresh reading. The record's notify
-command is told once per record and episode (a renewal starts another;
+command is told once per record and episode (a renewal, or a job's end,
+starts another;
 `.idle-told.json` in the records' directory), and the sweep prints
 `ID<TAB>idle POOL`. A record with no notify command belongs to Main (Main
 514), but its line goes only to the sweep's stderr, which the refresh unit's

@@ -94,13 +94,15 @@ with its entry and Knuth's notify command; it now records the hold's end as
 `not_before`. Its pools are `record_buckets`', read from its entry, so they
 are not stored twice. The deferred sweep tells of idle pools before it tries
 the records (`deferred_launch.idle_pools`; captures `held-*.log`,
-`idle-*.log`). A pool is free of jobs when no reservation charged to it is
-open. Two gaps wait for Main's rulings (asked after Hamming's Opus seat
-f971a): a waiting turn is not told of (Main 514 named it; leaving it out
-is Erlang's proposal, since its coordinator could not run it and the
-session sweep asks admission again after each refresh), and the line for
-a record with no owner goes to the sweep's stderr only, which does not
-reach Main until F972.
+`idle-*.log`). A pool is busy while a foreman job that draws it runs (read
+from `/proc`, as `screen_refusal` reads screens: admission charges a zero
+window nothing) or a reservation charged to it is open; a free pool's
+episode ends when a job on it ends. Two gaps wait for Main's rulings (asked
+after Hamming's Opus seat f971a): a waiting turn is not told of (Main 514
+named it; leaving it out is Erlang's proposal, since its coordinator could
+not run it and the session sweep asks admission again after each refresh),
+and the line for a record with no owner goes to the sweep's stderr only,
+which does not reach Main until F972.
 
 ## Queued after F971 and F972
 
