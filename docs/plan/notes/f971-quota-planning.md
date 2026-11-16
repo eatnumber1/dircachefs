@@ -85,3 +85,14 @@ spend, and the woken work waits for it instead of overrunning (russ,
 Main 516). F971 models this; F986 designs and builds the wakes after F971
 lands (Main 514's leave: too big for one land with planning, the idle
 event and the pacing switch).
+
+## Queued after F971 and F972
+
+Main 518, low priority, to fold into F869 (mark-metered pools; no row
+file on main yet): NVIDIA's free API documents rate limits, not
+concurrency (https://build.nvidia.com/faq, read by Knuth 2026-11-15: "Up
+to 40 rpm", "10,000 requests per day", "Rate limits may vary by model and
+traffic from other users may cause throttling"). Admission gives NVIDIA a
+pool for every job, with a daily request allowance of 10,000 and a rate
+bound of 40 rpm and no concurrency cap. Knuth's F987 drops screen_driver's
+unsourced one-job busy guard.
