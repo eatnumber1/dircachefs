@@ -766,9 +766,12 @@ class IdlePoolTest(unittest.TestCase):
         return deferred_launch.bucket_state(
             keys, IDLE_POOLS, self.history, self.ledger, now)
 
-    def idle(self, now=BNOW + 10):
+    def idle(self, now=BNOW + 10, pools=IDLE_POOLS):
+        def state(keys, at):
+            return deferred_launch.bucket_state(
+                keys, pools, self.history, self.ledger, at)
         return deferred_launch.idle_pools(
-            self.dir, now, IDLE_POOLS, self.state,
+            self.dir, now, pools, state,
             lambda rec, message: self.told.append((rec["id"], message)))
 
     def test_a_free_pool_with_refused_work_waiting_tells_its_owner(self):
@@ -796,6 +799,34 @@ class IdlePoolTest(unittest.TestCase):
         self.history.append(reading("Yubaba", 0, when="2026-11-15T05:20:00Z",
                                     resets="2026-11-16T16:00:00Z"))
         self.idle(now=BNOW + 300)
+        self.assertEqual(len(self.told), 2)
+
+    def test_a_pool_told_once_is_not_told_again_after_another(self):
+        # Hamming, Opus seat f971a (3): X, then Y, then X in one episode of
+        # X tells X once.
+        pools = IDLE_POOLS + [{"name": "Yubaba GPU", "kind": "local",
+                               "providers": ["yubaba"], "window_seconds": 0}]
+        self.defer()
+        self.idle(pools=pools)
+        self.ledger["reservations"]["r1"] = {
+            "charges": {"Yubaba": {"points": 1, "window_end": IN_RAMP}}}
+        self.idle(now=BNOW + 300, pools=pools)
+        self.ledger["reservations"] = {}
+        self.idle(now=BNOW + 600, pools=pools)
+        self.assertEqual([m.split(" is idle")[0] for _, m in self.told],
+                         ["pool Yubaba", "pool Yubaba GPU"])
+
+    def test_a_free_pool_with_no_reading_is_idle_again_after_a_job(self):
+        # Hamming, Opus seat f971a (3): Yubaba has no reading; it is told
+        # idle, gets busy, and is idle again when the job's reservation
+        # completes: another episode.
+        self.defer()
+        self.idle()
+        self.ledger["reservations"]["r1"] = {
+            "charges": {"Yubaba": {"points": 1, "window_end": IN_RAMP}}}
+        self.assertEqual(self.idle(now=BNOW + 300), [])
+        self.ledger["reservations"]["r1"]["completed_at"] = BNOW + 400
+        self.assertEqual(len(self.idle(now=BNOW + 600)), 1)
         self.assertEqual(len(self.told), 2)
 
     def test_work_not_refused_yet_or_being_tried_is_left_to_the_sweep(self):
