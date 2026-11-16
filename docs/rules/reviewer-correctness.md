@@ -225,6 +225,7 @@ the guide. A rule a check enforces is in
 ## Parallelism and budget
 
 - [Review scope of a row](/docs/rules/process/review-scope-of-a-row.md)
+  (guidance)
 
 ## Rules for every agent
 

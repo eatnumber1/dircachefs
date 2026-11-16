@@ -7,6 +7,11 @@ The rules of this kind that no check enforces, by section of
 the guide. A rule a check enforces is in
 [the table of checked rules](/docs/rules/mechanized.md).
 
+## Parallelism and budget
+
+- [Review scope of a row](/docs/rules/process/review-scope-of-a-row.md)
+  (guidance)
+
 ## How the orchestrator works with russ
 
 - [Provider terms are russ's to

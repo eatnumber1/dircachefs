@@ -2330,6 +2330,21 @@ class NextTest(Repo):
         self.assertEqual(self.next(), [
             "SEND dcfs-reviewer", "SEND dcfs-style-reviewer"])
 
+    def test_done_seats_do_not_say_may_merge_when_land_would_refuse(self):
+        # A deciding MERGE of a model below the review bar is DONE for the
+        # seat but not mergeable: the line is land's own refusal, so the
+        # branch does not stall behind a "MAY MERGE" that land rejects.
+        self.recorded(commit_id=self.second, role=REVIEWER, model=SONNET,
+                      verdict="MERGE", round_number="1")
+        self.say(STYLE, "MERGE")
+
+        lines = self.next()
+
+        self.assertEqual(lines[:2], [
+            "DONE dcfs-reviewer", "DONE dcfs-style-reviewer"])
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(lines[2].startswith("NO MERGE: "), lines)
+
     def test_a_merge_on_an_older_tree_is_held_for_a_seat_not_yet_seen(self):
         self.say(REVIEWER, "MERGE", self.first)
 

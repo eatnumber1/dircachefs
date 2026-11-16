@@ -298,6 +298,11 @@ the guide. A rule a check enforces is in
 - [Builtin Commands vs. External
   Commands](/docs/rules/google/shell-builtin-commands-vs-external-commands.md)
 
+## Parallelism and budget
+
+- [Review scope of a row](/docs/rules/process/review-scope-of-a-row.md)
+  (guidance)
+
 ## Rules for every agent
 
 - [Quoted evidence comes from a committed

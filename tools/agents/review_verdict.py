@@ -1272,12 +1272,13 @@ HOLD = "HOLD"
 DONE = "DONE"
 FIX_FIRST = "FIX"
 MAY_MERGE = "MAY MERGE"
+NO_MERGE = "NO MERGE: "
 
 
 def seat_verdicts(repo, directory, tip, main):
-    """{role: (the commit, the entry of its latest verdict)} over the
-    commits main..tip, newest first: a role's latest verdict is its highest
-    round on the latest commit whose tree has one for it."""
+    """Maps each role to (a commit, its latest verdict's entry) over the
+    commits main..tip: the latest verdict is the highest round on the latest
+    commit whose tree has one for the role."""
     status, out = git(repo, "rev-list", "--topo-order", "%s..%s" % (
         main, tip))
     if status != 0:
@@ -1291,11 +1292,12 @@ def seat_verdicts(repo, directory, tip, main):
 
 
 def seat_states(repo, directory, tip, main):
-    """[(role, state, the commit its latest verdict is on, or None)] for
-    each seat, in ROLES order. The states: DONE (a passing verdict on the
-    tip's tree, or carried to it), FIX (a failing one on it), SEND (none, or
-    a failing one on an older tree), HOLD (a passing one on an older tree,
-    sent again only when no other seat awaits a first look)."""
+    """([(role, state, the commit its latest verdict is on, or None)] for
+    each seat, in ROLES order, the roles awaiting a first look or a fix).
+    The states: DONE (a passing verdict on the tip's tree, or carried to
+    it), FIX (a failing one on it), SEND (none, or a failing one on an
+    older tree), HOLD (a passing one on an older tree, sent again only when
+    no other seat awaits a first look)."""
     latest = seat_verdicts(repo, directory, tip, main)
     tree = resolve(repo, tip, "tree")
     carried = not read_entries(directory, tree) and mechanical_carry(
@@ -1321,8 +1323,8 @@ def seat_states(repo, directory, tip, main):
     # one round on the tip.
     waiting = [role for role, state, _ in states
                if state in (SEND, FIX_FIRST)]
-    return [(role, SEND if state == HOLD and not waiting else state, commit,
-             waiting) for role, state, commit in states]
+    return [(role, SEND if state == HOLD and not waiting else state, commit)
+            for role, state, commit in states], waiting
 
 
 def cmd_next(args, environ, stdout, stderr):
@@ -1333,13 +1335,13 @@ def cmd_next(args, environ, stdout, stderr):
                      (args.commit, repo or args.repo or os.getcwd()))
         return 1
     try:
-        states = seat_states(repo, premerge.dashboard_dir(environ), tip,
-                             args.main)
+        states, waiting = seat_states(
+            repo, premerge.dashboard_dir(environ), tip, args.main)
     except RecordError as error:
         stderr.write("review_verdict: %s\n" % error)
         return 1
     lines = []
-    for role, state, commit, waiting in states:
+    for role, state, commit in states:
         if state == HOLD:
             lines.append("HOLD %s: MERGE on %s, waits for %s" % (
                 role, commit[:12], ", ".join(waiting)))
@@ -1347,8 +1349,12 @@ def cmd_next(args, environ, stdout, stderr):
             lines.append("FIX %s: author fixes first" % role)
         else:
             lines.append("%s %s" % (state, role))
-    if all(state == DONE for _, state, _, _ in states):
-        lines.append(MAY_MERGE)
+    if all(state == DONE for _, state, _ in states):
+        # DONE is the seat's, not land's: the bar of the deciding round and
+        # a NITS-FIXED stand only when judge passes them.
+        why, _ = judge(repo, premerge.dashboard_dir(environ), tip,
+                       args.main)
+        lines.append(MAY_MERGE if why is None else NO_MERGE + why)
     stdout.write("\n".join(lines) + "\n")
     return 0
 
