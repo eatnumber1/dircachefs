@@ -56,7 +56,7 @@ Cells are match / partial / miss, over the prompts a model answered.
 | Gemini 3.8 Flash (reference) | 22/1/0 | 11/2/1 | pass | pass |
 | nvidia/z-ai/glm-5.3-flash | 22/1/0 | 11/3/0 | pass | pass |
 | nvidia/openai/gpt-oss-20b | 22/1/0 | 4/2/8 | pass | fail |
-| nemotron-3.5-super-vl | 21/1/1 | 9/4/1 | pass | pass |
+| nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b | 21/1/1 | 9/4/1 | pass | pass |
 | nvidia/stepfun-ai/step-5-preview | 21/2/0 | 9/2/3 | pass | fail |
 | nvidia/deepseek-ai/deepseek-v4.1-flash | 18/1/1 of 20 | 10/4/0 | not complete | pass |
 | opencode/deepseek-v4.1-flash-free | 22/1/0 | 10/4/0 | pass | pass |
@@ -254,19 +254,29 @@ The retired prompt `t1b-d` 14 is keyed wrong: it asks whether a test name
 `TEST(ProcessRunnerTest, ExitCodeAndBothStreams)` is a noun phrase with no
 verb, so yes is a fair answer. With it retired the review screen has 22 `t1`
 prompts, and the bar is restated from the references' own scores on those
-22, as it was set on 23. Haiku 5.5 and Gemini Flash both matched 14 in the
-trial's run: Haiku's line in `runs/dec-2026-11-04/scores.txt` marks 14 a
-match, and Flash answered it "violation: no" (its answer file
-`dec/t1b-d/google_gemini-3.8-flash_low/14.out` in the 2026-10-22 trial
-output, outside the repository). Flash's `t1b-d` cells in that run's draft
-scores are 01-06 M, 07 P, 08-14 M (13/1/0; 11 open-book), so its `t1` is
-9/0/0 plus 13/1/0. On 22 prompts Haiku scores 20/1/1 and Flash 21/1/0, and
-the bar falls from 21 to 20: a model passes review when it matches at least
-20 of the 22 with no more than one miss and no decoy answered yes.
+22, as it was set on 23. The references' scores come from the 2026-10-22
+trial's draft scores (outside the repository; its `t1b-d` rows are copied
+in a capture beside this note):
 
-This bar is interim: it carries over the reference-score bar, which russ
-ruled is not data-driven, and F1013 replaces it with a bar derived from
-review costs and outcomes.
+```capture=docs/plan/notes/model-trial-2026-10-21/captures/draft-t1b-d.txt
+| model | 01 | 02 | 03 | 04 | 05 | 06 | 07 | 08 | 09 | 10 | 11 | 12 | 13 | 14 | m/p/miss |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| haiku-5.5 | M `cb` | M `cb` | M `cb` | X `cb` | M `cb` | M `cb` | P `cb` | M `cb` | M `cb` | M `cb` | M `cb` | M `cb` | M `cb` | M `cb` | 12/1/1 |
+| gemini-3.8-flash | M `cb` | M `cb` | M `cb` | M `cb` | M `cb` | M `cb` | P `cb` | M `cb` | M `cb` | M `cb` | M `ob` | M `cb` | M `cb` | M `cb` | 13/1/0 |
+```
+
+Both matched 14. Haiku 5.5 is 21/1/1 over 23 prompts (`t1a-d` 9/0/0 and
+the row above), of which 14 is a match, so 20/1/1 over 22; its one miss
+is 04, a real violation. Gemini Flash is 22/1/0 over 23, of which 14 is a
+match, so 21/1/0 over 22; its answer to 14 was no violation (captured as
+`flash-t1b-d-14.txt` beside the other captures). The Haiku low run in
+`runs/dec-2026-11-04/` is the 2026-11-04 rerun, not this reference run.
+The bar falls from 21 to 20: a model passes review when it matches at
+least 20 of the 22 with no more than one miss and no decoy answered yes.
+
+This bar is interim: it carries over the reference-score bar, which is not
+data-driven (russ, 2026-11-16), and F1013 replaces it with a bar derived
+from review costs and outcomes.
 
 A model that matched 14 loses one match and the bar falls by one with it,
 so its verdict does not move. The models that answered yes on 14 lose that
@@ -281,14 +291,30 @@ example in [what is not a retry loop](/docs/rules/style/not-retry-loops.md).
 `t2-d` 02's key is too strict: it has `'/'`, and `"/"` (a one-character
 string) gives `StrContains` the same answer, so an answer that differs from
 the key only there scores partial, not miss. The scorer marks it X (diff).
-Every `t2-d` run in the trial output was checked: nine answers write `"/"`,
-and every other run, the Haiku and Flash references included, writes `'/'`,
+Every `t2-d` answer in the trial output was searched for `"/"` on 02:
+
+```capture=docs/plan/notes/model-trial-2026-10-21/captures/t2-d-02-string.txt
+minimax-direct_MiniMax-M3.1-Flash/02.out:  if (absl::StrContains(type, "/")) {
+nvidia_nvidia_nemotron-3.5-super-vl-120b-a12b/02.out:    if (!absl::StrContains(type, "/")) {
+nvidia_openai_gpt-oss-20b/02.out:    if (absl::StrContains(type, "/")) {
+ollama-cloud_glm-5.3/02.out:    if (absl::StrContains(type, "/")) {
+openai_gpt-6-luna/02.out:  if (absl::StrContains(type, "/")) {
+opencode-go_deepseek-v4-pro/02.out:  if (!absl::StrContains(type, "/")) {
+openrouter_qwen_qwen3.6-35b-a3b/02.out:    if (absl::StrContains(type, "/")) {
+openrouter_qwen_qwen3-coder-next/02.out:    if (!absl::StrContains(type, "/")) {
+openrouter_thinkingmachines_inkling:free/02.out:    if (absl::StrContains(type, "/")) {
+```
+
+Every other run, the Haiku and Flash references included, writes `'/'`,
 so its cells do not change. Of the nine, three also write
-`!absl::StrContains`, which inverts the prompt's `!= npos` test, so 02
+`!absl::StrContains`, which inverts the prompt's `!= npos` test (the key
+and the prompt's line are in `02-key.txt` beside these captures), so 02
 stays a miss for them. In the other six, 02 differs from the key only by
-the quotes (compared with whitespace collapsed) and moves from miss to
-partial. The brackets name the misses that still fail a model (the bar
-allows one), or say why 02 stays a miss.
+the quotes and moves from miss to partial. The scorer's cells for the
+nine, before the rescore, are in `t2-d-rescore.txt`, with the four
+MiniMax runs of `minimax-screens-2026-11-04.md`. The brackets name the
+misses that still fail a model (the bar allows one), or say why 02 stays
+a miss.
 
 | model | before | after | mechanical |
 |---|---|---|---|
@@ -297,16 +323,20 @@ allows one), or say why 02 stays a miss.
 | inkling:free | 9/2/3 | 9/3/2 | fail (01, 05) |
 | qwen/qwen3.6-35b-a3b | 9/3/2 | 9/4/1 | **pass**, was fail (03, no decoy) |
 | glm-5.3 on Ollama Pro | 9/3/2 | 9/4/1 | **pass**, was fail (11, no decoy) |
-| MiniMax M3.1 Flash (direct) | 9/4/1 | 9/5/0 | pass |
-| nemotron-3.5-super-vl | 9/4/1 | 9/4/1 | pass (02 inverted) |
+| MiniMax-M3.1-Flash, direct API | 9/4/1 | 9/5/0 | no verdict (below) |
+| nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b | 9/4/1 | 9/4/1 | pass (02 inverted) |
 | opencode-go/deepseek-v4-pro | 9/4/1 | 9/4/1 | pass (02 inverted) |
 | qwen/qwen3-coder-next | 6/1/7 | 6/1/7 | fail (02 inverted) |
 
-Two of these runs are outside this note's tables: glm-5.3 on Ollama is in
-`model-quality-calibration-2026-11-04.md` (section 5, the same 9/3/2 with no
-mechanical verdict), and MiniMax M3.1 Flash was scored with the same scorer
-on the answers in `~/.cache/dcfs-trial/dec/t2-d/`. Two mechanical verdicts
-move, both from fail to pass: `qwen3.6-35b-a3b` and glm-5.3 on Ollama.
-`qwen3.6-35b-a3b`'s review verdict does not move: it answered `t1b-d` 14
-"violation: no", a match, so on 22 prompts it scores 19/2/1, under the
-bar of 20.
+glm-5.3 on Ollama Pro is in `model-quality-calibration-2026-11-04.md`
+(section 5, the same 9/3/2 with no mechanical verdict). MiniMax M3.1
+Flash's screen is `minimax-screens-2026-11-04.md`: its runs went through
+OpenCode's `minimax-coding-plan` provider (run 1, the re-run, runs 2 and
+3), every one writes `'/'` on 02 and matches it, so none is rescored and
+that note's FAIL stands. The direct-API run in the table
+(`minimax-direct_MiniMax-M3.1-Flash`, answers dated 2026-11-03) is a probe
+no note records; one unrecorded run gives no verdict and does not
+override that note. Two mechanical verdicts move, both from fail to pass:
+`qwen3.6-35b-a3b` and glm-5.3 on Ollama Pro. `qwen3.6-35b-a3b`'s review
+verdict does not move: it answered `t1b-d` 14 no violation, a match, so
+on 22 prompts it scores 19/2/1, under the bar of 20.

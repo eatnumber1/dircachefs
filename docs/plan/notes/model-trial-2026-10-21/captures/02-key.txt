@@ -1,0 +1,7 @@
+command: cat keys/t2-d/02.expected.txt; grep -n 'npos) {' p2/02.prompt.md
+cwd: /home/russ/.cache/dcfs/feeder/screens
+exit: 0
+date: 2026-11-16T08:33:27-08:00
+---
+  if (absl::StrContains(type, '/')) {
+20: 164    if (type.find('/') != std::string::npos) {

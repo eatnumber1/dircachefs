@@ -1,0 +1,14 @@
+command: grep -H 'StrContains(type, "/")' */02.out
+cwd: /home/russ/.cache/dcfs-trial/dec/t2-d
+exit: 0
+date: 2026-11-16T08:33:26-08:00
+---
+minimax-direct_MiniMax-M3.1-Flash/02.out:  if (absl::StrContains(type, "/")) {
+nvidia_nvidia_nemotron-3.5-super-vl-120b-a12b/02.out:    if (!absl::StrContains(type, "/")) {
+nvidia_openai_gpt-oss-20b/02.out:    if (absl::StrContains(type, "/")) {
+ollama-cloud_glm-5.3/02.out:    if (absl::StrContains(type, "/")) {
+openai_gpt-6-luna/02.out:  if (absl::StrContains(type, "/")) {
+opencode-go_deepseek-v4-pro/02.out:  if (!absl::StrContains(type, "/")) {
+openrouter_qwen_qwen3.6-35b-a3b/02.out:    if (absl::StrContains(type, "/")) {
+openrouter_qwen_qwen3-coder-next/02.out:    if (!absl::StrContains(type, "/")) {
+openrouter_thinkingmachines_inkling:free/02.out:    if (absl::StrContains(type, "/")) {

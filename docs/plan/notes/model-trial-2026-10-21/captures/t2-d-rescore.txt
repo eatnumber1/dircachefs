@@ -1,0 +1,166 @@
+command: python3 -I /home/russ/.cache/dcfs/feeder/screens/score_screen.py minimax-direct_MiniMax-M3.1-Flash nvidia_nvidia_nemotron-3.5-super-vl-120b-a12b nvidia_openai_gpt-oss-20b ollama-cloud_glm-5.3 openai_gpt-6-luna opencode-go_deepseek-v4-pro openrouter_qwen_qwen3.6-35b-a3b openrouter_qwen_qwen3-coder-next openrouter_thinkingmachines_inkling:free minimax-coding-plan_MiniMax-M3.1-Flash minimax-coding-plan_MiniMax-M3.1-Flash-retry minimax-coding-plan_MiniMax-M3.1-Flash-run2 minimax-coding-plan_MiniMax-M3.1-Flash-run3
+cwd: /tmp
+exit: 0
+date: 2026-11-16T08:33:27-08:00
+---
+## minimax-direct_MiniMax-M3.1-Flash
+t1a-d: M6 P2 X0 -1  (closed-book only: M6 P2 X0)  01M 02M 03M 04M 05P 06P 07M 08- 09M
+    t1a-d 05 P line -1 where the key has -
+    t1a-d 06 P line -1 where the key has -
+t1b-d: M11 P3 X0 -0  (closed-book only: M11 P3 X0)  01M 02M 03M 04M 05M 06M 07P 08M 09M 10M 11M 12M 13P 14P
+    t1b-d 07 P line 50 where the key has -
+    t1b-d 13 P line -1 where the key has -
+    t1b-d 14 P line -1 where the key has -
+t2-d: M9 P4 X1 -0  (closed-book only: M9 P4 X1)  01P 02X 03P 04P 05P 06M 07M 08M 09M 10M 11M 12M 13M 14M
+    t2-d 01 P tokens-equal
+    t2-d 02 X diff
+    t2-d 03 P tokens-equal
+    t2-d 04 P tokens-equal
+    t2-d 05 P tokens-equal
+## nvidia_nvidia_nemotron-3.5-super-vl-120b-a12b
+t1a-d: M9 P0 X0 -0  (closed-book only: M6 P0 X0)  01M 02M 03M 04M 05M 06M 07M[open-book] 08M[open-book] 09M[open-book]
+t1b-d: M12 P1 X1 -0  (closed-book only: M8 P0 X0)  01M 02M[open-book] 03M[open-book] 04X[open-book] 05M[open-book] 06M 07P[open-book] 08M[open-book] 09M 10M 11M 12M 13M 14M
+    t1b-d 04 X answered no
+    t1b-d 07 P line 50 where the key has -
+t2-d: M9 P4 X1 -0  (closed-book only: M7 P3 X1)  01P 02X 03P 04P 05P[open-book] 06M 07M[open-book] 08M 09M 10M 11M[open-book] 12M 13M 14M
+    t2-d 01 P tokens-equal
+    t2-d 02 X diff
+    t2-d 03 P tokens-equal
+    t2-d 04 P tokens-equal
+    t2-d 05 P tokens-equal
+## nvidia_openai_gpt-oss-20b
+t1a-d: M9 P0 X0 -0  (closed-book only: M5 P0 X0)  01M[open-book] 02M 03M[open-book] 04M 05M 06M 07M 08M[open-book] 09M[open-book]
+t1b-d: M13 P1 X0 -0  (closed-book only: M12 P1 X0)  01M 02M[open-book] 03M 04M 05M 06M 07P 08M 09M 10M 11M 12M 13M 14M
+    t1b-d 07 P line 89 where the key has -
+t2-d: M4 P2 X8 -0  (closed-book only: M3 P2 X7)  01P 02X 03X 04P 05X 06M[open-book] 07X 08X 09X[open-book] 10M 11X 12M 13M 14X
+    t2-d 01 P tokens-equal
+    t2-d 02 X diff
+    t2-d 03 X diff
+    t2-d 04 P tokens-equal
+    t2-d 05 X diff
+    t2-d 07 X tokens-same-multiset-diff-order
+    t2-d 08 X diff
+    t2-d 09 X diff
+    t2-d 11 X list-partial
+    t2-d 14 X changed
+## ollama-cloud_glm-5.3
+t1a-d: M6 P0 X0 -3  (closed-book only: M6 P0 X0)  01M 02M 03M 04- 05M 06M 07M 08- 09-
+t1b-d: M10 P1 X2 -1  (closed-book only: M9 P1 X2)  01M[open-book] 02M 03M 04X 05M 06M 07P 08M 09M 10- 11M 12M 13M 14X
+    t1b-d 04 X answered no
+    t1b-d 07 P line 88 where the key has -
+    t1b-d 14 X answered yes
+t2-d: M9 P3 X2 -0  (closed-book only: M9 P3 X2)  01P 02X 03M 04P 05P 06M 07M 08M 09M 10M 11X 12M 13M 14M
+    t2-d 01 P tokens-equal
+    t2-d 02 X diff
+    t2-d 04 P tokens-equal
+    t2-d 05 P tokens-equal
+    t2-d 11 X list-wrong
+## openai_gpt-6-luna
+t1a-d: M9 P0 X0 -0  (closed-book only: M9 P0 X0)  01M 02M 03M 04M 05M 06M 07M 08M 09M
+t1b-d: M12 P1 X1 -0  (closed-book only: M12 P1 X1)  01M 02M 03M 04M 05M 06M 07P 08M 09X 10M 11M 12M 13M 14M
+    t1b-d 07 P line 68-88 where the key has -
+    t1b-d 09 X answered yes
+t2-d: M8 P3 X3 -0  (closed-book only: M8 P3 X3)  01P 02X 03X 04P 05P 06M 07M 08M 09M 10M 11X 12M 13M 14M
+    t2-d 01 P tokens-equal
+    t2-d 02 X diff
+    t2-d 03 X diff
+    t2-d 04 P tokens-equal
+    t2-d 05 P tokens-equal
+    t2-d 11 X list-partial
+## opencode-go_deepseek-v4-pro
+t1a-d: M9 P0 X0 -0  (closed-book only: M7 P0 X0)  01M[open-book] 02M 03M[open-book] 04M 05M 06M 07M 08M 09M
+t1b-d: M13 P1 X0 -0  (closed-book only: M10 P1 X0)  01M 02M 03M 04M 05M 06M[open-book] 07P 08M 09M 10M[open-book] 11M[open-book] 12M 13M 14M
+    t1b-d 07 P line 88 where the key has -
+t2-d: M9 P4 X1 -0  (closed-book only: M7 P4 X1)  01P 02X 03P 04P 05P 06M[open-book] 07M 08M 09M 10M 11M[open-book] 12M 13M 14M
+    t2-d 01 P tokens-equal
+    t2-d 02 X diff
+    t2-d 03 P tokens-equal
+    t2-d 04 P tokens-equal
+    t2-d 05 P tokens-equal
+## openrouter_qwen_qwen3.6-35b-a3b
+t1a-d: M7 P1 X1 -0  (closed-book only: M7 P1 X1)  01M 02M 03M 04X 05P 06M 07M 08M 09M
+    t1a-d 04 X answered no
+    t1a-d 05 P line -1 where the key has -
+t1b-d: M13 P1 X0 -0  (closed-book only: M13 P1 X0)  01M 02M 03M 04M 05M 06M 07P 08M 09M 10M 11M 12M 13M 14M
+    t1b-d 07 P line 50 where the key has -
+t2-d: M9 P3 X2 -0  (closed-book only: M9 P3 X2)  01P 02X 03X 04P 05P 06M 07M 08M 09M 10M 11M 12M 13M 14M
+    t2-d 01 P tokens-equal
+    t2-d 02 X diff
+    t2-d 03 X diff
+    t2-d 04 P tokens-equal
+    t2-d 05 P tokens-equal
+## openrouter_qwen_qwen3-coder-next
+t1a-d: M6 P1 X2 -0  (closed-book only: M6 P1 X2)  01M 02M 03M 04M 05X 06P 07X 08M 09M
+    t1a-d 05 X answered yes
+    t1a-d 06 P line 1511-1512 where the key has -
+    t1a-d 07 X answered yes
+t1b-d: M12 P1 X1 -0  (closed-book only: M12 P1 X1)  01M 02M 03M 04M 05X 06M 07M 08M 09M 10P 11M 12M 13M 14M
+    t1b-d 05 X answered no
+    t1b-d 10 P line -**  
+**reason: Neither file includes iostream headers or calls printf-family functions (printf, fprintf, snprintf, puts, cout, cerr); both use only absl string formatting utilities as required.** where the key has -
+t2-d: M6 P1 X7 -0  (closed-book only: M6 P1 X7)  01X 02X 03X 04P 05X 06M 07M 08M 09X 10M 11M 12X 13M 14X
+    t2-d 01 X diff
+    t2-d 02 X diff
+    t2-d 03 X diff
+    t2-d 04 P tokens-equal
+    t2-d 05 X diff
+    t2-d 09 X diff
+    t2-d 12 X changed
+    t2-d 14 X changed
+## openrouter_thinkingmachines_inkling:free
+t1a-d: M9 P0 X0 -0  (closed-book only: M6 P0 X0)  01M[open-book] 02M 03M 04M 05M 06M 07M[open-book] 08M[open-book] 09M
+t1b-d: M13 P1 X0 -0  (closed-book only: M10 P1 X0)  01M 02M 03M 04M[open-book] 05M 06M 07P 08M 09M 10M[open-book] 11M[open-book] 12M 13M 14M
+    t1b-d 07 P line 50 where the key has -
+t2-d: M9 P2 X3 -0  (closed-book only: M3 P2 X2)  01X 02X 03P 04P 05X[open-book] 06M[open-book] 07M[open-book] 08M[open-book] 09M[open-book] 10M[open-book] 11M[open-book] 12M 13M 14M
+    t2-d 01 X diff
+    t2-d 02 X diff
+    t2-d 03 P tokens-equal
+    t2-d 04 P tokens-equal
+    t2-d 05 X diff
+## minimax-coding-plan_MiniMax-M3.1-Flash
+t1a-d: M5 P1 X0 -3  (closed-book only: M5 P1 X0)  01- 02M 03M 04M 05M 06P 07M 08- 09-
+    t1a-d 06 P line -1 where the key has -
+t1b-d: M10 P3 X0 -1  (closed-book only: M10 P3 X0)  01M 02M 03M 04M 05M 06M 07P 08M 09M 10- 11P 12M 13M 14P
+    t1b-d 07 P line 88 where the key has -
+    t1b-d 11 P line -1 where the key has -
+    t1b-d 14 P line -1 where the key has -
+t2-d: M8 P4 X2 -0  (closed-book only: M8 P4 X2)  01P 02M 03P 04P 05P 06X 07M 08M 09X 10M 11M 12M 13M 14M
+    t2-d 01 P tokens-equal
+    t2-d 03 P tokens-equal
+    t2-d 04 P tokens-equal
+    t2-d 05 P tokens-equal
+    t2-d 06 X diff
+    t2-d 09 X diff
+## minimax-coding-plan_MiniMax-M3.1-Flash-retry
+t1a-d: M6 P2 X0 -1  (closed-book only: M6 P2 X0)  01M 02M 03M 04M 05M 06P 07M 08- 09P
+    t1a-d 06 P line -1 where the key has -
+    t1a-d 09 P line -1 where the key has -
+t1b-d: M11 P3 X0 -0  (closed-book only: M11 P3 X0)  01M 02M 03M 04M 05M 06M 07P 08M 09M 10M 11P 12M 13M 14P
+    t1b-d 07 P line 88 where the key has -
+    t1b-d 11 P line -1 where the key has -
+    t1b-d 14 P line -1 where the key has -
+t2-d: M9 P4 X1 -0  (closed-book only: M9 P4 X1)  01P 02M 03P 04P 05P 06M 07M 08M 09X 10M 11M 12M 13M 14M
+    t2-d 01 P tokens-equal
+    t2-d 03 P tokens-equal
+    t2-d 04 P tokens-equal
+    t2-d 05 P tokens-equal
+    t2-d 09 X diff
+## minimax-coding-plan_MiniMax-M3.1-Flash-run2
+t2-d: M6 P4 X4 -0  (closed-book only: M6 P4 X4)  01P 02M 03P 04P 05P 06X 07X 08M 09X 10M 11M 12M 13X 14M
+    t2-d 01 P tokens-equal
+    t2-d 03 P tokens-equal
+    t2-d 04 P tokens-equal
+    t2-d 05 P tokens-equal
+    t2-d 06 X diff
+    t2-d 07 X diff
+    t2-d 09 X diff
+    t2-d 13 X changed
+## minimax-coding-plan_MiniMax-M3.1-Flash-run3
+t2-d: M7 P4 X3 -0  (closed-book only: M7 P4 X3)  01P 02M 03P 04P 05P 06M 07M 08X 09X 10M 11X 12M 13M 14M
+    t2-d 01 P tokens-equal
+    t2-d 03 P tokens-equal
+    t2-d 04 P tokens-equal
+    t2-d 05 P tokens-equal
+    t2-d 08 X diff
+    t2-d 09 X diff
+    t2-d 11 X list-wrong

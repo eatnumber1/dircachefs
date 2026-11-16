@@ -1,0 +1,8 @@
+command: cat google_gemini-3.8-flash_low/14.out
+cwd: /home/russ/.cache/dcfs-trial/dec/t1b-d
+exit: 0
+date: 2026-11-16T08:33:26-08:00
+---
+violation: no
+line: -
+reason: None of the tests use DISABLED_ and all test names are PascalCase sentences describing behavior.
