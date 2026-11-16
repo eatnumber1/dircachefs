@@ -2,29 +2,34 @@
 
 Main 546 (2026-11-16): agy's usage panel lists Gemini Models as Carbon,
 Argon, Hydrogen, both Orchestrators and Flash, with no Gemini 4 Argon group
-(Knuth read it that day). Two places still charged Argon to a "Gemini 4
-Argon week" with no meter:
+(Knuth read it that day). F536 (2026-11-05) is the first record of the
+change: a /usage with no Argon row, and Argon drawing the Gemini five-hour
+window. Until then agy billed Argon in its own week. Three places still
+charged today's Argon use to a "Gemini 4 Argon week" with no meter:
 
-- `quota_share.pool_of` sent an agy Argon row to `ARGON_WEEK`. It now falls
-  through to the Gemini week, as Flash and Hydrogen do. Admission's pools
-  already route `agy/gemini` entries, Argon among them, to the Gemini week
-  and five-hour pools.
-- `dashboard_lanes.agy_pool` read a "Gemini 4 Argon" panel line as that
-  week. It now reads it as no pool, so `quota` writes no Argon row, and
-  F966's vanished-window rule (`AGY_WINDOWS`) drops a kept Argon row at the
-  next read.
+- `quota_share.pool_of` sent every agy Argon row to `ARGON_WEEK`. It now
+  goes by the row's `dispatched` day: before `ARGON_IN_GEMINI_SINCE`
+  (2026-11-05) the Argon week, on or after it, or with no day, the Gemini
+  week, as Flash and Hydrogen. `cost_data.pool_label` takes a job's day and
+  `row_job` and the run-session jobs pass the ledger row's, so October's
+  Argon tokens stay in October's Argon weeks. Admission's pools already
+  route `agy/gemini` entries, Argon among them, to the Gemini week and
+  five-hour pools.
+- `dashboard_lanes`'s `quota` command read a "Gemini 4 Argon" line of the
+  live panel as that week. It now drops it, so `quota` writes no Argon row
+  and F966's vanished-window rule (`AGY_WINDOWS`) drops a kept one at the
+  next read. `agy_pool` still reads the line, so a saved panel from before
+  the change (`dashboard.parse_panels`) keeps its Argon week.
 - `dashboard_lanes.POOL_ORDER` listed the Argon week, so `quota_reading`
   printed "Gemini 4 Argon week: unreadable" and called a reading of today's
   panel incomplete. The week is no longer listed.
 
-The harness report's per-step shares change with it: in its fixture,
-Argon's 500,000 tokens now share the Gemini week's reading.
+Left as they are: `quota_share.POOLS` keeps the Argon week, whose column in
+the harness report and the cost charts holds the Argon rows from before
+2026-11-05; `foreman.agy_pool_group` still checks an Argon row if /usage
+ever prints one again (F536); `config/pools.toml` still has the Argon pool,
+which no route reaches and F966 leaves out once its window ends.
 
-Left as they are: `quota_share.POOLS` still lists the Argon week, so the
-harness report and the cost charts keep an Argon column that stays empty;
-`foreman.agy_pool_group` still checks an Argon row if /usage ever prints
-one again (F536); `config/pools.toml` still has the Argon pool, which no
-route reaches and F966 leaves out once its window ends.
-
-Captures: `argon-gemini-pool/captures/red.log` (the tests on the code
-before), `argon-gemini-pool/captures/green.log` (after).
+Captures: `argon-gemini-pool/captures/red.log` and `green.log` (the first
+round), `r1-red.log` and `r1-green.log` (the day of an Argon row, Hamming
+r1).

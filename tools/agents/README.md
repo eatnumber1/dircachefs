@@ -4809,8 +4809,9 @@ dashboard's cost panel (`week_spend`), its quota panel (`collect_share`) and
 (`week_readings`).
 
 - `pool_of(row)` is the pool a ledger row's tokens came out of: an `agy` row
-  by its model (the Gemini models, Argon among them since agy bills it in
-  Gemini Models (Main 546), or the Claude and GPT group), an
+  by its model (the Gemini models, the Claude and GPT group, or Argon,
+  which drew its own week until 2026-11-05 and the Gemini week since, F536
+  and Main 546, by the row's `dispatched` day), an
   `opencode-go/` model the Go week, a bare Claude model the Claude week;
   any other provider-prefixed model (the paid credit, a free tier, a local
   server) draws no weekly pool.

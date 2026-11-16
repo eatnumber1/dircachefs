@@ -36,6 +36,12 @@ PAID_PROVIDERS = ("anthropic", "google")
 CREDIT_PROVIDERS = ("deepseek",)
 PAID_PREFIX = "paid:"
 
+# The day agy's /usage was first read without its Gemini 4 Argon group, Argon
+# drawing Gemini Models (F536, filed 2026-11-05; Main 546): an Argon row
+# dispatched before it drew the Argon week, one on or after it the Gemini
+# week.
+ARGON_IN_GEMINI_SINCE = "2026-11-05"
+
 CLAUDE_PLAN_MODEL = re.compile(r"claude-|haiku|sonnet|opus")
 # agy's "Claude and GPT" group (dashboard_lanes.parse_agy_usage).
 AGY_CLAUDE_MODEL = re.compile(r"claude-|gpt")
@@ -45,14 +51,18 @@ def pool_of(row):
     """The pool whose weekly meter a ledger row's tokens came out of, or None.
 
     An `agy` row draws one of agy's pools by its model: the Gemini models,
-    Argon among them (agy bills it in Gemini Models, Main 546), or the
-    Claude and GPT group. Any other model named with
+    the Claude and GPT group, or Argon, which drew its own week until
+    ARGON_IN_GEMINI_SINCE and the Gemini week since (by the row's
+    `dispatched` day; a row with none is today's). Any other model named with
     a provider prefix ran through OpenCode: `opencode-go/` is the Go plan,
     and the rest (the paid credit, a free tier or a local server) has no
     weekly pool. A bare Claude model ran on the Claude plan.
     """
     model = row["model"].strip().lower()
     if row["agent"] == "agy":
+        day = (row.get("dispatched") or "")[:10]
+        if "argon" in model and day and day < ARGON_IN_GEMINI_SINCE:
+            return ARGON_WEEK
         if model.startswith("gemini"):
             return GEMINI_WEEK
         if AGY_CLAUDE_MODEL.match(model):

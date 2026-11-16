@@ -1,0 +1,127 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=streamed --nocache_test_results //tools/agents:quota_share_test //tools/agents:cost_model_test //tools/agents:dashboard_lanes_test //tools/agents:harness_report_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-16T14:28:27Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+........................................................................................................................................................................................................................................................................................FF....................
+======================================================================
+FAIL: test_parse_agy_usage (__main__.UsageParsersTest.test_parse_agy_usage)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/758/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 1385, in test_parse_agy_usage
+    self.assertEqual(rows, expected)
+AssertionError: Lists differ: [{'po[316 chars]58Z'}] != [{'po[316 chars]58Z'}, {'pool': 'Gemini 4 Argon week', 'used_p[38 chars]3Z'}]
+
+Second list contains 1 additional elements.
+First extra element 4:
+{'pool': 'Gemini 4 Argon week', 'used_pct': 72, 'resets': '2026-10-24T03:46:13Z'}
+
+  [{'pool': 'Gemini week', 'resets': '2026-10-24T03:07:32Z', 'used_pct': 58},
+   {'pool': 'Gemini five-hour', 'resets': '2026-10-18T03:38:16Z', 'used_pct': 44},
+   {'pool': 'agy Claude/GPT week',
+    'resets': '2026-10-24T19:55:29Z',
+    'used_pct': 56},
+   {'pool': 'agy Claude/GPT five-hour',
+    'resets': '2026-10-18T02:20:58Z',
+-   'used_pct': 100}]
+?                   ^
+
++   'used_pct': 100},
+?                   ^
+
++  {'pool': 'Gemini 4 Argon week',
++   'resets': '2026-10-24T03:46:13Z',
++   'used_pct': 72}]
+
+======================================================================
+FAIL: test_parse_agy_usage_skips_disabled (__main__.UsageParsersTest.test_parse_agy_usage_skips_disabled)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/758/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 1392, in test_parse_agy_usage_skips_disabled
+    self.assertEqual(len(rows), 5)
+AssertionError: 4 != 5
+
+----------------------------------------------------------------------
+Ran 302 tests in 33.881s
+
+FAILED (failures=2)
+FAIL: //tools/agents:dashboard_lanes_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_test/test.log)
+..................F............
+======================================================================
+FAIL: test_argon_draws_its_own_week_until_agy_billed_it_as_gemini (__main__.PoolOfTest.test_argon_draws_its_own_week_until_agy_billed_it_as_gemini)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/760/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/quota_share_test.runfiles/_main/tools/agents/quota_share_test.py", line 52, in test_argon_draws_its_own_week_until_agy_billed_it_as_gemini
+    self.assertEqual(quota_share.pool_of(
+AssertionError: 'Gemini week' != 'Gemini 4 Argon week'
+- Gemini week
++ Gemini 4 Argon week
+?        ++++++++
+ : 2026-10-18
+
+----------------------------------------------------------------------
+Ran 31 tests in 0.007s
+
+FAILED (failures=1)
+FAIL: //tools/agents:quota_share_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/quota_share_test/test.log)
+...usage: cost_model_test.py [-h] {data,price,plan,reserve} ...
+cost_model_test.py: error: unrecognized arguments: --bogus
+.......................F......................................................................................................................................
+======================================================================
+FAIL: test_an_argon_job_draws_the_pool_of_its_day (__main__.EdgesTest.test_an_argon_job_draws_the_pool_of_its_day)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/762/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/cost_model_test.runfiles/_main/tools/agents/cost_model_test.py", line 661, in test_an_argon_job_draws_the_pool_of_its_day
+    self.assertEqual(job.pool, pool, dispatched)
+AssertionError: 'Gemini week' != 'Gemini 4 Argon week'
+- Gemini week
++ Gemini 4 Argon week
+?        ++++++++
+ : 2026-10-18T10:00:00Z
+
+----------------------------------------------------------------------
+Ran 161 tests in 2.560s
+
+FAILED (failures=1)
+FAIL: //tools/agents:cost_model_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/cost_model_test/test.log)
+.......FF.F
+======================================================================
+FAIL: test_each_merged_step_has_its_percent_of_each_pools_week (__main__.QuotaShareReportTest.test_each_merged_step_has_its_percent_of_each_pools_week)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/764/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/harness_report_test.runfiles/_main/tools/agents/harness_report_test.py", line 410, in test_each_merged_step_has_its_percent_of_each_pools_week
+    self.assertIn("| 25.1 | 12.0 | 45.0 | 10.0 | - | unmeasured |",
+AssertionError: '| 25.1 | 12.0 | 45.0 | 10.0 | - | unmeasured |' not found in "## 4. Quota percent per merged step\n\nA pool or week with no reading is unmeasured, never 0; a step with no row in a pool shows `-` there. A merged step is one with a ledger row whose verdict says merged, or that has a commit on main whose subject starts with its number; its rows are its own and those that name it as `parent=`. A step belongs to the week of its newest row in the pool.\n\n### Per merged step\n\n| Step | Claude week | Gemini week | Gemini 4 Argon week | agy Claude/GPT week | OpenCode Go week |\n|:---|---:|---:|---:|---:|---:|\n| 25.1 | 12.0 | 46.7 | - | - | unmeasured |\n| 25.2 | 6.0 | 13.3 (+1 row unmeasured) | - | - | 8.0 |\n\n### Weekly\n\n| Pool | Week to | Peak % | Tokens | % per million tokens | Measured steps | Unmeasured steps | Mean % per measured step |\n|:---|:---|---:|---:|---:|---:|---:|---:|\n| Claude week | 2026-10-23T08:00:00Z | 40 | 2000000 | 20.0 | 2 | 0 | 9.0 |\n| Gemini week | 2026-10-10T03:07:32Z | unmeasured | 500000 | unmeasured | 0 | 0 | - |\n| Gemini week | 2026-10-24T03:07:32Z | 60 | 4500000 | 13.3 | 1 | 1 | 46.7 |\n| OpenCode Go week | 2026-10-19T00:00:00Z | unmeasured | 1000000 | unmeasured | 0 | 1 | - |\n| OpenCode Go week | 2026-10-26T00:00:00Z | 8 | 2000000 | 4.0 | 1 | 0 | 8.0 |\n\n- % of week: each Claude week's meter peak shared among the tokens the ledger logged in it, cache reads included; the meter reads whole percents\n- the ledger has the orchestrator's own sessions only from the Stop hook that logs them, so earlier weeks have none; the meter also moves for sessions the ledger lacks, so each step's figure includes a share of them\n- readings of the agy pools come from the panels foreman saved and the dashboard's history, which keeps one week, and Go's from that history alone: an older week of theirs has no reading and is unmeasured\n- OpenCode Go: ledger rows carry no cost, so its week is shared by tokens, across models of different price\n\n"
+
+======================================================================
+FAIL: test_the_weekly_table_is_the_charts_data (__main__.QuotaShareReportTest.test_the_weekly_table_is_the_charts_data)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/764/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/harness_report_test.runfiles/_main/tools/agents/harness_report_test.py", line 437, in test_the_weekly_table_is_the_charts_data
+    self.assertIn(row, section)
+AssertionError: '| Gemini week | 2026-10-24T03:07:32Z | 60 | 4000000 | 15.0 | 1 | 1 | 45.0 |' not found in "## 4. Quota percent per merged step\n\nA pool or week with no reading is unmeasured, never 0; a step with no row in a pool shows `-` there. A merged step is one with a ledger row whose verdict says merged, or that has a commit on main whose subject starts with its number; its rows are its own and those that name it as `parent=`. A step belongs to the week of its newest row in the pool.\n\n### Per merged step\n\n| Step | Claude week | Gemini week | Gemini 4 Argon week | agy Claude/GPT week | OpenCode Go week |\n|:---|---:|---:|---:|---:|---:|\n| 25.1 | 12.0 | 46.7 | - | - | unmeasured |\n| 25.2 | 6.0 | 13.3 (+1 row unmeasured) | - | - | 8.0 |\n\n### Weekly\n\n| Pool | Week to | Peak % | Tokens | % per million tokens | Measured steps | Unmeasured steps | Mean % per measured step |\n|:---|:---|---:|---:|---:|---:|---:|---:|\n| Claude week | 2026-10-23T08:00:00Z | 40 | 2000000 | 20.0 | 2 | 0 | 9.0 |\n| Gemini week | 2026-10-10T03:07:32Z | unmeasured | 500000 | unmeasured | 0 | 0 | - |\n| Gemini week | 2026-10-24T03:07:32Z | 60 | 4500000 | 13.3 | 1 | 1 | 46.7 |\n| OpenCode Go week | 2026-10-19T00:00:00Z | unmeasured | 1000000 | unmeasured | 0 | 1 | - |\n| OpenCode Go week | 2026-10-26T00:00:00Z | 8 | 2000000 | 4.0 | 1 | 0 | 8.0 |\n\n- % of week: each Claude week's meter peak shared among the tokens the ledger logged in it, cache reads included; the meter reads whole percents\n- the ledger has the orchestrator's own sessions only from the Stop hook that logs them, so earlier weeks have none; the meter also moves for sessions the ledger lacks, so each step's figure includes a share of them\n- readings of the agy pools come from the panels foreman saved and the dashboard's history, which keeps one week, and Go's from that history alone: an older week of theirs has no reading and is unmeasured\n- OpenCode Go: ledger rows carry no cost, so its week is shared by tokens, across models of different price\n\n"
+
+======================================================================
+FAIL: test_without_readings_every_figure_is_unmeasured_not_zero (__main__.QuotaShareReportTest.test_without_readings_every_figure_is_unmeasured_not_zero)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/764/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/harness_report_test.runfiles/_main/tools/agents/harness_report_test.py", line 442, in test_without_readings_every_figure_is_unmeasured_not_zero
+    self.assertIn("| 25.1 | unmeasured | unmeasured | unmeasured | - "
+AssertionError: '| 25.1 | unmeasured | unmeasured | unmeasured | - | unmeasured |' not found in "## 4. Quota percent per merged step\n\nA pool or week with no reading is unmeasured, never 0; a step with no row in a pool shows `-` there. A merged step is one with a ledger row whose verdict says merged, or that has a commit on main whose subject starts with its number; its rows are its own and those that name it as `parent=`. A step belongs to the week of its newest row in the pool.\n\n### Per merged step\n\n| Step | Claude week | Gemini week | Gemini 4 Argon week | agy Claude/GPT week | OpenCode Go week |\n|:---|---:|---:|---:|---:|---:|\n| 25.1 | unmeasured | unmeasured | - | - | unmeasured |\n| 25.2 | unmeasured | unmeasured | - | - | unmeasured |\n\n### Weekly\n\n| Pool | Week to | Peak % | Tokens | % per million tokens | Measured steps | Unmeasured steps | Mean % per measured step |\n|:---|:---|---:|---:|---:|---:|---:|---:|\n| (none) | - | - | - | - | - | - | - |\n\n- no reset time for the Claude week is known, so no step's share of it is computed\n- no reset time for the Gemini week is known, so no step's share of it is computed\n- no reset time for the OpenCode Go week is known, so no step's share of it is computed\n- % of week: each Claude week's meter peak shared among the tokens the ledger logged in it, cache reads included; the meter reads whole percents\n- the ledger has the orchestrator's own sessions only from the Stop hook that logs them, so earlier weeks have none; the meter also moves for sessions the ledger lacks, so each step's figure includes a share of them\n- readings of the agy pools come from the panels foreman saved and the dashboard's history, which keeps one week, and Go's from that history alone: an older week of theirs has no reading and is unmeasured\n- OpenCode Go: ledger rows carry no cost, so its week is shared by tokens, across models of different price\n\n"
+
+----------------------------------------------------------------------
+Ran 11 tests in 6.338s
+
+FAILED (failures=3)
+FAIL: //tools/agents:harness_report_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/harness_report_test/test.log)
+//tools/agents:cost_model_test                                           FAILED in 5.8s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/cost_model_test/test.log
+//tools/agents:dashboard_lanes_test                                      FAILED in 38.0s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_test/test.log
+//tools/agents:harness_report_test                                       FAILED in 7.8s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/harness_report_test/test.log
+//tools/agents:quota_share_test                                          FAILED in 1.8s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/quota_share_test/test.log
+
+Executed 4 out of 4 tests: 4 fail locally.

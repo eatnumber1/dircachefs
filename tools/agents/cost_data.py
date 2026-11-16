@@ -192,10 +192,12 @@ def finding_model(reviewer):
     return reviewer.strip().lower() or base.NO_MODEL
 
 
-def pool_label(agent, model):
-    """The weekly pool a job draws, "paid:PROVIDER" for a paid API model, or
-    UNPOOLED (free, local or unknown)."""
-    pool = quota_share.pool_of({"agent": agent, "model": model})
+def pool_label(agent, model, when=""):
+    """The weekly pool a job dispatched `when` (today when empty) draws,
+    "paid:PROVIDER" for a paid API model, or UNPOOLED (free, local or
+    unknown)."""
+    pool = quota_share.pool_of({"agent": agent, "model": model,
+                                "dispatched": when})
     if pool is not None:
         return pool
     provider = model_chain.provider_of(model.strip().lower())
@@ -254,7 +256,7 @@ def tokens_of_session(session):
 def row_job(row, role, model=None):
     """One job for a whole ledger row."""
     model = model or row["model"]
-    label = pool_label(row["agent"], model)
+    label = pool_label(row["agent"], model, row["dispatched"])
     notes = row.get("notes", "")
     return Job(
         when=row["dispatched"], step=base.ledger_step(row), role=role,
@@ -310,7 +312,8 @@ def session_jobs(row, mode, run, notes):
         jobs.append(Job(
             when=row["dispatched"], step=base.ledger_step(row), role=role,
             model=canonical(session["model"]), agent=row["agent"],
-            pool=pool_label(row["agent"], session["model"]), tokens=counted,
+            pool=pool_label(row["agent"], session["model"],
+                            row["dispatched"]), tokens=counted,
             list_usd=session.get("cost_usd"),
             rounds=(base.as_int(row.get("rounds", ""))
                     if role == "worker" else None)))
