@@ -46,10 +46,10 @@ class ReviewFindingsTest(unittest.TestCase):
     findings_block = (
         "blocker | correctness | docs/style.md 1.6 | dcfs/foo.cc:10 | Return"
         " error on failure | no | open\n"
-        "should | test-gap | AGENTS.md | dcfs/foo_test.cc:20 | Add test for"
+        "blocker | test-gap | AGENTS.md | dcfs/foo_test.cc:20 | Add test for"
         " error path | could | open\n"
-        "nit | naming | docs/style.md 2 | dcfs/foo.h:5 | Rename x to count |"
-        " checked | fixed 1234567\n"
+        "blocker | naming | docs/style.md 2 | dcfs/foo.h:5 | Rename x to"
+        " count | checked | fixed 1234567\n"
     )
 
     stdin = io.StringIO(findings_block)
@@ -93,13 +93,13 @@ class ReviewFindingsTest(unittest.TestCase):
     )
     self.assertEqual(
         lines[2],
-        "2026-10-18\t22.5\t2\tdcfs-reviewer/claude-opus-5-5/high\tshould\t"
+        "2026-10-18\t22.5\t2\tdcfs-reviewer/claude-opus-5-5/high\tblocker\t"
         "test-gap\tAGENTS.md\tdcfs/foo_test.cc:20\t"
         "Add test for error path\tcould\topen\n",
     )
     self.assertEqual(
         lines[3],
-        "2026-10-18\t22.5\t2\tdcfs-reviewer/claude-opus-5-5/high\tnit\t"
+        "2026-10-18\t22.5\t2\tdcfs-reviewer/claude-opus-5-5/high\tblocker\t"
         "naming\tdocs/style.md 2\tdcfs/foo.h:5\t"
         "Rename x to count\tchecked\tfixed 1234567\n",
     )
@@ -136,7 +136,8 @@ class ReviewFindingsTest(unittest.TestCase):
 
   def test_add_rejects_tab(self):
     findings_block = (
-        "nit | naming | docs/style.md\t2 | dcfs/foo.h:5 | Rename | no | open\n"
+        "blocker | naming | docs/style.md\t2 | dcfs/foo.h:5 | Rename | no"
+        " | open\n"
     )
     stdin = io.StringIO(findings_block)
     stderr = io.StringIO()
@@ -189,7 +190,7 @@ class ReviewFindingsTest(unittest.TestCase):
 
   def test_add_invalid_category(self):
     findings_block = (
-        "should | bad-category | docs/style.md 1.6 | dcfs/foo.cc:10 | Bad | no"
+        "blocker | bad-category | docs/style.md 1.6 | dcfs/foo.cc:10 | Bad | no"
         " | open\n"
     )
     stdin = io.StringIO(findings_block)
@@ -216,7 +217,7 @@ class ReviewFindingsTest(unittest.TestCase):
 
   def test_add_invalid_mechanizable(self):
     findings_block = (
-        "should | correctness | docs/style.md 1.6 | dcfs/foo.cc:10 | Bad |"
+        "blocker | correctness | docs/style.md 1.6 | dcfs/foo.cc:10 | Bad |"
         " maybe | open\n"
     )
     stdin = io.StringIO(findings_block)
@@ -242,7 +243,7 @@ class ReviewFindingsTest(unittest.TestCase):
     self.assertIn("mechanizable", stderr.getvalue().lower())
 
   def test_add_wrong_field_count(self):
-    findings_block = "should | correctness | too | few\n"
+    findings_block = "blocker | correctness | too | few\n"
     stdin = io.StringIO(findings_block)
     stderr = io.StringIO()
     exit_code = review_findings.main(
@@ -277,13 +278,6 @@ class ReviewFindingsTest(unittest.TestCase):
     with open(self.tsv_path, encoding="utf-8") as f:
       return exit_code, [line.split("\t")[4:] for line in f.readlines()[1:]]
 
-  def test_add_takes_a_remark(self):
-      # A remark is recorded as one; a finding as blocker (F903).
-      exit_code, rows = self._add_block(
-          "remark | naming | | a.py:3 | a long name | no | open\n")
-      self.assertEqual(exit_code, 0)
-      self.assertEqual(rows[0][0], "remark")
-
   def test_add_takes_a_severity_in_capitals(self):
     # Qwen writes "BLOCKER |" (corpus-3, c3-qwen3.8-27b s13).
     exit_code, rows = self._add_block(
@@ -295,9 +289,9 @@ class ReviewFindingsTest(unittest.TestCase):
     # inkling wraps a finding, its next lines indented (corpus-3,
     # c3-or-inkling-2-small s08).
     exit_code, rows = self._add_block(
-        "should | correctness | | a.py:117 | the forwarder is\n"
+        "blocker | correctness | | a.py:117 | the forwarder is\n"
         "       left up | no | open\n"
-        "nit | docs | | b.md:1 | stale | no | open\n")
+        "remark | docs | | b.md:1 | stale | no | open\n")
     self.assertEqual(exit_code, 0)
     self.assertEqual([r[4] for r in rows],
                      ["the forwarder is left up", "stale"])
@@ -306,7 +300,7 @@ class ReviewFindingsTest(unittest.TestCase):
     # A finding with all seven fields is closed: an indented line after it
     # is no part of its outcome, and fails as a line of its own.
     exit_code, rows = self._add_block(
-        "nit | docs | | b.md:1 | stale | no | open\n"
+        "remark | docs | | b.md:1 | stale | no | open\n"
         "   (see also c.md)\n")
     self.assertEqual(exit_code, 1)
     self.assertEqual(rows, [])
@@ -319,20 +313,20 @@ class ReviewFindingsTest(unittest.TestCase):
         if os.path.exists(self.tsv_path):
           os.remove(self.tsv_path)
         exit_code, rows = self._add_block(
-            marker + "should | correctness | | a.py:1 | x | no | open\n")
+            marker + "blocker | correctness | | a.py:1 | x | no | open\n")
         self.assertEqual(exit_code, 0)
-        self.assertEqual(rows[0][0], "should")
+        self.assertEqual(rows[0][0], "blocker")
 
   def test_add_keeps_a_bare_bar_in_its_field_when_nothing_is_empty(self):
     exit_code, rows = self._add_block(
-        "nit | docs | none | b.md:1 | a|b | no | open\n")
+        "blocker | docs | none | b.md:1 | a|b | no | open\n")
     self.assertEqual(exit_code, 0)
     self.assertEqual(rows[0][4], "a|b")
 
   def test_add_splits_a_bare_bar_on_a_line_with_an_empty_field(self):
     # "| |" makes every "|" a split, so "a|b" is two fields: eight in all.
     exit_code, rows = self._add_block(
-        "nit | docs | | b.md:1 | a|b | no | open\n")
+        "remark | docs | | b.md:1 | a|b | no | open\n")
     self.assertEqual(exit_code, 1)
     self.assertEqual(rows, [])
 
@@ -341,7 +335,7 @@ class ReviewFindingsTest(unittest.TestCase):
     exit_code = review_findings.main(
         ["add", "--step", "F847", "--round", "1", "--reviewer", "rev",
          "--date", "2026-11-11", "--repo", self.repo_dir],
-        stdin=io.StringIO("nit | docs | | b.md:1 | stale | no | open | x\n"),
+        stdin=io.StringIO("remark | docs | | b.md:1 | stale | no | open | x\n"),
         stdout=io.StringIO(), stderr=stderr)
     self.assertEqual(exit_code, 1)
     self.assertIn("got 8", stderr.getvalue())
@@ -566,6 +560,13 @@ class AddGrammarTest(unittest.TestCase):
             with open(self.tsv_path, encoding="utf-8") as f:
                 rows = [line.split("\t")[4:] for line in f.readlines()[1:]]
         return exit_code, rows, stderr.getvalue()
+
+    def test_add_takes_a_remark(self):
+        # A remark is recorded as one; a finding as blocker (F903).
+        exit_code, rows, _ = self.add(
+            "remark | naming | | a.py:3 | a long name | no | open\n")
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(rows[0][0], "remark")
 
     def test_add_refuses_a_should_row(self):
         # should and nit are grades of rows recorded before F875.

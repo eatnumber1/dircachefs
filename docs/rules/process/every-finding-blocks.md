@@ -60,6 +60,17 @@ candidates for things we maybe should make into a rule"). Main's wording
   refuse a report whose line disagrees with its block; until then the
   orchestrator compares them for every deciding run before the branch
   lands. A screen brief never asks for the line.
+- A screened review that grades (a grade word, a VERDICT line, a label in
+  capitals before a path) is refused. On a keyed positive a refused review
+  is a miss, counted apart as refused reviews: it has come and can never
+  hit, and left open it would let a model that grades every answer run its
+  whole chain. On a clean unit, with no defect to miss, it leaves the unit
+  unanswered (Church, 2026-11-13, F903).
+
+(Knuth's reading, F903:)
+- A finding written without its fix still blocks: the missing fix is the
+  reviewer's slip and never turns a finding into a remark; the author fixes
+  what the finding names.
 
 Why: on 2026-11-12 Argon found two planted bugs, filed them as "nit" and said
 MERGE, and no document defined the grades. On the corpus-3 screen the same

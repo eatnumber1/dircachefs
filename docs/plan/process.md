@@ -1785,10 +1785,10 @@ its observability merged.
   lane (the tool refuses the main checkout, which no tool writes into; russ,
   2026-10-30: every foreman merges its own work with `merge_lane`, which needs a
   clean main checkout); a review with neither findings nor remarks gets a
-  `none` row. At merge,
-  fill each finding's outcome on that branch (fixed with a commit, declined, or
-  question). `review_findings.py summary` reports patterns, which drive which
-  style rules to mechanize (25.39).
+  `none` row. At merge, fill the outcome of each of the step's rows on that
+  branch: a finding's is fixed with a commit, declined, or question; a
+  remark's is noted. `review_findings.py summary` reports patterns, which
+  drive which style rules to mechanize (25.39).
 
   **A review ends with a findings block**, one finding or remark per line in
   the form
@@ -1801,10 +1801,13 @@ its observability merged.
 
   (Church's reading, under [every finding
   blocks](/docs/rules/process/every-finding-blocks.md):) the severity column
-  holds `blocker` for a finding and `remark` for a remark, the values
-  `review_findings.py` accepts; the recorder maps a finding to `blocker`, and no
-  reviewer writes it. Rows recorded before that rule keep their grades as
-  history.
+  holds `blocker` for a finding and `remark` for a remark, the only values
+  `review_findings.py add` accepts besides `none`; the recorder maps a
+  finding to `blocker`, and no reviewer writes it. Rows recorded before that
+  rule keep their grades as history.
+
+  (Knuth's reading, F903, of every finding blocks' "never names a broken
+  rule":) a remark's row leaves the rule field empty.
 - **Every finding blocks: a review writes findings and remarks, with no grades
   and no verdict** (russ, 2026-11-12, relayed by Main: "I agree though severity
   should be binary, but I'm not sure there should ever be any non-blocking
@@ -1852,6 +1855,17 @@ its observability merged.
     refuse a report whose line disagrees with its block; until then the
     orchestrator compares them for every deciding run before the branch
     lands. A screen brief never asks for the line.
+  - A screened review that grades (a grade word, a VERDICT line, a label in
+    capitals before a path) is refused. On a keyed positive a refused review
+    is a miss, counted apart as refused reviews: it has come and can never
+    hit, and left open it would let a model that grades every answer run its
+    whole chain. On a clean unit, with no defect to miss, it leaves the unit
+    unanswered (Church, 2026-11-13, F903).
+
+  (Knuth's reading, F903:)
+  - A finding written without its fix still blocks: the missing fix is the
+    reviewer's slip and never turns a finding into a remark; the author fixes
+    what the finding names.
 
   Why: on 2026-11-12 Argon found two planted bugs, filed them as "nit" and said
   MERGE, and no document defined the grades. On the corpus-3 screen the same

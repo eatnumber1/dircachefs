@@ -50,7 +50,8 @@ main makes `merge_lane` refuse).
    line, and writes nothing then; fix the line and run it again. Record the
    outcome `open` unless the review already settled it.
 4. **At merge**, edit each of the step's `open` rows in the ledger, on the
-   step's branch, to `fixed <commit>`, `declined` or `question`. Commit the
+   step's branch, to `fixed <commit>`, `declined` or `question`; a remark
+   row closes as `noted`. Commit the
    ledger with the [merge record](/docs/rules/process/merge-procedure.md).
 5. `review_findings.py summary` prints the counts by category, rule,
    severity and mechanizable; the patterns decide which rules to check

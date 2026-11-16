@@ -17,8 +17,9 @@ import subprocess
 import sys
 
 # A finding is recorded as blocker and a remark as remark (F903); should
-# and nit, the grades before F875, record a review written in them.
-ALLOWED_SEVERITIES = {"blocker", "remark", "should", "nit", "none"}
+# and nit are grades of rows recorded before F875; add refuses them.
+ALLOWED_SEVERITIES = {"blocker", "remark", "none"}
+OLD_GRADES = {"should", "nit"}
 
 ALLOWED_CATEGORIES = {
     "correctness",
@@ -277,6 +278,13 @@ def parse_finding_line(line, line_num):
         f" {sorted(ALLOWED_SEVERITIES)}"
     )
 
+  if severity == "remark" and rule:
+    raise ValueError(
+        f"Line {line_num}: a remark names no rule"
+        f" (docs/rules/process/every-finding-blocks.md), but its rule field"
+        f" is '{rule}'"
+    )
+
   if severity == "none":
     if category and category != "none" and category not in ALLOWED_CATEGORIES:
       raise ValueError(
@@ -320,9 +328,10 @@ def cmd_add(args, stdin=sys.stdin, stderr=sys.stderr):
 
   findings = []
   # A wrapped finding is one line here, so a line number after it counts
-  # joined lines; the error quotes the line too.
+  # joined lines; the error quotes the line too. An old grade still starts
+  # a line, so the refusal names its severity.
   lines = finding_lines([raw.rstrip("\r\n") for raw in stdin],
-                        ALLOWED_SEVERITIES, 7)
+                        ALLOWED_SEVERITIES | OLD_GRADES, 7)
   for line_num, line in enumerate(lines, start=1):
     if not line.strip():
       continue
