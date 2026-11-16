@@ -752,8 +752,9 @@ Bazel admission is always on: the gate has no switch (F214; see
     holds it back is admission, by the
     [Claude quota](/docs/rules/process/pace-claude-quota.md) rule: the
     ceiling with russ's reserve, measured dependency holds and queued
-    preferred work, and until F971 lands the pace line of the
-    [week pools](/docs/rules/process/pace-week-pools-until-planning.md);
+    preferred work (the
+    [week pools](/docs/rules/process/pace-week-pools-until-planning.md)'
+    pace line is off since F971);
     the daily rate and the count of concurrent Sonnet or
     Opus agents this bullet set until F958 are gone. Opus reviews follow [one
     quality bar](/docs/rules/process/one-quality-bar.md), not the path;
@@ -1940,8 +1941,8 @@ its observability merged.
   ramp), a measured dependency reservation, or queued preferred work that
   would be displaced before it expires holds the quota back
   ([Claude quota](/docs/rules/process/pace-claude-quota.md)). The pace line
-  F958 removed is back until F971's quota planning lands, for the pools with a
-  window of a week or more
+  F958 removed came back until F971's quota planning landed, for the pools
+  with a window of a week or more, and is now off
   ([pace week pools](/docs/rules/process/pace-week-pools-until-planning.md),
   russ, 2026-11-14). Its spending is not
   a question for russ, except as [when to notify russ](/docs/rules/process/push-notifications.md)
@@ -2418,9 +2419,10 @@ first.
     would be displaced from the quota
     before it expires (the scarcity witness, `admission_policy.py`).
 
-  Until F971's quota planning lands, a fourth refusal stands on top of them:
-  [week pools are paced](/docs/rules/process/pace-week-pools-until-planning.md)
-  to their line (russ, 2026-11-14).
+  A fourth refusal,
+  [week-pool pacing](/docs/rules/process/pace-week-pools-until-planning.md),
+  stood on top of them until F971's quota planning landed; it is now off
+  behind a tracked setting until F985 deletes it.
 
   Otherwise fit work is admitted (russ, 2026-11-14: "I view both free pools
   and paid pools as the same kind of perishable quotas, just with different
@@ -2496,7 +2498,8 @@ first.
     and is `false`; settings that cannot be read, or a value that is not a
     boolean, pace (Erlang's reading, as for `mark_chained`: no answer about
     the switch is no exemption). Turned back on, pacing refuses as this file
-    describes. Turning it back on is Main's or russ's call; it lands as one
+    describes. Turning it back on is Main's or russ's call (Erlang's reading
+    of Main 503, not russ's words); it lands as one
     change that sets `pace_week_pools = true` and changes
     `test_the_tracked_setting_is_off` to match. F985 deletes
     `admission.pace_refusal`, its setting, its tests (`PaceTest` and the F976
@@ -2513,8 +2516,9 @@ first.
   screens are unpaced but run one at a time per pool. On a pool a chain
   draws, pacing held screens back before F971; with pacing off, quota
   planning (F971) is what protects that pool's chain work (Erlang's reading,
-  asked of Main; if Main does not confirm it, the limit applies to every
-  pool, as russ's "per pool" says).
+  asked of Main in Erlang's report after Main 521; if Main does not
+  confirm it, the limit applies to every pool, as russ's "per pool" says,
+  and `screen_refusal` widens with it).
   Admission (`screen_refusal`) sees the screens that run: the foremen
   `screen_driver.py` starts with `--parent F158`, read from `/proc`
   (`check --running-from-proc`). It is not told whether the job it judges is a

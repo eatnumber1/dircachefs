@@ -52,9 +52,10 @@ back for three reasons, not by a daily budget:
   would be displaced from the quota
   before it expires (the scarcity witness, `admission_policy.py`).
 
-Until F971's quota planning lands, a fourth refusal stands on top of them:
-[week pools are paced](/docs/rules/process/pace-week-pools-until-planning.md)
-to their line (russ, 2026-11-14).
+A fourth refusal,
+[week-pool pacing](/docs/rules/process/pace-week-pools-until-planning.md),
+stood on top of them until F971's quota planning landed; it is now off
+behind a tracked setting until F985 deletes it.
 
 Otherwise fit work is admitted (russ, 2026-11-14: "I view both free pools
 and paid pools as the same kind of perishable quotas, just with different

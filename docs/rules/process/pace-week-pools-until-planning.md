@@ -76,7 +76,8 @@ How to apply while `pace_week_pools` is on (Main's reading, 2026-11-14, of
   and is `false`; settings that cannot be read, or a value that is not a
   boolean, pace (Erlang's reading, as for `mark_chained`: no answer about
   the switch is no exemption). Turned back on, pacing refuses as this file
-  describes. Turning it back on is Main's or russ's call; it lands as one
+  describes. Turning it back on is Main's or russ's call (Erlang's reading
+  of Main 503, not russ's words); it lands as one
   change that sets `pace_week_pools = true` and changes
   `test_the_tracked_setting_is_off` to match. F985 deletes
   `admission.pace_refusal`, its setting, its tests (`PaceTest` and the F976

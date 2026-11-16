@@ -29,8 +29,9 @@ What stays:
   holds it back is admission, by the
   [Claude quota](/docs/rules/process/pace-claude-quota.md) rule: the
   ceiling with russ's reserve, measured dependency holds and queued
-  preferred work, and until F971 lands the pace line of the
-  [week pools](/docs/rules/process/pace-week-pools-until-planning.md);
+  preferred work (the
+  [week pools](/docs/rules/process/pace-week-pools-until-planning.md)'
+  pace line is off since F971);
   the daily rate and the count of concurrent Sonnet or
   Opus agents this bullet set until F958 are gone. Opus reviews follow [one
   quality bar](/docs/rules/process/one-quality-bar.md), not the path;
