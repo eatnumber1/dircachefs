@@ -1554,6 +1554,42 @@ SPINUP = MODEL + ["spinup.tla"]
     ]
 ]
 
+# Item 4, the access-time design question for russ (MC_spinup_choice_*.cfg):
+# the code's design ("code") against a cold open that makes F's attributes
+# unknown ("unknown"), each with or without a start after an unclean shutdown
+# that forgets F's attributes ("forget"). Each is (expected violation, "" for
+# no error; test size): code_forget is 139,115 distinct states, 1.5 min.
+SPINUP_CHOICES = {
+    "code_stale": ("Invariant FileExactStrict is violated", "small"),
+    "unknown_stale": ("Invariant FileExactStrict is violated", "small"),
+    "code_forget": ("", "medium"),
+    "unknown_forget": ("", "small"),
+    "code_meta": ("Invariant NoMetaSpinup is violated", "small"),
+    "unknown_meta": ("", "small"),
+    "code_forget_recovery": (
+        "Invariant RecoverySpinBound is violated",
+        "small",
+    ),
+    "unknown_forget_recovery": (
+        "Invariant RecoverySpinBound is violated",
+        "small",
+    ),
+}
+
+[
+    tlc_test(
+        name = "spinup_choice_%s_test" % choice,
+        resources = tlc_class("spinup_choice_%s_test" % choice),
+        size = size,
+        timeout = "moderate",
+        config = "MC_spinup_choice_%s.cfg" % choice,
+        expect_violation = violation,
+        spec = "spinup.tla",
+        srcs = MODEL,
+    )
+    for choice, (violation, size) in SPINUP_CHOICES.items()
+]
+
 # What the spin-ups are not (limitations/spinup_limits.tla).
 SPINUP_LIMITATIONS = {
     "spinup_strictatime_writeback": "Invariant NoWritebackSpinup is violated",

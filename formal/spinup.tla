@@ -64,6 +64,8 @@
 (*    dirty (which the recovery must re-check) or unknown (3d).           *)
 (*  - NoBarrierSpinup, NothingToWriteBack: no spin-up by a barrier; no    *)
 (*    write of the backing's waiting in the kernel.                       *)
+(*  - NoMetaSpinup: no spin-up but by the kernel's reads of F's pages     *)
+(*    (item 4's comparison of the access-time designs).                   *)
 (***************************************************************************)
 EXTENDS MC
 
@@ -97,7 +99,8 @@ ASSUME /\ AtimeMode \in {"noatime", "relatime", "strictatime"}
 VARIABLES
     dev,        \* the backing disk: "spun" or "idle"
     spinups,    \* ghost: spin-ups so far (at most SatMax)
-    causes,     \* ghost: what spun it up ("read", "barrier", "writeback")
+    causes,     \* ghost: what spun it up ("read" by dcfs, "content": the
+                \* kernel's read of F's pages, "barrier", "writeback")
     kc,         \* the kernel's caches: the KItems it holds
     kdirty,     \* the kernel holds writes of the backing not written back
     fresh,      \* relatime: "D", "F" whose access time needs no update
@@ -120,7 +123,7 @@ Off == FALSE
 
 TypeS ==
     /\ dev \in {"spun", "idle"} /\ spinups \in 0..SatMax
-    /\ causes \subseteq {"read", "barrier", "writeback"}
+    /\ causes \subseteq {"read", "content", "barrier", "writeback"}
     /\ kc \subseteq KItems /\ kdirty \in BOOLEAN
     /\ fresh \subseteq {"D", "F"} /\ owed \subseteq {"D", "F"}
     /\ postReads \in 0..SatMax /\ lossSeen \in BOOLEAN
@@ -232,17 +235,20 @@ OwedOf(d, r) ==
     (IF d.dirty \/ ~d.attrValid \/ ~DirListable(r) THEN {"D"} ELSE {})
     \cup (IF d.fRow /\ (d.fDirty # "no" \/ ~d.fValid) THEN {"F"} ELSE {})
 
-\* The device's part of a protocol step (not a crash).
+\* The device's part of a protocol step (not a crash). A cold open's read
+\* of F's inode is for F's contents ("content"), like the kernel's reads.
 DevFollows ==
-    LET reads == UNION {SlotReads(p) : p \in Procs}
-                 \cup (IF ColdOpen THEN {"Fi"} ELSE {}) \cup ProbeReads
+    LET meta == UNION {SlotReads(p) : p \in Procs} \cup ProbeReads
+        reads == meta \cup (IF ColdOpen THEN {"Fi"} ELSE {})
         syncfs == StopSyncs \/ \E p \in Procs : SyncArrives(p)
         barrier == syncfs \/ \E p \in Procs : FsyncArrives(p)
         stampD == (\E p \in Procs : Leaves(p, "PD_read")) /\ StampsAt("D")
         counted == ProbeEnds \/ \E p \in Procs : /\ ps[p].kind \in ReadKinds
                                                   /\ SlotReads(p) # {}
-    IN /\ Spin(reads, barrier, IF barrier THEN "barrier" ELSE "read",
-               counted)
+        cause == CASE barrier -> "barrier"
+                   [] meta \ kc # {} -> "read"
+                   [] OTHER -> "content"
+    IN /\ Spin(reads, barrier, cause, counted)
        /\ kdirty' = IF syncfs THEN FALSE
                     ELSE kdirty \/ bCur' # bCur \/ stampD
        \* A change of D's or F's attributes (mtime, ctime) is after their
@@ -297,7 +303,7 @@ KRead ==
                            ge, fm, running, ps, servedWrong, crashes>>
             /\ kdirty' = TRUE /\ fresh' = fresh \cup {"F"}
        ELSE UNCHANGED <<vars, kdirty, fresh>>
-    /\ Spin({"Fd"}, FALSE, "read", FALSE)
+    /\ Spin({"Fd"}, FALSE, "content", FALSE)
     /\ UNCHANGED <<owed, lossSeen>>
 
 \* A day passes: relatime stamps the next read again.
@@ -349,6 +355,9 @@ ViewS == <<View, devVars>>
 NoSpinup == spinups = 0
 NoWritebackSpinup == "writeback" \notin causes
 NoBarrierSpinup == "barrier" \notin causes
+\* No spin-up but for F's contents (design.md: "A backing disk spins up for
+\* file contents"): item 4's comparison of the two designs.
+NoMetaSpinup == causes \subseteq {"content"}
 \* Nothing the kernel must write back: no request changed the backing (an
 \* access time included).
 NothingToWriteBack == ~kdirty

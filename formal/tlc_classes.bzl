@@ -244,6 +244,14 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "premise_tristate_absent_from_complete_test": "small",  # 945
     "premise_tristate_e_test": "small",  # 7,320
     "premise_writes_use_a_writable_fd_test": "small",  # 4,358
+    "spinup_choice_code_forget_recovery_test": "small",  # 259
+    "spinup_choice_code_forget_test": "default",  # 139,115
+    "spinup_choice_code_meta_test": "small",  # 25
+    "spinup_choice_code_stale_test": "small",  # 654
+    "spinup_choice_unknown_forget_recovery_test": "small",  # 200
+    "spinup_choice_unknown_forget_test": "small",  # 6,097
+    "spinup_choice_unknown_meta_test": "small",  # 468
+    "spinup_choice_unknown_stale_test": "small",  # 307
     "spinup_dir_test": "small",  # 70
     "spinup_meta_test": "small",  # 2
     "spinup_recovery_test": "small",  # 24,855
