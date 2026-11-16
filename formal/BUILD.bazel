@@ -3437,9 +3437,10 @@ LIFE_TRACE_TESTS = {
 # IdentTrace.tla's own tests: a nodeid's identity trace recorded by
 # //dcfs:dir_cache_fs_trace_test (trace_tests/ident_*.log), checked against
 # ident.tla and against its known-bug variants as the model
-# (trace_tests/ident_<bug>.cfg). Each entry: the log, the variant (None:
-# the real model), and the event the first rejection must be at (None: the
-# trace must be valid).
+# (trace_tests/ident_<bug>.cfg), or against the identity whose nodeid is the
+# backing inode number (Target = TRUE, trace_tests/ident_target.cfg). Each
+# entry: the log, the variant (None: the real model), and the event the first
+# rejection must be at (None: the trace must be valid).
 IDENT_TRACE_TESTS = {
     # Synthetic: an attribute refresh keeps a known birth time, or learns
     # one; a refresh that loses it must be rejected (ident:KnownBtimeKept).
@@ -3459,6 +3460,36 @@ IDENT_TRACE_TESTS = {
     # handle is stale (the file replaced behind dcfs's back), the row gone,
     # the last FORGET: valid.
     "ident_stale_handle": ("ident_stale_handle", None, None),
+    # Synthetic: a nodeid that is the backing inode number comes back. With
+    # Target = TRUE (ident_target.cfg) a nodeid whose row went and whose
+    # lookups are all forgotten may be handed out again with another
+    # generation (valid); the default cfg (Target = FALSE, a row id that never
+    # comes back) rejects it at its second reply. A nodeid the kernel still
+    # holds, or one whose row never went, must not get another generation
+    # under either.
+    "ident_nodeid_reused": ("ident_nodeid_reused", "ident_target", None),
+    "ident_nodeid_reused_today": (
+        "ident_nodeid_reused",
+        None,
+        "\"ev\":\"reply\",\"via\":\"lookup\",\"fgen\":\"2\"",
+    ),
+    "ident_nodeid_reused_while_held": (
+        "ident_nodeid_reused_while_held",
+        "ident_target",
+        "\"ev\":\"reply\",\"via\":\"lookup\",\"fgen\":\"2\"",
+    ),
+    # The row's coming back resets "gone": a second generation is accepted
+    # after the first return, a third without another row going is not.
+    "ident_nodeid_reused_twice": (
+        "ident_nodeid_reused_twice",
+        "ident_target",
+        "\"ev\":\"reply\",\"via\":\"lookup\",\"fgen\":\"3\"",
+    ),
+    "ident_generation_changed_after_forget": (
+        "ident_generation_changed_after_forget",
+        "ident_target",
+        "\"ev\":\"reply\",\"via\":\"lookup\",\"fgen\":\"2\"",
+    ),
     "ident_mismatch_skip_identity_statx": (
         "ident_mismatch",
         "ident_skip_identity_statx",

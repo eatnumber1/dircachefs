@@ -451,7 +451,9 @@ _tla_trace_log_test = rule(
             allow_single_file = [".cfg"],
             doc = "The configuration the nodeids' identity traces are " +
                   "checked with instead of IdentTrace.cfg (a known-bug " +
-                  "variant of ident.tla as the model).",
+                  "variant of ident.tla, or the identity whose nodeid " +
+                  "is the backing inode number (Target = TRUE), as the " +
+                  "model).",
         ),
         "lane_cfg": attr.label(
             allow_single_file = [".cfg"],
