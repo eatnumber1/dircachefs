@@ -1926,10 +1926,12 @@ its observability merged.
   finished."). It is an exception to the cheapest-pass rule above, for
   Flash's seats only, reading and writing alike. Knuth's reading,
   2026-11-16, not russ's words: when Hydrogen's screen for a seat finishes,
-  the seat keeps Hydrogen if Hydrogen passed; if it failed, Flash returns
-  where Flash had passed, and otherwise the chain's cheapest passing entry
-  takes the seat; a seat whose role has no screen (or no runner) yet keeps
-  Hydrogen until that screen exists and Hydrogen has run it.
+  the seat keeps Hydrogen at the lowest effort that passed; if Hydrogen
+  passed at no effort the cap allows, the seat goes to the chain's cheapest
+  entry that has passed that screen at an effort the cap allows (Flash only
+  on those terms: its passes so far were measured at high); a seat whose
+  role has no screen (or no runner) yet keeps Hydrogen until that screen
+  exists and Hydrogen has run it.
   `docs/plan/followups/F1016.tsv` tracks the screens.
 
   The cheapest-pass rule refines
