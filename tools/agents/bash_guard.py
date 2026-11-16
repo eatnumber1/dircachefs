@@ -628,7 +628,7 @@ COMM_LENGTH = 15  # TASK_COMM_LEN - 1: what /proc/PID/comm keeps of a name
 def bracket_backslash(pattern):
     """Returns whether pattern has a backslash between a [ and its ].
 
-    One pass over the pattern; each match consumes what it reads."""
+    One pass, so a long run of brackets costs one scan."""
     return any("\\" in found.group(1) for found in
                BRACKET_SCAN.finditer(pattern) if found.group(1))
 

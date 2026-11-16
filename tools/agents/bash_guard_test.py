@@ -879,10 +879,10 @@ class KillOwnerTest(unittest.TestCase):
         self.allowed("pkill 'a\\.b[xy]'")
         self.allowed("pkill 'a\\[b\\]'")
 
-    def test_a_long_bracket_run_is_one_match_of_the_scan(self):
+    def test_a_long_bracket_run_is_refused_in_one_scan(self):
         # The scan reads a run of brackets as one match, so the count is 1
-        # whatever the length (F852); a per-character scan gives about
-        # 100000 here. It cannot show linearity in general.
+        # whatever the length (F852); a per-character scan gives one match
+        # per character, 100004 here. It cannot show linearity in general.
         word = "[" * 100000 + "\\x]"
         matches = list(bash_guard.BRACKET_SCAN.finditer(word))
         self.assertEqual(len(matches), 1)
