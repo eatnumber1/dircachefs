@@ -1827,9 +1827,12 @@ free or local model draws no pool and is left out. The pool is judged as
 `cost_data` judges it, from the backend foreman recorded in each session
 (`foreman.session_backend`); a record with no backend, as in every file
 written before foreman recorded one, counts as claude when it has a
-`cost_usd` and as agy when it has none. A run still going has no
-`tokens.json` and is not seen; a file that is unreadable or of another shape
-is dropped whole with a note on stderr, as is a missing runs directory.
+`cost_usd` and as agy when it has none. The pool is judged from the
+run's start too, as a ledger row's is from its dispatch, so an Argon run
+that started before 2026-11-05 draws the Argon week (F1019). A run still
+going has no `tokens.json` and is not seen; a file that is unreadable or of
+another shape is dropped whole with a note on stderr, as is a missing runs
+directory.
 
 The tests are `//tools/agents:pool_draws_test`.
 

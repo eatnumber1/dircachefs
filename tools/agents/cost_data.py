@@ -193,9 +193,11 @@ def finding_model(reviewer):
 
 
 def pool_label(agent, model, when=""):
-    """The weekly pool a job dispatched `when` (today when empty) draws,
-    "paid:PROVIDER" for a paid API model, or UNPOOLED (free, local or
-    unknown)."""
+    """The weekly pool a job dispatched `when` draws, "paid:PROVIDER" for a
+    paid API model, or UNPOOLED (free, local or unknown).
+
+    A job with no dispatch day draws the pool of a row with no date, as
+    quota_share.pool_of gives it."""
     pool = quota_share.pool_of({"agent": agent, "model": model,
                                 "dispatched": when})
     if pool is not None:

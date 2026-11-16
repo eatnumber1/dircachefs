@@ -3,6 +3,7 @@
 
 import unittest
 
+import dashboard_lanes as lanes
 import quota_share
 
 # Window 0 ends at RESETS; window 1 is [2026-10-16T08:00Z, 2026-10-23T08:00Z).
@@ -44,8 +45,8 @@ class PoolOfTest(unittest.TestCase):
         # Models from F536 (2026-11-05, Main 546); a row from before stays in
         # the Argon week its tokens were read against.
         for dispatched, pool in (
-                ("2026-10-18", quota_share.ARGON_WEEK),
-                ("2026-11-04T23:59:59Z", quota_share.ARGON_WEEK),
+                ("2026-10-18", lanes.ARGON_WEEK),
+                ("2026-11-04T23:59:59Z", lanes.ARGON_WEEK),
                 ("2026-11-05", quota_share.GEMINI_WEEK),
                 ("2026-11-16T12:00:00Z", quota_share.GEMINI_WEEK),
                 ("", quota_share.GEMINI_WEEK)):

@@ -1624,7 +1624,10 @@ py_test(
     timeout = "short",
     srcs = ["quota_share_test.py"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":quota_share_lib"],
+    deps = [
+        ":dashboard_lanes_lib",
+        ":quota_share_lib",
+    ],
 )
 
 # The shared window reservation ledger and its measured costs.
@@ -1844,6 +1847,7 @@ py_test(
         ":cost_data_lib",
         ":cost_model_lib",
         ":dashboard_base_lib",
+        ":dashboard_lanes_lib",
         ":dashboard_lib",
         ":model_chain_lib",
         ":pick_cost_lib",

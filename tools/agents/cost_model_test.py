@@ -23,6 +23,7 @@ import cost_data
 import cost_model
 import dashboard
 import dashboard_base as base
+import dashboard_lanes as lanes
 import model_chain
 import pick_cost
 import pool_price
@@ -652,7 +653,7 @@ class EdgesTest(unittest.TestCase):
         self.assertEqual(cost_data.pool_label("agy", "gemini-4-argon-high"),
                          quota_share.GEMINI_WEEK)
         for dispatched, pool in (("2026-10-18T10:00:00Z",
-                                  quota_share.ARGON_WEEK),
+                                  lanes.ARGON_WEEK),
                                  ("2026-11-10T10:00:00Z",
                                   quota_share.GEMINI_WEEK)):
             job = cost_data.row_job(ledger_row(

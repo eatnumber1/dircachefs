@@ -16,11 +16,13 @@ was written, or `end` less the sessions' durations where the run has none
 `step` is the plan step the run's name starts with, null for a run that
 names none. Tokens are the ledger's count (cost_data.tokens_of_session). A
 session's backend is the one foreman recorded; with none recorded it is claude
-if the session has a cost_usd, else agy (foreman.session_backend). A
-free or local model draws no pool and is left out. A run still going has no
-tokens.json and is not seen; a tokens.json that cannot be read, or is not of
-the shape foreman writes, is dropped whole with a note on stderr, and so is a
-missing runs directory.
+if the session has a cost_usd, else agy (foreman.session_backend). The
+pool is judged from the run's start too, as a ledger row's is from its
+dispatch, so an Argon run that started before 2026-11-05 draws the Argon
+week (F1019). A free or local model draws no pool and is left out. A run
+still going has no tokens.json and is not seen; a tokens.json that cannot be
+read, or is not of the shape foreman writes, is dropped whole with a note on
+stderr, and so is a missing runs directory.
 """
 
 import argparse
