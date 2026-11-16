@@ -10,6 +10,7 @@ temporary fallback; explicit work claims carry priority and expiry backward.
 import datetime
 import json
 import os
+import re
 
 import admission_reservations as reservations
 
@@ -20,6 +21,8 @@ CLAIMS_ATTR = "user.dcfs.work_claims"
 # waits in an inbox resumes cold.
 WAITING_TURN_KIND = "turn/cold"
 SESSION_SUFFIX = ".session.json"
+# A follow-up row id, as an outage claim names it (docs/plan/followups/).
+OUTAGE_ROW = re.compile(r"F[0-9]+")
 
 
 def claims(value):
@@ -47,6 +50,11 @@ def claims(value):
         else:
             if isinstance(item.get("pool"), str):
                 claim["pool"] = item["pool"]
+            # F998: the follow-up row of an outage the work fixes; admission
+            # exempts the work from the burn controls while the row is open.
+            if (isinstance(item.get("outage"), str)
+                    and OUTAGE_ROW.fullmatch(item["outage"])):
+                claim["outage"] = item["outage"]
             result.append(claim)
     return result
 

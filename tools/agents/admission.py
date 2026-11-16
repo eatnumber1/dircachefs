@@ -96,6 +96,12 @@ DEFAULT_COVERAGE = os.path.join(os.path.dirname(__file__), "config",
 TRACKED_SETTINGS = os.path.join(os.path.dirname(__file__), "config",
                                 "admission.toml")
 SETTINGS = TRACKED_SETTINGS
+# F998: the follow-up rows an outage claim names; a row whose status is open
+# makes its claimed work an outage's. A test may replace it.
+FOLLOWUPS = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         os.pardir, os.pardir, "docs", "plan", "followups")
+# An outage's work is held only by the pool itself, not the reserve ramp.
+OUTAGE_CEILING = 100.0
 # The turn-log span measure reads: the pools' longest window, a week.
 MEASURE_SPAN = datetime.timedelta(days=7)
 # Where `measure` last stopped in each of Main's transcripts (Main 469),
@@ -444,10 +450,10 @@ def priority_refusal(pool, job, queued, history, now):
         pool, history, job, queued, now, ceiling)
 
 
-def budget_refusal(pool, history, job, now):
+def budget_refusal(pool, history, job, now, ceiling=None):
     """The reason the job's reserved and bounded points do not fit under
-    `pool`'s ceiling (pool_target), or None. Only a pool of a PACED_KINDS
-    kind has a ceiling."""
+    `pool`'s ceiling (pool_target, or `ceiling` when given), or None. Only a
+    pool of a PACED_KINDS kind has a ceiling."""
     if pool.get("kind") not in PACED_KINDS:
         return None
     name = pool["name"]
@@ -460,7 +466,8 @@ def budget_refusal(pool, history, job, now):
     if not latest.get("resets"):
         return ("the last reading of %s names no reset time, which is no "
                 "answer: refused" % name)
-    ceiling = pool_target(pool, latest["resets"], now)
+    if ceiling is None:
+        ceiling = pool_target(pool, latest["resets"], now)
     reserved = job.get("reserved_points", {}).get(name, 0.0)
     cost_bound = job.get("cost_bounds", {}).get(name,
                                               job.get("cost_bound_points"))
@@ -601,13 +608,53 @@ def screen_refusal(pool, job):
     return None
 
 
+def row_is_open(row):
+    """Whether follow-up row `row` (FOLLOWUPS/ROW.tsv) is open: its status,
+    the sixth field, starts with "open". A row that cannot be read is not
+    open: no answer is no exemption."""
+    try:
+        with open(os.path.join(FOLLOWUPS, row + ".tsv"),
+                  encoding="utf-8") as stream:
+            fields = stream.readline().rstrip("\n").split("\t")
+    except OSError:
+        return False
+    return len(fields) >= 6 and fields[5].strip().startswith("open")
+
+
+def outage_row(job, now):
+    """The open follow-up row of an outage that `job`'s live work claims
+    name (F998), else None. An expired claim, or one naming a closed or
+    unreadable row, exempts nothing."""
+    for claim in admission_policy.claims(job.get("work_claims", [])):
+        row = claim.get("outage")
+        if row is None:
+            continue
+        if ("expires_at" in claim and admission_reservations.instant(
+                claim["expires_at"]) <= now):
+            continue
+        if row_is_open(row):
+            return row
+    return None
+
+
 def admit(pool, history, job, running, queued, now):
     """Whether `job` may start in `pool` now: a Decision."""
     # No burn/share/age refusal: only physical constraints, one screen at a
     # time per pool (screen_refusal), the pace line (F976, when
     # pace_week_pools is on) or an explicit before-expiry preferred-work
     # witness, blocked planned work included (F971), can withhold
-    # otherwise-fit work.
+    # otherwise-fit work. An outage's work (F998) is held only by the
+    # physical checks and the pool itself: no reserve ramp, pacing or
+    # displacement by planned work (russ, 2026-11-16: "Should outages be
+    # quota-burn-rate-exempt? If so, then that should be in the tooling.").
+    outage = job.get("outage")
+    if outage:
+        reason = (concurrency_refusal(pool, running)
+                  or screen_refusal(pool, job)
+                  or budget_refusal(pool, history, job, now,
+                                    ceiling=OUTAGE_CEILING))
+        return Decision(reason is None,
+                        reason or "admitted for outage " + outage)
     reason = (concurrency_refusal(pool, running)
               or screen_refusal(pool, job)
               or budget_refusal(pool, history, job, now)
@@ -1197,9 +1244,15 @@ def _headroom_decision(pool, history, priced, held, holders, now):
     latest = rows[-1]
     if now - parse_time(latest["when"]) > STALE:
         raise ValueError("no fresh quota meter for " + name)
+    if priced.get("outage"):
+        # F998: an outage's work is not held off by chain holds, and only
+        # the pool itself bounds it.
+        held, holders = {}, {}
+        ceiling = OUTAGE_CEILING
+    else:
+        ceiling = pool_target(pool, latest["resets"], now)
     used = (latest["used_pct"] + priced["reserved_points"][name]
             + held.get(name, 0))
-    ceiling = pool_target(pool, latest["resets"], now)
     if (bound is None and used >= ceiling) or used + (bound or 0.0) > ceiling:
         because = ("" if name not in holders else
                    " (%g held for the dependent jobs of %s)" % (
@@ -1565,6 +1618,9 @@ def _check_job(args, pools, cls, now):
     job["expires_at"] = args.work_expiry
     job["service_seconds"] = args.service_seconds
     job["work_claims"] = admission_policy.read_claims(args.work_claims)
+    outage = outage_row(job, now)
+    if outage:
+        job["outage"] = outage
     job["job_kind"] = args.job_kind or (
         "turn/" + args.turn if args.turn else "job")
     if args.cost_measurements:

@@ -1574,6 +1574,111 @@ class MarkTest(unittest.TestCase):
         self.assertIn("no answer", err)
 
 
+class OutageTest(unittest.TestCase):
+    """F998: work for an outage is exempt from the quota burn controls
+    (russ, 2026-11-16: "Should outages be quota-burn-rate-exempt? If so,
+    then that should be in the tooling."). A live work claim naming an open
+    follow-up row exempts the job from the reserve-ramped ceiling (the pool
+    itself, 100%, is the limit), planning's displacement, the chain holds and
+    pacing; the physical checks and other jobs' reservations still apply."""
+
+    def setUp(self):
+        self.rows = tempfile.TemporaryDirectory()
+        self.addCleanup(self.rows.cleanup)
+        for row, status in (("F995", "open"), ("F996", "done: abc123")):
+            with open(os.path.join(self.rows.name, row + ".tsv"), "w",
+                      encoding="utf-8") as f:
+                f.write("\t".join([row, "2026-11-16", "Erlang", "-",
+                                   "an outage", status]) + "\n")
+        patcher = mock.patch.object(admission, "FOLLOWUPS", self.rows.name)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def claim(self, row, **extra):
+        return dict({"owner": "outage:" + row, "priority": 1,
+                     "outage": row}, **extra)
+
+    def test_a_claim_keeps_its_outage_row(self):
+        kept = admission.admission_policy.claims(
+            [self.claim("F995"), self.claim("not-a-row")])
+        self.assertEqual(kept[0]["outage"], "F995")
+        self.assertNotIn("outage", kept[1])
+
+    def test_only_a_live_claim_on_an_open_row_is_an_outage(self):
+        later = (NOW + datetime.timedelta(hours=1)).isoformat()
+        earlier = (NOW - datetime.timedelta(hours=1)).isoformat()
+        for claims, want in (
+                ([self.claim("F995")], "F995"),
+                ([self.claim("F995", expires_at=later)], "F995"),
+                ([self.claim("F995", expires_at=earlier)], None),
+                ([self.claim("F996")], None),
+                ([self.claim("F997")], None),
+                ([{"owner": "x", "priority": 1}], None),
+                ([], None)):
+            with self.subTest(claims=claims):
+                self.assertEqual(
+                    admission.outage_row({"work_claims": claims}, NOW), want)
+
+    def admit(self, used, queued=(), outage=None, **extra):
+        pool = weekly(reserve=10)
+        job = dict({"priority": 3, "cost_bound_points": 2}, **extra)
+        if outage:
+            job["outage"] = outage
+        return admission.admit(pool, [reading(pool["name"], 0, used)], job,
+                               [], list(queued), NOW)
+
+    def test_the_ramped_ceiling_gives_way_to_the_pool_itself(self):
+        # 48 h left of a week: ceiling 95 - 10 * 48/168 = 92.14.
+        self.assertFalse(self.admit(91).admitted)
+        decision = self.admit(91, outage="F995")
+        self.assertTrue(decision.admitted, decision.reason)
+        self.assertIn("F995", decision.reason)
+        self.assertFalse(self.admit(99, outage="F995").admitted)
+        self.assertFalse(self.admit(
+            91, outage="F995", reserved_points={"Claude week": 9}).admitted)
+
+    def test_planned_work_does_not_displace_an_outage(self):
+        preferred = {"id": "preferred", "pool": "Claude week", "priority": 1,
+                     "ready": True, "committed": True,
+                     "cost_bound_points": 71, "service_seconds": 1,
+                     "expires_at": RESETS}
+        self.assertFalse(self.admit(20, [preferred]).admitted)
+        self.assertTrue(self.admit(20, [preferred], outage="F995").admitted)
+
+    def test_pacing_does_not_refuse_an_outage(self):
+        # PaceTest's case: 88% six days before the reset is far ahead.
+        pool = weekly("Gemini week")
+        resets = (NOW + datetime.timedelta(hours=144)).strftime(
+            "%Y-%m-%dT%H:%M:%SZ")
+        history = [reading(pool["name"], 0, 88.0, resets)]
+        job = {"priority": 3, "cost_bound_points": 1}
+        self.assertFalse(
+            admission.admit(pool, history, job, [], [], NOW).admitted)
+        self.assertTrue(admission.admit(
+            pool, history, dict(job, outage="F995"), [], [], NOW).admitted)
+
+    def test_concurrency_still_refuses_an_outage(self):
+        pool = weekly(concurrency=1, providers=["claude"])
+        decision = admission.admit(
+            pool, [reading(pool["name"], 0, 10)],
+            {"priority": 3, "cost_bound_points": 1, "outage": "F995"},
+            ["claude"], [], NOW)
+        self.assertFalse(decision.admitted)
+
+    def test_chain_holds_do_not_hold_off_an_outage(self):
+        pool = weekly(reserve=10)
+        history = [reading(pool["name"], 0, 70)]
+        priced = {"cost_bounds": {"Claude week": 2},
+                  "reserved_points": {"Claude week": 0}}
+        held = {"Claude week": 21}
+        holders = {"Claude week": {"someone"}}
+        self.assertFalse(admission._headroom_decision(
+            pool, history, priced, held, holders, NOW).admitted)
+        self.assertTrue(admission._headroom_decision(
+            pool, history, dict(priced, outage="F995"), held, holders,
+            NOW).admitted)
+
+
 class PreferredWitnessTest(unittest.TestCase):
     def preferred(self, **extra):
         return dict({"id": "preferred", "pool": "Claude week", "priority": 1,
