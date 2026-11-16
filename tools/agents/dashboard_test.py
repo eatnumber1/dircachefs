@@ -977,10 +977,10 @@ class CollectPoolsTest(Fixture):
                                       "-checkout-dircachefs"))
 
     def test_the_turn_logs_are_read_before_the_refresh_takes_the_lock(self):
-        # F1000: refreshes held the dashboard lock 12-22 minutes each while
-        # they read coordinators' turns.jsonl in full; the slow read, of
-        # those and of Main's transcripts, is done first, outside the lock,
-        # and the locked measure reads what grew.
+        # F1000: reading the coordinators' turn logs and Main's transcripts
+        # is slow and the dashboard lock holds up every other writer, so
+        # the refresh reads them before it takes the lock and the locked
+        # measure reads only what grew since.
         sessions = os.path.join(self.root, "sessions")
         state = self.write(os.path.join(sessions, "foreman-20.session.json"),
                            json.dumps({"model": "test/model",

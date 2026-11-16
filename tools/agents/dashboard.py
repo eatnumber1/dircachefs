@@ -2507,8 +2507,8 @@ COLLECTORS = [
 
 def read_measure_inputs(env):
     """Reads what grew in the coordinators' turn logs and Main's
-    transcripts before the refresh takes the dashboard lock (F1000: each
-    refresh read them in full under it, 12-22 minutes on 2026-11-16), so
+    transcripts before the refresh takes the dashboard lock (F1000): the
+    read is slow, and the lock holds up every other writer, so
     write_cost_measurements, under the lock, reads only what grew since."""
     if env.sessions:
         admission.read_ahead(
