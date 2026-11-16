@@ -1553,6 +1553,35 @@ Follow-ups the model drives:
 - The atime design (unknown on read, or the mark as today), once russ
   chooses: `docs/design.md`, "Access times", the code and the model.
 
+What the model found (formal/README.md, "Spin-ups"), each a follow-up of
+its own, test first, with the witness that shows it today:
+
+- Under noatime a cold open's atime-only mark, once past the dirtytime
+  expiry, drives a sync point whose `syncfs` flushes the idle disk; nothing
+  of the backing's changed. Witnesses:
+  `limitation_spinup_noatime_open_sync_test` and
+  `spinup_choice_code_meta_test` (the code's design against
+  `spinup_choice_unknown_meta_test`, which holds).
+- The clean shutdown's `syncfs` (`backing::FinishRun`) flushes an idle
+  ext4 disk though nothing is dirty (ext4's `ext4_sync_fs` sends the
+  barrier once the journal's transaction is committed). Witness:
+  `limitation_spinup_shutdown_test`.
+- Under relatime the population's `getdents64` stamps D's access time
+  (`iterate_dir` calls `file_accessed`), and its writeback spins the disk
+  up a second time for one directory, against design.md's "One spin-up per
+  directory". Witness: `limitation_spinup_dir_relatime_test`.
+- The population could open D with `O_NOATIME` (dcfs runs as root, so
+  the owner check passes): design.md already stamps directories in the
+  cache only, so the backing's stamp is the population's alone, and the
+  second spin-up above would go. Witness: the same
+  `limitation_spinup_dir_relatime_test`, which would then hold.
+- STATFS always calls the backing (`DirCacheFS::Statfs` through
+  `backing::StatFilesystem`'s `fstatvfs` of the mount's descriptor),
+  cached or not. Whether that reads the disk is each filesystem's statfs
+  (ext4's `ext4_statfs`, xfs's `xfs_fs_statfs`, btrfs's `btrfs_statfs`);
+  the model has no statfs. Witness: none yet; the follow-up reads those
+  symbols and adds the request to `MC_spinup_meta.cfg` if any can read.
+
 Owner: dcfs-protocol.
 
 ## 25.28c An idle daemon reaches its sync point: a one-shot timer, modelled (russ, 2026-10-17; after 25.28b)
