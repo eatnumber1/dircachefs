@@ -1611,6 +1611,7 @@ class ChainGuardsTest(unittest.TestCase):
     """A chain leaves a reset-bound wait to foreman's admission."""
 
     ENTRY = "cloudflare-workers-ai/@cf/z"
+    NVIDIA = "nvidia/z-ai/glm-5.3-flash"
 
     def guards(self, chain):
         d = tempfile.TemporaryDirectory()
@@ -1629,6 +1630,17 @@ class ChainGuardsTest(unittest.TestCase):
 
     def test_a_run_stops_on_the_mark_and_the_meter(self):
         self.assertEqual(len([w for w in self.guards(False) if w]), 2)
+
+    def test_an_nvidia_entry_waits_on_no_other_job(self):
+        # NVIDIA's free API limits requests (40 a minute, 10,000 a day:
+        # build.nvidia.com/faq), not concurrent jobs, and other foremen
+        # run NVIDIA jobs side by side; a busy guard only starved the
+        # screens (Main msg 871).
+        args = screen_driver.parse_args(
+            [self.NVIDIA] + ArgsTest.BASE[1:] + ["--chain", "--keys", "k"],
+            {}, cwd=".")
+        self.assertEqual(screen_driver.production_guards(
+            self.NVIDIA, ".", ".", args), [])
 
     def test_a_chain_leaves_both_to_admission(self):
         # foreman's admission defers a marked entry and a Workers AI day at
