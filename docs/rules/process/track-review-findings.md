@@ -44,8 +44,9 @@ holds `blocker` for a finding and `remark` for a remark, the only values
 finding to `blocker`, and no reviewer writes it. Rows recorded before that
 rule keep their grades as history.
 
-(Knuth's reading, F903, of every finding blocks' remark, which "never
-names a broken rule and needs no fix":) a remark's row leaves the rule
-field empty and is recorded with the outcome noted, which no finding's row
-takes; `review_findings.py add` refuses a remark row that names a rule or
-has another outcome, and a finding's row recorded as noted.
+(Knuth's reading, 2026-11-16, F903, of every finding blocks' remark,
+which "never names a broken rule and needs no fix":) a remark's row leaves
+the rule field, which holds the rule a finding breaks, empty and is
+recorded with the outcome noted, which no finding's row takes;
+`review_findings.py add` refuses a remark row that names a rule or has
+another outcome, and a finding's row recorded as noted.

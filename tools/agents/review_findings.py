@@ -300,8 +300,9 @@ def parse_finding_line(line, line_num):
 
     if severity == "remark" and rule:
         raise ValueError(
-            f"Line {line_num}: a remark names no rule"
-            " (docs/rules/process/every-finding-blocks.md), but its rule"
+            f"Line {line_num}: a remark names no broken rule, and the"
+            " rule field holds the rule a finding breaks"
+            " (docs/rules/process/track-review-findings.md), but its rule"
             f" field is '{rule}'"
         )
 

@@ -4761,7 +4761,8 @@ complete finding is an error.
 - `category`: `correctness`, `test-gap`, `model-gap`, `dead-code`,
   `comment-accuracy`, `contract-claim`, `status-handling`, `naming`,
   `test-shape`, `commit-hygiene`, `docs`, `style-other`.
-- `rule`: `docs/style.md` section or `AGENTS.md` rule cited, or empty.
+- `rule`: the rule the finding breaks (a `docs/style.md` section or rule
+  file), or empty; a remark's row leaves it empty.
 - `file`: `path:line` or empty.
 - `summary`: one line, no tabs.
 - `mechanizable`: `checked`, `could`, `no`.

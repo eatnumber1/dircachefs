@@ -67,7 +67,7 @@ candidates for things we maybe should make into a rule"). Main's wording
   whole chain. On a clean unit, with no defect to miss, it leaves the unit
   unanswered (Church, 2026-11-13, F903).
 
-(Knuth's reading, F903:)
+(Knuth's reading, 2026-11-16, F903:)
 - A finding written without its fix still blocks: the missing fix is the
   reviewer's slip and never turns a finding into a remark; the author writes
   the fix, and the finding is answered like any other (fixed, declined or
