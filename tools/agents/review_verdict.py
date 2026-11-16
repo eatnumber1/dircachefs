@@ -10,7 +10,7 @@
     python3 -I tools/agents/review_verdict.py next --commit TIP \\
         [--main REV]
     python3 -I tools/agents/review_verdict.py note-run --run DIR \\
-        --commit HEAD --role ROLE --model MODEL
+        --commit HEAD --role ROLE --model MODEL [--main REV]
     python3 -I tools/agents/review_verdict.py record-run --run DIR \\
         [--main REV]
 

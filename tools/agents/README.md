@@ -1862,7 +1862,7 @@ python3 -I tools/agents/review_verdict.py record --commit ID \
 python3 -I tools/agents/review_verdict.py show --commit REV [--main REV]
 python3 -I tools/agents/review_verdict.py next --commit TIP [--main REV]
 python3 -I tools/agents/review_verdict.py note-run --run DIR --commit HEAD \
-    --role ROLE --model MODEL
+    --role ROLE --model MODEL [--main REV]
 python3 -I tools/agents/review_verdict.py record-run --run DIR [--main REV]
 ```
 
@@ -1904,7 +1904,9 @@ is made with `--commit HEAD`: `record-run` compares the lane's HEAD tree
 with the note's. `foreman.py` binds `DIR` read-write, so a reviewer can reach
 the note: a read-only reviewer is kept off it only by
 having no write tool (provenance of a record: row F877, F452). Then
-`foreman.py` runs the review in the foreground into `DIR`. When it exits
+`foreman.py` runs the review in the foreground into `DIR`, and only if
+`note-run` exited 0: the launcher chains the three commands with `&&`, so a
+refused `note-run` (a seat listed as `HOLD`) starts no review. When it exits
 with status 0, `review_verdict.py record-run --run DIR` reads the verdict
 from the last line of `report.md`, `VERDICT: MERGE|FIX|BLOCK`, and
 records it as the next round of that role for the tree. A report whose
