@@ -394,10 +394,13 @@ ClientSyncCacheDurable ==
 
 \* Step 25.28f: the bound on the dirty set. A periodic sync point whose
 \* steps all succeeded, with no mutation since its snapshot nor in flight,
-\* leaves no row dirty but an access-time row of F. It holds with
-\* WrittenFileSync = "fsync", and on arm C when the commit persists F's
-\* kind; with "keep" otherwise it is a reach witness: a row of F that
-\* stays dirty until a client's FSYNC or FUSE_SYNCFS (MC_sync_*_bound).
+\* leaves no row dirty but an access-time row of F, and F's row if F's
+\* change was younger than the kernel's writeback horizon at BeginSync
+\* (`fyoung`: "aged" keeps it until a later point). It holds with
+\* WrittenFileSync = "fsync" or "aged", and on arm C when the commit
+\* persists F's kind; with "keep" otherwise it is a reach witness: a row
+\* of F that stays dirty until a client's FSYNC or FUSE_SYNCFS
+\* (MC_sync_*_bound).
 SyncPointEmpties ==
     [][\A p \in Procs :
          (/\ Serving /\ ps[p].pc = "S2" /\ ps'[p].pc = "idle"
@@ -406,7 +409,70 @@ SyncPointEmpties ==
           /\ ge.inflight = 0 /\ ge.seq <= ps[p].snapE
           /\ fm.inflight = 0 /\ fm.seq <= ps[p].fsnap)
            => /\ ~dbCur'.dirty /\ ~dbCur'.edirty
-              /\ dbCur'.fDirty # "mut"]_vars
+              /\ dbCur'.fDirty = "mut" => ps[p].fyoung]_vars
+
+\* Step 25.28f (russ, 2026-11-15, on the window after the kernel's
+\* writeback and before the sync point's): whatever a power loss leaves of
+\* the two disks, no row the recovered cache holds as clean is behind what
+\* the backing filesystem kept. D's entries and attributes, E's, F's name
+\* and F's size and other attributes are exact or unknown already
+\* (CrashSafe: NameOK, AttrOK, EAttrOK, FDentOK, and FileOK's `fs`); what
+\* is left is F's access time, behind under one exception, which the model
+\* names: AtimeMarkDropped.
+\*
+\* The exception: a commit at normal durability that would bring F's row
+\* up to the access time, which a power loss may drop while the backing
+\* filesystem keeps the access time of a read: a mark of F's (the cold
+\* open's, OpenMark; a held fill's, HeldFillMark; FillF's and FLCommit's
+\* while F is held; FCRec's and FCMark's), or a fill that records F's newer
+\* attributes after an earlier power loss dropped the mark (fm.lost, which
+\* that fill resets at its commit, not at its durable point:
+\* MC_borndirty.cfg, a power loss, recovery, then a lookup's fill). The
+\* crash state's row is behind in the access time only, and some database
+\* state a crash may leave holds F's mark or F's newer attributes; or
+\* fm.lost. Its window runs from the mark's commit to the cache's next
+\* durable point (CacheDurable, or a kSync commit) after the commit that
+\* brings the row up to date, which no sync point's choice moves: "aged"
+\* moves when F's row is cleared, not when the cache is durable.
+\* known_bugs/sync_mark_no_allowance takes it away.
+AtimeMarkDropped(s, t) ==
+    \/ fm.lost
+    \/ /\ t.fs <= s.fAttr
+       /\ \E s2 \in dbOpts :
+            /\ s2.fRow
+            /\ \/ s2.fDirty # "no"
+               \/ s2.fValid /\ s2.fAttr > s.fAttr
+CleanNotBehind ==
+    \A s \in dbOpts, t \in MetaCrash :
+        FBehind(RecoverDirty(s), t) => AtimeMarkDropped(s, t)
+
+\* Step 25.28f: no clear of a row is in a state a crash may leave before
+\* the backing step it depends on has returned. A database state with D's
+\* (E's, F's) row clean has nothing of what that row's mark covers
+\* unsynced on the backing filesystem (F's: but its access time, the
+\* exception above). ClearDirty's commit is at normal durability: a power
+\* loss may drop it, and the state it leaves then has the row dirty.
+ClearedMeansSynced ==
+    \A s \in dbOpts :
+        /\ ~s.dirty => ~UnsyncedPart(CoverPartD)
+        /\ ~s.edirty => ~UnsyncedPart(CoverPartE)
+        /\ s.fRow /\ s.fDirty = "no" => ~UnsyncedPart(CoverPartF)
+
+\* Reach witnesses of step 25.28f's windows (MC_sync_*_window*.cfg; each
+\* is expected to be violated, the trace being the window). The write's:
+\* F's write is durable through the kernel's writeback, the sync point has
+\* cleared F's row, and a power loss may still drop that clear (it is the
+\* window's last moment: ClearDirty committed, the cache not yet durable).
+ClearDropUnreached ==
+    ~(/\ mode = "up" /\ crashes < MaxCrashes
+      /\ dbCur.fRow /\ dbCur.fDirty = "no"
+      /\ \E s \in dbOpts : s.fRow /\ s.fDirty = "mut")
+\* The exception's, at its widest: every power loss keeps an access time
+\* the cache's row is behind, and the database may drop the mark.
+AtimeLossUnreached ==
+    ~(/\ mode = "up" /\ crashes < MaxCrashes
+      /\ \E s \in dbOpts :
+           \A t \in MetaCrash : FBehind(RecoverDirty(s), t))
 
 \* An unlink's or rename's phase 1 does not verify: it writes nothing and
 \* waits to resolve again (Phase1Refusal), or replies EAGAIN (ReplyEagain).

@@ -26,8 +26,16 @@ EXTENDS dcfs_ns_mutations
 (* one or the other. WrittenFileSync is the open choice (russ's): "fsync"  *)
 (* fsyncs F at the periodic point whenever F's row is dirty and the arm's  *)
 (* own step does not persist F; "keep" keeps the row dirty until a client  *)
-(* FSYNC of F, a FUSE_SYNCFS or a clean shutdown. FlushOnCommit is btrfs's *)
-(* mount option. SyncCanFail lets each backing step fail.                  *)
+(* FSYNC of F, a FUSE_SYNCFS or a clean shutdown; "aged" fsyncs it as      *)
+(* "fsync" does, but only once F's change is older than the kernel's       *)
+(* writeback horizon (the clock below), and keeps a younger row dirty      *)
+(* until a later point. FlushOnCommit is btrfs's mount option.             *)
+(* SyncCanFail lets each backing step fail.                                *)
+(*                                                                         *)
+(* An atime-only row stays dirty on arm C too, although btrfs_update_time  *)
+(* joins the transaction (fs/btrfs/inode.c:6297), because the model keeps  *)
+(* F's attributes all or nothing (ForceKinds) and gives the commit no part *)
+(* of a written F: the model under-claims there, which is safe.            *)
 (*                                                                         *)
 (* What each step persists (StepsPersist; Linux v6.18). D, E: a directory's *)
 (* entries and attributes; Fm: F's metadata and access time; Fw: F's size  *)
@@ -93,6 +101,30 @@ EXTENDS dcfs_ns_mutations
 (* lets it run before BeginSync or after the steps. For arm C, S1 is the  *)
 (* attach: a mutation whose syscall comes after S1 lands in T + 1.         *)
 (*                                                                         *)
+(* The clock (WritebackClock; "aged" needs it). The kernel writes a dirty  *)
+(* inode back once it is older than vm.dirty_expire_centisecs              *)
+(* (dirty_expire_interval, 30 s, mm/page-writeback.c:110), at a wakeup of  *)
+(* the flusher every vm.dirty_writeback_centisecs                          *)
+(* (dirty_writeback_interval, 5 s, :103; wb_check_old_data_flush,          *)
+(* fs/fs-writeback.c:2273, with the expiry at :1938), and the backing's    *)
+(* periodic commit makes what it wrote durable: ext4's jbd2 commit every   *)
+(* j_commit_interval (fs/jbd2/journal.c:1558, JBD2_DEFAULT_MAX_COMMIT_AGE, *)
+(* 5 s, include/linux/jbd2.h:48); xfs's log worker forcing the log every   *)
+(* xfs_syncd_centisecs (xfs_log_worker, fs/xfs/xfs_log.c:1325, the force   *)
+(* at :1348; 30 s, fs/xfs/xfs_globals.c:19); btrfs's transaction_kthread   *)
+(* committing every commit_interval (fs/btrfs/disk-io.c:1548; 30 s,        *)
+(* fs/btrfs/fs.h:307). These are constants of the kernel's clock, not dcfs *)
+(* settings. The expiry and the flusher's wakeup persist nothing on their  *)
+(* own (what the flusher writes is in the running transaction or the log   *)
+(* until the commit), so the model takes the three as one step,            *)
+(* KernelWriteback: F's attributes (its size and data with them) become    *)
+(* durable, and F's change is no longer `young`. It only makes writeback   *)
+(* happen: BCrash still lets a power loss keep any of it earlier, and a    *)
+(* power loss may land after it and before the sync point's fsync of F and *)
+(* its ClearDirty. dcfs's safety relies on nothing the clock does: "aged"  *)
+(* still fsyncs F before it clears the row (no-timers: the fsync, not the  *)
+(* time, is the barrier).                                                  *)
+(*                                                                         *)
 (* The trace events the code will emit for the trace spec that follows    *)
 (* with it (Trace.tla; today's are sync_begin, syncfs, sync_clear and       *)
 (* durable): sync_begin (BeginSync's snapshot, with the arm); one event per *)
@@ -109,21 +141,45 @@ WrittenFileSync == "keep"
 FWritten == FALSE
 FlushOnCommit == FALSE
 SyncCanFail == FALSE
+\* The kernel's writeback clock (KernelWriteback), off where nothing reads
+\* it: it only narrows what a power loss may keep, so leaving it out
+\* over-approximates the backing filesystem.
+WritebackClock == FALSE
 
 ASSUME /\ SyncArm \in {"syncfs", "A", "C"}
        /\ SyncArm # "syncfs" => Reorder \in {"ext4", "xfs", "btrfs"}
        /\ SyncArm = "C" => Reorder = "btrfs"
-       /\ WrittenFileSync \in {"fsync", "keep"}
-       /\ \A b \in {FWritten, FlushOnCommit, SyncCanFail} : b \in BOOLEAN
+       /\ WrittenFileSync \in {"fsync", "keep", "aged"}
+       /\ \A b \in {FWritten, FlushOnCommit, SyncCanFail, WritebackClock} :
+            b \in BOOLEAN
+       /\ WrittenFileSync = "aged" => WritebackClock
 
 \* Whether arm C's commit persists F's row's kind.
 CommitPersistsF == ~FWritten \/ FlushOnCommit
 
-\* The point fsyncs F (WrittenFileSync = "fsync"): F's row is dirty, F
-\* exists, and the arm's own step does not persist it.
+\* The point fsyncs F: F's row is dirty, F exists, the arm's own step does
+\* not persist it, and WrittenFileSync is "fsync", or "aged" and F's change
+\* is older than the writeback horizon.
 FsyncsF ==
-    /\ WrittenFileSync = "fsync" /\ dbCur.fDirty # "no" /\ bCur.fn
+    /\ dbCur.fDirty # "no" /\ bCur.fn
     /\ ~(SyncArm = "C" /\ CommitPersistsF)
+    /\ \/ WrittenFileSync = "fsync"
+       \/ WrittenFileSync = "aged" /\ ~fm.young
+
+\* A write or a setattr of F (FSSys, FCSys): F's change is young.
+Written(f) == IF WritebackClock THEN [f EXCEPT !.young = TRUE] ELSE f
+
+\* The clock: the kernel's writeback of F, the flusher's after the expiry,
+\* then the backing's periodic commit (the table above). F's attributes
+\* become durable, kind by kind as an fsync of F makes them (ForceKinds),
+\* and F's change is no longer young. The kernel's step, whether or not
+\* the daemon runs, between two steps of a request (as FRead).
+KernelWriteback ==
+    /\ WritebackClock /\ fm.young /\ running = None
+    /\ bSeq' = ForceKinds(FALSE, FALSE, TRUE, {})
+    /\ fm' = [fm EXCEPT !.young = FALSE]
+    /\ UNCHANGED <<bCur, dbCur, dbOpts, mode, seq, inflight, eseq, durableD,
+                   ge, running, ps, servedWrong, stamp, muts, crashes>>
 
 \* The backing steps a sync point of kind `kind` takes.
 SyncSteps(kind) ==
@@ -167,6 +223,7 @@ S1From(p, r) ==
                                   !.fsnap = fm.seq,
                                   !.fheld = fm.held > 0,
                                   !.fdirty = dbCur.fDirty # "no",
+                                  !.fyoung = fm.young,
                                   !.steps = steps, !.fail = fail])
     /\ UNCHANGED bCur /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
@@ -184,6 +241,11 @@ CoversF(done) ==
 \* mark it would have cleared). known_bugs/sync_clears_without_step
 \* overrides it.
 DoneSteps(r) == r.steps \ r.fail
+\* Whether the point takes F's row as covered without a step that persists
+\* it: never in the code. known_bugs/sync_aged_clears_young overrides it
+\* with a periodic point that found F's change young ("aged" skipped the
+\* fsync and trusted the kernel's writeback to come).
+SyncTrustsClock(r) == FALSE
 
 \* cache::ClearDirty, at normal durability: D's row goes only if no mutation
 \* of D began or ended since BeginSync and none is in flight (CanFill's
@@ -222,7 +284,7 @@ S2(p) ==
            done == DoneSteps(r)
            clear == CoversD(done) /\ SyncClearsD(r)
            clearE == CoversE(done) /\ SyncClearsE(r)
-           coveredF == /\ CoversF(done)
+           coveredF == /\ CoversF(done) \/ SyncTrustsClock(r)
                        /\ r.fdirty /\ fm.inflight = 0 /\ fm.seq <= r.fsnap
            fd == dbCur.fDirty
        IN Commit([dbCur EXCEPT !.dirty = IF clear THEN FALSE ELSE dbCur.dirty,

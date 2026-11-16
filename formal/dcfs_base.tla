@@ -288,9 +288,12 @@ NoE == [seq |-> 0, inflight |-> 0, durable |-> FALSE]
 \* kernel's dirtytime expiry (Context::dirty.atime_since and atime_expiry:
 \* it drives a sync point then); `lost`, history: a power loss left F's cached
 \* attributes behind the backing filesystem's (README: "Access times of a
-\* file"), until the next record of them.
+\* file"), until the next record of them. `young` (step 25.28f), F has a
+\* write or a setattr younger than the kernel's writeback horizon
+\* (dcfs_sync.tla's clock, KernelWriteback; FALSE unless WritebackClock).
 NoF == [opens |-> 0, held |-> 0, seq |-> 0, inflight |-> 0,
-         durable |-> FALSE, lost |-> FALSE, expired |-> FALSE]
+         durable |-> FALSE, lost |-> FALSE, expired |-> FALSE,
+         young |-> FALSE]
 
 \* A request slot's local state. `pc` is where its code is; `locked` whether
 \* it holds the kernel's lock on D; `lk`/`cont` are the name and the
@@ -319,7 +322,8 @@ NoF == [opens |-> 0, held |-> 0, seq |-> 0, inflight |-> 0,
 \* request has taken since (InterruptBound).
 \*
 \* Step 25.28f: a sync point's `steps`, the backing steps it took
-\* (SyncSteps), and `fail`, those of them that failed.
+\* (SyncSteps), `fail`, those of them that failed, and `fyoung`, whether
+\* F's change was younger than the writeback horizon at BeginSync.
 IdleProc == [pc |-> "idle", kind |-> None, n |-> None, m |-> None,
              locked |-> FALSE, lk |-> None, cont |-> None, res |-> NoRes,
              snap |-> 0, esnap |-> 0, rdObj |-> NoObj,
@@ -330,7 +334,7 @@ IdleProc == [pc |-> "idle", kind |-> None, n |-> None, m |-> None,
              rb |-> FALSE, fsnap |-> 0, fheld |-> FALSE, frel |-> 0,
              fdirty |-> FALSE, rdLink |-> FALSE, intr |-> FALSE,
              nsys |-> 0, emseq |-> 0, snapE |-> 0, steps |-> {},
-             fail |-> {}]
+             fail |-> {}, fyoung |-> FALSE]
 
 TypeOK ==
     /\ bCur \in BStates /\ bSeq \in Seq(BStates) /\ bSeq # <<>>
@@ -346,7 +350,8 @@ TypeOK ==
                        /\ ps[p].intr \in BOOLEAN /\ ps[p].nsys \in Nat
     /\ servedWrong \in BOOLEAN
     /\ fm \in [opens : Nat, held : Nat, seq : Nat, inflight : Nat,
-              durable : BOOLEAN, lost : BOOLEAN, expired : BOOLEAN]
+              durable : BOOLEAN, lost : BOOLEAN, expired : BOOLEAN,
+              young : BOOLEAN]
     /\ fm.opens <= fm.held
     /\ stamp \in 1..(MaxStamp + 1) /\ muts \in 0..MaxMutations
     /\ crashes \in 0..MaxCrashes

@@ -958,10 +958,11 @@ tlc_test(
 # The periodic sync point's arms (dcfs_sync.tla's table of
 # what each backing step persists): arm A (an fsync of each dirty
 # directory) under ext4 and xfs, arm C (a btrfs transaction commit) under
-# btrfs, each with WrittenFileSync's two choices; under btrfs F's row as a
-# write without flushoncommit, with it, and as a setattr. Every backing
-# step may fail. Every safety invariant and property; SyncPointEmpties
-# where the dirty set's bound holds.
+# btrfs, each with WrittenFileSync's choices ("aged" with the kernel's
+# writeback clock, alone and with F's access time); under btrfs F's row
+# as a write without flushoncommit, with it, and as a setattr. Every
+# backing step may fail. Every safety invariant and property;
+# SyncPointEmpties where the dirty set's bound holds.
 [
     tlc_test(
         name = "sync_%s_test" % config,
@@ -975,10 +976,16 @@ tlc_test(
     for config in [
         "ext4_a_keep",
         "ext4_a_fsync",
+        "ext4_a_aged",
+        "ext4_a_aged_atime",
         "xfs_a_keep",
         "xfs_a_fsync",
+        "xfs_a_aged",
+        "xfs_a_aged_atime",
         "btrfs_c_keep",
         "btrfs_c_fsync",
+        "btrfs_c_aged",
+        "btrfs_c_aged_atime",
         "btrfs_c_flush",
         "btrfs_c_setattr",
     ]
@@ -1002,6 +1009,33 @@ tlc_test(
         "ext4_a_keep",
         "xfs_a_keep",
         "btrfs_c_keep",
+    ]
+]
+
+# The windows under "aged", as reach witnesses, per regime: a
+# power loss after the sync point's ClearDirty and before the cache's
+# next durable point (it leaves F's row dirty: CrashSafe holds), and the
+# widest window of CleanNotBehind's exception, an access time a power
+# loss keeps while the database may drop its mark.
+[
+    tlc_test(
+        name = "sync_%s_aged_%s_test" % (config, window),
+        resources = tlc_class("sync_%s_aged_%s_test" % (config, window)),
+        size = "small",
+        timeout = "short",
+        config = "MC_sync_%s_aged_%s.cfg" % (config, window),
+        expect_violation = "Invariant %s is violated" % unreached,
+        spec = "MC.tla",
+        srcs = DCFS_MODULES,
+    )
+    for config in [
+        "ext4_a",
+        "xfs_a",
+        "btrfs_c",
+    ]
+    for window, unreached in [
+        ("window", "ClearDropUnreached"),
+        ("atime_window", "AtimeLossUnreached"),
     ]
 ]
 
@@ -1135,6 +1169,8 @@ KNOWN_BUGS = {
     # failed.
     "sync_file_row_on_dir_fsync": "Invariant CrashSafe is violated",
     "sync_written_row_on_commit": "Invariant CrashSafe is violated",
+    "sync_aged_clears_young": "Invariant CrashSafe is violated",
+    "sync_mark_no_allowance": "Invariant CleanNotBehind is violated",
     "sync_straddles_attach": "Invariant CrashSafe is violated",
     "sync_clears_without_step": "Invariant CrashSafe is violated",
     # Step 23.11 (not historical): born-dirty create. The row and its mark

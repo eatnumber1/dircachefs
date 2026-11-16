@@ -247,6 +247,9 @@ ResetMemory ==
 \* (the cold open's dirty row was not durable yet, and the backing
 \* filesystem kept the reads' access time), never a daemon crash.
 \* (RecoverDirty forgets F's attributes if its row is dirty.)
+\* F's change is not young after either crash (step 25.28f): a power
+\* loss leaves nothing of it unsynced, and a new run does not know its
+\* age ("aged" then fsyncs F at its first point).
 FBehind(d, b) == d.fDirty = "no" /\ d.fValid /\ d.fAttr # b.f
 PowerLoss ==
     /\ \E s \in dbOpts, t \in BCrash :
@@ -515,7 +518,7 @@ RequestStep(p) ==
 
 Next ==
     \/ \E p \in Procs : Arrive(p) \/ RequestStep(p) \/ InterruptArrives(p)
-    \/ FRead \/ AtimeExpiry \/ CacheDurable \/ Prune
+    \/ FRead \/ AtimeExpiry \/ CacheDurable \/ Prune \/ KernelWriteback
     \/ CrashServing \/ CrashRecovering \/ CrashStopping
     \/ Restart \/ Recover \/ StartRun \/ ProbesDone
     \/ BeginShutdown \/ StopSync \/ StopClear \/ StopCkpt \/ StopFlag

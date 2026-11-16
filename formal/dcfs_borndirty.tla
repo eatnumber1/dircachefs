@@ -61,10 +61,11 @@ FCSys(p) ==
             /\ MutSyscall(p, [ps[p] EXCEPT !.pc = "FC_probe", !.eff = "ok"],
                           [bCur EXCEPT !.fn = TRUE, !.f = stamp,
                                        !.fs = stamp, !.ver = stamp])
-       ELSE /\ UNCHANGED <<bCur, bSeq, stamp>>
+            /\ fm' = Written(fm)
+       ELSE /\ UNCHANGED <<bCur, bSeq, stamp, fm>>
             /\ AfterSyscall(p, [ps[p] EXCEPT !.pc = "FC_fail",
                                              !.eff = "EEXIST"])
-    /\ UnchangedDB /\ UnchangedGuards /\ UNCHANGED servedWrong
+    /\ UnchangedDB /\ UnchangedD /\ UNCHANGED servedWrong
 
 \* RecordNewChild's snapshot and probe (one step, as ResolveProbe).
 FCProbe(p) ==

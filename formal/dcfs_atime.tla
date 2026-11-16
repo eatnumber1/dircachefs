@@ -186,7 +186,8 @@ FSSys(p) ==
     /\ BWrite([bCur EXCEPT !.f = stamp, !.fs = stamp])
     /\ stamp' = stamp + 1
     /\ AfterSyscall(p, [ps[p] EXCEPT !.pc = "FS_end"])
-    /\ UnchangedDB /\ UnchangedGuards /\ UNCHANGED servedWrong
+    /\ fm' = Written(fm)
+    /\ UnchangedDB /\ UnchangedD /\ UNCHANGED servedWrong
 FSEnd(p) ==
     /\ At(p, "FS_end")
     /\ FEndMutation

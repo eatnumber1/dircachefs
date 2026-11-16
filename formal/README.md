@@ -773,16 +773,76 @@ the btrfs commit persists F's metadata, and its size and data only with
 `FlushOnCommit`. `WrittenFileSync` is russ's open choice: `"fsync"`
 fsyncs F at the periodic point when the arm's own step does not persist
 it, `"keep"` keeps F's row dirty until a client's `FSYNC` of F or
-`FUSE_SYNCFS`. Both are safe (`MC_sync_*.cfg`). Their difference is the
-dirty set's bound, `SyncPointEmpties`: a periodic point whose steps all
-succeeded, with nothing in flight or since, leaves no row but an
-access-time row of F. It holds under `"fsync"` and on arm C when the
-commit persists F's kind; under `"keep"` on arm A, and on arm C with a
-write and no flushoncommit, it does not (`MC_sync_*_bound.cfg`, reach
-witnesses: F's setattr, then a sync point that leaves F's row dirty).
-The known bugs `sync_file_row_on_dir_fsync`, `sync_written_row_on_commit`,
-`sync_straddles_attach` and `sync_clears_without_step` are what each
-condition is for.
+`FUSE_SYNCFS`, and `"aged"` (russ's ruling of 2026-11-15) fsyncs F only
+once F's change is older than the kernel's writeback horizon, keeping a
+younger row dirty for a later point. All three are safe
+(`MC_sync_*.cfg`). Their difference is the dirty set's bound,
+`SyncPointEmpties`: a periodic point whose steps all succeeded, with
+nothing in flight or since, leaves no row but an access-time row of F,
+and under `"aged"` a row of F whose change was young at `BeginSync`. It
+holds under `"fsync"` and `"aged"`, and on arm C when the commit persists
+F's kind; under `"keep"` on arm A, and on arm C with a write and no
+flushoncommit, it does not (`MC_sync_*_bound.cfg`, reach witnesses: F's
+setattr, or, on arm C without flushoncommit, F's write, then a sync point
+that leaves F's row dirty). The known bugs `sync_file_row_on_dir_fsync`,
+`sync_written_row_on_commit`, `sync_straddles_attach` and
+`sync_clears_without_step` are what each condition is for.
+
+**The kernel's writeback clock (step 25.28f).** `"aged"` needs it
+(`WritebackClock`). A write or setattr of F (`FSSys`, `FCSys`) makes F's
+change `young` (`fm.young`); `KernelWriteback`, a step of the kernel's
+and not of dcfs, persists F's attributes (its size and data with them)
+and ends `young`. It stands for three steps taken as one: the inode's
+expiry after `vm.dirty_expire_centisecs`, the flusher's wakeup every
+`vm.dirty_writeback_centisecs`, and the backing filesystem's periodic
+commit (jbd2's, xfs's log worker's, btrfs's `transaction_kthread`'s),
+with their Linux v6.18 citations in `dcfs_sync.tla`. Those are constants
+of the kernel's clock, not dcfs settings: dcfs's `sync_interval_sec`
+goes (in the code, `dcfs/main.cc`; not this step). The clock only makes
+writeback happen: `BCrash` may still keep any part of F earlier, and a
+power loss may land after `KernelWriteback` and before the sync point's
+fsync of F and its `ClearDirty`, when the backing has F's change and the
+cache database may lose the clear. A power loss or a daemon crash ends
+`young` (a new run does not know the change's age, so `"aged"` fsyncs F
+at its first point). Nothing safe depends on the clock: `"aged"` still
+fsyncs F before it clears the row. `Trace.tla` has no action for it: it
+is the kernel's step, like `FRead` and `AtimeExpiry`, and the code emits
+no event for it.
+
+`ClearDirty`'s transaction is a normal commit (`Commit(.., FALSE)`): a
+power loss before the cache's next durable point may drop it, and the
+state it leaves then has the row dirty, which is safe (`CrashSafe`;
+`MC_sync_*_aged_window.cfg` are reach witnesses of that state per
+regime: F's write, `KernelWriteback`, the point's fsync of F and its
+clear, with `ClearDropUnreached` violated). `ClearedMeansSynced` says no
+database state a crash may leave holds a row clean while a part of its
+object that the row's mark covers is unsynced on the backing: no clear
+is durable before its backing step has returned.
+
+`CleanNotBehind` is the property the ruling asks for: whatever a power
+loss leaves of the two disks, no row the recovered cache holds as clean
+is behind what the backing kept (`FBehind` of `RecoverDirty`), except
+where `AtimeMarkDropped` names it. D's and E's rows, F's name and F's
+size are exact or unknown already (`CrashSafe`); its one exception is
+F's access time: a commit at normal durability that would bring F's row
+up to the access time a read stamped, which a power loss may drop while
+the backing keeps the stamp. It is a mark (an open's `OpenMark`, a held
+fill's, `FillF`'s and `FLCommit`'s on a held F, born-dirty create's
+`FCRec` and `FCMark`), or a fill after an earlier power loss dropped the
+mark (`fm.lost`, which that fill resets at its commit, not its durable
+point). Its window runs from the mark's commit to the cache's next
+durable point after the commit that brings the row up to date; `"aged"`
+moves when a row is cleared, not when the cache is durable, so it does
+not widen it. `MC_sync_*_aged_atime_window.cfg` are reach witnesses of
+the window at its widest per regime: a getattr records F's attributes, a
+cold open marks the row, a read stamps the access time and the sync
+point fsyncs F, so every power loss keeps the stamp while the database
+may drop the mark (`AtimeLossUnreached` violated).
+`CleanNotBehind` and `ClearedMeansSynced` are checked in every
+`MC_sync_*`, `MC_atime*` and `MC_borndirty*` safety configuration.
+`known_bugs/sync_mark_no_allowance` takes the exception away and
+violates `CleanNotBehind`; `known_bugs/sync_aged_clears_young` clears a
+young written row without the fsync and violates `CrashSafe`.
 
 **Litmus tests** (`MClitmus.tla`): Ferrite's tests (section 3.4) and the
 directory fsync of step 11.2 as fixed programs run through dcfs (one
@@ -929,9 +989,13 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_atime.cfg`, `MC_atime_concurrent.cfg`, `MC_atime_crash.cfg` | `atime_test`, `atime_concurrent_test`, `atime_crash_test` (medium) | the file F (step 23.8; [Access times of a file](#access-times-of-a-file-step-238)) | 334,826; 373,534; 29,322 (step 23.11: F's setattrs also move the ghost `fs`; 260,871, 292,824, 29,322 at step 23.8b's corrected `View`; before it 263,848, 297,308, 29,950, the first two depending on TLC's workers) | ~2.5 min; ~3.5 min; ~15 s (load 10-17, 2026-10-09) |
 | `MC_borndirty.cfg`, `_ext4`; `MC_borndirty_nolock.cfg`, `_nolock_ext4`; `MC_borndirty_recovery.cfg` | `borndirty_*_test` (medium) | step 23.11 ([Born-dirty create](#born-dirty-create-step-2311)) | 326,482; 444,106; 116,224; 138,762; 3,288 (275,962; 382,710; 89,998; 108,724; 3,054 on the earlier base) | 39 s; 1.4 min; 32 s; 44 s; 7 s (load 19, 2026-10-18) |
 | `MC_crash_ext4.cfg`, `MC_crash_metaprefix.cfg` | `crash_ext4_test`, `crash_metaprefix_test` (medium) | step 12.8: the two weaker backing regimes; 2 names, 1 slot, 3 mutations, 1 crash, lookups, getattrs, creates, unlinks, renames, attribute changes of D and syncs (the litmus configurations have the writes and FSYNCs); all invariants, `CrashRefines`, the effect-point properties and `ReplyObservable` | 402,796 (ext4), 335,050 (metaprefix) (356,954 and 292,044 on the earlier base) | 1.1 min, 41 s (load 19, 2026-10-18) |
-| `MC_sync_ext4_a_keep.cfg`, `MC_sync_ext4_a_fsync.cfg`, `MC_sync_xfs_a_keep.cfg`, `MC_sync_xfs_a_fsync.cfg` | `sync_ext4_a_keep_test` and the others by name (medium) | step 25.28f's arm A under ext4 and xfs, `WrittenFileSync` `"keep"` and `"fsync"`, every backing step able to fail; 1 name, 2 slots, 2 mutations, 1 crash, D's creates, F's setattrs, sync points, the client's FSYNC of F (and `FUSE_SYNCFS` in ext4's `"keep"`); every safety invariant and property, `ClientSyncCacheDurable`, and `SyncPointEmpties` under `"fsync"` | 175,094, 163,562, 85,246, 146,386 | 1.3 min, 1.3 min, 34 s, 1 min (eight at once) |
-| `MC_sync_btrfs_c_keep.cfg`, `MC_sync_btrfs_c_fsync.cfg`, `MC_sync_btrfs_c_flush.cfg`, `MC_sync_btrfs_c_setattr.cfg` | `sync_btrfs_c_keep_test` and the others by name (medium) | arm C under btrfs: F's row a write without flushoncommit (`"keep"`, `"fsync"`), with it, and a setattr; otherwise as arm A's; `SyncPointEmpties` but in `"keep"` | 99,885, 85,937, 43,800, 43,800 | 46 s, 40 s, 20 s, 22 s (eight at once) |
-| `MC_sync_ext4_a_keep_bound.cfg`, `MC_sync_xfs_a_keep_bound.cfg`, `MC_sync_btrfs_c_keep_bound.cfg` | `sync_ext4_a_keep_bound_test` and the others (small) | reach witnesses: 1 slot, F's setattr, sync points, no crash; expected: `SyncPointEmpties` is violated (F's row left dirty by a sync point with nothing in flight) | 33 each | 2 s |
+| `MC_sync_ext4_a_keep.cfg`, `MC_sync_ext4_a_fsync.cfg`, `MC_sync_xfs_a_keep.cfg`, `MC_sync_xfs_a_fsync.cfg` | `sync_ext4_a_keep_test` and the others by name (medium) | step 25.28f's arm A under ext4 and xfs, `WrittenFileSync` `"keep"` and `"fsync"`, every backing step able to fail; 1 name, 2 slots, 2 mutations, 1 crash, D's creates, F's setattrs, sync points, the client's FSYNC of F (and `FUSE_SYNCFS` in ext4's `"keep"`); every safety invariant and property, `ClientSyncCacheDurable`, `CleanNotBehind` and `ClearedMeansSynced` (step 25.28f's clock), and `SyncPointEmpties` under `"fsync"` | 175,094, 163,562, 85,246, 146,386 | 1.6 min, 1.7 min, 1.7 min, 2 min (thirty at once, load 14-18, 2026-11-16) |
+| `MC_sync_btrfs_c_keep.cfg`, `MC_sync_btrfs_c_fsync.cfg`, `MC_sync_btrfs_c_flush.cfg`, `MC_sync_btrfs_c_setattr.cfg` | `sync_btrfs_c_keep_test` and the others by name (medium) | arm C under btrfs: F's row a write without flushoncommit (`"keep"`, `"fsync"`), with it, and a setattr; otherwise as arm A's; `SyncPointEmpties` but in `"keep"` | 99,885, 85,937, 43,800, 43,800 | 1.6 min, 2.4 min, 36 s, 52 s (thirty at once, load 14-18, 2026-11-16) |
+| `MC_sync_ext4_a_keep_bound.cfg`, `MC_sync_xfs_a_keep_bound.cfg`, `MC_sync_btrfs_c_keep_bound.cfg` | `sync_ext4_a_keep_bound_test` and the others (small) | reach witnesses: 1 slot, F's setattr (on arm C, F's write: `FWritten`, no flushoncommit), sync points, no crash; expected: `SyncPointEmpties` is violated (F's row left dirty by a sync point with nothing in flight) | 33 each | 2-5 s (load 15, 2026-11-16) |
+| `MC_sync_ext4_a_aged.cfg`, `MC_sync_xfs_a_aged.cfg`, `MC_sync_btrfs_c_aged.cfg` | `sync_ext4_a_aged_test` and the others by name (medium) | step 25.28f: `WrittenFileSync` `"aged"` with the kernel's writeback clock (`WritebackClock`), F's row a write (arm C without flushoncommit), every backing step able to fail; 1 name, 2 slots, 2 mutations, 1 crash, F's writes, sync points, the client's FSYNC of F; no create of D's (`"aged"` changes only F's fsync; with it, 328,615 states under btrfs in 5 min 09 s on one worker, load 18, 2026-11-16); every safety invariant and property, `CleanNotBehind`, `ClearedMeansSynced` and `SyncPointEmpties` | 25,168, 25,168, 41,154 | 24 s, 46 s, 55 s (thirty at once, load 14-18, 2026-11-16) |
+| `MC_sync_ext4_a_aged_atime.cfg`, `MC_sync_xfs_a_aged_atime.cfg`, `MC_sync_btrfs_c_aged_atime.cfg` | `sync_ext4_a_aged_atime_test` and the others by name (medium) | as the `aged` ones with 1 slot and F's access time: getattrs, opens, reads, releases, writes, sync points, the client's FSYNC of F; the exception of `CleanNotBehind` is taken | 31,382, 31,382, 35,400 | 45 s, 22 s, 28 s (thirty at once, load 14-18, 2026-11-16) |
+| `MC_sync_ext4_a_aged_window.cfg`, `MC_sync_xfs_a_aged_window.cfg`, `MC_sync_btrfs_c_aged_window.cfg` | `sync_ext4_a_aged_window_test` and the others (small) | reach witnesses: 1 slot, F's write, sync points; expected: `ClearDropUnreached` is violated (F's write durable through `KernelWriteback`, the point's fsync of F and its `ClearDirty`, which a power loss may still drop) | 144 each | 3-7 s (load 14-18, 2026-11-16) |
+| `MC_sync_ext4_a_aged_atime_window.cfg`, `MC_sync_xfs_a_aged_atime_window.cfg`, `MC_sync_btrfs_c_aged_atime_window.cfg` | `sync_ext4_a_aged_atime_window_test` and the others (small) | reach witnesses: 1 slot, a getattr, a cold open, reads, sync points; expected: `AtimeLossUnreached` is violated (every power loss keeps an access time the database may drop the mark of) | 460 each | 3 s (load 14-18, 2026-11-16) |
 | `MC_litmus_*.cfg` | `litmus_*_test` (small) | step 12.8: the litmus tests that must hold (`MClitmus.tla`; [the table](#the-backing-filesystems-crash-consistency)); 1 slot, 1-2 names, a fixed program of 2-3 mutations and an fsync or FSYNCDIR, 1 crash; every invariant and property besides | 761-1,874 each | seconds |
 | `no_stronger/*.cfg` | `no_stronger_than_*_test` (small) | step 25.28b: what those fsyncs do not guarantee, pinned ([Changing the model](#changing-the-model)); the same bounds, `LitmusOK` alone, the counterexample expected | 761-1,037 each | seconds |
 | `MC_durability.cfg` | `durability_test` (small) | step 25.28b: [The durability model](#the-durability-model) | 764 (440 before the sticky `failed` and `fsynced`, 2026-10-18) | seconds |
@@ -1046,6 +1110,8 @@ FALSE in the real configurations.
 | `sync_written_row_on_commit` | not the code (step 25.28f): arm C under `"btrfs"`, F's row a write, no flushoncommit, the commit taken to cover it (`CoversF <- CoversFOnAnyCommit`) | `CrashSafe` | F's write, the sync point: the commit persists no part of F (no delalloc flush), `ClearDirty` takes F's row out; a power loss loses the write |
 | `sync_straddles_attach` | not the code (step 25.28f): arm C's snapshot of D's guard taken when `BTRFS_IOC_WAIT_SYNC` returns (`SyncClearsD <- ClearsIfNoneInFlight`) | `CrashSafe` | a create's phase 1, the sync point (attach and commit of T), the create's syscall (in T + 1) and phase 3, `ClearDirty` takes D out; a power loss loses the create |
 | `sync_clears_without_step` | not the code (step 25.28f): arm A under `"ext4"` clears the rows of the steps it took, failed or not (`DoneSteps <- AllTaken`) | `CrashSafe` | create a, the sync point: its fsync of D fails, `ClearDirty` takes D out; a power loss loses the create |
+| `sync_aged_clears_young` | not the code (step 25.28f): `"aged"` under `"ext4"`, arm A, F's row a write, the sync point clearing it without the fsync while F's write is younger than the writeback horizon (`SyncTrustsClock <- SyncTrustsClockWhenYoung`) | `CrashSafe` | F's write (young), the sync point: it skips F's fsync and `ClearDirty` takes F's row out; a power loss before `KernelWriteback` may keep that database and lose the write |
+| `sync_mark_no_allowance` | not the code (step 25.28f): `CleanNotBehind` without its exception (`AtimeMarkDropped <- NoMarkAllowance`), `"aged"` under `"ext4"`, arm A | `CleanNotBehind` | F's getattr (its row clean), a cold open marks the row at normal durability, a read stamps the access time; a power loss may keep the stamp and the database before the mark, clean and behind |
 
 ### Premises: every property bites (step 12.12a)
 
@@ -1780,6 +1846,7 @@ counts unchanged; `MC_atime.cfg`, `MC_atime_concurrent.cfg` and
 | `fm.seq`, `fm.inflight` | F's fill guard | `FillGuards::touched[F]`, `inflight[F]` |
 | `fm.durable` | F in `Context::dirty.durable` | |
 | `fm.lost` | history: a power loss left F's cached attributes behind the backing filesystem's, until the next record | (checking only) |
+| `fm.young` | step 25.28f: F's write or setattr is younger than the kernel's writeback horizon (`WritebackClock`; ended by `KernelWriteback`, a power loss or a daemon crash) | the kernel's dirty inode, `inode->dirtied_when` (include/linux/fs.h:850, Linux v6.18) |
 
 | Action | What it does | dcfs |
 |---|---|---|
@@ -1790,6 +1857,7 @@ counts unchanged; `MC_atime.cfg`, `MC_atime_concurrent.cfg` and
 | `fset` (`Arrive`), `FileSetSyscall`, `FileSetEnd`, `FileSetStat`, `FileSetFill` | A setattr of F: phase 1 (unknown, a mutation's row, kSync unless durable), the syscall, `End`, the refresh as a fill | `DirCacheFS::Setattr` |
 | `SyncClearDirty` | Also clears F's row if it was in the snapshot (`fdirty`: a cold open's mark moves no clock), on the same terms as D's, and only if F was held neither at the snapshot nor now (`SyncKeepsHeld`); a covered row of a held F stays, as atime-only (the syncfs covered the mutation it stood for) | `cache::ClearDirty`, `SyncSnapshot::open_files` |
 | `AtimeExpiry` | Time passes: F's atime-only row reaches the kernel's dirtytime expiry (`fm.expired`), after which it drives a sync point too | `Context::dirty.atime_since`, `atime_expiry`, `DirCacheFS::SyncDue` |
+| `KernelWriteback` | Step 25.28f, with `WritebackClock`: F's young change reaches the kernel's writeback horizon, and the inode's writeback and the backing's periodic commit make F's attributes durable (`fm.young` ends) | the kernel (`wb_check_old_data_flush`, then jbd2's commit, xfs's log worker or btrfs's `transaction_kthread`) |
 | (sync, first step) | Enabled only if D's row or a mutation row of F may exist, or F's atime-only row has expired (`SyncDriven`): an atime-only row does not drive a sync point before that | `Context::dirty.any`, `MaybeSyncNow` |
 
 Properties: `Correct` (so `CacheNeverWrong` and `CrashSafe`) also says
