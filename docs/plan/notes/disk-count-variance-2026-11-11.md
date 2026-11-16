@@ -675,9 +675,10 @@ is now gated on the kernel command-line word dcfs_walframes=1, which
 run-qemu.sh appends when DCFS_WALFRAMES=1 is set
 (`bazel test --test_env=DCFS_WALFRAMES=1`), and the budgeted run does
 not set it. The deviation from --test_output=all is forced by the shared
-disk cache of .bazelrc:39, which holds the test result:
---test_output=all restores the cached result and prints no test output,
-so only --test_output=streamed forces a live re-execution.
+disk cache (.bazelrc's --disk_cache=~/.cache/bazel-disk-cache), which
+holds the test result: --test_output=all restores the cached result and
+prints no test output, so only --test_output=streamed forces a live
+re-execution.
 
 ### Under sustained host load the on-disk WAL size does not move
 
