@@ -23,11 +23,11 @@ directory for the hook configuration.
     rule-no-direct-test-run   a test run outside Bazel: a *_test script or
                               binary, pytest, python -m unittest
     rule-kill-only-your-own   kill, pkill or killall of a process that is
-                              not the caller's (the agent CLI that
-                              runs the hook, what it started or a session
-                              it leads, with no other agent CLI between;
-                              or a directory under its lane) and not an
-                              orphan
+                              not an orphan and not the caller's:
+                              the agent CLI that runs the hook, what it
+                              started or a session it leads (no other
+                              agent CLI between), or a directory under
+                              its lane
 
 The command is split with shlex into simple commands and operators. It is a
 guard against a known mistake, not a shell parser: it refuses only what a rule
@@ -626,7 +626,7 @@ COMM_LENGTH = 15  # TASK_COMM_LEN - 1: what /proc/PID/comm keeps of a name
 def bracket_backslash(pattern):
     """Returns whether a bracket expression of pattern holds a backslash.
 
-    One pass: each match consumes what it reads, so the scan is linear."""
+    One pass over the pattern; each match consumes what it reads."""
     return any("\\" in found.group(1) for found in
                BRACKET_SCAN.finditer(pattern) if found.group(1))
 
