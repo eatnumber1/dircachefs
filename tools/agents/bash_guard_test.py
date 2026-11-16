@@ -880,9 +880,10 @@ class KillOwnerTest(unittest.TestCase):
 
     def test_a_long_bracket_run_is_one_match_of_the_scan(self):
         # The scan for a backslash in a bracket reads a run of brackets as
-        # one match, so its work follows the length (F852). This cannot
-        # show linearity in general: another quadratic pattern could also
-        # give few matches. The length of the run, 100000, is arbitrary.
+        # one bracket match, so the count is 1 whatever the length (F852);
+        # 100000 is far past any per-character match. This cannot show
+        # linearity in general: another quadratic pattern could also give
+        # few matches.
         word = "[" * 100000 + "\\x]"
         matches = list(bash_guard.BRACKET_SCAN.finditer(word))
         self.assertEqual(len(matches), 1)
