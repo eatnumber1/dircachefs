@@ -146,23 +146,24 @@ def join_continuations(lines, starts, breaks=None,
 
 
 def finding_lines(lines, severities, count=None):
-  """`lines` with each finding's wrapped lines joined to it.
+    """`lines` with each finding's wrapped lines joined to it.
 
-  A finding starts on a line whose first field is one of `severities`. A
-  line after it that starts with white space, is not blank and starts no
-  finding continues it: models wrap a long finding so. With `count`, a
-  finding that has its `count` fields is complete and takes no more lines;
-  without, its last field is free text and takes every one.
-  """
-  def starts(line):
-    return "|" in line and finding_fields(line, 2)[0] in severities
+    A finding starts on a line whose first field is one of `severities`. A
+    line after it that starts with white space, is not blank and starts no
+    finding continues it: models wrap a long finding so. With `count`, a
+    finding that has its `count` fields is complete and takes no more lines;
+    without, its last field is free text and takes every one.
+    """
+    def starts(line):
+        return "|" in line and finding_fields(line, 2)[0] in severities
 
-  def complete(line):
-    fields = finding_fields(line, count)
-    return len(fields) == count and "|" not in fields[-1]
+    def complete(line):
+        fields = finding_fields(line, count)
+        return len(fields) == count and "|" not in fields[-1]
 
-  return join_continuations(
-      lines, starts, takes_more=lambda last: not (count and complete(last)))
+    return join_continuations(
+        lines, starts,
+        takes_more=lambda last: not (count and complete(last)))
 
 
 # A review's grammar (F903, docs/rules/process/every-finding-blocks.md): a
@@ -264,59 +265,60 @@ def read_review(lines):
 
 
 def parse_finding_line(line, line_num):
-  """Parses and validates a single finding line separated by ' | '."""
-  if "\t" in line:
-    raise ValueError(f"Line {line_num}: contains forbidden tab character")
+    """Parses and validates a single finding line separated by ' | '."""
+    if "\t" in line:
+        raise ValueError(f"Line {line_num}: contains forbidden tab character")
 
-  parts = finding_fields(line, 7)
-  if len(parts) != 7 or "|" in parts[-1]:
-    got = len(FIELD_SEPARATOR.split(
-        FINDING_PREFIX.sub("", line.strip(), count=1)))
-    raise ValueError(
-        f"Line {line_num}: expected 7 fields separated by ' | ', got"
-        f" {got}: {line.strip()}"
-    )
+    parts = finding_fields(line, 7)
+    if len(parts) != 7 or "|" in parts[-1]:
+        got = len(FIELD_SEPARATOR.split(
+                FINDING_PREFIX.sub("", line.strip(), count=1)))
+        raise ValueError(
+                f"Line {line_num}: expected 7 fields separated by ' | ', got"
+                f" {got}: {line.strip()}"
+        )
 
-  severity, category, rule, file_loc, summary, mechanizable, outcome = parts
+    severity, category, rule, file_loc, summary, mechanizable, outcome = parts
 
 
-  if severity not in ALLOWED_SEVERITIES:
-    raise ValueError(
-        f"Line {line_num}: invalid severity '{severity}', must be one of"
-        f" {sorted(ALLOWED_SEVERITIES)}"
-    )
+    if severity not in ALLOWED_SEVERITIES:
+        raise ValueError(
+                f"Line {line_num}: invalid severity '{severity}', must be one"
+                f" of {sorted(ALLOWED_SEVERITIES)}"
+        )
 
-  if severity == "remark" and rule:
-    raise ValueError(
-        f"Line {line_num}: a remark names no rule"
-        f" (docs/rules/process/every-finding-blocks.md), but its rule field"
-        f" is '{rule}'"
-    )
+    if severity == "remark" and rule:
+        raise ValueError(
+                f"Line {line_num}: a remark names no rule"
+                f" (docs/rules/process/every-finding-blocks.md), but its rule"
+                f" field is '{rule}'"
+        )
 
-  if severity == "none":
-    if category and category != "none" and category not in ALLOWED_CATEGORIES:
-      raise ValueError(
-          f"Line {line_num}: invalid category '{category}', must be empty,"
-          f" 'none', or one of {sorted(ALLOWED_CATEGORIES)}"
-      )
-    if mechanizable and mechanizable not in ALLOWED_MECHANIZABLE:
-      raise ValueError(
-          f"Line {line_num}: invalid mechanizable '{mechanizable}', must be"
-          f" empty or one of {sorted(ALLOWED_MECHANIZABLE)}"
-      )
-  else:
-    if category not in ALLOWED_CATEGORIES:
-      raise ValueError(
-          f"Line {line_num}: invalid category '{category}', must be one of"
-          f" {sorted(ALLOWED_CATEGORIES)}"
-      )
-    if mechanizable not in ALLOWED_MECHANIZABLE:
-      raise ValueError(
-          f"Line {line_num}: invalid mechanizable '{mechanizable}', must be one"
-          f" of {sorted(ALLOWED_MECHANIZABLE)}"
-      )
+    if severity == "none":
+        if (category and category != "none"
+                and category not in ALLOWED_CATEGORIES):
+            raise ValueError(
+                    f"Line {line_num}: invalid category '{category}', must be"
+                    f" empty, 'none', or one of {sorted(ALLOWED_CATEGORIES)}"
+            )
+        if mechanizable and mechanizable not in ALLOWED_MECHANIZABLE:
+            raise ValueError(
+                    f"Line {line_num}: invalid mechanizable '{mechanizable}',"
+                    f" must be empty or one of {sorted(ALLOWED_MECHANIZABLE)}"
+            )
+    else:
+        if category not in ALLOWED_CATEGORIES:
+            raise ValueError(
+                    f"Line {line_num}: invalid category '{category}', must be"
+                    f" one of {sorted(ALLOWED_CATEGORIES)}"
+            )
+        if mechanizable not in ALLOWED_MECHANIZABLE:
+            raise ValueError(
+                    f"Line {line_num}: invalid mechanizable '{mechanizable}',"
+                    f" must be one of {sorted(ALLOWED_MECHANIZABLE)}"
+            )
 
-  return (severity, category, rule, file_loc, summary, mechanizable, outcome)
+    return (severity, category, rule, file_loc, summary, mechanizable, outcome)
 
 
 def cmd_add(args, stdin=sys.stdin, stderr=sys.stderr):
