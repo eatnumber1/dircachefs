@@ -335,7 +335,8 @@ class ReviewFindingsTest(unittest.TestCase):
     exit_code = review_findings.main(
         ["add", "--step", "F847", "--round", "1", "--reviewer", "rev",
          "--date", "2026-11-11", "--repo", self.repo_dir],
-        stdin=io.StringIO("remark | docs | | b.md:1 | stale | no | noted | x\n"),
+        stdin=io.StringIO(
+            "remark | docs | | b.md:1 | stale | no | noted | x\n"),
         stdout=io.StringIO(), stderr=stderr)
     self.assertEqual(exit_code, 1)
     self.assertIn("got 8", stderr.getvalue())

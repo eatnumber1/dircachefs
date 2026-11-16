@@ -280,7 +280,6 @@ def parse_finding_line(line, line_num):
 
     severity, category, rule, file_loc, summary, mechanizable, outcome = parts
 
-
     if severity not in ALLOWED_SEVERITIES:
         raise ValueError(
                 f"Line {line_num}: invalid severity '{severity}', must be one"
@@ -329,67 +328,70 @@ def parse_finding_line(line, line_num):
 
 
 def cmd_add(args, stdin=sys.stdin, stderr=sys.stderr):
-  """Parses a findings block from stdin and appends to review-findings.tsv."""
-  for arg_name, arg_val in [
-      ("step", args.step),
-      ("round", args.round),
-      ("reviewer", args.reviewer),
-      ("date", args.date),
-  ]:
-    if not arg_val:
-      stderr.write(f"Error: missing required argument --{arg_name}\n")
-      return 1
-    if "\t" in str(arg_val):
-      stderr.write(f"Error: argument --{arg_name} contains tab character\n")
-      return 1
+    """Parses a findings block from stdin and appends to review-findings.tsv."""
+    for arg_name, arg_val in [
+            ("step", args.step),
+            ("round", args.round),
+            ("reviewer", args.reviewer),
+            ("date", args.date),
+    ]:
+        if not arg_val:
+            stderr.write(f"Error: missing required argument --{arg_name}\n")
+            return 1
+        if "\t" in str(arg_val):
+            stderr.write(
+                    f"Error: argument --{arg_name} contains tab character\n")
+            return 1
 
-  findings = []
-  # A wrapped finding is one line here, so a line number after it counts
-  # joined lines; the error quotes the line too. An old grade still starts
-  # a line, so the refusal names its severity.
-  lines = finding_lines([raw.rstrip("\r\n") for raw in stdin],
-                        ALLOWED_SEVERITIES | OLD_GRADES, 7)
-  for line_num, line in enumerate(lines, start=1):
-    if not line.strip():
-      continue
-    try:
-      finding = parse_finding_line(line, line_num)
-      findings.append(finding)
-    except ValueError as e:
-      stderr.write(f"Error: {e}\n")
-      return 1
+    findings = []
+    # A wrapped finding is one line here, so a line number after it counts
+    # joined lines; the error quotes the line too. An old grade still starts
+    # a line, so the refusal names its severity.
+    lines = finding_lines([raw.rstrip("\r\n") for raw in stdin],
+                          ALLOWED_SEVERITIES | OLD_GRADES, 7)
+    for line_num, line in enumerate(lines, start=1):
+        if not line.strip():
+            continue
+        try:
+            finding = parse_finding_line(line, line_num)
+            findings.append(finding)
+        except ValueError as e:
+            stderr.write(f"Error: {e}\n")
+            return 1
 
-  if not findings:
-    stderr.write("Warning: no findings provided in block\n")
+    if not findings:
+        stderr.write("Warning: no findings provided in block\n")
+        return 0
+
+    repo = args.repo or find_checkout()
+    if not repo:
+        stderr.write(
+                "Error: not in a git checkout; run in the step's lane or pass"
+                " --repo\n"
+        )
+        return 1
+    main_repo = find_main_repo()
+    if os.path.realpath(repo) == os.path.realpath(main_repo):
+        stderr.write(
+                f"Error: {repo} is the main checkout; record the findings in"
+                f" the checkout of the step's branch (its lane) and commit"
+                f" them there\n"
+        )
+        return 1
+    tsv_path = get_tsv_path(repo)
+    ensure_tsv_file(tsv_path)
+
+    with open(tsv_path, "a", encoding="utf-8") as f:
+        for (severity, category, rule, file_loc, summary, mech,
+             outcome) in findings:
+            row = (
+                    f"{args.date}\t{args.step}\t{args.round}\t"
+                    f"{args.reviewer}\t{severity}\t{category}\t{rule}\t"
+                    f"{file_loc}\t{summary}\t{mech}\t{outcome}\n"
+            )
+            f.write(row)
+
     return 0
-
-  repo = args.repo or find_checkout()
-  if not repo:
-    stderr.write(
-        "Error: not in a git checkout; run in the step's lane or pass"
-        " --repo\n"
-    )
-    return 1
-  main_repo = find_main_repo()
-  if os.path.realpath(repo) == os.path.realpath(main_repo):
-    stderr.write(
-        f"Error: {repo} is the main checkout; record the findings in the"
-        f" checkout of the step's branch (its lane) and commit them there\n"
-    )
-    return 1
-  tsv_path = get_tsv_path(repo)
-  ensure_tsv_file(tsv_path)
-
-  with open(tsv_path, "a", encoding="utf-8") as f:
-    for severity, category, rule, file_loc, summary, mech, outcome in findings:
-      row = (
-          f"{args.date}\t{args.step}\t{args.round}\t{args.reviewer}\t"
-          f"{severity}\t{category}\t{rule}\t{file_loc}\t{summary}\t"
-          f"{mech}\t{outcome}\n"
-      )
-      f.write(row)
-
-  return 0
 
 
 def cmd_summary(args, stdout=sys.stdout, stderr=sys.stderr):
