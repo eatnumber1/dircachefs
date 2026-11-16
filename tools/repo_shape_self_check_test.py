@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tokenize
 import unittest
 from unittest import mock
 
@@ -1384,6 +1385,51 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
         problems = self.split_problems(files)
         self.assertEqual(1, len(problems), problems)
         self.assertIn("docs/style.md: has 1 split code span(s)", problems[0])
+
+
+class ParsedOncePerFileTest(unittest.TestCase):
+    """The checks that read comments and docstrings share one read of each
+    file (F996): repo_shape_test timed out under load because four checks
+    tokenized every file again, and two of them parsed it too."""
+
+    TEXT = '"""Parsed once."""\n# a comment\nx = 1\n'
+
+    def setUp(self):
+        # Earlier tests leave their texts in the process-wide caches; the
+        # caches do not exist before F996, so the red run reaches the counts.
+        for name in ("cached_comment_lines", "cached_docstring_lines"):
+            cache = getattr(repo_shape, name, None)
+            if cache is not None:
+                cache.cache_clear()
+
+    def test_a_file_is_parsed_once_however_many_checks_ask(self):
+        with mock.patch.object(repo_shape.ast, "parse",
+                               wraps=ast.parse) as parse:
+            for _ in range(3):
+                repo_shape.prose_lines("a.py", self.TEXT)
+        self.assertEqual(parse.call_count, 1)
+
+    def test_a_file_is_tokenized_once_however_many_checks_ask(self):
+        with mock.patch.object(repo_shape.tokenize, "generate_tokens",
+                               wraps=tokenize.generate_tokens) as tokens:
+            for _ in range(3):
+                repo_shape.prose_lines("a.py", self.TEXT)
+                repo_shape.comment_lines("a.py", self.TEXT)
+        self.assertEqual(tokens.call_count, 1)
+
+    def test_a_caller_that_changes_a_result_does_not_change_the_next(self):
+        text = '"""Kept."""\n# kept\n'
+        comments = repo_shape.comment_lines("b.py", text)
+        docstrings = repo_shape.python_docstring_lines(text)
+        prose = repo_shape.prose_lines("b.py", text)
+        for result in (comments, docstrings, prose):
+            result.append((99, "junk", False))
+        self.assertEqual(repo_shape.comment_lines("b.py", text), comments[:-1])
+        self.assertEqual(repo_shape.python_docstring_lines(text),
+                         docstrings[:-1])
+        self.assertEqual(repo_shape.prose_lines("b.py", text), prose[:-1])
+        self.assertEqual(repo_shape.prose_lines("b.py", text),
+                         repo_shape.prose_lines("b.py", text))
 
 
 class CommentRulesTest(unittest.TestCase):
