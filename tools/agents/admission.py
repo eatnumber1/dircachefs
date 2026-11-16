@@ -96,7 +96,7 @@ DEFAULT_COVERAGE = os.path.join(os.path.dirname(__file__), "config",
 TRACKED_SETTINGS = os.path.join(os.path.dirname(__file__), "config",
                                 "admission.toml")
 SETTINGS = TRACKED_SETTINGS
-# F995: the follow-up rows an outage claim names; a row whose status is open
+# F998: the follow-up rows an outage claim names; a row whose status is open
 # makes its claimed work an outage's. A test may replace it.
 FOLLOWUPS = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                          os.pardir, os.pardir, "docs", "plan", "followups")
@@ -623,7 +623,7 @@ def row_is_open(row):
 
 def outage_row(job, now):
     """The open follow-up row of an outage that `job`'s live work claims
-    name (F995), else None. An expired claim, or one naming a closed or
+    name (F998), else None. An expired claim, or one naming a closed or
     unreadable row, exempts nothing."""
     for claim in admission_policy.claims(job.get("work_claims", [])):
         row = claim.get("outage")
@@ -643,7 +643,7 @@ def admit(pool, history, job, running, queued, now):
     # time per pool (screen_refusal), the pace line (F976, when
     # pace_week_pools is on) or an explicit before-expiry preferred-work
     # witness, blocked planned work included (F971), can withhold
-    # otherwise-fit work. An outage's work (F995) is held only by the
+    # otherwise-fit work. An outage's work (F998) is held only by the
     # physical checks and the pool itself: no reserve ramp, pacing or
     # displacement by planned work (russ, 2026-11-16: "Should outages be
     # quota-burn-rate-exempt? If so, then that should be in the tooling.").
@@ -1245,7 +1245,7 @@ def _headroom_decision(pool, history, priced, held, holders, now):
     if now - parse_time(latest["when"]) > STALE:
         raise ValueError("no fresh quota meter for " + name)
     if priced.get("outage"):
-        # F995: an outage's work is not held off by chain holds, and only
+        # F998: an outage's work is not held off by chain holds, and only
         # the pool itself bounds it.
         held, holders = {}, {}
         ceiling = OUTAGE_CEILING

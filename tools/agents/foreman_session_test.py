@@ -1391,7 +1391,7 @@ class InboxTest(unittest.TestCase):
             files, [ordinary, text_only]), [])
 
     def test_an_outage_claim_reaches_its_turn_from_any_message(self):
-        # F995: outage work is exempt from the burn controls, and an outage
+        # F998: outage work is exempt from the burn controls, and an outage
         # message needs no --deciding, which takes russ's yes each time.
         files = self.role_environment()
         outage = {"owner": "outage:F995", "priority": 1, "outage": "F995"}

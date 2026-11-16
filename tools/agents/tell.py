@@ -88,12 +88,21 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
         "--deciding", action="store_true",
         help="the message orders a land, is a verdict or grants a gate: its "
         "turn asks admission as a deciding job (F531)")
+    parser.add_argument(
+        "--outage", metavar="ROW",
+        help="the message's work fixes the outage of open follow-up row ROW "
+        "(an F-number): its turn and runs are exempt from the quota burn "
+        "controls while the row is open (F998)")
     parser.add_argument("--efforts", default=DEFAULT_EFFORTS)
     parser.add_argument("--state-dir", default=DEFAULT_STATE_DIR)
     parser.add_argument("--session-cmd", default=None, help="the command "
                         "that queues (default: python3 -I foreman_session.py "
                         "beside this file)")
     args = parser.parse_args(argv)
+    if args.outage is not None and not re.fullmatch(r"F[0-9]+", args.outage):
+        print("tell: --outage names a follow-up row such as F123, not %r: "
+              "not sent" % args.outage, file=stderr)
+        return 2
     try:
         with open(args.efforts, encoding="utf-8") as f:
             table = foremen(f.read())
@@ -125,6 +134,10 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
             os.path.dirname(os.path.abspath(__file__)),
             "foreman_session.py")])
     flags = ["--deciding"] if args.deciding else []
+    if args.outage is not None:
+        flags += ["--work-claims", json.dumps(
+            [{"owner": "outage:" + args.outage, "priority": 1,
+              "outage": args.outage}])]
     return subprocess.run(
         cmd + [*flags, state, "--", args.message]).returncode
 

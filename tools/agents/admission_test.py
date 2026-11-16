@@ -1575,7 +1575,7 @@ class MarkTest(unittest.TestCase):
 
 
 class OutageTest(unittest.TestCase):
-    """F995: work for an outage is exempt from the quota burn controls
+    """F998: work for an outage is exempt from the quota burn controls
     (russ, 2026-11-16: "Should outages be quota-burn-rate-exempt? If so,
     then that should be in the tooling."). A live work claim naming an open
     follow-up row exempts the job from the reserve-ramped ceiling (the pool

@@ -1002,14 +1002,19 @@ def turn_claims(files, names):
     """The work claims the deciding messages among `names` donate to their
     turn (admission.py check --work-claims): those recorded on each file
     (CLAIMS_ATTR), else a claim at the class of its recorded sender. A
-    message that is not deciding donates none; each claim appears once."""
+    message that is not deciding donates only its outage claims, which
+    need no --deciding (F998); each claim appears once."""
     result = []
     for name in names:
         path = os.path.join(files.inbox, name)
         with open(path, encoding="utf-8", errors="surrogateescape") as stream:
-            if not is_deciding(head_of(stream)):
-                continue
+            deciding = is_deciding(head_of(stream))
         text = _attribute(path, CLAIMS_ATTR)
+        if not deciding:
+            for claim in admission_policy.read_claims(text or "[]"):
+                if "outage" in claim and claim not in result:
+                    result.append(claim)
+            continue
         if text is None:
             sender = recorded_sender(path)
             if sender:

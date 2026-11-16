@@ -50,7 +50,7 @@ def claims(value):
         else:
             if isinstance(item.get("pool"), str):
                 claim["pool"] = item["pool"]
-            # F995: the follow-up row of an outage the work fixes; admission
+            # F998: the follow-up row of an outage the work fixes; admission
             # exempts the work from the burn controls while the row is open.
             if (isinstance(item.get("outage"), str)
                     and OUTAGE_ROW.fullmatch(item["outage"])):

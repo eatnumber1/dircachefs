@@ -87,7 +87,7 @@ class TellTest(unittest.TestCase):
                          (True, "land X"))
 
     def test_outage_names_its_row_in_a_work_claim(self):
-        # F995: the message's work, and the runs its turn starts, carry an
+        # F998: the message's work, and the runs its turn starts, carry an
         # outage claim, which admission exempts from the burn controls while
         # the row is open.
         self.assertEqual(
