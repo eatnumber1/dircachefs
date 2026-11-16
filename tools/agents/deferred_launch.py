@@ -346,7 +346,8 @@ def idle_episode(view, now):
     a reservation still open on it holds it, and a reading at 100% before
     its reset spends it. A free pool (a zero window: Yubaba, NVIDIA,
     Cloudflare) is idle from its renewal or a landing; its episode is its
-    latest reset, so a renewal starts another. A perishable one (MiniMax's
+    latest reset and the latest job on it to complete, so a renewal or a
+    job's end starts another. A perishable one (MiniMax's
     windows) is idle only in its last `ramp_hours` before its reset, by a
     fresh reading: unknown use is no evidence of room."""
     pool, reading = view["pool"], view["reading"]
@@ -359,8 +360,11 @@ def idle_episode(view, now):
         return None
     if pool.get("window_seconds") == 0:
         renewal = reading[1] if reading and reading[2] is False else None
-        return "a free pool" + (", renewed to %s" % renewal
-                                if renewal else "")
+        ended = [str(charge[3]) for charge in view["held"]
+                 if charge[3] is not None]
+        return ("a free pool" + (", renewed to %s" % renewal
+                                 if renewal else "")
+                + (", free since %s" % max(ended) if ended else ""))
     ramp = pool.get("ramp_hours")
     if (not admission_reservations.points(ramp) or not ramp
             or reading is None or reading[2] is not False
@@ -386,8 +390,8 @@ def idle_pools(dir_, now, pools, state, tell):
     sweep's to try. For the first of its buckets (record_buckets) that
     idle_episode finds idle, its launcher is told through `tell`, once
     per record and episode; a record with no notify command has no
-    owner, and its message is for Main (Main 514). The episodes told are
-    kept in IDLE_TOLD, for the records that still wait."""
+    owner, and its message is for Main (Main 514). The [pool, episode]
+    pairs told are kept in IDLE_TOLD, for the records that still wait."""
     path = os.path.join(dir_, IDLE_TOLD)
     try:
         with open(path, encoding="utf-8") as f:
@@ -410,15 +414,15 @@ def idle_pools(dir_, now, pools, state, tell):
             episode = idle_episode(view[name], now) if view else None
             if episode is None:
                 continue
-            if kept.get(rec["id"]) == [name, episode]:
-                break
+            if [name, episode] in kept.get(rec["id"], []):
+                break  # Its owner knows the work could run there.
             message = ("pool %s is idle (%s) while deferred launch %s (%s) "
                        "waits: %s" % (name, episode, rec["id"],
                                       ", ".join(rec.get("entries", ())),
                                       rec.get("reason", "")))
             if rec.get("notify"):
                 tell(rec, message)
-            kept[rec["id"]] = [name, episode]
+            kept.setdefault(rec["id"], []).append([name, episode])
             result.append((rec["id"], name, message))
             break
     if kept or told:
