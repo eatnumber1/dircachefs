@@ -26,6 +26,10 @@ launcher's DCFS_DISPATCHER* environment, so that foreman.py itself removes the
 record when it passes every check and rewrites the reason when it is refused
 again. A record just tried is left alone for
 CLAIM_SECONDS, the time its admission may take.
+
+Before it tries the records, the sweep tells of idle pools (F971,
+idle_pools): a free pool, or a perishable one in its last ramp, that
+refused work waits for while no job holds it.
 """
 
 import argparse
@@ -52,6 +56,8 @@ EXIT_DEFERRED = 4
 # the claim (update_reason), so the bound only has to cover the runs that
 # pass.
 CLAIM_SECONDS = 600
+# The idle episodes already told of, by record (idle_pools).
+IDLE_TOLD = ".idle-told.json"
 # The environment of the launcher that a re-run needs, so that its end wakes
 # the launcher and not the sweep's own unit.
 LAUNCHER_ENV = ("DCFS_DISPATCHER_STATE", "DCFS_DISPATCHER",
@@ -334,6 +340,96 @@ def _try(dir_, rec, buckets, view, now, started, start, tell, busy="waits"):
     return rec["id"], "tried"
 
 
+def idle_episode(view, now):
+    """The idle episode of a pool, from bucket_state's `view` of it at
+    `now` (seconds), or None when it is not idle (F971, Main 513-515):
+    a reservation still open on it holds it, and a reading at 100% before
+    its reset spends it. A free pool (a zero window: Yubaba, NVIDIA,
+    Cloudflare) is idle from its renewal or a landing; its episode is its
+    latest reset, so a renewal starts another. A perishable one (MiniMax's
+    windows) is idle only in its last `ramp_hours` before its reset, by a
+    fresh reading: unknown use is no evidence of room."""
+    pool, reading = view["pool"], view["reading"]
+    if any(charge[3] is None and charge[4] is not True
+           for charge in view["held"]):
+        return None
+    if (reading is not None and reading[2] is False
+            and admission_reservations.points(reading[0])
+            and reading[0] >= 100):
+        return None
+    if pool.get("window_seconds") == 0:
+        renewal = reading[1] if reading and reading[2] is False else None
+        return "a free pool" + (", renewed to %s" % renewal
+                                if renewal else "")
+    ramp = pool.get("ramp_hours")
+    if (not admission_reservations.points(ramp) or not ramp
+            or reading is None or reading[2] is not False
+            or not reading[3]):
+        return None
+    try:
+        reset = admission_reservations.instant(reading[1])
+    except (TypeError, ValueError, AttributeError):
+        return None
+    left = (reset - datetime.datetime.fromtimestamp(
+        now, datetime.timezone.utc)).total_seconds()
+    if left > ramp * 3600:
+        return None
+    return "in its ramp, the last %g hours before its reset at %s" % (
+        ramp, reading[1])
+
+
+def idle_pools(dir_, now, pools, state, tell):
+    """Tells of the idle pools that refused records wait for (F971; russ's
+    gap at 15:4x PST, 2026-11-15) and returns [(id, pool, message)]. A
+    record waits when its `not_before` has passed, no sweep is trying it
+    and its last run was refused (`checked`): one never tried yet is the
+    sweep's to try. For the first of its buckets (record_buckets) that
+    idle_episode finds idle, its launcher is told through `tell`, once
+    per record and episode; a record with no notify command has no
+    owner, and its message is for Main (Main 514). The episodes told are
+    kept in IDLE_TOLD, for the records that still wait."""
+    path = os.path.join(dir_, IDLE_TOLD)
+    try:
+        with open(path, encoding="utf-8") as f:
+            told = json.load(f)
+        if not isinstance(told, dict):
+            told = {}
+    except (OSError, ValueError):
+        told = {}
+    records = load(dir_)
+    kept = {rec["id"]: told[rec["id"]] for rec in records
+            if rec["id"] in told}
+    result = []
+    for rec in records:
+        if (rec.get("not_before") and now < rec["not_before"]
+                or now - rec.get("tried_at", -CLAIM_SECONDS) < CLAIM_SECONDS
+                or "checked" not in rec):
+            continue
+        for name in sorted(record_buckets(rec, pools)):
+            view = state({name}, now) if state else None
+            episode = idle_episode(view[name], now) if view else None
+            if episode is None:
+                continue
+            if kept.get(rec["id"]) == [name, episode]:
+                break
+            message = ("pool %s is idle (%s) while deferred launch %s (%s) "
+                       "waits: %s" % (name, episode, rec["id"],
+                                      ", ".join(rec.get("entries", ())),
+                                      rec.get("reason", "")))
+            if rec.get("notify"):
+                tell(rec, message)
+            kept[rec["id"]] = [name, episode]
+            result.append((rec["id"], name, message))
+            break
+    if kept or told:
+        os.makedirs(dir_, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=dir_, prefix=".tmp-")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(kept, f, sort_keys=True)
+        os.replace(tmp, path)
+    return result
+
+
 def tell_launcher(rec, message, runner=subprocess.run):
     """Tells the launcher through the record's notify command."""
     if rec.get("notify"):
@@ -399,8 +495,16 @@ def main(argv=None, out=sys.stdout, err=sys.stderr, clock=time.time,
     if inputs is None:
         return 1
     pools, state = inputs
+    told = tell or tell_launcher
+    for ident, name, message in idle_pools(dir_, clock(), pools, state,
+                                           told):
+        print("%s\tidle %s" % (ident, name), file=out)
+        if not any(rec["id"] == ident and rec.get("notify")
+                   for rec in load(dir_)):
+            print("deferred_launch: for Main, no owner known: " + message,
+                  file=err)
     for ident, what in sweep(dir_, clock(), chain_entry_gone(args.chains),
-                             start or start_again, tell or tell_launcher,
+                             start or start_again, told,
                              pools=pools, state=state):
         print("%s\t%s" % (ident, what), file=out)
     return 0
