@@ -95,9 +95,12 @@ with its entry and Knuth's notify command; it now records the hold's end as
 are not stored twice. The deferred sweep tells of idle pools before it tries
 the records (`deferred_launch.idle_pools`; captures `held-*.log`,
 `idle-*.log`). A pool is free of jobs when no reservation charged to it is
-open; a waiting turn is not told of, since the coordinator it belongs to
-could not run it and the session sweep already asks admission again after
-each refresh.
+open. Two gaps wait for Main's rulings (asked after Hamming's Opus seat
+f971a): a waiting turn is not told of (Main 514 named it; leaving it out
+is Erlang's proposal, since its coordinator could not run it and the
+session sweep asks admission again after each refresh), and the line for
+a record with no owner goes to the sweep's stderr only, which does not
+reach Main until F972.
 
 ## Queued after F971 and F972
 

@@ -1695,8 +1695,10 @@ renewal, and a perishable one (MiniMax's windows, Main 515) only in its last
 `ramp_hours` before its reset, by a fresh reading. The record's notify
 command is told once per record and episode (a renewal starts another;
 `.idle-told.json` in the records' directory), and the sweep prints
-`ID<TAB>idle POOL`; a record with no notify command is said on stderr, for
-Main (Main 514). The model is `formal/admission_quota_planning.tla`.
+`ID<TAB>idle POOL`. A record with no notify command belongs to Main (Main
+514), but its line goes only to the sweep's stderr, which the refresh unit's
+journal keeps and no one reads: it does not reach Main until a channel to Main
+exists (F972). The model is `formal/admission_quota_planning.tla`.
 
 The sweep is run by
 `dashboard_lanes.py sweep-deferred`, which the `ExecStartPost` of
