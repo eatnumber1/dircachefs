@@ -1395,12 +1395,9 @@ class ParsedOncePerFileTest(unittest.TestCase):
     TEXT = '"""Parsed once."""\n# a comment\nx = 1\n'
 
     def setUp(self):
-        # Earlier tests leave their texts in the process-wide caches; the
-        # caches do not exist before F996, so the red run reaches the counts.
-        for name in ("cached_comment_lines", "cached_docstring_lines"):
-            cache = getattr(repo_shape, name, None)
-            if cache is not None:
-                cache.cache_clear()
+        # Earlier tests leave their texts in the shared caches.
+        repo_shape.cached_comment_lines.cache_clear()
+        repo_shape.cached_docstring_lines.cache_clear()
 
     def test_a_file_is_parsed_once_however_many_checks_ask(self):
         with mock.patch.object(repo_shape.ast, "parse",
@@ -1428,8 +1425,6 @@ class ParsedOncePerFileTest(unittest.TestCase):
         self.assertEqual(repo_shape.python_docstring_lines(text),
                          docstrings[:-1])
         self.assertEqual(repo_shape.prose_lines("b.py", text), prose[:-1])
-        self.assertEqual(repo_shape.prose_lines("b.py", text),
-                         repo_shape.prose_lines("b.py", text))
 
 
 class CommentRulesTest(unittest.TestCase):

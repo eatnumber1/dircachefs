@@ -2082,9 +2082,7 @@ def shell_comment_lines(text):
 
 @functools.lru_cache(maxsize=None)
 def cached_comment_lines(kind, text):
-    """comment_lines as a tuple, kept for every file: four checks read the
-    comments of the same files, and a run that tokenized each again took
-    46 s of CPU (F996)."""
+    """Returns comment_lines as a tuple, kept per text (F996)."""
     if kind == "c":
         return tuple(cxx_comment_lines(text))
     if kind == "sh":
@@ -2194,7 +2192,7 @@ def python_docstring_lines(text):
 
 @functools.lru_cache(maxsize=None)
 def cached_docstring_lines(text):
-    """python_docstring_lines as a tuple, parsed once per text (F996)."""
+    """Returns python_docstring_lines as a tuple, kept per text (F996)."""
     try:
         tree = ast.parse(text)
     except (SyntaxError, ValueError):
