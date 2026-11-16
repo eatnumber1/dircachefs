@@ -1,0 +1,284 @@
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //tools/agents:deferred_launch_test
+-----------------------------------------------------------------------------
+..................................................EEEEEEEEEEEEEEEEEEEEEEEE
+======================================================================
+ERROR: test_a_failed_delivery_to_main_is_said_on_stderr (__main__.IdlePoolTest.test_a_failed_delivery_to_main_is_said_on_stderr)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 922, in test_a_failed_delivery_to_main_is_said_on_stderr
+    [(_, _, message)] = self.idle(to_main=lambda text: False, err=err)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 789, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'to_main'
+
+======================================================================
+ERROR: test_a_free_pool_with_no_reading_is_idle_again_after_a_job (__main__.IdlePoolTest.test_a_free_pool_with_no_reading_is_idle_again_after_a_job)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 846, in test_a_free_pool_with_no_reading_is_idle_again_after_a_job
+    self.idle()
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 789, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'to_main'
+
+======================================================================
+ERROR: test_a_free_pool_with_refused_work_waiting_tells_its_owner (__main__.IdlePoolTest.test_a_free_pool_with_refused_work_waiting_tells_its_owner)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 798, in test_a_free_pool_with_refused_work_waiting_tells_its_owner
+    self.assertEqual([(i, pool) for i, pool, _ in self.idle()],
+                                                  ^^^^^^^^^^^
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 789, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'to_main'
+
+======================================================================
+ERROR: test_a_job_ending_beside_another_starts_an_episode (__main__.IdlePoolTest.test_a_job_ending_beside_another_starts_an_episode)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1033, in test_a_job_ending_beside_another_starts_an_episode
+    self.assertEqual(self.idle(running=two), [])
+                     ^^^^^^^^^^^^^^^^^^^^^^
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 789, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'to_main'
+
+======================================================================
+ERROR: test_a_perishable_pool_is_idle_only_in_its_ramp (__main__.IdlePoolTest.test_a_perishable_pool_is_idle_only_in_its_ramp)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 883, in test_a_perishable_pool_is_idle_only_in_its_ramp
+    self.assertEqual(self.idle(), [])
+                     ^^^^^^^^^^^
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 789, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'to_main'
+
+======================================================================
+ERROR: test_a_perishable_pool_with_an_open_reservation_is_not_idle (__main__.IdlePoolTest.test_a_perishable_pool_with_an_open_reservation_is_not_idle)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 876, in test_a_perishable_pool_with_an_open_reservation_is_not_idle
+    self.assertEqual(self.idle(), [])
+                     ^^^^^^^^^^^
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 789, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'to_main'
+
+======================================================================
+ERROR: test_a_perishable_pool_with_no_ramp_or_no_reading_is_not_idle (__main__.IdlePoolTest.test_a_perishable_pool_with_no_ramp_or_no_reading_is_not_idle)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 891, in test_a_perishable_pool_with_no_ramp_or_no_reading_is_not_idle
+    self.assertEqual(self.idle(), [])
+                     ^^^^^^^^^^^
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 789, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'to_main'
+
+======================================================================
+ERROR: test_a_pool_told_once_is_not_told_again_after_another (__main__.IdlePoolTest.test_a_pool_told_once_is_not_told_again_after_another)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 829, in test_a_pool_told_once_is_not_told_again_after_another
+    self.idle(pools=pools)
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 789, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'to_main'
+
+======================================================================
+ERROR: test_a_pool_with_a_job_running_on_it_is_not_idle (__main__.IdlePoolTest.test_a_pool_with_a_job_running_on_it_is_not_idle)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 868, in test_a_pool_with_a_job_running_on_it_is_not_idle
+    self.assertEqual(self.idle(running=[["yubaba/glm-5"]]), [])
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 789, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'to_main'
+
+======================================================================
+ERROR: test_a_pool_with_room_beside_its_job_is_idle_once (__main__.IdlePoolTest.test_a_pool_with_room_beside_its_job_is_idle_once)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1021, in test_a_pool_with_room_beside_its_job_is_idle_once
+    self.assertEqual(len(self.idle(running=[["nvidia/kimi-k3"]])), 1)
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 789, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'to_main'
+
+======================================================================
+ERROR: test_a_renewal_starts_a_new_episode (__main__.IdlePoolTest.test_a_renewal_starts_a_new_episode)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 815, in test_a_renewal_starts_a_new_episode
+    self.idle()
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 789, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'to_main'
+
+======================================================================
+ERROR: test_a_spent_pool_is_not_idle (__main__.IdlePoolTest.test_a_spent_pool_is_not_idle)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 899, in test_a_spent_pool_is_not_idle
+    self.assertEqual(self.idle(), [])
+                     ^^^^^^^^^^^
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 789, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'to_main'
+
+======================================================================
+ERROR: test_its_owner_is_told_once_per_episode (__main__.IdlePoolTest.test_its_owner_is_told_once_per_episode)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 807, in test_its_owner_is_told_once_per_episode
+    self.idle()
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 789, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'to_main'
+
+======================================================================
+ERROR: test_main_is_told_once_per_episode (__main__.IdlePoolTest.test_main_is_told_once_per_episode)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 934, in test_main_is_told_once_per_episode
+    self.idle(to_main=lambda text: sent.append(text) or True)
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 789, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'to_main'
+
+======================================================================
+ERROR: test_tell_main_is_false_when_tell_cannot_run_or_hangs (__main__.IdlePoolTest.test_tell_main_is_false_when_tell_cannot_run_or_hangs)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 959, in test_tell_main_is_false_when_tell_cannot_run_or_hangs
+    self.assertFalse(deferred_launch.tell_main("x", runner))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'deferred_launch' has no attribute 'tell_main'
+
+======================================================================
+ERROR: test_tell_main_runs_tell_for_the_sweep_and_reports_the_outcome (__main__.IdlePoolTest.test_tell_main_runs_tell_for_the_sweep_and_reports_the_outcome)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 946, in test_tell_main_runs_tell_for_the_sweep_and_reports_the_outcome
+    self.assertTrue(deferred_launch.tell_main("pool X idle", runner))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'deferred_launch' has no attribute 'tell_main'
+
+======================================================================
+ERROR: test_the_timers_sweep_says_the_idle_pool (__main__.IdlePoolTest.test_the_timers_sweep_says_the_idle_pool)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 991, in test_the_timers_sweep_says_the_idle_pool
+    status, out, err, told = self.timer_idle()
+                             ^^^^^^^^^^^^^^^^^
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 982, in timer_idle
+    status = deferred_launch.main(
+             ^^^^^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'to_main'
+
+======================================================================
+ERROR: test_the_timers_sweep_sees_the_jobs_running_on_the_pool (__main__.IdlePoolTest.test_the_timers_sweep_sees_the_jobs_running_on_the_pool)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1010, in test_the_timers_sweep_sees_the_jobs_running_on_the_pool
+    status, out, _, told = self.timer_idle(jobs=[[
+                           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 982, in timer_idle
+    status = deferred_launch.main(
+             ^^^^^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'to_main'
+
+======================================================================
+ERROR: test_the_timers_sweep_sends_the_unowned_line_to_main (__main__.IdlePoolTest.test_the_timers_sweep_sends_the_unowned_line_to_main)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1001, in test_the_timers_sweep_sends_the_unowned_line_to_main
+    status, _, err, _ = self.timer_idle(
+                        ^^^^^^^^^^^^^^^^
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 982, in timer_idle
+    status = deferred_launch.main(
+             ^^^^^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'to_main'
+
+======================================================================
+ERROR: test_work_held_until_later_is_not_waiting_yet (__main__.IdlePoolTest.test_work_held_until_later_is_not_waiting_yet)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 863, in test_work_held_until_later_is_not_waiting_yet
+    self.assertEqual(self.idle(), [])
+                     ^^^^^^^^^^^
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 789, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'to_main'
+
+======================================================================
+ERROR: test_work_not_refused_yet_or_being_tried_is_left_to_the_sweep (__main__.IdlePoolTest.test_work_not_refused_yet_or_being_tried_is_left_to_the_sweep)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 859, in test_work_not_refused_yet_or_being_tried_is_left_to_the_sweep
+    self.assertEqual(self.idle(), [])
+                     ^^^^^^^^^^^
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 789, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'to_main'
+
+======================================================================
+ERROR: test_work_with_an_owner_is_not_sent_to_main (__main__.IdlePoolTest.test_work_with_an_owner_is_not_sent_to_main)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 928, in test_work_with_an_owner_is_not_sent_to_main
+    self.idle(to_main=lambda text: sent.append(text) or True)
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 789, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'to_main'
+
+======================================================================
+ERROR: test_work_with_no_owner_goes_to_main_not_to_stderr (__main__.IdlePoolTest.test_work_with_no_owner_goes_to_main_not_to_stderr)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 913, in test_work_with_no_owner_goes_to_main_not_to_stderr
+    [(_, _, message)] = self.idle(
+                        ^^^^^^^^^^
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 789, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'to_main'
+
+======================================================================
+ERROR: test_work_with_no_owner_is_for_main (__main__.IdlePoolTest.test_work_with_no_owner_is_for_main)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 903, in test_work_with_no_owner_is_for_main
+    [(who, _, message)] = self.idle()
+                          ^^^^^^^^^^^
+  File "bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 789, in idle
+    return deferred_launch.idle_pools(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: idle_pools() got an unexpected keyword argument 'to_main'
+
+----------------------------------------------------------------------
+Ran 74 tests in 1.857s
+
+FAILED (errors=24)

@@ -383,7 +383,8 @@ def idle_episode(view, now, freed=None):
         ramp, reading[1])
 
 
-def idle_pools(dir_, now, pools, state, tell, running=(), err=None):
+def idle_pools(dir_, now, pools, state, tell, running=(), err=None,
+               to_main=None):
     """Tells of the idle pools that refused records wait for (F971; russ's
     gap at 15:4x PST, 2026-11-15) and returns [(id, pool, message)]. A
     record waits when its `not_before` has passed, no sweep is trying it
@@ -395,8 +396,10 @@ def idle_pools(dir_, now, pools, state, tell, running=(), err=None):
     first of its buckets (record_buckets) that idle_episode finds idle,
     its launcher is told through `tell`, once
     per record and episode; a record with no notify command has no
-    owner, and its message is for Main (Main 514), said on `err` when
-    given. The [pool, episode]
+    owner, and its message is for Main (Main 514, 526): `to_main(message)`
+    sends it to Main's inbox and says whether it was delivered, and only a
+    message that was not (or no `to_main`) is said on `err` when given
+    (F972). The [pool, episode]
     pairs told are kept in IDLE_TOLD, for the records that still wait."""
     path = os.path.join(dir_, IDLE_TOLD)
     try:
@@ -444,7 +447,7 @@ def idle_pools(dir_, now, pools, state, tell, running=(), err=None):
                                       rec.get("reason", "")))
             if rec.get("notify"):
                 tell(rec, message)
-            elif err is not None:
+            elif not (to_main and to_main(message)) and err is not None:
                 print("deferred_launch: for Main, no owner known: "
                       + message, file=err)
             kept.setdefault(rec["id"], []).append([name, episode])
@@ -460,11 +463,35 @@ def idle_pools(dir_, now, pools, state, tell, running=(), err=None):
     return result
 
 
+# How long a wake may take before the sweep stops waiting for it: the bound
+# tell_launcher already gives a record's notify command, which is a wake of
+# the same kind (a headless claude delivering a message).
+NOTIFY_TIMEOUT = 90
+
+
 def tell_launcher(rec, message, runner=subprocess.run):
     """Tells the launcher through the record's notify command."""
     if rec.get("notify"):
         runner(list(rec["notify"]) + [message], capture_output=True,
-               text=True, timeout=90, check=False)
+               text=True, timeout=NOTIFY_TIMEOUT, check=False)
+
+
+def tell_main(message, runner=subprocess.run):
+    """Sends `message` to Main's inbox through tell.py (F972) and says
+    whether it was delivered. A message that failed is kept by the wake and
+    goes out with the next one to Main."""
+    script = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "tell.py")
+    try:
+        # A wake, like a notify command: the same bound.
+        done = runner(
+            [sys.executable, "-I", script, "--from", "deferred sweep",
+             "Main", message],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            timeout=NOTIFY_TIMEOUT, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.returncode == 0
 
 
 def start_again(rec, popen=subprocess.Popen, environ=None):
@@ -496,7 +523,7 @@ def chain_entry_gone(chains_path=None, environ=None):
 
 
 def main(argv=None, out=sys.stdout, err=sys.stderr, clock=time.time,
-         tell=None, start=None, proc_root="/proc"):
+         tell=None, start=None, proc_root="/proc", to_main=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--dir", default=None)
     parser.add_argument("--chains", default=None)
@@ -528,7 +555,8 @@ def main(argv=None, out=sys.stdout, err=sys.stderr, clock=time.time,
     told = tell or tell_launcher
     running = _admission().running_models(proc_root, {os.getpid()})
     for ident, name, _ in idle_pools(dir_, clock(), pools, state, told,
-                                     running, err=err):
+                                     running, err=err,
+                                     to_main=to_main or tell_main):
         print("%s\tidle %s" % (ident, name), file=out)
     for ident, what in sweep(dir_, clock(), chain_entry_gone(args.chains),
                              start or start_again, told,

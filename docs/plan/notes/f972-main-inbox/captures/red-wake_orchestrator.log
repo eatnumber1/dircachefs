@@ -1,0 +1,53 @@
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //tools/agents:wake_orchestrator_test
+-----------------------------------------------------------------------------
+...F.F.........FF...wake_orchestrator: claude-code send to 'Main' gave no WAKE-SENT (exit 1): login expired
+E...............
+======================================================================
+ERROR: test_main_keeps_what_the_orchestrator_switch_failed_to_send (__main__.WakeTest.test_main_keeps_what_the_orchestrator_switch_failed_to_send)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 404, in test_main_keeps_what_the_orchestrator_switch_failed_to_send
+    path, = self.kept()
+            ^^^^^^^^^^^
+  File "bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 356, in kept
+    for name in sorted(os.listdir(self.pending))
+                       ^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-27/.review/tmp/tmpawf69gu4/sub/pending'
+
+======================================================================
+FAIL: test_a_failed_message_to_the_orchestrator_is_kept (__main__.WakeTest.test_a_failed_message_to_the_orchestrator_is_kept)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 362, in test_a_failed_message_to_the_orchestrator_is_kept
+    self.assertIn("1 notice(s) kept", error)
+AssertionError: '1 notice(s) kept' not found in "claude-code send to 'Main' gave no WAKE-SENT (exit 1): login expired"
+
+======================================================================
+FAIL: test_a_message_the_switch_file_cannot_route_is_kept_too (__main__.WakeTest.test_a_message_the_switch_file_cannot_route_is_kept_too)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 388, in test_a_message_the_switch_file_cannot_route_is_kept_too
+    self.assertTrue(runner.calls[0][1].endswith("MESSAGE: A\nB"))
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_kept_messages_for_main_are_not_a_foremans (__main__.WakeTest.test_kept_messages_for_main_are_not_a_foremans)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 397, in test_kept_messages_for_main_are_not_a_foremans
+    self.assertEqual(len(self.kept()), 1)
+AssertionError: 0 != 1
+
+======================================================================
+FAIL: test_kept_messages_go_first_in_order_with_the_next_one (__main__.WakeTest.test_kept_messages_go_first_in_order_with_the_next_one)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 374, in test_kept_messages_go_first_in_order_with_the_next_one
+    self.assertTrue(stdin.endswith("MESSAGE: A\nB\nC"), stdin)
+AssertionError: False is not true : Use ListAgents, then SendMessage to deliver the text after MESSAGE: verbatim to the session named 'Main'. Do nothing else. Print WAKE-SENT if it was delivered, WAKE-FAILED otherwise. MESSAGE: C
+
+----------------------------------------------------------------------
+Ran 36 tests in 0.148s
+
+FAILED (failures=4, errors=1)

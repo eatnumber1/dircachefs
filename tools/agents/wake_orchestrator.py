@@ -53,7 +53,12 @@ A notice that cannot be delivered to a DCFS_DISPATCHER route (an expired
 `claude` login, say) is kept in the `pending` directory beside the log, one
 file per route, and goes out first, in order, with the next notice to that
 route, so the session that owns the route learns of every run that ended. The
-orchestrator switch keeps nothing: cron mails its failure.
+orchestrator switch keeps a failed message the same way, in one file for
+whichever orchestrator it names, under the same lock (F972, Main 516:
+tell.py Main reaches Main's session through it; formal/main_inbox.tla is the
+model, and its bug `dropOnFail` is the switch keeping nothing). That the
+failure is also logged, printed and exits 1 is unchanged. A kept message
+waits for the next message to the route: nothing retries it on its own.
 """
 
 import datetime
@@ -73,6 +78,10 @@ DEFAULT_SWITCH = "~/.config/dcfs/orchestrator"
 DEFAULT_LOG = "~/.cache/dcfs/wake-orchestrator.log"
 SWITCH_KINDS = ("opencode",)
 ROUTE_KINDS = ("opencode", "claude", "agy")
+# The pending file of the orchestrator switch. A dispatcher route's is its
+# quoted "kind target", and quoting turns the space into %20, so its name
+# always contains "%20" and cannot be this.
+SWITCH_PENDING = "orchestrator"
 # The routes of a persistent coordinator (foreman_session.py).
 SESSION_KINDS = ("claude", "agy")
 # Words after the kind: claude and agy routes name the model as well.
@@ -259,8 +268,9 @@ def wake(message, switch_path, log_path, run, now, dispatcher=None,
          pending_dir=None, session_dir=None, dispatcher_state=None):
     """Delivers message; returns None on success, else the error text.
 
-    With a dispatcher route and a pending_dir, notices kept by earlier failed
-    deliveries to the route go first, and a failure keeps this one too.
+    With a pending_dir, notices kept by earlier failed deliveries to the
+    route (the dispatcher's, or the orchestrator the switch names) go first,
+    and a failure keeps this one too.
     A route of a foreman session that has a state file in `session_dir` is
     sent through foreman_session.py and never resumed here: a resume would
     run a turn beside the drainer's. `dispatcher_state`
@@ -274,19 +284,25 @@ def wake(message, switch_path, log_path, run, now, dispatcher=None,
         if dispatcher:
             kind, target = parse_target(
                 dispatcher, "DCFS_DISPATCHER", ROUTE_KINDS)
-            if pending_dir:
-                os.makedirs(pending_dir, exist_ok=True)
-                name = urllib.parse.quote(f"{kind} {target}", safe="")
-                pending_path = os.path.join(pending_dir, name + ".jsonl")
-                # flock(2): two runs may end at once; no polling.
-                lock = open(pending_path + ".lock", "a", encoding="utf-8")
-                fcntl.flock(lock, fcntl.LOCK_EX)
-                notices = read_pending(pending_path) + [message]
-                # Keep notices on disk until delivery succeeds; a crash after
-                # delivery can repeat them, but must not lose them.
-                write_pending(pending_path, notices)
-                kept = True
+            name = urllib.parse.quote(f"{kind} {target}", safe="")
         else:
+            # One file for whichever orchestrator the switch names, and
+            # kept before the switch is read: a switch file that is missing
+            # or malformed fails the message like a failed send.
+            name = SWITCH_PENDING
+        if pending_dir:
+            os.makedirs(pending_dir, exist_ok=True)
+            pending_path = os.path.join(pending_dir, name + ".jsonl")
+            # flock(2): two runs may end at once; no polling.
+            lock = open(pending_path + ".lock", "a", encoding="utf-8")
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            notices = read_pending(pending_path) + [message]
+            # Keep notices on disk until delivery succeeds; a crash after
+            # delivery can repeat them, but must not lose them
+            # (formal/main_inbox.tla).
+            write_pending(pending_path, notices)
+            kept = True
+        if not dispatcher:
             kind, target = parse_switch(switch_path)
         state, error = None, None
         if dispatcher:

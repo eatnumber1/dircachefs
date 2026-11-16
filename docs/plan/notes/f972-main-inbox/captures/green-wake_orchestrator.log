@@ -1,0 +1,9 @@
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //tools/agents:wake_orchestrator_test
+-----------------------------------------------------------------------------
+....................wake_orchestrator: claude-code send to 'Main' gave no WAKE-SENT (exit 1): login expired (1 notice(s) kept in /home/russ/Sources/dircachefs/lanes/lane-27/.review/tmp/tmpm8qakogm/sub/pending/orchestrator.jsonl for the next delivery)
+................
+----------------------------------------------------------------------
+Ran 36 tests in 0.045s
+
+OK

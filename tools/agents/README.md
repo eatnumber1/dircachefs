@@ -1299,6 +1299,7 @@ invokes all three gated steps through it.
 
 ```
 python3 -I tools/agents/tell.py [--deciding] NAME MESSAGE
+python3 -I tools/agents/tell.py Main MESSAGE
 ```
 
 Queues MESSAGE in another foreman's inbox by name (F522). NAME is a foreman of
@@ -1310,6 +1311,18 @@ cannot be read, is refused (exit 2) and the valid names are listed.
 coordinator's turn asks admission as a deciding job, so a burn-rate refusal
 cannot defer it and stall a land (F531). A run's end notice is a verdict and
 always goes that way (`foreman.py`'s wake command, `wake_orchestrator.py`).
+
+`tell.py Main MESSAGE` (any case; F972, Main 516) reaches Main's session
+unprompted, not a foreman's: it runs `wake_orchestrator.py` with
+`DCFS_DISPATCHER` and `DCFS_DISPATCHER_STATE` taken out of the environment
+(a foreman's turn sets them to its own session, which the wake would resume
+instead of the switch file's route) and prefixes the message with
+`Erlang (foreman-20) to Main: `, the sender being the foreman of
+`DCFS_DISPATCHER_STATE` through the efforts roster, or `unknown`.
+`--from NAME` names a sender that is no foreman (`deferred_launch.py` sends
+as `deferred sweep`). If the wake fails, the message is kept (see
+`wake_orchestrator`), and tell exits non-zero and says so: put the message in
+the turn text as well. It needs no efforts roster.
 
 ## liveness_stall
 
@@ -1734,9 +1747,10 @@ that sees fewer jobs on the pool than the sweep before, even with one still
 running; a job that starts and ends between two sweeps, or ends as another
 starts, is not seen; `.idle-told.json` in the records' directory), and the
 sweep prints `ID<TAB>idle POOL`. A record with no notify command belongs to
-Main (Main 514), but its line goes only to the sweep's stderr, which the
-refresh unit's journal keeps and no one reads: it does not reach Main until
-a channel to Main exists (F972). The model is `formal/admission_quota_planning.tla`.
+Main (Main 514): its line goes to Main's inbox, through `tell.py Main`
+(F972), and to the sweep's stderr, which the refresh unit's
+journal keeps and no one reads, only when that delivery fails (the wake keeps
+the message for the next one to Main). The model is `formal/admission_quota_planning.tla`.
 
 The sweep is run by
 `dashboard_lanes.py sweep-deferred`, which the `ExecStartPost` of
@@ -6669,7 +6683,15 @@ above), so their end goes to that session. A malformed value is an error;
 the switch file is not used instead. A notice that fails to reach a
 `DCFS_DISPATCHER` route is kept in a `pending` directory beside the log (one
 file per route, a JSON string per line) and is delivered first, in order,
-with the next notice to that route; the switch file's route keeps nothing.
+with the next notice to that route. The switch file's route keeps a failed
+message the same way (F972), in one file, `orchestrator.jsonl`, for whichever
+orchestrator the switch names (so a switch file that is missing or malformed
+keeps it too), under the same lock. Nothing retries a kept message on its own:
+it waits for the next message to the route, until Main rules that the
+deferred sweep sends it (`docs/plan/notes/f972-main-inbox.md`, "For Main").
+The model is `formal/main_inbox.tla`: `NoLoss`, `PerSenderFifo` and
+`Delivered`; its bugs are `dropOnFail` (the switch keeping nothing, as
+before) and `noRetry`.
 
 If delivery fails, or the switch file is missing or malformed, the tool
 starts nothing else (a second orchestrator could collide with the real one),

@@ -1,0 +1,80 @@
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //tools/agents:tell_test
+-----------------------------------------------------------------------------
+E...E.....EEE....E
+======================================================================
+ERROR: test_a_failed_delivery_says_the_message_was_kept (__main__.TellTest.test_a_failed_delivery_says_the_message_was_kept)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 206, in test_a_failed_delivery_says_the_message_was_kept
+    code, _, err = self.tell_main({"WAKE_EXIT": "1"}, "Main", "hi")
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 70, in tell_main
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() takes from 1 to 3 positional arguments but 4 were given
+
+======================================================================
+ERROR: test_a_sender_the_roster_does_not_name_is_unknown (__main__.TellTest.test_a_sender_the_roster_does_not_name_is_unknown)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 201, in test_a_sender_the_roster_does_not_name_is_unknown
+    self.assertEqual(self.tell_main(environ, "Main", "hi")[0], 0)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 70, in tell_main
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() takes from 1 to 3 positional arguments but 4 were given
+
+======================================================================
+ERROR: test_main_goes_to_the_switch_route_with_the_senders_name (__main__.TellTest.test_main_goes_to_the_switch_route_with_the_senders_name)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 186, in test_main_goes_to_the_switch_route_with_the_senders_name
+    code, out, err = self.tell_main(self.FOREMAN, "Main", "ready")
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 70, in tell_main
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() takes from 1 to 3 positional arguments but 4 were given
+
+======================================================================
+ERROR: test_main_is_matched_in_any_case (__main__.TellTest.test_main_is_matched_in_any_case)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 194, in test_main_is_matched_in_any_case
+    self.assertEqual(self.tell_main({}, " mAIN", "hi")[0], 0)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 70, in tell_main
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() takes from 1 to 3 positional arguments but 4 were given
+
+======================================================================
+ERROR: test_main_needs_no_roster (__main__.TellTest.test_main_needs_no_roster)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 221, in test_main_needs_no_roster
+    self.assertEqual(self.tell_main({}, "Main", "hi")[0], 0)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 70, in tell_main
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() takes from 1 to 3 positional arguments but 4 were given
+
+======================================================================
+ERROR: test_the_sender_may_be_named_for_a_caller_that_is_no_foreman (__main__.TellTest.test_the_sender_may_be_named_for_a_caller_that_is_no_foreman)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 214, in test_the_sender_may_be_named_for_a_caller_that_is_no_foreman
+    self.tell_main({}, "--from", "deferred sweep", "Main", "idle")[0],
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 70, in tell_main
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() takes from 1 to 3 positional arguments but 4 were given
+
+----------------------------------------------------------------------
+Ran 18 tests in 0.218s
+
+FAILED (errors=6)

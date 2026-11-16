@@ -10,7 +10,13 @@ the interactive mode lands) is refused: a queued message would start a
 headless turn beside its live session; use SendMessage. Brooks has a row
 in the table and is matched; what refuses it is that check on
 foreman-15.session.json.
-The message goes through foreman_session.py to
+NAME "Main" (any case) is Main's session, not a foreman: the message goes
+through wake_orchestrator.py's switch route, with DCFS_DISPATCHER and
+DCFS_DISPATCHER_STATE taken out of the environment (a foreman's turn has them
+set to its own session, which the wake would then resume), prefixed
+"<Sender> (foreman-N) to Main: " (F972). If it cannot be delivered it is kept
+and goes out with the next message to Main, and tell exits non-zero.
+Otherwise the message goes through foreman_session.py to
 ~/.cache/dcfs/foreman-N.session.json, the way every message between
 foremen travels (docs/rules/process/escalate-to-main.md); Main does not
 relay them. A name the table does not list is refused and the
@@ -67,6 +73,43 @@ def coordinator_name(state_path, efforts=None):
                  if number == int(match.group(1))), None)
 
 
+MAIN = "main"
+# The variables that name the calling foreman's own session.
+FOREMAN_ENV = ("DCFS_DISPATCHER", "DCFS_DISPATCHER_STATE")
+
+
+def sender_label(environ, efforts=None):
+    """`Erlang (foreman-20)`: the foreman whose session file
+    DCFS_DISPATCHER_STATE names, through the efforts roster; "unknown" when
+    the variable is unset, names no foreman-N file or the roster has no row
+    for N."""
+    state = environ.get("DCFS_DISPATCHER_STATE")
+    name = coordinator_name(state, efforts) if state else None
+    if not name:
+        return UNKNOWN_COORDINATOR
+    number = re.match(r"foreman-(\d+)\.", os.path.basename(state)).group(1)
+    return "%s (foreman-%s)" % (name.capitalize(), number)
+
+
+def tell_main(args, environ, stderr):
+    """Sends args.message to Main's session through wake_orchestrator.py's
+    switch route; returns its exit status."""
+    sender = args.sender or sender_label(environ, args.efforts)
+    cmd = (shlex.split(args.wake_cmd) if args.wake_cmd else [
+        sys.executable, "-I", os.path.join(
+            os.path.dirname(os.path.abspath(__file__)),
+            "wake_orchestrator.py")])
+    code = subprocess.run(
+        cmd + ["%s to Main: %s" % (sender, args.message)],
+        env={k: v for k, v in environ.items() if k not in FOREMAN_ENV}
+    ).returncode
+    if code:
+        print("tell: Main's inbox did not take the message (exit %d); it was "
+              "kept and goes out with the next message to Main: say it in "
+              "your turn text too" % code, file=stderr)
+    return code
+
+
 def interactive(state):
     """Whether the session file marks a live session of russ's
     (`"mode": "interactive"`): a message queued for it
@@ -80,7 +123,8 @@ def interactive(state):
         return False
 
 
-def main(argv, stdout=sys.stdout, stderr=sys.stderr):
+def main(argv, stdout=sys.stdout, stderr=sys.stderr, environ=None):
+    environ = os.environ if environ is None else environ
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("name")
     parser.add_argument("message")
@@ -93,6 +137,14 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
         help="the message's work fixes the outage of open follow-up row ROW "
         "(an F-number): its turn and runs are exempt from the quota burn "
         "controls while the row is open (F998)")
+    parser.add_argument(
+        "--from", dest="sender", metavar="NAME",
+        help="the sender's name in a message to Main, for a caller that is "
+        "no foreman (the deferred sweep); default: the foreman of "
+        "DCFS_DISPATCHER_STATE")
+    parser.add_argument("--wake-cmd", default=None, help="the command that "
+                        "wakes Main (default: python3 -I wake_orchestrator.py "
+                        "beside this file)")
     parser.add_argument("--efforts", default=DEFAULT_EFFORTS)
     parser.add_argument("--state-dir", default=DEFAULT_STATE_DIR)
     parser.add_argument("--session-cmd", default=None, help="the command "
@@ -103,6 +155,8 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
         print("tell: --outage names a follow-up row such as F123, not %r: "
               "not sent" % args.outage, file=stderr)
         return 2
+    if args.name.strip().lower() == MAIN:
+        return tell_main(args, environ, stderr)
     try:
         with open(args.efforts, encoding="utf-8") as f:
             table = foremen(f.read())
