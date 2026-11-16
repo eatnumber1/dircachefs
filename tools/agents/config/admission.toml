@@ -5,4 +5,8 @@
 # landed (russ, relayed in Main 503: "let's initially just disable it,
 # with a future date to delete it"). F985 deletes it on its date unless
 # this is turned back on.
-pace_week_pools = false
+# Turned back on 2026-11-16 (russ: "Do it. Re-enable pacing"): the
+# Claude week stood at 61% with 45% of the week gone and was projected to
+# reach its ceiling on Tuesday, days before its Friday reset, which would
+# leave no coordinator turns to feed the free pools until then.
+pace_week_pools = true

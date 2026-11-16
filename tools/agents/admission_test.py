@@ -27,7 +27,7 @@ def setUpModule():
     nonzero charges and missing-envelope refusal have a dedicated suite
     (admission_reservations_test.py).
     """
-    global RUNS
+    global RUNS, PACING_OFF
     RUNS = tempfile.TemporaryDirectory()
     patcher = mock.patch.object(admission, "DEFAULT_RUNS", RUNS.name)
     patcher.start()
@@ -44,6 +44,11 @@ def setUpModule():
     paced = mock.patch.object(admission, "SETTINGS", settings)
     paced.start()
     unittest.addModuleCleanup(paced.stop)
+    # Settings with pacing off, as F971 shipped them; the tracked file is
+    # on again since 2026-11-16 (russ: "Do it. Re-enable pacing").
+    PACING_OFF = os.path.join(RUNS.name, "admission-off.toml")
+    with open(PACING_OFF, "w", encoding="utf-8") as f:
+        f.write("pace_week_pools = false\n")
     unittest.addModuleCleanup(RUNS.cleanup)
 
 
@@ -320,13 +325,15 @@ class PacingSwitchTest(unittest.TestCase):
             return admission.admit(pool, history, {"priority": 3}, [], [],
                                    NOW)
 
-    def test_the_tracked_setting_is_off(self):
+    def test_the_tracked_setting_is_on_again(self):
+        # russ, 2026-11-16: "Do it. Re-enable pacing" (the Claude week was
+        # projected to hit its ceiling days before its reset).
         with open(admission.TRACKED_SETTINGS, "rb") as f:
-            self.assertIs(tomllib.load(f)["pace_week_pools"], False)
+            self.assertIs(tomllib.load(f)["pace_week_pools"], True)
 
     def test_pacing_off_refuses_nothing_the_ceiling_admits(self):
-        self.assertTrue(self.admit(admission.TRACKED_SETTINGS).admitted)
-        decision = self.admit(admission.TRACKED_SETTINGS, used=95.0)
+        self.assertTrue(self.admit(PACING_OFF).admitted)
+        decision = self.admit(PACING_OFF, used=95.0)
         self.assertFalse(decision.admitted)
         self.assertIn("ceiling", decision.reason)
 
@@ -454,9 +461,8 @@ class UnchainedPaceTest(unittest.TestCase):
 
     def test_a_second_screen_is_refused_with_pacing_off(self):
         # Main 514: the one-screen limit is not pacing, and holds while
-        # pacing is off in the tracked settings (Hamming, f971a-rules 4).
-        with mock.patch.object(admission, "SETTINGS",
-                               admission.TRACKED_SETTINGS):
+        # pacing is off (Hamming, f971a-rules 4).
+        with mock.patch.object(admission, "SETTINGS", PACING_OFF):
             self.assertFalse(admission.pacing_on())
             decision = self.admit_beside(
                 [["minimax-coding-plan/MiniMax-M3"]], chained=False)
