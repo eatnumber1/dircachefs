@@ -2081,21 +2081,29 @@ def shell_comment_lines(text):
 
 
 @functools.lru_cache(maxsize=None)
-def cached_comment_lines(kind, text):
-    """Returns comment_lines as a tuple, kept per text (F996)."""
-    if kind == "c":
-        return tuple(cxx_comment_lines(text))
-    if kind == "sh":
-        return tuple(shell_comment_lines(text))
+def cached_cxx_comment_lines(text):
+    """Returns cxx_comment_lines as a tuple, kept per text (F996)."""
+    return tuple(cxx_comment_lines(text))
+
+
+@functools.lru_cache(maxsize=None)
+def cached_shell_comment_lines(text):
+    """Returns shell_comment_lines as a tuple, kept per text (F996)."""
+    return tuple(shell_comment_lines(text))
+
+
+@functools.lru_cache(maxsize=None)
+def cached_python_comment_lines(text):
+    """Returns python_comment_lines as a tuple, kept per text (F996)."""
     return tuple(python_comment_lines(text))
 
 
 def comment_lines(path, text):
     if path.endswith((".c", ".cc", ".h")):
-        return list(cached_comment_lines("c", text))
+        return list(cached_cxx_comment_lines(text))
     if path.endswith(".sh"):
-        return list(cached_comment_lines("sh", text))
-    return list(cached_comment_lines("py", text))
+        return list(cached_shell_comment_lines(text))
+    return list(cached_python_comment_lines(text))
 
 
 def comment_files(root, tracked):

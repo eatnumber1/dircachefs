@@ -1396,7 +1396,7 @@ class ParsedOncePerFileTest(unittest.TestCase):
 
     def setUp(self):
         # Earlier tests leave their texts in the shared caches.
-        repo_shape.cached_comment_lines.cache_clear()
+        repo_shape.cached_python_comment_lines.cache_clear()
         repo_shape.cached_docstring_lines.cache_clear()
 
     def test_a_file_is_parsed_once_however_many_checks_ask(self):
