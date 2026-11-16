@@ -21,7 +21,8 @@ main makes `merge_lane` refuse).
    `docs/rules/process/track-review-findings.md` gives (the rule and
    file:line from the finding; category and mechanizable chosen when it is
    recorded), one per line, each pipe set off by spaces. A finding is
-   recorded with severity `blocker` and a remark with `remark`
+   recorded with severity `blocker` and a remark with `remark`; a remark's
+   row leaves the rule field empty
    (`docs/rules/process/track-review-findings.md`); `should` and `nit`
    appear only on rows recorded before F875:
    ```text
@@ -46,8 +47,9 @@ main makes `merge_lane` refuse).
    git commit -m "plan: review findings for S"
    ```
    The tool writes in the checkout it runs in and refuses the main checkout.
-   It refuses a bad severity, category or mechanizable value and a tab in a
-   line, and writes nothing then; fix the line and run it again. Record the
+   It refuses a bad severity (`should` and `nit` included), category or
+   mechanizable value, a remark that names a rule, and a tab in a line, and
+   writes nothing then; fix the line and run it again. Record the
    outcome `open` unless the review already settled it.
 4. **At merge**, edit each of the step's `open` rows in the ledger, on the
    step's branch, to `fixed <commit>`, `declined` or `question`; a remark
