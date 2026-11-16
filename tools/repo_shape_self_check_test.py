@@ -1395,8 +1395,7 @@ class ParsedOncePerFileTest(unittest.TestCase):
     """
 
     def text(self):
-        """Returns a Python file nobody else reads: the readers keep their
-        results per text, so a text of its own makes the first ask a miss."""
+        """Returns a text no other test reads, so its first ask misses."""
         return '"""%s."""\n# a comment\nx = 1\n' % self.id()
 
     def test_a_file_is_parsed_once_however_many_checks_ask(self):
