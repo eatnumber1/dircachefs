@@ -502,7 +502,9 @@ history checks was revisited.
       findings; a seat it lists as SEND gets the round, and a reviewer it
       does not list (a first fact check, a rules review) is sent as its own
       rule says. `review_verdict.py note-run` refuses a run of a seat that
-      `next` lists as HOLD, when the records read.
+      `next` lists as HOLD; when `next` cannot resolve the commit or read
+      the records, `note-run` refuses nothing, and the duty above still
+      holds.
 
       Why: a seat that already said MERGE and is sent the branch again
       repeats itself, spending a round and a model's tokens on a decision it
