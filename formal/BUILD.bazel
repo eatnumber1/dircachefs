@@ -1574,6 +1574,17 @@ atime_matrix(
     results = ATIME_RESULTS,
 )
 
+# The matrix's reach witness: a listing stamps a directory's cached atime.
+tlc_test(
+    name = "atime_matrix_dir_touch_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_atime_matrix_dir_touch.cfg",
+    expect_violation = "Invariant DirAtimeUnstamped is violated",
+    spec = "atime_matrix.tla",
+)
+
 # Item 4, the access-time design question for russ (MC_spinup_choice_*.cfg):
 # the code's design ("code") against a cold open that makes F's attributes
 # unknown ("unknown"), each with or without a start after an unclean shutdown

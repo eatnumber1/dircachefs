@@ -308,17 +308,18 @@ Disk(io, atime, expiry) ==
     /\ xspins' = IF io /\ dev = "idle" /\ atime /\ expiry
                  THEN Sat(xspins + 1) ELSE xspins
 
-\* dcfs records an access at time t: `computes` is whether dcfs sees it and
-\* is the writer, `opens` whether it is a file's open (the kernel writer's
-\* record). Returns nothing: it is the row's part of a step.
-DcfsRecords(t, computes, opens) ==
+\* dcfs records an access at time t: `sees` is whether dcfs serves it,
+\* `opens` whether it is a file's open (the kernel writer's record). Returns
+\* nothing: it is the row's part of a step.
+DcfsRecords(t, sees, opens) ==
     LET d == Des
         kRecord == opens /\ d.writer = "kernel" /\ d.record # "none"
                    /\ MayStamp
-        dRecord == computes /\ d.writer # "kernel" /\ DStamps
-        \* the kernel writer's directory: the cache's own access time
-        \* (cache::TouchAtime), with no row marked and no backing write
-        touch == ~opens /\ ~computes /\ d.writer = "kernel" /\ fine.dir
+        dRecord == sees /\ d.writer # "kernel" /\ DStamps
+        \* the kernel writer's listing of a directory from the cache: the
+        \* cache's own access time (DirCacheFS::StampAtime,
+        \* cache::TouchAtime), with no row marked and no backing write
+        touch == sees /\ ~opens /\ d.writer = "kernel" /\ fine.dir
                  /\ DStamps /\ ca # U
         c2 == CASE kRecord /\ d.record = "unknown" -> U
                 [] dRecord \/ touch -> t
@@ -612,6 +613,10 @@ AtimeEventuallyKnown == Settled => ca # U /\ ca >= ba
 BackingAgrees == Settled => ca = ba
 KernelFlagsKept == "flag" \notin odd
 NoBackwardAtime == "backward" \notin odd
+
+\* MC_atime_matrix_dir_touch.cfg's reach witness: the kernel writer never
+\* stamps a directory's row (expected violated: a listing does).
+DirAtimeUnstamped == fine.dir /\ Des.writer = "kernel" => ca <= 0
 
 \* The counters' bounds (the configuration's expected worst cases; the
 \* waits' is Tick's Assert).
