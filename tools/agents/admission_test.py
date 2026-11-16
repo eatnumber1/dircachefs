@@ -41,8 +41,7 @@ def setUpModule():
     settings = os.path.join(RUNS.name, "admission.toml")
     with open(settings, "w", encoding="utf-8") as f:
         f.write("pace_week_pools = true\n")
-    paced = mock.patch.object(admission, "SETTINGS", settings,
-                              create=True)
+    paced = mock.patch.object(admission, "SETTINGS", settings)
     paced.start()
     unittest.addModuleCleanup(paced.stop)
     unittest.addModuleCleanup(RUNS.cleanup)
@@ -317,8 +316,7 @@ class PacingSwitchTest(unittest.TestCase):
             "%Y-%m-%dT%H:%M:%SZ")
         pool = weekly("Gemini week")
         history = [reading(pool["name"], 0, used, resets)]
-        with mock.patch.object(admission, "SETTINGS", settings,
-                               create=True):
+        with mock.patch.object(admission, "SETTINGS", settings):
             return admission.admit(pool, history, {"priority": 3}, [], [],
                                    NOW)
 

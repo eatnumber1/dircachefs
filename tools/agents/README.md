@@ -1752,30 +1752,27 @@ holds a record until a time and is set by no caller yet.
 - Whole-job cost uses an explicit envelope or measured pool/job-kind maximum,
   never a median rate of past runs. A pool's old `hold_over_pace` key
   changes nothing.
-- Temporarily, until F971's quota planning lands (F976; russ, 2026-11-14:
-  "Yes, add back pacing until we have quota planning landed. Once that lands
-  we don't need pacing anymore."), a perishable pool with a window of a week
-  or more (kind `weekly` or `monthly`, not the API credit) is paced:
-  `admission.pace_refusal` refuses a job whose draw, the points held for
-  other jobs plus its bound, would put the pool ahead of its line, the
-  target by the share of its period gone (`period_hours`, else
-  `window_days`, else a week or 30 days by kind). Five-hour and daily
-  windows, the last `ramp_hours` before a reset and a deciding review of
-  class 1 or of no class are not paced, nor is a pool no entry of the chain
-  file draws (`admission.chained_pools`; russ, 2026-11-15, Main 463): `check`
-  reads the chain file each time (`--chains`, else as `model_chain.py`), so
-  a pool is paced from the check after a chain entry first draws it, and a
-  chain file it cannot read exempts nothing. On such a pool screens run one
-  at a time (Main 466): with `--running-from-proc`,
-  `admission.screen_refusal` refuses a job there while a foreman of
-  Knuth's screens (`--parent F158`) runs on it. Nor, until F971, is a job
-  whose coordinator is Erlang (inside `pace_refusal`, F984;
-  [the rule](../../docs/rules/process/pace-week-pools-until-planning.md)
-  says whose work that covers). A pace refusal is a capacity refusal
-  (exit 1). F971 deletes `pace_refusal`, the Erlang exemption in it, their
-  tests and
-  [its rule](../../docs/rules/process/pace-week-pools-until-planning.md)
-  (the screen limit is open in F971).
+- Week-pool pacing (F976) is off: F971 switched it off behind
+  `pace_week_pools` in the tracked `config/admission.toml` (russ, relayed in
+  Main 503: "let's initially just disable it, with a future date to delete
+  it"), and F985 deletes it on its date unless it is turned back on.
+  Unreadable settings, or a value that is not a boolean, pace. On, a
+  perishable pool with a window of a week or more (kind `weekly` or
+  `monthly`, not the API credit) is paced: `admission.pace_refusal` refuses
+  a job whose draw, the points held for other jobs plus its bound, would put
+  the pool ahead of its line, the target by the share of its period gone
+  (`period_hours`, else `window_days`, else a week or 30 days by kind).
+  Five-hour and daily windows, the last `ramp_hours` before a reset and a
+  deciding review of class 1 or of no class are not paced, nor is a pool no
+  entry of the chain file draws (`admission.chained_pools`; russ,
+  2026-11-15, Main 463). A pace refusal is a capacity refusal (exit 1)
+  ([the rule](../../docs/rules/process/pace-week-pools-until-planning.md)).
+- On a pool no entry of the chain file draws, screens run one at a time
+  (Main 466), with or without pacing (Main 514): `check` reads the chain
+  file each time (`--chains`, else as `model_chain.py`), and with
+  `--running-from-proc`, `admission.screen_refusal` refuses a job there
+  while a foreman of Knuth's screens (`--parent F158`) runs on it. A chain
+  file it cannot read exempts nothing.
 
 The count has two known gaps, both in row F531, which puts them in the
 model: a foreman inside a lane sandbox sees only its own PID namespace, so

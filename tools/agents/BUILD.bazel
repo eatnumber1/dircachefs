@@ -1690,7 +1690,10 @@ py_library(
 py_library(
     name = "admission_lib",
     srcs = ["admission.py"],
-    data = ["config/meter_coverage.json"],
+    data = [
+        "config/admission.toml",
+        "config/meter_coverage.json",
+    ],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
@@ -1710,7 +1713,10 @@ py_library(
 py_binary(
     name = "admission",
     srcs = ["admission.py"],
-    data = ["config/meter_coverage.json"],
+    data = [
+        "config/admission.toml",
+        "config/meter_coverage.json",
+    ],
     main = "admission.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [

@@ -39,11 +39,10 @@ priority and expiry through prerequisites. No running turn is preempted.
 Physical ceilings (including russ's configured reserve), freshness, marks and
 concurrency checks remain. See admission_policy.py and README.md, "admission".
 
-F976, temporary until F971's quota planning lands: a pool with a window of a
-week or more is paced again (pace_refusal), on top of the ceiling and the
-holds (russ, 2026-11-14: "Yes, add back pacing until we have quota planning
-landed. Once that lands we don't need pacing anymore.";
-docs/rules/process/pace-week-pools-until-planning.md).
+F976 paced a pool with a window of a week or more (pace_refusal), on top of
+the ceiling and the holds, until quota planning (F971) landed; F971 switched
+it off in the tracked settings (config/admission.toml, pace_week_pools), and
+F985 deletes it (docs/rules/process/pace-week-pools-until-planning.md).
 
 Metered admission reserves an explicit whole-job envelope under the shared
 lock, or the measured maximum for the pool and job kind. With neither,
@@ -92,6 +91,11 @@ DEFAULT_SESSIONS = "~/.cache/dcfs"
 DEFAULT_MEASUREMENTS = "~/.cache/dcfs-dashboard/cost_measurements.json"
 DEFAULT_COVERAGE = os.path.join(os.path.dirname(__file__), "config",
                                 "meter_coverage.json")
+# F971: the tracked settings, whose pace_week_pools switches pacing
+# (pace_refusal); SETTINGS is the file read, which a test may replace.
+TRACKED_SETTINGS = os.path.join(os.path.dirname(__file__), "config",
+                                "admission.toml")
+SETTINGS = TRACKED_SETTINGS
 # The turn-log span measure reads: the pools' longest window, a week.
 MEASURE_SPAN = datetime.timedelta(days=7)
 # Where `measure` last stopped in each of Main's transcripts (Main 469),
@@ -495,9 +499,21 @@ def pace_line(pool, resets, now):
     return pool.get("target", DEFAULT_TARGET) * gone
 
 
+def pacing_on():
+    """Whether SETTINGS switch pacing on (F971: the tracked file says off).
+    Settings that cannot be read, or whose pace_week_pools is not a
+    boolean, pace: no answer about the switch is no exemption."""
+    try:
+        with open(SETTINGS, "rb") as stream:
+            value = tomllib.load(stream).get("pace_week_pools")
+    except (OSError, tomllib.TOMLDecodeError):
+        return True
+    return value if isinstance(value, bool) else True
+
+
 def pace_refusal(pool, history, job, now):
     """The reason the job's draw would put `pool` ahead of its pace line,
-    or None (F976, temporary: it ends when F971's quota planning lands).
+    or None (F976). F971 switched it off (pacing_on), and F985 deletes it.
 
     Only a perishable pool with a window of a week or more is paced
     (PACED_LINE_KINDS): not the bought API credit
@@ -517,11 +533,7 @@ def pace_refusal(pool, history, job, now):
         return None
     if job.get("deciding") and job.get("class") in (None, 1):
         return None
-    # F984: Erlang's work is not paced; pacing deferred the owner of the
-    # quota work it waits for (russ, 2026-11-15: "Ok to exempting Erlang
-    # now. Make sure the exemption is removed once we have quota planning").
-    # It lives here so that F971's deletion of pace_refusal takes it along.
-    if (job.get("coordinator") or "").lower() == "erlang":
+    if not pacing_on():
         return None
     name = pool["name"]
     readings = [row for row in pool_readings(history, name)
@@ -539,9 +551,8 @@ def pace_refusal(pool, history, job, now):
     if latest["used_pct"] + reserved + (bound or 0.0) > line:
         return ("%s at %.1f%% plus %.2f reserved and %.2f job points would "
                 "be ahead of its pace line of %.1f%% (the target by the "
-                "share of its period gone; paced until F971's quota planning "
-                "lands): refused" % (name, latest["used_pct"], reserved,
-                                     bound or 0.0, line))
+                "share of its period gone; pace_week_pools is on): refused"
+                % (name, latest["used_pct"], reserved, bound or 0.0, line))
     return None
 
 
@@ -593,8 +604,9 @@ def screen_refusal(pool, job):
 def admit(pool, history, job, running, queued, now):
     """Whether `job` may start in `pool` now: a Decision."""
     # No burn/share/age refusal: only physical constraints, one screen at a
-    # time per pool (screen_refusal), the pace line (F976, until F971 lands)
-    # or an explicit before-expiry preferred-work witness can withhold
+    # time per pool (screen_refusal), the pace line (F976, when
+    # pace_week_pools is on) or an explicit before-expiry preferred-work
+    # witness, blocked planned work included (F971), can withhold
     # otherwise-fit work.
     reason = (concurrency_refusal(pool, running)
               or screen_refusal(pool, job)
