@@ -322,8 +322,9 @@ NoF == [opens |-> 0, held |-> 0, seq |-> 0, inflight |-> 0,
 \* request has taken since (InterruptBound).
 \*
 \* Step 25.28f: a sync point's `steps`, the backing steps it took
-\* (SyncSteps), `fail`, those of them that failed, and `fyoung`, whether
-\* F's change was younger than the writeback horizon at BeginSync.
+\* (SyncSteps), `fail`, those of them that failed, `fyoung`, whether
+\* F's change was younger than the writeback horizon at BeginSync, and
+\* `ddirty`, whether D's row was in BeginSync's snapshot of the dirty set.
 IdleProc == [pc |-> "idle", kind |-> None, n |-> None, m |-> None,
              locked |-> FALSE, lk |-> None, cont |-> None, res |-> NoRes,
              snap |-> 0, esnap |-> 0, rdObj |-> NoObj,
@@ -334,7 +335,7 @@ IdleProc == [pc |-> "idle", kind |-> None, n |-> None, m |-> None,
              rb |-> FALSE, fsnap |-> 0, fheld |-> FALSE, frel |-> 0,
              fdirty |-> FALSE, rdLink |-> FALSE, intr |-> FALSE,
              nsys |-> 0, emseq |-> 0, snapE |-> 0, steps |-> {},
-             fail |-> {}, fyoung |-> FALSE]
+             fail |-> {}, fyoung |-> FALSE, ddirty |-> FALSE]
 
 TypeOK ==
     /\ bCur \in BStates /\ bSeq \in Seq(BStates) /\ bSeq # <<>>
@@ -565,7 +566,19 @@ Squash(s) ==
 \* attributes (BStates), so a barrier that kept F's access time and not
 \* its size would leave a state FileOK reads as current. A step that
 \* persists one and not the other is given neither.
+\* F's create is one transaction with D's entry naming F (ext4_create,
+\* fs/ext4/namei.c:2808, one handle from ext4_new_inode_start_handle,
+\* :2822, through ext4_add_nondir, :2830; xfs_create,
+\* fs/xfs/xfs_inode.c:648, xfs_icreate, :721, and xfs_dir_create_child,
+\* :734, in one xfs_trans_commit, :753; Linux v6.18): a step that persists
+\* F's name persists F as its create left it (`born`, the first state of
+\* the sequence with F), so no state keeps F's name without F's attributes
+\* (step 25.28f: a fill after D's fsync records them as durable).
 ForceKinds(dm, em, fa, objs) ==
+    LET born == CHOOSE i \in 1..Len(bSeq) :
+                  bSeq[i].fn /\ \A j \in 1..(i - 1) : ~bSeq[j].fn
+        named(i) == dm /\ bCur.fn /\ ~bSeq[i].fn
+    IN
     IF Reorder = "seq" THEN <<bCur>>
     ELSE Squash([i \in 1..Len(bSeq) |->
                   [names |-> [x \in Names |->
@@ -574,8 +587,11 @@ ForceKinds(dm, em, fa, objs) ==
                                    ELSE bSeq[i].names[x]],
                    ver |-> IF dm THEN bCur.ver ELSE bSeq[i].ver,
                    ever |-> IF em THEN bCur.ever ELSE bSeq[i].ever,
-                   f |-> IF fa THEN bCur.f ELSE bSeq[i].f,
-                   fs |-> IF fa THEN bCur.fs ELSE bSeq[i].fs,
+                   f |-> IF fa THEN bCur.f
+                         ELSE IF named(i) THEN bSeq[born].f ELSE bSeq[i].f,
+                   fs |-> IF fa THEN bCur.fs
+                          ELSE IF named(i) THEN bSeq[born].fs
+                          ELSE bSeq[i].fs,
                    fn |-> IF dm THEN bCur.fn ELSE bSeq[i].fn,
                    data |-> [o \in Objs |-> IF o \in objs THEN bCur.data[o]
                                             ELSE bSeq[i].data[o]]]])

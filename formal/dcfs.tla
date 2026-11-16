@@ -157,6 +157,10 @@ CoverPartD(b) == <<[x \in DNames |-> b.names[x]], b.ver, b.fn>>
 CoverPartE(b) == <<[x \in ENames |-> b.names[x]], b.ever>>
 CoverPartF(b) == b.fs
 AtimePartF(b) == b.f
+\* F's name in D, which D's mark covers; F's mark for a mutation covers it
+\* too while it may stand for F's create (step 25.28f: BornDirty's
+\* premise, kept by every clear of it).
+FNamePartF(b) == b.fn
 
 CrashStep == crashes' # crashes
 
@@ -188,7 +192,8 @@ ClearOnlyAfterSync ==
          /\ dbCur.edirty /\ ~dbCur'.edirty =>
               ~UnsyncedPart(CoverPartE) /\ ge.inflight = 0
          /\ dbCur.fRow /\ dbCur.fDirty = "mut" /\ dbCur'.fDirty # "mut" =>
-              ~UnsyncedPart(CoverPartF) /\ fm.inflight = 0
+              /\ ~UnsyncedPart(CoverPartF) /\ ~UnsyncedPart(FNamePartF)
+              /\ fm.inflight = 0
          /\ dbCur.fRow /\ dbCur.fDirty # "no" /\ dbCur'.fDirty = "no" =>
               /\ ~UnsyncedPart(CoverPartF) /\ ~UnsyncedPart(AtimePartF)
               /\ fm.inflight = 0 /\ fm.held = 0
@@ -456,7 +461,8 @@ ClearedMeansSynced ==
     \A s \in dbOpts :
         /\ ~s.dirty => ~UnsyncedPart(CoverPartD)
         /\ ~s.edirty => ~UnsyncedPart(CoverPartE)
-        /\ s.fRow /\ s.fDirty = "no" => ~UnsyncedPart(CoverPartF)
+        /\ s.fRow /\ s.fDirty = "no" =>
+             ~UnsyncedPart(CoverPartF) /\ ~UnsyncedPart(FNamePartF)
 
 \* Reach witnesses of step 25.28f's windows (MC_sync_*_window*.cfg; each
 \* is expected to be violated, the trace being the window). The write's:

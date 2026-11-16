@@ -45,7 +45,9 @@ EXTENDS dcfs_ns_mutations
 (*     fs/sync.c:149, runs sync_filesystem (fs/sync.c:30): writeback of    *)
 (*     every inode, then ->sync_fs.                                        *)
 (*   fsync of D ("fsyncD", arm A; the kernel's FSYNCDIR passes one too):   *)
-(*     D, and data only with DirFsyncPersistsFiles; no row of F.           *)
+(*     D, and data only with DirFsyncPersistsFiles; no row of F. D's       *)
+(*     entries include F's name, and with it F as its create left it (one  *)
+(*     transaction: ForceKinds), not a later setattr or write of F.        *)
 (*     ext4: ext4_sync_file (fs/ext4/fsync.c:129) calls                    *)
 (*       ext4_fsync_journal (:97), which for a directory forces a full     *)
 (*       journal commit (ext4_force_commit, :109): every metadata change   *)
@@ -224,6 +226,7 @@ S1From(p, r) ==
                                   !.fheld = fm.held > 0,
                                   !.fdirty = dbCur.fDirty # "no",
                                   !.fyoung = fm.young,
+                                  !.ddirty = dbCur.dirty,
                                   !.steps = steps, !.fail = fail])
     /\ UNCHANGED bCur /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
@@ -246,6 +249,16 @@ DoneSteps(r) == r.steps \ r.fail
 \* with a periodic point that found F's change young ("aged" skipped the
 \* fsync and trusted the kernel's writeback to come).
 SyncTrustsClock(r) == FALSE
+\* Whether F's name in D is durable once the steps `done` returned: a step
+\* that persists D's entries succeeded, or D's row was not in BeginSync's
+\* snapshot (`ddirty`), so D's entry naming F was durable before it. A
+\* row of F for a mutation ("mut") may stand for F's create (born dirty,
+\* step 23.11), and an fsync of F does not persist D's entry naming F
+\* (ForceKinds; ext4 makes no promise of it, and the model takes none of
+\* any regime): the row stays "mut" until F's name is durable too, or a
+\* power loss could keep the cleared row and lose F (BornDirty).
+\* known_bugs/sync_born_row_on_file_fsync overrides it with TRUE.
+FNameDurable(r, done) == CoversD(done) \/ ~r.ddirty
 
 \* cache::ClearDirty, at normal durability: D's row goes only if no mutation
 \* of D began or ended since BeginSync and none is in flight (CanFill's
@@ -275,7 +288,8 @@ SyncClearsE(r) ==
 SyncClearsD(r) ==
     BugSyncIgnoresMutations \/ (inflight = 0 /\ seq <= r.snap)
 \* Step 25.28f: a row goes only if a step that persists its kind
-\* succeeded (DoneSteps, Covers*). A client's FUSE_SYNCFS and FSYNC reply
+\* succeeded (DoneSteps, Covers*), and F's "mut" row only once F's name
+\* is durable too (FNameDurable). A client's FUSE_SYNCFS and FSYNC reply
 \* after the cache's durable point (the commit is kSync), as FsyncDurable
 \* does; a failed step's sync point replies EIO.
 S2(p) ==
@@ -284,9 +298,10 @@ S2(p) ==
            done == DoneSteps(r)
            clear == CoversD(done) /\ SyncClearsD(r)
            clearE == CoversE(done) /\ SyncClearsE(r)
+           fd == dbCur.fDirty
            coveredF == /\ CoversF(done) \/ SyncTrustsClock(r)
                        /\ r.fdirty /\ fm.inflight = 0 /\ fm.seq <= r.fsnap
-           fd == dbCur.fDirty
+                       /\ fd = "mut" => FNameDurable(r, done)
        IN Commit([dbCur EXCEPT !.dirty = IF clear THEN FALSE ELSE dbCur.dirty,
                                !.edirty = IF clearE THEN FALSE
                                           ELSE dbCur.edirty,

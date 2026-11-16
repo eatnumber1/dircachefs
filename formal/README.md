@@ -788,6 +788,24 @@ that leaves F's row dirty). The known bugs `sync_file_row_on_dir_fsync`,
 `sync_written_row_on_commit`, `sync_straddles_attach` and
 `sync_clears_without_step` are what each condition is for.
 
+A row of F for a mutation (`"mut"`) may stand for F's create (born
+dirty, step 23.11), and an fsync of F persists F's attributes, not D's
+entry naming F. So `ClearDirty` takes F's `"mut"` row out (or makes it
+atime-only) only when F's name is durable too (`FNameDurable`): a step
+that persists D's entries succeeded at this point, or D's row was not in
+`BeginSync`'s snapshot (`ddirty`), so D's entries were durable before.
+`ClearOnlyAfterSync` and `ClearedMeansSynced` check F's name
+(`FNamePartF`) with F's attributes. `known_bugs/sync_born_row_on_file_fsync`
+clears the row on F's fsync alone and violates `CrashSafe`: after F's
+create, a client's `FSYNC` of F, or (its second configuration) a
+periodic point on arm A whose fsync of D fails while its fsync of F
+succeeds. Conversely, a step that persists D's entry naming F persists F
+as its create left it (`ForceKinds`: ext4's and xfs's create is one
+transaction), so a fill after D's fsync records attributes that are
+durable. `MC_sync_ext4_a_keep_born.cfg`, `MC_sync_ext4_a_fsync_born.cfg`
+and `MC_sync_btrfs_c_keep_born.cfg` check born-dirty create with the
+arms.
+
 **The kernel's writeback clock (step 25.28f).** `"aged"` needs it
 (`WritebackClock`). A write or setattr of F (`FSSys`, `FCSys`) makes F's
 change `young` (`fm.young`); `KernelWriteback`, a step of the kernel's
@@ -991,6 +1009,7 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_crash_ext4.cfg`, `MC_crash_metaprefix.cfg` | `crash_ext4_test`, `crash_metaprefix_test` (medium) | step 12.8: the two weaker backing regimes; 2 names, 1 slot, 3 mutations, 1 crash, lookups, getattrs, creates, unlinks, renames, attribute changes of D and syncs (the litmus configurations have the writes and FSYNCs); all invariants, `CrashRefines`, the effect-point properties and `ReplyObservable` | 402,796 (ext4), 335,050 (metaprefix) (356,954 and 292,044 on the earlier base) | 1.1 min, 41 s (load 19, 2026-10-18) |
 | `MC_sync_ext4_a_keep.cfg`, `MC_sync_ext4_a_fsync.cfg`, `MC_sync_xfs_a_keep.cfg`, `MC_sync_xfs_a_fsync.cfg` | `sync_ext4_a_keep_test` and the others by name (medium) | step 25.28f's arm A under ext4 and xfs, `WrittenFileSync` `"keep"` and `"fsync"`, every backing step able to fail; 1 name, 2 slots, 2 mutations, 1 crash, D's creates, F's setattrs, sync points, the client's FSYNC of F (and `FUSE_SYNCFS` in ext4's `"keep"`); every safety invariant and property, `ClientSyncCacheDurable`, `CleanNotBehind` and `ClearedMeansSynced` (step 25.28f's clock), and `SyncPointEmpties` under `"fsync"` | 175,094, 163,562, 85,246, 146,386 | 1.6 min, 1.7 min, 1.7 min, 2 min (thirty at once, load 14-18, 2026-11-16) |
 | `MC_sync_btrfs_c_keep.cfg`, `MC_sync_btrfs_c_fsync.cfg`, `MC_sync_btrfs_c_flush.cfg`, `MC_sync_btrfs_c_setattr.cfg` | `sync_btrfs_c_keep_test` and the others by name (medium) | arm C under btrfs: F's row a write without flushoncommit (`"keep"`, `"fsync"`), with it, and a setattr; otherwise as arm A's; `SyncPointEmpties` but in `"keep"` | 99,885, 85,937, 43,800, 43,800 | 1.6 min, 2.4 min, 36 s, 52 s (thirty at once, load 14-18, 2026-11-16) |
+| `MC_sync_ext4_a_keep_born.cfg`, `MC_sync_ext4_a_fsync_born.cfg`, `MC_sync_btrfs_c_keep_born.cfg` | `sync_ext4_a_keep_born_test` and the others by name (medium) | step 25.28f with born-dirty create: F not yet created (`FInitExists <- NotYet`); 1 name, 1 slot, 2 mutations, 1 crash, F's create, lookups, setattrs, getattrs, a cold open, reads, its release, sync points, the client's FSYNC of F, every backing step able to fail; arm A under ext4 `"keep"` and `"fsync"`, arm C under btrfs `"keep"`; every safety invariant and property, `BornDirty`, `LostRowProbed`, `CleanNotBehind`, `ClearedMeansSynced` (and `SyncPointEmpties` under `"fsync"`) | 65,144, 179,156, 80,360 | 30 s, 1.1 min, 23 s (load 13-18, 2026-11-16) |
 | `MC_sync_ext4_a_keep_bound.cfg`, `MC_sync_xfs_a_keep_bound.cfg`, `MC_sync_btrfs_c_keep_bound.cfg` | `sync_ext4_a_keep_bound_test` and the others (small) | reach witnesses: 1 slot, F's setattr (on arm C, F's write: `FWritten`, no flushoncommit), sync points, no crash; expected: `SyncPointEmpties` is violated (F's row left dirty by a sync point with nothing in flight) | 33 each | 2-5 s (load 15, 2026-11-16) |
 | `MC_sync_ext4_a_aged.cfg`, `MC_sync_xfs_a_aged.cfg`, `MC_sync_btrfs_c_aged.cfg` | `sync_ext4_a_aged_test` and the others by name (medium) | step 25.28f: `WrittenFileSync` `"aged"` with the kernel's writeback clock (`WritebackClock`), F's row a write (arm C without flushoncommit), every backing step able to fail; 1 name, 2 slots, 2 mutations, 1 crash, F's writes, sync points, the client's FSYNC of F; no create of D's (`"aged"` changes only F's fsync; with it, 328,615 states under btrfs in 5 min 09 s on one worker, load 18, 2026-11-16); every safety invariant and property, `CleanNotBehind`, `ClearedMeansSynced` and `SyncPointEmpties` | 25,168, 25,168, 41,154 | 24 s, 46 s, 55 s (thirty at once, load 14-18, 2026-11-16) |
 | `MC_sync_ext4_a_aged_atime.cfg`, `MC_sync_xfs_a_aged_atime.cfg`, `MC_sync_btrfs_c_aged_atime.cfg` | `sync_ext4_a_aged_atime_test` and the others by name (medium) | as the `aged` ones with 1 slot and F's access time: getattrs, opens, reads, releases, writes, sync points, the client's FSYNC of F; the exception of `CleanNotBehind` is taken | 31,382, 31,382, 35,400 | 45 s, 22 s, 28 s (thirty at once, load 14-18, 2026-11-16) |
@@ -1110,6 +1129,7 @@ FALSE in the real configurations.
 | `sync_written_row_on_commit` | not the code (step 25.28f): arm C under `"btrfs"`, F's row a write, no flushoncommit, the commit taken to cover it (`CoversF <- CoversFOnAnyCommit`) | `CrashSafe` | F's write, the sync point: the commit persists no part of F (no delalloc flush), `ClearDirty` takes F's row out; a power loss loses the write |
 | `sync_straddles_attach` | not the code (step 25.28f): arm C's snapshot of D's guard taken when `BTRFS_IOC_WAIT_SYNC` returns (`SyncClearsD <- ClearsIfNoneInFlight`) | `CrashSafe` | a create's phase 1, the sync point (attach and commit of T), the create's syscall (in T + 1) and phase 3, `ClearDirty` takes D out; a power loss loses the create |
 | `sync_clears_without_step` | not the code (step 25.28f): arm A under `"ext4"` clears the rows of the steps it took, failed or not (`DoneSteps <- AllTaken`) | `CrashSafe` | create a, the sync point: its fsync of D fails, `ClearDirty` takes D out; a power loss loses the create |
+| `sync_born_row_on_file_fsync` | not the code (step 25.28f): F's born-dirty row cleared on F's fsync alone, while F's name in D may still be lost (`FNameDurable <- FNameDurableAlways`); a second configuration on arm A, `"fsync"`, with failing steps (`_dir_failed`) | `CrashSafe` | F's create, a client's FSYNC of F (or a periodic point whose fsync of D fails and fsync of F succeeds): F's row goes; a power loss keeps the database and loses F's name |
 | `sync_aged_clears_young` | not the code (step 25.28f): `"aged"` under `"ext4"`, arm A, F's row a write, the sync point clearing it without the fsync while F's write is younger than the writeback horizon (`SyncTrustsClock <- SyncTrustsClockWhenYoung`) | `CrashSafe` | F's write (young), the sync point: it skips F's fsync and `ClearDirty` takes F's row out; a power loss before `KernelWriteback` may keep that database and lose the write |
 | `sync_mark_no_allowance` | not the code (step 25.28f): `CleanNotBehind` without its exception (`AtimeMarkDropped <- NoMarkAllowance`), `"aged"` under `"ext4"`, arm A | `CleanNotBehind` | F's getattr (its row clean), a cold open marks the row at normal durability, a read stamps the access time; a power loss may keep the stamp and the database before the mark, clean and behind |
 
