@@ -127,7 +127,8 @@ class ReservationTest(unittest.TestCase):
         status, _, why = self.queued_check(sessions)
         self.assertEqual((status, why), (0, ""))
 
-    def blocked(self, until, claims=None, seconds=60, points=2):
+    def blocked(self, until, claims=None, seconds=60, points=2,
+                tried_at=None):
         """A deferred launch of test/blocked, a model of pool "one", whose
         mark lasts `until` (None: until cleared), and the measured cost of
         a job there; returns the extra check flags that plan with it."""
@@ -136,7 +137,8 @@ class ReservationTest(unittest.TestCase):
             "id": "dl-1-blocked", "since": 1, "entries": ["test/blocked"],
             "argv": ["foreman.py", "--model", "test/blocked", "-p", "x"],
             "env": {"DCFS_WORK_CLAIMS": json.dumps(
-                claims or [{"owner": "worker", "priority": 1}])}})
+                claims or [{"owner": "worker", "priority": 1}])},
+            **({} if tried_at is None else {"tried_at": tried_at})})
         with open(os.path.join(self.root, "marks.json"), "w",
                   encoding="utf-8") as stream:
             json.dump({"marks": {"test/blocked": {
@@ -172,6 +174,25 @@ class ReservationTest(unittest.TestCase):
                 status, _, why = self.queued_check(
                     os.path.join(self.root, "none"), extra=extra)
                 self.assertEqual((status, why), (0, ""))
+
+    def test_a_record_being_relaunched_is_no_demand_against_itself(self):
+        # Hamming, Opus seat f971a (2): the sweep relaunches the record
+        # (tried_at now) and its run asks admission for a fallback entry
+        # on the same pool; its own blocked entry must not refuse it.
+        extra = self.blocked(NOW + datetime.timedelta(minutes=10),
+                             tried_at=NOW.timestamp())
+        status, _, why = self.queued_check(os.path.join(self.root, "none"),
+                                           extra=extra)
+        self.assertEqual((status, why), (0, ""))
+
+    def test_blocked_work_is_ranked_by_its_live_claims_only(self):
+        # An expired claim of priority 1 lends the record nothing.
+        extra = self.blocked(NOW + datetime.timedelta(minutes=10), claims=[
+            {"owner": "worker", "priority": 1,
+             "expires_at": (NOW - datetime.timedelta(minutes=1)).isoformat()}])
+        status, _, why = self.queued_check(os.path.join(self.root, "none"),
+                                           extra=extra)
+        self.assertEqual((status, why), (0, ""))
 
     def test_lower_ranked_blocked_work_is_no_witness(self):
         extra = self.blocked(NOW + datetime.timedelta(minutes=10),
