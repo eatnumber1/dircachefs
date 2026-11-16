@@ -602,11 +602,11 @@ AGENT_PROCESS = re.compile(
     AGENT_CLI.pattern + r"|"
     # A short-option group as Python reads it: X and W take the rest of the
     # group or the next word, and a group with c or m runs code, not a file.
-    # "-- " ends the options; "--check-hash-based-pycs VALUE" is the one
-    # long Python option that takes a value.
+    # "--check-hash-based-pycs VALUE" is the one long Python option that
+    # takes a value; "-- " ends the options, so none may follow it.
     r"^\S*python[0-9.]* (-(?:[^-\sXWcm]+(?:[XW](?: \S+|\S+))?|"
-    r"[XW](?: \S+|\S+)) |-- "
-    r"|--check-hash-based-pycs \S+ )*"
+    r"[XW](?: \S+|\S+)) "
+    r"|--check-hash-based-pycs \S+ )*(-- )?"
     r"\S*foreman(_session)?\.py")
 LANE_IN_PATH = re.compile(r"/lanes/(lane-[0-9]+)(?:\.gate)?(?:/|$)")
 SIGNAL_WORD = re.compile(r"-([0-9]+|SIG[A-Z0-9+]+|[A-Z][A-Z0-9+]+)$")
