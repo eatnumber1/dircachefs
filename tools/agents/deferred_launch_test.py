@@ -13,6 +13,23 @@ from unittest import mock
 import deferred_launch
 
 NOW = 1_000_000
+# An empty /proc for the sweeps through main (Hamming, Opus seat f971c 1):
+# the host's own foreman jobs must not decide a test.
+NO_PROC = None
+
+
+def setUpModule():
+    global NO_PROC
+    proc = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(proc.cleanup)
+    NO_PROC = proc.name
+
+
+def fake_proc(root, pid, argv):
+    """Writes a process `pid` running `argv` under the /proc at `root`."""
+    os.makedirs(os.path.join(root, str(pid)))
+    with open(os.path.join(root, str(pid), "cmdline"), "wb") as f:
+        f.write(b"\0".join(a.encode() for a in argv) + b"\0")
 
 
 class DeferredLaunchTest(unittest.TestCase):
@@ -255,7 +272,7 @@ class DeferredLaunchTest(unittest.TestCase):
             code = deferred_launch.main(
                 ["--dir", self.dir, "sweep"], out=out, err=io.StringIO(),
                 clock=lambda: NOW + 10, start=self.started.append,
-                tell=lambda rec, msg: None)
+                tell=lambda rec, msg: None, proc_root=NO_PROC)
 
         self.assertEqual(code, 0)
         self.assertIn("tried", out.getvalue())
@@ -629,7 +646,7 @@ class BucketTest(unittest.TestCase):
             status = deferred_launch.main(
                 ["--dir", self.dir, "sweep"], out=out, err=err,
                 clock=lambda: BNOW + 10, start=self.started.append,
-                tell=lambda rec, msg: None)
+                tell=lambda rec, msg: None, proc_root=NO_PROC)
         return status, out.getvalue(), err.getvalue()
 
     def test_an_unreadable_pools_file_starts_nothing_and_fails(self):
@@ -709,7 +726,7 @@ class BucketTest(unittest.TestCase):
                         ["--dir", self.dir, "sweep"], out=out,
                         err=io.StringIO(), clock=lambda: now,
                         start=self.started.append,
-                        tell=lambda rec, msg: None)
+                        tell=lambda rec, msg: None, proc_root=NO_PROC)
                 return out.getvalue()
 
             self.assertEqual(sweep(BNOW + 10), "%s\ttried\n%s\ttried\n" % (
@@ -727,7 +744,9 @@ class BucketTest(unittest.TestCase):
 # has no ramp.
 IDLE_POOLS = [
     {"name": "Yubaba", "kind": "local", "providers": ["yubaba"],
-     "window_seconds": 0},
+     "window_seconds": 0, "concurrency": 1},
+    {"name": "NVIDIA", "kind": "local", "providers": ["nvidia"],
+     "window_seconds": 0, "concurrency": 2},
     {"name": "MiniMax five-hour", "kind": "session", "providers": ["minimax"],
      "ramp_hours": 1},
     {"name": "Gemini week", "kind": "weekly", "routes": ["agy/gemini"]},
@@ -888,13 +907,18 @@ class IdlePoolTest(unittest.TestCase):
         self.assertEqual(self.told, [])
         self.assertIn("Yubaba", message)
 
-    def test_the_timers_sweep_says_the_idle_pool(self):
-        owned, unowned = self.defer(), self.defer(notify=())
+    def timer_idle(self, jobs=()):
+        """(status, out, err, told) of the timer's sweep with Yubaba in its
+        pools file and the foreman `jobs` (argvs) in its /proc."""
         with tempfile.TemporaryDirectory() as home:
+            proc = os.path.join(home, "proc")
+            os.makedirs(proc)
+            for pid, argv in enumerate(jobs, start=100):
+                fake_proc(proc, pid, argv)
             pools = os.path.join(home, "pools.toml")
             with open(pools, "w", encoding="utf-8") as f:
                 f.write('[[pool]]\nname = "Yubaba"\nkind = "local"\n'
-                        'meter = "availability_mark"\n'
+                        'meter = "availability_mark"\nconcurrency = 1\n'
                         'providers = ["yubaba"]\n')
             history = os.path.join(home, ".cache", "dcfs-dashboard",
                                    "pools_history.json")
@@ -907,12 +931,38 @@ class IdlePoolTest(unittest.TestCase):
                 status = deferred_launch.main(
                     ["--dir", self.dir, "sweep"], out=out, err=err,
                     clock=lambda: BNOW + 10, start=lambda rec: None,
-                    tell=lambda rec, msg: told.append(rec["id"]))
+                    tell=lambda rec, msg: told.append(rec["id"]),
+                    proc_root=proc)
+        return status, out.getvalue(), err.getvalue(), told
+
+    def test_the_timers_sweep_says_the_idle_pool(self):
+        owned, unowned = self.defer(), self.defer(notify=())
+        status, out, err, told = self.timer_idle()
         self.assertEqual(status, 0)
-        self.assertIn("%s\tidle Yubaba\n" % owned, out.getvalue())
-        self.assertIn("%s\tidle Yubaba\n" % unowned, out.getvalue())
+        self.assertIn("%s\tidle Yubaba\n" % owned, out)
+        self.assertIn("%s\tidle Yubaba\n" % unowned, out)
         self.assertEqual(told, [owned])
-        self.assertIn("for Main", err.getvalue())
+        self.assertIn("for Main", err)
+
+    def test_the_timers_sweep_sees_the_jobs_running_on_the_pool(self):
+        # Hamming, Opus seat f971c (1): main passes /proc's foreman jobs.
+        self.defer()
+        status, out, _, told = self.timer_idle(jobs=[[
+            "python3", "-I", "/x/foreman.py", "step", "/t", "/p",
+            "--model", "yubaba/qwen3.8-27b"]])
+        self.assertEqual(status, 0)
+        self.assertNotIn("idle Yubaba", out)
+        self.assertEqual(told, [])
+
+    def test_a_pool_with_room_beside_its_job_is_idle_once(self):
+        # Hamming, Opus seat f971c (3): NVIDIA runs two at a time; with one
+        # job on it there is room, told once while the job runs on.
+        self.defer(entry="nvidia/glm-5")
+        self.assertEqual(len(self.idle(running=[["nvidia/kimi-k3"]])), 1)
+        self.assertEqual(self.idle(now=BNOW + 300,
+                                   running=[["nvidia/kimi-k3"]]), [])
+        self.assertEqual(self.idle(now=BNOW + 600, running=[
+            ["nvidia/kimi-k3"], ["nvidia/qwen"]]), [])
 
 
 if __name__ == "__main__":
