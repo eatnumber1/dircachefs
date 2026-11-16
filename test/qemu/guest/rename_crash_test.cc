@@ -275,19 +275,23 @@ TEST_F(RenameCrashTest, DirectoryMovedCutAfterTheBackingRename) {
 // waiting on the FIFO until the timeout, with nothing of its log.
 TEST_F(RenameCrashTest, ADaemonGoneBeforeItsHoldFailsTheTestWithItsLog) {
   ASSERT_THAT(StartDaemon("gone"), IsOk());
-  testing::TestPartResultArray failures;
+  ::testing::TestPartResultArray failures;
   {
-    testing::ScopedFakeTestPartResultReporter reporter(
-        testing::ScopedFakeTestPartResultReporter::
+    ::testing::ScopedFakeTestPartResultReporter reporter(
+        ::testing::ScopedFakeTestPartResultReporter::
             INTERCEPT_ONLY_CURRENT_THREAD,
         &failures);
     CutDuring(HoldPoint::kBeforeBackingRename, "/nowhere",
               [this] { mount_->Kill().IgnoreError(); });
   }
   ASSERT_EQ(failures.size(), 1);
-  EXPECT_TRUE(failures.GetTestPartResult(0).fatally_failed());
-  EXPECT_THAT(failures.GetTestPartResult(0).message(),
-              ::testing::HasSubstr("did not reach the hold point"));
+  EXPECT_THAT(
+      failures.GetTestPartResult(0),
+      ::testing::AllOf(
+          ::testing::Property(&::testing::TestPartResult::fatally_failed, true),
+          ::testing::Property(
+              &::testing::TestPartResult::message,
+              ::testing::HasSubstr("did not reach the hold point"))));
 }
 
 }  // namespace

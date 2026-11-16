@@ -262,10 +262,9 @@ else
   for f in "$@"; do
     case "$f" in
     *alpine_strace/root/* | *alpine_dmsetup/root/*)
-      # step 26.3: strace and its musl closure, step 11.1: dmsetup and
-      # libdevmapper, installed at their Alpine paths (/usr/bin/strace,
-      # /lib/ld-musl-x86_64.so.1, /usr/lib/*.so.*), where musl's loader
-      # finds them in the guest.
+      # strace, dmsetup and their musl closure, installed at their Alpine
+      # paths (/usr/bin/strace, /lib/ld-musl-x86_64.so.1, /usr/lib/*.so.*),
+      # where musl's loader finds them in the guest.
       install_alpine "$f"
       ;;
     *tools/kernel_bugs/*)
