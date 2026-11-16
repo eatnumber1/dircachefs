@@ -1325,8 +1325,8 @@ kept the message (`wake_orchestrator` exits 4, after it wrote the pending
 file) tell says it was kept and goes out with the next message to Main; for
 any other non-zero exit (an error before the file was written, a wake killed
 first) nothing is known to be kept and tell says so. Put the message in the
-turn text as well in both cases. A send that takes over 90 s is a failed one
-that keeps the batch. It needs no efforts roster.
+turn text as well in both cases. A claude-code send that takes over 90 s is a
+failed one that keeps the batch. It needs no efforts roster.
 
 ## liveness_stall
 
@@ -6700,7 +6700,12 @@ before) and `noRetry`.
 
 If delivery fails, or the switch file is missing or malformed, the tool
 starts nothing else (a second orchestrator could collide with the real one),
-prints the error to stderr and exits 1, so cron mails it. Every call appends
+prints the error to stderr and exits non-zero, so cron mails it: 4 when the
+message was kept in the pending file for the next delivery, 1 when nothing
+was (the failure came before the file was written). The claude-code send is
+bounded by 90 s (`SEND_TIMEOUT`); a send that runs out is a failed one that
+keeps the batch. An opencode, claude or agy route runs the coordinator's
+whole turn and has no bound. Every call appends
 a line with a timestamp, the route, the message and the outcome to
 `~/.cache/dcfs/wake-orchestrator.log`. The tests are
 `//tools/agents:wake_orchestrator_test`, with an injected runner; no real

@@ -1,0 +1,53 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=streamed --nocache_test_results //tools/agents:wake_orchestrator_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-27
+exit: 3
+date: 2026-11-16T18:04:47Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+E.........E.............wake_orchestrator: claude-code send to 'Main' gave no WAKE-SENT (exit 1): login expired (1 notice(s) kept in /home/russ/Sources/dircachefs/lanes/lane-29/.review/tmp/tmp5975yrth/sub/pending/orchestrator.jsonl for the next delivery)
+............F.....
+======================================================================
+ERROR: test_run_gives_up_on_a_child_that_outlives_the_timeout (__main__.RealRunnerTest.test_run_gives_up_on_a_child_that_outlives_the_timeout)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/24/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 529, in test_run_gives_up_on_a_child_that_outlives_the_timeout
+    rc, out = wake_orchestrator.run_process(["sleep", "60"], "", 0.2)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: run_process() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_a_send_that_hangs_is_a_failed_send_that_keeps_the_batch (__main__.WakeTest.test_a_send_that_hangs_is_a_failed_send_that_keeps_the_batch)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/24/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 442, in test_a_send_that_hangs_is_a_failed_send_that_keeps_the_batch
+    error = self.wake_switched(hangs, "A", send_timeout=0.2)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/24/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 354, in wake_switched
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: wake() got an unexpected keyword argument 'send_timeout'
+
+======================================================================
+FAIL: test_the_claude_code_send_alone_is_bounded (__main__.WakeTest.test_the_claude_code_send_alone_is_bounded)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/24/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 513, in test_the_claude_code_send_alone_is_bounded
+    self.assertEqual(runner.timeouts, [timeout], route)
+AssertionError: Lists differ: [None] != [90]
+
+First differing element 0:
+None
+90
+
+- [None]
++ [90] : claude-code Main
+
+----------------------------------------------------------------------
+Ran 42 tests in 0.039s
+
+FAILED (failures=1, errors=2)
+FAIL: //tools/agents:wake_orchestrator_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/wake_orchestrator_test/test.log)
+//tools/agents:wake_orchestrator_test                                    FAILED in 0.8s
+  /home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/wake_orchestrator_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

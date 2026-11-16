@@ -468,8 +468,10 @@ def idle_pools(dir_, now, pools, state, tell, running=(), err=None,
 # How long a wake may take before the sweep stops waiting for it. A headless
 # claude turn cannot signal a stall, so this bounds how long the caller waits
 # for a wake that has gone quiet; it is the bound tell_launcher gives a
-# record's notify command, a wake of the same kind. wake_orchestrator.py's
-# SEND_TIMEOUT is the same number, for the same reason.
+# record's notify command, a wake of the same kind. The number has stood
+# since that bound came in with F750 (b3982151f), which gave no reason for
+# it; no measurement backs it. wake_orchestrator.py's SEND_TIMEOUT is the
+# same number, for the same reason.
 NOTIFY_TIMEOUT = 90
 
 

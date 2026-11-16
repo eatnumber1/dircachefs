@@ -19,8 +19,10 @@ opencode: `opencode run --session <id> MESSAGE` (`opencode run --help`).
 
 If delivery fails, or the switch file is missing or malformed, nothing else
 starts: a second orchestrator could collide with the real one. The error is
-logged and printed to stderr and the exit status is 1, so cron mails it.
-Every call is logged with a timestamp and the outcome.
+logged and printed to stderr and the exit status is 1, or KEPT_EXIT (4) when
+the message was kept (below), so cron mails it. Every call is logged with a
+timestamp and the outcome. The claude-code send is bounded by SEND_TIMEOUT;
+an opencode, claude or agy route runs the coordinator's whole turn and is not.
 
 DCFS_DISPATCHER, in the same two forms, replaces the switch file: a foreman
 session sets it for the runs it launches, so their end resumes that session
@@ -70,6 +72,7 @@ import os
 import subprocess
 import sys
 import urllib.parse
+from typing import NamedTuple, Optional
 
 # python3 -I leaves the script's directory off sys.path:
 # https://docs.python.org/3/using/cmdline.html#cmdoption-I
@@ -96,29 +99,39 @@ FAILED = "WAKE-FAILED"
 # (the failure came before write_pending, or the wake was killed); tell.py
 # claims "kept" only for this one.
 KEPT_EXIT = tell.WAKE_KEPT_EXIT
-# How long a send may take. The wake holds the lock on the pending file while
-# it sends, so a hung send would block every later message to Main, and a
-# headless claude turn cannot signal a stall: the timeout bounds how long a
-# caller waits for a wake that has gone quiet. The bound is NOTIFY_TIMEOUT
-# of deferred_launch.py, the one it gives a notify command (also a headless
-# claude delivering a message).
+# How long the claude-code send may take. That send is a headless haiku
+# turn that only relays the message, and it cannot signal a stall; the wake
+# holds the lock on the pending file while it sends, so a hung send would
+# block every later message to Main. The timeout bounds how long a caller
+# waits for it. An opencode, claude or agy route runs the coordinator's whole
+# turn, which can take far longer, so it has no bound. The number is
+# deferred_launch.NOTIFY_TIMEOUT's, the bound of the same kind of wake.
 SEND_TIMEOUT = 90
+# timeout(1)'s exit status for a command that timed out (`man 1 timeout`,
+# "Exit status": "124 if COMMAND times out, and --preserve-status is not
+# specified").
+TIMED_OUT = 124
 
 
-class KeptError(str):
-    """The error text of a failed wake whose message is kept on disk."""
+class Outcome(NamedTuple):
+    """A wake's result: the error text, or None on success, and whether the
+    message is kept on disk for the next delivery."""
+    error: Optional[str]
+    kept: bool
 
 
-def run_process(argv, stdin):
+def run_process(argv, stdin, timeout=None):
+    """Runs argv with stdin; (status, output). `timeout`, in seconds, bounds
+    the run (None: no bound)."""
     try:
         done = subprocess.run(
             argv, input=stdin, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, text=True, check=False,
-            timeout=SEND_TIMEOUT)
+            timeout=timeout)
     except OSError as e:
         return 127, str(e)
     except subprocess.TimeoutExpired:
-        return 124, f"timed out after {SEND_TIMEOUT} s"
+        return TIMED_OUT, f"timed out after {timeout} s"
     return done.returncode, done.stdout
 
 
@@ -157,13 +170,14 @@ def claude_prompt(session, message):
         f"MESSAGE: {message}")
 
 
-def deliver(kind, target, message, run):
-    """Returns None on success, else the error text."""
+def deliver(kind, target, message, run, send_timeout=SEND_TIMEOUT):
+    """Returns None on success, else the error text. Only the claude-code
+    send is bounded, by `send_timeout` seconds (SEND_TIMEOUT)."""
     if kind == "claude-code":
         rc, out = run(
             ["claude", "-p", "--model", "haiku",
              "--allowedTools=ListAgents,SendMessage"],
-            claude_prompt(target, message))
+            claude_prompt(target, message), send_timeout)
         if rc == 0 and SENT in out.splitlines():
             return None
         return (f"claude-code send to {target!r} gave no {SENT} "
@@ -287,8 +301,9 @@ def write_pending(path, notices):
 
 
 def wake(message, switch_path, log_path, run, now, dispatcher=None,
-         pending_dir=None, session_dir=None, dispatcher_state=None):
-    """Delivers message; returns None on success, else the error text.
+         pending_dir=None, session_dir=None, dispatcher_state=None,
+         send_timeout=SEND_TIMEOUT):
+    """Delivers message; returns its Outcome.
 
     With a pending_dir, notices kept by earlier failed deliveries to the
     route (the dispatcher's, or the orchestrator the switch names) go first,
@@ -297,6 +312,7 @@ def wake(message, switch_path, log_path, run, now, dispatcher=None,
     sent through foreman_session.py and never resumed here: a resume would
     run a turn beside the drainer's. `dispatcher_state`
     (DCFS_DISPATCHER_STATE), when set, is that state file and must exist.
+    `send_timeout` bounds the claude-code send (deliver).
     """
     pending_path = None
     lock = None
@@ -334,7 +350,8 @@ def wake(message, switch_path, log_path, run, now, dispatcher=None,
             if state:
                 error = send_to_session(state, "\n".join(notices), run)
             else:
-                error = deliver(kind, target, "\n".join(notices), run)
+                error = deliver(kind, target, "\n".join(notices), run,
+                                send_timeout)
         route = f"{kind} {target}"
         if pending_path and error is None:
             write_pending(pending_path, [])
@@ -350,8 +367,6 @@ def wake(message, switch_path, log_path, run, now, dispatcher=None,
                       "for the next delivery)")
         # One log line per call: child output spans lines.
         error = " ".join(error.split())
-        if kept:
-            error = KeptError(error)
     outcome = "ok" if error is None else f"failed: {error}"
     try:
         append_log(log_path, f"{now()} {route} {message!r} {outcome}")
@@ -361,9 +376,8 @@ def wake(message, switch_path, log_path, run, now, dispatcher=None,
         print(f"wake_orchestrator: cannot write log {log_path}: {e}",
               file=sys.stderr)
         if error is not None:
-            error = type(error)(
-                error + f" (and the log is unwritable: {e})")
-    return error
+            error += f" (and the log is unwritable: {e})"
+    return Outcome(error, error is not None and kept)
 
 
 USAGE = "usage: wake_orchestrator.py MESSAGE"
@@ -378,7 +392,7 @@ def main(argv, env, run, log_path):
         return 2
     switch = os.path.expanduser(
         env.get("DCFS_ORCHESTRATOR_FILE", DEFAULT_SWITCH))
-    error = wake(
+    error, kept = wake(
         argv[0], switch, log_path, run,
         lambda: datetime.datetime.now().isoformat(timespec="seconds"),
         dispatcher=env.get("DCFS_DISPATCHER"),
@@ -388,7 +402,7 @@ def main(argv, env, run, log_path):
     if error is None:
         return 0
     print(f"wake_orchestrator: {error}", file=sys.stderr)
-    return KEPT_EXIT if isinstance(error, KeptError) else 1
+    return KEPT_EXIT if kept else 1
 
 
 if __name__ == "__main__":

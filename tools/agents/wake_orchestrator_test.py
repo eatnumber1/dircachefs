@@ -45,7 +45,7 @@ class WakeTest(unittest.TestCase):
 
     def wake(self, runner, message="hello"):
         return wake_orchestrator.wake(
-            message, self.switch, self.log, runner, lambda: "T0")
+            message, self.switch, self.log, runner, lambda: "T0").error
 
     def log_text(self):
         with open(self.log) as f:
@@ -186,7 +186,7 @@ class WakeTest(unittest.TestCase):
     def wake_dispatched(self, runner, message, route):
         return wake_orchestrator.wake(
             message, self.switch, self.log, runner, lambda: "T0",
-            dispatcher=route, pending_dir=self.pending)
+            dispatcher=route, pending_dir=self.pending).error
 
     # A route whose session has a state file (foreman_session.py) is not
     # resumed by the wake: the notice is sent through foreman_session.py,
@@ -207,7 +207,7 @@ class WakeTest(unittest.TestCase):
         return wake_orchestrator.wake(
             message, self.switch, self.log, runner, lambda: "T0",
             dispatcher=route, pending_dir=self.pending,
-            session_dir=directory)
+            session_dir=directory).error
 
     def test_a_wake_of_a_foreman_session_is_sent_not_resumed(self):
         directory, state = self.sessions()
@@ -353,7 +353,7 @@ class WakeTest(unittest.TestCase):
     def wake_switched(self, runner, message, **kwargs):
         return wake_orchestrator.wake(
             message, self.switch, self.log, runner, lambda: "T0",
-            pending_dir=self.pending, **kwargs)
+            pending_dir=self.pending, **kwargs).error
 
     def kept(self):
         return [os.path.join(self.pending, name)
