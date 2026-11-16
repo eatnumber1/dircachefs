@@ -1695,9 +1695,10 @@ to it is open and no reading before its reset shows it spent; a free pool
 (a zero window: Yubaba, NVIDIA, Cloudflare) from its renewal, and a
 perishable one (MiniMax's windows, Main 515) only in its last `ramp_hours`
 before its reset, by a fresh reading. The record's notify command is told
-once per record and episode (a renewal, or the end of a job a sweep saw
-running on it, starts another; a job that starts and ends between two
-sweeps is not seen; `.idle-told.json` in the records' directory), and the
+once per record and episode (a renewal starts another, and so does a sweep
+that sees fewer jobs on the pool than the sweep before, even with one still
+running; a job that starts and ends between two sweeps, or ends as another
+starts, is not seen; `.idle-told.json` in the records' directory), and the
 sweep prints `ID<TAB>idle POOL`. A record with no notify command belongs to
 Main (Main 514), but its line goes only to the sweep's stderr, which the
 refresh unit's journal keeps and no one reads: it does not reach Main until

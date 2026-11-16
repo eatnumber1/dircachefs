@@ -97,8 +97,10 @@ the records (`deferred_launch.idle_pools`; captures `held-*.log`,
 `idle-*.log`). A pool is busy while the foreman jobs that draw it fill
 its `concurrency` (read from `/proc`, as `screen_refusal` reads screens:
 admission charges a zero window nothing) or a reservation charged to it
-is open; a free pool's episode ends with the end of a job a sweep saw
-running on it (one that starts and ends between two sweeps is not seen).
+is open; a free pool's episode ends when a sweep sees fewer jobs on it
+than the sweep before, even with one still running (Hamming's Opus seat
+f971d; a job that starts and ends between two sweeps, or ends as another
+starts, is not seen; captures `count-*.log`).
 Two gaps wait for Main's rulings (asked
 after Hamming's Opus seat f971a): a waiting turn is not told of (Main 514
 named it; leaving it out is Erlang's proposal, since its coordinator could

@@ -346,12 +346,12 @@ def idle_episode(view, now, freed=None):
     a reservation still open on it holds it, and a reading at 100% before
     its reset spends it. A free pool (a zero window: Yubaba, NVIDIA,
     Cloudflare) is idle from its renewal or a landing; its episode is its
-    latest reset and `freed`, the first sweep that no longer saw a job a
-    sweep had seen running on it, so a renewal or the end of such a job
-    starts another (a job that starts and ends between two sweeps is not
-    seen). A perishable one (MiniMax's
-    windows) is idle only in its last `ramp_hours` before its reset, by a
-    fresh reading: unknown use is no evidence of room."""
+    latest reset and `freed`, the last sweep that saw fewer jobs on it
+    than the sweep before, so a renewal or that fall starts another (a
+    job that starts and ends between two sweeps, or ends as another
+    starts, is not seen). A perishable one (MiniMax's windows) is idle
+    only in its last `ramp_hours` before its reset, by a fresh reading:
+    unknown use is no evidence of room."""
     pool, reading = view["pool"], view["reading"]
     if any(charge[3] is None and charge[4] is not True
            for charge in view["held"]):
@@ -390,8 +390,8 @@ def idle_pools(dir_, now, pools, state, tell, running=()):
     and its last run was refused (`checked`): one never tried yet is the
     sweep's to try. A pool is busy when the `running` jobs
     (admission.running_models: admission charges a zero window nothing)
-    fill it (admission.concurrency_refusal); the sweep keeps which pools
-    they draw, and when one stops being drawn, for idle_episode. For the
+    fill it (admission.concurrency_refusal); the sweep keeps how many draw
+    each pool, and when that count falls, for idle_episode. For the
     first of its buckets (record_buckets) that idle_episode finds idle,
     its launcher is told through `tell`, once
     per record and episode; a record with no notify command has no
@@ -408,14 +408,15 @@ def idle_pools(dir_, now, pools, state, tell, running=()):
     told = memory.get("told") if isinstance(memory.get("told"), dict) else {}
     freed = (memory.get("freed") if isinstance(memory.get("freed"), dict)
              else {})
-    drawn = set()
+    jobs = {}
     for entries in running:
-        drawn |= buckets_of(entries, pools)
-    before = memory.get("drawn")
-    if not isinstance(before, list):
-        before = []
-    freed.update({name: now for name in set(before) - drawn
-                  if isinstance(name, str)})
+        for name in buckets_of(entries, pools):
+            jobs[name] = jobs.get(name, 0) + 1
+    before = memory.get("jobs") if isinstance(memory.get("jobs"), dict) else {}
+    freed.update({name: now for name, count in before.items()
+                  if isinstance(name, str) and isinstance(count, int)
+                  and count > jobs.get(name, 0)})
+    drawn = set(jobs)
     tables = {pool.get("name"): pool for pool in pools}
     busy = {name for name in drawn if name in tables
             and _admission().concurrency_refusal(tables[name], running)}
@@ -445,12 +446,12 @@ def idle_pools(dir_, now, pools, state, tell, running=()):
             kept.setdefault(rec["id"], []).append([name, episode])
             result.append((rec["id"], name, message))
             break
-    if kept or freed or drawn or memory:
+    if kept or freed or jobs or memory:
         os.makedirs(dir_, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=dir_, prefix=".tmp-")
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump({"told": kept, "freed": freed,
-                       "drawn": sorted(drawn)}, f, sort_keys=True)
+            json.dump({"told": kept, "freed": freed, "jobs": jobs}, f,
+                      sort_keys=True)
         os.replace(tmp, path)
     return result
 
