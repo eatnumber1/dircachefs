@@ -150,6 +150,8 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_reval_write_fd_last_writer_test": "small",  # 46,077
     "known_bug_reval_write_fd_never_dropped_test": "small",  # 4,352
     "known_bug_sync_aged_clears_young_test": "small",  # 91
+    "known_bug_sync_born_row_on_file_fsync_dir_failed_test": "small",  # 103
+    "known_bug_sync_born_row_on_file_fsync_test": "small",  # 87
     "known_bug_sync_by_file_fsync_test": "small",  # 644
     "known_bug_sync_clears_without_step_test": "small",  # 111
     "known_bug_sync_during_mutation_test": "small",  # 3,638

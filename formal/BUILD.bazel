@@ -1173,6 +1173,8 @@ KNOWN_BUGS = {
     "sync_mark_no_allowance": "Invariant CleanNotBehind is violated",
     "sync_straddles_attach": "Invariant CrashSafe is violated",
     "sync_clears_without_step": "Invariant CrashSafe is violated",
+    # A born-dirty row cleared on F's fsync while F's name may be lost.
+    "sync_born_row_on_file_fsync": "Invariant CrashSafe is violated",
     # Step 23.11 (not historical): born-dirty create. The row and its mark
     # in two transactions; the parent's phase 1 not durable; the audit's G5,
     # a fill that inserts the row clean, as the code does today (without
@@ -1352,6 +1354,20 @@ KNOWN_BUG_TIMEOUTS = {"rename_stale_source": "long"}
         "borndirty_fill_rule_b",
     ]
 ]
+
+# Step 25.28f: sync_born_row_on_file_fsync on the periodic point too (arm
+# A, WrittenFileSync "fsync", D's fsync failing): a second configuration.
+tlc_test(
+    name = "known_bug_sync_born_row_on_file_fsync_dir_failed_test",
+    resources = tlc_class(
+        "known_bug_sync_born_row_on_file_fsync_dir_failed_test"),
+    size = "medium",
+    timeout = "moderate",
+    config = "known_bugs/sync_born_row_on_file_fsync_dir_failed.cfg",
+    expect_violation = "Invariant CrashSafe is violated",
+    spec = "known_bugs/sync_born_row_on_file_fsync.tla",
+    srcs = MODEL,
+)
 
 # Step 23.11: BornDirty and LostRowProbed, and the dirty set's three
 # conditions per inode, each violated by the known bug that breaks it (a
