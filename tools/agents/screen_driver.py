@@ -882,8 +882,8 @@ def stop_now_check(tools, keys, runs, tag, identity):
             return None
         if res.returncode == 3:
             # stdout has a row per slice (model, slice, answer, why); the
-            # reason is each stopping slice's. stderr holds alarms and
-            # verdict disagreements, which name no stop rule.
+            # reason is each stopping slice's. stderr holds the findings of
+            # alarms, which name no stop rule.
             # It exits 3 only when a row says stop; the header's answer is
             # "answer".
             rows = [line.split("\t") for line in res.stdout.splitlines()]

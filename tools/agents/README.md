@@ -6411,10 +6411,11 @@ review, as does a VERDICT line: a grade word (`blocker`, `must`, `should`,
 `nit`, `blocking`, `non-blocking`, a severity scale's `high` or `minor`;
 `review_findings.GRADES` lists them all) or a label in capitals before a path
 (`P1 | a.py:3`); `read_review` returns a `Refused` for it. On a positive a
-refused review is a miss, counted apart as `refused` (Church, 2026-11-13, F903:
-it has come and can never hit, and left open it would let a model that grades
-every answer run its whole chain); on a clean unit, with no defect to miss, it
-leaves the unit unanswered, as does an answer with no review. The verdict is
+refused review is a miss, counted apart as `refused_reviews` (Church,
+2026-11-13, F903: it has come and can never hit, and left open it would let a
+model that grades every answer run its whole chain); on a clean unit, with no
+defect to miss, it leaves the unit unanswered, as does an answer with no
+review. The verdict is
 derived: MERGE exactly when the review has no finding. A hit needs a finding
 whose file matches `file_re` and whose second or third field matches `text_re`;
 a remark, or a mention outside a finding, does not count. A clean unit with a
@@ -6422,7 +6423,8 @@ finding is an alarm, and its findings go to stderr for a person to adjudicate.
 The output is one TSV row per tag and slice: hits, positives, `recall_lo`,
 alarms, cleans, `alarm_hi` (exact one-sided Clopper-Pearson 95% bounds), the
 positive units whose derived verdict is FIX, the unanswered units and the
-refused ones. The bar the bounds are read against is
+refused reviews (`refused_reviews`, apart from `status`'s "refused", a model
+under the bar). The bar the bounds are read against is
 `docs/plan/notes/slice-screen-bar-2026-11-06.md`.
 
 With `--write TABLE`, `--entry ENTRY`, `--corpus C`, `--measured DATE`,

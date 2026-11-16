@@ -16,8 +16,8 @@ recorded in the checkout of the step's branch (its lane) and committed on
 that branch; never in the main checkout, which no tool writes into (a dirty
 main makes `merge_lane` refuse).
 
-1. **Take the block.** Take each finding of the review's block (each remark
-   too, once row F903 lands) and map it to the ledger's seven fields as
+1. **Take the block.** Take each finding of the review's block, and each
+   remark too, and map it to the ledger's seven fields as
    `docs/rules/process/track-review-findings.md` gives (the rule and
    file:line from the finding; category and mechanizable chosen when it is
    recorded), one per line, each pipe set off by spaces:

@@ -22,8 +22,8 @@ finding names a file matching file_re and its second or third field matches
 text_re (case insensitive); a remark, or a mention outside a finding, is not
 a hit. A clean unit with a finding is an alarm, its findings sent to the
 error stream for a person to adjudicate. A review with a grade or a
-VERDICT line is refused: on a positive it is a miss, counted apart as
-refused, and on a clean unit, which has no defect to miss, the unit is
+VERDICT line is refused: on a positive it is a miss, counted apart in
+refused_reviews, and on a clean unit, which has no defect to miss, the unit is
 unanswered, as is one whose answer holds no review.
 
 Prints one TSV row per (TAG, slice) of KEYS, with exact one-sided
@@ -78,7 +78,7 @@ RECALL_BAR = 0.81
 # would take about 470 clean answers a model.
 ALARM_BAR = 0
 COLUMNS = ("model", "slice", "hits", "positives", "recall_lo", "alarms",
-           "cleans", "alarm_hi", "verdict_fix", "unanswered", "refused")
+           "cleans", "alarm_hi", "verdict_fix", "unanswered", "refused_reviews")
 # The table land reads, in the format agreed with Fagan (2026-11-06).
 # A row's scorer is scorer_digest: review_verdict refuses a row whose scorer
 # is not that of main's SCORER_FILES (F872).
@@ -100,7 +100,7 @@ class Slice:
     cleans: int = 0
     verdict_fix: int = 0
     unanswered: int = 0
-    refused: int = 0
+    refused_reviews: int = 0
     open_positives: int = 0
     false_alarms: int = 0
 
@@ -192,7 +192,7 @@ def score(keys, runs, tag, err, confirmed=frozenset()):
             # positive, or a model that grades every answer would run its
             # whole chain.
             s.positives += 1
-            s.refused += 1
+            s.refused_reviews += 1
         elif review is None or refused:
             s.unanswered += 1
             s.open_positives += positive
@@ -440,7 +440,7 @@ def main(argv, out=sys.stdout, err=sys.stderr):
             _, alarm_hi = clopper_pearson(s.alarms, s.cleans)
             writer.writerow([tag, name, s.hits, s.positives, bound(recall_lo),
                              s.alarms, s.cleans, bound(alarm_hi),
-                             s.verdict_fix, s.unanswered, s.refused])
+                             s.verdict_fix, s.unanswered, s.refused_reviews])
     return 0
 
 
