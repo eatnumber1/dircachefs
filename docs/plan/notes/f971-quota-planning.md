@@ -120,3 +120,18 @@ traffic from other users may cause throttling"). Admission gives NVIDIA a
 pool for every job, with a daily request allowance of 10,000 and a rate
 bound of 40 rpm and no concurrency cap. Knuth's F987 drops screen_driver's
 unsourced one-job busy guard.
+
+Main 532, low priority, also for F869's meter work, after F972 and F986:
+Cloudflare Workers AI's free allocation behaves like a rolling 24-hour
+window, not the documented reset. The pricing page
+(developers.cloudflare.com/workers-ai/platform/pricing/) says "All limits
+reset daily at 00:00 UTC". Knuth's evidence: the day was burned on
+2026-11-15 between about 07:45Z and 08:20Z. The provider then refused
+gemma-4-26b on 2026-11-16 at 00:09Z, 00:27Z and 01:52Z ("you have used up
+your daily free allocation of 10,000 neurons") while our GraphQL meter read
+0%. A one-request probe answered at 08:59Z, about 24 hours after the burn.
+That is consistent with a rolling window but does not prove one, and
+neither admission's fixed-reset window nor the meter's UTC day matches it.
+F869 models the pool as a rolling 24-hour window: the sum of the GraphQL
+per-request history over the last 24 hours, not the UTC day. If it does not,
+it says why.
