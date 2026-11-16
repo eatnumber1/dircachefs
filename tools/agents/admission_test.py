@@ -8,6 +8,7 @@ import json
 import os
 import pathlib
 import tempfile
+import tomllib
 import unittest
 from unittest import mock
 
@@ -35,6 +36,15 @@ def setUpModule():
                                os.path.join(RUNS.name, "reservations.json"))
     ledger.start()
     unittest.addModuleCleanup(ledger.stop)
+    # F971 disables pacing in the tracked settings; these cases judge it
+    # on, as it was, unless they say otherwise (PacingSwitchTest).
+    settings = os.path.join(RUNS.name, "admission.toml")
+    with open(settings, "w", encoding="utf-8") as f:
+        f.write("pace_week_pools = true\n")
+    paced = mock.patch.object(admission, "SETTINGS", settings,
+                              create=True)
+    paced.start()
+    unittest.addModuleCleanup(paced.stop)
     unittest.addModuleCleanup(RUNS.cleanup)
 
 
@@ -164,7 +174,7 @@ GEMINI_CHAIN = '[dcfs-implementer]\nmodels = ["agy/gemini-x"]\n'
 
 
 class PaceTest(unittest.TestCase):
-    """F976 (temporary, until F971's quota planning lands): a pool with a
+    """F976, judged on (F971 switched it off: PacingSwitchTest): a pool with a
     window of a week or more is paced again, so a job whose draw would put
     the pool ahead of its line to the reset is refused (russ, 2026-11-14:
     "Yes, add back pacing until we have quota planning landed. Once that
@@ -190,7 +200,7 @@ class PaceTest(unittest.TestCase):
         self.assertFalse(decision.admitted)
         self.assertIn("Gemini week", decision.reason)
         self.assertIn("pace line of 13.6%", decision.reason)
-        self.assertIn("until F971", decision.reason)
+        self.assertIn("pace_week_pools is on", decision.reason)
 
     def test_a_week_behind_its_line_admits(self):
         self.assertTrue(self.admit(60.0).admitted)
@@ -254,16 +264,11 @@ class PaceTest(unittest.TestCase):
         self.assertFalse(self.admit(69.0, deciding=True, **{"class": 3})
                          .admitted)
 
-    def test_erlangs_work_is_not_paced_until_f971(self):
-        # F984 (russ, 2026-11-15: "Ok to exempting Erlang now. Make sure
-        # the exemption is removed once we have quota planning"): pacing
-        # deferred the owner of the quota work itself. Any coordinator
-        # name case; another coordinator stays paced; the ceiling still
-        # refuses Erlang.
-        self.assertTrue(self.admit(69.0, coordinator="Erlang").admitted)
-        self.assertTrue(self.admit(69.0, coordinator="erlang").admitted)
+    def test_erlangs_work_is_paced_like_any_other(self):
+        # F971 ends F984's exemption (russ, 2026-11-15: "Make sure the
+        # exemption is removed once we have quota planning").
+        self.assertFalse(self.admit(69.0, coordinator="Erlang").admitted)
         self.assertFalse(self.admit(69.0, coordinator="Lamport").admitted)
-        self.assertFalse(self.admit(95.0, coordinator="Erlang").admitted)
 
     def test_the_ceiling_still_refuses(self):
         decision = self.admit(95.0, deciding=True)
@@ -298,6 +303,50 @@ class PaceTest(unittest.TestCase):
                 io.StringIO(), err)
         self.assertEqual(code, 1)
         self.assertIn("pace line", err.getvalue())
+
+
+class PacingSwitchTest(unittest.TestCase):
+    """F971 disables pacing behind one tracked setting, off, so that it
+    need not be built again if it is needed (russ, relayed in Main 503:
+    "let's initially just disable it, with a future date to delete it");
+    F985 deletes it. The ceiling and the holds still refuse."""
+
+    def admit(self, settings, used=88.0):
+        # Tonight's Gemini week (PaceTest): six days left, line at 13.6.
+        resets = (NOW + datetime.timedelta(hours=144)).strftime(
+            "%Y-%m-%dT%H:%M:%SZ")
+        pool = weekly("Gemini week")
+        history = [reading(pool["name"], 0, used, resets)]
+        with mock.patch.object(admission, "SETTINGS", settings,
+                               create=True):
+            return admission.admit(pool, history, {"priority": 3}, [], [],
+                                   NOW)
+
+    def test_the_tracked_setting_is_off(self):
+        with open(admission.TRACKED_SETTINGS, "rb") as f:
+            self.assertIs(tomllib.load(f)["pace_week_pools"], False)
+
+    def test_pacing_off_refuses_nothing_the_ceiling_admits(self):
+        self.assertTrue(self.admit(admission.TRACKED_SETTINGS).admitted)
+        decision = self.admit(admission.TRACKED_SETTINGS, used=95.0)
+        self.assertFalse(decision.admitted)
+        self.assertIn("ceiling", decision.reason)
+
+    def test_pacing_on_paces_as_before(self):
+        decision = self.admit(admission.SETTINGS)
+        self.assertFalse(decision.admitted)
+        self.assertIn("pace line of 13.6%", decision.reason)
+
+    def test_unreadable_settings_pace(self):
+        # No answer about the setting is no exemption (as mark_chained).
+        with tempfile.TemporaryDirectory() as root:
+            for text in (None, "not toml [", "pace_week_pools = 1\n"):
+                path = os.path.join(root, "admission.toml")
+                if text is not None:
+                    with open(path, "w", encoding="utf-8") as f:
+                        f.write(text)
+                with self.subTest(text=text):
+                    self.assertFalse(self.admit(path).admitted)
 
 
 class UnchainedPaceTest(unittest.TestCase):
