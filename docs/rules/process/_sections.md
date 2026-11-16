@@ -292,10 +292,12 @@ plan; duplicate code across the tree; dead code and stale references
 (15.11's leftovers are the kind); spec-to-code tracing (every TLA+ action
 to its code site and back; every README promise to a test); and security
 reading. Not for writing code, nor for subtle protocol judgement.
-2. Gemini 3.8 Flash, or Gemini 4 Hydrogen provisionally (F1016), for
-   volume (censuses, surveys, mechanical reading); Gemini 4 Argon for
-   medium work (reviews, investigations), about ten jobs a week, stopping
-   at 10% of its limit; the general pool down to 5%.
+2. Gemini 3.8 Flash for volume (censuses, surveys, mechanical reading;
+   Gemini 4 Hydrogen may take its seats, as
+   [readonly jobs off Claude](/docs/rules/process/readonly-jobs-off-claude.md)
+   says); Gemini 4 Argon for medium work (reviews, investigations), about
+   ten jobs a week, stopping at 10% of its limit; the general pool down to
+   5%.
 3. Claude and GPT models through agy are fine, and worth using since that
    pool is separate and unspent quota is wasted (russ, 2026-10-16: "Feel
    free to use Claude or GPT models, especially if it's a separate pool.
