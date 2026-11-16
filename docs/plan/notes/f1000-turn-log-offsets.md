@@ -39,7 +39,8 @@ after the pause lifted.
 
 `measure_reads.py`, beside this note, runs both readers on the real logs:
 in full, as the measure did before, then through an empty cache and a warm
-one. It stays a one-off beside the note rather than a tool under
+one. Erlang (foreman-20) decided on 2026-11-16 that it stays a one-off
+beside the note rather than a tool under
 `tools/agents/` with a Bazel target: it measures this host's logs once, for
 this note, and nothing runs it again; the readers it times are tested in
 `admission_test`'s `TurnLogOffsetTest`. On 2026-11-16 at 04:52 PST:

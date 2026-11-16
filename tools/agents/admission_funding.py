@@ -322,7 +322,9 @@ def _save_turn_cache(cache, inode, offset, events):
         reservations.write(cache, {"inode": inode, "offset": offset,
                                    "events": events})
     except OSError:
-        pass  # The next read reads it again; the events stand.
+        # The events read this time are still returned; the next read
+        # reads the log again from the old offset.
+        pass
 
 
 def read_turn_log(path, cache_dir=None, fstat=os.fstat):

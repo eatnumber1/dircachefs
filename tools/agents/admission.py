@@ -867,11 +867,13 @@ def read_ahead(sessions, main_transcripts, out, now):
                     os.path.join(sessions, name + ".turns.jsonl"),
                     turn_log_cache(out))
             except OSError:
+                # The measure under the lock reads the log and reports it.
                 pass
     try:
         funding.read_main(main_transcripts, now - MEASURE_SPAN, now,
                           state=os.path.join(directory, MAIN_OFFSETS))
     except OSError:
+        # The measure under the lock reads the transcripts and reports it.
         pass
 
 

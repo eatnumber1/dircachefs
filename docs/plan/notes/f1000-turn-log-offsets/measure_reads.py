@@ -2,7 +2,9 @@
 """F1000: times the two turn-log readers on the real logs, read in full and
 from saved offsets (an empty cache, then a warm one). Run from a lane:
 python3 -I docs/plan/notes/f1000-turn-log-offsets/measure_reads.py CACHE
-with CACHE a new, empty directory outside ~/.cache/dcfs-dashboard."""
+with CACHE a new, empty directory outside ~/.cache/dcfs-dashboard.
+It lives outside tools/agents, so it puts that directory on sys.path to
+import admission."""
 
 import argparse
 import datetime
