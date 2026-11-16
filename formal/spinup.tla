@@ -77,7 +77,7 @@ CONSTANTS
     \* unknown instead of marking its row dirty, atime only (SpinOpenMark).
     AtimeUnknownOnRead,
     \* Likewise a design choice, not a dcfs setting: the start after an
-    \* unclean shutdown forgets F's attributes, dirty or not (SpinRecover).
+    \* unclean shutdown forgets F's attributes, dirty or not (ForgetAtimes).
     RecoverForgetsAtimes,
     KernelEvicts,          \* the kernel may drop its caches (Evict)
     CacheWarm,             \* the cache at the start: "cold" (empty),
@@ -370,7 +370,8 @@ RecoverySpinBound ==
 (* The access-time design question (step 25.28g, item 4; russ: "maybe we  *)
 (* should set atime as unknown on a read instead?"). Each configuration    *)
 (* puts in OpenMark <- SpinOpenMark, HeldFillMark <- SpinHeldFillMark,     *)
-(* FillF <- SpinFillF and Recover <- SpinRecover; the constants choose.   *)
+(* FillF <- SpinFillF and RecoverMore <- ForgetAtimes; the constants      *)
+(* choose.                                                                 *)
 (*                                                                         *)
 (* AtimeUnknownOnRead: a cold read-only open makes F's attributes unknown  *)
 (* (touching its guard, so that no fill in flight records what it read    *)
@@ -406,6 +407,5 @@ ForgetAtimes(d) ==
     IF RecoverForgetsAtimes /\ ~dbCur.clean
     THEN [d EXCEPT !.fValid = FALSE, !.fAttr = 0]
     ELSE d
-SpinRecover == RecoverWith(ForgetAtimes)
 
 =============================================================================

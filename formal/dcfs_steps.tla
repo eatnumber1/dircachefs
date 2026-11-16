@@ -329,21 +329,24 @@ RecoverForgetting(d, forget) ==
 
 \* The dirty set itself stays until a sync point (step 12.6b): the crashed
 \* run's backing changes may not be durable yet, and the start still has to
-\* probe its rows. (RecoverWith(More) also applies More to what it
-\* commits: spinup.tla's other recovery, which forgets every access time
-\* after an unclean shutdown.)
-RecoverWith(More(_)) ==
+\* probe its rows. RecoverMore is what else the start does to the database
+\* it commits: nothing in the code; spinup.tla's configurations put in
+\* another recovery's (RecoverMore <- ForgetAtimes). An operator of its
+\* own, not an argument of Recover, so that TLC's coverage still names the
+\* action Recover.
+RecoverMore(d) == d
+Recover ==
     /\ mode = "recover"
     /\ \E forget \in SUBSET PresentNames(RecoverDirty(dbCur)) :
-         Commit(More([RecoverForgetting(dbCur, forget)
-                         EXCEPT !.dirty = dbCur.dirty, !.fDirty = dbCur.fDirty,
-                                !.fWritten = dbCur.fWritten,
-                                !.edirty = dbCur.edirty]),
+         Commit(RecoverMore([RecoverForgetting(dbCur, forget)
+                                EXCEPT !.dirty = dbCur.dirty,
+                                       !.fDirty = dbCur.fDirty,
+                                       !.fWritten = dbCur.fWritten,
+                                       !.edirty = dbCur.edirty]),
                 FALSE)
     /\ mode' = "start"
     /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge, fm, running,
                    ps, servedWrong, stamp, muts, crashes>>
-Recover == RecoverWith(LAMBDA d : d)
 
 \* StartRun's last transaction, kSync: clean_shutdown = 0 (and the boot id).
 \* Then backing::Startup's probe (ProbesDone).
