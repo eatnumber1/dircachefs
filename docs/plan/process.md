@@ -969,8 +969,9 @@ from the orchestrator on 2026-10-31).
   `russ, YYYY-MM-DD`; whether they are russ's rests on the deciding review of
   the change, as for the slice table.
 - **The scope of a pointer row's review** (Main, 2026-11-16, Main's own call
-  after ten Opus rounds on one pointer row; russ gave no words on it: "The bar
-  stays the same (one-quality-bar); only the scope is stated."): a followups row
+  after ten Opus rounds on one pointer row; russ gave no words on it, and
+  these are Main's: "The bar stays the same (one-quality-bar); only the scope is
+  stated."): a followups row
   that records a ruling (a pointer row) holds the decision, its source words and
   date, its home (the rule file or tool that carries it) and the tool it names.
   It leaves definitions, cases and semantics to the rule file and to the tool's
