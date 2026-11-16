@@ -15,6 +15,7 @@ from unittest import mock
 import admission
 import admission_policy
 import admission_reservations
+import deferred_launch
 
 NOW = datetime.datetime(2026, 11, 14, 12, tzinfo=datetime.timezone.utc)
 RESET = NOW + datetime.timedelta(hours=1)
@@ -124,6 +125,61 @@ class ReservationTest(unittest.TestCase):
         sessions, _ = self.session(claims=[{"owner": "worker", "priority": 1}])
         self.samples([2], job_kind="job")
         status, _, why = self.queued_check(sessions)
+        self.assertEqual((status, why), (0, ""))
+
+    def blocked(self, until, claims=None, seconds=60, points=2):
+        """A deferred launch of test/blocked, a model of pool "one", whose
+        mark lasts `until` (None: until cleared), and the measured cost of
+        a job there; returns the extra check flags that plan with it."""
+        deferred = os.path.join(self.root, "deferred")
+        deferred_launch.write(deferred, {
+            "id": "dl-1-blocked", "since": 1, "entries": ["test/blocked"],
+            "argv": ["foreman.py", "--model", "test/blocked", "-p", "x"],
+            "env": {"DCFS_WORK_CLAIMS": json.dumps(
+                claims or [{"owner": "worker", "priority": 1}])}})
+        with open(os.path.join(self.root, "marks.json"), "w",
+                  encoding="utf-8") as stream:
+            json.dump({"marks": {"test/blocked": {
+                "until": None if until is None else until.isoformat(),
+                "reason": "rate limited"}}}, stream)
+        if points is not None:
+            self.samples([points], service_seconds=seconds)
+        sessions = os.path.join(self.root, "sessions")
+        os.makedirs(sessions, exist_ok=True)
+        return ("--chain-from", sessions, "--deferred-launches", deferred,
+                "--efforts", os.path.join(self.root, "no-efforts.md"))
+
+    def test_work_blocked_by_a_mark_ending_in_time_is_planned_demand(self):
+        # F971: the mark ends 10 minutes before the hour's reset, and the
+        # blocked job's 60 s fit, so its 2 points are held from this job.
+        extra = self.blocked(NOW + datetime.timedelta(minutes=10))
+        status, _, why = self.queued_check(os.path.join(self.root, "none"),
+                                           extra=extra)
+        self.assertEqual(status, 1, why)
+        self.assertIn("preferred spend before expiry", why)
+        self.assertIn("deferred:dl-1-blocked", why)
+
+    def test_blocked_work_that_cannot_run_before_the_reset_holds_nothing(self):
+        # A mark until cleared, one ending too late for the service, and
+        # a cost not measured: none is known demand (Main 514).
+        for until, points in ((None, 2), (RESET - datetime.timedelta(
+                seconds=30), 2), (NOW + datetime.timedelta(minutes=10),
+                                  None)):
+            with self.subTest(until=until, points=points):
+                if os.path.exists(self.measurements):
+                    os.unlink(self.measurements)
+                extra = self.blocked(until, points=points)
+                status, _, why = self.queued_check(
+                    os.path.join(self.root, "none"), extra=extra)
+                self.assertEqual((status, why), (0, ""))
+
+    def test_lower_ranked_blocked_work_is_no_witness(self):
+        extra = self.blocked(NOW + datetime.timedelta(minutes=10),
+                             claims=[{"owner": "worker", "priority": 3}])
+        status, _, why = self.check(
+            "first", "2", deciding=False,
+            extra=("--priority", "1", "--cost-measurements",
+                   self.measurements, *extra))
         self.assertEqual((status, why), (0, ""))
 
     def test_a_session_is_not_queued_work_against_its_own_turn(self):

@@ -1735,6 +1735,7 @@ py_test(
     deps = [
         ":admission_lib",
         ":admission_reservations_lib",
+        ":deferred_launch_lib",
     ],
 )
 

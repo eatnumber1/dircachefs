@@ -1553,6 +1553,19 @@ class PreferredWitnessTest(unittest.TestCase):
         jobs[1]["service_seconds"] = 1
         self.assertIn('"committed_points": 2', self.refusal(jobs))
 
+    def test_blocked_work_must_fit_between_its_unblocking_and_expiry(self):
+        # F971: work blocked until `not_before` is a witness only if its
+        # service fits between then and its expiry.
+        expiry = (NOW + datetime.timedelta(seconds=3)).isoformat()
+        later = (NOW + datetime.timedelta(seconds=2)).isoformat()
+        self.assertIsNone(self.refusal([self.preferred(
+            service_seconds=2, expires_at=expiry, not_before=later)]))
+        why = self.refusal([self.preferred(
+            service_seconds=1, expires_at=expiry, not_before=later)])
+        self.assertIn('"committed_points": 2', why)
+        self.assertIn('"starts_at": "%s"' % (
+            NOW + datetime.timedelta(seconds=2)).isoformat(), why)
+
     def test_expired_and_impossible_claims_do_not_donate_priority(self):
         for expiry, remaining in ((NOW.isoformat(), 0), (RESETS, 1e300)):
             job = {"class": 3, "work_claims": [{"owner": "worker",
