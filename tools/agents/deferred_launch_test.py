@@ -722,5 +722,158 @@ class BucketTest(unittest.TestCase):
                              "unchanged\n" % (flash, behind, head))
 
 
+# F971 (Main 513-515): Yubaba is free (a zero window); MiniMax's five-hour
+# window is paid, perishable, and ramps in its last hour; the Gemini week
+# has no ramp.
+IDLE_POOLS = [
+    {"name": "Yubaba", "kind": "local", "providers": ["yubaba"],
+     "window_seconds": 0},
+    {"name": "MiniMax five-hour", "kind": "session", "providers": ["minimax"],
+     "ramp_hours": 1},
+    {"name": "Gemini week", "kind": "weekly", "routes": ["agy/gemini"]},
+]
+IN_RAMP = "2026-11-15T06:00:00Z"  # half an hour after BNOW
+BEFORE_RAMP = "2026-11-15T09:00:00Z"
+
+
+class IdlePoolTest(unittest.TestCase):
+    """F971 (russ's gap at 15:4x PST, 2026-11-15; Main 513-515, 519): a
+    free pool, or a perishable one in its last ramp, with no job on it
+    while queued work that draws it waits refused, is an event to that
+    work's owner, once per episode, and to Main when no owner is known."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.dir = os.path.join(temp.name, "deferred")
+        self.told = []
+        self.history = []
+        self.ledger = {"reservations": {}}
+
+    def defer(self, entry="yubaba/qwen3.8-27b", notify=("wake", "Knuth"),
+              not_before=None, refused=True):
+        ident = deferred_launch.defer(
+            self.dir, ["foreman.py", "--model", entry], "/lane", [entry],
+            "admission: refused", list(notify), BNOW - 600,
+            not_before=not_before, entry_gone=lambda e: True)
+        if refused:
+            deferred_launch.update_reason(
+                self.dir, ident, "admission: no quota window for Yubaba",
+                BNOW - 300)
+        return ident
+
+    def state(self, keys, now):
+        return deferred_launch.bucket_state(
+            keys, IDLE_POOLS, self.history, self.ledger, now)
+
+    def idle(self, now=BNOW + 10):
+        return deferred_launch.idle_pools(
+            self.dir, now, IDLE_POOLS, self.state,
+            lambda rec, message: self.told.append((rec["id"], message)))
+
+    def test_a_free_pool_with_refused_work_waiting_tells_its_owner(self):
+        # Yubaba sat idle after F979 landed while Knuth's screen, refused
+        # earlier, could run there; nobody was told until Main asked.
+        ident = self.defer()
+        self.assertEqual([(i, pool) for i, pool, _ in self.idle()],
+                         [(ident, "Yubaba")])
+        [(who, message)] = self.told
+        self.assertEqual(who, ident)
+        self.assertIn("Yubaba", message)
+        self.assertIn("no quota window for Yubaba", message)
+
+    def test_its_owner_is_told_once_per_episode(self):
+        self.defer()
+        self.idle()
+        self.assertEqual(self.idle(now=BNOW + 300), [])
+        self.assertEqual(len(self.told), 1)
+
+    def test_a_renewal_starts_a_new_episode(self):
+        # Cloudflare sat idle after its 16:00 renewal with gemma waiting.
+        self.history = [reading("Yubaba", 10, resets="2026-11-15T16:00:00Z")]
+        self.defer()
+        self.idle()
+        self.history.append(reading("Yubaba", 0, when="2026-11-15T05:20:00Z",
+                                    resets="2026-11-16T16:00:00Z"))
+        self.idle(now=BNOW + 300)
+        self.assertEqual(len(self.told), 2)
+
+    def test_work_not_refused_yet_or_being_tried_is_left_to_the_sweep(self):
+        self.defer(refused=False)
+        tried = self.defer()
+        rec = [r for r in deferred_launch.load(self.dir)
+               if r["id"] == tried][0]
+        rec["tried_at"] = BNOW
+        deferred_launch.write(self.dir, rec)
+        self.assertEqual(self.idle(), [])
+
+    def test_work_held_until_later_is_not_waiting_yet(self):
+        self.defer(not_before=BNOW + 3600)
+        self.assertEqual(self.idle(), [])
+        self.assertEqual(len(self.idle(now=BNOW + 3600)), 1)
+
+    def test_a_pool_with_an_open_reservation_is_not_idle(self):
+        self.defer()
+        self.ledger["reservations"]["r1"] = {
+            "charges": {"Yubaba": {"points": 1, "window_end": IN_RAMP}}}
+        self.assertEqual(self.idle(), [])
+
+    def test_a_perishable_pool_is_idle_only_in_its_ramp(self):
+        # Main 515: MiniMax is a paid subscription, not a free pool.
+        self.defer(entry="minimax/m3")
+        self.history = [reading("MiniMax five-hour", 40,
+                                resets=BEFORE_RAMP)]
+        self.assertEqual(self.idle(), [])
+        self.history = [reading("MiniMax five-hour", 40, resets=IN_RAMP)]
+        self.assertEqual(len(self.idle()), 1)
+        self.assertIn("ramp", self.told[0][1])
+
+    def test_a_perishable_pool_with_no_ramp_or_no_reading_is_not_idle(self):
+        self.defer(entry="agy/gemini-3.8-flash")
+        self.history = [reading("Gemini week", 40, resets=IN_RAMP)]
+        self.assertEqual(self.idle(), [])
+        self.defer(entry="minimax/m3")
+        self.history = []
+        self.assertEqual(self.idle(), [])
+
+    def test_a_spent_pool_is_not_idle(self):
+        self.defer(entry="minimax/m3")
+        self.history = [reading("MiniMax five-hour", 100, resets=IN_RAMP)]
+        self.assertEqual(self.idle(), [])
+
+    def test_work_with_no_owner_is_for_main(self):
+        ident = self.defer(notify=())
+        [(who, _, message)] = self.idle()
+        self.assertEqual(who, ident)
+        self.assertEqual(self.told, [])
+        self.assertIn("Yubaba", message)
+
+    def test_the_timers_sweep_says_the_idle_pool(self):
+        owned, unowned = self.defer(), self.defer(notify=())
+        with tempfile.TemporaryDirectory() as home:
+            pools = os.path.join(home, "pools.toml")
+            with open(pools, "w", encoding="utf-8") as f:
+                f.write('[[pool]]\nname = "Yubaba"\nkind = "local"\n'
+                        'meter = "availability_mark"\n'
+                        'providers = ["yubaba"]\n')
+            history = os.path.join(home, ".cache", "dcfs-dashboard",
+                                   "pools_history.json")
+            os.makedirs(os.path.dirname(history))
+            with open(history, "w", encoding="utf-8") as f:
+                f.write("[]")
+            out, err, told = io.StringIO(), io.StringIO(), []
+            with mock.patch.dict(os.environ, {
+                    "HOME": home, "DCFS_POOLS": pools}):
+                status = deferred_launch.main(
+                    ["--dir", self.dir, "sweep"], out=out, err=err,
+                    clock=lambda: BNOW + 10, start=lambda rec: None,
+                    tell=lambda rec, msg: told.append(rec["id"]))
+        self.assertEqual(status, 0)
+        self.assertIn("%s\tidle Yubaba\n" % owned, out.getvalue())
+        self.assertIn("%s\tidle Yubaba\n" % unowned, out.getvalue())
+        self.assertEqual(told, [owned])
+        self.assertIn("for Main", err.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
