@@ -9,7 +9,7 @@
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//third_party/tlaplus:tlc.bzl", "tlc_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
-load(":atime_matrix.bzl", "atime_matrix")
+load(":atime_matrix.bzl", "atime_known_bugs", "atime_matrix")
 load(":atime_results.bzl", "ATIME_RESULTS")
 load(":combined.bzl", "combined_tests")
 load(":tlc_classes.bzl", "tlc_class")
@@ -1584,6 +1584,9 @@ tlc_test(
     expect_violation = "Invariant DirAtimeUnstamped is violated",
     spec = "atime_matrix.tla",
 )
+
+# Not the designs: what the matrix's properties catch (ATIME_KNOWN_BUGS).
+atime_known_bugs(srcs = ["atime_matrix.tla"])
 
 # Item 4, the access-time design question for russ (MC_spinup_choice_*.cfg):
 # the code's design ("code") against a cold open that makes F's attributes

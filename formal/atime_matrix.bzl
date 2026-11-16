@@ -104,6 +104,19 @@ def atime_cfg_lines(
     Returns:
       The configuration's lines.
     """
+    return _constant_lines(design, cell, phase, policy, bounds) + [
+        "INIT Init",
+        "NEXT Next",
+        "CHECK_DEADLOCK FALSE",
+        "INVARIANTS",
+        "    TypeOK",
+        "    Observe",
+        "    FsyncsBounded",
+        "    SpinsBounded",
+        "    HeldBounded",
+    ] + ["    " + name for name in invariants]
+
+def _constant_lines(design, cell, phase, policy, bounds):
     writer, record, dur, source, recovery = design
     mode, regime, lazy = cell
     return [
@@ -122,17 +135,7 @@ def atime_cfg_lines(
         "    MaxSpins = %d" % bounds[1],
         "    MaxWaits = %d" % bounds[2],
         "    MaxHeld = %d" % bounds[3],
-    ] + (["    PolicyOf <- AtimePolicy"] if policy else []) + [
-        "INIT Init",
-        "NEXT Next",
-        "CHECK_DEADLOCK FALSE",
-        "INVARIANTS",
-        "    TypeOK",
-        "    Observe",
-        "    FsyncsBounded",
-        "    SpinsBounded",
-        "    HeldBounded",
-    ] + ["    " + name for name in invariants]
+    ] + (["    PolicyOf <- AtimePolicy"] if policy else [])
 
 def atime_cfg(name, lines):
     """Declares a genrule writing the configuration `lines` to name.cfg."""
@@ -235,6 +238,105 @@ ATIME_EXTRA.update({
     )
     for regime in ["ext4", "xfs"]
 })
+
+# The known bugs: {test name without "known_bug_" and "_test": (module in
+# known_bugs/, the hook it replaces with Off, design, cell, the property
+# expected violated)}. Each is put in a design and a cell where the
+# property holds (ATIME_RESULTS).
+ATIME_KNOWN_BUGS = {
+    "atime_matrix_sync_not_durable": (
+        "atime_matrix_sync_not_durable",
+        "SyncDurable",
+        "dcfs_direct_normal",
+        "strictatime_ext4",
+        "CrashSafe",
+    ),
+    "atime_matrix_sync_not_durable_backward": (
+        "atime_matrix_sync_not_durable",
+        "SyncDurable",
+        "dcfs_direct_normal",
+        "strictatime_ext4",
+        "NoBackwardAtime",
+    ),
+    "atime_matrix_pending_without_row": (
+        "atime_matrix_pending_without_row",
+        "RecordsRow",
+        "dcfs_direct_normal",
+        "strictatime_ext4",
+        "CleanNotBehind",
+    ),
+    "atime_matrix_sync_drops_pending": (
+        "atime_matrix_sync_drops_pending",
+        "SyncApplies",
+        "dcfs_direct_normal",
+        "strictatime_ext4",
+        "BackingAgrees",
+    ),
+    "atime_matrix_sync_clears_held_mark": (
+        "atime_matrix_sync_clears_held_mark",
+        "SyncKeepsHeldMark",
+        "kernel_mark_sync_none_trust",
+        "strictatime_ext4",
+        "AtimeEventuallyKnown",
+    ),
+    "atime_matrix_direct_without_onoatime": (
+        "atime_matrix_direct_without_onoatime",
+        "DirectNoatime",
+        "dcfs_direct_normal",
+        "strictatime_ext4",
+        "NoAtimeSpinupBeforeExpiry",
+    ),
+    "atime_matrix_ignores_noatime": (
+        "atime_matrix_ignores_noatime",
+        "HonoursNoatime",
+        "dcfs_direct_normal",
+        "noatime_ext4",
+        "NoAtimeOnlySpinup",
+    ),
+    "atime_matrix_ignores_noatime_flag": (
+        "atime_matrix_ignores_noatime",
+        "HonoursNoatime",
+        "dcfs_direct_normal",
+        "noatime_ext4",
+        "KernelFlagsKept",
+    ),
+}
+
+def atime_known_bugs(srcs):
+    """Declares known_bug_<name>_test for each of ATIME_KNOWN_BUGS.
+
+    Args:
+      srcs: the modules the bug modules EXTEND (atime_matrix.tla).
+    """
+    designs = atime_designs()
+    for name, bug in ATIME_KNOWN_BUGS.items():
+        module, hook, design_name, cell_name, prop = bug
+        constants = _constant_lines(
+            designs[design_name],
+            ATIME_CELLS[cell_name],
+            "any",
+            False,
+            SURVEY_BOUNDS,
+        )
+        cfg = "known_bug_" + name
+        atime_cfg(cfg, constants + ["    %s <- Off" % hook] + [
+            "INIT Init",
+            "NEXT Next",
+            "CHECK_DEADLOCK FALSE",
+            "INVARIANTS",
+            "    TypeOK",
+            "    " + prop,
+        ])
+        tlc_test(
+            name = cfg + "_test",
+            resources = "small",
+            size = "small",
+            timeout = "short",
+            config = ":" + cfg + "_cfg",
+            expect_violation = "Invariant %s is violated" % prop,
+            spec = "known_bugs/%s.tla" % module,
+            srcs = srcs,
+        )
 
 def _result(name, results, survey):
     if survey:

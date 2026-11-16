@@ -195,6 +195,23 @@ AtimePolicy(e) ==
     ELSE DesignOf("dcfs-direct", "mark", "normal", "computed", "trust")
 ASSUME Policy => \A e \in Envs : Sensible(PolicyOf(e))
 
+\* What the designs do right, each replaced by a known bug's configuration
+\* (known_bugs/atime_matrix_*.tla, "<- Off"):
+\* the sync point makes the cache's rows durable (its steps 1 and 5)
+\* around applying their pending atimes to the backing,
+SyncDurable == TRUE
+\* the "dcfs" writers' record sets the row's atime as well as its pending
+\* one,
+RecordsRow == TRUE
+\* the sync point applies a pending atime to the backing,
+SyncApplies == TRUE
+\* it keeps a held file's mark (the kernel may stamp it again),
+SyncKeepsHeldMark == TRUE
+\* "dcfs-direct" opens its own file O_NOATIME,
+DirectNoatime == TRUE
+\* and dcfs computes no atime under a noatime mount.
+HonoursNoatime == TRUE
+
 VARIABLES
     fine,     \* the environment inside the cell, chosen in Init: X is a
               \* directory (dir), the mount has nodiratime, X has
@@ -280,7 +297,8 @@ KStamps(isPt) ==
 \* the application's O_NOATIME (FUSE_OPEN's flags carry it:
 \* fuse_send_open), nodiratime; not FS_NOATIME_FL, which it does not read.
 MayStamp ==
-    /\ seen.mode # "noatime" /\ ~fine.appNoatime
+    /\ seen.mode # "noatime" \/ ~HonoursNoatime
+    /\ ~fine.appNoatime
     /\ ~(fine.dir /\ fine.nodiratime)
 \* The stamp dcfs computes, by its row's atime and ctime (cfresh).
 DStamps == MayStamp /\ (seen.mode = "strictatime" \/ ~cfresh)
@@ -322,7 +340,7 @@ DcfsRecords(t, sees, opens) ==
         touch == sees /\ ~opens /\ d.writer = "kernel" /\ fine.dir
                  /\ DStamps /\ ca # U
         c2 == CASE kRecord /\ d.record = "unknown" -> U
-                [] dRecord \/ touch -> t
+                [] (dRecord /\ RecordsRow) \/ touch -> t
                 [] OTHER -> ca
         m2 == mk \/ (kRecord /\ d.record = "mark")
         p2 == IF dRecord THEN t ELSE pd
@@ -345,7 +363,7 @@ OpenRead ==
         isPt == Des.writer # "dcfs-direct"
     IN /\ ~fine.dir /\ held = 0 /\ now < MaxAccess
        /\ now' = t /\ held' = 1 /\ pt' = isPt /\ ic' = TRUE
-       /\ KernelStamp(KStamps(isPt), t)
+       /\ KernelStamp(KStamps(isPt \/ ~DirectNoatime), t)
        /\ DcfsRecords(t, TRUE, TRUE)
        /\ Disk(~ic, FALSE, FALSE)
        /\ UNCHANGED <<fine, env, seen, bd, mut, mutDone, crashed, waits, clk,
@@ -356,7 +374,7 @@ ReadMore ==
     LET t == now + 1
     IN /\ held = 1 /\ now < MaxAccess
        /\ now' = t
-       /\ KernelStamp(KStamps(pt), t)
+       /\ KernelStamp(KStamps(pt \/ ~DirectNoatime), t)
        /\ DcfsRecords(t, ~pt, FALSE)
        /\ UNCHANGED <<fine, env, seen, bd, ic, held, pt, mut, mutDone, crashed,
                       dev, waits, nspins, xspins, clk, remounted>>
@@ -422,25 +440,27 @@ WritebackAtClock == Phase = "any" \/ clk = 0
 \* mutation's, not the atimes'.
 SyncPoint(byMut) ==
     LET apply == pd # N
+        applied == apply /\ SyncApplies
         stat == mk /\ held = 0
         reach == apply \/ stat
         readIO == reach /\ held = 0 /\ ~ic
-        ba2 == IF apply THEN pd ELSE ba
-        kd2 == IF apply THEN "full" ELSE kd
+        ba2 == IF applied THEN pd ELSE ba
+        kd2 == IF applied THEN "full" ELSE kd
         barrier == byMut \/ Regime = "ext4" \/ kd2 # "clean"
     IN /\ ba' = ba2 /\ bd' = ba2 /\ kd' = "clean"
        /\ fresh' = (fresh /\ ~apply) /\ cfresh' = (cfresh /\ ~apply)
        /\ ic' = (ic \/ reach)
        /\ ca' = IF stat THEN ba2 ELSE ca
-       /\ mk' = (mk /\ ~stat) /\ pd' = N /\ mut' = FALSE
-       /\ Durable(ca', mk', N)
+       /\ mk' = (mk /\ ~stat /\ SyncKeepsHeldMark) /\ pd' = N /\ mut' = FALSE
+       /\ IF SyncDurable THEN Durable(ca', mk', N)
+          ELSE UNCHANGED <<dca, dmk, dpd>>
        /\ waits' = 0
        \* the durable point after ClearDirty, and the "dcfs" writers'
        \* write-ahead one (1)
        /\ fs' = CASE byMut -> fs
                   [] Des.writer = "kernel" -> Sat(fs + 1)
                   [] OTHER -> Sat(fs + 2)
-       /\ odd' = IF apply /\ pd < ba THEN odd \cup {"backward"} ELSE odd
+       /\ odd' = IF applied /\ pd < ba THEN odd \cup {"backward"} ELSE odd
        /\ Disk(readIO \/ barrier, ~byMut, ~byMut)
        /\ IF Phase # "any" /\ apply /\ TLCGet(20) = 0
           THEN TLCSet(20, 1) /\ PrintT(<<"reached", "applied", Phase>>)
