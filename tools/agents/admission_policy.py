@@ -122,21 +122,28 @@ def queued_turns(sessions, pools_of_model, measurements, now, rank_of,
 
 
 def blocked_launches(records, pools_of_model, blocking, measurements, now,
-                     rank_of):
+                     rank_of, claim_seconds=0):
     """The deferred launches `records` that a model mark blocks until a
     named time, as committed work from that time on (F971, Main 514): one
     item per pool of each blocked entry, priced at the measured maximum
     of a job there, not before the mark's `until`. `blocking(entry, now,
     deciding)` is model_chain.Availability.blocking. A mark until cleared
     or an unmeasured cost is no evidence that the work spends the pool
-    before its reset, so it holds nothing. The rank is the best of the
-    launcher's work claims, else `rank_of(record)`, its launcher class."""
+    before its reset, so it holds nothing; nor does a record a sweep is
+    relaunching (tried within `claim_seconds`), whose run is the job
+    being judged. The rank is the best of the launcher's live work
+    claims (inherited), else `rank_of(record)`, its launcher class."""
     result = []
     for rec in records:
+        tried = rec.get("tried_at")
+        if (reservations.points(tried)
+                and now.timestamp() - tried < claim_seconds):
+            continue
         argv = rec.get("argv") or []
         work = read_claims((rec.get("env") or {}).get(
             "DCFS_WORK_CLAIMS") or "[]")
-        rank = (min(claim["priority"] for claim in work) if work
+        _, _, live = inherited({"work_claims": work}, now)
+        rank = (min(claim["priority"] for claim in live) if live
                 else rank_of(rec))
         for entry in rec.get("entries") or ():
             mark = blocking(entry, now, "--deciding-review" in argv)
@@ -154,7 +161,7 @@ def blocked_launches(records, pools_of_model, blocking, measurements, now,
                     "not_before": mark[1]["until"], "work_priority": rank,
                     "cost_bound_points": sample["points"],
                     "service_seconds": seconds,
-                    "eligible_pools": [pool["name"]], "work_claims": work,
+                    "eligible_pools": [pool["name"]], "work_claims": live,
                     "cost_source": sample["source"]})
     return result
 

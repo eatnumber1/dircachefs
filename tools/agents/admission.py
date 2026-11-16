@@ -1610,7 +1610,8 @@ def _blocked_launches(args, pools, job, now):
         lambda model: pools_of(model, pools),
         lambda entry, at, deciding: marks.blocking(
             mark_entry(entry), at, deciding=deciding),
-        job.get("cost_measurements"), now, deferred_launch.launcher_class)
+        job.get("cost_measurements"), now, deferred_launch.launcher_class,
+        claim_seconds=deferred_launch.CLAIM_SECONDS)
 
 
 def _judged_pools(args, pools, now, stderr):

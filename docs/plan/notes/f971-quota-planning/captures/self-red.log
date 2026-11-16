@@ -1,0 +1,61 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=streamed --nocache_test_results //tools/agents:admission_reservations_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-16T02:29:02Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+........................................F........................F..........................
+======================================================================
+FAIL: test_a_record_being_relaunched_is_no_demand_against_itself (__main__.ReservationTest.test_a_record_being_relaunched_is_no_demand_against_itself)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5067/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 186, in test_a_record_being_relaunched_is_no_demand_against_itself
+    self.assertEqual((status, why), (0, ""))
+AssertionError: Tuples differ: (1, 'admission: preferred spend before exp[480 chars]}\n') != (0, '')
+
+First differing element 0:
+1
+0
+
++ (0, '')
+- (1,
+-  'admission: preferred spend before expiry: {"available_points": 3.0, '
+-  '"committed_points": 2, "displaced_by": "lower", "displacement": "quota", '
+-  '"expires_at": "2026-11-14T13:00:00+00:00", "pool": "one", "preferred": '
+-  '[{"ends_at": "2026-11-14T12:11:00+00:00", "expires_at": '
+-  '"2026-11-14T13:00:00+00:00", "id": "deferred:dl-1-blocked", "not_before": '
+-  '"2026-11-14T12:10:00+00:00", "points": 2, "priority": 1, "service_seconds": '
+-  '60, "starts_at": "2026-11-14T12:10:00+00:00", "work_claims": [{"owner": '
+-  '"worker", "priority": 1}]}]}\n')
+
+======================================================================
+FAIL: test_blocked_work_is_ranked_by_its_live_claims_only (__main__.ReservationTest.test_blocked_work_is_ranked_by_its_live_claims_only)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5067/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 195, in test_blocked_work_is_ranked_by_its_live_claims_only
+    self.assertEqual((status, why), (0, ""))
+AssertionError: Tuples differ: (1, 'admission: preferred spend before exp[446 chars]}\n') != (0, '')
+
+First differing element 0:
+1
+0
+
++ (0, '')
+- (1,
+-  'admission: preferred spend before expiry: {"available_points": 3.0, '
+-  '"committed_points": 2, "displaced_by": "lower", "displacement": "quota", '
+-  '"expires_at": "2026-11-14T13:00:00+00:00", "pool": "one", "preferred": '
+-  '[{"ends_at": "2026-11-14T12:11:00+00:00", "expires_at": '
+-  '"2026-11-14T13:00:00+00:00", "id": "deferred:dl-1-blocked", "not_before": '
+-  '"2026-11-14T12:10:00+00:00", "points": 2, "priority": 1, "service_seconds": '
+-  '60, "starts_at": "2026-11-14T12:10:00+00:00", "work_claims": []}]}\n')
+
+----------------------------------------------------------------------
+Ran 92 tests in 1.189s
+
+FAILED (failures=2)
+FAIL: //tools/agents:admission_reservations_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log)
+//tools/agents:admission_reservations_test                               FAILED in 1.7s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
