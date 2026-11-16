@@ -1,0 +1,269 @@
+# SPDX-License-Identifier: MIT
+"""The access-time matrix's configurations (step 25.28g, part B).
+
+Every design of atime_matrix.tla (atime_designs) in every cell of the
+backing mount's options (ATIME_CELLS) is one generated configuration and
+one tlc_test, atime_<design>_<cell>_test. ATIME_RESULTS (atime_results.bzl)
+holds what TLC printed for each: the properties it found violated, each
+counter's maximum and the distinct states. The test checks the properties
+expected to hold as invariants, each maximum as a bound, and every printed
+line through expect_output, so a change in any result fails it. A pair with
+no recorded result fails the build: none is dropped.
+"""
+
+load("//third_party/tlaplus:tlc.bzl", "tlc_test")
+
+# The properties atime_matrix.tla's Observe records, in its order.
+PROPERTIES = [
+    "CleanNotBehind",
+    "CrashSafe",
+    "NoAtimeOnlySpinup",
+    "NoAtimeSpinupBeforeExpiry",
+    "AtimeEventuallyKnown",
+    "BackingAgrees",
+    "KernelFlagsKept",
+    "NoBackwardAtime",
+]
+
+# The counters, in the order of a result's maxima.
+COUNTERS = ["fsyncs", "spins", "waits", "held"]
+
+# The bounds a survey run checks: the model's saturation (SatMax).
+SURVEY_BOUNDS = (6, 6, 6, 1)
+
+_SOURCE_SHORT = {
+    "none": "none",
+    "fstat-release": "fstat",
+    "computed": "computed",
+}
+
+def atime_designs():
+    """Returns {name: (writer, record, dur, source, recovery)}.
+
+    The combinations atime_matrix.tla's Sensible admits: the kernel's
+    writer with each record, durability, source and recovery (a "none"
+    record only at normal durability); the "dcfs" writers with their
+    pending row, at either durability.
+    """
+    designs = {}
+    for record in ["none", "mark", "unknown"]:
+        durs = ["normal"] if record == "none" else ["normal", "sync"]
+        for dur in durs:
+            for source in ["none", "fstat-release"]:
+                for recovery in ["trust", "forget"]:
+                    name = "kernel_%s_%s_%s_%s" % (
+                        record,
+                        dur,
+                        _SOURCE_SHORT[source],
+                        recovery,
+                    )
+                    designs[name] = ("kernel", record, dur, source, recovery)
+    for writer in ["dcfs", "dcfs-direct"]:
+        for dur in ["normal", "sync"]:
+            name = "%s_%s" % (writer.replace("-", "_"), dur)
+            designs[name] = (writer, "mark", dur, "computed", "trust")
+    return designs
+
+# The cells: {name: (mode, regime, lazytime)}. Lazytime's cells are run
+# for every design: no design passes every cell without it, so none could
+# be picked by that. Noatime has no lazytime cell: with no stamp, nothing
+# is time-dirty, and lazytime changes nothing.
+ATIME_CELLS = {
+    "%s_%s" % (mode, regime): (mode, regime, False)
+    for mode in ["noatime", "relatime", "strictatime"]
+    for regime in ["ext4", "xfs", "btrfs"]
+}
+
+ATIME_CELLS.update({
+    "%s_%s_lazy" % (mode, regime): (mode, regime, True)
+    for mode in ["relatime", "strictatime"]
+    for regime in ["ext4", "xfs", "btrfs"]
+})
+
+def _quote(line):
+    return "'" + line.replace("'", "'\\''") + "'"
+
+def atime_cfg_lines(
+        design,
+        cell,
+        phase = "any",
+        policy = False,
+        invariants = [],
+        bounds = SURVEY_BOUNDS):
+    """Returns the lines of one configuration of atime_matrix.tla.
+
+    Args:
+      design: (writer, record, dur, source, recovery).
+      cell: (mode, regime, lazytime).
+      phase: the sync point's phase, "any" for every interleaving.
+      policy: whether this is the policy run.
+      invariants: the properties the run checks, besides TypeOK, Observe
+        and the bounds.
+      bounds: the counters' bounds, in COUNTERS' order.
+
+    Returns:
+      The configuration's lines.
+    """
+    writer, record, dur, source, recovery = design
+    mode, regime, lazy = cell
+    return [
+        "CONSTANTS",
+        "    Writer = \"%s\"" % writer,
+        "    OpenRecord = \"%s\"" % record,
+        "    OpenDur = \"%s\"" % dur,
+        "    Source = \"%s\"" % source,
+        "    RecAtime = \"%s\"" % recovery,
+        "    Mode = \"%s\"" % mode,
+        "    Regime = \"%s\"" % regime,
+        "    Lazy = %s" % ("TRUE" if lazy else "FALSE"),
+        "    Phase = \"%s\"" % phase,
+        "    Policy = %s" % ("TRUE" if policy else "FALSE"),
+        "    MaxFsyncs = %d" % bounds[0],
+        "    MaxSpins = %d" % bounds[1],
+        "    MaxWaits = %d" % bounds[2],
+        "    MaxHeld = %d" % bounds[3],
+    ] + (["    PolicyOf <- AtimePolicy"] if policy else []) + [
+        "INIT Init",
+        "NEXT Next",
+        "CHECK_DEADLOCK FALSE",
+        "INVARIANTS",
+        "    TypeOK",
+        "    Observe",
+        "    FsyncsBounded",
+        "    SpinsBounded",
+        "    HeldBounded",
+    ] + ["    " + name for name in invariants]
+
+def atime_cfg(name, lines):
+    """Declares a genrule writing the configuration `lines` to name.cfg."""
+    native.genrule(
+        name = name + "_cfg",
+        outs = [name + ".cfg"],
+        cmd = "printf '%%s\\n' %s >$@" % " ".join([
+            _quote(line)
+            for line in lines
+        ]),
+    )
+
+def expected_lines(violated, maxima):
+    """Returns the lines TLC must print for a recorded result."""
+    return [
+        "<<\"violated\", \"%s\">>" % prop
+        for prop in violated
+    ] + [
+        "<<\"max\", \"%s\", %d>>" % (COUNTERS[i], maxima[i])
+        for i in range(len(COUNTERS))
+        if maxima[i] > 0
+    ]
+
+def atime_run(name, spec, design, cell, result, phase = "any", policy = False):
+    """Declares one configuration and its tlc_test.
+
+    Args:
+      name: the test's name, without "_test".
+      spec: the module.
+      design: (writer, record, dur, source, recovery).
+      cell: (mode, regime, lazytime).
+      result: None for a survey run (every property only recorded, the
+        bounds the model's saturation), or (violated, maxima, states,
+        reached): the properties TLC found violated, the counters'
+        maxima in COUNTERS' order, the distinct states (the resource
+        class: "small" under 100,000) and the lines a reach witness
+        printed.
+      phase: the sync point's phase.
+      policy: whether this is the policy run.
+    """
+    if result == None:
+        lines = atime_cfg_lines(design, cell, phase, policy)
+        output = []
+        states = 0
+    else:
+        violated, maxima, states, reached = result
+        for prop in violated:
+            if prop not in PROPERTIES:
+                fail("%s: no property %s" % (name, prop))
+        holding = [prop for prop in PROPERTIES if prop not in violated]
+        bounds = (maxima[0], maxima[1], maxima[2], maxima[3])
+        lines = atime_cfg_lines(design, cell, phase, policy, holding, bounds)
+        output = expected_lines(violated, maxima) + reached
+    atime_cfg(name, lines)
+    tlc_test(
+        name = name + "_test",
+        resources = "small" if states < 100000 else "default",
+        workers = 1,
+        size = "small",
+        timeout = "moderate",
+        config = ":" + name + "_cfg",
+        spec = spec,
+        expect_output = output,
+    )
+
+# The other runs: {name: (design, cell, phase, policy)}.
+#  - The sync point's phase against the kernel's writeback, for the "dcfs"
+#    writers, in the cell where every read stamps: each prints that a
+#    pending atime was applied at that phase (its reach witness).
+#  - The policy (atime_matrix.tla's AtimePolicy), from a noatime mount and
+#    from a strictatime one, remounted once to any other options; the
+#    design constants are the start's (Policy ignores them).
+ATIME_EXTRA = {
+    "atime_phase_%s_%s" % (design, phase): (
+        design,
+        "strictatime_ext4",
+        phase,
+        False,
+    )
+    for design in ["dcfs_normal", "dcfs_direct_normal"]
+    for phase in ["0", "90", "delayed"]
+}
+
+ATIME_EXTRA.update({
+    "atime_policy_from_noatime_%s" % regime: (
+        "kernel_mark_normal_fstat_trust",
+        "noatime_" + regime,
+        "any",
+        True,
+    )
+    for regime in ["ext4", "xfs"]
+})
+
+ATIME_EXTRA.update({
+    "atime_policy_from_strictatime_%s" % regime: (
+        "dcfs_direct_normal",
+        "strictatime_" + regime,
+        "any",
+        True,
+    )
+    for regime in ["ext4", "xfs"]
+})
+
+def _result(name, results, survey):
+    if survey:
+        return None
+    if name not in results:
+        fail("%s: no recorded result (atime_results.bzl)" % name)
+    return results[name]
+
+def atime_matrix(spec, results, survey = False):
+    """Declares a test for every design in every cell, and ATIME_EXTRA's.
+
+    Args:
+      spec: the module (atime_matrix.tla).
+      results: {test name without "_test": result} (atime_run's).
+      survey: run every pair as a survey (no result needed).
+    """
+    designs = atime_designs()
+    for design_name, design in designs.items():
+        for cell_name, cell in ATIME_CELLS.items():
+            name = "atime_%s_%s" % (design_name, cell_name)
+            result = _result(name, results, survey)
+            atime_run(name, spec, design, cell, result)
+    for name, (design_name, cell_name, phase, policy) in ATIME_EXTRA.items():
+        atime_run(
+            name,
+            spec,
+            designs[design_name],
+            ATIME_CELLS[cell_name],
+            _result(name, results, survey),
+            phase,
+            policy,
+        )

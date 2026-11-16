@@ -9,6 +9,8 @@
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//third_party/tlaplus:tlc.bzl", "tlc_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load(":atime_matrix.bzl", "atime_matrix")
+load(":atime_results.bzl", "ATIME_RESULTS")
 load(":combined.bzl", "combined_tests")
 load(":tlc_classes.bzl", "tlc_class")
 
@@ -1563,6 +1565,13 @@ tlc_test(
     expect_violation = "Invariant ColdMixUnreached is violated",
     spec = "spinup.tla",
     srcs = MODEL,
+)
+
+# The access-time designs in each cell of the backing mount's options
+# (atime_matrix.tla, atime_matrix.bzl; README.md, "The access-time matrix").
+atime_matrix(
+    spec = "atime_matrix.tla",
+    results = ATIME_RESULTS,
 )
 
 # Item 4, the access-time design question for russ (MC_spinup_choice_*.cfg):
