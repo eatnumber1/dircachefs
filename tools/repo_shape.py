@@ -118,11 +118,13 @@ Each function takes the root of a source tree and returns a list of problems
   include/linux, include/uapi, include/trace, include/net,
   include/asm-generic, or Documentation/*.rst) in prose, in a comment, in
   a Python docstring or in a TLA+ comment (a nested one ends at the first
-  `*)`) carries no `:line` (it cites `path:symbol`; russ, 2026-11-16), and
-  a path on a developer's machine into the kernel tree is never a citation
-  (docs/rules/style/kernel-citation-form.md), except those counted in
-  tools/repo_shape_kernel_citations.txt, a list that only shrinks. lib/ and
-  tools/ are not kernel paths on purpose: they are libfuse's lib/ and this
+  `*)`) is not followed by a `:line` or a range, and a path on a
+  developer's machine into the kernel tree is never a citation, as
+  docs/rules/style/kernel-citation-form.md says, except those counted in
+  tools/repo_shape_kernel_citations.txt, a list that only shrinks. A line
+  citation whose next version, on its line or the next, is `QEMU vX.Y` is
+  QEMU's (QEMU has block/ and net/ too) and passes. lib/ and tools/ are
+  not kernel paths on purpose: they are libfuse's lib/ and this
   repository's tools/. It does not check the symbol or the kernel version;
   a reviewer does;
 - explicit_test_tier: every test target of a BUILD file, and every named
@@ -2052,19 +2054,21 @@ COMMENT_BLOCKS_LIST = ("tools", "repo_shape_comment_blocks.txt")
 FIRST_PERSON_LIST = ("tools", "repo_shape_first_person.txt")
 STEP_NUMBER_RE = re.compile(r"\b[Ss]teps?\s+\d+\.\d+[a-z]?\b")
 MAX_COMMENT_BLOCK = 10
-# A comment that lists kernel citations (path:line) may run longer, when most
-# of its lines hold one (docs/style.md 1.9).
+# A comment that lists citations (a path:line, or a kernel path:symbol) may
+# run longer, when most of its lines hold one (docs/style.md 1.9).
 MAX_CITATION_BLOCK = 20
-CITATION_RE = re.compile(r"[\w./-]+\.[a-z]+:\d+")
-# The top-level directories of the kernel tree. QEMU also has block/ and net/,
-# so a citation of QEMU source reads as a kernel one; it is cited at its pin
-# with a line, as the rule says, so only an unlined one is reported.
+# The top-level directories of the kernel tree. QEMU also has block/, net/
+# and crypto/, so a citation of QEMU source reads as a kernel one; QEMU is
+# cited at its tag with a line (docs/rules/style/cite-by-symbol.md), so a
+# line citation pinned at a QEMU version is not reported.
 KERNEL_SUBTREES = (r"(?:fs|mm|kernel|include/linux|include/uapi|net|ipc|"
                    r"security|block|arch|drivers|io_uring|init|crypto|virt|"
                    r"include/trace|include/net|include/asm-generic)")
 KERNEL_PATH_RE = re.compile(
     r"(?<![\w/.-])(?:" + KERNEL_SUBTREES + r"/[A-Za-z0-9_./+-]*[A-Za-z0-9_]"
     r"\.[ch]|Documentation/[A-Za-z0-9_./+-]*[A-Za-z0-9_]\.rst)\b")
+CITATION_RE = re.compile(r"[\w./-]+\.[a-z]+:\d+|(?:" +
+                         KERNEL_PATH_RE.pattern + r"):[A-Za-z_]")
 # Where a developer keeps the kernel tree: `linux` as a whole path segment.
 HOST_ROOT = (r"(?:(?:~|\$HOME|/home/[a-z0-9_-]+)/(?:[\w.-]+/)*linux|"
              r"/usr/src/linux)(?:-[0-9][\w.]*)?(?![\w.-])")
@@ -2074,6 +2078,8 @@ HOST_CITATION_RE = re.compile(
     HOST_ROOT + r"/(?:" + KERNEL_SUBTREES + r"|Documentation)/")
 HOST_ROOT_RE = re.compile(HOST_ROOT)
 LINE_NUMBER_RE = re.compile(r":\d+")
+# A version a citation is pinned at; group 1 is set when it is QEMU's.
+PIN_VERSION_RE = re.compile(r"(QEMU\W{0,3})?\bv\d+\.\d+")
 # `I` and `we`, `our` and `us` as whole words; not I/O, I-node or us-ascii.
 FIRST_PERSON_RE = re.compile(r"\b(?:I|[Ww]e|[Oo]ur|[Uu]s)\b(?![/-])")
 CODE_SPAN_RE = re.compile(r"(`+)(?!`).+?(?<!`)\1(?!`)", re.DOTALL)
@@ -2252,15 +2258,21 @@ def citation_files(root, tracked):
         p not in exempt)
 
 
-def citation_problem_line(line):
+def citation_problem_line(line, after=""):
     """Whether `line` holds a kernel path with a line number (or a range), or
-    a path on a developer's machine cited into the kernel tree."""
+    a path on a developer's machine cited into the kernel tree. A line
+    citation is QEMU's, and allowed, when the first version after it, on
+    its line or in `after` (the next line), is written `QEMU vX.Y`."""
     if HOST_CITATION_RE.search(line):
         return True
     host = HOST_ROOT_RE.search(line)
     for match in KERNEL_PATH_RE.finditer(line):
-        if host or LINE_NUMBER_RE.match(line, match.end()):
+        if host:
             return True
+        if LINE_NUMBER_RE.match(line, match.end()):
+            version = PIN_VERSION_RE.search(line[match.end():] + " " + after)
+            if not (version and version.group(1)):
+                return True
     return False
 
 
@@ -2327,15 +2339,18 @@ def count_citation_problems(path, text):
     host path cited into the kernel tree."""
     if text.startswith(GENERATED_MARKER):
         return 0
-    return len({number for number, line in prose_lines(path, text)
-                if citation_problem_line(line)})
+    lines = prose_lines(path, text)
+    by_number = dict(lines)
+    return len({number for number, line in lines
+                if citation_problem_line(line,
+                                         by_number.get(number + 1, ""))})
 
 
 def kernel_citation_form(root, tracked=None):
-    """A kernel path in prose, a comment or a docstring carries no `:line`
-    (it cites `path:symbol`), and a developer's path into the kernel tree is
-    no citation (docs/rules/style/kernel-citation-form.md); the symbol and
-    the kernel version are not checked. The known lines are counted per file in
+    """A kernel path in prose, a comment or a docstring is not followed by
+    a `:line`, and a developer's path into the kernel tree is no citation
+    (docs/rules/style/kernel-citation-form.md); the symbol and the kernel
+    version are not checked. The known lines are counted per file in
     tools/repo_shape_kernel_citations.txt (a list that only shrinks). The
     bytes are read, so a file that is not UTF-8 is read too. A file that
     starts with the marker of a generated page is skipped: its rule files

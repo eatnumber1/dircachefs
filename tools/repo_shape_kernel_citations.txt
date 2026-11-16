@@ -1,9 +1,9 @@
-# Files with lines that contain a kernel citation by line (or a range) or a
-# path on a developer's machine (docs/style.md, rule-kernel-citation-form;
-# russ, 2026-11-16: kernel version + path:symbol, no line).
-# tools/repo_shape.py: a file may have no more than its count here, and the
-# count must equal the file's (the list only shrinks: a citation converts
-# when its file is touched). FORMAT: path count
+# Files with lines that cite the kernel by line (path:LINE or a range) or
+# by a path on a developer's machine (rule-kernel-citation-form). This is
+# the baseline of 2026-11-16, when kernel citations became path:symbol: it
+# was written whole then, and from here it only shrinks. tools/repo_shape.py:
+# a file may have no more than its count here, and the count must equal the
+# file's. FORMAT: path count
 README.md 9
 bench/dm_delay.cc 4
 dcfs/backing.cc 12
@@ -54,7 +54,7 @@ docs/plan/notes/p6-s7-evidence-2026-11-02.md 3
 docs/plan/notes/passthrough-write-cost-17.2c.md 3
 docs/plan/notes/site-decider-2026-10-24.md 1
 docs/plan/notes/sync-point-cost-2026-11-10.md 20
-docs/plan/notes/sync-point-counts-2026-11-07.md 377
+docs/plan/notes/sync-point-counts-2026-11-07.md 373
 docs/plan/phases/11-crash-stress-failure-testing.md 1
 docs/plan/phases/12-formal-model-and-trace-validation.md 13
 docs/plan/phases/17-xfstests-subset.md 8

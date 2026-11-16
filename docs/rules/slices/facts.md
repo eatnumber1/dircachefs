@@ -28,8 +28,8 @@ file:function instead? Up to you." Main decided:
    cited line goes stale at the next merge.
 2. An external source at an exact immutable pin (libfuse fuse-3.18.2, QEMU at
    a tag) keeps `path:line` and the version. A kernel citation is the
-   version read and `path:symbol`, with no line (russ, 2026-11-16: "It is
-   kernel-version + file:function."): `fs/ext4/namei.c:ext4_rename` (Linux
+   version read and `path:symbol`, with no line (russ, 2026-11-16, relayed
+   by Brooks: "It is kernel-version + file:function."): `fs/ext4/namei.c:ext4_rename` (Linux
    v6.18.59); see [how to cite the
    kernel](/docs/rules/style/kernel-citation-form.md).
 3. A review finding and a report describe one commit, so they keep `file:line`.

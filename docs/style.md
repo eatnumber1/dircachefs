@@ -1595,14 +1595,21 @@ the obvious what or how." Apply the core principles:
   developer's machine.** russ, 2026-10-17: "Yes."; and 2026-11-16, relayed by
   Brooks: "Remember that we are moving away from line number citations, since
   that creates reviewer churn. It is kernel-version + file:function." The
-  version is the exact release read, not a series. A line moves with every
-  patch release and a reviewer must re-find it, while the symbol stays put
-  (as for this repository: [cite by
-  symbol](/docs/rules/style/cite-by-symbol.md)). Existing line citations
-  convert as the files that hold them are touched, not in a sweep; repo_shape
-  counts them in `tools/repo_shape_kernel_citations.txt`, a list that only
-  shrinks. A review finding and a report describe one tree and keep
-  `file:line`.
+  version is the exact release read, not a series.
+
+  Only a line is wrong: a bare kernel path is allowed (russ, 2026-11-16,
+  relayed by Brooks: "B. Only line numbers are wrong. A bare path is
+  allowed."). `tools/repo_shape.py` reports a kernel path followed by
+  `:LINE` or a range, and nothing else of the form; a citation that backs a
+  claim about behaviour names the function and the version, which the
+  reviewer judges.
+
+  How to apply (Brooks's reading, 2026-11-16, not russ's words): a line
+  citation you edit, or one in a comment or paragraph you rewrite, is
+  converted; the rest stay until then, counted in
+  `tools/repo_shape_kernel_citations.txt`, a list that only shrinks. A review
+  finding or a report keeps `file:line` ([cite by
+  symbol](/docs/rules/style/cite-by-symbol.md) item 3).
 
 **Durable text that cites this repository cites a path and a symbol, never a
 line number.** russ, 2026-11-01: "Is the file:line citation requirement
@@ -1617,8 +1624,8 @@ file:function instead? Up to you." Main decided:
    cited line goes stale at the next merge.
 2. An external source at an exact immutable pin (libfuse fuse-3.18.2, QEMU at
    a tag) keeps `path:line` and the version. A kernel citation is the
-   version read and `path:symbol`, with no line (russ, 2026-11-16: "It is
-   kernel-version + file:function."): `fs/ext4/namei.c:ext4_rename` (Linux
+   version read and `path:symbol`, with no line (russ, 2026-11-16, relayed
+   by Brooks: "It is kernel-version + file:function."): `fs/ext4/namei.c:ext4_rename` (Linux
    v6.18.59); see [how to cite the
    kernel](/docs/rules/style/kernel-citation-form.md).
 3. A review finding and a report describe one commit, so they keep `file:line`.
@@ -1640,7 +1647,7 @@ files that hold them are touched, not in a sweep.
   17.6 style review).
   `tools/repo_shape.py` refuses a comment block of more than ten lines
   directly above code (more than 20 when most of its lines hold a
-  `path:line` citation; a line-1 `#!` line and an `SPDX-License-Identifier`
+  `path:line` citation or a kernel `path:symbol` one; a line-1 `#!` line and an `SPDX-License-Identifier`
   line do not count), except the blocks counted in
   `tools/repo_shape_comment_blocks.txt`, a list that only shrinks. It reads
   the comments of `.c`, `.cc`, `.h`, `.py`, `.sh` and `.bzl` files and BUILD
@@ -2065,8 +2072,8 @@ necessary, but if you think one is necessary, come to me."
   kernel-invariant properties like this? (it's where O_DIRECT and inotify are
   tested)"). A cited kernel invariant that lets dcfs skip work or decide a
   result is pinned by a native `kernel_facts_test` case citing the kernel
-  `path:line` and the symbol at the version read (Linux v7.3-rc7; see
-  [cite by symbol](/docs/rules/style/cite-by-symbol.md)). The weekly job
+  `path:symbol` at the version read (Linux v7.3-rc7; see [how to cite the
+  kernel](/docs/rules/style/kernel-citation-form.md)). The weekly job
   (`rule-kernel-facts-weekly`) runs these, so a kernel change surfaces there.
   Step 25.46 audits the existing reliances.
 - **A test's verdict does not depend on host load or speed** (russ,
