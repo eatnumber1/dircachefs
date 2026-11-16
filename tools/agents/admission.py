@@ -107,6 +107,9 @@ MEASURE_SPAN = datetime.timedelta(days=7)
 # Where `measure` last stopped in each of Main's transcripts (Main 469),
 # beside its --out.
 MAIN_OFFSETS = "main_transcript_offsets.json"
+# Beside the measurements too: each coordinator turn log's saved offset and
+# the events before it (F1000), one file per log.
+TURN_LOG_OFFSETS = "turn_log_offsets"
 PACED_KINDS = ("weekly", "monthly", "daily")
 DEFAULT_TARGET = 95
 # The names the claude backend takes besides claude-* ids (foreman.py,
@@ -794,13 +797,15 @@ def seed_ramps(pools, seeded):
             for pool in pools]
 
 
-def turn_logs(sessions, pools, now):
+def turn_logs(sessions, pools, now, cache_dir=None):
     """The logged reads of coordinator sessions in the
     directory `sessions` over the last MEASURE_SPAN, by pool of each
     session's model: {pool: {session: [(seconds, "start"|"finish", cached
     reads)]}}, admission_reservations.measure's input. Claude result usage
     has no timestamp: only a complete pair of dcfs_turn stamps can place it
-    in a meter interval (Main 381). Unstamped Claude logs remain unpriced."""
+    in a meter interval (Main 381). Unstamped Claude logs remain unpriced.
+    Each log is read through funding.read_turn_log, from `cache_dir` if
+    given (F1000)."""
     since = (now - MEASURE_SPAN).timestamp()
     logs = {}
     for name in sorted(os.listdir(sessions)):
@@ -816,42 +821,64 @@ def turn_logs(sessions, pools, now):
                 or session.get("backend") not in ("opencode", "claude")
                 or not isinstance(session.get("model"), str)):
             continue
-        events = []
         try:
-            with open(state + ".turns.jsonl", encoding="utf-8",
-                      errors="replace") as stream:
-                if session["backend"] == "claude":
-                    events = claude_turn_events(stream, since)
-                else:
-                    for line in stream:
-                        event = step_event(line, since)
-                        if event is not None:
-                            events.append(event)
+            logged = funding.read_turn_log(state + ".turns.jsonl",
+                                           cache_dir)["events"]
         except OSError:
             continue
+        if session["backend"] == "claude":
+            events = claude_turn_events(logged, since)
+        else:
+            events = [event for event in (step_event(item, since)
+                                          for item in logged)
+                      if event is not None]
         label = name[:-len(admission_policy.SESSION_SUFFIX)]
         for pool in pools_of(session["model"], pools):
             logs.setdefault(pool["name"], {})[label] = events
     return logs
 
 
-def claude_turn_events(lines, since):
+def read_ahead(sessions, main_transcripts, out, now):
+    """Reads what grew in the coordinator turn logs of `sessions` and in
+    Main's transcripts into the offsets kept beside the measurements `out`,
+    as measure does, and measures nothing (F1000): the dashboard refresh
+    calls it before it takes the dashboard lock, so the measure it runs
+    under the lock reads only what grew since. Each cache file is replaced
+    whole, so a reader beside it sees an old or a new one. What cannot be
+    read is left to measure, which says so."""
+    directory = os.path.dirname(os.path.abspath(out))
+    try:
+        names = sorted(os.listdir(sessions))
+    except OSError:
+        names = []
+    for name in names:
+        if name.endswith(admission_policy.SESSION_SUFFIX):
+            try:
+                funding.read_turn_log(
+                    os.path.join(sessions, name + ".turns.jsonl"),
+                    os.path.join(directory, TURN_LOG_OFFSETS))
+            except OSError:
+                pass
+    if main_transcripts:
+        try:
+            funding.read_main(main_transcripts, now - MEASURE_SPAN, now,
+                              state=os.path.join(directory, MAIN_OFFSETS))
+        except OSError:
+            pass
+
+
+def claude_turn_events(logged, since):
     """Place result cache reads at completed turns' end, never at file mtime.
 
-    The result's usage totals the request usage; assistant message usage is
+    `logged` is the turn log's events (funding.read_turn_log). The result's
+    usage totals the request usage; assistant message usage is
     deliberately not added again. Missing end stamps cannot prove completion
     or a service envelope, so they yield no measurement.
     """
     events = []
     started = None
     reads = 0
-    for line in lines:
-        try:
-            event = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(event, dict):
-            continue
+    for event in logged:
         if event.get("type") == "dcfs_turn":
             stamp = event.get("timestamp")
             valid = admission_reservations.points(stamp)
@@ -875,15 +902,12 @@ def claude_turn_events(lines, since):
     return events
 
 
-def step_event(line, since):
+def step_event(event, since):
     """(seconds, kind, cached reads) of an opencode step_start or
-    step_finish line, or of foreman_session's stamp of a turn's start
-    ("turn"), at or after `since`; else None."""
-    try:
-        event = json.loads(line)
-    except ValueError:
-        return None
-    if not isinstance(event, dict) or event.get("type") not in (
+    step_finish event of a turn log (funding.read_turn_log), or of
+    foreman_session's stamp of a turn's start ("turn"), at or after
+    `since`; else None."""
+    if event.get("type") not in (
             "step_start", "step_finish", "dcfs_turn"):
         return None
     stamp = event.get("timestamp")
@@ -1442,7 +1466,9 @@ def _measure(args, stderr):
 def _measured_costs(args, pools, history, now):
     """The cost measurements of the logged turns and the chain funding of
     the stamped episodes, before meter coverage."""
-    logs = turn_logs(expand(args.sessions), pools, now)
+    cache = os.path.join(os.path.dirname(os.path.abspath(expand(args.out))),
+                         TURN_LOG_OFFSETS)
+    logs = turn_logs(expand(args.sessions), pools, now, cache_dir=cache)
     workers, worker_logs, worker_issues = funding.read_workers(
         expand(args.runs), lambda model: pools_of(model, pools),
         now - MEASURE_SPAN, now)
@@ -1450,7 +1476,7 @@ def _measured_costs(args, pools, history, now):
         history, logs, now, rate_logs=worker_logs)
     episodes, episode_issues = funding.read_episodes(
         expand(args.sessions), lambda model: pools_of(model, pools),
-        now - MEASURE_SPAN, now)
+        now - MEASURE_SPAN, now, cache_dir=cache)
     strict_logs = funding.rate_logs(episodes)
     for pool, labels in worker_logs.items():
         strict_logs.setdefault(pool, {}).update(labels)

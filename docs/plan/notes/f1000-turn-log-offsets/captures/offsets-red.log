@@ -1,0 +1,98 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast //tools/agents:admission_test //tools/agents:dashboard_test --test_output=streamed --nocache_test_results --test_filter=TurnLogOffsetTest|test_the_turn_logs_are_read_before
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-16T11:29:24Z
+---
+Starting local Bazel server (9.2.0) and connecting to it...
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+............................................................................................................................................................EEEEEE..................
+======================================================================
+ERROR: test_a_log_cut_short_in_place_is_read_again (__main__.TurnLogOffsetTest.test_a_log_cut_short_in_place_is_read_again)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2422, in test_a_log_cut_short_in_place_is_read_again
+    admission.funding.read_turn_log(path, self.cache)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission_funding' has no attribute 'read_turn_log'
+
+======================================================================
+ERROR: test_a_replaced_log_is_read_again_from_its_start (__main__.TurnLogOffsetTest.test_a_replaced_log_is_read_again_from_its_start)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2408, in test_a_replaced_log_is_read_again_from_its_start
+    admission.funding.read_turn_log(path, self.cache)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission_funding' has no attribute 'read_turn_log'
+
+======================================================================
+ERROR: test_an_appended_turn_reads_only_the_appended_bytes (__main__.TurnLogOffsetTest.test_an_appended_turn_reads_only_the_appended_bytes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2384, in test_an_appended_turn_reads_only_the_appended_bytes
+    first = admission.funding.read_turn_log(path, self.cache)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission_funding' has no attribute 'read_turn_log'
+
+======================================================================
+ERROR: test_measure_keeps_the_turn_log_offsets_beside_its_output (__main__.TurnLogOffsetTest.test_measure_keeps_the_turn_log_offsets_beside_its_output)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2445, in test_measure_keeps_the_turn_log_offsets_beside_its_output
+    cached = admission.funding.read_turn_log(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission_funding' has no attribute 'read_turn_log'
+
+======================================================================
+ERROR: test_the_readers_give_from_saved_offsets_what_a_full_read_gives (__main__.TurnLogOffsetTest.test_the_readers_give_from_saved_offsets_what_a_full_read_gives)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2374, in test_the_readers_give_from_saved_offsets_what_a_full_read_gives
+    self.assertEqual(self.readers(self.cache), self.readers(None))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2361, in readers
+    return (admission.turn_logs(str(self.sessions), self.pools, NOW,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: turn_logs() got an unexpected keyword argument 'cache_dir'
+
+======================================================================
+ERROR: test_the_saved_offset_holds_no_partial_line (__main__.TurnLogOffsetTest.test_the_saved_offset_holds_no_partial_line)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2397, in test_the_saved_offset_holds_no_partial_line
+    body = admission.funding.read_turn_log(path, self.cache)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission_funding' has no attribute 'read_turn_log'
+
+----------------------------------------------------------------------
+Ran 180 tests in 2.908s
+
+FAILED (errors=6)
+FAIL: //tools/agents:admission_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log)
+............................................................................F...................................................................................................................................................................................................................................................................................................................................................................................................................
+======================================================================
+FAIL: test_the_turn_logs_are_read_before_the_refresh_takes_the_lock (__main__.CollectPoolsTest.test_the_turn_logs_are_read_before_the_refresh_takes_the_lock)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 1006, in test_the_turn_logs_are_read_before_the_refresh_takes_the_lock
+    self.assertEqual(seen[0], ["foreman-20.session.json.turns.jsonl.json"])
+AssertionError: Lists differ: [] != ['foreman-20.session.json.turns.jsonl.json']
+
+Second list contains 1 additional elements.
+First extra element 0:
+'foreman-20.session.json.turns.jsonl.json'
+
+- []
++ ['foreman-20.session.json.turns.jsonl.json']
+
+----------------------------------------------------------------------
+Ran 480 tests in 3.760s
+
+FAILED (failures=1)
+FAIL: //tools/agents:dashboard_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_test/test.log)
+//tools/agents:admission_test                                            FAILED in 4.2s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log
+//tools/agents:dashboard_test                                            FAILED in 4.9s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_test/test.log
+
+Executed 2 out of 2 tests: 2 fail locally.

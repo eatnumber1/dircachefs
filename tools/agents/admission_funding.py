@@ -243,12 +243,88 @@ def read_main(directory, since, now, state=None):
             "source": directory, "read_bytes": read_bytes}
 
 
-def read_episodes(sessions, pools_of_model, since, now):
+def _turn_event(event):
+    """What turn_logs and read_episodes use of one turn-log event, or None
+    for an event that changes neither: a dcfs_turn stamp whole; a step or
+    a result with its stamp and its tokens or usage; any other event only
+    when it has a stamp (a turn's last activity). The text is dropped."""
+    kind, stamp = event.get("type"), event.get("timestamp")
+    if kind == "dcfs_turn":
+        return event
+    if kind == "step_finish":
+        part = event.get("part")
+        if isinstance(part, dict):
+            part = {"tokens": part["tokens"]} if "tokens" in part else {}
+        return {"type": kind, "timestamp": stamp, "part": part}
+    if kind == "result":
+        return {"type": kind, "timestamp": stamp, "usage": event.get("usage")}
+    if kind == "step_start" or reservations.points(stamp):
+        return {"type": kind, "timestamp": stamp}
+    return None
+
+
+def read_turn_log(path, cache_dir=None):
+    """{"events", "read_bytes"}: the used part (_turn_event) of each JSON
+    object line of the turn log `path` (F1000). With `cache_dir`, the log
+    is read from where the last read stopped, as read_main reads Main's
+    transcripts: the cache keeps its inode, the offset after its last
+    whole line and the events before it; a new inode or a shorter file is
+    read again from its start. A last line not yet ended is read but not
+    kept, and read again next time. A log that cannot be opened raises
+    OSError."""
+    cache = (os.path.join(cache_dir, os.path.basename(path) + ".json")
+             if cache_dir else None)
+    saved = {}
+    if cache:
+        try:
+            with open(cache, encoding="utf-8") as stream:
+                saved = json.load(stream)
+        except (OSError, ValueError):
+            saved = {}
+    if not isinstance(saved, dict):
+        saved = {}
+    with open(path, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if (saved.get("inode") == info.st_ino
+                and isinstance(saved.get("offset"), int)
+                and not isinstance(saved["offset"], bool)
+                and 0 <= saved["offset"] <= info.st_size
+                and isinstance(saved.get("events"), list)):
+            start, events = saved["offset"], saved["events"]
+        else:
+            start, events = 0, []
+        stream.seek(start)
+        done = start
+        tail = []
+        while stream.tell() < info.st_size:
+            line = stream.readline()
+            whole = line.endswith(b"\n")
+            if whole:
+                done = stream.tell()
+            try:
+                event = json.loads(line.decode("utf-8", errors="replace"))
+            except ValueError:
+                continue
+            kept = _turn_event(event) if isinstance(event, dict) else None
+            if kept is not None:
+                (events if whole else tail).append(kept)
+    if cache and (done != start or saved.get("offset") != done):
+        try:
+            os.makedirs(cache_dir, exist_ok=True)
+            reservations.write(cache, {"inode": info.st_ino, "offset": done,
+                                       "events": events})
+        except OSError:
+            pass  # The next read reads it again; the events stand.
+    return {"events": events + tail, "read_bytes": done - start}
+
+
+def read_episodes(sessions, pools_of_model, since, now, cache_dir=None):
     """Completed stamped turns with exact originating identities.
 
     Bootstrap and resumed turn spans sharing one batch reservation form one
     funding episode. Any unclosed/invalid span invalidates the whole episode.
     Legacy unstamped steps do not become funding observations via gap guesses.
+    Each turn log is read through read_turn_log, from `cache_dir` if given.
     """
     found = {}
     invalid = set()
@@ -265,7 +341,7 @@ def read_episodes(sessions, pools_of_model, since, now):
                     session.get("model"), str):
                 continue
             active = None
-            for event in _events(source):
+            for event in read_turn_log(source, cache_dir)["events"]:
                 seconds = _seconds(event)
                 if event.get("type") == "dcfs_turn":
                     key = tuple(event.get(field) for field in (

@@ -2505,6 +2505,19 @@ COLLECTORS = [
 ]
 
 
+def read_measure_inputs(env):
+    """Reads what grew in the coordinators' turn logs and Main's
+    transcripts before the refresh takes the dashboard lock (F1000: each
+    refresh read them in full under it, 12-22 minutes on 2026-11-16), so
+    write_cost_measurements, under the lock, reads only what grew since."""
+    if env.sessions:
+        admission.read_ahead(
+            env.sessions, admission.funding.main_transcripts(
+                env.projects_dir, env.main_repo),
+            env.path("cost_measurements.json"),
+            admission.parse_time(env.current_time()))
+
+
 def write_cost_measurements(env, state):
     """Writes cost_measurements.json beside the history just folded
     (admission.py measure, F949): the price of a queued turn is a function
@@ -3775,6 +3788,7 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr, env=None):
     env.stderr = stderr
     if args.command == "show":
         return show(env, stdout, stderr)
+    read_measure_inputs(env)
     try:
         with lanes.lock(env):
             state = refresh(env, read_meters=args.read_meters)

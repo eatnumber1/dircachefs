@@ -1615,6 +1615,15 @@ found by bisection over the timestamps, never from the start of the file. The
 stamps step back by up to 262 s in the transcripts measured
 (`docs/plan/notes/f978-main-transcript-offsets/captures/transcript-inversions.log`),
 so the bisection aims an hour before the span.
+The coordinators' turn logs are read the same way (F1000: 50 to 114 MB each
+on 2026-11-16, read whole at every refresh under the dashboard lock). In
+`turn_log_offsets/` beside `--out`, one file per log keeps its inode, the
+offset after its last whole line and the few fields `turn_logs` and
+`read_episodes` use of each event before it (`read_turn_log`); a new inode or
+a shorter file is read again from its start. The dashboard refresh reads
+what grew into these files and `main_transcript_offsets.json` before it takes
+the dashboard lock (`admission.read_ahead`), so its measure under the lock
+reads only what grew since.
 The models are `formal/admission_chain_reference.tla` and
 `formal/admission_dependency_reference.tla`
 (`formal/README-admission-quota-reference.md`).
