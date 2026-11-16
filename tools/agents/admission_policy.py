@@ -121,6 +121,44 @@ def queued_turns(sessions, pools_of_model, measurements, now, rank_of,
     return result
 
 
+def blocked_launches(records, pools_of_model, blocking, measurements, now,
+                     rank_of):
+    """The deferred launches `records` that a model mark blocks until a
+    named time, as committed work from that time on (F971, Main 514): one
+    item per pool of each blocked entry, priced at the measured maximum
+    of a job there, not before the mark's `until`. `blocking(entry, now,
+    deciding)` is model_chain.Availability.blocking. A mark until cleared
+    or an unmeasured cost is no evidence that the work spends the pool
+    before its reset, so it holds nothing. The rank is the best of the
+    launcher's work claims, else `rank_of(record)`, its launcher class."""
+    result = []
+    for rec in records:
+        argv = rec.get("argv") or []
+        work = read_claims((rec.get("env") or {}).get(
+            "DCFS_WORK_CLAIMS") or "[]")
+        rank = (min(claim["priority"] for claim in work) if work
+                else rank_of(rec))
+        for entry in rec.get("entries") or ():
+            mark = blocking(entry, now, "--deciding-review" in argv)
+            if mark is None or mark[1].get("until") is None:
+                continue
+            for pool in pools_of_model(entry):
+                sample = reservations.measured_maximum(
+                    measurements, pool["name"], "job", now)
+                seconds = (sample or {}).get("service_seconds")
+                if sample is None or not reservations.points(seconds):
+                    continue
+                result.append({
+                    "id": "deferred:" + rec["id"], "pool": pool["name"],
+                    "ready": True, "committed": True,
+                    "not_before": mark[1]["until"], "work_priority": rank,
+                    "cost_bound_points": sample["points"],
+                    "service_seconds": seconds,
+                    "eligible_pools": [pool["name"]], "work_claims": work,
+                    "cost_source": sample["source"]})
+    return result
+
+
 def inherited(job, now):
     """`job`'s (rank, expiry, live claims) at `now`. The live claims are
     the work claims that can still finish before their expiry. An explicit
@@ -181,19 +219,31 @@ def candidate(other, pool, now, window_end, mine):
     if not reservations.points(rank) or rank <= 0:
         return None
     expiry = min(expiry, window_end) if expiry is not None else window_end
-    if duration > (expiry - now).total_seconds():
+    start = now
+    if other.get("not_before") is not None:
+        try:
+            start = max(now, reservations.instant(other["not_before"]))
+        except (ValueError, TypeError, AttributeError):
+            return None
+    if duration > (expiry - start).total_seconds():
         return None
-    return {"id": other["id"], "priority": rank, "points": cost,
+    item = {"id": other["id"], "priority": rank, "points": cost,
             "service_seconds": duration, "expires_at": expiry.astimezone(
                 datetime.timezone.utc).isoformat(),
             "work_claims": inherited_claims}
+    if start > now:
+        item["not_before"] = start.isoformat()
+    return item
 
 
 def schedule(jobs, now):
-    """A serial schedule is a sufficient joint witness on one free slot."""
+    """A serial schedule is a sufficient joint witness on one free slot.
+    A job blocked until its `not_before` starts no earlier (F971)."""
     at = now
     result = []
     for job in sorted(jobs, key=lambda item: (item["expires_at"], item["id"])):
+        if job.get("not_before") is not None:
+            at = max(at, reservations.instant(job["not_before"]))
         if job["service_seconds"] > (
                 reservations.instant(job["expires_at"]) - at).total_seconds():
             return None

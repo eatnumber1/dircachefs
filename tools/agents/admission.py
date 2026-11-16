@@ -1579,7 +1579,26 @@ def _check_job(args, pools, cls, now):
         job["seat_owner"] = (tell.coordinator_name(
             args.session_state, job["chain_inputs"]["efforts"])
             if args.session_state else None)
+        job["queued_from_sessions"] += [
+            dict(item, priority=item["work_priority"])
+            for item in _blocked_launches(args, pools, job, now)]
     return job
+
+
+def _blocked_launches(args, pools, job, now):
+    """The deferred launches blocked by a mark that names its end, as
+    planned demand (F971); none when the marks cannot be read."""
+    try:
+        marks = model_chain.Availability(
+            model_chain.state_path(args.availability, os.environ))
+    except model_chain.ChainError:
+        return []
+    return admission_policy.blocked_launches(
+        deferred_launch.load(job["chain_inputs"]["deferred"]),
+        lambda model: pools_of(model, pools),
+        lambda entry, at, deciding: marks.blocking(
+            mark_entry(entry), at, deciding=deciding),
+        job.get("cost_measurements"), now, deferred_launch.launcher_class)
 
 
 def _judged_pools(args, pools, now, stderr):

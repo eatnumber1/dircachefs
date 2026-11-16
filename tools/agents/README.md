@@ -1520,6 +1520,17 @@ burn and class shares alone cannot refuse; the pace line refuses only as the
 temporary F976 check below. `window_seconds = 0` disables
 future-priority withholding. Unknown costs retain the reporting policy above.
 
+Quota planning (F971, Main 514): with `--chain-from`, the deferred launches
+(`--deferred-launches`) that a model mark (`--availability`) blocks until a
+named time are such jobs too, from that time on
+(`admission_policy.blocked_launches`): priced at the measured maximum of a
+`job` on each pool of the blocked entry, ranked by the launcher's work
+claims, else its class. The schedule starts each no earlier than its
+mark's `until`, so blocked preferred work whose service fits before the
+reset keeps its quota from lower-ranked work. A mark until cleared or an
+unmeasured cost holds nothing: work that may never run before the reset is
+no reason to leave the pool unspent. Unreadable marks plan nothing.
+
 Claims are structured `owner`, `priority`, optional `pool`, `points`,
 `expires_at` and `remaining_service_seconds` metadata. Blocking inbox messages
 carry `user.dcfs.work_claims`; turns preserve them in `DCFS_WORK_CLAIMS` before
