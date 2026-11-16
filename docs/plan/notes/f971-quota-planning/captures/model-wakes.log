@@ -1,0 +1,171 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=streamed --nocache_test_results //formal:admission_quota_planning_slow_test //formal:known_bug_admission_quota_planning_blind_test //formal:known_bug_admission_quota_planning_early_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-16T01:31:21Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 58 and seed 2335586081521334999 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/4575/execroot/_main/_tmp/ca6f45840c5a3cb42fcb2684469f1a0f/tlc/admission_quota_planning.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/4575/execroot/_main/_tmp/ca6f45840c5a3cb42fcb2684469f1a0f/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_quota_planning
+Starting... (2026-11-16 01:31:22)
+Implied-temporal checking--satisfiability problem has 2 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-16 01:31:23.
+Error: Invariant SlotSafe is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ wrongRefusal = FALSE
+/\ toldAt = 0
+/\ used = 0
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 0
+/\ open = FALSE
+/\ t = 0
+/\ tells = 0
+/\ rRunning = TRUE
+/\ woken = FALSE
+/\ screen = "waiting"
+/\ wokeAt = 0
+
+State 2: <Tick line 53, col 9 to line 56, col 62 of module admission_quota_planning>
+/\ wrongRefusal = FALSE
+/\ toldAt = 0
+/\ used = 0
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 0
+/\ open = FALSE
+/\ t = 1
+/\ tells = 0
+/\ rRunning = TRUE
+/\ woken = FALSE
+/\ screen = "waiting"
+/\ wokeAt = 0
+
+State 3: <Tick line 53, col 9 to line 56, col 62 of module admission_quota_planning>
+/\ wrongRefusal = FALSE
+/\ toldAt = 0
+/\ used = 0
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 0
+/\ open = TRUE
+/\ t = 2
+/\ tells = 0
+/\ rRunning = TRUE
+/\ woken = FALSE
+/\ screen = "waiting"
+/\ wokeAt = 0
+
+State 4: <WakeB line 70, col 10 to line 73, col 55 of module admission_quota_planning>
+/\ wrongRefusal = FALSE
+/\ toldAt = 0
+/\ used = 0
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 0
+/\ open = TRUE
+/\ t = 2
+/\ tells = 0
+/\ rRunning = TRUE
+/\ woken = TRUE
+/\ screen = "waiting"
+/\ wokeAt = 2
+
+State 5: <LaunchB line 83, col 12 to line 88, col 65 of module admission_quota_planning>
+/\ wrongRefusal = FALSE
+/\ toldAt = 0
+/\ used = 2
+/\ told = FALSE
+/\ b = "launched"
+/\ launchedL = 0
+/\ open = TRUE
+/\ t = 2
+/\ tells = 0
+/\ rRunning = TRUE
+/\ woken = TRUE
+/\ screen = "waiting"
+/\ wokeAt = 2
+
+20 states generated, 15 distinct states found, 6 states left on queue.
+The depth of the complete state graph search is 5.
+The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 3 and the 95th percentile is 3).
+Finished in 00s at (2026-11-16 01:31:23)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant SlotSafe is violated
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 89 and seed 4112738840703052333 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/4577/execroot/_main/_tmp/0996556434cffdba8d5ea6a015f1b5fb/tlc/admission_quota_planning.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/4577/execroot/_main/_tmp/0996556434cffdba8d5ea6a015f1b5fb/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_quota_planning
+Starting... (2026-11-16 01:31:24)
+Implied-temporal checking--satisfiability problem has 2 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-16 01:31:24.
+Progress(12) at 2026-11-16 01:31:24: 265 states generated, 132 distinct states found, 0 states left on queue.
+Checking 2 branches of temporal properties for the complete state space with 264 total distinct states at (2026-11-16 01:31:24)
+Finished checking temporal properties in 00s at 2026-11-16 01:31:24
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 9.5E-16
+265 states generated, 132 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 12.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 3 and the 95th percentile is 3).
+Finished in 00s at (2026-11-16 01:31:24)
+tlc_test: TLC exited with status 0
+tlc_test: PASS: no error found
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 109 and seed 1828600833062309579 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/4579/execroot/_main/_tmp/0072f67a677f7ebfd91ff7e94dc5d56e/tlc/admission_quota_planning.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/4579/execroot/_main/_tmp/0072f67a677f7ebfd91ff7e94dc5d56e/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_quota_planning
+Starting... (2026-11-16 01:31:25)
+Implied-temporal checking--satisfiability problem has 2 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-16 01:31:25.
+Error: Invariant NotBeforePlan is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ wrongRefusal = FALSE
+/\ toldAt = 0
+/\ used = 0
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 0
+/\ open = FALSE
+/\ t = 0
+/\ tells = 0
+/\ rRunning = TRUE
+/\ woken = FALSE
+/\ screen = "waiting"
+/\ wokeAt = 0
+
+State 2: <WakeB line 70, col 10 to line 73, col 55 of module admission_quota_planning>
+/\ wrongRefusal = FALSE
+/\ toldAt = 0
+/\ used = 0
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 0
+/\ open = FALSE
+/\ t = 0
+/\ tells = 0
+/\ rRunning = TRUE
+/\ woken = TRUE
+/\ screen = "waiting"
+/\ wokeAt = 0
+
+4 states generated, 4 distinct states found, 2 states left on queue.
+The depth of the complete state graph search is 2.
+Finished in 00s at (2026-11-16 01:31:26)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant NotBeforePlan is violated
+
+Executed 3 out of 3 tests: 3 tests pass.

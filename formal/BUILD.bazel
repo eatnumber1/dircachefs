@@ -241,7 +241,7 @@ tlc_test(
 ]
 
 # F971 (Main 513, 514): quota planning holds blocked preferred work's
-# cost to the reset, wakes its coordinator at the planned start and tells
+# cost to the reset, wakes its coordinator by plan plus reality and tells
 # the owner of work that could run on a free pool that sits idle.
 [
     tlc_test(
@@ -252,7 +252,7 @@ tlc_test(
         config = "MC_admission_quota_planning%s.cfg" % suffix,
         spec = "admission_quota_planning.tla",
     )
-    for suffix in ["", "_cleared", "_late", "_perishable"]
+    for suffix in ["", "_cleared", "_late", "_perishable", "_slow"]
 ]
 
 [
@@ -268,7 +268,8 @@ tlc_test(
     for mutation, violation in [
         ("none", "Invariant PreferredFunded is violated"),
         ("hoard", "Invariant Conserves is violated"),
-        ("early", "Invariant WokenAtPlannedStart is violated"),
+        ("early", "Invariant NotBeforePlan is violated"),
+        ("blind", "Invariant SlotSafe is violated"),
         ("silent", "Temporal properties were violated"),
         ("paid_as_free", "Invariant NoFalseIdle is violated"),
     ]
