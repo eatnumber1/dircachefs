@@ -48,12 +48,13 @@ main makes `merge_lane` refuse).
    ```
    The tool writes in the checkout it runs in and refuses the main checkout.
    It refuses a bad severity (`should` and `nit` included), category or
-   mechanizable value, a remark that names a rule, and a tab in a line, and
-   writes nothing then; fix the line and run it again. Record the
-   outcome `open` unless the review already settled it.
+   mechanizable value, a remark that names a rule or has an outcome other
+   than `noted`, a finding recorded as `noted`, and a tab in a line, and
+   writes nothing then; fix the line and run it again. Record a remark's
+   outcome as `noted`, and a finding's as `open` unless the review already
+   settled it.
 4. **At merge**, edit each of the step's `open` rows in the ledger, on the
-   step's branch, to `fixed <commit>`, `declined` or `question`; a remark
-   row closes as `noted`. Commit the
+   step's branch, to `fixed <commit>`, `declined` or `question`. Commit the
    ledger with the [merge record](/docs/rules/process/merge-procedure.md).
 5. `review_findings.py summary` prints the counts by category, rule,
    severity and mechanizable; the patterns decide which rules to check
