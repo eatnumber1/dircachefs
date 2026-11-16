@@ -1396,14 +1396,21 @@ class ParsedOncePerFileTest(unittest.TestCase):
 
     def setUp(self):
         # Earlier tests leave their texts in the shared caches.
-        repo_shape.cached_python_comment_lines.cache_clear()
-        repo_shape.cached_docstring_lines.cache_clear()
+        repo_shape.clear_parse_caches()
 
     def test_a_file_is_parsed_once_however_many_checks_ask(self):
         with mock.patch.object(repo_shape.ast, "parse",
                                wraps=ast.parse) as parse:
             for _ in range(3):
                 repo_shape.prose_lines("a.py", self.TEXT)
+        self.assertEqual(parse.call_count, 1)
+
+    def test_clearing_the_caches_makes_the_next_ask_read_again(self):
+        repo_shape.prose_lines("c.py", self.TEXT)
+        repo_shape.clear_parse_caches()
+        with mock.patch.object(repo_shape.ast, "parse",
+                               wraps=ast.parse) as parse:
+            repo_shape.prose_lines("c.py", self.TEXT)
         self.assertEqual(parse.call_count, 1)
 
     def test_a_file_is_tokenized_once_however_many_checks_ask(self):
