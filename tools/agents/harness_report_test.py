@@ -404,12 +404,12 @@ class QuotaShareReportTest(unittest.TestCase):
             "| Step | Claude week | Gemini week | Gemini 4 Argon week | "
             "agy Claude/GPT week | OpenCode Go week |", section)
         # Claude: 2,000,000 tokens moved the meter to 40%, 20% per million.
-        # Gemini: 4,500,000 tokens, Argon's 500,000 among them (agy bills
-        # Argon in Gemini Models, Main 546), to 60% used (40% remaining),
-        # 13.3% per million. Go: 2,000,000 tokens to 8%, 4% per million.
-        self.assertIn("| 25.1 | 12.0 | 46.7 | - | - | unmeasured |",
+        # Gemini: 4,000,000 tokens to 60% used (40% remaining), 15% per
+        # million. Argon: 500,000 tokens to 10%, 20% per million. Go:
+        # 2,000,000 tokens to 8%, 4% per million.
+        self.assertIn("| 25.1 | 12.0 | 45.0 | 10.0 | - | unmeasured |",
                       section)
-        self.assertIn("| 25.2 | 6.0 | 13.3 (+1 row unmeasured) | - | - | 8.0 |",
+        self.assertIn("| 25.2 | 6.0 | 15.0 (+1 row unmeasured) | - | - | 8.0 |",
                       section)
         self.assertNotIn("| 25.3 |", section)
 
@@ -426,8 +426,10 @@ class QuotaShareReportTest(unittest.TestCase):
                 "| 2 | 0 | 9.0 |",
                 "| Gemini week | 2026-10-10T03:07:32Z | unmeasured | 500000 "
                 "| unmeasured | 0 | 0 | - |",
-                "| Gemini week | 2026-10-24T03:07:32Z | 60 | 4500000 | 13.3 "
-                "| 1 | 1 | 46.7 |",
+                "| Gemini week | 2026-10-24T03:07:32Z | 60 | 4000000 | 15.0 "
+                "| 1 | 1 | 45.0 |",
+                "| Gemini 4 Argon week | 2026-10-24T03:46:13Z | 10 | 500000 "
+                "| 20.0 | 1 | 0 | 10.0 |",
                 "| OpenCode Go week | 2026-10-19T00:00:00Z | unmeasured "
                 "| 1000000 | unmeasured | 0 | 1 | - |",
                 "| OpenCode Go week | 2026-10-26T00:00:00Z | 8 | 2000000 "
@@ -437,7 +439,7 @@ class QuotaShareReportTest(unittest.TestCase):
     def test_without_readings_every_figure_is_unmeasured_not_zero(self):
         self.ledger()
         section = self.report()
-        self.assertIn("| 25.1 | unmeasured | unmeasured | - | - "
+        self.assertIn("| 25.1 | unmeasured | unmeasured | unmeasured | - "
                       "| unmeasured |", section)
         self.assertNotIn("0.0", section)
         self.assertIn("no reading", section)

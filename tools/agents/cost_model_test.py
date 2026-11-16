@@ -646,6 +646,20 @@ class EdgesTest(unittest.TestCase):
             self.assertEqual(cost_data.pool_label(agent, model), label,
                              model)
 
+    def test_an_argon_job_draws_the_pool_of_its_day(self):
+        # agy billed Argon in its own week until F536 (2026-11-05), then in
+        # Gemini Models (Main 546).
+        self.assertEqual(cost_data.pool_label("agy", "gemini-4-argon-high"),
+                         quota_share.GEMINI_WEEK)
+        for dispatched, pool in (("2026-10-18T10:00:00Z",
+                                  quota_share.ARGON_WEEK),
+                                 ("2026-11-10T10:00:00Z",
+                                  quota_share.GEMINI_WEEK)):
+            job = cost_data.row_job(ledger_row(
+                agent="agy", model="gemini-4-argon-high",
+                dispatched=dispatched), "worker")
+            self.assertEqual(job.pool, pool, dispatched)
+
     def test_the_text_says_what_part_of_a_figure_is_left_out(self):
         def worker(id, **fields):
             return ledger_row(id=id, agent="dcfs-implementer",

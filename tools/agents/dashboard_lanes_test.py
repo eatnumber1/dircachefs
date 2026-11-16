@@ -1373,9 +1373,15 @@ class UsageParsersTest(unittest.TestCase):
                 "used_pct": 100,
                 "resets": "2026-10-18T02:20:58Z",
             },
+            {
+                "pool": "Gemini 4 Argon week",
+                "used_pct": 72,
+                "resets": "2026-10-24T03:46:13Z",
+            },
         ]
-        # agy bills Argon in Gemini Models (Main 546): an old Argon row of
-        # the panel is no pool of its own.
+        # A saved panel from before agy billed Argon in Gemini Models (F536,
+        # Main 546) still reads its Argon week; only quota's live read
+        # drops it.
         self.assertEqual(rows, expected)
 
     def test_parse_agy_usage_skips_disabled(self):
@@ -1383,7 +1389,7 @@ class UsageParsersTest(unittest.TestCase):
             "Other\tLimit\tdisabled\t2026-10-24T03:07:32Z\n"
         )
         rows = dashboard_lanes.parse_agy_usage(text)
-        self.assertEqual(len(rows), 4)
+        self.assertEqual(len(rows), 5)
 
     def test_parse_codex_usage(self):
         rows = dashboard_lanes.parse_codex_usage(CODEX_USAGE_FIXTURE)
