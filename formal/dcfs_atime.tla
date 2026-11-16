@@ -20,11 +20,18 @@ EXTENDS dcfs_interrupt
 (***************************************************************************)
 
 \* A sync point runs only for a row that is not atime-only (Context::
-\* dirty.any): one of D's, or F's mutation row; or for F's atime-only row
-\* once it is older than the dirtytime expiry (`expired`: the kernel writes
-\* it back by then anyway). (With no row at all the model lets one run, as
-\* it always did: it changes nothing then.)
-SyncDriven == dbCur.dirty \/ dbCur.fDirty # "atime" \/ fm.expired
+\* dirty.any): one of D's or E's, or F's mutation row; or for F's
+\* atime-only row once it is older than the dirtytime expiry (`expired`:
+\* the kernel writes it back by then anyway). (With no row at all the
+\* model lets one run, as it always did: it changes nothing then.)
+\* Step 25.28f: F's row drives a point only if the point's steps cover
+\* it (FCoverable): "keep" on arm A, and on arm C a row with a write in
+\* it and no flushoncommit, leave it to a client's sync, and a point run
+\* for it alone would clear nothing (PeriodicPointHasWork).
+FCoverable == CoversF([fwritten |-> dbCur.fWritten], SyncSteps("sync"))
+SyncDriven ==
+    \/ dbCur.dirty \/ dbCur.edirty \/ dbCur.fDirty = "no"
+    \/ (dbCur.fDirty = "mut" \/ fm.expired) /\ FCoverable
 
 \* The prune of the fill guards (Touch, at FillGuards::max_touched
 \* entries), by a guard event of some inode the model does not hold, under

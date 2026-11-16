@@ -416,6 +416,20 @@ SyncPointEmpties ==
            => /\ ~dbCur'.dirty /\ ~dbCur'.edirty
               /\ dbCur'.fDirty = "mut" => ps[p].fyoung]_vars
 
+\* Step 25.28f: a periodic sync point starts only for a row its steps
+\* can clear: D's or E's (every arm has a step for them), or F's row of a
+\* mutation, or F's access-time row past the dirtytime expiry, if the
+\* steps it takes cover it (CoversF). With no row at all one may start, as
+\* it always could: it changes nothing. A row of F no step of the point
+\* covers ("keep" on arm A; on arm C a row with a write in it and no
+\* flushoncommit) waits for a client's sync and drives no point.
+PeriodicPointHasWork ==
+    [][\A p \in Procs :
+         (ps[p].pc = "idle" /\ ps'[p].pc = "S2" /\ ps'[p].kind = "sync")
+           => \/ dbCur.dirty \/ dbCur.edirty \/ dbCur.fDirty = "no"
+              \/ /\ dbCur.fDirty = "mut" \/ fm.expired
+                 /\ CoversF(ps'[p], ps'[p].steps)]_vars
+
 \* Step 25.28f (russ, 2026-11-15, on the window after the kernel's
 \* writeback and before the sync point's): whatever a power loss leaves of
 \* the two disks, no row the recovered cache holds as clean is behind what
