@@ -2080,30 +2080,42 @@ def shell_comment_lines(text):
     return found
 
 
+# The prose checks (kernel citations, line citations, long comment blocks,
+# step numbers) each read the comments and docstrings of every file; these
+# memos make a run tokenize and parse each text once. Each is a pure
+# function of the text, and clear_parse_caches() empties them (F996).
 @functools.lru_cache(maxsize=None)
-def cached_cxx_comment_lines(text):
+def _cached_cxx_comment_lines(text):
     """Returns cxx_comment_lines as a tuple, kept per text (F996)."""
     return tuple(cxx_comment_lines(text))
 
 
 @functools.lru_cache(maxsize=None)
-def cached_shell_comment_lines(text):
+def _cached_shell_comment_lines(text):
     """Returns shell_comment_lines as a tuple, kept per text (F996)."""
     return tuple(shell_comment_lines(text))
 
 
 @functools.lru_cache(maxsize=None)
-def cached_python_comment_lines(text):
+def _cached_python_comment_lines(text):
     """Returns python_comment_lines as a tuple, kept per text (F996)."""
     return tuple(python_comment_lines(text))
 
 
+def clear_parse_caches():
+    """Empties the memos of the comment and docstring readers."""
+    _cached_cxx_comment_lines.cache_clear()
+    _cached_shell_comment_lines.cache_clear()
+    _cached_python_comment_lines.cache_clear()
+    _cached_docstring_lines.cache_clear()
+
+
 def comment_lines(path, text):
     if path.endswith((".c", ".cc", ".h")):
-        return list(cached_cxx_comment_lines(text))
+        return list(_cached_cxx_comment_lines(text))
     if path.endswith(".sh"):
-        return list(cached_shell_comment_lines(text))
-    return list(cached_python_comment_lines(text))
+        return list(_cached_shell_comment_lines(text))
+    return list(_cached_python_comment_lines(text))
 
 
 def comment_files(root, tracked):
@@ -2195,11 +2207,11 @@ def citation_problem_line(line):
 def python_docstring_lines(text):
     """[(line number, line text, False)] for each line of a module, class or
     function docstring; none if the file does not parse."""
-    return list(cached_docstring_lines(text))
+    return list(_cached_docstring_lines(text))
 
 
 @functools.lru_cache(maxsize=None)
-def cached_docstring_lines(text):
+def _cached_docstring_lines(text):
     """Returns python_docstring_lines as a tuple, kept per text (F996)."""
     try:
         tree = ast.parse(text)
