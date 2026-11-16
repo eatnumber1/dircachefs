@@ -129,8 +129,9 @@ Reading the table:
   one prompt, which a rerun could move.
 - Since 2026-11-16, `kimi-k3.1-pro` and `glm-5.3` pass review: see
   [Re-adjudication, 2026-11-16](#re-adjudication-2026-11-16).
-- `gpt-6-luna` rewrites include blocks and character literals wrongly
-  (`t2-d` 03, 09 and 11 miss) and changes a decoy (13, whose key is
+- `gpt-6-luna` rewrites a character literal (`t2-d` 03) and an include
+  block (09) wrongly, gets the allowlist list partly wrong (11, scored a
+  miss) and changes a decoy (13, whose key is
   UNCHANGED; the decoys are 12, 13 and 14), so it fails the mechanical
   screen. This is the Go run (`opencode-go_gpt-6-luna`, cells in
   `captures/t2-d-go-luna.txt`), not the Plus run (`openai_gpt-6-luna`) of
