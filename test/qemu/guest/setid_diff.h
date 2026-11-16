@@ -174,7 +174,12 @@ struct Divergence {
   std::string_view approval;
 };
 
-// The table's rows for the operations this build runs.
+// The table's rows for the operations this build runs. They come from the
+// selector source, which carries the rows of its own operation alone: its
+// cases are the only names those patterns can match, so a build that runs
+// another operation would hold rows no case of its can exercise.
+std::span<const Divergence> OperationDivergences();
+
 const std::vector<Divergence> &Divergences();
 
 // Whether `name` matches `pattern` (a glob with * and ?).

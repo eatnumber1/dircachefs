@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: MIT
+#include <span>
+
 #include "test/qemu/guest/setid_diff.h"
 
 namespace dcfs::setid_diff {
 
 OpKind SelectedOperation() { return OpKind::kZeroRange; }
+
+std::span<const Divergence> OperationDivergences() { return {}; }
 
 }  // namespace dcfs::setid_diff

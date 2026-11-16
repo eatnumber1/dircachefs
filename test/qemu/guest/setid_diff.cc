@@ -848,61 +848,6 @@ std::vector<CaseSpec> BuildCases() {
   return cases;
 }
 
-// The chown family's prices (credentials.sh's chown, chownheld and
-// capchownheld cases, K2d) that docs/design.md, "Caller credentials",
-// records, with what native and the mount answered when they were pinned:
-// K2d moves each into Divergences() with the exact results.
-//
-// Not here: the prices of callers needing setup (a daemon
-// without CAP_SYS_PTRACE, a caller outside the pid namespace, an io_uring
-// worker) are K2e's.
-struct PendingDivergence {
-  std::string_view name;
-  std::string_view native;
-  std::string_view dcfs;
-  std::string_view reason;
-};
-
-constexpr PendingDivergence kPendingChownRows[] = {
-    {.name = "setuid-root-capchownheld",
-     .native = "0:666",
-     .dcfs = "0:4666",
-     .reason = "root's chown(path, -1, -1) of a held file with "
-               "security.capability is a REMOVEXATTR and an empty SETATTR, "
-               "as that holder's write; the unsafe direction"},
-    {.name = "capchown-other-strips-then-fails",
-     .native = "EPERM, the capability untouched",
-     .dcfs = "EPERM, the capability removed",
-     .reason = "fuse_setattr drops the setuid mode change before "
-               "setattr_prepare's owner check, so the REMOVEXATTR comes "
-               "before the EPERM"},
-    {.name = "sgid-fsetid-chown",
-     .native = "0:2666",
-     .dcfs = "1:2666",
-     .reason = "the chown decides setgid as if the caller lacked CAP_FSETID "
-               "unless it is root; the holder loses setgid of a file whose "
-               "group it is not in"},
-    {.name = "sgid-root-chownheld",
-     .native = "0:2666",
-     .dcfs = "0:666",
-     .reason = "root's chown(path, -1, -1) of a held setgid file without "
-               "group execute, in a group root is not in, is taken for a "
-               "write's removal and clears setgid, where root's CAP_FSETID "
-               "keeps it natively"},
-    {.name = "sgid-other-chownheld",
-     .native = "1:2666",
-     .dcfs = "0:666",
-     .reason = "a non-owner's chown(path, -1, -1) of a held setgid file is "
-               "taken for a write's removal: it succeeds and clears the "
-               "bits where the native file system refuses it with EPERM"},
-    {.name = "sgid-nofsetid-chown",
-     .native = "0:666",
-     .dcfs = "0:2666",
-     .reason = "root without CAP_FSETID keeps setgid on a chown of a file "
-               "without group execute whose group it is not in, where the "
-               "native file system clears it"},
-};
-
 }  // namespace
 
 const std::vector<CaseSpec> &AllCases() {
@@ -911,10 +856,9 @@ const std::vector<CaseSpec> &AllCases() {
 }
 
 const std::vector<Divergence> &Divergences() {
-  // No row: every difference this build finds is a finding. The chown
-  // family's prices are kPendingChownRows above.
-  static const absl::NoDestructor<std::vector<Divergence>> kDivergences{
-      std::vector<Divergence>{}};
+  std::span<const Divergence> rows = OperationDivergences();
+  static const absl::NoDestructor<std::vector<Divergence>> kDivergences(
+      rows.begin(), rows.end());
   return *kDivergences;
 }
 
@@ -1273,13 +1217,6 @@ TEST(SetidDiffTest, EveryDivergenceHasARowAndEveryRowDiverges) {
   absl::PrintF("SETID-DIFF CASES %d\n", AllCases().size());
   for (std::string_view reason : ExclusionReasons()) {
     absl::PrintF("SETID-DIFF EXCLUDED %s\n", reason);
-  }
-  for (const PendingDivergence &p : kPendingChownRows) {
-    // The chown family's rows are not this build's operations: logged so a
-    // report can name what it could not exercise, and moved into
-    // Divergences() when the operation lands.
-    absl::PrintF("SETID-DIFF PENDING %s (native %s, dcfs %s): %s\n", p.name,
-                 p.native, p.dcfs, p.reason);
   }
   for (const Divergence &d : Divergences()) {
     EXPECT_TRUE(RowExercised(d))

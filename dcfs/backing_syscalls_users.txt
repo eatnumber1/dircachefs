@@ -46,6 +46,7 @@
 //test/qemu:kernel_facts_lib
 //test/qemu:removed_test_lib
 //test/qemu:scsi_disks_test_bin
+//test/qemu:setid_diff_lib_chown
 //test/qemu:setid_diff_lib_copy_file_range
 //test/qemu:setid_diff_lib_fallocate
 //test/qemu:setid_diff_lib_otrunc

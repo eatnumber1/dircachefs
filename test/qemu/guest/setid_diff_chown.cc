@@ -1,8 +1,328 @@
 // SPDX-License-Identifier: MIT
+#include <span>
+
 #include "test/qemu/guest/setid_diff.h"
 
 namespace dcfs::setid_diff {
+namespace {
+
+// The chown family's divergences, in descending pattern length: Judge judges
+// a case by the first row whose pattern matches its name, and these patterns
+// nest by prefix, so the shortest would otherwise swallow a longer one's
+// names. Every row pins the exact answers of the red run that found it
+// (the sides' answers, and no other case's), so a changed divergence fails
+// as well as a vanished one. What the rows describe is docs/design.md,
+// "Caller credentials", "Setuid and setgid on writes"; none is an approval
+// of a price: each waits for the orchestrator's row id.
+constexpr Divergence kChownDivergences[] = {
+    {.pattern = "4666-root-chown-cap-heldwrite-chmodheld*",
+     .native = "ok 0:2000 666 -",
+     .dcfs = "ok 0:2000 4666 -",
+     .reason = "root's chown(path, -1, -1) of a held file with "
+               "security.capability is a REMOVEXATTR and an empty SETATTR, "
+               "as that holder's write; the unsafe direction",
+     .approval = "finding, F???"},
+    {.pattern = "2666-other-chown-heldwrite-chmodheld*",
+     .native = "EPERM 0:2000 2666 -",
+     .dcfs = "ok 0:2000 666 -",
+     .reason = "a non-owner's chown(path, -1, -1) of a held setgid file is "
+               "taken for a write's removal: it succeeds and clears the "
+               "bits where the native file system refuses it with EPERM",
+     .approval = "finding, F???"},
+    {.pattern = "2666-root-chown-heldwrite-chmodheld*",
+     .native = "ok 0:2000 2666 -",
+     .dcfs = "ok 0:2000 666 -",
+     .reason = "root's chown(path, -1, -1) of a held setgid file without "
+               "group execute, in a group root is not in, is taken for a "
+               "write's removal and clears setgid, where root's CAP_FSETID "
+               "keeps it natively",
+     .approval = "finding, F???"},
+    {.pattern = "2776-fsetid-chown-cap-heldwrite*",
+     .native = "EPERM 0:2000 2776 "
+               "security.capability=0000000200200000000000000000000000000000",
+     .dcfs = "ok 0:2000 2776 -",
+     .reason = "another CAP_FSETID holder's chown(path, -1, -1) of a held "
+               "file with security.capability is a REMOVEXATTR and an "
+               "empty SETATTR, as that holder's write; the unsafe "
+               "direction",
+     .approval = "finding, F???"},
+    {.pattern = "4666-fsetid-chown-cap-heldwrite*",
+     .native = "EPERM 0:2000 4666 "
+               "security.capability=0000000200200000000000000000000000000000",
+     .dcfs = "ok 0:2000 4666 -",
+     .reason = "another CAP_FSETID holder's chown(path, -1, -1) of a held "
+               "file with security.capability is a REMOVEXATTR and an "
+               "empty SETATTR, as that holder's write; the unsafe "
+               "direction",
+     .approval = "finding, F???"},
+    {.pattern = "6666-fsetid-chown-cap-heldwrite*",
+     .native = "EPERM 0:2000 6666 "
+               "security.capability=0000000200200000000000000000000000000000",
+     .dcfs = "ok 0:2000 6666 -",
+     .reason = "another CAP_FSETID holder's chown(path, -1, -1) of a held "
+               "file with security.capability is a REMOVEXATTR and an "
+               "empty SETATTR, as that holder's write; the unsafe "
+               "direction",
+     .approval = "finding, F???"},
+    {.pattern = "6776-fsetid-chown-cap-heldwrite*",
+     .native = "EPERM 0:2000 6776 "
+               "security.capability=0000000200200000000000000000000000000000",
+     .dcfs = "ok 0:2000 6776 -",
+     .reason = "another CAP_FSETID holder's chown(path, -1, -1) of a held "
+               "file with security.capability is a REMOVEXATTR and an "
+               "empty SETATTR, as that holder's write; the unsafe "
+               "direction",
+     .approval = "finding, F???"},
+    {.pattern = "sgid2b-setuid-root-capchownheld*",
+     .native = "ok 0:2000 666 -",
+     .dcfs = "ok 0:2000 4666 -",
+     .reason = "root's chown(path, -1, -1) of a held file with "
+               "security.capability is a REMOVEXATTR and an empty SETATTR, "
+               "as that holder's write; the unsafe direction",
+     .approval = "finding, F???"},
+    {.pattern = "6666-member-chown-cap-heldwrite*",
+     .native = "EPERM 0:2000 6666 "
+               "security.capability=0000000200200000000000000000000000000000",
+     .dcfs = "ok 0:2000 2666 -",
+     .reason = "a non-owner's chown(path, -1, -1) of a held setid file is "
+               "taken for a write's removal: it succeeds and clears what "
+               "that write would, where the native file system refuses the "
+               "chown with EPERM",
+     .approval = "finding, F???"},
+    {.pattern = "2666-other-chown-cap-heldwrite*",
+     .native = "EPERM 0:2000 2666 "
+               "security.capability=0000000200200000000000000000000000000000",
+     .dcfs = "ok 0:2000 666 -",
+     .reason = "a non-owner's chown(path, -1, -1) of a held setid file is "
+               "taken for a write's removal: it succeeds and clears what "
+               "that write would, where the native file system refuses the "
+               "chown with EPERM",
+     .approval = "finding, F???"},
+    {.pattern = "6666-other-chown-cap-heldwrite*",
+     .native = "EPERM 0:2000 6666 "
+               "security.capability=0000000200200000000000000000000000000000",
+     .dcfs = "ok 0:2000 666 -",
+     .reason = "a non-owner's chown(path, -1, -1) of a held setid file is "
+               "taken for a write's removal: it succeeds and clears what "
+               "that write would, where the native file system refuses the "
+               "chown with EPERM",
+     .approval = "finding, F???"},
+    {.pattern = "6666-root-chown-cap-heldwrite*",
+     .native = "ok 0:2000 2666 -",
+     .dcfs = "ok 0:2000 6666 -",
+     .reason = "root's chown(path, -1, -1) of a held file with "
+               "security.capability is a REMOVEXATTR and an empty SETATTR, "
+               "as that holder's write; the unsafe direction",
+     .approval = "finding, F???"},
+    {.pattern = "2776-root-chown-cap-heldwrite*",
+     .native = "ok 0:2000 776 -",
+     .dcfs = "ok 0:2000 2776 -",
+     .reason = "root's chown(path, -1, -1) of a held file with "
+               "security.capability is a REMOVEXATTR and an empty SETATTR, "
+               "as that holder's write; the unsafe direction",
+     .approval = "finding, F???"},
+    {.pattern = "6776-root-chown-cap-heldwrite*",
+     .native = "ok 0:2000 776 -",
+     .dcfs = "ok 0:2000 6776 -",
+     .reason = "root's chown(path, -1, -1) of a held file with "
+               "security.capability is a REMOVEXATTR and an empty SETATTR, "
+               "as that holder's write; the unsafe direction",
+     .approval = "finding, F???"},
+    {.pattern = "2666-fsetid-chown-heldwrite*",
+     .native = "ok 0:2000 2666 -",
+     .dcfs = "ok 0:2000 666 -",
+     .reason = "a CAP_FSETID holder's chown(path, -1, -1) of a held setgid "
+               "file without group execute is taken for a write's removal "
+               "and clears setgid, where the holder's CAP_FSETID keeps it "
+               "natively",
+     .approval = "finding, F???"},
+    {.pattern = "sgid2b-sgid-other-chownheld*",
+     .native = "EPERM 0:2000 2666 -",
+     .dcfs = "ok 0:2000 666 -",
+     .reason = "a non-owner's chown(path, -1, -1) of a held setgid file is "
+               "taken for a write's removal: it succeeds and clears the "
+               "bits where the native file system refuses it with EPERM",
+     .approval = "finding, F???"},
+    {.pattern = "6666-member-chown-heldwrite*",
+     .native = "EPERM 0:2000 6666 -",
+     .dcfs = "ok 0:2000 2666 -",
+     .reason = "a non-owner's chown(path, -1, -1) of a held setid file is "
+               "taken for a write's removal: it succeeds and clears what "
+               "that write would, where the native file system refuses the "
+               "chown with EPERM",
+     .approval = "finding, F???"},
+    {.pattern = "sgid2b-sgid-root-chownheld*",
+     .native = "ok 0:2000 2666 -",
+     .dcfs = "ok 0:2000 666 -",
+     .reason = "root's chown(path, -1, -1) of a held setgid file without "
+               "group execute, in a group root is not in, is taken for a "
+               "write's removal and clears setgid, where root's CAP_FSETID "
+               "keeps it natively",
+     .approval = "finding, F???"},
+    {.pattern = "2776-*-chown-cap-heldwrite*",
+     .native = "EPERM 0:2000 2776 "
+               "security.capability=0000000200200000000000000000000000000000",
+     .dcfs = "ok 0:2000 776 -",
+     .reason = "a non-owner's chown(path, -1, -1) of a held setid file is "
+               "taken for a write's removal: it succeeds and clears what "
+               "that write would, where the native file system refuses the "
+               "chown with EPERM",
+     .approval = "finding, F???"},
+    {.pattern = "4666-*-chown-cap-heldwrite*",
+     .native = "EPERM 0:2000 4666 "
+               "security.capability=0000000200200000000000000000000000000000",
+     .dcfs = "ok 0:2000 666 -",
+     .reason = "a non-owner's chown(path, -1, -1) of a held setid file is "
+               "taken for a write's removal: it succeeds and clears what "
+               "that write would, where the native file system refuses the "
+               "chown with EPERM",
+     .approval = "finding, F???"},
+    {.pattern = "6776-*-chown-cap-heldwrite*",
+     .native = "EPERM 0:2000 6776 "
+               "security.capability=0000000200200000000000000000000000000000",
+     .dcfs = "ok 0:2000 776 -",
+     .reason = "a non-owner's chown(path, -1, -1) of a held setid file is "
+               "taken for a write's removal: it succeeds and clears what "
+               "that write would, where the native file system refuses the "
+               "chown with EPERM",
+     .approval = "finding, F???"},
+    {.pattern = "sgid2b-sgid-nofsetid-chown*",
+     .native = "ok 0:2000 666 -",
+     .dcfs = "ok 0:2000 2666 -",
+     .reason = "root without CAP_FSETID keeps setgid on a chown of a file "
+               "without group execute whose group it is not in, where the "
+               "native file system clears it",
+     .approval = "finding, F???"},
+    {.pattern = "6666-root-chown-heldwrite*",
+     .native = "ok 0:2000 2666 -",
+     .dcfs = "ok 0:2000 666 -",
+     .reason = "root's chown(path, -1, -1) of a held setgid file without "
+               "group execute, in a group root is not in, is taken for a "
+               "write's removal and clears setgid, where root's CAP_FSETID "
+               "keeps it natively",
+     .approval = "finding, F???"},
+    {.pattern = "sgid2b-sgid-fsetid-chown*",
+     .native = "ok 0:2000 2666 -",
+     .dcfs = "EPERM 0:2000 2666 -",
+     .reason = "the chown decides setgid as if the caller lacked "
+               "CAP_FSETID unless it is root; the holder loses setgid of a "
+               "file whose group it is not in",
+     .approval = "finding, F???"},
+    {.pattern = "2776-*-chown-heldwrite*",
+     .native = "EPERM 0:2000 2776 -",
+     .dcfs = "ok 0:2000 776 -",
+     .reason = "a non-owner's chown(path, -1, -1) of a held setid file is "
+               "taken for a write's removal: it succeeds and clears what "
+               "that write would, where the native file system refuses the "
+               "chown with EPERM",
+     .approval = "finding, F???"},
+    {.pattern = "4666-*-chown-heldwrite*",
+     .native = "EPERM 0:2000 4666 -",
+     .dcfs = "ok 0:2000 666 -",
+     .reason = "a non-owner's chown(path, -1, -1) of a held setid file is "
+               "taken for a write's removal: it succeeds and clears what "
+               "that write would, where the native file system refuses the "
+               "chown with EPERM",
+     .approval = "finding, F???"},
+    {.pattern = "6666-*-chown-heldwrite*",
+     .native = "EPERM 0:2000 6666 -",
+     .dcfs = "ok 0:2000 666 -",
+     .reason = "a non-owner's chown(path, -1, -1) of a held setid file is "
+               "taken for a write's removal: it succeeds and clears what "
+               "that write would, where the native file system refuses the "
+               "chown with EPERM",
+     .approval = "finding, F???"},
+    {.pattern = "6776-*-chown-heldwrite*",
+     .native = "EPERM 0:2000 6776 -",
+     .dcfs = "ok 0:2000 776 -",
+     .reason = "a non-owner's chown(path, -1, -1) of a held setid file is "
+               "taken for a write's removal: it succeeds and clears what "
+               "that write would, where the native file system refuses the "
+               "chown with EPERM",
+     .approval = "finding, F???"},
+    {.pattern = "2666-other-chown-cap*",
+     .native = "EPERM 0:2000 2666 "
+               "security.capability=0000000200200000000000000000000000000000",
+     .dcfs = "EPERM 0:2000 2666 -",
+     .reason = "fuse_setattr drops the setuid mode change before "
+               "setattr_prepare's owner check, so the REMOVEXATTR comes "
+               "before the EPERM",
+     .approval = "finding, F???"},
+    {.pattern = "2666-nofsetid-chown*",
+     .native = "ok 0:2000 666 -",
+     .dcfs = "ok 0:2000 2666 -",
+     .reason = "root without CAP_FSETID keeps setgid on a chown of a file "
+               "without group execute whose group it is not in, where the "
+               "native file system clears it",
+     .approval = "finding, F???"},
+    {.pattern = "6666-nofsetid-chown*",
+     .native = "ok 0:2000 666 -",
+     .dcfs = "ok 0:2000 2666 -",
+     .reason = "root without CAP_FSETID keeps setgid on a chown of a file "
+               "without group execute whose group it is not in, where the "
+               "native file system clears it",
+     .approval = "finding, F???"},
+    {.pattern = "2666-fsetid-chown*",
+     .native = "ok 0:2000 2666 -",
+     .dcfs = "EPERM 0:2000 2666 -",
+     .reason = "the chown decides setgid as if the caller lacked "
+               "CAP_FSETID unless it is root; the holder loses setgid of a "
+               "file whose group it is not in",
+     .approval = "finding, F???"},
+    {.pattern = "2666-userns-chown*",
+     .native = "ok 0:2000 666 -",
+     .dcfs = "ok 0:2000 2666 -",
+     .reason = "the caller is root of a user namespace that does not map "
+               "the file's group, so the native chown clears setgid; dcfs "
+               "runs the chown with its own CAP_FSETID, over the file, and "
+               "keeps it",
+     .approval = "finding, F???"},
+    {.pattern = "6666-userns-chown*",
+     .native = "ok 0:2000 666 -",
+     .dcfs = "ok 0:2000 2666 -",
+     .reason = "the caller is root of a user namespace that does not map "
+               "the file's group, so the native chown clears setgid; dcfs "
+               "runs the chown with its own CAP_FSETID, over the file, and "
+               "keeps it",
+     .approval = "finding, F???"},
+    {.pattern = "2776-*-chown-cap*",
+     .native = "EPERM 0:2000 2776 "
+               "security.capability=0000000200200000000000000000000000000000",
+     .dcfs = "EPERM 0:2000 2776 -",
+     .reason = "fuse_setattr drops the setuid mode change before "
+               "setattr_prepare's owner check, so the REMOVEXATTR comes "
+               "before the EPERM",
+     .approval = "finding, F???"},
+    {.pattern = "4666-*-chown-cap*",
+     .native = "EPERM 0:2000 4666 "
+               "security.capability=0000000200200000000000000000000000000000",
+     .dcfs = "EPERM 0:2000 4666 -",
+     .reason = "fuse_setattr drops the setuid mode change before "
+               "setattr_prepare's owner check, so the REMOVEXATTR comes "
+               "before the EPERM",
+     .approval = "finding, F???"},
+    {.pattern = "6666-*-chown-cap*",
+     .native = "EPERM 0:2000 6666 "
+               "security.capability=0000000200200000000000000000000000000000",
+     .dcfs = "EPERM 0:2000 6666 -",
+     .reason = "fuse_setattr drops the setuid mode change before "
+               "setattr_prepare's owner check, so the REMOVEXATTR comes "
+               "before the EPERM",
+     .approval = "finding, F???"},
+    {.pattern = "6776-*-chown-cap*",
+     .native = "EPERM 0:2000 6776 "
+               "security.capability=0000000200200000000000000000000000000000",
+     .dcfs = "EPERM 0:2000 6776 -",
+     .reason = "fuse_setattr drops the setuid mode change before "
+               "setattr_prepare's owner check, so the REMOVEXATTR comes "
+               "before the EPERM",
+     .approval = "finding, F???"},
+};
+
+}  // namespace
 
 OpKind SelectedOperation() { return OpKind::kChown; }
+
+std::span<const Divergence> OperationDivergences() { return kChownDivergences; }
 
 }  // namespace dcfs::setid_diff
