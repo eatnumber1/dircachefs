@@ -866,6 +866,8 @@ clear, with `ClearDropUnreached` violated). `ClearedMeansSynced` says no
 database state a crash may leave holds a row clean while a part of its
 object that the row's mark covers is unsynced on the backing: no clear
 is durable before its backing step has returned.
+`known_bugs/sync_clears_before_return` commits the clear before the
+step returns and violates it.
 
 `CleanNotBehind` is the property the ruling asks for: whatever a power
 loss leaves of the two disks, no row the recovered cache holds as clean
@@ -1165,6 +1167,7 @@ FALSE in the real configurations.
 | `sync_clears_without_step` | not the code (step 25.28f): arm A under `"ext4"` clears the rows of the steps it took, failed or not (`DoneSteps <- AllTaken`) | `CrashSafe` | create a, the sync point: its fsync of D fails, `ClearDirty` takes D out; a power loss loses the create |
 | `sync_born_row_on_file_fsync` | not the code (step 25.28f): F's born-dirty row cleared on F's fsync alone, while F's name in D may still be lost (`FNameDurable <- FNameDurableAlways`); a second configuration on arm A, `"fsync"`, with failing steps (`_dir_failed`) | `CrashSafe` | F's create, a client's FSYNC of F (or a periodic point whose fsync of D fails and fsync of F succeeds): F's row goes; a power loss keeps the database and loses F's name |
 | `sync_aged_clears_young` | not the code (step 25.28f): `"aged"` under `"ext4"`, arm A, F's row a write, the sync point clearing it without the fsync while F's write is younger than the writeback horizon (`SyncTrustsClock <- SyncTrustsClockWhenYoung`) | `CrashSafe` | F's write (young), a create in D, the sync point (D's row drives it): it skips F's fsync and `ClearDirty` takes F's row out; a power loss before `KernelWriteback` may keep that database and lose the write |
+| `sync_clears_before_return` | not the code (step 25.28f): arm A under `"ext4"` commits `ClearDirty` before its backing steps return; the steps have persisted nothing when the clear commits (`StepsPersist <- NotYetReturned`) | `ClearedMeansSynced` | create a in D, the sync point: its fsync of D has not returned and `ClearDirty` commits D's row clean while D's entry naming a is unsynced |
 | `sync_mark_no_allowance` | not the code (step 25.28f): `CleanNotBehind` without its exception (`AtimeMarkDropped <- NoMarkAllowance`), `"aged"` under `"ext4"`, arm A | `CleanNotBehind` | F's getattr (its row clean), a cold open marks the row at normal durability, a read stamps the access time; a power loss may keep the stamp and the database before the mark, clean and behind |
 
 ### Premises: every property bites (step 12.12a)

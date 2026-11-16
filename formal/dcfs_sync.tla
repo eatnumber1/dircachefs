@@ -271,6 +271,8 @@ FailOpts(steps) == IF SyncCanFail THEN SUBSET steps ELSE {{}}
 
 \* What the steps `ok` that succeeded persist (the table above). A failed
 \* step persists nothing the model relies on.
+\* known_bugs/sync_clears_before_return overrides it with nothing (the
+\* steps not yet returned when ClearDirty commits).
 StepsPersist(r, ok) ==
     IF ok = {} THEN bSeq
     ELSE IF "syncfs" \in ok THEN SyncBarrier(r)

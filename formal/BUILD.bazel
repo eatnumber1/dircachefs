@@ -1206,6 +1206,7 @@ KNOWN_BUGS = {
     "sync_file_row_on_dir_fsync": "Invariant CrashSafe is violated",
     "sync_written_row_on_commit": "Invariant CrashSafe is violated",
     "sync_aged_clears_young": "Invariant CrashSafe is violated",
+    "sync_clears_before_return": "Invariant ClearedMeansSynced is violated",
     "sync_mark_no_allowance": "Invariant CleanNotBehind is violated",
     "sync_straddles_attach": "Invariant CrashSafe is violated",
     "sync_clears_without_step": "Invariant CrashSafe is violated",
