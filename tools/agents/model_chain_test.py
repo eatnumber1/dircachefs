@@ -7,6 +7,7 @@ import io
 import json
 import os
 import tempfile
+import tomllib
 import unittest
 from unittest import mock
 
@@ -2397,6 +2398,99 @@ class ForemanInteropTest(unittest.TestCase):
         got = self.parsed(entry)
         self.assertEqual(got["backend"], "opencode")
         self.assertIn("paid API", foreman.paid_api_refusal(got["model"]))
+
+
+class EffortCapTest(unittest.TestCase):
+    """No job runs above medium effort until a screen warrants it
+    (docs/rules/process/model-choice.md): the checked-in chain seed and the
+    `effort:` of every agent type, the dispatched jobs the cap bounds. A
+    session's own effort is russ's and not checked; the local overlay is
+    the machine's (until F1018 checks both against the screens)."""
+
+    ABOVE_MEDIUM = ("high", "xhigh", "max")
+
+    # (role, entry) or (agent file, effort) pairs a screen has warranted
+    # above medium, each with the screen result that warrants it
+    # (model-choice.md: failing at the next lower effort, passing at this
+    # one). None has yet, until F1018 reads the screens instead of this
+    # list.
+    WARRANTED = frozenset()
+
+    @staticmethod
+    def effort(entry):
+        """The effort an entry names: `#E` (max/ and OpenCode variants), or
+        an agy model name's last word (gemini-4-hydrogen-medium); None for
+        an entry that names none, which runs at the provider's default."""
+        name, _, variant = entry.partition("#")
+        if variant:
+            return variant
+        if name.startswith(model_chain.AGY_ROUTE + "/"):
+            return name.rsplit("-", 1)[-1]
+        return None
+
+    def test_no_chain_entry_above_medium_unwarranted(self):
+        with open(model_chain.config_seed("model_chains.toml"), "rb") as f:
+            seed = tomllib.load(f)
+        over = []
+        for role, table in seed.items():
+            if not isinstance(table, dict):
+                continue
+            for key, value in table.items():
+                if not isinstance(value, list):
+                    continue
+                for entry in value:
+                    if (isinstance(entry, str)
+                            and self.effort(entry) in self.ABOVE_MEDIUM
+                            and (role, entry) not in self.WARRANTED):
+                        over.append(f"[{role}] {key}: {entry}")
+        self.assertEqual(over, [], "above medium with no screen warranting "
+                         "it (docs/rules/process/model-choice.md)")
+
+    AGENTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
+                          "..", ".claude", "agents")
+
+    @staticmethod
+    def missing(agents):
+        """The .md files beside the source of `agents`' first file that
+        `agents` (a runfiles copy) lacks: a brief the test would not see."""
+        names = sorted(n for n in os.listdir(agents) if n.endswith(".md"))
+        source = os.path.dirname(os.path.realpath(
+            os.path.join(agents, names[0])))
+        return sorted(n for n in os.listdir(source)
+                      if n.endswith(".md") and n not in names)
+
+    def test_a_brief_missing_from_the_runfiles_is_caught(self):
+        with tempfile.TemporaryDirectory() as root:
+            source = os.path.join(root, "source")
+            runfiles = os.path.join(root, "runfiles")
+            os.makedirs(source)
+            os.makedirs(runfiles)
+            for name in ("dcfs-a.md", "dcfs-foo.md"):
+                with open(os.path.join(source, name), "w",
+                          encoding="utf-8") as f:
+                    f.write("---\neffort: high\n---\n")
+            os.symlink(os.path.join(source, "dcfs-a.md"),
+                       os.path.join(runfiles, "dcfs-a.md"))
+            self.assertEqual(self.missing(runfiles), ["dcfs-foo.md"])
+
+    def test_every_brief_reaches_the_test(self):
+        self.assertEqual(self.missing(self.AGENTS), [])
+
+    def test_no_agent_type_above_medium_unwarranted(self):
+        agents = self.AGENTS
+        names = sorted(n for n in os.listdir(agents) if n.endswith(".md"))
+        self.assertTrue(names)
+        over = []
+        for name in names:
+            with open(os.path.join(agents, name), encoding="utf-8") as f:
+                for line in f:
+                    key, _, value = line.partition(":")
+                    effort = value.strip()
+                    if (key == "effort" and effort in self.ABOVE_MEDIUM
+                            and (name, effort) not in self.WARRANTED):
+                        over.append(f"{name}: effort: {effort}")
+        self.assertEqual(over, [], "above medium with no screen warranting "
+                         "it (docs/rules/process/model-choice.md)")
 
 
 if __name__ == "__main__":

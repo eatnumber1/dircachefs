@@ -27,3 +27,11 @@ exports_files([
     "osv-scanner.toml",
     "README.md",
 ])
+
+# The agent types' briefs, whose `effort:` the effort cap bounds
+# (//tools/agents:model_chain_test, F1012): a glob, so a new one is checked.
+filegroup(
+    name = "claude_agents",
+    srcs = glob([".claude/agents/*.md"]),
+    visibility = ["//tools/agents:__pkg__"],
+)

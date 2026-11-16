@@ -880,7 +880,7 @@ py_test(
     size = "small",
     timeout = "short",
     srcs = ["model_chain_test.py"],
-    data = glob(["testdata/*"]),
+    data = glob(["testdata/*"]) + ["//:claude_agents"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":admission_lib",
