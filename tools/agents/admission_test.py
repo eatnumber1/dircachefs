@@ -2308,5 +2308,150 @@ class FundingMeasurementTest(unittest.TestCase):
                              [str(transcripts / "main.jsonl")])
 
 
+def stamp(seconds):
+    return int((NOW + datetime.timedelta(seconds=seconds)).timestamp() * 1000)
+
+
+class TurnLogOffsetTest(unittest.TestCase):
+    """F1000: the dashboard refresh read every coordinator's turns.jsonl in
+    full (109 MB for foreman-11) under the dashboard lock; each log is read
+    from a saved offset and inode, as F978 reads Main's transcripts."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = pathlib.Path(temp.name)
+        self.sessions = self.root / "sessions"
+        self.sessions.mkdir()
+        self.cache = str(self.root / "turn_log_offsets")
+        self.pools = [{"name": "coordinator", "providers": ["coord"]},
+                      {"name": "claude", "providers": ["claude"]}]
+
+    def session(self, number, model, backend):
+        state = self.sessions / ("foreman-%d.session.json" % number)
+        state.write_text(json.dumps({"model": model, "backend": backend}))
+        return state
+
+    def turn(self, state, reservation, start, end, model, backend, middle):
+        origin = {"type": "dcfs_turn", "reservation": reservation,
+                  "coordinator": "owner", "coordinator_state": str(state),
+                  "model": model, "backend": backend}
+        return ([dict(origin, event="start", timestamp=stamp(start),
+                      origins=[{"sender": "main", "job": "j-" + reservation}])]
+                + middle + [dict(origin, event="end", timestamp=stamp(end))])
+
+    def opencode(self, state, reservation, start):
+        return self.turn(state, reservation, start, start + 60,
+                         "coord/model", "opencode", [
+            {"type": "step_start", "timestamp": stamp(start + 1)},
+            {"type": "text", "timestamp": stamp(start + 2),
+             "part": {"text": "x" * 500}},
+            {"type": "step_finish", "timestamp": stamp(start + 30),
+             "part": {"text": "y" * 300,
+                      "tokens": {"cache": {"read": 20}, "input": 3}}}])
+
+    def claude(self, state, reservation, start):
+        return self.turn(state, reservation, start, start + 60,
+                         "claude-opus-5-5", "claude", [
+            {"type": "assistant", "message": {"content": "z" * 400}},
+            {"type": "result", "usage": {"cache_read_input_tokens": 70}}])
+
+    def log(self, state, events, mode="w", tail=""):
+        with open(str(state) + ".turns.jsonl", mode, encoding="utf-8") as f:
+            f.write("".join(json.dumps(event) + "\n" for event in events)
+                    + tail)
+        return str(state) + ".turns.jsonl"
+
+    def readers(self, cache):
+        since = NOW - admission.MEASURE_SPAN
+        return (admission.turn_logs(str(self.sessions), self.pools, NOW,
+                                    cache_dir=cache),
+                admission.funding.read_episodes(
+                    str(self.sessions),
+                    lambda model: admission.pools_of(model, self.pools),
+                    since, NOW, cache_dir=cache))
+
+    def test_the_readers_give_from_saved_offsets_what_a_full_read_gives(self):
+        coord = self.session(1, "coord/model", "opencode")
+        claude = self.session(2, "claude-opus-5-5", "claude")
+        self.log(coord, self.opencode(coord, "t1", -900) + [[1, 2]],
+                 tail="not json\n")
+        self.log(claude, self.claude(claude, "t2", -800))
+        self.assertEqual(self.readers(self.cache), self.readers(None))
+        self.log(coord, self.opencode(coord, "t3", -300), mode="a")
+        self.log(claude, self.claude(claude, "t4", -200), mode="a")
+        cached = self.readers(self.cache)
+        self.assertEqual(cached, self.readers(None))
+        self.assertEqual(len(cached[1][0]), 4)
+
+    def test_an_appended_turn_reads_only_the_appended_bytes(self):
+        coord = self.session(1, "coord/model", "opencode")
+        path = self.log(coord, self.opencode(coord, "t1", -900))
+        first = admission.funding.read_turn_log(path, self.cache)
+        self.assertEqual(first["read_bytes"], os.path.getsize(path))
+        before = os.path.getsize(path)
+        self.log(coord, self.opencode(coord, "t2", -300), mode="a")
+        body = admission.funding.read_turn_log(path, self.cache)
+        self.assertEqual(body["read_bytes"], os.path.getsize(path) - before)
+        self.assertEqual(len(body["events"]), 2 * len(first["events"]))
+
+    def test_the_saved_offset_holds_no_partial_line(self):
+        coord = self.session(1, "coord/model", "opencode")
+        start, end = self.opencode(coord, "t1", -900)[::4]
+        whole = json.dumps(start) + "\n"
+        path = self.log(coord, [start], tail=json.dumps(end)[:20])
+        body = admission.funding.read_turn_log(path, self.cache)
+        self.assertEqual(body["read_bytes"], len(whole))
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(end)[20:] + "\n")
+        body = admission.funding.read_turn_log(path, self.cache)
+        self.assertEqual([event["event"] for event in body["events"]],
+                         ["start", "end"])
+
+    def test_a_replaced_log_is_read_again_from_its_start(self):
+        coord = self.session(1, "coord/model", "opencode")
+        path = self.log(coord, self.opencode(coord, "t1", -900))
+        admission.funding.read_turn_log(path, self.cache)
+        fresh = str(self.root / "fresh")
+        with open(fresh, "w", encoding="utf-8") as f:
+            f.write("".join(json.dumps(event) + "\n" for event in
+                            self.opencode(coord, "t2", -300)))
+        os.replace(fresh, path)
+        body = admission.funding.read_turn_log(path, self.cache)
+        self.assertEqual({event.get("reservation") for event in body["events"]},
+                         {"t2", None})
+
+    def test_a_log_cut_short_in_place_is_read_again(self):
+        coord = self.session(1, "coord/model", "opencode")
+        path = self.log(coord, self.opencode(coord, "t1", -900)
+                        + self.opencode(coord, "t2", -600))
+        admission.funding.read_turn_log(path, self.cache)
+        self.log(coord, self.opencode(coord, "t3", -300))
+        body = admission.funding.read_turn_log(path, self.cache)
+        self.assertEqual({event.get("reservation") for event in body["events"]},
+                         {"t3", None})
+
+    def test_measure_keeps_the_turn_log_offsets_beside_its_output(self):
+        coord = self.session(1, "coord/model", "opencode")
+        path = self.log(coord, self.opencode(coord, "t1", -900))
+        pools = self.root / "pools.toml"
+        pools.write_text('[[pool]]\nname="coordinator"\n'
+                         'providers=["coord"]\nkind="weekly"\ntarget=95\n')
+        history = self.root / "history.json"
+        history.write_text("[]")
+        out = self.root / "dash" / "measurements.json"
+        out.parent.mkdir()
+        error = io.StringIO()
+        status = admission.main([
+            "measure", "--sessions", str(self.sessions),
+            "--runs", str(self.root / "runs"), "--pools", str(pools),
+            "--history", str(history), "--out", str(out),
+            "--now", NOW.isoformat()], io.StringIO(), error)
+        self.assertEqual((status, error.getvalue()), (0, ""))
+        cached = admission.funding.read_turn_log(
+            path, str(out.parent / "turn_log_offsets"))
+        self.assertEqual(cached["read_bytes"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

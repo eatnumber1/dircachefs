@@ -976,6 +976,35 @@ class CollectPoolsTest(Fixture):
                          os.path.join(self.root, "projects",
                                       "-checkout-dircachefs"))
 
+    def test_the_turn_logs_are_read_before_the_refresh_takes_the_lock(self):
+        # F1000: refreshes held the dashboard lock 12-22 minutes each while
+        # they read coordinators' turns.jsonl in full; the slow read is done
+        # first, outside the lock, and the locked measure reads what grew.
+        sessions = os.path.join(self.root, "sessions")
+        state = self.write(os.path.join(sessions, "foreman-20.session.json"),
+                           json.dumps({"model": "test/model",
+                                       "backend": "opencode"}))
+        self.write(state + ".turns.jsonl", json.dumps(
+            {"type": "dcfs_turn", "event": "start",
+             "timestamp": int((NOW.timestamp() - HOUR) * 1000)}) + "\n")
+        env = dataclasses.replace(
+            self.env, sessions=sessions,
+            projects_dir=os.path.join(self.root, "projects"),
+            main_repo="/checkout/dircachefs")
+        cache = os.path.join(self.dash, "turn_log_offsets")
+        seen = []
+        lock = dashboard.lanes.lock
+
+        def locked(*args, **kwargs):
+            seen.append(sorted(os.listdir(cache)) if os.path.isdir(cache)
+                        else [])
+            return lock(*args, **kwargs)
+
+        with mock.patch.object(dashboard.lanes, "lock", locked):
+            self.assertEqual(dashboard.main(["refresh"], io.StringIO(),
+                                            io.StringIO(), env=env), 0)
+        self.assertEqual(seen[0], ["foreman-20.session.json.turns.jsonl.json"])
+
     def test_agy_panel_rows_fill_the_agy_pools(self):
         self.write(self.pools_path, pool_toml(
             dict(name="Gemini week", kind="weekly", meter="agy",
