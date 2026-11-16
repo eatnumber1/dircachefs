@@ -14,9 +14,9 @@
 # provisionally. russ: "Any chains which currently use Flash can use
 # Hydrogen instead (as a provisional exception), and the provisional
 # ends when Hydrogen's screening is finished." When the screens finish,
-# a seat keeps Hydrogen where it passed; Flash returns where Hydrogen
-# failed and Flash had passed. Screen results in the comments beside
-# Hydrogen seats are Flash's; Hydrogen is unscreened.
+# each seat goes as docs/rules/process/model-choice.md says. Screen
+# results in the comments beside Hydrogen seats are Flash's; Hydrogen is
+# unscreened.
 # Rewritten 2026-10-24 (russ: "Go ahead and change the model chains"):
 # Go retired Argon (gemini-4-argon-contributor) that morning; its seats go
 # to the Go models that passed feeder-1's screens
