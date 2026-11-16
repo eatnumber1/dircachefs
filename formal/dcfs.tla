@@ -401,11 +401,12 @@ ClientSyncCacheDurable ==
 \* steps all succeeded, with no mutation since its snapshot nor in flight,
 \* leaves no row dirty but an access-time row of F, and F's row if F's
 \* change was younger than the kernel's writeback horizon at BeginSync
-\* (`fyoung`: "aged" keeps it until a later point). It holds with
-\* WrittenFileSync = "fsync" or "aged", and on arm C when the commit
-\* persists F's kind; with "keep" otherwise it is a reach witness: a row
-\* of F that stays dirty until a client's FSYNC or FUSE_SYNCFS
-\* (MC_sync_*_bound).
+\* (`fyoung`). It holds with WrittenFileSync = "fsync", with "aged" when
+\* its test is the clock's (AgedByClock, MC_sync_*_aged.cfg), and on
+\* arm C when the commit persists F's kind; with "keep" otherwise it is a
+\* reach witness: a row of F that stays dirty until a client's FSYNC or
+\* FUSE_SYNCFS (MC_sync_*_bound). With "aged"'s test free (FsyncChoices)
+\* a point may keep any row of F, so the bound rests on the test.
 SyncPointEmpties ==
     [][\A p \in Procs :
          (/\ Serving /\ ps[p].pc = "S2" /\ ps'[p].pc = "idle"

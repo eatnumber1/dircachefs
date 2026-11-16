@@ -31,7 +31,8 @@ EXTENDS dcfs_ns_mutations
 (* FSYNC of F, a FUSE_SYNCFS or a clean shutdown; "aged" fsyncs it as      *)
 (* "fsync" does, but only once F's change is older than the kernel's       *)
 (* writeback horizon (the clock below), and keeps a younger row dirty      *)
-(* until a later point. FlushOnCommit is btrfs's mount option.             *)
+(* until a later point; the model leaves its test free (FsyncChoices).     *)
+(* FlushOnCommit is btrfs's mount option.                                  *)
 (* SyncCanFail lets each backing step fail.                                *)
 (*                                                                         *)
 (* An atime-only row has no write in it (its bit is clear, and no write is *)
@@ -152,15 +153,19 @@ SyncCanFail == FALSE
 \* it: it only narrows what a power loss may keep, so leaving it out
 \* over-approximates the backing filesystem.
 WritebackClock == FALSE
+\* Whether "aged" decides by the clock (FsyncChoices); off, it is free.
+AgedByClock == FALSE
 
 ASSUME /\ SyncArm \in {"syncfs", "A", "C"}
        /\ SyncArm # "syncfs" => Reorder \in {"ext4", "xfs", "btrfs"}
        /\ SyncArm = "C" => Reorder = "btrfs"
        /\ WrittenFileSync \in {"fsync", "keep", "aged"}
        /\ FSetWrites \subseteq BOOLEAN /\ FSetWrites # {}
-       /\ \A b \in {FlushOnCommit, SyncCanFail, WritebackClock} :
+       /\ \A b \in {FlushOnCommit, SyncCanFail, WritebackClock,
+                    AgedByClock} :
             b \in BOOLEAN
        /\ WrittenFileSync = "aged" => WritebackClock
+       /\ AgedByClock => WrittenFileSync = "aged"
 
 \* Whether a write of F is still in the page cache: some state of the
 \* sequence has an older last write of F (BStates' `fw`). The backing's
@@ -175,14 +180,25 @@ CommitPersistsF == ~FWritePending \/ FlushOnCommit
 \* is what the code knows.
 CommitCoversF(written) == ~written \/ FlushOnCommit
 
+\* The periodic point's choice for F: "fsync" fsyncs it, "keep" does not,
+\* and "aged" may do either at each point. The code's "aged" fsyncs F once
+\* F's change is older than the writeback horizon; the model leaves that
+\* test free, independent of the clock (fm.young), so that no safety
+\* property rests on when the code takes F to be old (no-timers). With
+\* AgedByClock the test is the clock's (F's change no longer young), for
+\* the dirty set's bound (SyncPointEmpties), which rests on it.
+FsyncChoices ==
+    CASE WrittenFileSync = "fsync" -> {TRUE}
+      [] WrittenFileSync = "keep" -> {FALSE}
+      [] AgedByClock -> {~fm.young}
+      [] OTHER -> {TRUE, FALSE}
+
 \* The point fsyncs F: F's row is dirty, F exists, the arm's own step does
-\* not cover it, and WrittenFileSync is "fsync", or "aged" and F's change
-\* is older than the writeback horizon.
-FsyncsF ==
+\* not cover it, and the point's choice `c` (one of FsyncChoices) is to.
+FsyncsF(c) ==
     /\ dbCur.fDirty # "no" /\ bCur.fn
     /\ ~(SyncArm = "C" /\ CommitCoversF(dbCur.fWritten))
-    /\ \/ WrittenFileSync = "fsync"
-       \/ WrittenFileSync = "aged" /\ ~fm.young
+    /\ c
 
 \* A write or a setattr of F (FSSys, FCSys): F's change is young.
 Written(f) == IF WritebackClock THEN [f EXCEPT !.young = TRUE] ELSE f
@@ -199,16 +215,49 @@ KernelWriteback ==
     /\ UNCHANGED <<bCur, dbCur, dbOpts, mode, seq, inflight, eseq, durableD,
                    ge, running, ps, servedWrong, stamp, muts, crashes>>
 
-\* The backing steps a sync point of kind `kind` takes.
-SyncSteps(kind) ==
+\* The backing steps a sync point of kind `kind` takes, with the choice
+\* `c` for F.
+SyncSteps(kind, c) ==
     CASE kind = "ffsync" -> {"fsyncF"}
       [] kind = "sync" /\ SyncArm = "A" ->
            (IF dbCur.dirty THEN {"fsyncD"} ELSE {})
            \cup (IF dbCur.edirty THEN {"fsyncE"} ELSE {})
-           \cup (IF FsyncsF THEN {"fsyncF"} ELSE {})
+           \cup (IF FsyncsF(c) THEN {"fsyncF"} ELSE {})
       [] kind = "sync" /\ SyncArm = "C" ->
-           {"commit"} \cup (IF FsyncsF THEN {"fsyncF"} ELSE {})
+           {"commit"} \cup (IF FsyncsF(c) THEN {"fsyncF"} ELSE {})
       [] OTHER -> {"syncfs"}
+
+\* The rows the code takes the steps `done` to have made durable: D's on
+\* a syncfs, a commit or D's fsync; E's likewise; F's on a syncfs, F's
+\* fsync, or a commit, if F's row had no write in it at BeginSync
+\* (`fwritten`, the row's bit) or with FlushOnCommit. Known bugs override
+\* them (known_bugs/sync_file_row_on_dir_fsync,
+\* sync_written_row_on_commit).
+CoversD(done) == done \cap {"syncfs", "commit", "fsyncD"} # {}
+CoversE(done) == done \cap {"syncfs", "commit", "fsyncE"} # {}
+CoversF(r, done) ==
+    \/ done \cap {"syncfs", "fsyncF"} # {}
+    \/ "commit" \in done /\ CommitCoversF(r.fwritten)
+
+\* Whether a periodic point that takes the steps `steps` has a row to
+\* clear: D's or E's (every arm has a step for them); F's row of a
+\* mutation, or F's access-time row past the dirtytime expiry, if `steps`
+\* cover it; or no row at all (one may run then, as it always could: it
+\* changes nothing). A row of F no step covers ("keep" on arm A; on arm C
+\* a row with a write in it and no flushoncommit) waits for a client's
+\* sync: a point run for it alone would clear nothing.
+HasWork(steps) ==
+    \/ dbCur.dirty \/ dbCur.edirty \/ dbCur.fDirty = "no"
+    \/ /\ dbCur.fDirty = "mut" \/ fm.expired
+       /\ CoversF([fwritten |-> dbCur.fWritten], steps)
+
+\* The sets of steps a sync point of kind `kind` may take, one per choice
+\* for F; a periodic point's only those with a row to clear. So an "aged"
+\* point that F's row alone drives fsyncs F: the code runs it because F's
+\* change is old.
+PointSteps(kind) ==
+    LET all == {SyncSteps(kind, c) : c \in FsyncChoices}
+    IN IF kind = "sync" THEN {s \in all : HasWork(s)} ELSE all
 
 \* The steps that may fail together (each on its own: a failed fsync of D
 \* keeps D's mark and no other).
@@ -231,11 +280,10 @@ StepsPersist(r, ok) ==
 \* cache::BeginSync (the guards' clock, in `snap`; D's row in the snapshot
 \* of the dirty set is implied: D only becomes dirty through a phase 1,
 \* which moves the clock; E's clock, P6-S7, in `snapE`, likewise), then
-\* the backing steps (SyncSteps; before step 25.28f syncfs(2), every
+\* the backing steps (PointSteps; before step 25.28f syncfs(2), every
 \* backing write so far durable: SyncBarrier).
 S1From(p, r) ==
-    /\ LET steps == SyncSteps(r.kind) IN
-       \E fail \in FailOpts(steps) :
+    /\ \E steps \in PointSteps(r.kind) : \E fail \in FailOpts(steps) :
          /\ bSeq' = StepsPersist(r, steps \ fail)
          /\ Syscall(p, [r EXCEPT !.pc = "S2", !.snap = seq, !.snapE = ge.seq,
                                   !.fsnap = fm.seq,
@@ -248,17 +296,6 @@ S1From(p, r) ==
     /\ UNCHANGED bCur /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
 
-\* The rows the code takes the steps `done` to have made durable: D's on
-\* a syncfs, a commit or D's fsync; E's likewise; F's on a syncfs, F's
-\* fsync, or a commit, if F's row had no write in it at BeginSync
-\* (`fwritten`, the row's bit) or with FlushOnCommit. Known bugs override
-\* them (known_bugs/sync_file_row_on_dir_fsync,
-\* sync_written_row_on_commit).
-CoversD(done) == done \cap {"syncfs", "commit", "fsyncD"} # {}
-CoversE(done) == done \cap {"syncfs", "commit", "fsyncE"} # {}
-CoversF(r, done) ==
-    \/ done \cap {"syncfs", "fsyncF"} # {}
-    \/ "commit" \in done /\ CommitCoversF(r.fwritten)
 \* The steps that count: those that succeeded (a failed step keeps every
 \* mark it would have cleared). known_bugs/sync_clears_without_step
 \* overrides it.

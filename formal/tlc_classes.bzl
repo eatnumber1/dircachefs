@@ -149,7 +149,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_reval_recheck_if_changed_test": "small",  # 23,551
     "known_bug_reval_write_fd_last_writer_test": "small",  # 46,077
     "known_bug_reval_write_fd_never_dropped_test": "small",  # 4,352
-    "known_bug_sync_aged_clears_young_test": "small",  # 1,187
+    "known_bug_sync_aged_clears_young_test": "small",  # 1,259
     "known_bug_sync_born_row_on_file_fsync_dir_failed_test": "small",  # 100
     "known_bug_sync_born_row_on_file_fsync_test": "small",  # 87
     "known_bug_sync_by_file_fsync_test": "small",  # 265
@@ -236,8 +236,9 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "premise_writes_use_a_writable_fd_test": "small",  # 4,358
     "sync_btrfs_c_aged_atime_test": "small",  # 32,684
     "sync_btrfs_c_aged_atime_window_test": "small",  # 460
+    "sync_btrfs_c_aged_free_test": "small",  # 9,411
     "sync_btrfs_c_aged_test": "small",  # 32,026
-    "sync_btrfs_c_aged_window_test": "small",  # 135
+    "sync_btrfs_c_aged_window_test": "small",  # 91
     "sync_btrfs_c_flush_test": "small",  # 46,864
     "sync_btrfs_c_fsync_test": "small",  # 88,624
     "sync_btrfs_c_keep_bound_test": "small",  # 158
@@ -247,8 +248,9 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "sync_btrfs_c_setattr_test": "small",  # 46,864
     "sync_ext4_a_aged_atime_test": "small",  # 30,930
     "sync_ext4_a_aged_atime_window_test": "small",  # 460
+    "sync_ext4_a_aged_free_test": "small",  # 9,650
     "sync_ext4_a_aged_test": "small",  # 21,454
-    "sync_ext4_a_aged_window_test": "small",  # 135
+    "sync_ext4_a_aged_window_test": "small",  # 91
     "sync_ext4_a_fsync_born_test": "default",  # 179,156
     "sync_ext4_a_fsync_test": "default",  # 151,633
     "sync_ext4_a_keep_bound_test": "small",  # 158
@@ -256,8 +258,9 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "sync_ext4_a_keep_test": "default",  # 164,227
     "sync_xfs_a_aged_atime_test": "small",  # 30,930
     "sync_xfs_a_aged_atime_window_test": "small",  # 460
+    "sync_xfs_a_aged_free_test": "small",  # 8,366
     "sync_xfs_a_aged_test": "small",  # 21,454
-    "sync_xfs_a_aged_window_test": "small",  # 135
+    "sync_xfs_a_aged_window_test": "small",  # 91
     "sync_xfs_a_fsync_test": "default",  # 137,549
     "sync_xfs_a_keep_bound_test": "small",  # 158
     "sync_xfs_a_keep_test": "small",  # 74,244

@@ -962,8 +962,8 @@ tlc_test(
 # writeback clock, alone and with F's access time); under btrfs F's row
 # as a write without flushoncommit, with it, as a setattr, and either
 # ("mixed"); F's born-dirty create ("born": arm A "keep" and "fsync",
-# arm C "keep"). Every
-# backing step may fail. Every safety invariant and property;
+# arm C "keep"); "aged" with its test free and D's create ("aged_free").
+# Every backing step may fail. Every safety invariant and property;
 # SyncPointEmpties where the dirty set's bound holds.
 [
     tlc_test(
@@ -994,6 +994,9 @@ tlc_test(
         "ext4_a_fsync_born",
         "btrfs_c_keep_born",
         "btrfs_c_keep_mixed",
+        "ext4_a_aged_free",
+        "xfs_a_aged_free",
+        "btrfs_c_aged_free",
     ]
 ]
 
