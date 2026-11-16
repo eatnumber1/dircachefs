@@ -10,6 +10,7 @@ checkout, which no tool writes into; the reading commands default to main.
 
 import argparse
 import collections
+import enum
 import os
 import re
 import subprocess
@@ -82,15 +83,13 @@ def ensure_tsv_file(tsv_path):
       f.write(TSV_HEADER)
 
 
-# The finding grammar: the one reading of a reviewer's finding lines, for the
-# ledger here (seven fields) and for the screens' scorer, slice_score.py
-# (three), so that a screen scores an answer as it is recorded (F847). A
-# list marker or markup before the severity ("- ", "1. ", "`") is not part
-# of it; \W skips markup but never a word.
+# The ledger's finding grammar (seven fields, F847). A list marker or
+# markup before the severity ("- ", "1. ", "`") is not part of it; \W
+# skips markup but never a word.
 FINDING_PREFIX = re.compile(r"^\W*(?:\d+[.)]\W*)?")
 # The list marker before a review's line (F903), "(1)" among them, but not
 # ".", "/", "_", "[" or "(" alone, which start a file a finding names
-# (.bazelrc, ../x.py, __init__.py). _head drops a grade's markup. A file
+# (.bazelrc, ../x.py, __init__.py). _line_kind drops a grade's markup. A file
 # named by a number and a dot ("10.patch") loses it, as in the ledger.
 REVIEW_PREFIX = re.compile(r"^[\s\-*+>#`]*(?:\(?\d+[.)][\s*`]*)?")
 FIELD_SEPARATOR = re.compile(r"\s*\|\s*")
@@ -161,27 +160,40 @@ GRADES = frozenset((
     "blocker", "blocking", "nonblocking", "must", "should", "nit",
     "severity", "suggestion", "optional", "advisory", "critical", "high",
     "medium", "low", "major", "minor", "info", "note"))
-GRADE = "grade"
-# "VERDICT: MERGE", "**Verdict:** FIX", "## 2. VERDICT"; not a file named
-# verdict.py or Verdict/a.py.
-VERDICT_LINE = re.compile(r"^\W*(?:\d+[.)]\W*)?verdict(?![\w./])", re.I)
+# "VERDICT: MERGE", "**Verdict:** FIX", "**Verdict.** FIX" and
+# "## 2. VERDICT", but not a file named verdict.py, verdict-check.py or
+# Verdict/a.py.
+VERDICT_LINE = re.compile(r"^\W*(?:\d+[.)]\W*)?verdict(?![\w/-]|\.\w)",
+                          re.I)
 # The file a finding names has no white space and a "/", a "." or a ":"
 # (PATH), or is a top-level name in capitals (NAME: LICENSE, BUILD): a
 # lower-case word alone is the text of a wrapped line. A NAME before a
 # PATH is a label of the finding there ("P1 | a.py:3"), so a grade.
 PATH = re.compile(r"^[^\s|]*[./:][^\s|]*$")
 NAME = re.compile(r"^[A-Z][A-Z0-9_-]*$")
-NONE = re.compile(r"^\W*none\W*$", re.I)
+# The line of a review with no finding and no remark.
+NONE_LINE = re.compile(r"^\W*none\W*$", re.I)
 
-Review = collections.namedtuple("Review", "findings remarks refused")
+Review = collections.namedtuple("Review", "findings remarks")
+# A review with a grade or a VERDICT line: the model's answer, which the
+# tooling reads nothing from.
+Refused = collections.namedtuple("Refused", "")
 
 
-def _head(line):
-    """The first field of a review's line: GRADE, "remark" or a file.
+class Kind(enum.Enum):
+    """What the first field of a review's line is."""
+
+    GRADE = enum.auto()
+    REMARK = enum.auto()
+    FILE = enum.auto()
+
+
+def _line_kind(line):
+    """The Kind of a review's line, or None for a line outside the grammar.
 
     A grade is read with its markup dropped ("**should**", "[nit]",
-    "_nit_"); a file comes back as written. A line outside the grammar
-    gives None, a markdown table's row, which starts with "|", among them.
+    "_nit_"). A markdown table's row, which starts with "|", is outside
+    the grammar.
     """
     if "|" not in line or line.lstrip().startswith("|"):
         return None
@@ -189,56 +201,55 @@ def _head(line):
     head, second = finding_fields(line, 3, review=True)[:2]
     word = re.sub(r"[\W_]", "", head).lower()
     if word in GRADES or (NAME.match(head) and PATH.match(second)):
-        return GRADE
+        return Kind.GRADE
 
     if word == "remark":
-        return word
+        return Kind.REMARK
 
-    return head if PATH.match(head) or NAME.match(head) else None
+    return Kind.FILE if PATH.match(head) or NAME.match(head) else None
 
 
 def read_review(lines):
-    """The Review in `lines`, or None when no line is of its grammar.
+    """The Review or Refused in `lines`, or None for no line of its grammar.
 
     findings are (file, what, fix) and remarks (file, text), a missing fix
     or text None. A review that writes a grade or a VERDICT line is
-    refused: it is still the model's answer, but no review the tooling
-    reads, so it keeps no findings or remarks.
+    Refused: it is still the model's answer, but no review the tooling
+    reads.
     """
     joined = []
     open_item = False
     for line in lines:
         if (open_item and line[:1].isspace() and line.strip()
-                and _head(line) is None and not VERDICT_LINE.match(line)):
+                and _line_kind(line) is None
+                and not VERDICT_LINE.match(line)):
             joined[-1] = joined[-1].rstrip() + " " + line.strip()
             continue
 
         joined.append(line)
-        open_item = _head(line) is not None
+        open_item = _line_kind(line) is not None
 
     findings, remarks = [], []
-    refused = empty = False
+    empty = False
     for line in joined:
-        head = _head(line)
-        if VERDICT_LINE.match(line) or head == GRADE:
-            refused = True
-        elif NONE.match(line):
+        kind = _line_kind(line)
+        if VERDICT_LINE.match(line) or kind is Kind.GRADE:
+            return Refused()
+
+        if NONE_LINE.match(line):
             empty = True
-        elif head:
+        elif kind is not None:
             # A finding whose fix is missing still blocks.
             fields = finding_fields(line, 3, review=True) + [None]
-            if head == "remark":
+            if kind is Kind.REMARK:
                 remarks.append((fields[1], fields[2]))
             else:
                 findings.append(tuple(fields[:3]))
 
-    if not (findings or remarks or refused or empty):
+    if not (findings or remarks or empty):
         return None
 
-    if refused:
-        return Review([], [], True)
-
-    return Review(findings, remarks, refused)
+    return Review(findings, remarks)
 
 
 def parse_finding_line(line, line_num):

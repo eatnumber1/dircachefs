@@ -6406,23 +6406,24 @@ with a defect), `clean` or `unsure` (counts nowhere). The run of a `pos` unit is
 answer is a review in `review_findings.read_review`'s grammar (F903): findings,
 `file:line | what | fix` (a bare path where there is no line), each of which
 blocks; remarks, `remark | file:line | text`, which do not; or the line `none`.
-Indented lines continue the line before. A grade as a first field refuses
-the review, as does a VERDICT line: a grade word (`blocker`, `must`, `should`,
+Indented lines continue the line before. A grade as a first field refuses the
+review, as does a VERDICT line: a grade word (`blocker`, `must`, `should`,
 `nit`, `blocking`, `non-blocking`, a severity scale's `high` or `minor`;
 `review_findings.GRADES` lists them all) or a label in capitals before a path
-(`P1 | a.py:3`). On a positive a refused review is
-a miss, counted apart as `refused` (Church, F903: it has come and can never hit,
-and left open it would let a model that grades every answer run its whole
-chain); on a clean unit, with no defect to miss, it leaves the unit unanswered,
-as does an answer with no review. The verdict is derived: MERGE exactly when the
-review has no finding. A hit needs a finding whose file matches `file_re` and
-whose second or third field matches `text_re`; a remark, or a mention outside a
-finding, does not count. A clean unit with a finding is an alarm, and its
-findings go to stderr for a person to adjudicate. The output is one TSV row per
-tag and slice: hits, positives, `recall_lo`, alarms, cleans, `alarm_hi` (exact
-one-sided Clopper-Pearson 95% bounds), the positive units whose derived verdict
-is FIX, the unanswered units and the refused ones. The bar the bounds are read
-against is `docs/plan/notes/slice-screen-bar-2026-11-06.md`.
+(`P1 | a.py:3`); `read_review` returns a `Refused` for it. On a positive a
+refused review is a miss, counted apart as `refused` (Church, 2026-11-13, F903:
+it has come and can never hit, and left open it would let a model that grades
+every answer run its whole chain); on a clean unit, with no defect to miss, it
+leaves the unit unanswered, as does an answer with no review. The verdict is
+derived: MERGE exactly when the review has no finding. A hit needs a finding
+whose file matches `file_re` and whose second or third field matches `text_re`;
+a remark, or a mention outside a finding, does not count. A clean unit with a
+finding is an alarm, and its findings go to stderr for a person to adjudicate.
+The output is one TSV row per tag and slice: hits, positives, `recall_lo`,
+alarms, cleans, `alarm_hi` (exact one-sided Clopper-Pearson 95% bounds), the
+positive units whose derived verdict is FIX, the unanswered units and the
+refused ones. The bar the bounds are read against is
+`docs/plan/notes/slice-screen-bar-2026-11-06.md`.
 
 With `--write TABLE`, `--entry ENTRY`, `--corpus C`, `--measured DATE`,
 `--evidence NOTE` and one tag, it writes those rows into the table land reads,

@@ -140,7 +140,7 @@ def clopper_pearson(k, n):
 
 
 def read_answer(path):
-    """The review_findings.Review of a worker.out, or None.
+    """The review_findings.Review or Refused of a worker.out, or None.
 
     None when the file is missing or holds no review.
     """
@@ -186,13 +186,14 @@ def score(keys, runs, tag, err, confirmed=frozenset()):
         review = read_answer(
             os.path.join(runs, run, row["unit"], "worker.out"))
         positive = row["kind"] in ("pos", "real")
-        if positive and review is not None and review.refused:
+        refused = isinstance(review, review_findings.Refused)
+        if positive and refused:
             # The answer has come and can never hit: a miss, not an open
             # positive, or a model that grades every answer would run its
             # whole chain.
             s.positives += 1
             s.refused += 1
-        elif review is None or review.refused:
+        elif review is None or refused:
             s.unanswered += 1
             s.open_positives += positive
         elif positive:
