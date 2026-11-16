@@ -464,6 +464,14 @@ ClearedMeansSynced ==
         /\ s.fRow /\ s.fDirty = "no" =>
              ~UnsyncedPart(CoverPartF) /\ ~UnsyncedPart(FNamePartF)
 
+\* Step 25.28f: F's row's written bit is a mutation row's, in every state
+\* a crash may leave, and the cache's row has it whenever a write of F is
+\* not yet written back (FWritePending): what the code reads in place of
+\* the page cache covers every write, the fast path's too.
+WrittenBitSound ==
+    /\ \A s \in dbOpts : s.fWritten => s.fDirty = "mut"
+    /\ FWritePending => dbCur.fWritten
+
 \* Reach witnesses of step 25.28f's windows (MC_sync_*_window*.cfg; each
 \* is expected to be violated, the trace being the window). The write's:
 \* F's write is durable through the kernel's writeback, the sync point has

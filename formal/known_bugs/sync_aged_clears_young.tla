@@ -2,7 +2,7 @@
 ----------------------- MODULE sync_aged_clears_young -----------------------
 (***************************************************************************)
 (* Not the code, and not historical (step 25.28f): WrittenFileSync =       *)
-(* "aged" under ext4, arm A, with F's row a write (FWritten), and a sync   *)
+(* "aged" under ext4, arm A, every fset a write (FSetWrites), and a sync   *)
 (* point that clears F's row without fsyncing F while F's write is still   *)
 (* younger than the kernel's writeback horizon                             *)
 (* (SyncTrustsClock <- SyncTrustsClockWhenYoung): it takes the kernel's    *)

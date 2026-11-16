@@ -175,11 +175,14 @@ ASSUME /\ ENames \subseteq Names /\ ENames \cap LongNames = {}
 \* object's data (its contents: 0 empty, else the stamp of the write that
 \* wrote them, or the object's number for the contents an initial object
 \* starts with; one block, written whole by each write: step 12.8).
-\* (P6-S7: `ever`, E's attributes, as `ver` is D's.)
+\* (P6-S7: `ever`, E's attributes, as `ver` is D's.) `fw` (step 25.28f),
+\* the stamp of F's last write (0: none), a ghost that persists with F's
+\* attributes: a write is still in the page cache while some state of the
+\* sequence has an older one (FWritePending).
 BStates == [names : [Names -> Objs \cup {NoObj}], ver : 0..MaxStamp,
             ever : 0..MaxStamp,
             f : 0..MaxStamp, fs : 0..MaxStamp, fn : BOOLEAN,
-            data : [Objs -> 0..MaxStamp]]
+            fw : 0..MaxStamp, data : [Objs -> 0..MaxStamp]]
 \* The contents objects start with: an initial object (o1..oN) has some
 \* (its number), a created one none. Only the write requests change them.
 InitData == [o \in Objs |-> IF \E i \in 1..NumNames : o = Obj(i)
@@ -189,7 +192,7 @@ InitData == [o \in Objs |-> IF \E i \in 1..NumNames : o = Obj(i)
 \* attributes (what the cache's records describe; a crash state of the
 \* metadata, MetaCrash, is one of these).
 Meta(b) == [names |-> b.names, ver |-> b.ver, ever |-> b.ever, f |-> b.f,
-            fs |-> b.fs, fn |-> b.fn]
+            fs |-> b.fs, fn |-> b.fn, fw |-> b.fw]
 \* D's part of it (what Observed reads): its entries, F's name with them
 \* (and E's entries and attributes).
 DMeta(m) == [names |-> m.names, ver |-> m.ver, ever |-> m.ever, fn |-> m.fn]
@@ -214,6 +217,8 @@ DBStates == [dent : [Names -> DentVals],  \* dentries rows (parent = D)
                                           \* unknown)
              fDirty : FDirtyVals,         \* F's `dirty` row: none, or its
                                           \* atime_only reason
+             fWritten : BOOLEAN,          \* F's row: a write since it was
+                                          \* last cleared (25.28f)
              eattrValid : BOOLEAN,        \* E's inodes.attrs_valid (P6-S7)
              eattr : 0..MaxStamp,         \* E's cached attributes
              edirty : BOOLEAN]            \* E is in the `dirty` table
@@ -323,8 +328,10 @@ NoF == [opens |-> 0, held |-> 0, seq |-> 0, inflight |-> 0,
 \*
 \* Step 25.28f: a sync point's `steps`, the backing steps it took
 \* (SyncSteps), `fail`, those of them that failed, `fyoung`, whether
-\* F's change was younger than the writeback horizon at BeginSync, and
-\* `ddirty`, whether D's row was in BeginSync's snapshot of the dirty set.
+\* F's change was younger than the writeback horizon at BeginSync,
+\* `ddirty`, whether D's row was in BeginSync's snapshot of the dirty set,
+\* and `fwritten`, whether F's row had a write in it; an fset's `wr`,
+\* whether it is a write (or a setattr).
 IdleProc == [pc |-> "idle", kind |-> None, n |-> None, m |-> None,
              locked |-> FALSE, lk |-> None, cont |-> None, res |-> NoRes,
              snap |-> 0, esnap |-> 0, rdObj |-> NoObj,
@@ -335,7 +342,8 @@ IdleProc == [pc |-> "idle", kind |-> None, n |-> None, m |-> None,
              rb |-> FALSE, fsnap |-> 0, fheld |-> FALSE, frel |-> 0,
              fdirty |-> FALSE, rdLink |-> FALSE, intr |-> FALSE,
              nsys |-> 0, emseq |-> 0, snapE |-> 0, steps |-> {},
-             fail |-> {}, fyoung |-> FALSE, ddirty |-> FALSE]
+             fail |-> {}, fyoung |-> FALSE, ddirty |-> FALSE,
+             fwritten |-> FALSE, wr |-> FALSE]
 
 TypeOK ==
     /\ bCur \in BStates /\ bSeq \in Seq(BStates) /\ bSeq # <<>>
@@ -533,7 +541,7 @@ MetaCrash ==
     THEN {[names |-> [x \in Names |-> bSeq[pos[x]].names[x]],
            ver |-> bSeq[k].ver, ever |-> bSeq[k2].ever,
            f |-> bSeq[pos["F#"]].f, fs |-> bSeq[pos["F#"]].fs,
-           fn |-> bSeq[pos["F@D"]].fn] :
+           fn |-> bSeq[pos["F@D"]].fn, fw |-> bSeq[pos["F#"]].fw] :
             pos \in NamePos, k \in 1..Len(bSeq), k2 \in EverOpts}
     ELSE {Meta(bSeq[k]) : k \in 1..Len(bSeq)}
 
@@ -541,7 +549,7 @@ MetaCrash ==
 BCrash ==
     IF Reorder = "seq" THEN {bSeq[k] : k \in 1..Len(bSeq)}
     ELSE {[names |-> t.names, ver |-> t.ver, ever |-> t.ever, f |-> t.f,
-           fs |-> t.fs, fn |-> t.fn, data |-> d] :
+           fs |-> t.fs, fn |-> t.fn, fw |-> t.fw, data |-> d] :
             t \in MetaCrash, d \in DataCrash}
 
 \* syncfs(2): everything written is durable.
@@ -593,6 +601,9 @@ ForceKinds(dm, em, fa, objs) ==
                           ELSE IF named(i) THEN bSeq[born].fs
                           ELSE bSeq[i].fs,
                    fn |-> IF dm THEN bCur.fn ELSE bSeq[i].fn,
+                   fw |-> IF fa THEN bCur.fw
+                          ELSE IF named(i) THEN bSeq[born].fw
+                          ELSE bSeq[i].fw,
                    data |-> [o \in Objs |-> IF o \in objs THEN bCur.data[o]
                                             ELSE bSeq[i].data[o]]]])
 \* D's and E's metadata (if `meta`), F's attributes (if `fmeta`) and the

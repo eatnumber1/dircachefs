@@ -300,6 +300,7 @@ RecoverD(d) ==
 RecoverF(d) ==
     IF d.fDirty # "no"
     THEN [d EXCEPT !.fValid = FALSE, !.fAttr = 0, !.fDirty = "no",
+                   !.fWritten = FALSE,
                    !.fDent = IF @ = "present" THEN "unknown" ELSE @]
     ELSE d
 \* (P6-S7: E's likewise, its own dirty row; its listing is never
@@ -334,6 +335,7 @@ Recover ==
     /\ \E forget \in SUBSET PresentNames(RecoverDirty(dbCur)) :
          Commit([RecoverForgetting(dbCur, forget)
                     EXCEPT !.dirty = dbCur.dirty, !.fDirty = dbCur.fDirty,
+                           !.fWritten = dbCur.fWritten,
                            !.edirty = dbCur.edirty],
                 FALSE)
     /\ mode' = "start"
@@ -389,7 +391,7 @@ ProbesDone ==
     /\ mode = "probe" /\ mode' = "up"
     /\ IF dbCur.fRow /\ dbCur.fDirty = "mut" /\ ~bCur.fn
        THEN Commit([dbCur EXCEPT !.fRow = FALSE, !.fValid = FALSE, !.fAttr = 0,
-                                 !.fDirty = "no",
+                                 !.fDirty = "no", !.fWritten = FALSE,
                                  !.fDent = IF @ = "present" THEN "unknown"
                                            ELSE @], FALSE)
        ELSE UnchangedDB
@@ -427,7 +429,8 @@ StopSync ==
 
 StopClear ==
     /\ mode = "stop_clear"
-    /\ Commit([dbCur EXCEPT !.dirty = FALSE, !.fDirty = "no", !.edirty = FALSE],
+    /\ Commit([dbCur EXCEPT !.dirty = FALSE, !.fDirty = "no",
+                            !.fWritten = FALSE, !.edirty = FALSE],
               FALSE)
     /\ durableD' = FALSE /\ mode' = "stop_ckpt"
     /\ fm' = [fm EXCEPT !.durable = FALSE]
@@ -459,7 +462,7 @@ Init ==
          bCur = [names |-> [n \in Names |-> IF n \in present THEN InitObj(n)
                                             ELSE NoObj],
                  ver |-> 0, ever |-> 0, f |-> 0, fs |-> 0, fn |-> FInitExists,
-                 data |-> InitData]
+                 fw |-> 0, data |-> InitData]
     /\ bSeq = <<bCur>>
     \* A new database: nothing cached (F's row, if F exists, with nothing
     \* known of it).
@@ -467,6 +470,7 @@ Init ==
                 epoch |-> 0, attrValid |-> FALSE, attr |-> 0, dirty |-> FALSE,
                 clean |-> FALSE, fRow |-> FInitExists, fDent |-> "unknown",
                 fValid |-> FALSE, fAttr |-> 0, fDirty |-> "no",
+                fWritten |-> FALSE,
                 eattrValid |-> FALSE, eattr |-> 0, edirty |-> FALSE]
     /\ dbOpts = {dbCur}
     /\ mode = "up"

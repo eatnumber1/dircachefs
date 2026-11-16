@@ -217,7 +217,7 @@ TraceInit ==
          /\ bCur = [names |-> [x \in Names |-> IF x \in present
                                                 THEN InitObj(x) ELSE NoObj],
                     ver |-> 0, ever |-> 0, f |-> 0, fs |-> 0,
-                    fn |-> FInitExists, data |-> InitData]
+                    fn |-> FInitExists, fw |-> 0, data |-> InitData]
     /\ bSeq = <<bCur>>
     /\ dbCur = [dent |-> [x \in Names |->
                             LET v == ObsVal(HDB, x) IN
@@ -233,6 +233,7 @@ TraceInit ==
                 \* and no traced request reaches it.
                 fRow |-> FInitExists, fDent |-> "unknown",
                 fValid |-> FALSE, fAttr |-> 0, fDirty |-> "no",
+                fWritten |-> FALSE,
                 \* No directory E either (P6-S7: ENames = {}).
                 eattrValid |-> FALSE, eattr |-> 0, edirty |-> FALSE]
     /\ dbOpts = {dbCur}

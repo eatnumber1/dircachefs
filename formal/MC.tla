@@ -147,15 +147,18 @@ FillMarksIfDirNotOk(newRow, dirOk) == newRow /\ ~dirOk
 
 (***************************************************************************)
 (* Step 25.28f's configurations (MC_sync_*.cfg): the periodic sync        *)
-(* point's arm (SyncArm), WrittenFileSync's choices, F's row standing for  *)
-(* a write (FWritten), btrfs's flushoncommit and the kernel's writeback    *)
-(* clock (WritebackClock), each overriding its default in dcfs_sync.tla.   *)
+(* point's arm (SyncArm), WrittenFileSync's choices, what an fset may be  *)
+(* (FSetWrites: a write, or a write or a setattr), btrfs's flushoncommit  *)
+(* and the kernel's writeback clock (WritebackClock), each overriding its *)
+(* default in dcfs_sync.tla.                                               *)
 (***************************************************************************)
 ArmA == "A"
 ArmC == "C"
 FsyncWritten == "fsync"
 AgedWritten == "aged"
 On == TRUE
+WriteOnly == {TRUE}
+WriteOrSetattr == {TRUE, FALSE}
 
 (***************************************************************************)
 (* MC_large, MC_nolock, MC_interrupt_nolock and MC_interrupt_muts2 leave  *)

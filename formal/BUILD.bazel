@@ -960,8 +960,9 @@ tlc_test(
 # directory) under ext4 and xfs, arm C (a btrfs transaction commit) under
 # btrfs, each with WrittenFileSync's choices ("aged" with the kernel's
 # writeback clock, alone and with F's access time); under btrfs F's row
-# as a write without flushoncommit, with it, and as a setattr; F's
-# born-dirty create ("born": arm A "keep" and "fsync", arm C "keep"). Every
+# as a write without flushoncommit, with it, as a setattr, and either
+# ("mixed"); F's born-dirty create ("born": arm A "keep" and "fsync",
+# arm C "keep"). Every
 # backing step may fail. Every safety invariant and property;
 # SyncPointEmpties where the dirty set's bound holds.
 [
@@ -992,6 +993,7 @@ tlc_test(
         "ext4_a_keep_born",
         "ext4_a_fsync_born",
         "btrfs_c_keep_born",
+        "btrfs_c_keep_mixed",
     ]
 ]
 
@@ -1179,6 +1181,8 @@ KNOWN_BUGS = {
     "sync_clears_without_step": "Invariant CrashSafe is violated",
     # A born-dirty row cleared on F's fsync while F's name may be lost.
     "sync_born_row_on_file_fsync": "Invariant CrashSafe is violated",
+    # F's written bit set only on BeginWriting's slow path.
+    "sync_written_bit_slow_path": "Invariant CrashSafe is violated",
     # Step 23.11 (not historical): born-dirty create. The row and its mark
     # in two transactions; the parent's phase 1 not durable; the audit's G5,
     # a fill that inserts the row clean, as the code does today (without

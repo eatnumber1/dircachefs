@@ -16,7 +16,7 @@
 (***************************************************************************)
 EXTENDS MC
 
-CoversFOnDir(done) ==
+CoversFOnDir(r, done) ==
     \/ done \cap {"syncfs", "fsyncF", "fsyncD"} # {}
-    \/ "commit" \in done /\ CommitPersistsF
+    \/ "commit" \in done /\ CommitCoversF(r.fwritten)
 =============================================================================

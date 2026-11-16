@@ -21,9 +21,11 @@ EXTENDS dcfs_ns_mutations
 (* arm; its FSYNC of F an fsync of F.                                      *)
 (*                                                                         *)
 (* A row of F (a regular file's row in the dirty set) stands for F's       *)
-(* metadata (mode, owner, times, xattrs: a setattr's), or, with FWritten,  *)
-(* for its size and data (a write's, through delayed allocation): fset is  *)
-(* one or the other. WrittenFileSync is the open choice (russ's): "fsync"  *)
+(* metadata (mode, owner, times, xattrs: a setattr's), and, if a write    *)
+(* came since it was last cleared, for its size and data (through delayed  *)
+(* allocation): each fset is one or the other (FSetWrites), and           *)
+(* BeginWriting sets the row's written bit (fWritten) at each write, on    *)
+(* its fast path too. WrittenFileSync is the open choice (russ's): "fsync" *)
 (* fsyncs F at the periodic point whenever F's row is dirty and the arm's  *)
 (* own step does not persist F; "keep" keeps the row dirty until a client  *)
 (* FSYNC of F, a FUSE_SYNCFS or a clean shutdown; "aged" fsyncs it as      *)
@@ -39,7 +41,7 @@ EXTENDS dcfs_ns_mutations
 (*                                                                         *)
 (* What each step persists (StepsPersist; Linux v6.18). D, E: a directory's *)
 (* entries and attributes; Fm: F's metadata and access time; Fw: F's size  *)
-(* and data (FWritten); data: other files' contents.                       *)
+(* and data (a write's); data: other files' contents.                      *)
 (*                                                                         *)
 (*   syncfs, every regime: everything. SYSCALL_DEFINE1(syncfs),            *)
 (*     fs/sync.c:149, runs sync_filesystem (fs/sync.c:30): writeback of    *)
@@ -82,8 +84,10 @@ EXTENDS dcfs_ns_mutations
 (*     (fs/btrfs/transaction.c:2114) writes back delalloc only if          *)
 (*     FLUSHONCOMMIT (:2133; fs/btrfs/fs.h:224), and without it the        *)
 (*     committed inode item keeps the size of the extents already          *)
-(*     written. With FWritten and no FlushOnCommit the model gives the      *)
-(*     commit no part of F (ForceKinds: F's attributes go together).        *)
+(*     written. With a write of F not yet written back (FWritePending) and *)
+(*     no FlushOnCommit the model gives the commit no part of F           *)
+(*     (ForceKinds: F's attributes go together); the code, which cannot    *)
+(*     see the page cache, reads the row's written bit (CommitCoversF).    *)
 (*     btrfs_ioctl_start_sync (fs/btrfs/ioctl.c:3090) attaches to the     *)
 (*     running transaction T (btrfs_attach_transaction_barrier, :3103;    *)
 (*     fs/btrfs/transaction.c:880) and starts its commit                  *)
@@ -138,9 +142,10 @@ EXTENDS dcfs_ns_mutations
 (***************************************************************************)
 
 \* The arm, the choice and the options (overridden per configuration).
+\* FSetWrites: what an fset may be, a write (TRUE) or a setattr (FALSE).
 SyncArm == "syncfs"
 WrittenFileSync == "keep"
-FWritten == FALSE
+FSetWrites == {FALSE}
 FlushOnCommit == FALSE
 SyncCanFail == FALSE
 \* The kernel's writeback clock (KernelWriteback), off where nothing reads
@@ -152,19 +157,30 @@ ASSUME /\ SyncArm \in {"syncfs", "A", "C"}
        /\ SyncArm # "syncfs" => Reorder \in {"ext4", "xfs", "btrfs"}
        /\ SyncArm = "C" => Reorder = "btrfs"
        /\ WrittenFileSync \in {"fsync", "keep", "aged"}
-       /\ \A b \in {FWritten, FlushOnCommit, SyncCanFail, WritebackClock} :
+       /\ FSetWrites \subseteq BOOLEAN /\ FSetWrites # {}
+       /\ \A b \in {FlushOnCommit, SyncCanFail, WritebackClock} :
             b \in BOOLEAN
        /\ WrittenFileSync = "aged" => WritebackClock
 
-\* Whether arm C's commit persists F's row's kind.
-CommitPersistsF == ~FWritten \/ FlushOnCommit
+\* Whether a write of F is still in the page cache: some state of the
+\* sequence has an older last write of F (BStates' `fw`). The backing's
+\* state, whatever dcfs's rows say.
+FWritePending == \E i \in 1..Len(bSeq) : bSeq[i].fw # bCur.fw
+\* Whether arm C's commit persists F's attributes: always without a
+\* pending write, else only with FlushOnCommit.
+CommitPersistsF == ~FWritePending \/ FlushOnCommit
+\* What the code takes the commit to persist of F's row: all of it if the
+\* row has no write in it since it was last cleared (`written`, the row's
+\* bit), else only with FlushOnCommit. The bit, not the backing's state,
+\* is what the code knows.
+CommitCoversF(written) == ~written \/ FlushOnCommit
 
 \* The point fsyncs F: F's row is dirty, F exists, the arm's own step does
-\* not persist it, and WrittenFileSync is "fsync", or "aged" and F's change
+\* not cover it, and WrittenFileSync is "fsync", or "aged" and F's change
 \* is older than the writeback horizon.
 FsyncsF ==
     /\ dbCur.fDirty # "no" /\ bCur.fn
-    /\ ~(SyncArm = "C" /\ CommitPersistsF)
+    /\ ~(SyncArm = "C" /\ CommitCoversF(dbCur.fWritten))
     /\ \/ WrittenFileSync = "fsync"
        \/ WrittenFileSync = "aged" /\ ~fm.young
 
@@ -227,19 +243,22 @@ S1From(p, r) ==
                                   !.fdirty = dbCur.fDirty # "no",
                                   !.fyoung = fm.young,
                                   !.ddirty = dbCur.dirty,
+                                  !.fwritten = dbCur.fWritten,
                                   !.steps = steps, !.fail = fail])
     /\ UNCHANGED bCur /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
 
 \* The rows the code takes the steps `done` to have made durable: D's on
 \* a syncfs, a commit or D's fsync; E's likewise; F's on a syncfs, F's
-\* fsync, or a commit that persists F's kind. Known bugs override them
-\* (known_bugs/sync_file_row_on_dir_fsync, sync_written_row_on_commit).
+\* fsync, or a commit, if F's row had no write in it at BeginSync
+\* (`fwritten`, the row's bit) or with FlushOnCommit. Known bugs override
+\* them (known_bugs/sync_file_row_on_dir_fsync,
+\* sync_written_row_on_commit).
 CoversD(done) == done \cap {"syncfs", "commit", "fsyncD"} # {}
 CoversE(done) == done \cap {"syncfs", "commit", "fsyncE"} # {}
-CoversF(done) ==
+CoversF(r, done) ==
     \/ done \cap {"syncfs", "fsyncF"} # {}
-    \/ "commit" \in done /\ CommitPersistsF
+    \/ "commit" \in done /\ CommitCoversF(r.fwritten)
 \* The steps that count: those that succeeded (a failed step keeps every
 \* mark it would have cleared). known_bugs/sync_clears_without_step
 \* overrides it.
@@ -289,7 +308,8 @@ SyncClearsD(r) ==
     BugSyncIgnoresMutations \/ (inflight = 0 /\ seq <= r.snap)
 \* Step 25.28f: a row goes only if a step that persists its kind
 \* succeeded (DoneSteps, Covers*), and F's "mut" row only once F's name
-\* is durable too (FNameDurable). A client's FUSE_SYNCFS and FSYNC reply
+\* is durable too (FNameDurable); F's written bit goes once its row is no
+\* longer a mutation's. A client's FUSE_SYNCFS and FSYNC reply
 \* after the cache's durable point (the commit is kSync), as FsyncDurable
 \* does; a failed step's sync point replies EIO.
 S2(p) ==
@@ -299,16 +319,17 @@ S2(p) ==
            clear == CoversD(done) /\ SyncClearsD(r)
            clearE == CoversE(done) /\ SyncClearsE(r)
            fd == dbCur.fDirty
-           coveredF == /\ CoversF(done) \/ SyncTrustsClock(r)
+           coveredF == /\ CoversF(r, done) \/ SyncTrustsClock(r)
                        /\ r.fdirty /\ fm.inflight = 0 /\ fm.seq <= r.fsnap
                        /\ fd = "mut" => FNameDurable(r, done)
+           nf == IF ~coveredF THEN fd
+                 ELSE IF ~SyncKeepsHeld(r) THEN "no"
+                 ELSE IF fd = "mut" THEN "atime" ELSE fd
        IN Commit([dbCur EXCEPT !.dirty = IF clear THEN FALSE ELSE dbCur.dirty,
                                !.edirty = IF clearE THEN FALSE
                                           ELSE dbCur.edirty,
-                               !.fDirty =
-                                 IF ~coveredF THEN fd
-                                 ELSE IF ~SyncKeepsHeld(r) THEN "no"
-                                 ELSE IF fd = "mut" THEN "atime" ELSE fd],
+                               !.fDirty = nf,
+                               !.fWritten = @ /\ nf = "mut"],
                  r.kind \in ClientSyncKinds)
     /\ durableD' = FALSE
     /\ fm' = [fm EXCEPT !.durable = SyncKeepsDurable /\ @, !.expired = FALSE]

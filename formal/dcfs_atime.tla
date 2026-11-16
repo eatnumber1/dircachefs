@@ -172,20 +172,32 @@ FGRFill(p) ==
 \* (Step 23.11: F counts as durably dirty also from its born-dirty create
 \* on, fm.durable; FSetSync is the rule, which
 \* known_bugs/borndirty_trusts_any_row overrides.)
+\* (Step 25.28f: an fset is a write or a setattr, `w`, as FSetWrites
+\* allows. Phase 1 of a write, BeginWriting, sets the row's written bit,
+\* whether or not it commits kSync: a sync point's commit on arm C covers
+\* a written row only with flushoncommit (CommitCoversF).
+\* FSetMarksWritten is the rule; known_bugs/sync_written_bit_slow_path
+\* overrides it.)
 FSetSync == ~fm.durable
+FSetMarksWritten(w, sync) == w
 FSetFrom(p, r) ==
-    /\ LET sync == FSetSync
-       IN /\ Commit([dbCur EXCEPT !.fValid = FALSE, !.fAttr = 0,
-                                  !.fDirty = "mut"], sync)
-          /\ fm' = [fm EXCEPT !.durable = @ \/ sync, !.seq = @ + 1,
-                              !.inflight = @ + 1, !.lost = FALSE]
-    /\ Syscall(p, [r EXCEPT !.pc = "FS_sys"])
+    /\ \E w \in FSetWrites :
+         LET sync == FSetSync
+             mark == FSetMarksWritten(w, sync)
+         IN /\ Commit([dbCur EXCEPT !.fValid = FALSE, !.fAttr = 0,
+                                    !.fDirty = "mut",
+                                    !.fWritten = @ \/ mark],
+                      sync)
+            /\ fm' = [fm EXCEPT !.durable = @ \/ sync, !.seq = @ + 1,
+                                !.inflight = @ + 1, !.lost = FALSE]
+            /\ Syscall(p, [r EXCEPT !.pc = "FS_sys", !.wr = w])
     /\ UnchangedBacking /\ UnchangedD /\ UNCHANGED <<servedWrong, stamp>>
 FSSys(p) ==
     /\ At(p, "FS_sys")
-    /\ BWrite([bCur EXCEPT !.f = stamp, !.fs = stamp])
+    /\ BWrite([bCur EXCEPT !.f = stamp, !.fs = stamp,
+                           !.fw = IF ps[p].wr THEN stamp ELSE @])
     /\ stamp' = stamp + 1
-    /\ AfterSyscall(p, [ps[p] EXCEPT !.pc = "FS_end"])
+    /\ AfterSyscall(p, [ps[p] EXCEPT !.pc = "FS_end", !.wr = FALSE])
     /\ fm' = Written(fm)
     /\ UnchangedDB /\ UnchangedD /\ UNCHANGED servedWrong
 FSEnd(p) ==
