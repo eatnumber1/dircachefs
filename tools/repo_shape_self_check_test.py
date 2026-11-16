@@ -1833,8 +1833,9 @@ class CommentRulesTest(unittest.TestCase):
                     self.citation_problems({"docs/a.md": text}), "docs/a.md")
 
     def test_a_kernel_citation_by_symbol_or_a_bare_path_is_clean(self):
-        # Only a line is reported: a bare path points to a file (Brooks's
-        # reading, docs/rules/style/kernel-citation-form.md).
+        # Only a line is reported: a bare path points to a file (russ,
+        # 2026-11-16, relayed by Brooks, in
+        # docs/rules/style/kernel-citation-form.md).
         self.assertEqual([], self.citation_problems({
             "docs/a.md": (
                 "fs/ext4/super.c:ext4_sync_fs (Linux v6.18), and the rest of\n"
@@ -1856,6 +1857,17 @@ class CommentRulesTest(unittest.TestCase):
             self.citation_problems({"docs/a.md": (
                 "QEMU v11.0.3 is pinned.\n\nblock/blk-core.c:12 is not.\n")}),
             "docs/a.md")
+
+    def test_a_kernel_line_citation_before_a_qemu_one_is_reported(self):
+        # The QEMU version names the citation it follows, not a kernel one
+        # before that, on its line or the line above.
+        for text in ("fs/ext4/namei.c:12 and block/blkreplay.c:54 "
+                     "(QEMU v11.0.3).\n",
+                     "fs/ext4/namei.c:12, then\n"
+                     "block/blkreplay.c:54 (QEMU v11.0.3).\n"):
+            with self.subTest(text=text):
+                self.assert_one_citation_problem(
+                    self.citation_problems({"docs/a.md": text}), "docs/a.md")
 
     def test_kernel_path_in_a_string_is_clean(self):
         self.assertEqual([], self.citation_problems({
@@ -1974,13 +1986,21 @@ class CommentRulesTest(unittest.TestCase):
             "docs/plan/notes/n.md")
 
     def test_a_report_keeps_its_kernel_line_citations(self):
-        # A review or a report describes one tree and keeps file:line
+        # A review or a report describes one commit and keeps file:line
         # (docs/rules/style/cite-by-symbol.md item 3).
         self.assertEqual([], self.citation_problems({
             "docs/plan/audits/a.md": "fs/ext4/namei.c:12\n",
             "docs/plan/review-fixes.md": "fs/ext4/namei.c:12\n",
             "docs/plan/notes/x-report.md": "fs/ext4/namei.c:12\n",
+            "docs/plan/notes/p/26.46-review-opus.md": "fs/ext4/namei.c:12\n",
         }))
+
+    def test_a_design_note_about_reviews_is_no_review(self):
+        # A note at the top of docs/plan/notes/ named review-* is a design
+        # note about reviews, read like any other note.
+        path = "docs/plan/notes/review-x-2026-11-05.md"
+        self.assert_one_citation_problem(
+            self.citation_problems({path: "fs/ext4/namei.c:12\n"}), path)
 
     def test_a_kernel_citation_in_a_file_that_is_not_utf8_is_reported(self):
         write(self.root, "tools/repo_shape_kernel_citations.txt", "# known\n")
@@ -2088,7 +2108,10 @@ class CommentRulesTest(unittest.TestCase):
     def test_a_list_of_kernel_citations_by_symbol_may_run_to_twenty(self):
         cited = "// fs/ext4/namei.c:ext4_rename_%d\n"
         self.assertEqual([], self.block_problems({
-            "dcfs/a.cc": "".join(cited % n for n in range(15)) + "int x;\n"}))
+            "dcfs/a.cc": "".join(cited % n for n in range(20)) + "int x;\n"}))
+        problems = self.block_problems({
+            "dcfs/a.cc": "".join(cited % n for n in range(21)) + "int x;\n"})
+        self.assertEqual(1, len(problems), problems)
 
     def test_a_longer_block_counts_once_and_two_blocks_count_twice(self):
         problems = self.block_problems({
