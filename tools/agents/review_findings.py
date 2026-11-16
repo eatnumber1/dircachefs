@@ -96,11 +96,8 @@ REVIEW_PREFIX = re.compile(r"^[\s\-*+>#`]*(?:\(?\d+[.)][\s*`]*)?")
 FIELD_SEPARATOR = re.compile(r"\s*\|\s*")
 
 
-def finding_fields(line, count, review=False):
-    """The fields of a finding line, at most `count`.
-
-    A ledger's line starts with a severity, lowercased here. A `review`'s
-    line starts with a file, kept as written, so only its list marker is cut.
+def _split_fields(body, count):
+    """The fields of a finding line's `body`, at most `count`.
 
     Fields are split at " | " first, so a "|" inside a field stays in it, and
     at a bare "|" when that does not give `count` fields, or gives one that
@@ -108,8 +105,6 @@ def finding_fields(line, count, review=False):
     into "docs" and "| b.md"). The last field keeps any further "|": a
     caller that wants exactly `count` fields checks it.
     """
-    prefix = REVIEW_PREFIX if review else FINDING_PREFIX
-    body = prefix.sub("", line.strip(), count=1)
     for split in (lambda: body.split(" | ", count - 1),
                   lambda: FIELD_SEPARATOR.split(body, count - 1)):
         fields = [field.strip() for field in split()]
@@ -117,10 +112,27 @@ def finding_fields(line, count, review=False):
                 and not any(f.startswith("|") or f.endswith("|")
                             for f in fields)):
             break
-
-    if not review:
-        fields[0] = fields[0].lower()
     return fields
+
+
+def ledger_fields(line, count):
+    """The fields of a ledger's finding line, at most `count`.
+
+    The line starts with a severity, lowercased here.
+    """
+    fields = _split_fields(FINDING_PREFIX.sub("", line.strip(), count=1),
+                           count)
+    fields[0] = fields[0].lower()
+    return fields
+
+
+def review_fields(line, count):
+    """The fields of a review's finding line, at most `count`.
+
+    The line starts with a file, kept as written, so only its list marker
+    is cut.
+    """
+    return _split_fields(REVIEW_PREFIX.sub("", line.strip(), count=1), count)
 
 
 def join_continuations(lines, starts, breaks=None,
@@ -155,10 +167,10 @@ def finding_lines(lines, severities, count=None):
     without, its last field is free text and takes every one.
     """
     def starts(line):
-        return "|" in line and finding_fields(line, 2)[0] in severities
+        return "|" in line and ledger_fields(line, 2)[0] in severities
 
     def complete(line):
-        fields = finding_fields(line, count)
+        fields = ledger_fields(line, count)
         return len(fields) == count and "|" not in fields[-1]
 
     return join_continuations(
@@ -215,7 +227,7 @@ def _line_kind(line):
     if "|" not in line or line.lstrip().startswith("|"):
         return None
 
-    head, second = finding_fields(line, 3, review=True)[:2]
+    head, second = review_fields(line, 3)[:2]
     word = re.sub(r"[\W_]", "", head).lower()
     if word in GRADES or (NAME.match(head) and PATH.match(second)):
         return Kind.GRADE
@@ -252,7 +264,7 @@ def read_review(lines):
             empty = True
         elif kind is not None:
             # A finding whose fix is missing still blocks.
-            fields = finding_fields(line, 3, review=True) + [None]
+            fields = review_fields(line, 3) + [None]
             if kind is Kind.REMARK:
                 remarks.append((fields[1], fields[2]))
             else:
@@ -269,7 +281,7 @@ def parse_finding_line(line, line_num):
     if "\t" in line:
         raise ValueError(f"Line {line_num}: contains forbidden tab character")
 
-    parts = finding_fields(line, 7)
+    parts = ledger_fields(line, 7)
     if len(parts) != 7 or "|" in parts[-1]:
         got = len(FIELD_SEPARATOR.split(
             FINDING_PREFIX.sub("", line.strip(), count=1)))
@@ -289,14 +301,14 @@ def parse_finding_line(line, line_num):
     if severity == "remark" and rule:
         raise ValueError(
             f"Line {line_num}: a remark names no rule"
-            f" (docs/rules/process/every-finding-blocks.md), but its rule"
+            " (docs/rules/process/every-finding-blocks.md), but its rule"
             f" field is '{rule}'"
         )
 
     if severity == "remark" and outcome != "noted":
         raise ValueError(
             f"Line {line_num}: a remark is recorded as noted"
-            f" (docs/rules/process/track-review-findings.md), but its"
+            " (docs/rules/process/track-review-findings.md), but its"
             f" outcome is '{outcome}'"
         )
 
@@ -381,8 +393,8 @@ def cmd_add(args, stdin=sys.stdin, stderr=sys.stderr):
     if os.path.realpath(repo) == os.path.realpath(main_repo):
         stderr.write(
             f"Error: {repo} is the main checkout; record the findings in"
-            f" the checkout of the step's branch (its lane) and commit"
-            f" them there\n"
+            " the checkout of the step's branch (its lane) and commit"
+            " them there\n"
         )
         return 1
     tsv_path = get_tsv_path(repo)
@@ -502,7 +514,7 @@ def cmd_checks_owed(args, stdout=sys.stdout, stderr=sys.stderr):
     shown = ", ".join(f"line {n} ({cell!r})" for n, cell in inexact)
     stderr.write(
         f"Warning: {len(inexact)} rows mention 'could' in the mechanizable"
-        f" column without being exactly 'could', so they are not listed:"
+        " column without being exactly 'could', so they are not listed:"
         f" {shown}\n"
     )
   return 0
