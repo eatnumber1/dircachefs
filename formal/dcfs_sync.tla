@@ -323,9 +323,11 @@ SyncTrustsClock(r) == FALSE
 \* row of F for a mutation ("mut") may stand for F's create (born dirty,
 \* step 23.11), and an fsync of F need not persist D's entry naming F
 \* (ForceKinds; ext4 makes no promise of it, and the model takes none of
-\* any regime, though btrfs keeps it): the row stays "mut" until F's name
-\* is durable too, or a power loss could keep the cleared row and lose F
-\* (BornDirty).
+\* any regime, though btrfs keeps it: btrfs_create_new_inode sets full
+\* sync, fs/btrfs/inode.c:6533, so copy_inode_items_to_log,
+\* fs/btrfs/tree-log.c:6321, logs F's INODE_REF; Linux v6.18): the row
+\* stays "mut" until F's name is durable too, or a power loss could keep
+\* the cleared row and lose F (BornDirty).
 \* known_bugs/sync_born_row_on_file_fsync overrides it with TRUE.
 FNameDurable(r, done) == CoversD(done) \/ ~r.ddirty
 

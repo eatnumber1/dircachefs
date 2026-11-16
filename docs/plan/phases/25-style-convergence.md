@@ -1424,7 +1424,7 @@ the benchmark checks its cost, and the result goes in a note under
     is durable: a file's `fsync` need not persist its parent's entry
     (`fsync(2)` promises the entry only with the directory's `fsync`, and
     the model takes no such promise from any regime, though btrfs keeps
-    it), so clearing on it alone could keep a clean row for a file a power
+    it: `formal/dcfs_sync.tla:FNameDurable`), so clearing on it alone could keep a clean row for a file a power
     loss drops (the model's `FNameDurable`; known bug
     `sync_born_row_on_file_fsync`).
 
