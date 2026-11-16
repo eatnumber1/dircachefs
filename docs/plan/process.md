@@ -1805,11 +1805,11 @@ its observability merged.
   finding to `blocker`, and no reviewer writes it. Rows recorded before that
   rule keep their grades as history.
 
-  (Knuth's reading, F903, of every finding blocks' "never names a broken
-  rule":) a remark's row leaves the rule field empty and is recorded with the
-  outcome noted, which no finding's row takes; `review_findings.py add`
-  refuses a remark row that names a rule or has another outcome, and a
-  finding's row recorded as noted.
+  (Knuth's reading, F903, of every finding blocks' remark, which "never
+  names a broken rule and needs no fix":) a remark's row leaves the rule
+  field empty and is recorded with the outcome noted, which no finding's row
+  takes; `review_findings.py add` refuses a remark row that names a rule or
+  has another outcome, and a finding's row recorded as noted.
 - **Every finding blocks: a review writes findings and remarks, with no grades
   and no verdict** (russ, 2026-11-12, relayed by Main: "I agree though severity
   should be binary, but I'm not sure there should ever be any non-blocking
