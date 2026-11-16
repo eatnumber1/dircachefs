@@ -67,7 +67,8 @@ EXTRACTED = (
     "context. Read only inside\nyour lane; do not look for other reviews "
     "or notes of this change anywhere else.\nDo not use webfetch or "
     "websearch. Read at most 40 files in all; stop exploring and write "
-    "the verdict once you have them.\nDo not open files outside the diff's "
+    "your review (findings, remarks or none) once you have them.\nDo not "
+    "open files outside the diff's "
     "own files and the style docs it cites.")
 
 

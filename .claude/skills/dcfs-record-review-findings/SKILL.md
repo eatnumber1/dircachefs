@@ -20,7 +20,10 @@ main makes `merge_lane` refuse).
    remark too, and map it to the ledger's seven fields as
    `docs/rules/process/track-review-findings.md` gives (the rule and
    file:line from the finding; category and mechanizable chosen when it is
-   recorded), one per line, each pipe set off by spaces:
+   recorded), one per line, each pipe set off by spaces. A finding is
+   recorded with severity `blocker` and a remark with `remark`
+   (`docs/rules/process/track-review-findings.md`); `should` and `nit`
+   appear only on rows recorded before F903:
    ```text
    severity | category | rule | file:line | summary | mechanizable | outcome
    ```
