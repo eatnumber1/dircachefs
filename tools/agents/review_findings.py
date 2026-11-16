@@ -272,63 +272,63 @@ def parse_finding_line(line, line_num):
     parts = finding_fields(line, 7)
     if len(parts) != 7 or "|" in parts[-1]:
         got = len(FIELD_SEPARATOR.split(
-                FINDING_PREFIX.sub("", line.strip(), count=1)))
+            FINDING_PREFIX.sub("", line.strip(), count=1)))
         raise ValueError(
-                f"Line {line_num}: expected 7 fields separated by ' | ', got"
-                f" {got}: {line.strip()}"
+            f"Line {line_num}: expected 7 fields separated by ' | ', got"
+            f" {got}: {line.strip()}"
         )
 
     severity, category, rule, file_loc, summary, mechanizable, outcome = parts
 
     if severity not in ALLOWED_SEVERITIES:
         raise ValueError(
-                f"Line {line_num}: invalid severity '{severity}', must be one"
-                f" of {sorted(ALLOWED_SEVERITIES)}"
+            f"Line {line_num}: invalid severity '{severity}', must be one"
+            f" of {sorted(ALLOWED_SEVERITIES)}"
         )
 
     if severity == "remark" and rule:
         raise ValueError(
-                f"Line {line_num}: a remark names no rule"
-                f" (docs/rules/process/every-finding-blocks.md), but its rule"
-                f" field is '{rule}'"
+            f"Line {line_num}: a remark names no rule"
+            f" (docs/rules/process/every-finding-blocks.md), but its rule"
+            f" field is '{rule}'"
         )
 
     if severity == "remark" and outcome != "noted":
         raise ValueError(
-                f"Line {line_num}: a remark is recorded as noted"
-                f" (docs/rules/process/track-review-findings.md), but its"
-                f" outcome is '{outcome}'"
+            f"Line {line_num}: a remark is recorded as noted"
+            f" (docs/rules/process/track-review-findings.md), but its"
+            f" outcome is '{outcome}'"
         )
 
     if severity == "blocker" and outcome == "noted":
         raise ValueError(
-                f"Line {line_num}: a finding is not recorded as noted"
-                " (docs/rules/process/track-review-findings.md); noted is a"
-                " remark's outcome"
+            f"Line {line_num}: a finding is not recorded as noted"
+            " (docs/rules/process/track-review-findings.md); noted is a"
+            " remark's outcome"
         )
 
     if severity == "none":
         if (category and category != "none"
                 and category not in ALLOWED_CATEGORIES):
             raise ValueError(
-                    f"Line {line_num}: invalid category '{category}', must be"
-                    f" empty, 'none', or one of {sorted(ALLOWED_CATEGORIES)}"
+                f"Line {line_num}: invalid category '{category}', must be"
+                f" empty, 'none', or one of {sorted(ALLOWED_CATEGORIES)}"
             )
         if mechanizable and mechanizable not in ALLOWED_MECHANIZABLE:
             raise ValueError(
-                    f"Line {line_num}: invalid mechanizable '{mechanizable}',"
-                    f" must be empty or one of {sorted(ALLOWED_MECHANIZABLE)}"
+                f"Line {line_num}: invalid mechanizable '{mechanizable}',"
+                f" must be empty or one of {sorted(ALLOWED_MECHANIZABLE)}"
             )
     else:
         if category not in ALLOWED_CATEGORIES:
             raise ValueError(
-                    f"Line {line_num}: invalid category '{category}', must be"
-                    f" one of {sorted(ALLOWED_CATEGORIES)}"
+                f"Line {line_num}: invalid category '{category}', must be"
+                f" one of {sorted(ALLOWED_CATEGORIES)}"
             )
         if mechanizable not in ALLOWED_MECHANIZABLE:
             raise ValueError(
-                    f"Line {line_num}: invalid mechanizable '{mechanizable}',"
-                    f" must be one of {sorted(ALLOWED_MECHANIZABLE)}"
+                f"Line {line_num}: invalid mechanizable '{mechanizable}',"
+                f" must be one of {sorted(ALLOWED_MECHANIZABLE)}"
             )
 
     return (severity, category, rule, file_loc, summary, mechanizable, outcome)
@@ -337,17 +337,17 @@ def parse_finding_line(line, line_num):
 def cmd_add(args, stdin=sys.stdin, stderr=sys.stderr):
     """Parses a findings block from stdin and appends to review-findings.tsv."""
     for arg_name, arg_val in [
-            ("step", args.step),
-            ("round", args.round),
-            ("reviewer", args.reviewer),
-            ("date", args.date),
+        ("step", args.step),
+        ("round", args.round),
+        ("reviewer", args.reviewer),
+        ("date", args.date),
     ]:
         if not arg_val:
             stderr.write(f"Error: missing required argument --{arg_name}\n")
             return 1
         if "\t" in str(arg_val):
             stderr.write(
-                    f"Error: argument --{arg_name} contains tab character\n")
+                f"Error: argument --{arg_name} contains tab character\n")
             return 1
 
     findings = []
@@ -373,16 +373,16 @@ def cmd_add(args, stdin=sys.stdin, stderr=sys.stderr):
     repo = args.repo or find_checkout()
     if not repo:
         stderr.write(
-                "Error: not in a git checkout; run in the step's lane or pass"
-                " --repo\n"
+            "Error: not in a git checkout; run in the step's lane or pass"
+            " --repo\n"
         )
         return 1
     main_repo = find_main_repo()
     if os.path.realpath(repo) == os.path.realpath(main_repo):
         stderr.write(
-                f"Error: {repo} is the main checkout; record the findings in"
-                f" the checkout of the step's branch (its lane) and commit"
-                f" them there\n"
+            f"Error: {repo} is the main checkout; record the findings in"
+            f" the checkout of the step's branch (its lane) and commit"
+            f" them there\n"
         )
         return 1
     tsv_path = get_tsv_path(repo)
@@ -392,9 +392,9 @@ def cmd_add(args, stdin=sys.stdin, stderr=sys.stderr):
         for (severity, category, rule, file_loc, summary, mech,
              outcome) in findings:
             row = (
-                    f"{args.date}\t{args.step}\t{args.round}\t"
-                    f"{args.reviewer}\t{severity}\t{category}\t{rule}\t"
-                    f"{file_loc}\t{summary}\t{mech}\t{outcome}\n"
+                f"{args.date}\t{args.step}\t{args.round}\t"
+                f"{args.reviewer}\t{severity}\t{category}\t{rule}\t"
+                f"{file_loc}\t{summary}\t{mech}\t{outcome}\n"
             )
             f.write(row)
 
