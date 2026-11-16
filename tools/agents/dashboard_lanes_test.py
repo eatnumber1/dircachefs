@@ -1373,12 +1373,9 @@ class UsageParsersTest(unittest.TestCase):
                 "used_pct": 100,
                 "resets": "2026-10-18T02:20:58Z",
             },
-            {
-                "pool": "Gemini 4 Argon week",
-                "used_pct": 72,
-                "resets": "2026-10-24T03:46:13Z",
-            },
         ]
+        # agy bills Argon in Gemini Models (Main 546): an old Argon row of
+        # the panel is no pool of its own.
         self.assertEqual(rows, expected)
 
     def test_parse_agy_usage_skips_disabled(self):
@@ -1386,7 +1383,7 @@ class UsageParsersTest(unittest.TestCase):
             "Other\tLimit\tdisabled\t2026-10-24T03:07:32Z\n"
         )
         rows = dashboard_lanes.parse_agy_usage(text)
-        self.assertEqual(len(rows), 5)
+        self.assertEqual(len(rows), 4)
 
     def test_parse_codex_usage(self):
         rows = dashboard_lanes.parse_codex_usage(CODEX_USAGE_FIXTURE)
@@ -1766,52 +1763,53 @@ class QuotaCommandTest(Fixture):
 
         with open(self.env.path("quota.json"), encoding="utf-8") as f:
             quota_data = json.load(f)
-        self.assertEqual(len(quota_data), 17)
+        # No Argon week: agy bills Argon in Gemini Models (Main 546).
+        self.assertEqual(len(quota_data), 16)
         self.assertEqual(quota_data[0]["pool"], "Claude session")
         self.assertEqual(quota_data[1]["pool"], "Claude week")
         self.assertEqual(quota_data[1]["used_pct"], 57)
         self.assertEqual(quota_data[2]["pool"], "Gemini week")
-        self.assertEqual(quota_data[7], {
+        self.assertEqual(quota_data[6], {
             "pool": "ChatGPT Plus five-hour",
             "used_pct": 12.5,
             "resets": "2026-10-17T20:00:00Z",
         })
-        self.assertEqual(quota_data[8], {
+        self.assertEqual(quota_data[7], {
             "pool": "ChatGPT Plus week",
             "used_pct": 34.0,
             "resets": "2026-10-24T15:00:00Z",
         })
-        self.assertEqual(quota_data[9], {
+        self.assertEqual(quota_data[8], {
             "pool": "OpenCode Go five-hour",
             "used_pct": 12.3,
             "resets": "2026-10-17T20:00:00Z",
         })
-        self.assertEqual(quota_data[10], {
+        self.assertEqual(quota_data[9], {
             "pool": "OpenCode Go week",
             "used_pct": 45.6,
             "resets": "2026-10-24T15:00:00Z",
         })
-        self.assertEqual(quota_data[15], {
+        self.assertEqual(quota_data[14], {
             "pool": "Ollama Pro month",
             "used_pct": 25.0,
             "resets": "2026-12-04T17:17:55Z",
         })
-        self.assertEqual(quota_data[11], {
+        self.assertEqual(quota_data[10], {
             "pool": "OpenCode Go month",
             "used_pct": 78.9,
             "resets": "2026-11-01T00:00:00Z",
         })
-        self.assertEqual(quota_data[12], {
+        self.assertEqual(quota_data[11], {
             "pool": "Cloudflare Workers AI daily",
             "used_pct": 25.0,
             "resets": "2026-11-03T00:00:00Z",
         })
-        self.assertEqual(quota_data[13], {
+        self.assertEqual(quota_data[12], {
             "pool": "MiniMax five-hour",
             "used_pct": 1.0,
             "resets": "2026-11-04T08:56:09Z",
         })
-        self.assertEqual(quota_data[14], {
+        self.assertEqual(quota_data[13], {
             "pool": "MiniMax week",
             "used_pct": 4.0,
             "resets": "2026-11-11T03:56:09Z",
@@ -2231,19 +2229,34 @@ class QuotaCommandTest(Fixture):
         rows = self.kept_session("2026-10-17T18:00:00Z")
         self.assertEqual(rows["Claude session"]["used_pct"], 27)
 
+    def quota_pools(self):
+        """The pools of quota.json after one quota run."""
+        dashboard_lanes.main(
+            ["quota"], stdin=io.StringIO(""), stdout=io.StringIO(),
+            stderr=io.StringIO(), env=self.env)
+        with open(self.env.path("quota.json"), encoding="utf-8") as f:
+            return [r["pool"] for r in json.load(f)]
+
     def test_an_agy_window_no_longer_reported_is_dropped(self):
-        # agy's /usage stopped listing the Argon week (Main 449).
-        def run():
-            dashboard_lanes.main(
-                ["quota"], stdin=io.StringIO(""), stdout=io.StringIO(),
-                stderr=io.StringIO(), env=self.env)
-            with open(self.env.path("quota.json"), encoding="utf-8") as f:
-                return [r["pool"] for r in json.load(f)]
-        self.assertIn("Gemini 4 Argon week", run())
+        # agy's /usage stopped listing a window (Main 449: the Argon week).
+        self.assertIn("agy Claude/GPT five-hour", self.quota_pools())
         self.agy_output = "".join(
             line + "\n" for line in AGY_USAGE_FIXTURE.splitlines()
-            if "Argon" not in line)
-        pools = run()
+            if "Five Hour" not in line or "Claude" not in line)
+        pools = self.quota_pools()
+        self.assertNotIn("agy Claude/GPT five-hour", pools)
+        self.assertIn("Gemini week", pools)
+
+    def test_the_argon_week_is_retired_though_the_panel_lists_it(self):
+        # agy bills Argon in Gemini Models (Main 546); a kept Argon week
+        # row goes at the next read, an Argon line in the panel or not.
+        os.makedirs(os.path.dirname(self.env.path("quota.json")),
+                    exist_ok=True)
+        with open(self.env.path("quota.json"), "w", encoding="utf-8") as f:
+            json.dump([{"pool": "Gemini 4 Argon week", "used_pct": 72,
+                        "resets": "2099-01-01T00:00:00Z"}], f)
+        self.agy_output = AGY_USAGE_FIXTURE
+        pools = self.quota_pools()
         self.assertNotIn("Gemini 4 Argon week", pools)
         self.assertIn("Gemini week", pools)
 

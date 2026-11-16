@@ -31,8 +31,9 @@ class PoolOfTest(unittest.TestCase):
     def test_an_agy_row_draws_the_pool_of_its_model(self):
         self.assertEqual(quota_share.pool_of(row("agy", "gemini-3.8-flash")),
                          quota_share.GEMINI_WEEK)
+        # agy bills Argon in Gemini Models (Main 546).
         self.assertEqual(quota_share.pool_of(row("agy", "gemini-4-argon")),
-                         quota_share.ARGON_WEEK)
+                         quota_share.GEMINI_WEEK)
         self.assertEqual(quota_share.pool_of(row("agy", "claude-opus-5-5")),
                          quota_share.AGY_CLAUDE_WEEK)
 

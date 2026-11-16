@@ -188,13 +188,25 @@ class QuotaReadingTest(MeterFixture):
         self.assertIn("Claude week: 57% used", text)
 
     def test_marks_only_the_agy_pools_missing_from_its_panel(self):
-        self.agy = "".join(AGY_PANEL.splitlines(keepends=True)[:4])
+        self.agy = "".join(AGY_PANEL.splitlines(keepends=True)[:3])
 
         text, complete = self.read()
 
         self.assertFalse(complete)
-        self.assertIn("Gemini 4 Argon week: unreadable", text)
+        self.assertIn("agy Claude/GPT five-hour: unreadable", text)
         self.assertIn("agy Claude/GPT week: 56% used", text)
+
+    def test_a_panel_without_argon_is_complete(self):
+        # agy bills Argon in Gemini Models (Main 546): its panel has no
+        # Argon line, and no Argon week is missing.
+        self.agy = "".join(line for line in
+                           AGY_PANEL.splitlines(keepends=True)
+                           if "Argon" not in line)
+
+        text, complete = self.read()
+
+        self.assertTrue(complete)
+        self.assertNotIn("Argon", text)
 
     def test_marks_plus_unreadable_when_its_meter_fails(self):
         self.codex = subprocess.CalledProcessError(
