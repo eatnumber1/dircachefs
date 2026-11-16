@@ -128,8 +128,9 @@ Reading the table:
   one prompt, which a rerun could move.
 - Since 2026-11-16, `kimi-k3.1-pro` and `glm-5.3` pass review: see
   [Re-adjudication, 2026-11-16](#re-adjudication-2026-11-16).
-- `gpt-6-luna` rewrites include blocks and character literals wrongly and
-  changes decoys (`t2-d` 03, 09, 11, 13 miss), so it fails the mechanical
+- `gpt-6-luna` rewrites include blocks and character literals wrongly
+  (`t2-d` 03, 09 and 11 miss) and changes a decoy (13, whose key is
+  UNCHANGED; the decoys are 12, 13 and 14), so it fails the mechanical
   screen.
 - Both `gpt-6-luna` and `kimi-k3.1-pro` write bound "2" for the one extra
   `fuse_req_getgroups` call where the key says "none": the only mechanism
