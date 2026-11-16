@@ -11,8 +11,9 @@ charged today's Argon use to a "Gemini 4 Argon week" with no meter:
   goes by the row's `dispatched` day: before `ARGON_IN_GEMINI_SINCE`
   (2026-11-05) the Argon week, on or after it, or with no day, the Gemini
   week, as Flash and Hydrogen. `cost_data.pool_label` takes a job's day and
-  `row_job` and the run-session jobs pass the ledger row's, so October's
-  Argon tokens stay in October's Argon weeks. Admission's pools already
+  `row_job` and the run-session jobs pass the ledger row's, and
+  `pool_draws.run_draws` a run's start, so October's Argon tokens stay in
+  October's Argon weeks. Admission's pools already
   route `agy/gemini` entries, Argon among them, to the Gemini week and
   five-hour pools.
 - `dashboard_lanes`'s `quota` command read a "Gemini 4 Argon" line of the
@@ -32,4 +33,4 @@ which no route reaches and F966 leaves out once its window ends.
 
 Captures: `argon-gemini-pool/captures/red.log` and `green.log` (the first
 round), `r1-red.log` and `r1-green.log` (the day of an Argon row, Hamming
-r1).
+r1), `r2-red.log` and `r2-green.log` (the start of a run, Hamming r2).

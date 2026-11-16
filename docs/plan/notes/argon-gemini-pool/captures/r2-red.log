@@ -1,0 +1,28 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=streamed --nocache_test_results //tools/agents:pool_draws_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-16T15:20:21Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+............F......
+======================================================================
+FAIL: test_an_argon_run_draws_the_pool_of_its_start (__main__.DrawsTest.test_an_argon_run_draws_the_pool_of_its_start)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/952/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pool_draws_test.runfiles/_main/tools/agents/pool_draws_test.py", line 121, in test_an_argon_run_draws_the_pool_of_its_start
+    self.assertEqual({d["run"]: d["pool"] for d in draws},
+AssertionError: {'after': 'Gemini week', 'before': 'Gemini week'} != {'before': 'Gemini 4 Argon week', 'after': 'Gemini week'}
+- {'after': 'Gemini week', 'before': 'Gemini week'}
++ {'after': 'Gemini week', 'before': 'Gemini 4 Argon week'}
+?                                            ++++++++
+
+
+----------------------------------------------------------------------
+Ran 19 tests in 0.031s
+
+FAILED (failures=1)
+FAIL: //tools/agents:pool_draws_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/pool_draws_test/test.log)
+//tools/agents:pool_draws_test                                           FAILED in 1.5s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/pool_draws_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

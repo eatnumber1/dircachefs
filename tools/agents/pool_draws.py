@@ -89,7 +89,9 @@ def run_draws(path, notes):
         start = end - sum(s.get("duration_s") or 0 for s in sessions)
     pools = {}
     for session in sessions:
-        pool = cost_data.pool_label(agent_of(session), session["model"])
+        # A run is dated by its start, as a ledger row by its dispatch.
+        pool = cost_data.pool_label(agent_of(session), session["model"],
+                                    stamp(start))
         if pool == cost_data.UNPOOLED:
             continue
         total = cost_data.tokens_of_session(session)["total"]

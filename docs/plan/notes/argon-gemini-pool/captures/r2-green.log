@@ -1,0 +1,25 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=streamed --nocache_test_results //tools/agents:pool_draws_test //tools/agents:cost_model_test //tools/agents:quota_share_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-16T15:23:04Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+...............................
+----------------------------------------------------------------------
+Ran 31 tests in 0.003s
+
+OK
+...................
+----------------------------------------------------------------------
+Ran 19 tests in 0.025s
+
+OK
+...usage: cost_model_test.py [-h] {data,price,plan,reserve} ...
+cost_model_test.py: error: unrecognized arguments: --bogus
+..............................................................................................................................................................
+----------------------------------------------------------------------
+Ran 161 tests in 1.639s
+
+OK
+
+Executed 3 out of 3 tests: 3 tests pass.
