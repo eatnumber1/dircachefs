@@ -452,6 +452,18 @@ class UnchainedPaceTest(unittest.TestCase):
         self.assertIn("one screen at a time", decision.reason)
         self.assertIn("MiniMax week", decision.reason)
 
+    def test_a_second_screen_is_refused_with_pacing_off(self):
+        # Main 514: the one-screen limit is not pacing, and holds while
+        # pacing is off in the tracked settings (Hamming, f971a-rules 4).
+        with mock.patch.object(admission, "SETTINGS",
+                               admission.TRACKED_SETTINGS):
+            self.assertFalse(admission.pacing_on())
+            decision = self.admit_beside(
+                [["minimax-coding-plan/MiniMax-M3"]], chained=False)
+        self.assertFalse(decision.admitted)
+        self.assertIn("one screen at a time", decision.reason)
+        self.assertIn("MiniMax week", decision.reason)
+
     def test_a_screen_on_another_pool_does_not_refuse(self):
         self.assertTrue(self.admit_beside([["ollama-cloud/kimi-k3"]],
                                           chained=False).admitted)

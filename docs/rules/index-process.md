@@ -281,8 +281,9 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   have to build it again if it becomes needed.").
   [process](/docs/rules/process/pace-week-pools-until-planning.md)
 - On a pool no model_chains entry draws, Knuth's screens run one at a time, with
-  or without pacing (russ, 2026-11-15: "Knuth should probably do one screen at a
-  time per pool or he'll burn through all the quota before any model passes").
+  or without pacing (Main 514's ruling; russ, 2026-11-15: "Knuth should probably
+  do one screen at a time per pool or he'll burn through all the quota before
+  any model passes").
   [process](/docs/rules/process/one-screen-per-unchained-pool.md)
 - Mechanical first: for every incident, review finding, chore or own mistake,
   the first question is which check, script, type or skill stops it recurring

@@ -74,10 +74,13 @@ How to apply while `pace_week_pools` is on (Main's reading, 2026-11-14, of
 - **It is off, then deleted.** `pace_week_pools` in the tracked
   `tools/agents/config/admission.toml` switches it (`admission.pacing_on`)
   and is `false`; settings that cannot be read, or a value that is not a
-  boolean, pace, since no answer about the switch is no exemption. Turned
-  back on, pacing refuses as this file describes. F985 deletes
+  boolean, pace (Erlang's reading, as for `mark_chained`: no answer about
+  the switch is no exemption). Turned back on, pacing refuses as this file
+  describes. Turning it back on is Main's or russ's call; it lands as one
+  change that sets `pace_week_pools = true` and changes
+  `test_the_tracked_setting_is_off` to match. F985 deletes
   `admission.pace_refusal`, its setting, its tests (`PaceTest` and the F976
   cases in `AgyRoutesTest`) and this file on `date:2026-12-15` (russ,
-  relayed in Main 516: "Dec 15th sounds good"), unless pacing is on then;
-  the one-screen limit, `chained_pools`, `mark_chained` and `check`'s
-  `--chains` stay.
+  relayed in Main 516: "Dec 15th sounds good"), unless pacing is on then,
+  in which case F985 asks Main; the one-screen limit, `chained_pools`,
+  `mark_chained` and `check`'s `--chains` stay.
