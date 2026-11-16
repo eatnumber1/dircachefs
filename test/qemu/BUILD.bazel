@@ -1817,6 +1817,114 @@ _SETID_DIFF_FILESYSTEMS = ["ext4", "xfs", "btrfs"]
     tests = [":setid_diff_test_" + fs + "_" + op for op in _SETID_DIFF_OPS],
 ) for fs in _SETID_DIFF_FILESYSTEMS]
 
+# The operation the registry registers before its arm's divergence rows do.
+# It is a named target beside the comprehension, not an extension of
+# _SETID_DIFF_OPS: the test-first check reads only the first commit's diff of
+# this file, and a change to that list, which no rule names, has no verdict
+# there. A named call is an added test. The name is the comprehension's, so
+# extending _SETID_DIFF_OPS makes the same target and this call goes away.
+qemu_cc_test(
+    name = "setid_diff_test_ext4_chown",
+    size = "small",
+    timeout = "moderate",
+    srcs = [
+        "guest/setid_diff.cc",
+        "guest/setid_diff.h",
+        "guest/setid_diff_chown.cc",
+    ],
+    dcfs = True,
+    disks = [("vdb", "ext4", "320M")],
+    deps = [
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:capabilities",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+qemu_cc_test(
+    name = "setid_diff_test_xfs_chown",
+    size = "medium",
+    timeout = "moderate",
+    srcs = [
+        "guest/setid_diff.cc",
+        "guest/setid_diff.h",
+        "guest/setid_diff_chown.cc",
+    ],
+    dcfs = True,
+    disks = [("vdb", "xfs", "320M")],
+    deps = [
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:capabilities",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+qemu_cc_test(
+    name = "setid_diff_test_btrfs_chown",
+    size = "medium",
+    timeout = "moderate",
+    srcs = [
+        "guest/setid_diff.cc",
+        "guest/setid_diff.h",
+        "guest/setid_diff_chown.cc",
+    ],
+    dcfs = True,
+    disks = [("vdb", "btrfs", "320M")],
+    deps = [
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:capabilities",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # A golden that depends on the kernel, as data (guest/golden.h), and the
 # program that prints it for the running kernel, which guest/syscall_traces.sh
 # runs. The kernel rule is dcfs/kernel_release.h's.

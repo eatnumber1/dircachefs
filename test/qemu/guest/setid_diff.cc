@@ -125,6 +125,8 @@ std::string_view OpName(OpKind op) {
       return "truncate";
     case OpKind::kOTrunc:
       return "otrunc";
+    case OpKind::kChown:
+      return "chown";
   }
   return "unknown";
 }
@@ -414,6 +416,16 @@ absl::StatusOr<std::string> OTruncOutcome(std::string_view path) {
   return Outcome(syscalls::open(path, O_WRONLY | O_TRUNC).status());
 }
 
+// The chown of the chown cases: chown(path, -1, -1), what credentials.sh's
+// `testutil lchown PATH -1 -1` runs (fchownat with AT_SYMLINK_NOFOLLOW,
+// tools/testutil.c), which changes no id and so reaches dcfs as the SETATTR
+// that sets nothing (docs/design.md, "Caller credentials").
+absl::StatusOr<std::string> ChownOutcome(std::string_view path) {
+  return Outcome(backing::Fchownat(DirFd::Cwd(), path, static_cast<uid_t>(-1),
+                                   static_cast<gid_t>(-1),
+                                   AT_SYMLINK_NOFOLLOW));
+}
+
 // A version 2 file capability granting CAP_NET_RAW (struct vfs_cap_data,
 // include/uapi/linux/capability.h:74-80 (Linux v7.3-rc7)), the one
 // credentials.sh sets.
@@ -513,6 +525,28 @@ constexpr PortedCase kPorted[] = {
      SetupKind::kPlain, std::nullopt, "sgid2b-suid-fsetid-otrunc"},
     {CallerKind::kFsetid, OpKind::kTruncate, 02666, HeldKind::kNone, false,
      SetupKind::kPlain, std::nullopt, "sgid2b-sgid-fsetid-truncate"},
+    {CallerKind::kOther, OpKind::kChown, 02666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-other-chown"},
+    {CallerKind::kRoot, OpKind::kChown, 04666, HeldKind::kWrite, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-root-chownheld"},
+    {CallerKind::kRoot, OpKind::kChown, 02776, HeldKind::kWrite, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-gx-root-chownheld"},
+    {CallerKind::kRoot, OpKind::kChown, 02666, HeldKind::kWrite, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-root-chownheld"},
+    {CallerKind::kOther, OpKind::kChown, 02666, HeldKind::kWrite, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-other-chownheld"},
+    {CallerKind::kRoot, OpKind::kChown, 04666, HeldKind::kWrite, true,
+     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-root-capchownheld"},
+    {CallerKind::kFsetid, OpKind::kChown, 02666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-fsetid-chown"},
+    {CallerKind::kNoFsetid, OpKind::kChown, 04666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-nofsetid-chown"},
+    {CallerKind::kRoot, OpKind::kChown, 02666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-root-chown"},
+    {CallerKind::kNoFsetid, OpKind::kChown, 02776, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-gx-nofsetid-chown"},
+    {CallerKind::kNoFsetid, OpKind::kChown, 02666, HeldKind::kNone, false,
+     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-nofsetid-chown"},
     {CallerKind::kOwner, OpKind::kWrite, 06666, HeldKind::kNone, false,
      SetupKind::kPlain, std::nullopt, "sgid2b-suid-owner-write"},
     {CallerKind::kOther, OpKind::kWrite, 06666, HeldKind::kNone, false,
@@ -567,6 +601,14 @@ constexpr PortedCase kPorted[] = {
      SetupKind::kPlain, std::nullopt, "sgid2b-setuid-root-capwrite"},
     {CallerKind::kOther, OpKind::kWrite, 04666, HeldKind::kNone, true,
      SetupKind::kPlain, std::nullopt, "sgid2b-setuid-other-capwrite"},
+    // credentials.sh's capability block: a write removes security.capability
+    // from anyone's file, checked for a non-owner's write of a plain 0666 one
+    // and root's of the same; its setuid row is the capwrite cell above, an
+    // alias below.
+    {CallerKind::kOther, OpKind::kWrite, kNoSetidMode, HeldKind::kNone, true,
+     SetupKind::kPlain, std::nullopt, "cap-other-write"},
+    {CallerKind::kRoot, OpKind::kWrite, kNoSetidMode, HeldKind::kNone, true,
+     SetupKind::kPlain, std::nullopt, "cap-root-write"},
     {CallerKind::kNoFsetid, OpKind::kWrite, 04666, HeldKind::kNone, true,
      SetupKind::kPlain, std::nullopt, "sgid2b-setuid-nofsetid-capwrite"},
     {CallerKind::kUserNs, OpKind::kWrite, 04666, HeldKind::kNone, true,
@@ -577,10 +619,11 @@ constexpr PortedCase kPorted[] = {
      SetupKind::kChmodWhileHeld, std::nullopt, "sgid2b-suid-member-chmodheld"},
 };
 
-// The checks of credentials.sh's setgid block that a product cell subsumes,
-// by every axis (and the file's owner): bob's mutation (write, fallocate,
-// punch, zero, copy_file_range or truncate) of his own 02666 file, and
-// alice's, whose results the same cell's comparison answers.
+// The checks of credentials.sh's setgid and capability blocks that a product
+// cell subsumes, by every axis (and the file's owner): bob's mutation (write,
+// fallocate, punch, zero, copy_file_range or truncate) of his own 02666 file,
+// and alice's, whose results the same cell's comparison answers, and the
+// capability block's setuid write, which its capwrite cell answers.
 struct AliasedCase {
   constexpr AliasedCase(CallerKind caller_in, OpKind op_in, mode_t mode_in,
                         HeldKind held_in, bool file_capability_in,
@@ -639,6 +682,12 @@ constexpr AliasedCase kAliased[] = {
     // native one is left, setgid kept.
     {CallerKind::kMember, OpKind::kWrite, 02666, HeldKind::kNone, false,
      SetupKind::kPlain, kBobUid, "sgid-group-member-keeps", "", ""},
+    // credentials.sh's capability block wrote root's 04666 file with a
+    // capability once and then wrote it: the same cell the capwrite row pins,
+    // under its own name (and its cold one after the caches dropped).
+    {CallerKind::kRoot, OpKind::kWrite, 04666, HeldKind::kNone, true,
+     SetupKind::kPlain, std::nullopt, "cap-root-setuid-write", "",
+     "cap-root-setuid-write-cold-cache"},
 };
 
 // The check name of a case the registry derives: the mode, the caller, the
@@ -1096,6 +1145,8 @@ absl::StatusOr<std::string> RunOpOnSide(const CaseSpec &c, const Sides &sides) {
     case OpKind::kOTrunc:
       return RunAsCaller(c.caller,
                          [&] { return OTruncOutcome(sides.op_path); });
+    case OpKind::kChown:
+      return RunAsCaller(c.caller, [&] { return ChownOutcome(sides.op_path); });
   }
   return InternalErrorBuilder() << "no such operation";
 }

@@ -81,6 +81,7 @@ enum class OpKind {
   kCopyFileRange,  // copy_file_range(2) of a source file into the target
   kTruncate,       // truncate(2) to 4 bytes
   kOTrunc,         // open(O_WRONLY | O_TRUNC) and close
+  kChown,          // lchown(path, -1, -1), the caller's
 };
 
 // Each operation target links exactly one selector implementation.
