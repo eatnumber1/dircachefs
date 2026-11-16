@@ -549,6 +549,9 @@ class ReadReviewTest(unittest.TestCase):
     def read(self, *lines):
         return review_findings.read_review(list(lines))
 
+    def assertRefused(self, answer):
+        self.assertIsInstance(answer, review_findings.Refused)
+
     def test_a_review_has_findings_and_remarks(self):
         review = self.read("a.py:3 | no timeout | add one",
                            "remark | B.md:1 | a long name",
@@ -559,9 +562,7 @@ class ReadReviewTest(unittest.TestCase):
         self.assertEqual(review.remarks, [("B.md:1", "a long name")])
 
     def test_none_is_a_review_with_nothing_in_it(self):
-        review = self.read("`none`")
-        self.assertEqual((review.findings, review.remarks, review.refused),
-                         ([], [], False))
+        self.assertEqual(self.read("`none`"), review_findings.Review([], []))
 
     def test_a_review_with_nothing_the_grammar_reads_is_none(self):
         self.assertIsNone(self.read("Looks fine to me."))
@@ -573,9 +574,9 @@ class ReadReviewTest(unittest.TestCase):
                      "VERDICT: MERGE", "**Verdict:** FIX", "## 2. VERDICT",
                      "**should** | a.py:3 | x", "`Nit` | a.py:3 | x",
                      "[nit] | a.py:3 | x", "_nit_ | a.py:3 | x",
-                     "(1) should | a.py:3 | x"):
+                     "(1) should | a.py:3 | x", "**Verdict.** FIX"):
             with self.subTest(line=line):
-                self.assertTrue(self.read("none", line).refused)
+                self.assertRefused(self.read("none", line))
 
     def test_a_severity_scale_is_a_grade(self):
         # In capitals a scale's word would otherwise name a file, as
@@ -583,7 +584,7 @@ class ReadReviewTest(unittest.TestCase):
         for line in ("HIGH | a.py:3 | x", "CRITICAL | a.py:3 | x",
                      "Minor | a.py:3 | x", "NOTE | a.py:3 | x"):
             with self.subTest(line=line):
-                self.assertTrue(self.read(line).refused)
+                self.assertRefused(self.read(line))
 
     def test_a_label_before_a_place_is_a_grade(self):
         # The prompts ask "blocking or non-blocking"; a label in capitals
@@ -592,18 +593,18 @@ class ReadReviewTest(unittest.TestCase):
                      "NON-BLOCKING | a.py:3 | x", "P1 | a.py:3 | x",
                      "SEV2 | docs/b.md | x"):
             with self.subTest(line=line):
-                self.assertTrue(self.read(line).refused)
+                self.assertRefused(self.read(line))
 
     def test_a_name_in_capitals_before_text_is_a_file(self):
-        review = self.read("LICENSE | no year | add it")
-        self.assertFalse(review.refused)
-        self.assertEqual(review.findings, [("LICENSE", "no year", "add it")])
+        self.assertEqual(self.read("LICENSE | no year | add it"),
+                         review_findings.Review(
+                             [("LICENSE", "no year", "add it")], []))
 
     def test_an_indented_verdict_after_a_finding_refuses(self):
         review = self.read("a.py:3 | no timeout | add one",
                            "  VERDICT: FIX")
         # Joined to the finding, the line would refuse nothing.
-        self.assertTrue(review.refused)
+        self.assertRefused(review)
 
     def test_a_file_keeps_the_marks_it_starts_with(self):
         review = self.read(
@@ -628,17 +629,16 @@ class ReadReviewTest(unittest.TestCase):
 
     def test_a_refused_review_keeps_no_findings(self):
         # Refused, the review says nothing the tooling reads.
-        review = self.read("a.py:3 | no timeout | add one",
-                           "remark | b.py | c", "should | a.py:4 | x")
-        self.assertEqual((review.findings, review.remarks, review.refused),
-                         ([], [], True))
+        self.assertRefused(self.read("a.py:3 | no timeout | add one",
+                                     "remark | b.py | c",
+                                     "should | a.py:4 | x"))
 
     def test_a_file_named_verdict_is_no_verdict_line(self):
         review = self.read("verdict.py:3 | no timeout | add one",
-                           "Verdict/a.py | x | y")
-        self.assertFalse(review.refused)
+                           "Verdict/a.py | x | y", "verdict-check.py | x | y")
+        self.assertIsInstance(review, review_findings.Review)
         self.assertEqual([f[0] for f in review.findings],
-                         ["verdict.py:3", "Verdict/a.py"])
+                         ["verdict.py:3", "Verdict/a.py", "verdict-check.py"])
 
     def test_an_indented_line_continues_the_finding_before_it(self):
         review = self.read("a.py:3 | no", "  timeout | add", "  one",
