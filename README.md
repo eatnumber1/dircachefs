@@ -1548,7 +1548,7 @@ recovery protocol, concurrency, and the test strategy.
 - **Under atime or relatime, a read can spin the backing disk up later.**
   A read of a file stamps its access time on the backing filesystem even
   when the kernel serves it from its page cache and the disk stays asleep
-  (`mm/filemap.c:filemap_read` calls `file_accessed`, Linux 6.18). The
+  (the page cache's `filemap_read` calls `file_accessed`, Linux 6.18). The
   kernel writes that stamp back later (with the journal's next commit, or
   under `lazytime` at its dirtytime expiry, 12 hours by default), and the
   write spins up a disk that has gone to sleep meanwhile. A directory's

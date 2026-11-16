@@ -2376,7 +2376,7 @@ later, spins the disk up after only metadata was asked for.
 Every protocol step's backing syscall reads what `SlotReads` says (a miss
 of `kc` is I/O); the periodic sync point's `syncfs`, the shutdown's and
 an fsync are barriers, which ext4 sends to the disk even when nothing is
-dirty (`fs/ext4/super.c:ext4_sync_fs`, Linux 6.18). The device's own
+dirty (ext4's `ext4_sync_fs`, Linux 6.18). The device's own
 steps are `IdleTimeout`, `Evict` (not F's inode while dcfs holds F),
 `KernelWriteback` (the flusher, the dirtytime expiry and the journal's
 commit; step 25.28f's model has the same event, to merge), `KRead` (the
@@ -2386,14 +2386,14 @@ protocol's `FRead`, with the mount's access-time policy, which
 the SSD and is never I/O of the disk's. A power loss reboots the machine:
 the kernel's caches are empty and the disk is idle.
 
-Whether a read stamps an access time is `fs/inode.c:atime_needs_update`'s
+Whether a read stamps an access time is the kernel's `atime_needs_update`'s
 (with `relatime_need_update`, Linux 6.18). A request dcfs serves from its
 cache makes no backing syscall, so it stamps nothing on the backing (a
 readlink stamps only the cache's own access time). The backing's stamps
-come from the population (`fs/readdir.c:iterate_dir` calls
-`file_accessed`; a readlink's population through
-`fs/stat.c:do_readlinkat` calls `touch_atime`) and from the kernel's reads
-of a file's pages through passthrough (`mm/filemap.c:filemap_read`).
+come from the population (`iterate_dir` calls `file_accessed`; a
+readlink's population through `do_readlinkat` calls `touch_atime`) and
+from the kernel's reads of a file's pages through passthrough (the page
+cache's `filemap_read`).
 
 | Configuration or variant | Test | Expected | |
 |---|---|---|---|

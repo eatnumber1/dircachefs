@@ -1532,8 +1532,7 @@ ATIME_LIMITATIONS = {
     for limitation, violation in ATIME_LIMITATIONS.items()
 ]
 
-# Step 25.28g: the backing disk's spin-ups (spinup.tla; README.md,
-# "Spin-ups").
+# The backing disk's spin-ups (spinup.tla; README.md, "Spin-ups").
 SPINUP = MODEL + ["spinup.tla"]
 
 # What holds: each configuration's property (MC_spinup_<name>.cfg).
