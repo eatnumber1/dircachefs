@@ -2313,9 +2313,9 @@ def stamp(seconds):
 
 
 class TurnLogOffsetTest(unittest.TestCase):
-    """F1000: the dashboard refresh read every coordinator's turns.jsonl in
-    full under the dashboard lock; each log is read from a saved offset and
-    inode, as F978 reads Main's transcripts."""
+    """F1000: the dashboard refresh holds a lock, and a full read of each
+    coordinator's turns.jsonl there is slow, so each log is read from a
+    saved offset and inode, as F978 reads Main's transcripts."""
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
