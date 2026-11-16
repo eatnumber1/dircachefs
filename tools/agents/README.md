@@ -4765,8 +4765,9 @@ complete finding is an error.
 - `file`: `path:line` or empty.
 - `summary`: one line, no tabs.
 - `mechanizable`: `checked`, `could`, `no`.
-- `outcome`: `fixed <commit>`, `declined`, `question`, `open`; `noted`
-  closes a remark's row.
+- `outcome`: `fixed <commit>`, `declined`, `question`, `open`; a remark's
+  row is recorded as `noted`, and `add` refuses a remark row with any other
+  outcome.
 
 The tests are `//tools/agents:review_findings_test`.
 

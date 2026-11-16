@@ -24,10 +24,11 @@ in `docs/plan/review-findings.tsv` on the step's own branch, run from its
 lane (the tool refuses the main checkout, which no tool writes into; russ,
 2026-10-30: every foreman merges its own work with `merge_lane`, which needs a
 clean main checkout); a review with neither findings nor remarks gets a
-`none` row. At merge, fill the outcome of each of the step's rows on that
-branch: a finding's is fixed with a commit, declined, or question; a
-remark's is noted. `review_findings.py summary` reports patterns, which
-drive which style rules to mechanize (25.39).
+`none` row. A remark's row is recorded with the outcome noted;
+`review_findings.py add` refuses a remark row with any other outcome. At
+merge, fill each finding's outcome on that branch: fixed with a commit,
+declined, or question. `review_findings.py summary` reports patterns,
+which drive which style rules to mechanize (25.39).
 
 **A review ends with a findings block**, one finding or remark per line in
 the form

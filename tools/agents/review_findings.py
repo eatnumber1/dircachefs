@@ -294,6 +294,13 @@ def parse_finding_line(line, line_num):
                 f" field is '{rule}'"
         )
 
+    if severity == "remark" and outcome != "noted":
+        raise ValueError(
+                f"Line {line_num}: a remark is recorded as noted"
+                f" (docs/rules/process/track-review-findings.md), but its"
+                f" outcome is '{outcome}'"
+        )
+
     if severity == "none":
         if (category and category != "none"
                 and category not in ALLOWED_CATEGORIES):
