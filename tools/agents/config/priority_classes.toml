@@ -19,12 +19,14 @@
 # is F941.
 # Main, 2026-11-14 (msg 775, F943): Weinberg, the post-review foreman, to
 # class 2, Main's word; without a line a name is class 3.
+# Main, 2026-11-18 (F995 merge): McCarthy, the cleaning foreman, to class 2
+# with Weinberg; keep both names in the list.
 
 # Tests and product correctness, and the queue that reviews and lands them.
 class1 = ["Hoare", "McKeeman", "Knuth", "Brooks", "Liskov", "Gray",
           "Saltzer", "Ritchie", "Hamming"]
 # Product tooling and quality machinery.
 class2 = ["Hopper", "Backus", "Church", "Fagan", "Dijkstra", "Floyd",
-          "Milner", "Weinberg"]
+          "Milner", "Weinberg", "McCarthy"]
 # Coordination and pools.
 class3 = ["Lamport", "Toueg", "Corbato", "Kleinrock", "Erlang"]

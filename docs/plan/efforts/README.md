@@ -29,6 +29,7 @@ stay local. Handoffs are dated snapshots, not replacements for current rules.
 | rules | Church (foreman-14; from 2026-11-05, split out of tests) |
 | product | Brooks (foreman-15) |
 | mechanization | Backus (foreman-16; from 2026-11-06) |
+| cleaning | McCarthy (foreman-28; from 2026-11-16) |
 | durability | Gray (foreman-17; sub-foreman of Brooks) |
 | identity | Saltzer (foreman-24; sub-foreman of Brooks; from 2026-11-07) |
 | kernel-boundary | Ritchie (foreman-25; sub-foreman of Brooks; from 2026-11-07) |
