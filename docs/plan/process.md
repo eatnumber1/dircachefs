@@ -1895,21 +1895,26 @@ its observability merged.
   passes; a doubt about a screen's result goes into fixing the screen (corpus,
   decoys, scoring), not into picking a stronger model by judgement.
 
-  **No job runs above medium effort until a screen warrants it** (russ,
+  **No dispatched job (a chain entry, an agent type's `effort:`, or an
+  effort passed by hand) runs above medium effort until a screen warrants
+  it** (russ,
   2026-11-16: "Any models that are set to 'high' effort and have not completed
   our modern screens indicating that 'high' is warranted, have Knuth them to
   medium effort. Make sure Knuth screens at lowest effort first, then moves
   upwards. Again, 'cheapest first'."). Main's reading, not russ's words: per
-  model and role; a level up only after the lower level fails.
+  model and role; a level up only after the lower level fails. A session's
+  own effort (Main's, a foreman's) stays russ's to set (rule 6 of
+  [effort per dispatch](/docs/rules/process/effort-per-dispatch.md)).
   Knuth's reading, 2026-11-16 (F1012 review r1), not russ's or Main's words:
   a screen warrants an effort above medium for a model in a role when that
   role's screen has scored the model failing at the next lower effort and
-  passing at this one. For a reviewing role, failing means
+  passing at this one. For dcfs-reviewer, failing means
   `docs/plan/slice-screen.tsv` holds a row for that chain entry whose status
   is not `deciding`, and passing means its row for every slice is `deciding`
   (as one review bar asks); the first `slice_score --write` creates that
-  table. For a role scored on its work, it means that screen's own result
-  (rows F930 to F934). The screen's run at the higher effort is the one job
+  table. For every other role, failing and passing are that role's own
+  screen's result (`docs/plan/notes/screens-all-roles-2026-11-14.md` lists
+  each). The screen's run at the higher effort is the one job
   allowed above medium before it passes. A role with no screen yet stays at
   medium.
 

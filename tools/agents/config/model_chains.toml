@@ -15,7 +15,8 @@
 # Hydrogen instead (as a provisional exception), and the provisional
 # ends when Hydrogen's screening is finished." When the screens finish,
 # a seat keeps Hydrogen where it passed; Flash returns where Hydrogen
-# failed and Flash had passed.
+# failed and Flash had passed. Screen results in the comments beside
+# Hydrogen seats are Flash's; Hydrogen is unscreened.
 # Rewritten 2026-10-24 (russ: "Go ahead and change the model chains"):
 # Go retired Argon (gemini-4-argon-contributor) that morning; its seats go
 # to the Go models that passed feeder-1's screens
@@ -159,7 +160,7 @@ models = [
   # Free and slow beats quota (russ, 2026-11-01): GLM-5.3 flash passed the
   # review screen (docs/plan/notes/model-trial-2026-10-21/
   # decomposed-screens-2026-10-24.md, header of this file), so it reviews
-  # before agy's Argon and Flash do.
+  # before agy's Argon and Hydrogen do.
   "nvidia/z-ai/glm-5.3-flash",
   "opencode/glm-5.3-flash-free",
   # 49 findings in review-findings.tsv, 4 steps, all fixed; answered a
@@ -302,7 +303,7 @@ models = [
 [dcfs-fact-checker]
 # Another family than the researcher (docs/rules/process/
 # research-notes-fact-checked.md): Max Haiku after Gemini research, agy
-# Flash after Claude research. The OpenRouter DeepSeek entry is gone (no
+# Hydrogen (provisionally, F1016) after Claude research. The OpenRouter DeepSeek entry is gone (no
 # purchased credit, Main 2026-11-01).
 models = [
   # Claude family on agy's idle Claude/GPT week.
