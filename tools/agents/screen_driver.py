@@ -13,6 +13,7 @@ import argparse
 import csv
 import ctypes
 import dataclasses
+import datetime
 import errno
 import fcntl
 import io
@@ -32,6 +33,7 @@ import time
 # sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import deferred_launch  # noqa: E402
+import model_chain  # noqa: E402
 import slice_score  # noqa: E402
 
 LEDGER = "docs/plan/review-findings.tsv"
@@ -620,8 +622,8 @@ def chain_step(*, state_path, resume, wake="", repo, corpus, narrow_map,
     kept as UNIT.daily-limit-N or UNIT.quota-limit-N, `hold(why, until)`
     marks the entry until the reset limit_reset reads from `release` (it
     returns (percent used, reset) or None), else from `meter`, if any, and
-    the unit is filed as a deferred launch (`launch(..., defer=WHY)`) that
-    the sweep starts once admission admits it.
+    the unit is filed as a deferred launch (`launch(..., defer=WHY,
+    until=RESET)`) that the sweep starts once admission admits it.
 
     With `meter` (it returns (percent of the day used, reset) or None), a
     unit's cost is the meter's rise over its run, and a unit starts only
@@ -707,7 +709,8 @@ def chain_step(*, state_path, resume, wake="", repo, corpus, narrow_map,
             pending["meter_before"] = None
             _save(state_path, state)
             log(f"{unit} " + launch(unit, pending["tree"], out,
-                                    pending["prompt"], defer=why))
+                                    pending["prompt"], defer=why,
+                                    until=until))
             return "waiting"
         if pending:
             out = pending["out"]
@@ -741,20 +744,21 @@ def chain_step(*, state_path, resume, wake="", repo, corpus, narrow_map,
                                    trees=trees, tag=tag, log=log)
                 if pending is None:
                     continue
-                defer = None
+                defer = until = None
                 costs = state.get("costs", [])[-3:]
                 if reading and costs and reading[0] + max(costs) > 100:
                     defer = (f"{reading[0]:.1f}% of the day is used and a "
                              f"unit takes up to {max(costs):.1f}%")
+                    until = reading[1]
                     if hold:
-                        hold(defer, reading[1])
+                        hold(defer, until)
                 pending["meter_before"] = (
                     reading[0] if reading and not defer else None)
                 state["pending"] = pending
                 _save(state_path, state)
                 args = (unit, pending["tree"], pending["out"],
                         pending["prompt"])
-                how = launch(*args, defer=defer)
+                how = launch(*args, defer=defer, until=until)
                 log(f"{unit} {how}" + (f": {defer}" if defer else ""))
                 if how == "failed":
                     state.pop("pending")
@@ -1209,8 +1213,10 @@ def chain_launcher(tools, entry, tag, flags, wake_cmd, deferred_dir=None):
     without asking foreman: a pool that frees between two sweeps would
     otherwise admit the unit ahead of the launch that waited. The record
     is foreman's (deferred_launch.defer), and the sweep runs it with
-    --detach. Without admission's pools file the launch fails, said in
-    its launch.log.
+    --detach. A unit held until a time (`until`, model_chain's --until)
+    is queued from then (F971, Main 519: a held screen is queued work).
+    Without admission's pools file the launch fails, said in its
+    launch.log.
     Returns "started", "deferred" or "failed".
     """
     foreman = os.path.join(tools, "tools", "agents", "foreman.py")
@@ -1218,8 +1224,9 @@ def chain_launcher(tools, entry, tag, flags, wake_cmd, deferred_dir=None):
     if deferred_dir is None:
         deferred_dir = os.path.expanduser(deferred_launch.DEFAULT_DIR)
 
-    def launch(unit, tree, out, prompt, defer=None):
-        """`defer`: why the unit waits; it is deferred without foreman."""
+    def launch(unit, tree, out, prompt, defer=None, until=None):
+        """`defer`: why the unit waits; it is deferred without foreman,
+        not before `until`, the end of its hold, if it has one."""
         argv = [sys.executable, "-I", foreman, unit_step(tag, unit), tree,
                 prompt, "--single", "--read-only", *flags, *extra,
                 "--parent", "F158", "--out", out,
@@ -1238,9 +1245,20 @@ def chain_launcher(tools, entry, tag, flags, wake_cmd, deferred_dir=None):
                  if deferred_launch.record_buckets(rec, pools) & mine]
         if defer or ahead:
             why = defer or f"behind the deferred launches {', '.join(ahead)}"
+            now = time.time()
+            not_before = None
+            try:
+                if defer and until:
+                    not_before = model_chain.parse_when(
+                        until, datetime.datetime.fromtimestamp(
+                            now, datetime.timezone.utc)).timestamp()
+            except (TypeError, ValueError):
+                # An end that is no time holds nothing back: the sweep
+                # tries the unit in its turn, as before F971.
+                not_before = None
             ident = deferred_launch.defer(
                 deferred_dir, argv, os.getcwd(), [entry], why, wake_cmd,
-                int(time.time()), environ=os.environ)
+                int(now), not_before=not_before, environ=os.environ)
             _write(os.path.join(out, "launch.log"),
                    f"screen_driver: deferred as {ident}: {why}\n".encode())
             return "deferred"

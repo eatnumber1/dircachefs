@@ -1,0 +1,122 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=streamed --nocache_test_results //tools/agents:screen_driver_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-16T02:16:30Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+usage: screen_driver_test.py [-h] --repo REPO [--tools TOOLS] --corpus CORPUS
+                             --narrow-map NARROW_MAP --runs RUNS
+                             [--trees TREES] [--flags FLAGS] [--wake WAKE]
+                             [--chain] [--keys KEYS]
+                             [--balance-start BALANCE_START]
+                             [--balance-cap BALANCE_CAP]
+                             [--cf-stop-pct CF_STOP_PCT]
+                             [--max-week-pct MAX_WEEK_PCT]
+                             [--codex-5h-stop CODEX_5H_STOP]
+                             [--codex-week-stop CODEX_WEEK_STOP]
+                             [--max-share MAX_SHARE] [--max-line MAX_LINE]
+                             entry tag [units ...]
+screen_driver_test.py: error: --chain needs --keys
+.usage: screen_driver_test.py [-h] --repo REPO [--tools TOOLS] --corpus CORPUS
+                             --narrow-map NARROW_MAP --runs RUNS
+                             [--trees TREES] [--flags FLAGS] [--wake WAKE]
+                             [--chain] [--keys KEYS]
+                             [--balance-start BALANCE_START]
+                             [--balance-cap BALANCE_CAP]
+                             [--cf-stop-pct CF_STOP_PCT]
+                             [--max-week-pct MAX_WEEK_PCT]
+                             [--codex-5h-stop CODEX_5H_STOP]
+                             [--codex-week-stop CODEX_WEEK_STOP]
+                             [--max-share MAX_SHARE] [--max-line MAX_LINE]
+                             entry tag [units ...]
+screen_driver_test.py: error: a max/ entry needs --max-line
+.....usage: screen_driver_test.py [-h] --repo REPO [--tools TOOLS] --corpus CORPUS
+                             --narrow-map NARROW_MAP --runs RUNS
+                             [--trees TREES] [--flags FLAGS] [--wake WAKE]
+                             [--chain] [--keys KEYS]
+                             [--balance-start BALANCE_START]
+                             [--balance-cap BALANCE_CAP]
+                             [--cf-stop-pct CF_STOP_PCT]
+                             [--max-week-pct MAX_WEEK_PCT]
+                             [--codex-5h-stop CODEX_5H_STOP]
+                             [--codex-week-stop CODEX_WEEK_STOP]
+                             [--max-share MAX_SHARE] [--max-line MAX_LINE]
+                             entry tag [units ...]
+screen_driver_test.py: error: --trees must lie outside --runs
+.usage: screen_driver_test.py [-h] --repo REPO [--tools TOOLS] --corpus CORPUS
+                             --narrow-map NARROW_MAP --runs RUNS
+                             [--trees TREES] [--flags FLAGS] [--wake WAKE]
+                             [--chain] [--keys KEYS]
+                             [--balance-start BALANCE_START]
+                             [--balance-cap BALANCE_CAP]
+                             [--cf-stop-pct CF_STOP_PCT]
+                             [--max-week-pct MAX_WEEK_PCT]
+                             [--codex-5h-stop CODEX_5H_STOP]
+                             [--codex-week-stop CODEX_WEEK_STOP]
+                             [--max-share MAX_SHARE] [--max-line MAX_LINE]
+                             entry tag [units ...]
+screen_driver_test.py: error: --trees must lie outside --runs
+.........EE....................F..................F..............................................................................................................
+======================================================================
+ERROR: test_a_unit_held_to_midnight_is_queued_from_the_next_one (__main__.ChainLauncherTest.test_a_unit_held_to_midnight_is_queued_from_the_next_one)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/4787/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/screen_driver_test.runfiles/_main/tools/agents/screen_driver_test.py", line 860, in test_a_unit_held_to_midnight_is_queued_from_the_next_one
+    record = self.held("next-utc-midnight")
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/4787/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/screen_driver_test.runfiles/_main/tools/agents/screen_driver_test.py", line 842, in held
+    self.assertEqual(launch("s01", "/t", out, os.path.join(
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: chain_launcher.<locals>.launch() got an unexpected keyword argument 'until'
+
+======================================================================
+ERROR: test_a_unit_held_until_a_reset_is_queued_from_it (__main__.ChainLauncherTest.test_a_unit_held_until_a_reset_is_queued_from_it)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/4787/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/screen_driver_test.runfiles/_main/tools/agents/screen_driver_test.py", line 852, in test_a_unit_held_until_a_reset_is_queued_from_it
+    record = self.held("2026-11-16T00:00:00Z")
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/4787/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/screen_driver_test.runfiles/_main/tools/agents/screen_driver_test.py", line 842, in held
+    self.assertEqual(launch("s01", "/t", out, os.path.join(
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: chain_launcher.<locals>.launch() got an unexpected keyword argument 'until'
+
+======================================================================
+FAIL: test_a_held_unit_is_deferred_until_its_hold_ends (__main__.ChainTest.test_a_held_unit_is_deferred_until_its_hold_ends)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/4787/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/screen_driver_test.runfiles/_main/tools/agents/screen_driver_test.py", line 1305, in test_a_held_unit_is_deferred_until_its_hold_ends
+    self.assertEqual(self.untils, [reset])
+AssertionError: Lists differ: [None] != ['2026-11-12T00:00:00Z']
+
+First differing element 0:
+None
+'2026-11-12T00:00:00Z'
+
+- [None]
++ ['2026-11-12T00:00:00Z']
+
+======================================================================
+FAIL: test_a_unit_the_day_cannot_cover_is_deferred_until_the_reset (__main__.ChainTest.test_a_unit_the_day_cannot_cover_is_deferred_until_the_reset)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/4787/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/screen_driver_test.runfiles/_main/tools/agents/screen_driver_test.py", line 1314, in test_a_unit_the_day_cannot_cover_is_deferred_until_the_reset
+    self.assertEqual(self.untils, [reset])
+AssertionError: Lists differ: [None] != ['2026-11-11T00:00:00Z']
+
+First differing element 0:
+None
+'2026-11-11T00:00:00Z'
+
+- [None]
++ ['2026-11-11T00:00:00Z']
+
+----------------------------------------------------------------------
+Ran 168 tests in 7.697s
+
+FAILED (failures=2, errors=2)
+FAIL: //tools/agents:screen_driver_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/screen_driver_test/test.log)
+//tools/agents:screen_driver_test                                        FAILED in 8.4s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/screen_driver_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
