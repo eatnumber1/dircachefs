@@ -37,12 +37,11 @@ of 16 to 31 on 8 cores after the pause lifted; no capture of it was kept.
   of `read_ahead`, it fails:
   `docs/plan/notes/f1000-turn-log-offsets/captures/r2-main-ahead-red.log`.
 
-`measure_reads.py`, beside this note, runs both readers on the real logs:
-in full, as the measure did before, then through an empty cache and a warm
-one. Erlang (foreman-20) decided on 2026-11-16 that it stays a one-off
-beside the note rather than a tool under `tools/agents/` with a Bazel
-target: it measures this host's logs once, for this note, and nothing runs
-it again; the readers it times are tested in `admission_test`'s
+A one-off script, `measure_reads.py`, ran both readers on the real logs: in
+full, as the measure did before, then through an empty cache and a warm
+one. It is not checked in: a research note's one-off script is C++ or is
+not checked in ([Python is frozen](/docs/rules/style/freeze-python.md)), and
+nothing runs it again; the readers it timed are tested in `admission_test`'s
 `TurnLogOffsetTest`. On 2026-11-16 at 04:52 PST:
 
 ```capture=docs/plan/notes/f1000-turn-log-offsets/captures/measure-reads.log
