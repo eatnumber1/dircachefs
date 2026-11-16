@@ -2355,6 +2355,89 @@ interruption point before it in any test that reaches it. Not built in
 step 22.5: it needs the production event and a classification of the 69
 `BackingCall` sites.
 
+## Spin-ups (step 25.28g)
+
+`spinup.tla` extends `MC` with the backing disk's spindle and counts its
+spin-ups, to check `docs/design.md`'s "Keep spun-down disks asleep for
+metadata work" and "One spin-up per directory" and the README's promise
+that cached metadata reads nothing from the backing disk. It came from
+russ's question (2026-11-16): an access time a read stamps, written back
+later, spins the disk up after only metadata was asked for.
+
+| Variable | Meaning |
+|---|---|
+| `dev` | the disk: `"spun"` or `"idle"` |
+| `spinups`, `causes` | ghosts: the spin-ups so far (at most 4) and what caused them (`"read"` by dcfs, `"content"`: a cold open or the kernel's read of F, `"barrier"`, `"writeback"`) |
+| `kc` | the kernel's caches: D's inode `Di`, D's blocks `Dd`, its children's inodes `Ci`, F's inode `Fi`, F's pages `Fd` |
+| `kdirty` | a write of the backing (a syscall's, or an access time) waits in the kernel's memory |
+| `fresh` | relatime: the objects whose access time needs no update yet |
+| `owed`, `postReads`, `lossSeen` | 3d: the rows the last power loss left dirty or unknown, the read spin-ups since, and whether there was one |
+
+Every protocol step's backing syscall reads what `SlotReads` says (a miss
+of `kc` is I/O); the periodic sync point's `syncfs`, the shutdown's and
+an fsync are barriers, which ext4 sends to the disk even when nothing is
+dirty (`fs/ext4/super.c:ext4_sync_fs`, Linux 6.18). The device's own
+steps are `IdleTimeout`, `Evict` (not F's inode while dcfs holds F),
+`KernelWriteback` (the flusher, the dirtytime expiry and the journal's
+commit; step 25.28f's model has the same event, to merge), `KRead` (the
+protocol's `FRead`, with the mount's access-time policy, which
+`AtimeMode` chooses) and `RelatimeDay`. A sync point arrives only when
+`DirCacheFS::SyncDue` would run it (`SyncRuns`). The cache database is on
+the SSD and is never I/O of the disk's. A power loss reboots the machine:
+the kernel's caches are empty and the disk is idle.
+
+Whether a read stamps an access time is `fs/inode.c:atime_needs_update`'s
+(with `relatime_need_update`, Linux 6.18). A request dcfs serves from its
+cache makes no backing syscall, so it stamps nothing on the backing (a
+readlink stamps only the cache's own access time). The backing's stamps
+come from the population (`fs/readdir.c:iterate_dir` calls
+`file_accessed`; a readlink's population through
+`fs/stat.c:do_readlinkat` calls `touch_atime`) and from the kernel's reads
+of a file's pages through passthrough (`mm/filemap.c:filemap_read`).
+
+| Configuration or variant | Test | Expected | |
+|---|---|---|---|
+| `MC_spinup_meta.cfg` | `spinup_meta_test` | no error | 3a: noatime, a full cache, a cold kernel that evicts; lookup, readdir, readdirplus, getattr of D and F, sync points: `NoSpinup`, `NothingToWriteBack`. 2 distinct states (the requests change nothing; the known bugs show it bites) |
+| `MC_spinup_dir.cfg` | `spinup_dir_test` | no error | 3c: noatime, D's attributes only, a cold kernel that evicts, 2 slots: `DirSpinOnce`. 70 distinct states |
+| `MC_spinup_recovery.cfg` | `spinup_recovery_test` | no error | 3d: noatime, a create and opens before a power loss, reads after it: `RecoverySpinBound`. 24,855 distinct states, 27 s |
+| `known_bugs/spinup_getattr_reads_backing` | `known_bug_spinup_getattr_reads_backing_test` | `NoSpinup` | a cached getattr of D calls `statx` (`GAFrom <- GAFromAlwaysStat`) |
+| `known_bugs/spinup_sync_without_due` | `known_bug_spinup_sync_without_due_test` | `NoSpinup` | a sync point runs with nothing dirty (`SyncRuns <- On`) |
+| `known_bugs/spinup_readdir_repopulates` | `known_bug_spinup_readdir_repopulates_test` | `DirSpinOnce` | every readdir populates (`RDFrom <- RDFromAlwaysPopulates`): after an idle timeout and an eviction, a second spin-up |
+| `known_bugs/spinup_recover_forgets_clean` | `known_bug_spinup_recover_forgets_clean_test` | `RecoverySpinBound` | the recovery forgets D's clean attributes |
+| `limitations/spinup_strictatime_writeback` | `limitation_spinup_strictatime_writeback_test` | `NoWritebackSpinup` | 3b: an open and a read from the page cache stamp F's access time; its writeback spins the idle disk up |
+| `limitations/spinup_relatime_writeback` | `limitation_spinup_relatime_writeback_test` | `NoWritebackSpinup` | the same under relatime (the first read after a change, or a day) |
+| `limitations/spinup_noatime_open_sync` | `limitation_spinup_noatime_open_sync_test` | `NoBarrierSpinup` | under noatime, the cold open's atime-only mark, once past the dirtytime expiry, drives a sync point whose `syncfs` flushes the idle disk |
+| `limitations/spinup_shutdown` | `limitation_spinup_shutdown_test` | `NoBarrierSpinup` | the clean shutdown's `syncfs` (`backing::FinishRun`) flushes the idle disk |
+| `limitations/spinup_dir_relatime` | `limitation_spinup_dir_relatime_test` | `DirSpinOnce` | under relatime the population stamps D's access time, and its writeback spins the disk up a second time |
+
+The bound of 3d: D's row costs at most two read spin-ups after a power
+loss (its inode, then its blocks and children), F's one (its inode), for
+the rows the crash left dirty (the recovery re-checks them) or unknown. It
+assumes the kernel's caches stay (no eviction after the loss); the
+start's own reads (the root, `statvfs`) are not modelled, and the sync
+point's barrier is not a read.
+
+**Item 4: the access-time design question** (russ: "maybe we should set
+atime as unknown on a read instead?"). `AtimeUnknownOnRead` and
+`RecoverForgetsAtimes` are model constants for the choice, not dcfs
+settings. Under the other design a cold read-only open makes F's
+attributes unknown and marks nothing dirty, nothing records them while F
+is open, and the last release records them clean.
+
+| Design | Test | Staleness after a power loss | Spin-ups |
+|---|---|---|---|
+| the code's | `spinup_choice_code_stale_test` | `FileExactStrict` violated (654 states): the open's mark is lost, the backing keeps the read's access time, the clean row is behind | |
+| unknown on read | `spinup_choice_unknown_stale_test` | `FileExactStrict` violated (307): the open's unknown is lost, and the old clean row is behind | |
+| the code's, forgetting | `spinup_choice_code_forget_test` (medium) | holds (139,115) | |
+| unknown, forgetting | `spinup_choice_unknown_forget_test` | holds (6,097) | |
+| the code's | `spinup_choice_code_meta_test` | | `NoMetaSpinup` violated (25): the mark drives a sync point's flush under noatime |
+| unknown on read | `spinup_choice_unknown_meta_test` | | holds (468): open, reads, getattrs, sync points and evictions under noatime spin up only for F's contents |
+| either, forgetting | `spinup_choice_code_forget_recovery_test`, `spinup_choice_unknown_forget_recovery_test` | | `RecoverySpinBound` violated (259, 200): F's first getattr after the loss reads its inode though its row was clean |
+
+No trace spec covers `spinup.tla`: the device and the kernel's caches are
+not dcfs's, and dcfs emits no event for them
+(`tools/repo_shape_models.txt`, `dcfs_spinup`).
+
 ## Mechanical checks of the model
 
 `formal/spec_check/` holds checks of the model itself, as Bazel tests on the
