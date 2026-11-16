@@ -497,11 +497,12 @@ history checks was revisited.
 
       Applying it (Main's ruling, 2026-11-16, row F1023: not russ's words) is
       the duty of whoever sends review rounds, Main or a foreman: run `next`
-      before every round, and send nothing to a seat it lists as HOLD or FIX;
-      a seat it lists as SEND gets the round, and a reviewer it does not list
-      (a first fact check, a rules review) is sent as its own rule says.
-      `review_verdict.py note-run` refuses a run of a seat that `next` lists as
-      HOLD, so a launcher that notes its runs cannot repeat a MERGE seat.
+      before every round, and send nothing to a seat it lists as HOLD, nor to a
+      seat it lists as FIX until the author has fixed or answered its
+      findings; a seat it lists as SEND gets the round, and a reviewer it
+      does not list (a first fact check, a rules review) is sent as its own
+      rule says. `review_verdict.py note-run` refuses a run of a seat that
+      `next` lists as HOLD, when the records read.
 
       Why: a seat that already said MERGE and is sent the branch again
       repeats itself, spending a round and a model's tokens on a decision it

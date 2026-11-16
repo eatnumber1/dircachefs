@@ -1890,10 +1890,9 @@ line per review seat (`dcfs-reviewer`, `dcfs-style-reviewer`, and
 `HOLD ROLE: MERGE on COMMIT, waits for ROLES`, `DONE ROLE` or
 `FIX ROLE: author fixes or answers first`, and, when every seat is DONE, a
 last line `MAY MERGE`, or `NO MERGE: <why>` when land's check refuses the tip.
-A foreman runs it before each review round and sends the round to the
-`SEND` seats only; `note-run` refuses a run of a seat listed as `HOLD`
+Whoever sends review rounds runs it before each round
 ([review-seat-scheduling](../../docs/rules/process/review-seat-scheduling.md)
-has the cases).
+says whom to send); `note-run` refuses a run of a seat listed as `HOLD`.
 
 **A run records its own verdict.** The launcher of a deciding review runs
 three commands in one task that runs in the background, and `foreman.py`
