@@ -581,10 +581,22 @@ Squash(s) ==
 \* fs/ext4/namei.c:2808, one handle from ext4_new_inode_start_handle,
 \* :2822, through ext4_add_nondir, :2830; xfs_create,
 \* fs/xfs/xfs_inode.c:648, xfs_icreate, :721, and xfs_dir_create_child,
-\* :734, in one xfs_trans_commit, :753; Linux v6.18): a step that persists
-\* F's name persists F as its create left it (`born`, the first state of
-\* the sequence with F), so no state keeps F's name without F's attributes
-\* (step 25.28f: a fill after D's fsync records them as durable).
+\* :734, in one xfs_trans_commit, :753; btrfs_create_common,
+\* fs/btrfs/inode.c:6768, one handle, :6786, through
+\* btrfs_create_new_inode's inode item, :6563, and btrfs_add_link, :6666;
+\* Linux v6.18). A btrfs fsync of D (btrfs_sync_file, fs/btrfs/file.c:1558,
+\* btrfs_log_dentry_safe, :1732) logs F with D's new entry: the entry's
+\* transaction id sets log_new_dentries (process_dir_items_leaf,
+\* fs/btrfs/tree-log.c:4127), and btrfs_log_inode_parent, :7457, then
+\* calls log_new_dir_dentries, :7565, which logs each new entry's inode,
+\* :5863, a regular file with LOG_INODE_EXISTS: its inode item with the
+\* size last logged, the create's 0 if F was not (fill_inode_item, :4604),
+\* and its other attributes as they are now, no older than the create's.
+\* Arm C's commit persists the create's whole transaction. So the premise
+\* covers every regime but "seq": a step that persists F's name persists
+\* F as its create left it (`born`, the first state of the sequence with
+\* F), so no state keeps F's name without F's attributes (step 25.28f: a
+\* fill after D's fsync records them as durable).
 ForceKinds(dm, em, fa, objs) ==
     LET born == CHOOSE i \in 1..Len(bSeq) :
                   bSeq[i].fn /\ \A j \in 1..(i - 1) : ~bSeq[j].fn
