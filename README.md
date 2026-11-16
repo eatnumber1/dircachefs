@@ -1545,6 +1545,24 @@ recovery protocol, concurrency, and the test strategy.
   it is next opened and closed. `st_blocks` can lag behind delayed
   allocation until the file's attributes are next refreshed (not while the
   file is open).
+- **Under atime or relatime, a read can spin the backing disk up later.**
+  A read of a file stamps its access time on the backing filesystem even
+  when the kernel serves it from its page cache and the disk stays asleep
+  (`mm/filemap.c:filemap_read` calls `file_accessed`, Linux 6.18). The
+  kernel writes that stamp back later (with the journal's next commit, or
+  under `lazytime` at its dirtytime expiry, 12 hours by default), and the
+  write spins up a disk that has gone to sleep meanwhile. A directory's
+  first listing stamps the directory the same way, so under relatime a
+  directory can cost a second spin-up. Mount the backing filesystem
+  `noatime` to keep a sleeping disk asleep after reads; dcfs still supports
+  atime, relatime and strictatime, as the backing mount sets them. Under
+  `noatime` a file opened for reading still leaves dcfs an access-time mark
+  that, after the dirtytime expiry, runs a sync point whose `syncfs` sends
+  the disk a cache flush. The formal model shows each case
+  (`formal/limitations/spinup_strictatime_writeback.cfg`,
+  `spinup_relatime_writeback.cfg`, `spinup_dir_relatime.cfg` and
+  `spinup_noatime_open_sync.cfg`; [`formal/README.md`](formal/README.md),
+  "Spin-ups").
 - **Reflinks fail with `EOPNOTSUPP`; most ioctls with `ENOTTY`.** The
   kernel answers `FICLONE`, `FICLONERANGE` and `FIDEDUPERANGE` itself and
   FUSE has no way to forward them (`fs/ioctl.c:540`; FUSE's
