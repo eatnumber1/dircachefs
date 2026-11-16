@@ -543,6 +543,65 @@ class ReviewFindingsTest(unittest.TestCase):
     self.assertIn("does not exist", stderr.getvalue())
 
 
+class AddGrammarTest(unittest.TestCase):
+    """add: the severities and fields a row may take (F903)."""
+
+    def setUp(self):
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        self.repo_dir = temp_dir.name
+        os.makedirs(os.path.join(self.repo_dir, "docs", "plan"))
+        self.tsv_path = os.path.join(self.repo_dir, "docs", "plan",
+                                     "review-findings.tsv")
+
+    def add(self, block):
+        """Adds `block`; returns the exit code, the rows and stderr."""
+        stderr = io.StringIO()
+        exit_code = review_findings.main(
+            ["add", "--step", "F903", "--round", "1", "--reviewer", "rev",
+             "--date", "2026-11-16", "--repo", self.repo_dir],
+            stdin=io.StringIO(block), stdout=io.StringIO(), stderr=stderr)
+        rows = []
+        if os.path.exists(self.tsv_path):
+            with open(self.tsv_path, encoding="utf-8") as f:
+                rows = [line.split("\t")[4:] for line in f.readlines()[1:]]
+        return exit_code, rows, stderr.getvalue()
+
+    def test_add_refuses_a_should_row(self):
+        # should and nit are grades of rows recorded before F875.
+        exit_code, rows, err = self.add(
+            "should | correctness | | a.py:3 | no timeout | no | open\n")
+        self.assertNotEqual(exit_code, 0)
+        self.assertEqual(rows, [])
+        self.assertIn("should", err)
+
+    def test_add_refuses_a_nit_row(self):
+        exit_code, rows, err = self.add(
+            "nit | naming | | a.py:3 | a long name | no | open\n")
+        self.assertNotEqual(exit_code, 0)
+        self.assertEqual(rows, [])
+        self.assertIn("nit", err)
+
+    def test_add_refuses_a_wrapped_should_row(self):
+        # An old grade still starts a line, so the continuation joins it
+        # and the refusal names its severity.
+        exit_code, rows, err = self.add(
+            "should | correctness | | a.py:117 | the forwarder is\n"
+            "  left up | no | open\n")
+        self.assertNotEqual(exit_code, 0)
+        self.assertEqual(rows, [])
+        self.assertIn("invalid severity 'should'", err)
+
+    def test_add_refuses_a_remark_that_names_a_rule(self):
+        # A remark never names a broken rule (every-finding-blocks.md).
+        exit_code, rows, err = self.add(
+            "remark | naming | docs/style.md 2 | a.py:3 | a long name | no"
+            " | open\n")
+        self.assertNotEqual(exit_code, 0)
+        self.assertEqual(rows, [])
+        self.assertIn("rule", err)
+
+
 class ReadReviewTest(unittest.TestCase):
     """read_review: the grammar of a screened review (F903)."""
 
