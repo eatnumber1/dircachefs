@@ -222,6 +222,10 @@ the guide. A rule a check enforces is in
 
 - [One quality bar for all code](/docs/rules/process/one-quality-bar.md)
 
+## Parallelism and budget
+
+- [Review scope of a row](/docs/rules/process/review-scope-of-a-row.md)
+
 ## Rules for every agent
 
 - [Worker-readable scratch](/docs/rules/process/worker-readable-scratch.md)

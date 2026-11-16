@@ -132,6 +132,12 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   reports; Opus holds the unscored seat, which neither table is read for (russ,
   2026-11-07; grants 2026-11-14).
   [process](/docs/rules/process/one-review-bar.md)
+- A row-only change is reviewed against what a row holds (the decision, its
+  source words and date, its home and the tool it names); detail a row leaves to
+  its rule file or its tool's tests is out of that diff's scope, and the bar
+  stays the one review bar (Main, 2026-11-16: "The bar stays the same
+  (one-quality-bar); only the scope is stated.").
+  [process](/docs/rules/process/review-scope-of-a-row.md)
 - Stop and report on any permission denial (russ, 2026-10-05).
   [process](/docs/rules/process/stop-on-denial.md)
 - Never push, open pull requests, publish or send anything outside the

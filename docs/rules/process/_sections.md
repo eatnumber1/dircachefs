@@ -112,6 +112,7 @@ Bazel admission is always on: the gate has no switch (F214; see
 <!-- rules: agent-runs-style-checks -->
 <!-- rules: style-review-decides -->
 <!-- rules: one-review-bar -->
+<!-- rules: review-scope-of-a-row -->
 - Since 7.1b (2026-10-08) the first Bazel command in an output base
   extracts `@dcfs_llvm` (a streaming extract of the 11.6 GB LLVM release
   to 1.9 GB): 4 CPU minutes, 10-15 minutes of wall on a loaded host. An

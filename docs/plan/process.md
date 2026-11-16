@@ -951,6 +951,19 @@ from the orchestrator on 2026-10-31).
   MERGE, land a grants row; the gate checks only that a grant's words start
   `russ, YYYY-MM-DD`; whether they are russ's rests on the deciding review of
   the change, as for the slice table.
+- **The scope of a row's review** (Main, 2026-11-16, Main's own call after ten
+  Opus rounds on one pointer row; russ gave no words on it: "The bar stays the
+  same (one-quality-bar); only the scope is stated."): a followups row holds
+  the decision, its source words and date, its home (the rule file or tool that
+  carries it) and the tool it names. It leaves definitions, cases and semantics
+  to the rule file and to the tool's tests. A review of a diff that only adds
+  or changes rows judges the row against that scope, so a finding that asks the
+  row for detail its home carries is out of the diff's scope. The quality bar is
+  the [one review bar](/docs/rules/process/one-review-bar.md), unchanged: every
+  other finding still blocks
+  ([every finding blocks](/docs/rules/process/every-finding-blocks.md)), and a
+  row that omits its source words, its date or its home is a finding. A brief
+  for a row-only review cites this rule and restates none of it.
 - Since 7.1b (2026-10-08) the first Bazel command in an output base
   extracts `@dcfs_llvm` (a streaming extract of the 11.6 GB LLVM release
   to 1.9 GB): 4 CPU minutes, 10-15 minutes of wall on a loaded host. An
