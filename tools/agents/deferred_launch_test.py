@@ -964,6 +964,18 @@ class IdlePoolTest(unittest.TestCase):
         self.assertEqual(self.idle(now=BNOW + 600, running=[
             ["nvidia/kimi-k3"], ["nvidia/qwen"]]), [])
 
+    def test_a_job_ending_beside_another_starts_an_episode(self):
+        # Hamming, Opus seat f971d (1) and (2): NVIDIA full, nothing told
+        # yet, so only busy keeps the first sweep silent; then one of its
+        # two jobs ends while the other runs on, twice: told each time.
+        self.defer(entry="nvidia/glm-5")
+        one, two = [["nvidia/kimi-k3"]], [["nvidia/kimi-k3"], ["nvidia/qwen"]]
+        self.assertEqual(self.idle(running=two), [])
+        self.assertEqual(len(self.idle(now=BNOW + 300, running=one)), 1)
+        self.assertEqual(self.idle(now=BNOW + 600, running=two), [])
+        self.assertEqual(len(self.idle(now=BNOW + 900, running=one)), 1)
+        self.assertEqual(len(self.told), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
