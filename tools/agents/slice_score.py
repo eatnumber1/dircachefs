@@ -155,11 +155,12 @@ def names_defect(findings, row):
     """Whether a finding names the keyed defect of `row`.
 
     It must name the defect's file, and its text in what is wrong or in the
-    fix.
+    fix, when it has one.
     """
     return any(re.search(row["file_re"], where)
                and (re.search(row["text_re"], what, re.I)
-                    or re.search(row["text_re"], fix, re.I))
+                    or (fix is not None
+                        and re.search(row["text_re"], fix, re.I)))
                for where, what, fix in findings)
 
 
@@ -186,8 +187,9 @@ def score(keys, runs, tag, err, confirmed=frozenset()):
             os.path.join(runs, run, row["unit"], "worker.out"))
         positive = row["kind"] in ("pos", "real")
         if positive and review is not None and review.refused:
-            # Come and never a hit: a miss, not an open positive, or a
-            # model that grades every answer would run its whole chain.
+            # The answer has come and can never hit: a miss, not an open
+            # positive, or a model that grades every answer would run its
+            # whole chain.
             s.positives += 1
             s.refused += 1
         elif review is None or review.refused:

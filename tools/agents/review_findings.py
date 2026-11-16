@@ -16,7 +16,7 @@ import subprocess
 import sys
 
 # A finding is recorded as blocker and a remark as remark (F903); should
-# and nit are the grades of rows recorded before F875.
+# and nit, the grades before F875, record a review written in them.
 ALLOWED_SEVERITIES = {"blocker", "remark", "should", "nit", "none"}
 
 ALLOWED_CATEGORIES = {
@@ -162,8 +162,9 @@ GRADES = frozenset((
     "severity", "suggestion", "optional", "advisory", "critical", "high",
     "medium", "low", "major", "minor", "info", "note"))
 GRADE = "grade"
-# "VERDICT: MERGE", "**Verdict:** FIX", "## 2. VERDICT".
-VERDICT_LINE = re.compile(r"^\W*(?:\d+[.)]\W*)?verdict\b", re.I)
+# "VERDICT: MERGE", "**Verdict:** FIX", "## 2. VERDICT"; not a file named
+# verdict.py or Verdict/a.py.
+VERDICT_LINE = re.compile(r"^\W*(?:\d+[.)]\W*)?verdict(?![\w./])", re.I)
 # The file a finding names has no white space and a "/", a "." or a ":"
 # (PATH), or is a top-level name in capitals (NAME: LICENSE, BUILD): a
 # lower-case word alone is the text of a wrapped line. A NAME before a
@@ -199,9 +200,10 @@ def _head(line):
 def read_review(lines):
     """The Review in `lines`, or None when no line is of its grammar.
 
-    findings are (file, what, fix) and remarks (file, text). A review that
-    writes a grade or a VERDICT line is refused: it is still the model's
-    answer, but no review the tooling reads.
+    findings are (file, what, fix) and remarks (file, text), a missing fix
+    or text None. A review that writes a grade or a VERDICT line is
+    refused: it is still the model's answer, but no review the tooling
+    reads, so it keeps no findings or remarks.
     """
     joined = []
     open_item = False
@@ -224,7 +226,7 @@ def read_review(lines):
             empty = True
         elif head:
             # A finding whose fix is missing still blocks.
-            fields = finding_fields(line, 3, review=True) + ["", ""]
+            fields = finding_fields(line, 3, review=True) + [None]
             if head == "remark":
                 remarks.append((fields[1], fields[2]))
             else:
@@ -232,6 +234,9 @@ def read_review(lines):
 
     if not (findings or remarks or refused or empty):
         return None
+
+    if refused:
+        return Review([], [], True)
 
     return Review(findings, remarks, refused)
 

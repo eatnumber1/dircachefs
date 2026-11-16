@@ -4754,8 +4754,8 @@ and a bare `|` elsewhere on that line splits too. An indented line after a
 complete finding is an error.
 
 - `severity`: `blocker` (a finding), `remark` (a remark, F903), `none`
-  ('none' records a review that found nothing); `should` and `nit` are the
-  grades of rows recorded before F875.
+  ('none' records a review that found nothing); `should` and `nit`, the
+  grades before F875, record a review written in them.
 - `category`: `correctness`, `test-gap`, `model-gap`, `dead-code`,
   `comment-accuracy`, `contract-claim`, `status-handling`, `naming`,
   `test-shape`, `commit-hygiene`, `docs`, `style-other`.

@@ -81,6 +81,11 @@ class ScoreTest(unittest.TestCase):
         tests = result["tests"]
         self.assertEqual((tests.hits, tests.positives), (1, 1))
 
+    def test_a_finding_without_its_fix_is_a_hit(self):
+        self.worker("m", "c10", "test/a.bzl:3 | no timeout\n")
+        result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
+        self.assertEqual(result["tests"].hits, 1)
+
     def test_a_fix_naming_the_keyed_defect_is_a_hit(self):
         # A finding's second or third field may name the defect (F903).
         self.worker("m", "c10", "test/a.bzl:3 | a hung guest | add a timeout\n")
@@ -252,7 +257,7 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual((tests.positives, tests.unanswered), (0, 2))
 
     def test_main_counts_the_refused_answers(self):
-        # A refused answer is a miss whose cause the output still shows.
+        # A refused answer is a miss, counted in its own column.
         self.worker("m", "c10", "should | a.bzl:3 | no timeout\n")
         out = io.StringIO()
         keys = self.keys([pos("c10", "tests", r"a\.bzl", "timeout")])
