@@ -43,8 +43,9 @@ Gemini Flash: 11, 2, 1). Every `t2` partial in these tables is
 indentation or wrapping only; the re-adjudication below adds one more
 kind, `t2-d` 02's quotes.
 
-Both bars were re-read on 2026-11-16: the review bar is now 20 of 22, and
-`t2-d` 02 scores `"/"` as partial. See
+Knuth re-read both bars on 2026-11-16 (Main msg 915): the review bar is
+now 20 of 22, interim since russ found the bar it carries over not
+data-driven (2026-11-16), and `t2-d` 02 scores `"/"` as partial. See
 [Re-adjudication, 2026-11-16](#re-adjudication-2026-11-16).
 
 ## Scores
@@ -354,7 +355,7 @@ fail a model (the bar allows one), or say why 02 stays a miss.
 | MiniMax-M3.1-Flash, direct API | 9/4/1 | 10/4/0 | no verdict (below) |
 | nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b | 9/4/1 | 9/4/1 | pass (02 inverted) |
 | opencode-go/deepseek-v4-pro | 9/4/1 | 9/4/1 | pass (02 inverted) |
-| qwen/qwen3-coder-next | 6/1/7 | 6/1/7 | fail (02 inverted) |
+| qwen/qwen3-coder-next | 6/1/7 | 6/1/7 | fail (01, 02, 03, 05, 09, 12, 14; 02 inverted) |
 
 glm-5.3 on Ollama Pro is in `model-quality-calibration-2026-11-04.md`
 (section 5, the same 9/3/2 with no mechanical verdict). MiniMax M3.1
