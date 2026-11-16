@@ -2446,7 +2446,8 @@ class TurnLogOffsetTest(unittest.TestCase):
             self.log(coord, kept)
             return info
 
-        # Before the fix this read never ended; Bazel's test timeout ends it.
+        # A read that does not stop at the file's end never ends; the test
+        # timeout is what ends it.
         admission.funding.read_turn_log(path, self.cache, fstat_then_cut)
         self.assertEqual(
             admission.funding.read_turn_log(path, self.cache)["events"],

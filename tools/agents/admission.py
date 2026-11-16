@@ -840,6 +840,13 @@ def turn_logs(sessions, pools, now, cache_dir=None):
     return logs
 
 
+def turn_log_cache(out):
+    """The directory of the turn-log offsets kept beside the measurements
+    `out`, an expanded path (read_turn_log's cache_dir)."""
+    return os.path.join(os.path.dirname(os.path.abspath(out)),
+                        TURN_LOG_OFFSETS)
+
+
 def read_ahead(sessions, main_transcripts, out, now):
     """Reads what grew in the coordinator turn logs of `sessions` and in
     Main's transcripts into the offsets kept beside the measurements `out`,
@@ -858,7 +865,7 @@ def read_ahead(sessions, main_transcripts, out, now):
             try:
                 funding.read_turn_log(
                     os.path.join(sessions, name + ".turns.jsonl"),
-                    os.path.join(directory, TURN_LOG_OFFSETS))
+                    turn_log_cache(out))
             except OSError:
                 pass
     try:
@@ -1467,8 +1474,7 @@ def _measure(args, stderr):
 def _measured_costs(args, pools, history, now):
     """The cost measurements of the logged turns and the chain funding of
     the stamped episodes, before meter coverage."""
-    cache = os.path.join(os.path.dirname(os.path.abspath(expand(args.out))),
-                         TURN_LOG_OFFSETS)
+    cache = turn_log_cache(expand(args.out))
     logs = turn_logs(expand(args.sessions), pools, now, cache_dir=cache)
     workers, worker_logs, worker_issues = funding.read_workers(
         expand(args.runs), lambda model: pools_of(model, pools),
