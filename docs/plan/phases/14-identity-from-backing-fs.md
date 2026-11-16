@@ -91,6 +91,13 @@ inode number; xfs bulkstat helper. Unit tests.
 AUTOINCREMENT), `fuse_gen` = backing generation, identity check by (ino, gen,
 handle bytes, btime) unchanged; delete Migrate's upgrade paths (decision 3);
 update `UpsertInode`, population, recovery, removed-object records.
+With the schema change, set `Target = TRUE` in `formal/IdentTrace.cfg` and in
+every `formal/trace_tests/ident_*.cfg` variant (the traced code is then Phase
+14's identity: `T_IdReply` lets a nodeid come back once its row went and the
+kernel holds none); point `ident_nodeid_reused`,
+`ident_nodeid_reused_while_held`, `ident_nodeid_reused_twice` and
+`ident_generation_changed_after_forget` in `formal/BUILD.bazel` at the default
+cfg; then drop `ident_nodeid_reused_today` and `trace_tests/ident_target.cfg`.
 
 **14.4 Request path:** entry/attr replies use the new nodeid/generation; any
 request for an uncached nodeid resolves through 14.2 (open by inode number,
@@ -118,9 +125,11 @@ handle decoding (`fuse_get_dentry` → LOOKUP(".")) make the kernel compare
 generations; a GETATTR/OPEN/READ on a held inode carries none. So 14.4
 must, for a nodeid held in this mount without a row, reopen with (or
 compare against) the generation it handed out in this mount, else answer
-ESTALE. The identity model's
-`IdentTrace.tla` encodes today's AUTOINCREMENT nodeids ("no reply after
-the row went") and `T_IdReply` needs relaxing when nodeid = inode number.
+ESTALE. The identity model's `IdentTrace.tla`: `T_IdReply` keeps today's
+AUTOINCREMENT rule ("no reply after the row went") under the default cfg
+(`Target = FALSE`) and, with `Target = TRUE` (`trace_tests/ident_target.cfg`),
+lets a nodeid come back once its row went and the kernel holds none, with any
+generation; 14.3's entry says what to flip with the schema change.
 
 ## Decision: no filesystem-UUID requirement, handles stay (russ, 2026-10-08)
 

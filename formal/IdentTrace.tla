@@ -16,21 +16,24 @@
 (* the row), its row going, DESTROY and the starts. Each line carries      *)
 (* whether the row exists and whether its birth time is known (st.bt).     *)
 (*                                                                         *)
-(* What it checks, in ident.tla's terms: a nodeid's replies all carry one  *)
-(* generation (NoBadInode, OneHandleOneObject for its own references); a  *)
-(* nodeid whose row went is never handed out again (AUTOINCREMENT: today's *)
-(* identity only; Phase 14's nodeid is the inode number, which comes back, *)
-(* and T_IdReply must then be relaxed); a reopen is served exactly when    *)
-(* ident.tla's identity check                                              *)
-(* (SameObject, or anything with BugSkipVerify) says the object it reached *)
-(* is the row's, and a stale or mismatched one makes the row go before     *)
-(* anything else happens to the nodeid (ForgetStale). The comparison      *)
-(* outcomes ("same", "other", "unknown") stand for abstract identities:   *)
-(* the row's fields are 1 (known) or 0 (unknown), the reached object's 1   *)
-(* (the same), 2 (another) or 0. Whether a stale handle's object was freed *)
-(* or recycled is free. ident.tla's own variables stay at their initial    *)
-(* values. Attribute refreshes (Refresh and RefreshRoot) keep a known row  *)
-(* birth time (ident.tla:KnownBtimeKept, KnownRootBtimeKept).              *)
+(* What it checks, in ident.tla's terms: a nodeid's replies carry one      *)
+(* generation per incarnation (NoBadInode, OneHandleOneObject for its own  *)
+(* references); a nodeid whose row went is never handed out again (today's *)
+(* identity, Target = FALSE: its AUTOINCREMENT row id); with Target = TRUE *)
+(* (trace_tests/ident_target.cfg: its nodeid is the backing inode number,  *)
+(* which comes back) it may come back once the kernel holds no inode for   *)
+(* it, with any generation. Target is ident.tla's constant for that        *)
+(* choice, set in the trace configuration; it is not a dcfs setting. A     *)
+(* reopen is served exactly when ident.tla's identity check (SameObject,   *)
+(* or anything with BugSkipVerify) says the object it reached is the       *)
+(* row's, and a stale or mismatched one makes the row go before anything   *)
+(* else happens to the nodeid (ForgetStale). The comparison outcomes       *)
+(* ("same", "other", "unknown") stand for abstract identities: the row's   *)
+(* fields are 1 (known) or 0 (unknown), the reached object's 1 (the same), *)
+(* 2 (another) or 0. Whether a stale handle's object was freed or recycled *)
+(* is free. ident.tla's own variables stay at their initial values.        *)
+(* Attribute refreshes (Refresh and RefreshRoot) keep a known row birth    *)
+(* time (ident.tla:KnownBtimeKept, KnownRootBtimeKept).                    *)
 (***************************************************************************)
 EXTENDS ident, Json, IOUtils, Naturals, Sequences, TLC
 
@@ -76,15 +79,20 @@ TraceInit ==
     /\ l = 1
 
 \* An entry reply (LOOKUP, a READDIRPLUS entry, LOOKUP of "." or "..",
-\* LINK, CREATE, TMPFILE): the row exists, was never deleted in this trace
-\* (no nodeid is handed out twice), and the generation is the one every
-\* earlier reply carried.
+\* LINK, CREATE, TMPFILE): the row exists and the generation is the one every
+\* earlier reply carried. With Target = FALSE (the default cfg) a nodeid whose
+\* row went is never handed out again. With Target = TRUE (ident_target.cfg) a
+\* nodeid is the backing inode number, which comes back: after its row went
+\* (gone) and the kernel holds no inode for it, a reply begins a new
+\* incarnation with any generation; while the kernel still holds one, only its
+\* own generation is handed out.
 T_IdReply ==
-    /\ Ev("reply") /\ ~stale /\ ~gone
+    /\ Ev("reply") /\ ~stale
+    /\ Target \/ ~gone
     /\ E.st.row /\ E.fgen # ""
-    /\ fgen = "" \/ fgen = E.fgen
-    /\ fgen' = E.fgen /\ held' = TRUE
-    /\ UNCHANGED <<gone, stale>>
+    /\ fgen = "" \/ fgen = E.fgen \/ (gone /\ ~held)
+    /\ fgen' = E.fgen /\ held' = TRUE /\ gone' = FALSE
+    /\ UNCHANGED stale
     /\ Step
 
 \* A FORGET (or a FORGET_MULTI entry): the lookups left.
