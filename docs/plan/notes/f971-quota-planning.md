@@ -86,6 +86,19 @@ Main 516). F971 models this; F986 designs and builds the wakes after F971
 lands (Main 514's leave: too big for one land with planning, the idle
 event and the pacing switch).
 
+## The idle-pool event and held screens (Main 519)
+
+A held screen is a deferred launch (Main 519: "One queue, not two"):
+screen_driver already deferred a held unit through `deferred_launch.defer`
+with its entry and Knuth's notify command; it now records the hold's end as
+`not_before`. Its pools are `record_buckets`', read from its entry, so they
+are not stored twice. The deferred sweep tells of idle pools before it tries
+the records (`deferred_launch.idle_pools`; captures `held-*.log`,
+`idle-*.log`). A pool is free of jobs when no reservation charged to it is
+open; a waiting turn is not told of, since the coordinator it belongs to
+could not run it and the session sweep already asks admission again after
+each refresh.
+
 ## Queued after F971 and F972
 
 Main 518, low priority, to fold into F869 (mark-metered pools; no row

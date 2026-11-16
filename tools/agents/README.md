@@ -1680,7 +1680,23 @@ class 3 record refused earlier never takes a class 1 record's turn. A bucket
 that is no pool, or a history or ledger that cannot be read, gives no state,
 and the record is tried in its turn.
 `screen_driver.py`'s wait behind the deferred launches uses the same
-buckets; without the pools file its launch fails.
+buckets; without the pools file its launch fails. A screen unit held until
+a time (a daily or quota limit's reset, or the meter's hold) is deferred
+with that time as its `not_before` (F971, Main 519: a held screen is queued
+work like any other).
+
+Idle pools (F971; russ's gap at 15:4x PST, 2026-11-15): before it tries the
+records, the sweep tells of a pool that waiting work could run on and nothing
+holds (`idle_pools`). A record waits when its `not_before` has passed, no
+sweep is trying it and its last run was refused. Its pool is idle when no
+reservation charged to it is open and no reading before its reset shows it
+spent; a free pool (a zero window: Yubaba, NVIDIA, Cloudflare) from its
+renewal, and a perishable one (MiniMax's windows, Main 515) only in its last
+`ramp_hours` before its reset, by a fresh reading. The record's notify
+command is told once per record and episode (a renewal starts another;
+`.idle-told.json` in the records' directory), and the sweep prints
+`ID<TAB>idle POOL`; a record with no notify command is said on stderr, for
+Main (Main 514). The model is `formal/admission_quota_planning.tla`.
 
 The sweep is run by
 `dashboard_lanes.py sweep-deferred`, which the `ExecStartPost` of
