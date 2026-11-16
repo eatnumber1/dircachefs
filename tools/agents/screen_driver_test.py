@@ -272,6 +272,14 @@ class PromptTest(unittest.TestCase):
         self.assertIn("Do not use webfetch or websearch.", text)
         self.assertTrue(text.endswith("Then answer.\n"))
 
+    def test_the_prompt_asks_for_a_review_not_a_verdict(self):
+        # The review grammar has no verdict: a model told to write one
+        # writes VERDICT and is refused, a miss on a positive (F903).
+        text = screen_driver.unit_prompt(TEMPLATE, "/snap/tree", "s01",
+                                         "a" * 40, "b" * 40)
+        self.assertNotIn("verdict", text.lower())
+        self.assertIn("write your review (findings, remarks or none)", text)
+
 
 class FakeLauncher:
     """Writes a worker answer for each launched unit, as foreman would."""
