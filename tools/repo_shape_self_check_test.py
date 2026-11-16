@@ -1965,8 +1965,22 @@ class CommentRulesTest(unittest.TestCase):
         for path in ("docs/plan/notes/n.md", "docs/plan/audits/a.md"):
             with self.subTest(path=path):
                 self.assert_one_citation_problem(
-                    self.citation_problems({path: "fs/ext4/namei.c:12\n"}),
+                    self.citation_problems(
+                        {path: "~/Sources/linux/fs/ext4/namei.c\n"}),
                     path)
+        self.assert_one_citation_problem(
+            self.citation_problems(
+                {"docs/plan/notes/n.md": "fs/ext4/namei.c:12\n"}),
+            "docs/plan/notes/n.md")
+
+    def test_a_report_keeps_its_kernel_line_citations(self):
+        # A review or a report describes one tree and keeps file:line
+        # (docs/rules/style/cite-by-symbol.md item 3).
+        self.assertEqual([], self.citation_problems({
+            "docs/plan/audits/a.md": "fs/ext4/namei.c:12\n",
+            "docs/plan/review-fixes.md": "fs/ext4/namei.c:12\n",
+            "docs/plan/notes/x-report.md": "fs/ext4/namei.c:12\n",
+        }))
 
     def test_a_kernel_citation_in_a_file_that_is_not_utf8_is_reported(self):
         write(self.root, "tools/repo_shape_kernel_citations.txt", "# known\n")
