@@ -1599,6 +1599,12 @@ class AgentCommandLineTest(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertFalse(bash_guard.AGENT_PROCESS.search(line))
 
+    def test_a_long_option_with_no_value_is_no_foreman(self):
+        # Python exits on such an option (--help, --version), so no
+        # script runs after it.
+        self.assertFalse(bash_guard.AGENT_PROCESS.search(
+            "python3 --OPTION foreman.py"))
+
 
 class RealProcTest(unittest.TestCase):
     """The process table as the kernel writes it, not as write_proc fakes it
