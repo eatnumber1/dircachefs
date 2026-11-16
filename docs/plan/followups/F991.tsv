@@ -1,0 +1,1 @@
+F991	2026-11-16	Liskov (trial)	P6-S1 follow-up (Brooks, message 329)	formal/tlc_classes.bzl recorded 52,107 states for known_bug_rename_reply_eagain_test; the cell measures 52,090 on a clean main (2026-11-08, Liskov). Fixed in step-P6-6b; the class fix for counts that drift is F738 slice 1.	closed: fixed by step-P6-6b

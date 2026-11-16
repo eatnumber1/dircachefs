@@ -137,7 +137,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_rename_phase1_not_durable_test": "small",  # 1,249
     "known_bug_rename_phase3_before_syscall_test": "small",  # 4,948
     "known_bug_rename_recover_keeps_e_test": "small",  # 29,347
-    "known_bug_rename_reply_eagain_test": "small",  # 52,107
+    "known_bug_rename_reply_eagain_test": "small",  # 52,090
     "known_bug_rename_stale_source_test": "default",  # 1,168,560
     "known_bug_rename_sync_clears_dirty_test": "small",  # 3,385
     "known_bug_rename_sync_clears_e_test": "small",  # 29,354
