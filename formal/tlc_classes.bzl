@@ -253,7 +253,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "spinup_choice_unknown_meta_test": "small",  # 468
     "spinup_choice_unknown_stale_test": "small",  # 307
     "spinup_dir_test": "small",  # 70
-    "spinup_meta_test": "small",  # 2
+    "spinup_meta_test": "small",  # 12,800
     "spinup_recovery_test": "small",  # 24,855
     "sync_btrfs_c_aged_atime_test": "small",  # 32,684
     "sync_btrfs_c_aged_atime_window_test": "small",  # 460

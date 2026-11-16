@@ -2397,7 +2397,8 @@ cache's `filemap_read`).
 
 | Configuration or variant | Test | Expected | |
 |---|---|---|---|
-| `MC_spinup_meta.cfg` | `spinup_meta_test` | no error | 3a: noatime, a full cache, a cold kernel that evicts; lookup, readdir, readdirplus, getattr of D and F, sync points: `NoSpinup`, `NothingToWriteBack`. 2 distinct states (the requests change nothing; the known bugs show it bites) |
+| `MC_spinup_meta.cfg` | `spinup_meta_test` | no error | 3a: noatime, a full cache, two slots, the kernel's caches starting with any items and evicted between requests, the disk starting spun or idle; lookup, readdir, readdirplus, getattr of D and F, and the code's cache-only readlink, getxattr, listxattr and access (`CachedServe`), with sync points and the kernel's timers: `NoSpinup`, `NothingToWriteBack`. 12,800 distinct states: the view keeps each slot's last reply (`ViewReplies`). A cached request replies in one step, so two slots interleave only between requests; the periodic sync point never arrives, since nothing is dirty (`SyncRuns`; `known_bug_spinup_sync_without_due` shows what one would cost) |
+| `MC_spinup_meta_reach.cfg` | `spinup_meta_reach_test` | `ColdMixUnreached` | 3a's reach witness: a protocol request's reply on one slot and a cache-only one's on the other, the disk idle and the kernel's caches empty. 2,438 distinct states |
 | `MC_spinup_dir.cfg` | `spinup_dir_test` | no error | 3c: noatime, D's attributes only, a cold kernel that evicts, 2 slots: `DirSpinOnce`. 70 distinct states |
 | `MC_spinup_recovery.cfg` | `spinup_recovery_test` | no error | 3d: noatime, a create and opens before a power loss, reads after it: `RecoverySpinBound`. 24,855 distinct states, 27 s |
 | `known_bugs/spinup_getattr_reads_backing` | `known_bug_spinup_getattr_reads_backing_test` | `NoSpinup` | a cached getattr of D calls `statx` (`GAFrom <- GAFromAlwaysStat`) |

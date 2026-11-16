@@ -1553,6 +1553,18 @@ SPINUP = MODEL + ["spinup.tla"]
     ]
 ]
 
+# 3a's reach witness: the workload MC_spinup_meta.cfg checks is reached.
+tlc_test(
+    name = "spinup_meta_reach_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_spinup_meta_reach.cfg",
+    expect_violation = "Invariant ColdMixUnreached is violated",
+    spec = "spinup.tla",
+    srcs = MODEL,
+)
+
 # Item 4, the access-time design question for russ (MC_spinup_choice_*.cfg):
 # the code's design ("code") against a cold open that makes F's attributes
 # unknown ("unknown"), each with or without a start after an unclean shutdown

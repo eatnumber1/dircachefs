@@ -146,9 +146,17 @@ WarmDB(b) ==
                          !.fDent = IF b.fn THEN "present" ELSE "absent",
                          !.fValid = b.fn, !.fAttr = IF b.fn THEN b.f ELSE 0]
 
+\* The kernel's caches and the disk at the start: KernelWarm's, idle. 3a's
+\* configuration starts from any (KernelStart <- AnyKernel, DevStart <-
+\* AnyDev), so that its evictions and idle timeouts have work.
+KernelStart == {KernelWarm}
+AnyKernel == SUBSET KItems
+DevStart == {"idle"}
+AnyDev == {"spun", "idle"}
+
 InitS ==
     /\ InitWith(WarmDB)
-    /\ dev = "idle" /\ spinups = 0 /\ causes = {} /\ kc = KernelWarm
+    /\ dev \in DevStart /\ spinups = 0 /\ causes = {} /\ kc \in KernelStart
     /\ kdirty = FALSE /\ fresh = {} /\ owed = {} /\ postReads = 0
     /\ lossSeen = FALSE
 
@@ -312,6 +320,33 @@ RelatimeDay ==
     /\ UNCHANGED <<vars, dev, spinups, causes, kc, kdirty, owed, postReads,
                    lossSeen>>
 
+\* Requests the protocol model has no step for, which the code serves from
+\* the cache with no backing syscall once the row is cached
+\* (dcfs/dir_cache_fs.cc): READLINK replies cache::Readlink's target and
+\* stamps only the cache's access time (StampAtime: cache::TouchAtime marks
+\* no row dirty, and nothing under noatime); GETXATTR and LISTXATTR reply
+\* cache::GetXattr's and cache::ListXattrs's; ACCESS replies EACCES with no
+\* syscall (dcfs mounts with default_permissions, so the kernel does not
+\* send it). The model has no symlink and no xattr: such a request stands
+\* for one of a cached object, D or F. None by default; 3a's configuration
+\* puts them in (CachedKinds <- MetaCachedKinds). The step is the code's
+\* claim, not a check of it: what this checks is that they interleave with
+\* the rest and the device's steps with no I/O. (EACCES is not in Errnos,
+\* the errnos the protocol's steps reply, so a configuration with these
+\* checks TypeS, not TypeOK.)
+CachedKinds == {}
+MetaCachedKinds == {"readlink", "getxattr", "listxattr", "access"}
+CachedServe(p) ==
+    /\ ps[p].pc = "idle" /\ mode = "up" /\ running = None
+    /\ dbCur.attrValid \/ dbCur.fValid
+    /\ \E k \in CachedKinds :
+         ps' = [ps EXCEPT ![p] = RecordReply(ps[p], [kind |-> k],
+                                    Rep(IF k = "access" THEN "EACCES"
+                                        ELSE "ok", {}))]
+    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, eseq,
+                   durableD, running, servedWrong, fm, stamp, muts, crashes,
+                   ge, devVars>>
+
 -----------------------------------------------------------------------------
 (* The specification. *)
 
@@ -344,10 +379,15 @@ NextS ==
           \/ DaemonCrashStep /\ UNCHANGED devVars
     \/ /\ Tracking
        /\ IdleTimeout \/ Evict \/ KWriteback \/ KRead \/ RelatimeDay
+    \/ \E p \in Procs : CachedServe(p)
 
 SpecS == InitS /\ [][NextS]_varsS
 
 ViewS == <<View, devVars>>
+\* 3a's view keeps each slot's last reply (View drops an idle slot's), so
+\* that each reply in each state of the kernel's caches and the disk is a
+\* state of its own.
+ViewReplies == <<View, devVars, [q \in Procs |-> ps[q].rep]>>
 
 -----------------------------------------------------------------------------
 (* Properties. *)
@@ -365,6 +405,14 @@ DirSpinOnce == spinups <= 1
 RecoverySpinBound ==
     postReads <= (IF "D" \in owed THEN 2 ELSE 0)
                  + (IF "F" \in owed THEN 1 ELSE 0)
+
+\* 3a's reach witness (MC_spinup_meta_reach.cfg, violated): the disk idle,
+\* the kernel's caches empty, one slot's last reply a request the protocol
+\* models and the other's one CachedServe serves.
+ColdMixUnreached ==
+    ~(/\ dev = "idle" /\ kc = {}
+      /\ \E q, r \in Procs : /\ ps[q].rep.k \in Requests
+                             /\ ps[r].rep.k \in CachedKinds)
 
 -----------------------------------------------------------------------------
 (* The access-time design question (step 25.28g, item 4; russ: "maybe we  *)
