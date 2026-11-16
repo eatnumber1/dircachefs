@@ -254,6 +254,12 @@ class OutcomesTest(unittest.TestCase):
         self.assertEqual(sonnet["jobs"], 0)
         self.assertEqual(sonnet["outcomes"]["findings"], {"nit": 1})
 
+    def test_a_remark_is_listed_beside_the_findings(self):
+        # A remark does not block, and the ledger records it as one (F903).
+        text = cost_data.outcomes_text(
+            {"findings": {"blocker": 1, "remark": 2}, "fixed": {"blocker": 1}})
+        self.assertIn("remark 2", text)
+
 
 class WindowTest(unittest.TestCase):
 

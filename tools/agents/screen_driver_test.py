@@ -299,7 +299,7 @@ class FakeLauncher:
             write(os.path.join(out, "run.log"), "ok\n")
         elif kind == "quoted":
             # An answer whose summary quotes a refused command verbatim.
-            write(os.path.join(out, "worker.out"), "VERDICT: MERGE\n")
+            write(os.path.join(out, "worker.out"), "none\n")
             write(os.path.join(out, "summary.md"),
                   "denied: `bazel test` (foreman: not starting)\n")
         else:
@@ -318,8 +318,8 @@ class RunTest(Fixture):
             log=lambda line: None)
 
     def test_each_unit_runs_on_its_own_snapshot(self):
-        launcher = FakeLauncher({"s01": ("answer", "VERDICT: FIX\n"),
-                                 "k01": ("answer", "VERDICT: MERGE\n")})
+        launcher = FakeLauncher({"s01": ("answer", "none\n"),
+                                 "k01": ("answer", "none\n")})
         self.run_driver(launcher, ["s01", "k01"])
         self.assertEqual([c[0] for c in launcher.calls], ["s01", "k01"])
         s01_tree = launcher.calls[0][1]
@@ -330,7 +330,7 @@ class RunTest(Fixture):
     def test_no_tree_lies_under_the_runs(self):
         # A tree beside the runs would let the worker read a twin's
         # answer, or the unit's own patch line, one directory up.
-        launcher = FakeLauncher({"s01": ("answer", "VERDICT: FIX\n")})
+        launcher = FakeLauncher({"s01": ("answer", "none\n")})
         self.run_driver(launcher, ["s01"])
         tree = os.path.realpath(launcher.calls[0][1])
         self.assertFalse(tree.startswith(os.path.realpath(self.runs)
@@ -345,7 +345,7 @@ class RunTest(Fixture):
 
         def launch(unit, tree, out, prompt):
             seen[unit] = (tree, os.stat(tree).st_mode & 0o777)
-            write(os.path.join(out, "worker.out"), "VERDICT: FIX\n")
+            write(os.path.join(out, "worker.out"), "none\n")
             return True
 
         self.run_driver(launch, ["s01"])
@@ -355,23 +355,23 @@ class RunTest(Fixture):
         self.assertEqual(mode, 0o700)
 
     def test_the_snapshot_record_is_written_after_the_launch(self):
-        launcher = FakeLauncher({"s01": ("answer", "VERDICT: FIX\n")})
+        launcher = FakeLauncher({"s01": ("answer", "none\n")})
         self.run_driver(launcher, ["s01"])
         self.assertFalse(launcher.snapshot_seen)
         self.assertIn("cand/s01.patch", read(os.path.join(
             self.runs, "t1", "s01", "snapshot.txt")))
 
     def test_the_tree_is_removed_once_the_unit_ends(self):
-        launcher = FakeLauncher({"s01": ("answer", "VERDICT: FIX\n")})
+        launcher = FakeLauncher({"s01": ("answer", "none\n")})
         self.run_driver(launcher, ["s01"])
         self.assertTrue(launcher.trees_seen)
         out = os.path.join(self.runs, "t1", "s01")
         self.assertFalse(os.path.exists(launcher.calls[0][1]))
         self.assertEqual(read(os.path.join(out, "worker.out")),
-                         "VERDICT: FIX\n")
+                         "none\n")
 
     def test_the_unit_keeps_its_tip_and_the_audit(self):
-        launcher = FakeLauncher({"s01": ("answer", "VERDICT: FIX\n")})
+        launcher = FakeLauncher({"s01": ("answer", "none\n")})
         self.run_driver(launcher, ["s01"])
         out = os.path.join(self.runs, "t1", "s01")
         self.assertEqual(read(os.path.join(out, "ledger-state.txt")),
@@ -384,14 +384,14 @@ class RunTest(Fixture):
 
     def test_a_claimed_unit_is_not_run_again(self):
         os.makedirs(os.path.join(self.runs, "t1", "s01"))
-        launcher = FakeLauncher({"k01": ("answer", "VERDICT: MERGE\n")})
+        launcher = FakeLauncher({"k01": ("answer", "none\n")})
         self.run_driver(launcher, ["s01", "k01"])
         self.assertEqual([c[0] for c in launcher.calls], ["k01"])
 
     def test_a_quota_refusal_is_set_aside_and_stops_the_run(self):
         launcher = FakeLauncher({
             "s01": ("refused", "provider.quota: usage limit reached\n"),
-            "k01": ("answer", "VERDICT: MERGE\n")})
+            "k01": ("answer", "none\n")})
         result = self.run_driver(launcher, ["s01", "k01"])
         self.assertEqual([c[0] for c in launcher.calls], ["s01"])
         self.assertTrue(os.path.isdir(os.path.join(
@@ -405,7 +405,7 @@ class RunTest(Fixture):
     def test_a_launch_that_never_started_is_set_aside_and_stops(self):
         launcher = FakeLauncher({
             "s01": ("nolaunch", "foreman: error: bad flag\n"),
-            "k01": ("answer", "VERDICT: MERGE\n")})
+            "k01": ("answer", "none\n")})
         result = self.run_driver(launcher, ["s01", "k01"])
         self.assertEqual([c[0] for c in launcher.calls], ["s01"])
         self.assertEqual(result, "launch")
@@ -430,7 +430,7 @@ class RunTest(Fixture):
             self.runs, "t1", "s01.quota-fail-2")))
 
     def test_a_guard_that_says_stop_stops_before_the_launch(self):
-        launcher = FakeLauncher({"s01": ("answer", "VERDICT: FIX\n")})
+        launcher = FakeLauncher({"s01": ("answer", "none\n")})
         result = self.run_driver(launcher, ["s01"],
                                  guards=[lambda unit: "pool spent"])
         self.assertEqual(launcher.calls, [])
@@ -441,7 +441,7 @@ class RunTest(Fixture):
     def test_a_unit_without_a_slice_is_skipped_and_released(self):
         write(os.path.join(self.corpus, "narrow", "map.tsv"),
               "k01\tcorrectness\n")
-        launcher = FakeLauncher({"k01": ("answer", "VERDICT: MERGE\n")})
+        launcher = FakeLauncher({"k01": ("answer", "none\n")})
         self.run_driver(launcher, ["s01", "k01"])
         self.assertEqual([c[0] for c in launcher.calls], ["k01"])
         self.assertFalse(os.path.exists(os.path.join(self.runs, "t1",
@@ -451,7 +451,7 @@ class RunTest(Fixture):
         trees = os.path.join(self.root, "trees")
         os.makedirs(os.path.join(trees, "t1-s01-abcd_123"))
         os.makedirs(os.path.join(trees, "t1-s01-x-abcd_123"))  # another tag
-        self.run_driver(FakeLauncher({"s01": ("answer", "VERDICT: FIX\n")}),
+        self.run_driver(FakeLauncher({"s01": ("answer", "none\n")}),
                         ["s01"])
         self.assertEqual(os.listdir(trees), ["t1-s01-x-abcd_123"])
 
@@ -468,7 +468,7 @@ class RunTest(Fixture):
         write(os.path.join(self.corpus, "cand", "s01.patch"),
               "--- a/calc.py\n+++ b/calc.py\n@@ -1,1 +1,1 @@\n"
               "-no such line\n+other\n")
-        launcher = FakeLauncher({"k01": ("answer", "VERDICT: MERGE\n")})
+        launcher = FakeLauncher({"k01": ("answer", "none\n")})
         self.run_driver(launcher, ["s01", "k01"])
         self.assertEqual([c[0] for c in launcher.calls], ["k01"])
         self.assertFalse(os.path.exists(os.path.join(self.runs, "t1",
@@ -701,6 +701,31 @@ print(f"foreman: launched {os.getpid()}; results x")
 BROKEN_FOREMAN = """import sys
 sys.exit("foreman: error: --lane-sandbox on needs a launcher")
 """
+
+
+class AnsweredTest(unittest.TestCase):
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+
+    def answered(self, text):
+        write(os.path.join(self.dir.name, "worker.out"), text)
+        return screen_driver.answered(self.dir.name)
+
+    def test_a_review_in_the_findings_grammar_is_an_answer(self):
+        # A review has no VERDICT line: findings, remarks or "none" (F903).
+        for text in ("none\n", "a.py:3 | no timeout | add one\n",
+                     "remark | a.py:3 | a long name\n"):
+            with self.subTest(text=text):
+                self.assertTrue(self.answered(text))
+
+    def test_a_graded_review_is_an_answer(self):
+        # The scorer refuses it, and a re-run would not change the model.
+        self.assertTrue(self.answered("none\nshould | a.py:3 | x\n"))
+
+    def test_text_the_grammar_does_not_read_is_no_answer(self):
+        self.assertFalse(self.answered("Error: the provider closed\n"))
 
 
 class LauncherTest(unittest.TestCase):
@@ -998,7 +1023,7 @@ class ChainTest(Fixture):
             release=self.release,
             hold=lambda why, until: self.holds.append((why, until)))
 
-    def finish(self, unit, text="VERDICT: FIX\n"):
+    def finish(self, unit, text="none\n"):
         out = os.path.join(self.runs, "t1", unit)
         append(os.path.join(out, "run.log"), "ok\n")
         write(os.path.join(out, "worker.out"), text)
@@ -1324,7 +1349,7 @@ class ChainTest(Fixture):
 
     def test_an_answer_quoting_a_daily_limit_is_an_answer(self):
         self.step()
-        quote = ("VERDICT: FIX\nThe meter text 'used up your daily free "
+        quote = ("none\nThe meter text 'used up your daily free "
                  "allocation' is matched too late.\n")
         self.finish("s01", text=quote)
         # foreman's summary quotes the answer, so the phrase is where

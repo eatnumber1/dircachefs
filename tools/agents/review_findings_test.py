@@ -277,6 +277,13 @@ class ReviewFindingsTest(unittest.TestCase):
     with open(self.tsv_path, encoding="utf-8") as f:
       return exit_code, [line.split("\t")[4:] for line in f.readlines()[1:]]
 
+  def test_add_takes_a_remark(self):
+    # A remark is recorded as one; a finding as blocker (F903).
+    exit_code, rows = self._add_block(
+        "remark | naming | | a.py:3 | a long name | no | open\n")
+    self.assertEqual(exit_code, 0)
+    self.assertEqual(rows[0][0], "remark")
+
   def test_add_takes_a_severity_in_capitals(self):
     # Qwen writes "BLOCKER |" (corpus-3, c3-qwen3.8-27b s13).
     exit_code, rows = self._add_block(
@@ -534,6 +541,79 @@ class ReviewFindingsTest(unittest.TestCase):
     )
     self.assertEqual(exit_code, 1)
     self.assertIn("does not exist", stderr.getvalue())
+
+
+class ReadReviewTest(unittest.TestCase):
+    """read_review: the grammar of a screened review (F903)."""
+
+    def read(self, *lines):
+        return review_findings.read_review(list(lines))
+
+    def test_a_review_has_findings_and_remarks(self):
+        review = self.read("a.py:3 | no timeout | add one",
+                           "remark | B.md:1 | a long name",
+                           "docs/C.md | no test | add one")
+        self.assertEqual(review.findings,
+                         [("a.py:3", "no timeout", "add one"),
+                          ("docs/C.md", "no test", "add one")])
+        self.assertEqual(review.remarks, [("B.md:1", "a long name")])
+
+    def test_none_is_a_review_with_nothing_in_it(self):
+        review = self.read("`none`")
+        self.assertEqual((review.findings, review.remarks, review.refused),
+                         ([], [], False))
+
+    def test_a_review_with_nothing_the_grammar_reads_is_none(self):
+        self.assertIsNone(self.read("Looks fine to me."))
+        self.assertIsNone(self.read())
+
+    def test_a_grade_or_a_verdict_refuses_the_review(self):
+        # Refused, the review is still one: the model answered.
+        for line in ("should | a.py:3 | x", "Nit | a.py:3 | x",
+                     "VERDICT: MERGE", "**Verdict:** FIX", "## 2. VERDICT",
+                     "**should** | a.py:3 | x", "`Nit` | a.py:3 | x",
+                     "[nit] | a.py:3 | x", "_nit_ | a.py:3 | x",
+                     "(1) should | a.py:3 | x"):
+            with self.subTest(line=line):
+                self.assertTrue(self.read("none", line).refused)
+
+    def test_a_severity_scale_is_a_grade(self):
+        # In capitals a scale's word would otherwise name a file, as
+        # LICENSE does.
+        for line in ("HIGH | a.py:3 | x", "CRITICAL | a.py:3 | x",
+                     "Minor | a.py:3 | x", "NOTE | a.py:3 | x"):
+            with self.subTest(line=line):
+                self.assertTrue(self.read(line).refused)
+
+    def test_an_indented_verdict_after_a_finding_refuses(self):
+        review = self.read("a.py:3 | no timeout | add one",
+                           "  VERDICT: FIX")
+        self.assertTrue(review.refused)
+        self.assertEqual(review.findings,
+                         [("a.py:3", "no timeout", "add one")])
+
+    def test_a_file_keeps_the_marks_it_starts_with(self):
+        review = self.read(
+            ".bazelrc | no --config | add one", "LICENSE | no year | add it",
+            "../x.py:2 | outside | move it", "__init__.py:3 | x | y",
+            "- _x.py:1 | x | y", "2. (a).py | x | y")
+        self.assertEqual([f[0] for f in review.findings],
+                         [".bazelrc", "LICENSE", "../x.py:2",
+                          "__init__.py:3", "_x.py:1", "(a).py"])
+
+    def test_a_table_row_is_outside_the_grammar(self):
+        # A markdown table's row is no finding, even one that names a file.
+        self.assertIsNone(self.read("| tools/a.py:3 | timeout handled | - |"))
+
+    def test_a_finding_without_its_fix_still_blocks(self):
+        self.assertEqual(self.read("a.py:3 | no timeout").findings,
+                         [("a.py:3", "no timeout", "")])
+
+    def test_an_indented_line_continues_the_finding_before_it(self):
+        review = self.read("a.py:3 | no", "  timeout | add", "  one",
+                           "remark | b.py | c")
+        self.assertEqual(review.findings,
+                         [("a.py:3", "no timeout", "add one")])
 
 
 if __name__ == "__main__":

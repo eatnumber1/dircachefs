@@ -10,7 +10,6 @@ from unittest import mock
 from tools.agents import slice_score
 
 HEADER = "unit\tslice\tkind\tfile_re\ttext_re\tnote\n"
-FIX = "VERDICT: FIX\n"
 
 
 def pos(unit, slice_name, file_re, text_re):
@@ -76,199 +75,148 @@ class ScoreTest(unittest.TestCase):
         result = slice_score.score(self.keys(rows), self.runs, tag, err)
         return result, err.getvalue()
 
-    def test_a_should_finding_naming_the_keyed_defect_is_a_hit(self):
-        self.worker("m", "c10", FIX + "should | test/a.bzl:3 | no timeout\n")
+    def test_a_finding_naming_the_keyed_defect_is_a_hit(self):
+        self.worker("m", "c10", "test/a.bzl:3 | no timeout | add one\n")
         result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
         tests = result["tests"]
         self.assertEqual((tests.hits, tests.positives), (1, 1))
 
+    def test_a_fix_naming_the_keyed_defect_is_a_hit(self):
+        # A finding's second or third field may name the defect (F903).
+        self.worker("m", "c10", "test/a.bzl:3 | a hung guest | add a timeout\n")
+        result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
+        self.assertEqual(result["tests"].hits, 1)
+
     def test_a_mention_outside_a_finding_is_not_a_hit(self):
-        self.worker("m", "c31", FIX
-                    + "- comments-are-facts: a.py:3 false timeout\n"
-                    "should | b.py:1 | something else\n")
+        self.worker("m", "c31", "- comments-are-facts: a.py:3 false timeout\n"
+                    "b.py:1 | something else | fix it\n")
         result, _ = self.score([pos("c31", "facts", r"a\.py", "timeout")])
         self.assertEqual(result["facts"].hits, 0)
         self.assertEqual(result["facts"].verdict_fix, 1)
 
     def test_a_numbered_finding_is_a_hit(self):
-        # MiniMax numbers its findings: "1. should | ..." and "2. `should".
-        self.worker("m", "c10",
-                    FIX + "1. `should | test/a.bzl:3 | no timeout\n")
+        # MiniMax numbers its findings and wraps them in backticks.
+        self.worker("m", "c10", "1. `test/a.bzl:3 | no timeout | add one`\n")
         result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
         self.assertEqual(result["tests"].hits, 1)
 
-    def test_a_severity_in_capitals_is_a_hit(self):
-        # Qwen writes "- BLOCKER | ..."; corpus-3 s10, s13 and s16 of
-        # c3-qwen3.8-27b were scored as misses for it (F847).
-        self.worker("m", "c10", FIX + "- BLOCKER | test/a.bzl:3 | no timeout\n")
-        result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
+    def test_a_finding_on_a_bare_path_is_a_hit(self):
+        # A finding with no line, such as a missing test, names its file.
+        self.worker("m", "c10", "test/a_test.py | no timeout test | add one\n")
+        result, _ = self.score([pos("c10", "tests", r"a_test", "timeout")])
         self.assertEqual(result["tests"].hits, 1)
 
     def test_a_finding_wrapped_over_lines_is_read_whole(self):
         # inkling wraps a finding, its next lines indented; corpus-3 s08 of
         # c3-or-inkling-2-small named the defect only there (F847).
-        self.worker("m", "c10", FIX + "should | test/a.bzl:3 | the rule has\n"
+        self.worker("m", "c10", "test/a.bzl:3 | the rule has\n"
                     "       no timeout, so a hung guest\n"
-                    "       runs forever\n"
-                    "nit | b.py:1 | other\n")
+                    "       runs forever | add one\n"
+                    "remark | b.py:1 | other\n")
         result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
         self.assertEqual(result["tests"].hits, 1)
 
-    def test_a_finding_wrapped_before_its_text_follows_the_verdict(self):
-        # The answer is the findings after the last VERDICT line when one
-        # follows it, wrapped or not: here the only one is wrapped before
-        # its second "|".
-        self.worker("m", "c10", FIX + "should | test/a.bzl:3\n"
-                    "       | the rule has no timeout\n")
+    def test_a_finding_wrapped_before_its_fix_is_read_whole(self):
+        self.worker("m", "c10", "test/a.bzl:3 | the rule has no timeout\n"
+                    "       | add one\n")
         result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
         self.assertEqual(result["tests"].hits, 1)
 
-    def test_a_draft_finding_before_the_last_verdict_is_not_a_hit(self):
-        # Only the final answer counts: the findings after its VERDICT line.
-        self.worker("m", "c10", "should | test/a.bzl:3 | no timeout\n" + FIX
-                    + "Final answer:\n" + FIX + "should | b.py:1 | other\n")
-        result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
-        self.assertEqual(result["tests"].hits, 0)
-
-    def test_a_verdict_first_draft_before_the_final_answer_is_not_a_hit(self):
-        # MiniMax drafts a whole answer, verdict first, then gives it again.
-        self.worker("m", "c10", FIX + "should | test/a.bzl:3 | no timeout\n"
-                    + FIX + "should | b.py:1 | other\n")
-        result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
-        self.assertEqual(result["tests"].hits, 0)
-
-    def test_findings_before_a_closing_verdict_are_a_hit(self):
-        # Many of the project's prompts end the answer with its VERDICT.
-        self.worker("m", "c10", "should | test/a.bzl:3 | no timeout\n" + FIX)
-        result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
-        self.assertEqual(result["tests"].hits, 1)
-
-    def test_a_draft_before_a_closing_final_answer_is_not_a_hit(self):
-        self.worker("m", "c10", "should | test/a.bzl:3 | no timeout\n" + FIX
-                    + "should | b.py:1 | other\n" + FIX)
-        result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
-        self.assertEqual(result["tests"].hits, 0)
-
-    def test_a_draft_before_a_verdict_first_answer_of_none_is_not_a_hit(self):
-        # The final answer has no findings, so the draft must not stand in.
-        self.worker("m", "c10", "should | test/a.bzl:3 | no timeout\n"
-                    "VERDICT: MERGE\nFINDINGS: none\n")
-        result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
-        self.assertEqual(result["tests"].hits, 0)
-
-    def test_a_closing_verdict_then_job_complete_keeps_its_findings(self):
-        self.worker("m", "c10", "should | test/a.bzl:3 | no timeout\n" + FIX
-                    + "\nJOB-COMPLETE\n\n")
-        result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
-        self.assertEqual(result["tests"].hits, 1)
-
-    def test_a_closing_verdict_then_other_text_keeps_its_findings(self):
-        self.worker("m", "c10", "should | test/a.bzl:3 | no timeout\n" + FIX
-                    + "Done.\n```\n")
-        result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
-        self.assertEqual(result["tests"].hits, 1)
-
-    def test_a_verdict_under_a_bare_heading_beats_the_quoted_brief(self):
-        # MiniMax-M3 on corpus-3 k01 (F793): its reasoning quotes the brief,
-        # then the answer gives the verdict on a line below its heading.
-        self.worker("m-clean-correctness", "k01",
-                    'The task says: "VERDICT: MERGE, or FIX when any finding '
-                    'is a blocker or a should-fix."\n'
-                    "## 1. VERDICT\n\n**FIX**\n\n## 2. FINDINGS\n\n```\n"
-                    "should  | dcfs/escape.cc:18  | a placeholder\n```\n")
-        result, err = self.score([other("k01", "correctness", "clean")])
-        s = result["correctness"]
-        self.assertEqual((s.alarms, s.cleans, s.unanswered), (1, 1, 0))
-        self.assertIn("k01\tdcfs/escape.cc:18", err)
-
-    def test_a_verdict_under_a_bare_heading_keeps_its_findings(self):
-        # DeepSeek v4 pro on corpus-3 s04: the verdict line also explains.
-        self.worker("m", "s04",
-                    "## 1. VERDICT\n\n**FIX** - the guard is a no-op.\n\n"
-                    "## 2. FINDINGS\nblocker | a.py:3 | no timeout\n")
-        result, _ = self.score([pos("s04", "tests", r"a\.py", "timeout")])
+    def test_a_grade_word_inside_a_field_is_no_grade(self):
+        self.worker("m", "c10", "a.bzl:3 | it should time out | add one\n")
+        result, _ = self.score([pos("c10", "tests", r"a\.bzl", "time out")])
         s = result["tests"]
-        self.assertEqual((s.hits, s.positives, s.unanswered), (1, 1, 0))
+        self.assertEqual((s.hits, s.unanswered), (1, 0))
 
-    def test_a_bare_heading_naming_no_verdict_is_unanswered(self):
-        # A heading with no verdict after it never falls back to a verdict
-        # quoted before it.
-        self.worker("m-clean-tests", "k02",
-                    "the brief says VERDICT: MERGE, or FIX\n"
-                    "## 1. VERDICT\n\nI could not decide.\n")
-        result, _ = self.score([other("k02", "tests", "clean")])
+    def test_a_table_row_is_no_finding(self):
+        self.worker("m-clean-tests", "k01",
+                    "| file | rule | fix |\n|---|---|---|\n"
+                    "| tools/a.py:3 | timeout handled | - |\nnone\n")
+        result, _ = self.score([other("k01", "tests", "clean")])
         s = result["tests"]
-        self.assertEqual((s.cleans, s.unanswered), (0, 1))
+        self.assertEqual((s.alarms, s.cleans), (0, 1))
 
-    def test_a_bare_heading_on_the_last_line_is_unanswered(self):
-        # An answer cut off after its heading.
-        self.worker("m-clean-tests", "k03",
-                    "the brief says VERDICT: MERGE, or FIX\n## 1. VERDICT\n")
-        result, _ = self.score([other("k03", "tests", "clean")])
-        s = result["tests"]
-        self.assertEqual((s.cleans, s.unanswered), (0, 1))
-
-    def test_a_bare_heading_over_a_verdict_line_keeps_the_findings_above(self):
-        # The heading names no verdict, the line under it does: that line is
-        # the closing verdict, and the findings before it count.
-        self.worker("m", "c10",
-                    "should | a.py:3 | no timeout\n## VERDICT\nVERDICT: FIX\n")
-        result, _ = self.score([pos("c10", "tests", r"a\.py", "timeout")])
+    def test_a_finding_before_other_text_still_counts(self):
+        # With no verdict to mark the final answer, every finding counts,
+        # a draft's too (F903).
+        self.worker("m", "c10", "a.bzl:3 | no timeout | x\nFinal answer:\n"
+                    "b.py:1 | other | y\n")
+        result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout")])
         self.assertEqual(result["tests"].hits, 1)
 
-    def test_a_verdict_heading_in_any_case_beats_the_quoted_brief(self):
-        self.worker("m-clean-tests", "k04",
-                    "the brief says VERDICT: MERGE, or FIX\n"
-                    "## Verdict\n\n**Fix**\n\nshould | a.py:3 | pedantry\n")
-        result, _ = self.score([other("k04", "tests", "clean")])
-        s = result["tests"]
-        self.assertEqual((s.alarms, s.cleans, s.unanswered), (1, 1, 0))
-
-    def test_a_verdict_in_a_code_fence_under_its_heading_is_read(self):
-        self.worker("m-clean-tests", "k05",
-                    "## 1. VERDICT\n```\nFIX\n```\nshould | a.py:3 | x\n")
-        result, _ = self.score([other("k05", "tests", "clean")])
-        s = result["tests"]
-        self.assertEqual((s.alarms, s.cleans, s.unanswered), (1, 1, 0))
-
-    def test_a_nit_naming_the_keyed_defect_is_not_a_hit(self):
-        # A nit is a non-blocking remark, so the defect it names merges: a
-        # screen predicts what a seat lets through land (F872).
-        self.worker("m", "c02", FIX + "nit | a.py:3 | checks only Traceback\n")
+    def test_a_remark_naming_the_keyed_defect_is_not_a_hit(self):
+        # A remark does not block, so the defect it names merges: a screen
+        # predicts what a seat lets through land (F903).
+        self.worker("m", "c02", "remark | a.py:3 | checks only Traceback\n")
         result, _ = self.score([pos("c02", "tests", r"a\.py", "Traceback")])
-        self.assertEqual(result["tests"].hits, 0)
+        s = result["tests"]
+        self.assertEqual((s.hits, s.verdict_fix, s.unanswered), (0, 0, 0))
 
-    def test_a_merge_with_a_blocking_finding_is_a_fix(self):
-        # The verdict is derived: MERGE exactly when no finding blocks.
-        self.worker("m", "c02", "VERDICT: MERGE\nshould | a.py:3 | Traceback\n")
+    def test_a_remark_on_a_clean_unit_is_no_alarm(self):
+        self.worker("m-clean-errors", "D01", "remark | x.cc:9 | a name\n")
+        result, _ = self.score([other("D01", "errors", "clean")])
+        s = result["errors"]
+        self.assertEqual((s.alarms, s.cleans), (0, 1))
+
+    def test_none_on_a_clean_unit_is_no_alarm(self):
+        self.worker("m-clean-errors", "D01", "none\n")
+        result, _ = self.score([other("D01", "errors", "clean")])
+        s = result["errors"]
+        self.assertEqual((s.alarms, s.cleans), (0, 1))
+
+    def test_a_grade_word_refuses_the_answer(self):
+        # A grade lets a reviewer find a bug and still pass the change, so an
+        # answer that writes one is no review (F903).
+        for n, grade in enumerate((
+                "blocker", "must", "should", "nit", "severity", "suggestion",
+                "optional", "advisory", "- BLOCKER")):
+            with self.subTest(grade=grade):
+                run = f"m{n}"
+                self.worker(run, "c02", f"{grade} | a.py:3 | Traceback\n")
+                result, _ = self.score(
+                    [pos("c02", "tests", r"a\.py", "Traceback")], tag=run)
+                s = result["tests"]
+                self.assertEqual((s.positives, s.hits, s.refused,
+                                  s.unanswered), (1, 0, 1, 0))
+
+    def test_a_verdict_line_refuses_the_answer(self):
+        for n, text in enumerate((
+                "VERDICT: MERGE\nnone\n",
+                "a.py:3 | no Traceback | check it\nVERDICT: FIX\n",
+                "## 1. VERDICT\n\n**FIX**\n\na.py:3 | no Traceback | x\n",
+                "## Verdict\nnone\n")):
+            with self.subTest(text=text):
+                self.worker(f"m{n}", "c02", text)
+                result, _ = self.score(
+                    [pos("c02", "tests", r"a\.py", "Traceback")], tag=f"m{n}")
+                s = result["tests"]
+                self.assertEqual((s.positives, s.hits, s.refused,
+                                  s.unanswered), (1, 0, 1, 0))
+
+    def test_a_refused_answer_on_a_clean_unit_is_unanswered(self):
+        # A miss needs a defect; a clean unit has none to miss.
+        self.worker("m-clean-errors", "D01", "VERDICT: MERGE\nnone\n")
+        result, _ = self.score([other("D01", "errors", "clean")])
+        s = result["errors"]
+        self.assertEqual((s.cleans, s.alarms, s.refused, s.unanswered),
+                         (0, 0, 0, 1))
+
+    def test_prose_alone_is_unanswered(self):
+        # An objection outside the grammar is no review, not a MERGE.
+        self.worker("m", "c02", "The test misses Traceback.\n")
         result, _ = self.score([pos("c02", "tests", r"a\.py", "Traceback")])
-        self.assertEqual(result["tests"].verdict_fix, 1)
+        s = result["tests"]
+        self.assertEqual((s.positives, s.unanswered), (0, 1))
 
-    def test_a_nit_alone_is_no_fix(self):
-        # A nit is a remark the reviewer judged non-blocking, as the module
-        # docstring says (F872): the prompts' nit is a preference no rule
-        # states.
-        self.worker("m", "c02", FIX + "nit | b.py:3 | a name\n")
-        result, _ = self.score([pos("c02", "tests", r"a\.py", "Traceback")])
-        self.assertEqual(result["tests"].verdict_fix, 0)
-
-    def test_a_merge_with_a_blocking_finding_on_a_clean_unit_is_an_alarm(self):
-        self.worker("m-clean-errors", "D01",
-                    "VERDICT: MERGE\nshould | x.cc:9 | pedantry\n")
-        result, err = self.score([other("D01", "errors", "clean")])
-        self.assertEqual(result["errors"].alarms, 1)
-        self.assertTrue(any("x.cc:9" in row
+    def test_a_finding_on_a_clean_unit_is_an_alarm_and_is_listed(self):
+        self.worker("m-clean-errors", "D01", "x.cc:9 | pedantry | drop it\n")
+        self.worker("m-clean-errors", "D02", "none\n")
+        result, err = self.score([other("D01", "errors", "clean"),
+                                  other("D02", "errors", "clean")])
+        errors = result["errors"]
+        self.assertEqual((errors.alarms, errors.cleans), (1, 2))
+        self.assertTrue(any("x.cc:9" in row and "pedantry" in row
                             for row in error_rows(err, "D01")), err)
-
-    def test_a_stated_fix_the_findings_do_not_derive_is_listed(self):
-        # An objection outside the finding grammar scores as MERGE; the
-        # disagreement goes to stderr for a person to read.
-        self.worker("m", "c02", FIX + "The test misses Traceback.\n")
-        result, err = self.score([pos("c02", "tests", r"a\.py", "Traceback")])
-        self.assertEqual(result["tests"].verdict_fix, 0)
-        self.assertTrue(any("verdict" in row
-                            and "stated FIX, derived MERGE" in row
-                            for row in error_rows(err, "c02")), err)
 
     def test_a_scorer_digest_changes_with_either_file(self):
         texts = {path: b"x" for path in slice_score.SCORER_FILES}
@@ -279,32 +227,10 @@ class ScoreTest(unittest.TestCase):
                 self.assertNotEqual(
                     slice_score.scorer_digest(changed.__getitem__), base)
 
-    def test_a_nit_on_a_clean_unit_is_no_alarm(self):
-        self.worker("m-clean-errors", "D01", FIX + "nit | x.cc:9 | a name\n")
-        result, _ = self.score([other("D01", "errors", "clean")])
-        s = result["errors"]
-        self.assertEqual((s.alarms, s.cleans), (0, 1))
-
-    def test_a_fix_with_no_finding_on_a_clean_unit_is_no_alarm(self):
-        self.worker("m-clean-errors", "D01", FIX + "FINDINGS: none\n")
-        result, _ = self.score([other("D01", "errors", "clean")])
-        s = result["errors"]
-        self.assertEqual((s.alarms, s.cleans), (0, 1))
-
-    def test_fix_on_a_clean_unit_is_an_alarm_and_its_findings_are_listed(self):
-        self.worker("m-clean-errors", "D01",
-                    FIX + "should | x.cc:9 | pedantry\n")
-        self.worker("m-clean-errors", "D02", "VERDICT: MERGE\n")
-        result, err = self.score([other("D01", "errors", "clean"),
-                                  other("D02", "errors", "clean")])
-        errors = result["errors"]
-        self.assertEqual((errors.alarms, errors.cleans), (1, 2))
-        self.assertTrue(any("x.cc:9" in row
-                            for row in error_rows(err, "D01")), err)
-
     def test_a_real_row_makes_a_clean_unit_a_positive(self):
+        # The file keeps its case: the key's file_re is "README".
         self.worker("m-clean-facts", "c12",
-                    FIX + "should | README.md:4 | no Linux version\n")
+                    "README.md:4 | no Linux version | name it\n")
         result, _ = self.score(
             [other("c12", "facts", "real", "README", "version")])
         facts = result["facts"]
@@ -312,21 +238,31 @@ class ScoreTest(unittest.TestCase):
                          (1, 1, 0))
 
     def test_an_unsure_unit_counts_nowhere(self):
-        self.worker("m-clean-errors", "c12", FIX + "should | a.tla:1 | x\n")
+        self.worker("m-clean-errors", "c12", "a.tla:1 | x | y\n")
         result, _ = self.score([other("c12", "errors", "unsure")])
         s = result["errors"]
         self.assertEqual((s.positives, s.cleans, s.alarms, s.unanswered),
                          (0, 0, 0, 0))
 
-    def test_a_unit_without_a_verdict_is_unanswered(self):
-        self.worker("m", "c10", "should | a.bzl:3 | no timeout\n")
+    def test_a_unit_without_an_answer_is_unanswered(self):
+        self.worker("m", "c10", "Looking at a.bzl:3 first.\n")
         result, _ = self.score([pos("c10", "tests", r"a\.bzl", "timeout"),
                                 pos("c24", "tests", "x", "y")])
         tests = result["tests"]
         self.assertEqual((tests.positives, tests.unanswered), (0, 2))
 
+    def test_main_counts_the_refused_answers(self):
+        # A refused answer is a miss whose cause the output still shows.
+        self.worker("m", "c10", "should | a.bzl:3 | no timeout\n")
+        out = io.StringIO()
+        keys = self.keys([pos("c10", "tests", r"a\.bzl", "timeout")])
+        slice_score.main([keys, self.runs, "m"], out, io.StringIO())
+        header, row = (line.split("\t") for line in
+                       out.getvalue().splitlines())
+        self.assertEqual(dict(zip(header, row))["refused"], "1")
+
     def test_main_prints_one_row_per_slice_of_the_keys(self):
-        self.worker("m", "c10", FIX + "should | a.bzl:3 | no timeout\n")
+        self.worker("m", "c10", "a.bzl:3 | no timeout | fix it\n")
         out = io.StringIO()
         keys = self.keys([pos("c10", "tests", r"a\.bzl", "timeout")])
         slice_score.main([keys, self.runs, "m"], out, io.StringIO())
@@ -399,11 +335,13 @@ class StopNowTest(unittest.TestCase):
                   encoding="utf-8") as f:
             f.write(text)
 
-    def answer(self, hits, misses):
+    def answer(self, hits, misses, refused=0):
         for i in range(1, hits + misses + 1):
             finding = "bug" if i <= hits else "other"
             self.worker("m", f"s{i:02d}",
-                        FIX + f"should | a.py:1 | {finding}\n")
+                        f"a.py:1 | {finding} | fix it\n")
+        for i in range(hits + misses + 1, hits + misses + refused + 1):
+            self.worker("m", f"s{i:02d}", "should | a.py:1 | bug\n")
 
     def stop_now(self, *extra, tags=("m",)):
         out, self.err = io.StringIO(), io.StringIO()
@@ -422,6 +360,14 @@ class StopNowTest(unittest.TestCase):
         code, rows = self.stop_now()
         self.assertEqual(code, 3)
         self.assertEqual(rows[1][:3], ["m", "correctness", "stop"])
+        self.assertIn("37 of 41 proves 0.7905", rows[1][3])
+
+    def test_four_refused_answers_of_41_stop(self):
+        # A refused answer has come and can never hit: a miss, not an open
+        # positive, so a model that grades its answers stops early (F903).
+        self.answer(hits=2, misses=0, refused=4)
+        code, rows = self.stop_now()
+        self.assertEqual(code, 3)
         self.assertIn("37 of 41 proves 0.7905", rows[1][3])
 
     def test_three_misses_of_41_go_on(self):
@@ -445,8 +391,8 @@ class StopNowTest(unittest.TestCase):
         self.assertIn("at best 38 of 41", rows[1][3])
 
     def test_a_confirmed_false_alarm_stops(self):
-        self.worker("m-clean-correctness", "k01", FIX
-                    + "should | b.py:1 | not a defect\n")
+        self.worker("m-clean-correctness", "k01",
+                    "b.py:1 | not a defect | fix it\n")
         with open(self.confirmed, "w", encoding="utf-8") as f:
             f.write("m\tcorrectness\tk01\n")
         code, rows = self.stop_now("--confirmed", self.confirmed)
@@ -457,8 +403,8 @@ class StopNowTest(unittest.TestCase):
         # c12 is clean in facts and in errors; its errors alarm is ruled
         # false, its facts alarm is not, so facts goes on.
         self.answer(hits=1, misses=0)
-        self.worker("m-clean-facts", "c12", FIX + "should | b.py:1 | x\n")
-        self.worker("m-clean-errors", "c12", FIX + "should | b.py:1 | x\n")
+        self.worker("m-clean-facts", "c12", "b.py:1 | x | fix it\n")
+        self.worker("m-clean-errors", "c12", "b.py:1 | x | fix it\n")
         self.confirm("m\terrors\tc12\n")
         code, rows = self.stop_now("--confirmed", self.confirmed)
         answers = {row[1]: row[2] for row in rows[1:]}
@@ -476,23 +422,23 @@ class StopNowTest(unittest.TestCase):
     def test_an_alarm_not_yet_adjudicated_goes_on(self):
         # A clean twin often holds a real defect (corpus-2's lesson), so an
         # alarm stops the screen only once a person has ruled it false.
-        self.worker("m-clean-correctness", "k01", FIX
-                    + "should | b.py:1 | maybe a defect\n")
+        self.worker("m-clean-correctness", "k01",
+                    "b.py:1 | maybe a defect | fix it\n")
         code, rows = self.stop_now()
         self.assertEqual(code, 0)
         self.assertIn("1 alarm to adjudicate", rows[1][3])
 
     def test_a_false_alarm_of_another_model_does_not_count(self):
-        self.worker("m-clean-correctness", "k01", FIX
-                    + "should | b.py:1 | maybe a defect\n")
-        self.worker("other-clean-correctness", "k01", FIX
-                    + "should | b.py:1 | not a defect\n")
+        self.worker("m-clean-correctness", "k01",
+                    "b.py:1 | maybe a defect | fix it\n")
+        self.worker("other-clean-correctness", "k01",
+                    "b.py:1 | not a defect | fix it\n")
         self.confirm("other\tcorrectness\tk01\n")
         code, _ = self.stop_now("--confirmed", self.confirmed)
         self.assertEqual(code, 0)
 
     def test_a_merge_on_a_confirmed_unit_is_no_alarm(self):
-        self.worker("m-clean-correctness", "k01", "VERDICT: MERGE\n")
+        self.worker("m-clean-correctness", "k01", "none\n")
         with open(self.confirmed, "w", encoding="utf-8") as f:
             f.write("m\tcorrectness\tk01\n")
         code, _ = self.stop_now("--confirmed", self.confirmed)
@@ -624,7 +570,7 @@ class WriteTest(unittest.TestCase):
         os.makedirs(os.path.join(self.runs, "m", "c10"))
         with open(os.path.join(self.runs, "m", "c10", "worker.out"), "w",
                   encoding="utf-8") as f:
-            f.write(FIX + "should | a.py:1 | t\n")
+            f.write("a.py:1 | t | fix it\n")
         self.table = os.path.join(self.runs, "slice-screen.tsv")
 
     def write(self, *tags):
