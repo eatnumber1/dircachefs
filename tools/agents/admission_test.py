@@ -8,6 +8,7 @@ import json
 import os
 import pathlib
 import tempfile
+import threading
 import tomllib
 import unittest
 from unittest import mock
@@ -2430,6 +2431,55 @@ class TurnLogOffsetTest(unittest.TestCase):
         body = admission.funding.read_turn_log(path, self.cache)
         self.assertEqual({event.get("reservation") for event in body["events"]},
                          {"t3", None})
+
+    def test_a_log_cut_short_while_it_is_read_ends_the_read(self):
+        coord = self.session(1, "coord/model", "opencode")
+        path = self.log(coord, self.opencode(coord, "t1", -900)
+                        + self.opencode(coord, "t2", -600))
+        admission.funding.read_turn_log(path, self.cache)
+        self.log(coord, self.opencode(coord, "t3", -300), mode="a")
+        kept = self.opencode(coord, "t4", -200)
+        real_fstat = os.fstat
+        done = threading.Event()
+        cut = threading.Event()
+
+        def fstat_then_cut(fd):
+            # The log is cut short after its size was read (Hamming r1).
+            info = real_fstat(fd)
+            if not cut.is_set():
+                cut.set()
+                self.log(coord, kept)
+            return info
+
+
+        def read():
+            with mock.patch.object(admission.funding.os, "fstat",
+                                   fstat_then_cut):
+                admission.funding.read_turn_log(path, self.cache)
+            done.set()
+
+        threading.Thread(target=read, daemon=True).start()
+        self.assertTrue(done.wait(30), "the read never ended")
+        self.assertEqual(
+            admission.funding.read_turn_log(path, self.cache)["events"],
+            admission.funding.read_turn_log(path)["events"])
+
+    def test_a_cache_holding_a_non_object_event_is_not_used(self):
+        coord = self.session(1, "coord/model", "opencode")
+        path = self.log(coord, self.opencode(coord, "t1", -900))
+        os.makedirs(self.cache)
+        with open(os.path.join(self.cache, os.path.basename(path) + ".json"),
+                  "w", encoding="utf-8") as f:
+            json.dump({"inode": os.stat(path).st_ino, "offset": 0,
+                       "events": [1]}, f)
+        self.assertEqual(admission.funding.read_turn_log(path, self.cache),
+                         admission.funding.read_turn_log(path))
+
+    def test_a_step_whose_part_is_not_an_object_keeps_no_part(self):
+        self.assertEqual(admission.funding._turn_event(
+            {"type": "step_finish", "timestamp": stamp(-30),
+             "part": "x" * 300}),
+            {"type": "step_finish", "timestamp": stamp(-30), "part": {}})
 
     def test_measure_keeps_the_turn_log_offsets_beside_its_output(self):
         coord = self.session(1, "coord/model", "opencode")
