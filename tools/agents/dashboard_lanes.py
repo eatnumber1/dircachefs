@@ -2614,6 +2614,9 @@ def f_numbers_in(text):
 
 
 F_ISSUED = "f_numbers.issued"
+# The lock of f_numbers.issued alone (F998), not the dashboard lock: an
+# allocation reads the queue and main but writes only that file.
+F_LOCK = "f_numbers.lock"
 # Issued by hand before f_numbers.issued existed, and its followups row is
 # only queued. Only check counts it: its step branch and queued item already
 # keep allocate past it, and a seed in allocate would start every test
@@ -2706,7 +2709,8 @@ def f_number_check(env, args):
 def f_number(env, args):
     """Allocates the next free F number; the row is the branch's.
 
-    Runs under the dashboard lock, so two callers never get one number. The
+    Runs under its own lock (F_LOCK), so two callers never get one number
+    and none waits for a refresh's dashboard lock (F998). The
     number is recorded in f_numbers.issued, where it stays taken for good
     and where land reads it: land refuses a new followups row whose number
     is not there (F524). Rows on main only add to the taken set. Prints the
@@ -2881,15 +2885,16 @@ def show(env):
     return read_text(env.path("lanes.json"))
 
 
-def lock(env):
-    """Holds the dashboard lock until the returned file is closed.
+def lock(env, name="lock"):
+    """Holds the dashboard lock (or the lock file `name` beside it) until the
+    returned file is closed.
 
     Hooks run concurrently (a subagent stopping while another launches); a
     blocking flock makes each command's read-modify-write whole, and it
     waits for the other hook's exit, not for a time.
     """
     os.makedirs(env.dashboard_dir, exist_ok=True)
-    f = open(env.path("lock"), "w")
+    f = open(env.path(name), "w")
     fcntl.flock(f, fcntl.LOCK_EX)
     return f
 
@@ -2921,6 +2926,12 @@ def main(argv, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
             # Not under the dashboard lock: it takes it for the ledger write.
             stdout.write(orchestrator_session(env, argv[1:]))
         else:
+            if argv[0] == "f-number":
+                # F998: numbers have their own lock, so an allocation (an
+                # outage's row among them) never waits for a refresh.
+                with lock(env, F_LOCK):
+                    stdout.write(f_number(env, argv[1:]))
+                return 0
             with lock(env):
                 if argv[0] == "ledger":
                     stdout.write(ledger(env, argv[1:]))
@@ -2928,8 +2939,6 @@ def main(argv, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
                     stdout.write(lane_state(env, argv[1:]))
                 elif argv[0] == "clerk-queue":
                     stdout.write(clerk_queue(env, argv[1:]))
-                elif argv[0] == "f-number":
-                    stdout.write(f_number(env, argv[1:]))
                 elif argv[0] in MANUAL:
                     stdout.write(MANUAL[argv[0]](env))
                 else:

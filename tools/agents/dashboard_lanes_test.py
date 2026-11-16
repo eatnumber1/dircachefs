@@ -5,6 +5,7 @@ Every test runs on temporary directories standing in for the dashboard
 directory, the lanes root, the agent definitions and /proc.
 """
 
+import fcntl
 import io
 import json
 import os
@@ -3805,6 +3806,34 @@ class FNumberTest(Fixture):
             for _ in range(4)]
         outs = sorted(p.communicate()[0] for p in procs)
         self.assertEqual(outs, ["F3\n", "F4\n", "F5\n", "F6\n"])
+
+    def test_an_allocation_does_not_wait_for_the_dashboard_lock(self):
+        # F998: an outage is declared by a row, and on 2026-11-16 the
+        # allocator queued behind refreshes holding the dashboard lock for
+        # 20+ minutes, the outage itself. Numbers have their own lock.
+        self.followups("F2")
+        os.makedirs(self.dash, exist_ok=True)
+        held = open(os.path.join(self.dash, "lock"), "w")
+        self.addCleanup(held.close)
+        fcntl.flock(held, fcntl.LOCK_EX)
+        script = (
+            "import sys, dashboard_lanes as d\n"
+            "env = d.Env(dashboard_dir=sys.argv[1], lanes_root='/nonexistent',"
+            " agents_dir='/nonexistent', proc_root='/nonexistent',"
+            " main_repo=sys.argv[2])\n"
+            "d.main(['f-number', 'allocate', 'x'], env=env)\n")
+        proc = subprocess.Popen(
+            [sys.executable, "-c", script, self.dash, self.main_repo],
+            stdout=subprocess.PIPE, text=True,
+            env=dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path)))
+        try:
+            # A hang guard only: the verdict is that it ends at all.
+            out = proc.communicate(timeout=120)[0]
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            self.fail("f-number allocate waited for the dashboard lock")
+        self.assertEqual(out, "F3\n")
 
     def test_empty_or_flag_text_is_refused(self):
         self.followups("F2")
