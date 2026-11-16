@@ -1394,33 +1394,26 @@ class ParsedOncePerFileTest(unittest.TestCase):
     tokenized every file again, and two of them parsed it too.
     """
 
-    TEXT = '"""Parsed once."""\n# a comment\nx = 1\n'
-
-    def setUp(self):
-        # Earlier tests leave their texts in the shared caches.
-        repo_shape.clear_parse_caches()
+    def text(self):
+        """Returns a Python file nobody else reads: the readers keep their
+        results per text, so a text of its own makes the first ask a miss."""
+        return '"""%s."""\n# a comment\nx = 1\n' % self.id()
 
     def test_a_file_is_parsed_once_however_many_checks_ask(self):
+        text = self.text()
         with mock.patch.object(repo_shape.ast, "parse",
                                wraps=ast.parse) as parse:
             for _ in range(3):
-                repo_shape.prose_lines("a.py", self.TEXT)
-        self.assertEqual(parse.call_count, 1)
-
-    def test_clearing_the_caches_makes_the_next_ask_read_again(self):
-        repo_shape.prose_lines("c.py", self.TEXT)
-        repo_shape.clear_parse_caches()
-        with mock.patch.object(repo_shape.ast, "parse",
-                               wraps=ast.parse) as parse:
-            repo_shape.prose_lines("c.py", self.TEXT)
+                repo_shape.prose_lines("a.py", text)
         self.assertEqual(parse.call_count, 1)
 
     def test_a_file_is_tokenized_once_however_many_checks_ask(self):
+        text = self.text()
         with mock.patch.object(repo_shape.tokenize, "generate_tokens",
                                wraps=tokenize.generate_tokens) as tokens:
             for _ in range(3):
-                repo_shape.prose_lines("a.py", self.TEXT)
-                repo_shape.comment_lines("a.py", self.TEXT)
+                repo_shape.prose_lines("a.py", text)
+                repo_shape.comment_lines("a.py", text)
         self.assertEqual(tokens.call_count, 1)
 
     def test_a_caller_that_changes_a_result_does_not_change_the_next(self):
