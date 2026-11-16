@@ -1,0 +1,105 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=streamed --nocache_test_results //formal:known_bug_admission_quota_planning_paid_as_free_test //formal:admission_quota_planning_perishable_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-16T01:25:58Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 107 and seed -3927079219807103791 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/4527/execroot/_main/_tmp/ce3f562c5d8fb263c2849b873b2c13e8/tlc/admission_quota_planning.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/4527/execroot/_main/_tmp/ce3f562c5d8fb263c2849b873b2c13e8/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_quota_planning
+Starting... (2026-11-16 01:25:59)
+Implied-temporal checking--satisfiability problem has 2 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-16 01:26:00.
+Progress(11) at 2026-11-16 01:26:00: 109 states generated, 63 distinct states found, 0 states left on queue.
+Checking 2 branches of temporal properties for the complete state space with 126 total distinct states at (2026-11-16 01:26:00)
+Finished checking temporal properties in 00s at 2026-11-16 01:26:00
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 1.6E-16
+109 states generated, 63 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 11.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 3 and the 95th percentile is 2).
+Finished in 00s at (2026-11-16 01:26:00)
+tlc_test: TLC exited with status 0
+tlc_test: PASS: no error found
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 42 and seed 8084400310689128359 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/4529/execroot/_main/_tmp/d419fb19d8448aeb1b71c84691c04d2a/tlc/admission_quota_planning.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/4529/execroot/_main/_tmp/d419fb19d8448aeb1b71c84691c04d2a/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_quota_planning
+Starting... (2026-11-16 01:26:01)
+Implied-temporal checking--satisfiability problem has 2 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-16 01:26:01.
+Error: Invariant NoFalseIdle is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ wrongRefusal = FALSE
+/\ toldAt = 0
+/\ used = 0
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 0
+/\ open = FALSE
+/\ t = 0
+/\ tells = 0
+/\ woken = FALSE
+/\ screen = "waiting"
+/\ wokeAt = 0
+
+State 2: <Tick line 51, col 9 to line 54, col 52 of module admission_quota_planning>
+/\ wrongRefusal = FALSE
+/\ toldAt = 0
+/\ used = 0
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 0
+/\ open = FALSE
+/\ t = 1
+/\ tells = 0
+/\ woken = FALSE
+/\ screen = "waiting"
+/\ wokeAt = 0
+
+State 3: <Tick line 51, col 9 to line 54, col 52 of module admission_quota_planning>
+/\ wrongRefusal = FALSE
+/\ toldAt = 0
+/\ used = 0
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 0
+/\ open = TRUE
+/\ t = 2
+/\ tells = 0
+/\ woken = FALSE
+/\ screen = "waiting"
+/\ wokeAt = 0
+
+State 4: <TellOwner line 77, col 14 to line 80, col 50 of module admission_quota_planning>
+/\ wrongRefusal = FALSE
+/\ toldAt = 2
+/\ used = 0
+/\ told = TRUE
+/\ b = "blocked"
+/\ launchedL = 0
+/\ open = TRUE
+/\ t = 2
+/\ tells = 1
+/\ woken = FALSE
+/\ screen = "waiting"
+/\ wokeAt = 0
+
+10 states generated, 9 distinct states found, 4 states left on queue.
+The depth of the complete state graph search is 4.
+The average outdegree of the complete state graph is 2 (minimum is 1, the maximum 2 and the 95th percentile is 2).
+Finished in 00s at (2026-11-16 01:26:01)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant NoFalseIdle is violated
+
+Executed 2 out of 2 tests: 2 tests pass.

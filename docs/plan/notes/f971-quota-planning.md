@@ -33,8 +33,12 @@ everyone at their planned times.").
 
 `formal/admission_quota_planning.tla`: one perishable pool that resets at
 `Horizon`; a preferred job B, blocked until `BUntil` (or until cleared);
-lower-priority jobs that are ready; a free pool that comes back at
-`FreeAt` while a screen waits for it. One `Tick` is one deferred sweep.
+lower-priority jobs that are ready; an idle pool a screen waits for. A
+free pool (a zero window: Yubaba, NVIDIA, Cloudflare) qualifies from
+`FreeAt`, its renewal or a landing; a perishable one (MiniMax's five-hour
+and week windows, Main 515: a paid subscription, not a free pool) only
+from `RampFrom`, its last ramp before its reset. One `Tick` is one
+deferred sweep.
 
 | Property | Says |
 |---|---|
@@ -44,9 +48,11 @@ lower-priority jobs that are ready; a free pool that comes back at
 | `PlannedWorkWoken` | a coordinator with planned work is woken |
 | `IdleReported` | an idle free pool's waiting work is told and runs |
 | `OnePerEpisode` | one tell per idle episode |
+| `NoFalseIdle` | a perishable pool is told idle only in its ramp |
 
 The cells (`MC_admission_quota_planning*.cfg`): B blocked until 2, its
-mark until cleared, and its mark ending too late for its service. The
+mark until cleared, its mark ending too late for its service, and a
+perishable idle pool. The
 broken versions under `known_bugs/`, each failing its property
 (`captures/model-known-bugs.log`):
 
@@ -56,8 +62,10 @@ broken versions under `known_bugs/`, each failing its property
 | `hoard`: held while the mark lasts until cleared | `Conserves` |
 | `early`: woken when queued, before its start | `WokenAtPlannedStart` |
 | `silent`: no idle-pool event | `IdleReported` (temporal) |
+| `paid_as_free`: a perishable pool taken for free | `NoFalseIdle` |
 
-The cells pass (`captures/model-cells.log`).
+The cells pass (`captures/model-cells.log`). The perishable cell and
+`paid_as_free` came with Main 515 (`captures/model-perishable.log`).
 
 A planned wake comes from the plan, not a timer: the deferred sweep (the
 refresh unit's ExecStartPost, which already runs) wakes a coordinator at
