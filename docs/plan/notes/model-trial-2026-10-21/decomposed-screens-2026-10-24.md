@@ -131,7 +131,10 @@ Reading the table:
 - `gpt-6-luna` rewrites include blocks and character literals wrongly
   (`t2-d` 03, 09 and 11 miss) and changes a decoy (13, whose key is
   UNCHANGED; the decoys are 12, 13 and 14), so it fails the mechanical
-  screen.
+  screen. This is the Go run (`opencode-go_gpt-6-luna`, cells in
+  `captures/t2-d-go-luna.txt`), not the Plus run (`openai_gpt-6-luna`) of
+  the re-adjudication below, which missed 02, 03 and 11 before the
+  rescore and changes no decoy.
 - Both `gpt-6-luna` and `kimi-k3.1-pro` write bound "2" for the one extra
   `fuse_req_getgroups` call where the key says "none": the only mechanism
   and bound difference, so they pass the survey on the rows.

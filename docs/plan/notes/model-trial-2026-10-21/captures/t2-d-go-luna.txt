@@ -1,0 +1,17 @@
+command: python3 -I ~/.cache/dcfs/feeder/screens/score_screen.py opencode-go_gpt-6-luna
+cwd: /tmp
+exit: 0
+date: 2026-11-16T12:17:26-08:00
+---
+## opencode-go_gpt-6-luna
+t1a-d: M9 P0 X0 -0  (closed-book only: M7 P0 X0)  01M[open-book] 02M 03M 04M 05M 06M[open-book] 07M 08M 09M
+t1b-d: M13 P1 X0 -0  (closed-book only: M13 P1 X0)  01M 02M 03M 04M 05M 06M 07P 08M 09M 10M 11M 12M 13M 14M
+    t1b-d 07 P line 68 where the key has -
+t2-d: M7 P3 X4 -0  (closed-book only: M7 P3 X4)  01P 02M 03X 04P 05P 06M 07M 08M 09X 10M 11X 12M 13X 14M
+    t2-d 01 P tokens-equal
+    t2-d 03 X diff
+    t2-d 04 P tokens-equal
+    t2-d 05 P tokens-equal
+    t2-d 09 X tokens-same-multiset-diff-order
+    t2-d 11 X list-partial
+    t2-d 13 X changed
