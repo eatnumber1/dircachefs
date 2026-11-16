@@ -42,6 +42,10 @@ decoy changed and at most one miss (Haiku: 10 matches, 4 partial, 0 miss;
 Gemini Flash: 11, 2, 1). Every `t2` partial in these tables is
 indentation or wrapping only.
 
+Both bars were re-read on 2026-11-16: the review bar is now 20 of 22, and
+`t2-d` 02 scores `"/"` as partial. See
+[Re-adjudication, 2026-11-16](#re-adjudication-2026-11-16).
+
 ## Scores
 
 Cells are match / partial / miss, over the prompts a model answered.
@@ -52,7 +56,7 @@ Cells are match / partial / miss, over the prompts a model answered.
 | Gemini 3.8 Flash (reference) | 22/1/0 | 11/2/1 | pass | pass |
 | nvidia/z-ai/glm-5.3-flash | 22/1/0 | 11/3/0 | pass | pass |
 | nvidia/openai/gpt-oss-20b | 22/1/0 | 4/2/8 | pass | fail |
-| nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b | 21/1/1 | 9/4/1 | pass | pass |
+| nemotron-3.5-super-vl | 21/1/1 | 9/4/1 | pass | pass |
 | nvidia/stepfun-ai/step-5-preview | 21/2/0 | 9/2/3 | pass | fail |
 | nvidia/deepseek-ai/deepseek-v4.1-flash | 18/1/1 of 20 | 10/4/0 | not complete | pass |
 | opencode/deepseek-v4.1-flash-free | 22/1/0 | 10/4/0 | pass | pass |
@@ -119,6 +123,8 @@ Reading the table:
   the real violation in 04. Go's Haiku missed two real violations (04, 05)
   where the API Haiku of the 2026-10-21 trial missed one: a difference of
   one prompt, which a rerun could move.
+- Since 2026-11-16, `kimi-k3.1-pro` and `glm-5.3` pass review: see
+  [Re-adjudication, 2026-11-16](#re-adjudication-2026-11-16).
 - `gpt-6-luna` rewrites include blocks and character literals wrongly and
   changes decoys (`t2-d` 03, 09, 11, 13 miss), so it fails the mechanical
   screen.
@@ -146,35 +152,8 @@ opencode shows no Plus meter.
 Both review misses are decoys answered yes (Sol `t1b-d` 14, Luna 09), so both
 fail the review bar. Sol passes mechanical; Luna misses `t2-d` 02, 03 and 11
 and fails it. Input tokens include about 4K of opencode's agent overhead.
-
-### Re-adjudication, 2026-11-16
-
-Knuth re-read each failure above against its key (Main msg 915). `t1b-d`
-14 is keyed wrong: it asks whether a test name "is not a PascalCase
-sentence", and `TEST(ProcessRunnerTest, ExitCodeAndBothStreams)` is a noun
-phrase with no verb, so yes is a fair answer. The decoy is retired, so
-the review screen has 22 `t1` prompts, and the bar is restated from the
-references' own scores on those 22, as it was set on 23: Haiku 5.5 matched
-14, so it scores 20/1/1, and Gemini Flash 21/1/0. Both matched 14 in the
-trial's run: Haiku's line in `runs/dec-2026-11-04/scores.txt` marks 14 a
-match, and Flash answered it "violation: no" (its answer file
-`dec/t1b-d/google_gemini-3.8-flash_low/14.out` in the 2026-10-22 trial
-output, outside the repository). Flash's `t1b-d` cells in that run's
-draft scores are 01-06 M, 07 P, 08-14 M (13/1/0; 11 open-book), so its
-`t1` is 9/0/0 plus 13/1/0, the 22/1/0 above. A model now passes review
-when it matches at least 20 of the 22 with no more than one miss and no
-decoy answered yes. (In the cells, the third figure counts misses; a
-decoy answered yes is a miss and also fails the bar.) This bar is
-interim: it carries over the reference-score bar, which russ ruled is
-not data-driven, and F1013 replaces it with a bar derived from review
-costs and outcomes. A model that matched 14 loses one match and the
-bar one with it, so no other verdict moves. Sol scores 21/1/0 and
-`kimi-k3.1-pro` 21/1/0: both pass. `glm-5.3` scores 20/1/1, the same as
-Haiku, and passes too: its one miss, on 04, is the miss Haiku also has.
-Luna's yes on `t1b-d` 09 stands: the code restarts `waitpid` on EINTR
-only, which is the exemption's own example. Luna's mechanical misses stand
-except `t2-d` 02, where the key is too strict (`"/"` for `'/'` behaves the
-same). Luna still fails mechanical, on 03 and 11.
+Since 2026-11-16, Sol passes review and Luna still fails both: see
+[Re-adjudication, 2026-11-16](#re-adjudication-2026-11-16).
 
 ## OpenRouter, 2026-10-24
 
@@ -202,7 +181,8 @@ opencode's session record).
   mechanical and survey. `inkling:free` passes review, fails mechanical (11 of
   14) and nearly passes the survey. None of the paid candidates passes
   review: `qwen3.6-35b-a3b` is the closest (20 matches, one miss on a real
-  violation) and misses two `t2` prompts.
+  violation) and misses two `t2` prompts. Since 2026-11-16 it passes
+  mechanical: see [Re-adjudication, 2026-11-16](#re-adjudication-2026-11-16).
 - `gemma-4-31b-it:free`, `nemotron-3-super-120b-a12b:free`,
   `xing4.0-29b-a4b:free` and `gemma-4-26b-a4b-it:free` answered "Provider
   returned error" on their first prompt: upstream free capacity, not a score.
@@ -259,3 +239,74 @@ least 5, so t5-d shows only that a model can write a specified function. The
 agentic T5 (the production change given a step's tests) is the
 implementer screen; GPT-6.1 Sol has run neither. No set measures writing
 tests (F157).
+
+## Re-adjudication, 2026-11-16
+
+Knuth re-read each failure in this note against its key (Main msg 915).
+Cells are match / partial / miss, as in the tables above: the third figure
+counts misses, and a decoy answered yes (or changed) is a miss and also
+fails the bar.
+
+### The review screen
+
+The retired prompt `t1b-d` 14 is keyed wrong: it asks whether a test name
+"is not a PascalCase sentence", and
+`TEST(ProcessRunnerTest, ExitCodeAndBothStreams)` is a noun phrase with no
+verb, so yes is a fair answer. With it retired the review screen has 22 `t1`
+prompts, and the bar is restated from the references' own scores on those
+22, as it was set on 23. Haiku 5.5 and Gemini Flash both matched 14 in the
+trial's run: Haiku's line in `runs/dec-2026-11-04/scores.txt` marks 14 a
+match, and Flash answered it "violation: no" (its answer file
+`dec/t1b-d/google_gemini-3.8-flash_low/14.out` in the 2026-10-22 trial
+output, outside the repository). Flash's `t1b-d` cells in that run's draft
+scores are 01-06 M, 07 P, 08-14 M (13/1/0; 11 open-book), so its `t1` is
+9/0/0 plus 13/1/0. On 22 prompts Haiku scores 20/1/1 and Flash 21/1/0, and
+the bar falls from 21 to 20: a model passes review when it matches at least
+20 of the 22 with no more than one miss and no decoy answered yes.
+
+This bar is interim: it carries over the reference-score bar, which russ
+ruled is not data-driven, and F1013 replaces it with a bar derived from
+review costs and outcomes.
+
+A model that matched 14 loses one match and the bar falls by one with it,
+so its verdict does not move. The models that answered yes on 14 lose that
+miss: Sol scores 21/1/0 and `kimi-k3.1-pro` 21/1/0, and both pass.
+`glm-5.3` (Go) scores 20/1/1, the same as Haiku, and passes too: its one
+miss, on 04, is the miss Haiku also has. Luna's yes on `t1b-d` 09 stands:
+the code restarts `waitpid` on EINTR only, which is the exemption's own
+example in [what is not a retry loop](/docs/rules/style/not-retry-loops.md).
+
+### The mechanical screen
+
+`t2-d` 02's key is too strict: it has `'/'`, and `"/"` (a one-character
+string) gives `StrContains` the same answer, so an answer that differs from
+the key only there scores partial, not miss. The scorer marks it X (diff).
+Every `t2-d` run in the trial output was checked: nine answers write `"/"`,
+and every other run, the Haiku and Flash references included, writes `'/'`,
+so its cells do not change. Of the nine, three also write
+`!absl::StrContains`, which inverts the prompt's `!= npos` test, so 02
+stays a miss for them. In the other six, 02 differs from the key only by
+the quotes (compared with whitespace collapsed) and moves from miss to
+partial. The brackets name the misses that still fail a model (the bar
+allows one), or say why 02 stays a miss.
+
+| model | before | after | mechanical |
+|---|---|---|---|
+| nvidia/openai/gpt-oss-20b | 4/2/8 | 4/3/7 | fail (7 misses, decoy 14 among them) |
+| openai/gpt-6-luna (Plus) | 8/3/3 | 8/4/2 | fail (03, 11) |
+| inkling:free | 9/2/3 | 9/3/2 | fail (01, 05) |
+| qwen/qwen3.6-35b-a3b | 9/3/2 | 9/4/1 | **pass**, was fail (03, no decoy) |
+| glm-5.3 on Ollama Pro | 9/3/2 | 9/4/1 | **pass**, was fail (11, no decoy) |
+| MiniMax M3.1 Flash (direct) | 9/4/1 | 9/5/0 | pass |
+| nemotron-3.5-super-vl | 9/4/1 | 9/4/1 | pass (02 inverted) |
+| opencode-go/deepseek-v4-pro | 9/4/1 | 9/4/1 | pass (02 inverted) |
+| qwen/qwen3-coder-next | 6/1/7 | 6/1/7 | fail (02 inverted) |
+
+Two of these runs are outside this note's tables: glm-5.3 on Ollama is in
+`model-quality-calibration-2026-11-04.md` (section 5, the same 9/3/2 with no
+mechanical verdict), and MiniMax M3.1 Flash was scored with the same scorer
+on the answers in `~/.cache/dcfs-trial/dec/t2-d/`. Two mechanical verdicts
+move, both from fail to pass: `qwen3.6-35b-a3b` and glm-5.3 on Ollama.
+`qwen3.6-35b-a3b`'s review verdict does not move: it answered `t1b-d` 14
+"violation: no", a match, so on 22 prompts it scores 19/2/1, under the
+bar of 20.
