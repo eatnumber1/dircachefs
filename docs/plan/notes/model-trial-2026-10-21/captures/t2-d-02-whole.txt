@@ -1,0 +1,39 @@
+command: for d in minimax-direct_MiniMax-M3.1-Flash nvidia_nvidia_nemotron-3.5-super-vl-120b-a12b nvidia_openai_gpt-oss-20b ollama-cloud_glm-5.3 openai_gpt-6-luna opencode-go_deepseek-v4-pro openrouter_qwen_qwen3.6-35b-a3b openrouter_qwen_qwen3-coder-next openrouter_thinkingmachines_inkling:free; do echo "== $d/02.out ($(wc -l < $d/02.out) lines)"; cat $d/02.out; done
+cwd: /home/russ/.cache/dcfs-trial/dec/t2-d
+exit: 0
+date: 2026-11-16T09:32:52-08:00
+---
+== minimax-direct_MiniMax-M3.1-Flash/02.out (2 lines)
+```cpp
+  if (absl::StrContains(type, "/")) {
+```== nvidia_nvidia_nemotron-3.5-super-vl-120b-a12b/02.out (3 lines)
+```
+    if (!absl::StrContains(type, "/")) {
+```
+== nvidia_openai_gpt-oss-20b/02.out (3 lines)
+```cpp
+    if (absl::StrContains(type, "/")) {
+```
+== ollama-cloud_glm-5.3/02.out (3 lines)
+```cpp
+    if (absl::StrContains(type, "/")) {
+```
+== openai_gpt-6-luna/02.out (2 lines)
+```cpp
+  if (absl::StrContains(type, "/")) {
+```== opencode-go_deepseek-v4-pro/02.out (3 lines)
+```cpp
+  if (!absl::StrContains(type, "/")) {
+```
+== openrouter_qwen_qwen3.6-35b-a3b/02.out (4 lines)
+
+
+```cpp
+    if (absl::StrContains(type, "/")) {
+```== openrouter_qwen_qwen3-coder-next/02.out (2 lines)
+```cpp
+    if (!absl::StrContains(type, "/")) {
+```== openrouter_thinkingmachines_inkling:free/02.out (3 lines)
+```
+    if (absl::StrContains(type, "/")) {
+```

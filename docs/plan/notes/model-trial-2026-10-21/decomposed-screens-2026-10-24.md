@@ -40,7 +40,8 @@ partial, 1 miss; Gemini Flash: 22, 1, 0). It passes the mechanical screen
 when it matches or partly matches at least 12 of the 14 `t2` prompts with no
 decoy changed and at most one miss (Haiku: 10 matches, 4 partial, 0 miss;
 Gemini Flash: 11, 2, 1). Every `t2` partial in these tables is
-indentation or wrapping only.
+indentation or wrapping only; the re-adjudication below adds one more
+kind, `t2-d` 02's quotes.
 
 Both bars were re-read on 2026-11-16: the review bar is now 20 of 22, and
 `t2-d` 02 scores `"/"` as partial. See
@@ -71,7 +72,9 @@ matches, 1 partial, 1 miss (the `t1b-d` 04 violation Haiku also missed) and
 Per-model facts worth knowing:
 
 - gpt-oss-20b answers every `t1` prompt well but fails `t2`: it writes `"/"`
-  where the key has `'/'`, and it rewrites a decoy (14).
+  where the key has `'/'`, and it rewrites a decoy (14). Since 2026-11-16,
+  its `"/"` is a partial, and it still fails `t2` on 7 misses, decoy 14
+  among them: see "Re-adjudication, 2026-11-16" below.
   Its T4b (survey) run ended on a malformed tool-call header ("unexpected
   tokens remaining in message header"), so it is not a surveyor.
 - glm-5.3-flash is the one new model that passes both screens.
@@ -305,25 +308,46 @@ openrouter_qwen_qwen3-coder-next/02.out:    if (!absl::StrContains(type, "/")) {
 openrouter_thinkingmachines_inkling:free/02.out:    if (absl::StrContains(type, "/")) {
 ```
 
-Every other run, the Haiku and Flash references included, writes `'/'`,
-so its cells do not change. Of the nine, three also write
+That grep lists only the files with the double-quoted form, one line
+each. Every run's 02 line, both forms, is in `t2-d-02-forms.txt`; the
+nine files above, whole, are in `t2-d-02-whole.txt` (each holds that one
+line in a code fence, with blank lines at most, and nothing else). Of
+the nine, three also write
 `!absl::StrContains`, which inverts the prompt's `!= npos` test (the key
 and the prompt's line are in `02-key.txt` beside these captures), so 02
 stays a miss for them. In the other six, 02 differs from the key only by
-the quotes and moves from miss to partial. The scorer's cells for the
-nine, before the rescore, are in `t2-d-rescore.txt`, with the four
-MiniMax runs of `minimax-screens-2026-11-04.md`. The brackets name the
-misses that still fail a model (the bar allows one), or say why 02 stays
-a miss.
+the quotes and indentation. The scorer's cells for the nine, before the
+rescore, are in `t2-d-rescore.txt`, with the four MiniMax runs of
+`minimax-screens-2026-11-04.md`.
 
-| model | before | after | mechanical |
+The after column is measured: `score_screen.py`, run once against a copy
+of the key whose 02 has `"/"` in place of `'/'` and nothing else changed
+(the script, its bash shebang left out, is `rescore-02dq-body.txt`):
+
+```capture=docs/plan/notes/model-trial-2026-10-21/captures/t2-d-rescore-02dq.txt
+## nvidia_openai_gpt-oss-20b
+t2-d: M4 P3 X7 -0  (closed-book only: M3 P3 X6)  01P 02P 03X 04P 05X 06M[open-book] 07X 08X 09X[open-book] 10M 11X 12M 13M 14X
+## ollama-cloud_glm-5.3
+t2-d: M9 P4 X1 -0  (closed-book only: M9 P4 X1)  01P 02P 03M 04P 05P 06M 07M 08M 09M 10M 11X 12M 13M 14M
+## openai_gpt-6-luna
+t2-d: M9 P3 X2 -0  (closed-book only: M9 P3 X2)  01P 02M 03X 04P 05P 06M 07M 08M 09M 10M 11X 12M 13M 14M
+```
+
+That key scores `"/"` a match where the indentation is the key's, and a
+partial otherwise, so two cells differ from the bar's reading (`"/"` is
+partial): Luna's and the direct-API probe's 02, both at the key's
+indentation, are matches there and would be partials by the bar (8/4/2
+and 9/5/0). No verdict differs. The brackets name the misses that still
+fail a model (the bar allows one), or say why 02 stays a miss.
+
+| model | before | after (measured) | mechanical |
 |---|---|---|---|
 | nvidia/openai/gpt-oss-20b | 4/2/8 | 4/3/7 | fail (7 misses, decoy 14 among them) |
-| openai/gpt-6-luna (Plus) | 8/3/3 | 8/4/2 | fail (03, 11) |
+| openai/gpt-6-luna (Plus) | 8/3/3 | 9/3/2 | fail (03, 11) |
 | inkling:free | 9/2/3 | 9/3/2 | fail (01, 05) |
 | qwen/qwen3.6-35b-a3b | 9/3/2 | 9/4/1 | **pass**, was fail (03, no decoy) |
 | glm-5.3 on Ollama Pro | 9/3/2 | 9/4/1 | **pass**, was fail (11, no decoy) |
-| MiniMax-M3.1-Flash, direct API | 9/4/1 | 9/5/0 | no verdict (below) |
+| MiniMax-M3.1-Flash, direct API | 9/4/1 | 10/4/0 | no verdict (below) |
 | nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b | 9/4/1 | 9/4/1 | pass (02 inverted) |
 | opencode-go/deepseek-v4-pro | 9/4/1 | 9/4/1 | pass (02 inverted) |
 | qwen/qwen3-coder-next | 6/1/7 | 6/1/7 | fail (02 inverted) |
@@ -333,7 +357,8 @@ glm-5.3 on Ollama Pro is in `model-quality-calibration-2026-11-04.md`
 Flash's screen is `minimax-screens-2026-11-04.md`: its runs went through
 OpenCode's `minimax-coding-plan` provider (run 1, the re-run, runs 2 and
 3), every one writes `'/'` on 02 and matches it, so none is rescored and
-that note's FAIL stands. The direct-API run in the table
+that note's FAIL stands (F1022 corrects one of its runs' marks, not the
+seat). The direct-API run in the table
 (`minimax-direct_MiniMax-M3.1-Flash`, answers dated 2026-11-03) is a probe
 no note records; one unrecorded run gives no verdict and does not
 override that note. Two mechanical verdicts move, both from fail to pass:

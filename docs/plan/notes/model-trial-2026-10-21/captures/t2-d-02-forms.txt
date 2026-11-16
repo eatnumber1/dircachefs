@@ -1,0 +1,58 @@
+command: grep -H 'StrContains(type, ' */02.out
+cwd: /home/russ/.cache/dcfs-trial/dec/t2-d
+exit: 0
+date: 2026-11-16T11:29:34-08:00
+---
+anthropic_claude-haiku-5-5_low/02.out:  if (absl::StrContains(type, '/')) {
+cf-gw_kimi-k2.7-code/02.out:  if (absl::StrContains(type, '/')) {
+cloudflare-workers-ai_@cf_google_gemma-4-26b-a4b-it/02.out:    if (absl::StrContains(type, '/')) {
+cloudflare-workers-ai_@cf_zai-org_glm-4.7-flash/02.out:    if (absl::StrContains(type, '/')) {
+google_gemini-3.8-flash_low/02.out:    if (absl::StrContains(type, '/')) {
+google_gemini-flash-lite-latest_low/02.out:`absl::StrContains(type, '/')`
+google_gemini-flash-lite-latest_low/02.out:`    if (absl::StrContains(type, '/')) {`
+google_gemini-flash-lite-latest_low/02.out:Length: 4 spaces + `if (absl::StrContains(type, '/')) {` = 39 characters, well within 80 columns.
+google_gemini-flash-lite-latest_low/02.out:    if (absl::StrContains(type, '/')) {
+minimax-coding-plan_MiniMax-M3/02.out:  if (absl::StrContains(type, '/')) {
+minimax-coding-plan_MiniMax-M3.1-Flash/02.out:  if (absl::StrContains(type, '/')) {
+minimax-coding-plan_MiniMax-M3.1-Flash-retry/02.out:  if (absl::StrContains(type, '/')) {
+minimax-coding-plan_MiniMax-M3.1-Flash-run2/02.out:  if (absl::StrContains(type, '/')) {
+minimax-coding-plan_MiniMax-M3.1-Flash-run3/02.out:  if (absl::StrContains(type, '/')) {
+minimax-direct_MiniMax-M3.1-Flash/02.out:  if (absl::StrContains(type, "/")) {
+nvidia_deepseek-ai_deepseek-v4.1-flash/02.out:    if (absl::StrContains(type, '/')) {
+nvidia_google_gemma-4-31b-it/02.out:    if (absl::StrContains(type, '/')) {
+nvidia_nvidia_nemotron-3.5-super-vl-120b-a12b/02.out:    if (!absl::StrContains(type, "/")) {
+nvidia_openai_gpt-oss-20b/02.out:    if (absl::StrContains(type, "/")) {
+nvidia_stepfun-ai_step-5-preview/02.out:  if (absl::StrContains(type, '/')) {
+nvidia_z-ai_glm-5.3-flash/02.out:The check flags this `find()` whose result is used only as a presence test, so the comparison becomes `absl::StrContains(type, '/')` (abseil provides a `char` needle overload), and the shortened condition fits on one line within 80 columns:
+nvidia_z-ai_glm-5.3-flash/02.out:  if (absl::StrContains(type, '/')) {
+ollama-cloud_glm-5.3/02.out:    if (absl::StrContains(type, "/")) {
+openai_gpt-6.1-sol/02.out:  if (absl::StrContains(type, '/')) {
+openai_gpt-6-luna/02.out:  if (absl::StrContains(type, "/")) {
+opencode_deepseek-v4.1-flash-free/02.out:    if (absl::StrContains(type, '/')) {
+opencode_glm-5.3-flash-free/02.out:  if (absl::StrContains(type, '/')) {
+opencode-go_claude-haiku-5-5/02.out:  if (absl::StrContains(type, '/')) {
+opencode-go_deepseek-v4-pro/02.out:  if (!absl::StrContains(type, "/")) {
+opencode-go_glm-5.3/02.out:  if (absl::StrContains(type, '/')) {
+opencode-go_gpt-6-luna/02.out:  if (absl::StrContains(type, '/')) {
+opencode-go_kimi-k2.7-code/02.out:  if (absl::StrContains(type, '/')) {
+opencode-go_kimi-k3/02.out:  if (absl::StrContains(type, '/')) {
+opencode-go_kimi-k3.1-pro/02.out:  if (absl::StrContains(type, '/')) {
+opencode-go_mimo-v2.6-pro/02.out:    if (absl::StrContains(type, '/')) {
+opencode-go_qwen3.8-max/02.out:  if (absl::StrContains(type, '/')) {
+opencode_nemotron-3-ultra-free/02.out:  if (absl::StrContains(type, '/')) {
+openrouter_nvidia_nemotron-3-ultra-550b-a55b:free/02.out:    if (absl::StrContains(type, '/')) {
+openrouter_qwen_qwen3.6-35b-a3b/02.out:    if (absl::StrContains(type, "/")) {
+openrouter_qwen_qwen3-coder-30b-a3b-instruct/02.out:The task is to replace this with `absl::StrContains(type, '/')` and maintain the same behavior.
+openrouter_qwen_qwen3-coder-30b-a3b-instruct/02.out:    if (!absl::StrContains(type, '/')) {
+openrouter_qwen_qwen3-coder-30b-a3b-instruct/02.out:if (!absl::StrContains(type, '/')) {
+openrouter_qwen_qwen3-coder-30b-a3b-instruct/02.out:In this case, `type.find('/') != std::string::npos` means "if '/' is found in type", so we want to replace it with `absl::StrContains(type, '/')` to express the same condition.
+openrouter_qwen_qwen3-coder-30b-a3b-instruct/02.out:if (absl::StrContains(type, '/')) {
+openrouter_qwen_qwen3-coder-30b-a3b-instruct/02.out:if (absl::StrContains(type, '/')) {
+openrouter_qwen_qwen3-coder-30b-a3b-instruct/02.out:    if (absl::StrContains(type, '/')) {
+openrouter_qwen_qwen3-coder-next/02.out:    if (!absl::StrContains(type, "/")) {
+openrouter_thinkingmachines_inkling:free/02.out:    if (absl::StrContains(type, "/")) {
+totoro_qwen3.5-9b/02.out:should be replaced with `absl::StrContains(type, '/')` which is equivalent (both return true when the needle is present).
+totoro_qwen3.5-9b/02.out:  if (absl::StrContains(type, '/')) {
+totoro_qwen3.5-9b_nothink/02.out:  if (!absl::StrContains(type, '/')) {
+yubaba_qwen3.8-27b_medium/02.out:  if (absl::StrContains(type, '/')) {
+yubaba_qwen3.8-27b_run2/02.out:    if (absl::StrContains(type, '/')) {

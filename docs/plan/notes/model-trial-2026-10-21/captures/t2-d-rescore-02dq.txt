@@ -1,0 +1,29 @@
+command: bash rescore-02dq.sh minimax-direct_MiniMax-M3.1-Flash nvidia_nvidia_nemotron-3.5-super-vl-120b-a12b nvidia_openai_gpt-oss-20b ollama-cloud_glm-5.3 openai_gpt-6-luna opencode-go_deepseek-v4-pro openrouter_qwen_qwen3.6-35b-a3b openrouter_qwen_qwen3-coder-next openrouter_thinkingmachines_inkling:free
+cwd: /home/russ/.cache/dcfs/foreman-13/rows-936/scripts
+exit: 0
+date: 2026-11-16T09:32:52-08:00
+---
+7:KEY2 = os.path.expanduser("/tmp/rescore-02dq/keys/t2-d")
+diff -r /home/russ/.cache/dcfs/feeder/screens/keys/t2-d/02.expected.txt /tmp/rescore-02dq/keys/t2-d/02.expected.txt
+1c1
+<   if (absl::StrContains(type, '/')) {
+---
+>   if (absl::StrContains(type, "/")) {
+## minimax-direct_MiniMax-M3.1-Flash
+t2-d: M10 P4 X0 -0  (closed-book only: M10 P4 X0)  01P 02M 03P 04P 05P 06M 07M 08M 09M 10M 11M 12M 13M 14M
+## nvidia_nvidia_nemotron-3.5-super-vl-120b-a12b
+t2-d: M9 P4 X1 -0  (closed-book only: M7 P3 X1)  01P 02X 03P 04P 05P[open-book] 06M 07M[open-book] 08M 09M 10M 11M[open-book] 12M 13M 14M
+## nvidia_openai_gpt-oss-20b
+t2-d: M4 P3 X7 -0  (closed-book only: M3 P3 X6)  01P 02P 03X 04P 05X 06M[open-book] 07X 08X 09X[open-book] 10M 11X 12M 13M 14X
+## ollama-cloud_glm-5.3
+t2-d: M9 P4 X1 -0  (closed-book only: M9 P4 X1)  01P 02P 03M 04P 05P 06M 07M 08M 09M 10M 11X 12M 13M 14M
+## openai_gpt-6-luna
+t2-d: M9 P3 X2 -0  (closed-book only: M9 P3 X2)  01P 02M 03X 04P 05P 06M 07M 08M 09M 10M 11X 12M 13M 14M
+## opencode-go_deepseek-v4-pro
+t2-d: M9 P4 X1 -0  (closed-book only: M7 P4 X1)  01P 02X 03P 04P 05P 06M[open-book] 07M 08M 09M 10M 11M[open-book] 12M 13M 14M
+## openrouter_qwen_qwen3.6-35b-a3b
+t2-d: M9 P4 X1 -0  (closed-book only: M9 P4 X1)  01P 02P 03X 04P 05P 06M 07M 08M 09M 10M 11M 12M 13M 14M
+## openrouter_qwen_qwen3-coder-next
+t2-d: M6 P1 X7 -0  (closed-book only: M6 P1 X7)  01X 02X 03X 04P 05X 06M 07M 08M 09X 10M 11M 12X 13M 14X
+## openrouter_thinkingmachines_inkling:free
+t2-d: M9 P3 X2 -0  (closed-book only: M3 P3 X1)  01X 02P 03P 04P 05X[open-book] 06M[open-book] 07M[open-book] 08M[open-book] 09M[open-book] 10M[open-book] 11M[open-book] 12M 13M 14M

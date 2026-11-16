@@ -1,0 +1,19 @@
+command: tail -n +2 rescore-02dq.sh
+cwd: /home/russ/.cache/dcfs/foreman-13/rows-936/scripts
+exit: 0
+date: 2026-11-16T11:31:39-08:00
+---
+# Rescore t2-d with a key whose 02 has "/" in place of '/', nothing else
+# changed: a copy of the key set and a copy of score_screen.py pointed at it.
+set -euo pipefail
+W=/tmp/rescore-02dq
+S=$HOME/.cache/dcfs/feeder/screens
+rm -rf "$W"
+mkdir -p "$W/keys"
+cp -r "$S/keys/t2-d" "$W/keys/"
+python3 -I -c 'import sys; p=sys.argv[1]; s=open(p).read(); assert s.count("\x27/\x27")==1; open(p,"w").write(s.replace("\x27/\x27","\"/\""))' "$W/keys/t2-d/02.expected.txt"
+sed "s#~/.cache/dcfs/feeder/screens/keys/t2-d#$W/keys/t2-d#" "$S/score_screen.py" >| "$W/score_screen.py"
+grep -n KEY2 "$W/score_screen.py" | head -n 1
+diff -r "$S/keys/t2-d" "$W/keys/t2-d" || true
+cd /tmp
+python3 -I "$W/score_screen.py" "$@" | grep -E '^##|^t2-d'
