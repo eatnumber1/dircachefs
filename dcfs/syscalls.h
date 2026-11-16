@@ -261,7 +261,7 @@ absl::StatusOr<int> inotify_add_watch(const FileDescriptor &fd,
 // are dcfs's own descriptors, which is why this one has such sites.
 absl::StatusOr<size_t> read(const FileDescriptor &fd, void *buf, size_t count);
 
-// readv(2): the bytes read into `iovcnt` iovec's; 0 at the end.
+// readv(2): the bytes read into `iovcnt` iovecs; 0 at the end.
 absl::StatusOr<size_t> readv(const FileDescriptor &fd, const struct iovec *iov,
                              int iovcnt);
 
@@ -389,7 +389,7 @@ absl::StatusOr<size_t> pwrite(const FileDescriptor &fd, const void *buf,
 absl::StatusOr<size_t> write(const FileDescriptor &fd, const void *buf,
                              size_t count);
 
-// writev(2): the bytes written from `iovcnt` iovec's.
+// writev(2): the bytes written from `iovcnt` iovecs.
 absl::StatusOr<size_t> writev(const FileDescriptor &fd, const struct iovec *iov,
                               int iovcnt);
 

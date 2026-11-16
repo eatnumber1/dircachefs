@@ -961,7 +961,7 @@ absl::StatusOr<size_t> writev(const FileDescriptor &fd, const struct iovec *iov,
     return ErrnoToStatus(errno,
                          absl::StrCat("writev(", FdAccess::Get(fd), ")"));
   }
-  return nbytes;
+  return static_cast<size_t>(nbytes);
 }
 
 absl::Status mount(const char *source, std::string_view target,
