@@ -1899,25 +1899,24 @@ its observability merged.
   2026-11-16: "Any models that are set to 'high' effort and have not completed
   our modern screens indicating that 'high' is warranted, have Knuth them to
   medium effort. Make sure Knuth screens at lowest effort first, then moves
-  upwards. Again, 'cheapest first'."). Main's reading, not russ's words: per
-  model and role; a level up only after the lower level fails; the cap bounds
-  dispatched jobs (a chain entry, an agent type's `effort:`, or an effort
-  passed by hand). A session's own effort stays russ's to set: the
+  upwards. Again, 'cheapest first'."). Main's reading, 2026-11-16, not russ's
+  words: per model and role; a level up only after the lower level fails; the
+  cap bounds dispatched jobs (a chain entry, an agent type's `effort:`, or an
+  effort passed by hand). A session's own effort stays russ's to set: the
   orchestrator's by rule 6 of "Using Gemini through `agy`" in
   `docs/plan/process.md` ("The orchestrator's own effort is the session's,
-  which russ sets"), a foreman's by Main's reading.
-  Knuth's reading, 2026-11-16 (F1012 review r1), not russ's or Main's words:
-  a screen warrants an effort above medium for a model in a role when that
-  role's screen has scored the model failing at the next lower effort and
-  passing at this one. For dcfs-reviewer, failing means
-  `docs/plan/slice-screen.tsv` holds a row for that chain entry whose status
-  is not `deciding`, and passing means its row for every slice is `deciding`
-  (as one review bar asks); the first `slice_score --write` creates that
-  table. For every other role, failing and passing are that role's own
-  screen's result (`docs/plan/notes/screens-all-roles-2026-11-14.md` lists
-  each). The screen's run at the higher effort is the one job
-  allowed above medium before it passes. A role with no screen yet stays at
-  medium.
+  which russ sets"), a foreman's by Main's reading. Knuth's reading,
+  2026-11-16 (F1012 review r1), not russ's or Main's words: a screen warrants
+  an effort above medium for a model in a role when that role's screen has
+  scored the model failing at the next lower effort and passing at this one.
+  For dcfs-reviewer, failing means `docs/plan/slice-screen.tsv` holds a row
+  for that chain entry whose status is not `deciding`, and passing means its
+  row for every slice is `deciding` (as one review bar asks); the first
+  `slice_score --write` creates that table. For every other role, failing and
+  passing are that role's own screen's result
+  (`docs/plan/notes/screens-all-roles-2026-11-14.md` lists each). The
+  screen's run at the higher effort is the one job allowed above medium
+  before it passes. A role with no screen yet stays at medium.
 
   **Gemini 4 Hydrogen may take Flash's seats until its screen finishes**
   (russ, 2026-11-16: "Gemini 4 Hydrogen is analogous to Gemini Flash, but is
