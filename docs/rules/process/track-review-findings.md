@@ -18,7 +18,7 @@ index_text: Track review findings; a review ends with a findings block in the fo
 can look for trends." and "Remember to track reviewer findings so we can look
 for patterns."). (Orchestrator's reading of the mechanism:) when any review
 reports (Claude reviewer, style reviewer, Gemini, Argon, a foreman Flash
-review), record its findings with
+review), record its findings and remarks with
 `tools/agents/review_findings.py add --step S --round R --reviewer X --date D`
 in `docs/plan/review-findings.tsv` on the step's own branch, run from its
 lane (the tool refuses the main checkout, which no tool writes into; russ,

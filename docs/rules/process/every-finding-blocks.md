@@ -69,8 +69,9 @@ candidates for things we maybe should make into a rule"). Main's wording
 
 (Knuth's reading, F903:)
 - A finding written without its fix still blocks: the missing fix is the
-  reviewer's slip and never turns a finding into a remark; the author fixes
-  what the finding names.
+  reviewer's slip and never turns a finding into a remark; the author writes
+  the fix, and the finding is answered like any other (fixed, declined or
+  question).
 
 Why: on 2026-11-12 Argon found two planted bugs, filed them as "nit" and said
 MERGE, and no document defined the grades. On the corpus-3 screen the same
