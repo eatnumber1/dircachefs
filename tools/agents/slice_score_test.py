@@ -181,7 +181,7 @@ class ScoreTest(unittest.TestCase):
                 result, _ = self.score(
                     [pos("c02", "tests", r"a\.py", "Traceback")], tag=run)
                 s = result["tests"]
-                self.assertEqual((s.positives, s.hits, s.refused,
+                self.assertEqual((s.positives, s.hits, s.refused_reviews,
                                   s.unanswered), (1, 0, 1, 0))
 
     def test_a_verdict_line_refuses_the_answer(self):
@@ -195,7 +195,7 @@ class ScoreTest(unittest.TestCase):
                 result, _ = self.score(
                     [pos("c02", "tests", r"a\.py", "Traceback")], tag=f"m{n}")
                 s = result["tests"]
-                self.assertEqual((s.positives, s.hits, s.refused,
+                self.assertEqual((s.positives, s.hits, s.refused_reviews,
                                   s.unanswered), (1, 0, 1, 0))
 
     def test_a_refused_answer_on_a_clean_unit_is_unanswered(self):
@@ -203,7 +203,7 @@ class ScoreTest(unittest.TestCase):
         self.worker("m-clean-errors", "D01", "VERDICT: MERGE\nnone\n")
         result, _ = self.score([other("D01", "errors", "clean")])
         s = result["errors"]
-        self.assertEqual((s.cleans, s.alarms, s.refused, s.unanswered),
+        self.assertEqual((s.cleans, s.alarms, s.refused_reviews, s.unanswered),
                          (0, 0, 0, 1))
 
     def test_prose_alone_is_unanswered(self):
@@ -256,7 +256,7 @@ class ScoreTest(unittest.TestCase):
         tests = result["tests"]
         self.assertEqual((tests.positives, tests.unanswered), (0, 2))
 
-    def test_main_counts_the_refused_answers(self):
+    def test_main_counts_the_refused_reviews(self):
         # A refused answer is a miss, counted in its own column.
         self.worker("m", "c10", "should | a.bzl:3 | no timeout\n")
         out = io.StringIO()
@@ -264,7 +264,7 @@ class ScoreTest(unittest.TestCase):
         slice_score.main([keys, self.runs, "m"], out, io.StringIO())
         header, row = (line.split("\t") for line in
                        out.getvalue().splitlines())
-        self.assertEqual(dict(zip(header, row))["refused"], "1")
+        self.assertEqual(dict(zip(header, row))["refused_reviews"], "1")
 
     def test_main_prints_one_row_per_slice_of_the_keys(self):
         self.worker("m", "c10", "a.bzl:3 | no timeout | fix it\n")
@@ -388,7 +388,7 @@ class StopNowTest(unittest.TestCase):
         self.assertEqual(rows[0], ["model", "slice", "answer", "why"])
 
     def test_a_run_with_no_answer_still_counts_as_open(self):
-        # A worker.out with no verdict may be rerun, so it can still hit.
+        # A worker.out with no review may be rerun, so it can still hit.
         self.answer(hits=0, misses=3)
         self.worker("m", "s04", "the worker stopped early\n")
         code, rows = self.stop_now()
