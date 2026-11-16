@@ -1390,6 +1390,17 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(foreman_session.turn_claims(
             files, [ordinary, text_only]), [])
 
+    def test_an_outage_claim_reaches_its_turn_from_any_message(self):
+        # F995: outage work is exempt from the burn controls, and an outage
+        # message needs no --deciding, which takes russ's yes each time.
+        files = self.role_environment()
+        outage = {"owner": "outage:F995", "priority": 1, "outage": "F995"}
+        plain = {"owner": "worker", "priority": 1}
+        name = foreman_session.queue(files, "fix the outage",
+                                     claims=[outage, plain])
+        self.assertEqual(foreman_session.turn_claims(files, [name]),
+                         [outage])
+
     def test_a_turns_age_is_its_oldest_message_not_its_last_deferral(self):
         files = self.role_environment("foreman-23.session.json")
         names = self.queue_as(files, ("watch queued work", None))

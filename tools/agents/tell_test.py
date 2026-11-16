@@ -86,6 +86,25 @@ class TellTest(unittest.TestCase):
         self.assertEqual((parsed.deciding, parsed.message),
                          (True, "land X"))
 
+    def test_outage_names_its_row_in_a_work_claim(self):
+        # F995: the message's work, and the runs its turn starts, carry an
+        # outage claim, which admission exempts from the burn controls while
+        # the row is open.
+        self.assertEqual(
+            self.tell("Lamport", "--outage", "F995", "fix it")[0], 0)
+        call, = self.calls()
+        parsed = foreman_session.parse_args(json.loads(call))
+        self.assertEqual(parsed.message, "fix it")
+        self.assertEqual(json.loads(parsed.work_claims),
+                         [{"owner": "outage:F995", "priority": 1,
+                           "outage": "F995"}])
+
+    def test_outage_must_name_a_row(self):
+        code, _, err = self.tell("Lamport", "--outage", "soon", "fix it")
+        self.assertEqual(code, 2)
+        self.assertIn("F", err)
+        self.assertEqual(self.calls(), [])
+
     def test_the_old_number_names_the_foreman_too(self):
         self.assertEqual(self.tell("foreman-5", "hi")[0], 0)
         self.assertIn("foreman-5.session.json", self.calls()[0])
