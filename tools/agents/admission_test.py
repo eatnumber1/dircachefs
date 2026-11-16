@@ -8,7 +8,6 @@ import json
 import os
 import pathlib
 import tempfile
-import threading
 import tomllib
 import unittest
 from unittest import mock
@@ -2398,7 +2397,8 @@ class TurnLogOffsetTest(unittest.TestCase):
 
     def test_the_saved_offset_holds_no_partial_line(self):
         coord = self.session(1, "coord/model", "opencode")
-        start, end = self.opencode(coord, "t1", -900)[::4]
+        turn = self.opencode(coord, "t1", -900)
+        start, end = turn[0], turn[-1]
         whole = json.dumps(start) + "\n"
         path = self.log(coord, [start], tail=json.dumps(end)[:20])
         body = admission.funding.read_turn_log(path, self.cache)
@@ -2439,27 +2439,15 @@ class TurnLogOffsetTest(unittest.TestCase):
         admission.funding.read_turn_log(path, self.cache)
         self.log(coord, self.opencode(coord, "t3", -300), mode="a")
         kept = self.opencode(coord, "t4", -200)
-        real_fstat = os.fstat
-        done = threading.Event()
-        cut = threading.Event()
 
         def fstat_then_cut(fd):
-            # The log is cut short after its size was read (Hamming r1).
-            info = real_fstat(fd)
-            if not cut.is_set():
-                cut.set()
-                self.log(coord, kept)
+            # F1000: the log is cut short after its size was read.
+            info = os.fstat(fd)
+            self.log(coord, kept)
             return info
 
-
-        def read():
-            with mock.patch.object(admission.funding.os, "fstat",
-                                   fstat_then_cut):
-                admission.funding.read_turn_log(path, self.cache)
-            done.set()
-
-        threading.Thread(target=read, daemon=True).start()
-        self.assertTrue(done.wait(30), "the read never ended")
+        # Before the fix this read never ended; Bazel's test timeout ends it.
+        admission.funding.read_turn_log(path, self.cache, fstat_then_cut)
         self.assertEqual(
             admission.funding.read_turn_log(path, self.cache)["events"],
             admission.funding.read_turn_log(path)["events"])
