@@ -77,6 +77,7 @@ How to apply while `pace_week_pools` is on (Main's reading, 2026-11-14, of
   boolean, pace, since no answer about the switch is no exemption. Turned
   back on, pacing refuses as this file describes. F985 deletes
   `admission.pace_refusal`, its setting, its tests (`PaceTest` and the F976
-  cases in `AgyRoutesTest`) and this file on `date:2026-12-15` (provisional:
-  Main takes the date to russ), unless pacing is on then; the one-screen
-  limit, `chained_pools`, `mark_chained` and `check`'s `--chains` stay.
+  cases in `AgyRoutesTest`) and this file on `date:2026-12-15` (russ,
+  relayed in Main 516: "Dec 15th sounds good"), unless pacing is on then;
+  the one-screen limit, `chained_pools`, `mark_chained` and `check`'s
+  `--chains` stay.

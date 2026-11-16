@@ -6,9 +6,13 @@ to its reset instead of letting other work drain it first. The evidence
 (Main 458): the Gemini week went from 66% to 88% in 47 minutes on
 2026-11-15 with six days to its reset, while Carbon, which draws on that
 pool, was unavailable most of the week. Main 513 and 514 added two
-things: an idle-pool event (russ's gap at 15:4x PST) and planned wakes
-(russ, 2026-11-15 ~17:00 PST: "I think that's when we can start waking
-everyone at their planned times.").
+things: an idle-pool event (russ's gap at 15:4x PST) and wakes by plan.
+russ corrected the second (2026-11-15 ~17:40 PST, relayed in Main 516):
+"My 'wake at planned times' is not a rule, and you shouldn't take it
+as such. As stated it has issues (spend can overrun if some work is
+slower than planned and others wake). I'm just saying that with quota
+planning there needs to be a way that agents wake according to plan plus
+reality.
 
 ## Rulings (Main 514)
 
@@ -27,7 +31,7 @@ everyone at their planned times.").
   known.
 - The one-screen limit stays: it is russ's own screen rule, not pacing.
 - Pacing is disabled, not deleted (russ, Main 503); F985 deletes it on
-  `date:2026-12-15`, a date Main takes to russ.
+  `date:2026-12-15` (russ, Main 516: "Dec 15th sounds good").
 
 ## Model
 
@@ -44,15 +48,17 @@ deferred sweep.
 |---|---|
 | `PreferredFunded` | blocked work whose block ends in time still fits |
 | `Conserves` | no fitting job is refused for room nothing can use |
-| `WokenAtPlannedStart` | a coordinator is woken at its planned start |
+| `NotBeforePlan` | a coordinator is not woken before its plan |
 | `PlannedWorkWoken` | a coordinator with planned work is woken |
+| `SlotSafe` | woken work does not run beside slower-than-planned work |
 | `IdleReported` | an idle free pool's waiting work is told and runs |
 | `OnePerEpisode` | one tell per idle episode |
 | `NoFalseIdle` | a perishable pool is told idle only in its ramp |
 
 The cells (`MC_admission_quota_planning*.cfg`): B blocked until 2, its
-mark until cleared, its mark ending too late for its service, and a
-perishable idle pool. The
+mark until cleared, its mark ending too late for its service, a
+perishable idle pool, and the job on B's pool running a sweep past its
+plan (`_slow`). The
 broken versions under `known_bugs/`, each failing its property
 (`captures/model-known-bugs.log`):
 
@@ -60,16 +66,22 @@ broken versions under `known_bugs/`, each failing its property
 |---|---|
 | `none`: admission before F971, nothing held | `PreferredFunded` |
 | `hoard`: held while the mark lasts until cleared | `Conserves` |
-| `early`: woken when queued, before its start | `WokenAtPlannedStart` |
+| `early`: woken when queued, before its start | `NotBeforePlan` |
+| `blind`: launched on the wake, no fresh decision | `SlotSafe` |
 | `silent`: no idle-pool event | `IdleReported` (temporal) |
 | `paid_as_free`: a perishable pool taken for free | `NoFalseIdle` |
 
 The cells pass (`captures/model-cells.log`). The perishable cell and
-`paid_as_free` came with Main 515 (`captures/model-perishable.log`).
+`paid_as_free` came with Main 515 (`captures/model-perishable.log`);
+`_slow`, `blind` and `early`'s new property with Main 516
+(`captures/model-wakes.log`).
 
-A planned wake comes from the plan, not a timer: the deferred sweep (the
-refresh unit's ExecStartPost, which already runs) wakes a coordinator at
-the first sweep at or after its planned start. In the model a sweep does
-not pass a planned start without sending its wakes. F971 models the
-wakes; F986 builds them after F971 lands (Main 514's leave: too big for
-one land with planning, the idle event and the pacing switch).
+A wake comes from the plan, not a timer, and is not a launch: the deferred
+sweep (the refresh unit's ExecStartPost, which already runs) wakes a
+coordinator no earlier than its planned start, and the woken work then
+asks admission afresh, against the current readings and the work still
+running. So a job that runs slower than planned holds its slot and its
+spend, and the woken work waits for it instead of overrunning (russ,
+Main 516). F971 models this; F986 designs and builds the wakes after F971
+lands (Main 514's leave: too big for one land with planning, the idle
+event and the pacing switch).
