@@ -37,18 +37,25 @@ class RunnerTest(unittest.TestCase):
             self.proc.wait()
 
     def start(self, fake_java, expect="", workers="1", xmx="512m",
-              deadlock=""):
+              deadlock="", output=None):
         """Starts the runner with `fake_java` (a bash body) as its java.
 
         `expect` is the template's @@EXPECT@@: the violation the run must
         report, empty for none. `deadlock` is its @@DEADLOCK@@: "1" when the
         run must end in a deadlock. `workers` and `xmx` are @@WORKERS@@ and
-        @@XMX@@.
+        @@XMX@@. `output`, if given, is the list of lines the run must print
+        (tlc.bzl's expect_output), written to the file @@OUTPUT@@ names.
         """
         root = self.tmp.name
         for name in ("tlc.jar", "m.tla", "m.cfg"):
             with open(os.path.join(root, name), "w", encoding="utf-8") as f:
                 f.write("\n")
+        output_file = ""
+        if output is not None:
+            output_file = "expected_output.txt"
+            with open(os.path.join(root, output_file), "w",
+                      encoding="utf-8") as f:
+                f.write("".join(line + "\n" for line in output))
         java = os.path.join(root, "java")
         with open(java, "w", encoding="utf-8") as f:
             f.write("#!/bin/bash\n" + fake_java)
@@ -60,7 +67,8 @@ class RunnerTest(unittest.TestCase):
                 "@@SPEC@@": "m.tla", "@@CONFIG@@": "m.cfg",
                 "@@SRCS@@": "", "@@EXPECT@@": expect, "@@TLC_ARGS@@": "",
                 "@@WORKERS@@": workers, "@@XMX@@": xmx,
-                "@@COVERAGE@@": "", "@@DEADLOCK@@": deadlock}.items():
+                "@@COVERAGE@@": "", "@@DEADLOCK@@": deadlock,
+                "@@OUTPUT@@": output_file}.items():
             text = text.replace(key, value)
         script = os.path.join(root, "runner.sh")
         with open(script, "w", encoding="utf-8") as f:
@@ -184,6 +192,33 @@ class RunnerTest(unittest.TestCase):
         status, out = self.finish()
         self.assertNotEqual(status, 0, out)
         self.assertIn("expected TLC to report a deadlock", out)
+
+    def test_expected_output_passes_when_every_line_is_printed(self):
+        self.start("echo '<<\"max\", \"spins\", 2>>'\n"
+                   "echo 'Model checking completed. No error has been "
+                   "found.'\n", output=['<<"max", "spins", 2>>'])
+        status, out = self.finish()
+        self.assertEqual(status, 0, out)
+        self.assertIn("tlc_test: PASS: no error found", out)
+
+    def test_expected_output_fails_on_a_missing_line(self):
+        # A line is matched whole: "2>>" does not stand for "12>>", nor a
+        # line of TLC's trace that holds it for the line itself.
+        self.start("echo '<<\"max\", \"spins\", 12>>'\n"
+                   "echo 'Model checking completed. No error has been "
+                   "found.'\n", output=['<<"max", "spins", 2>>'])
+        status, out = self.finish()
+        self.assertNotEqual(status, 0, out)
+        self.assertIn('did not print the expected line: <<"max", "spins", '
+                      '2>>', out)
+
+    def test_expected_output_is_checked_with_a_violation(self):
+        self.start("echo 'Invariant Inv is violated.'\nexit 12\n",
+                   expect="Invariant Inv is violated",
+                   output=['<<"violated", "P">>'])
+        status, out = self.finish()
+        self.assertNotEqual(status, 0, out)
+        self.assertIn("did not print the expected line", out)
 
 
 if __name__ == "__main__":

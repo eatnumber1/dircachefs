@@ -17,6 +17,10 @@ What is here:
   With `coverage` (a committed report of `ACTION COUNT` lines) and
   `tlc_args = ["-coverage", "1"]`, it also fails if an action the report
   shows taken is taken by no step in this run (step 12.12a).
+  With `expect_output`, it also fails unless each of its lines is a whole
+  line of TLC's output, whatever the outcome (step 25.28g: a model's
+  `PrintT` of a maximum or of a property it found violated; TLC 1.7.4 has
+  no `POSTCONDITION`).
   Every `tlc_test` names a resource class (`resources = "small"`,
   `"default"` or `"largest"`; `TLC_CLASSES` in `tlc.bzl`) that fixes
   TLC's `-workers`, the JVM's `-XX:ParallelGCThreads` and `-Xmx`, and the

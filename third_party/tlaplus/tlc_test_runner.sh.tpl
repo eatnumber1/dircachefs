@@ -80,6 +80,20 @@ if [[ -n "$coverage_report" ]]; then
   fi
 fi
 
+# With expected output (tlc.bzl's `expect_output`): each line of the file must
+# be a whole line of TLC's output, whatever the outcome (a model's PrintT of a
+# maximum or of a property it found violated, which TLC 1.7.4 cannot check at
+# the end of a run: it has no POSTCONDITION).
+expected_output="@@OUTPUT@@"
+if [[ -n "$expected_output" ]]; then
+  while IFS= read -r line; do
+    if ! grep -qxF -- "$line" "$log"; then
+      echo "tlc_test: FAIL: TLC did not print the expected line: $line" >&2
+      exit 1
+    fi
+  done <"$root/$expected_output"
+fi
+
 # An expected deadlock: TLC's exit status 11 and its message. A test that
 # expects a violation does not accept 11 (below), nor does one that expects
 # no error.

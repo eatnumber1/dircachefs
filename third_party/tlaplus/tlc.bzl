@@ -84,6 +84,14 @@ def _tlc_test_impl(ctx):
     runtime = ctx.attr._jdk[java_common.JavaRuntimeInfo]
     script = ctx.actions.declare_file(ctx.label.name + ".sh")
     srcs = ctx.files.srcs
+    output = []
+    if ctx.attr.expect_output:
+        expected = ctx.actions.declare_file(ctx.label.name + ".output")
+        ctx.actions.write(
+            expected,
+            "".join([line + "\n" for line in ctx.attr.expect_output]),
+        )
+        output = [expected]
     ctx.actions.expand_template(
         template = ctx.file._runner,
         output = script,
@@ -100,11 +108,13 @@ def _tlc_test_impl(ctx):
             "@@WORKERS@@": str(workers),
             "@@XMX@@": xmx,
             "@@COVERAGE@@": ctx.file.coverage.short_path if ctx.file.coverage else "",
+            "@@OUTPUT@@": output[0].short_path if output else "",
         },
     )
     coverage = [ctx.file.coverage] if ctx.file.coverage else []
     runfiles = ctx.runfiles(
-        files = [ctx.file._jar, ctx.file.spec, ctx.file.config] + srcs + coverage,
+        files = [ctx.file._jar, ctx.file.spec, ctx.file.config] + srcs +
+                coverage + output,
         transitive_files = runtime.files,
     )
     return [DefaultInfo(executable = script, runfiles = runfiles)]
@@ -141,6 +151,12 @@ _tlc_test = rule(
         ),
         "tlc_args": attr.string_list(
             doc = "Extra TLC command-line arguments.",
+        ),
+        "expect_output": attr.string_list(
+            doc = "Lines TLC must print, each as a whole line, whatever " +
+                  "the outcome: a model's PrintT of a maximum or of a " +
+                  "property it found violated (TLC 1.7.4 has no " +
+                  "POSTCONDITION to check them at the end of a run).",
         ),
         "coverage": attr.label(
             allow_single_file = True,
