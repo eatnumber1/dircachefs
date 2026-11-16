@@ -1,7 +1,7 @@
 \* SPDX-License-Identifier: MIT
 ------------------------------ MODULE main_inbox ------------------------------
 (***************************************************************************)
-(* F972 (Main 516, 531): the message path to Main's session, as           *)
+(* F972 (Main 516, 531): the message path to Main's session, as            *)
 (* tools/agents/wake_orchestrator.py's switch route will keep it           *)
 (* (docs/plan/notes/f972-main-inbox.md, "Model").                          *)
 (*                                                                         *)
@@ -10,7 +10,7 @@
 (* lock. What is modelled is the pending file and its lock. A sender       *)
 (* takes the lock (flock), appends its message to the pending file and     *)
 (* starts a wake, which still holds the lock: it sends the whole file as   *)
-(* one batch, in order, then clears the batch from the file and releases    *)
+(* one batch, in order, then clears the batch from the file and releases   *)
 (* the lock. The send can fail (the file keeps the batch) and the wake can *)
 (* die after its send and before its clear (the file keeps the batch and   *)
 (* the next wake sends it again: delivery is at least once). Dying         *)
@@ -20,7 +20,7 @@
 (* F972's note asks Main for): "sweep" retries a non-empty file on its own *)
 (* (the deferred sweep); "next" only when a new message arrives.           *)
 (*                                                                         *)
-(* A message is <<sender, index>>; each of Senders sends 1..N in order.     *)
+(* A message is <<sender, index>>; each of Senders sends 1..N in order.    *)
 (* Failures bounds the sends that fail and the wakes that die, so a        *)
 (* retry that is fair can finish.                                          *)
 (*                                                                         *)

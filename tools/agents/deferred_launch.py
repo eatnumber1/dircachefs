@@ -447,9 +447,11 @@ def idle_pools(dir_, now, pools, state, tell, running=(), err=None,
                                       rec.get("reason", "")))
             if rec.get("notify"):
                 tell(rec, message)
-            elif not (to_main and to_main(message)) and err is not None:
-                print("deferred_launch: for Main, no owner known: "
-                      + message, file=err)
+            else:
+                delivered = to_main is not None and to_main(message)
+                if not delivered and err is not None:
+                    print("deferred_launch: for Main, no owner known: "
+                          + message, file=err)
             kept.setdefault(rec["id"], []).append([name, episode])
             result.append((rec["id"], name, message))
             break
@@ -463,9 +465,11 @@ def idle_pools(dir_, now, pools, state, tell, running=(), err=None,
     return result
 
 
-# How long a wake may take before the sweep stops waiting for it: the bound
-# tell_launcher already gives a record's notify command, which is a wake of
-# the same kind (a headless claude delivering a message).
+# How long a wake may take before the sweep stops waiting for it. A headless
+# claude turn cannot signal a stall, so this bounds how long the caller waits
+# for a wake that has gone quiet; it is the bound tell_launcher gives a
+# record's notify command, a wake of the same kind. wake_orchestrator.py's
+# SEND_TIMEOUT is the same number, for the same reason.
 NOTIFY_TIMEOUT = 90
 
 
@@ -478,12 +482,15 @@ def tell_launcher(rec, message, runner=subprocess.run):
 
 def tell_main(message, runner=subprocess.run):
     """Sends `message` to Main's inbox through tell.py (F972) and says
-    whether it was delivered. A message that failed is kept by the wake and
-    goes out with the next one to Main."""
+    whether it was delivered. A message that failed is kept by the wake, and
+    goes out with the next one to Main, only when the wake got as far as
+    writing it (tell.py's exit status 4); otherwise it is not kept."""
     script = os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "tell.py")
     try:
-        # A wake, like a notify command: the same bound.
+        # A headless claude turn cannot signal a stall: the timeout bounds
+        # how long the sweep waits for a wake that has gone quiet (the bound
+        # of tell_launcher).
         done = runner(
             [sys.executable, "-I", script, "--from", "deferred sweep",
              "Main", message],

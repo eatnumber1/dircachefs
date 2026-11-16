@@ -1320,9 +1320,13 @@ instead of the switch file's route) and prefixes the message with
 `Erlang (foreman-20) to Main: `, the sender being the foreman of
 `DCFS_DISPATCHER_STATE` through the efforts roster, or `unknown`.
 `--from NAME` names a sender that is no foreman (`deferred_launch.py` sends
-as `deferred sweep`). If the wake fails, the message is kept (see
-`wake_orchestrator`), and tell exits non-zero and says so: put the message in
-the turn text as well. It needs no efforts roster.
+as `deferred sweep`). If the wake fails, tell exits non-zero. When the wake
+kept the message (`wake_orchestrator` exits 4, after it wrote the pending
+file) tell says it was kept and goes out with the next message to Main; for
+any other non-zero exit (an error before the file was written, a wake killed
+first) nothing is known to be kept and tell says so. Put the message in the
+turn text as well in both cases. A send that takes over 90 s is a failed one
+that keeps the batch. It needs no efforts roster.
 
 ## liveness_stall
 
@@ -1750,7 +1754,7 @@ sweep prints `ID<TAB>idle POOL`. A record with no notify command belongs to
 Main (Main 514): its line goes to Main's inbox, through `tell.py Main`
 (F972), and to the sweep's stderr, which the refresh unit's journal keeps and
 no one reads, only when that delivery fails (the wake keeps the message for the
-next one to Main). The model is
+next one to Main only if it got as far as writing it). The model is
 `formal/admission_quota_planning.tla`.
 
 The sweep is run by

@@ -271,7 +271,8 @@ class WakeTest(unittest.TestCase):
                         "DCFS_DISPATCHER_STATE": "/nonexistent/s.json"},
                 runner, self.log)
 
-        self.assertEqual(rc, 1)
+        # The notice is kept before the route is looked at.
+        self.assertEqual(rc, wake_orchestrator.KEPT_EXIT)
         self.assertIn("DCFS_DISPATCHER_STATE", err.getvalue())
         self.assertEqual(runner.calls, [])
         self.assertTrue(os.listdir(self.pending))

@@ -57,7 +57,9 @@ orchestrator switch keeps a failed message the same way, in one file for
 whichever orchestrator it names, under the same lock (F972, Main 516:
 tell.py Main reaches Main's session through it; formal/main_inbox.tla is the
 model, and its bug `dropOnFail` is the switch keeping nothing). That the
-failure is also logged, printed and exits 1 is unchanged. A kept message
+failure is also logged and printed is unchanged; it exits KEPT_EXIT when the
+message is kept and 1 when nothing is (the failure came before the message was
+written, or the wake was killed first), so a caller knows which. A kept message
 waits for the next message to the route: nothing retries it on its own.
 """
 
@@ -73,6 +75,7 @@ import urllib.parse
 # https://docs.python.org/3/using/cmdline.html#cmdoption-I
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard_lanes  # noqa: E402
+import tell  # noqa: E402
 
 DEFAULT_SWITCH = "~/.config/dcfs/orchestrator"
 DEFAULT_LOG = "~/.cache/dcfs/wake-orchestrator.log"
@@ -88,15 +91,34 @@ SESSION_KINDS = ("claude", "agy")
 ROUTE_WORDS = {"opencode": 1, "claude": 2, "agy": 2}
 SENT = "WAKE-SENT"
 FAILED = "WAKE-FAILED"
+# The exit status of a failed wake whose message is on disk, and so is kept
+# for the next delivery. Any other non-zero status says nothing was kept
+# (the failure came before write_pending, or the wake was killed); tell.py
+# claims "kept" only for this one.
+KEPT_EXIT = tell.WAKE_KEPT_EXIT
+# How long a send may take. The wake holds the lock on the pending file while
+# it sends, so a hung send would block every later message to Main, and a
+# headless claude turn cannot signal a stall: the timeout bounds how long a
+# caller waits for a wake that has gone quiet. The bound is NOTIFY_TIMEOUT
+# of deferred_launch.py, the one it gives a notify command (also a headless
+# claude delivering a message).
+SEND_TIMEOUT = 90
+
+
+class KeptError(str):
+    """The error text of a failed wake whose message is kept on disk."""
 
 
 def run_process(argv, stdin):
     try:
         done = subprocess.run(
             argv, input=stdin, stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT, text=True, check=False)
+            stderr=subprocess.STDOUT, text=True, check=False,
+            timeout=SEND_TIMEOUT)
     except OSError as e:
         return 127, str(e)
+    except subprocess.TimeoutExpired:
+        return 124, f"timed out after {SEND_TIMEOUT} s"
     return done.returncode, done.stdout
 
 
@@ -328,6 +350,8 @@ def wake(message, switch_path, log_path, run, now, dispatcher=None,
                       "for the next delivery)")
         # One log line per call: child output spans lines.
         error = " ".join(error.split())
+        if kept:
+            error = KeptError(error)
     outcome = "ok" if error is None else f"failed: {error}"
     try:
         append_log(log_path, f"{now()} {route} {message!r} {outcome}")
@@ -337,7 +361,8 @@ def wake(message, switch_path, log_path, run, now, dispatcher=None,
         print(f"wake_orchestrator: cannot write log {log_path}: {e}",
               file=sys.stderr)
         if error is not None:
-            error += f" (and the log is unwritable: {e})"
+            error = type(error)(
+                error + f" (and the log is unwritable: {e})")
     return error
 
 
@@ -363,7 +388,7 @@ def main(argv, env, run, log_path):
     if error is None:
         return 0
     print(f"wake_orchestrator: {error}", file=sys.stderr)
-    return 1
+    return KEPT_EXIT if isinstance(error, KeptError) else 1
 
 
 if __name__ == "__main__":

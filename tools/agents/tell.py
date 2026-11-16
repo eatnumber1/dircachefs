@@ -14,8 +14,10 @@ NAME "Main" (any case) is Main's session, not a foreman: the message goes
 through wake_orchestrator.py's switch route, with DCFS_DISPATCHER and
 DCFS_DISPATCHER_STATE taken out of the environment (a foreman's turn has them
 set to its own session, which the wake would then resume), prefixed
-"<Sender> (foreman-N) to Main: " (F972). If it cannot be delivered it is kept
-and goes out with the next message to Main, and tell exits non-zero.
+"<Sender> (foreman-N) to Main: " (F972). If it cannot be delivered and the wake
+has kept it (exit status 4), it goes out with the next message to Main; tell
+exits non-zero either way and says "kept" only for that status, so any other
+failure means the message must be said in the turn text.
 Otherwise the message goes through foreman_session.py to
 ~/.cache/dcfs/foreman-N.session.json, the way every message between
 foremen travels (docs/rules/process/escalate-to-main.md); Main does not
@@ -74,6 +76,9 @@ def coordinator_name(state_path, efforts=None):
 
 
 MAIN = "main"
+# The exit status of wake_orchestrator.py for a failed message it has kept on
+# disk. Any other non-zero status says nothing about the message.
+WAKE_KEPT_EXIT = 4
 # The variables that name the calling foreman's own session.
 FOREMAN_ENV = ("DCFS_DISPATCHER", "DCFS_DISPATCHER_STATE")
 
@@ -103,10 +108,14 @@ def tell_main(args, environ, stderr):
         cmd + ["%s to Main: %s" % (sender, args.message)],
         env={k: v for k, v in environ.items() if k not in FOREMAN_ENV}
     ).returncode
-    if code:
+    if code == WAKE_KEPT_EXIT:
         print("tell: Main's inbox did not take the message (exit %d); it was "
               "kept and goes out with the next message to Main: say it in "
               "your turn text too" % code, file=stderr)
+    elif code:
+        print("tell: Main's inbox did not take the message (exit %d); it may "
+              "not have been kept: say it in your turn text" % code,
+              file=stderr)
     return code
 
 

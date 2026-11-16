@@ -1,0 +1,100 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=streamed --nocache_test_results //tools/agents:wake_orchestrator_test //tools/agents:tell_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-27
+exit: 3
+date: 2026-11-16T14:55:41Z
+---
+Starting local Bazel server (9.2.0) and connecting to it...
+... still trying to connect to local Bazel server (1113) after 10 seconds ...
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+E.F................
+======================================================================
+ERROR: test_a_failed_delivery_says_the_message_was_kept (__main__.TellTest.test_a_failed_delivery_says_the_message_was_kept)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 207, in test_a_failed_delivery_says_the_message_was_kept
+    {"WAKE_EXIT": str(tell.WAKE_KEPT_EXIT)}, "Main", "hi")
+                      ^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tell' has no attribute 'WAKE_KEPT_EXIT'
+
+======================================================================
+FAIL: test_a_failure_before_the_message_is_kept_does_not_say_kept (__main__.TellTest.test_a_failure_before_the_message_is_kept_does_not_say_kept)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 217, in test_a_failure_before_the_message_is_kept_does_not_say_kept
+    self.assertNotIn("was kept", err)
+AssertionError: 'was kept' unexpectedly found in "tell: Main's inbox did not take the message (exit 1); it was kept and goes out with the next message to Main: say it in your turn text too\n"
+
+----------------------------------------------------------------------
+Ran 19 tests in 1.467s
+
+FAILED (failures=1, errors=1)
+FAIL: //tools/agents:tell_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/tell_test/test.log)
+E........E............Ewake_orchestrator: claude-code send to 'Main' gave no WAKE-SENT (exit 1): login expired (1 notice(s) kept in /home/russ/Sources/dircachefs/lanes/lane-27/.review/tmp/tmp9m9mmnq3/sub/pending/orchestrator.jsonl for the next delivery)
+E............E...
+======================================================================
+ERROR: test_run_gives_up_on_a_child_that_outlives_the_timeout (__main__.RealRunnerTest.test_run_gives_up_on_a_child_that_outlives_the_timeout)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 508, in test_run_gives_up_on_a_child_that_outlives_the_timeout
+    with mock.patch.object(wake_orchestrator, "SEND_TIMEOUT", 0.2):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/unittest/mock.py", line 1467, in __enter__
+    original, local = self.get_original()
+                      ^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/unittest/mock.py", line 1437, in get_original
+    raise AttributeError(
+AttributeError: <module 'wake_orchestrator' from '/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py'> does not have the attribute 'SEND_TIMEOUT'
+
+======================================================================
+ERROR: test_a_send_that_hangs_is_a_failed_send_that_keeps_the_batch (__main__.WakeTest.test_a_send_that_hangs_is_a_failed_send_that_keeps_the_batch)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 438, in test_a_send_that_hangs_is_a_failed_send_that_keeps_the_batch
+    with mock.patch.object(wake_orchestrator, "SEND_TIMEOUT", 0.2):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/unittest/mock.py", line 1467, in __enter__
+    original, local = self.get_original()
+                      ^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/unittest/mock.py", line 1437, in get_original
+    raise AttributeError(
+AttributeError: <module 'wake_orchestrator' from '/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py'> does not have the attribute 'SEND_TIMEOUT'
+
+======================================================================
+ERROR: test_main_exits_nonzero_and_prints_error (__main__.WakeTest.test_main_exits_nonzero_and_prints_error)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 129, in test_main_exits_nonzero_and_prints_error
+    self.assertEqual(rc, wake_orchestrator.KEPT_EXIT)
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'wake_orchestrator' has no attribute 'KEPT_EXIT'
+
+======================================================================
+ERROR: test_main_keeps_what_the_orchestrator_switch_failed_to_send (__main__.WakeTest.test_main_keeps_what_the_orchestrator_switch_failed_to_send)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 409, in test_main_keeps_what_the_orchestrator_switch_failed_to_send
+    wake_orchestrator.KEPT_EXIT)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'wake_orchestrator' has no attribute 'KEPT_EXIT'
+
+======================================================================
+ERROR: test_the_kept_status_is_neither_failure_nor_usage (__main__.WakeTest.test_the_kept_status_is_neither_failure_nor_usage)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 416, in test_the_kept_status_is_neither_failure_nor_usage
+    self.assertNotIn(wake_orchestrator.KEPT_EXIT, (0, 1, 2))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'wake_orchestrator' has no attribute 'KEPT_EXIT'
+
+----------------------------------------------------------------------
+Ran 40 tests in 0.255s
+
+FAILED (errors=5)
+FAIL: //tools/agents:wake_orchestrator_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/wake_orchestrator_test/test.log)
+//tools/agents:tell_test                                                 FAILED in 3.0s
+  /home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/tell_test/test.log
+//tools/agents:wake_orchestrator_test                                    FAILED in 3.0s
+  /home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/wake_orchestrator_test/test.log
+
+Executed 2 out of 2 tests: 2 fail locally.
