@@ -338,17 +338,21 @@ reading. Not for writing code, nor for subtle protocol judgement.
    | Listing, census, grep-like survey | Flash low | Haiku low |
    | One narrow check (a doc against code, one directory) | Flash medium | Sonnet medium |
    | Verification of findings, an audit | Argon low or Flash high | Sonnet medium |
-   | Review needing judgement | Argon medium | Sonnet high, Opus high |
-   | Protocol, crash safety, a puzzling failure | not Gemini | Opus high or xhigh |
+   | Review needing judgement | Argon medium | Sonnet medium, Opus medium |
+   | Protocol, crash safety, a puzzling failure | not Gemini | Opus medium |
 
    Start a job one notch lower than seems needed and raise it only when
    the answer comes back shallow. The orchestrator's own effort is the
    session's, which russ sets.
-   Reviewers (russ, 2026-10-18: "Ok to your recommendation. Feel free to
-   change the reviewer default now."; the recommendation was the
-   orchestrator's): Opus high by default, xhigh only for protocol,
-   crash-safety and identity steps or after a shallow high review, until
-   data says otherwise.
+   No job runs above medium until a modern screen of that model in that
+   role shows the higher effort is warranted, and screens go cheapest
+   first: the lowest effort first, a level up only after a fail, and the
+   chain carries the lowest level that passed (russ, 2026-11-16: "Any
+   models that are set to 'high' effort and have not completed our
+   modern screens indicating that 'high' is warranted, have Knuth them
+   to medium effort. Make sure Knuth screens at lowest effort first, then
+   moves upwards. Again, 'cheapest first'."). This replaces the
+   reviewer default of 2026-10-18, Opus high and xhigh for protocol steps.
 7. Gemini has no network: a prompt that asks about style tells it to read
    the pinned Google guides in `bazel-bin/third_party/google_styleguide/`
    (`cpp.md`, `python.md`, `shell.md`, `markdown.md`; build them with
