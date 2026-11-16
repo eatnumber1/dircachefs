@@ -12,8 +12,8 @@ queued more refreshes, foremen's ledger add at run exit, lane-state,
 coordinator's turn log in full, twice: once in `turn_logs` and once in
 `admission_funding.read_episodes`, each parsing every line as JSON. The
 outage's 12 to 22 minutes were that work on a loaded host, with refreshes
-queued one after another; Main 539 reported a load of 16 to 31 on 8 cores
-after the pause lifted.
+queued one after another. Main reported (message 539, 2026-11-16) a load
+of 16 to 31 on 8 cores after the pause lifted; no capture of it was kept.
 
 ## The fix
 
@@ -40,10 +40,10 @@ after the pause lifted.
 `measure_reads.py`, beside this note, runs both readers on the real logs:
 in full, as the measure did before, then through an empty cache and a warm
 one. Erlang (foreman-20) decided on 2026-11-16 that it stays a one-off
-beside the note rather than a tool under
-`tools/agents/` with a Bazel target: it measures this host's logs once, for
-this note, and nothing runs it again; the readers it times are tested in
-`admission_test`'s `TurnLogOffsetTest`. On 2026-11-16 at 04:52 PST:
+beside the note rather than a tool under `tools/agents/` with a Bazel
+target: it measures this host's logs once, for this note, and nothing runs
+it again; the readers it times are tested in `admission_test`'s
+`TurnLogOffsetTest`. On 2026-11-16 at 04:52 PST:
 
 ```capture=docs/plan/notes/f1000-turn-log-offsets/captures/measure-reads.log
 turn logs: 23, 763 MB

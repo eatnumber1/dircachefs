@@ -323,7 +323,8 @@ def _save_turn_cache(cache, inode, offset, events):
                                    "events": events})
     except OSError:
         # The events read this time are still returned; the next read
-        # reads the log again from the old offset.
+        # starts where the cache file still points (the log's start if it
+        # has no usable offset).
         pass
 
 

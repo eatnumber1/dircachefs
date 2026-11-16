@@ -1617,13 +1617,14 @@ stamps step back by up to 262 s in the transcripts measured
 so the bisection aims an hour before the span.
 The coordinators' turn logs are read the same way (F1000,
 `docs/plan/notes/f1000-turn-log-offsets.md`). In `turn_log_offsets/` beside
-`--out`, one file per log keeps its inode, the offset after its last whole
-line and the few fields `turn_logs` and `read_episodes` use of each event
-before it (`read_turn_log`); a new inode or a shorter file is read again from
-its start, and a log cut short while it is read ends the read at its new end.
-The dashboard refresh reads what grew into these files and `main_transcript_offsets.json` before it takes
-the dashboard lock (`admission.read_ahead`), so its measure under the lock
-reads only what grew since.
+`--out`, one file per log keeps its inode, the offset after its last whole line
+and the few fields `turn_logs` and `read_episodes` use of each event before it
+(`read_turn_log`); a new inode or a shorter file is read again from its start,
+and a log cut short while it is read ends the read at its new end. The
+dashboard refresh reads what grew into these files and
+`main_transcript_offsets.json` before it takes the dashboard lock
+(`admission.read_ahead`), so its measure under the lock reads only what grew
+since.
 The models are `formal/admission_chain_reference.tla` and
 `formal/admission_dependency_reference.tla`
 (`formal/README-admission-quota-reference.md`).
