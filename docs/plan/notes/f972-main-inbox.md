@@ -35,8 +35,11 @@ machine names the route `claude-code Dircachefs Main`. A headless
   is asking without reading a turn log.
 - The switch route keeps a failed message in `pending/` like the dispatcher
   routes do, under the same lock. Earlier kept messages go out first, in
-  order. tell.py exits non-zero and says the message was kept, so the sender
-  also puts it in its turn text.
+  order. tell.py exits non-zero; it says the message was kept only when
+  the wake exits 4 (the file was written), and otherwise that it may not
+  have been, so the sender also puts it in its turn text. A send is
+  bounded by 90 s (deferred_launch.py NOTIFY_TIMEOUT); a timeout keeps the
+  batch.
 - The deferred sweep's line for a record with no owner goes through the same
   path instead of stderr.
 - Delivery is at least once. A wake that dies after SendMessage and before it
