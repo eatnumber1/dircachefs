@@ -1615,8 +1615,9 @@ found by bisection over the timestamps, never from the start of the file. The
 stamps step back by up to 262 s in the transcripts measured
 (`docs/plan/notes/f978-main-transcript-offsets/captures/transcript-inversions.log`),
 so the bisection aims an hour before the span.
-The coordinators' turn logs are read the same way (F1000: 50 to 114 MB each
-on 2026-11-16, read whole at every refresh under the dashboard lock). In
+The coordinators' turn logs are read the same way (F1000: up to 109 MB
+(foreman-11) on 2026-11-16, read whole at every refresh under the dashboard
+lock). In
 `turn_log_offsets/` beside `--out`, one file per log keeps its inode, the
 offset after its last whole line and the few fields `turn_logs` and
 `read_episodes` use of each event before it (`read_turn_log`); a new inode or

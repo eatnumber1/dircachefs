@@ -861,12 +861,11 @@ def read_ahead(sessions, main_transcripts, out, now):
                     os.path.join(directory, TURN_LOG_OFFSETS))
             except OSError:
                 pass
-    if main_transcripts:
-        try:
-            funding.read_main(main_transcripts, now - MEASURE_SPAN, now,
-                              state=os.path.join(directory, MAIN_OFFSETS))
-        except OSError:
-            pass
+    try:
+        funding.read_main(main_transcripts, now - MEASURE_SPAN, now,
+                          state=os.path.join(directory, MAIN_OFFSETS))
+    except OSError:
+        pass
 
 
 def claude_turn_events(logged, since):

@@ -24,7 +24,9 @@ after the pause lifted.
   with its stamp and tokens or usage, and the stamp of any other event. The
   text is dropped. Both readers take events from it. A last line not yet
   ended is read but not kept, as before. A log cut short while it is read
-  ends the read at its new end (Hamming r1).
+  ends the read at its new end (Hamming r1). Without that stop the read
+  never ends, and the test that cuts the log runs into its timeout:
+  `docs/plan/notes/f1000-turn-log-offsets/captures/r3-cut-mutation-red.log`.
 - The dashboard refresh calls `admission.read_ahead` before it takes the
   lock. It reads what grew in every turn log and in Main's transcripts into
   the caches. The measure under the lock then reads only the few seconds of

@@ -332,8 +332,9 @@ def read_turn_log(path, cache_dir=None, fstat=os.fstat):
     transcripts: the cache keeps its inode, the offset after its last
     whole line and the events before it; a new inode or a shorter file is
     read again from its start. A last line not yet ended is read but not
-    kept, and read again next time. `fstat` stats the open log (a test
-    cuts the log there). A log that cannot be opened raises OSError."""
+    kept, and read again next time. `fstat` gives the open log's inode and
+    size; the read stops at that size or at the file's end, whichever comes
+    first. A log that cannot be opened raises OSError."""
     cache = (os.path.join(cache_dir, os.path.basename(path) + ".json")
              if cache_dir else None)
     saved = _load_turn_cache(cache) if cache else {}
