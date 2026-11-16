@@ -19,9 +19,11 @@ CLAUDE_WEEK = "Claude week"
 GEMINI_WEEK = "Gemini week"
 AGY_CLAUDE_WEEK = "agy Claude/GPT week"
 GO_WEEK = "OpenCode Go week"
-# In the order of dashboard_lanes.POOL_ORDER and pools.toml, Go last. Each is
-# a pool of the usage meters with its own weekly figure, so each is converted
-# on its own.
+# In the order of dashboard_lanes.POOL_ORDER, with the Argon week after the
+# Gemini week, as in pools.toml, and Go last. POOL_ORDER no longer lists the
+# Argon week; it holds Argon rows from before ARGON_IN_GEMINI_SINCE. Each is a
+# pool of the usage meters with its own weekly figure, so each is converted on
+# its own.
 POOLS = (CLAUDE_WEEK, GEMINI_WEEK, lanes.ARGON_WEEK, AGY_CLAUDE_WEEK,
          GO_WEEK)
 

@@ -1031,7 +1031,7 @@ def read_console_balance(env, runner):
 # five-hour window, agy's Argon week), so its kept row is dropped.
 CLAUDE_WINDOWS = ("Claude session", "Claude week")
 AGY_WINDOWS = ("Gemini week", "Gemini five-hour", "agy Claude/GPT week",
-               "agy Claude/GPT five-hour", "Gemini 4 Argon week")
+               "agy Claude/GPT five-hour", ARGON_WEEK)
 
 
 def drop_unreported(by_pool, windows, rows):
