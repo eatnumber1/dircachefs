@@ -1,0 +1,2 @@
+2026-11-16	F554	2	dcfs-reviewer/claude-opus-5-5/high	blocker	correctness	docs/rules/style/kernel-citation-form.md	tools/repo_shape.py	a kernel line citation passed when a QEMU-pinned citation followed it on its line or the next; the version read now stops at the next kernel path	checked	fixed dfc7a7276
+2026-11-16	F554	2	dcfs-reviewer/claude-opus-5-5/high	blocker	docs	docs/rules/style/cite-by-symbol.md	docs/rules/style/kernel-citation-form.md	the QEMU exception was only in the code; the rule, item 2 and the hint state it	no	fixed dfc7a7276
