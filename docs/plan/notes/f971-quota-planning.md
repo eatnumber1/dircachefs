@@ -101,12 +101,14 @@ is open; a free pool's episode ends when a sweep sees fewer jobs on it
 than the sweep before, even with one still running (Hamming's Opus seat
 f971d; a job that starts and ends between two sweeps, or ends as another
 starts, is not seen; captures `count-*.log`).
-Main ruled on the two gaps Hamming's Opus seat f971a raised (Main 521). A
-waiting turn is not told of (Main 514 named it; Erlang's proposal stands:
-its coordinator could not run it, and the session sweep asks admission
-again after each refresh). The line for a record with no owner goes to the
-sweep's stderr only until F972 lands, and then to Main's inbox (F972's
-done condition says so).
+Main ruled on the two gaps Hamming's Opus seat f971a raised in Main 526,
+answering Erlang's report after message 521 (Main asked that the ruling be
+cited as Main 521; the one-screen limit's chained-pool scope, asked in the
+same report, is still open). A waiting turn is not told of (Main 514 named
+it; Erlang's proposal stands: its coordinator could not run it, and the
+session sweep asks admission again after each refresh). The line for a
+record with no owner goes to the sweep's stderr only until F972 lands, and
+then to Main's inbox (F972's done condition says so).
 
 ## Queued after F971 and F972
 
