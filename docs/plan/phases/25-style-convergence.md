@@ -1493,6 +1493,68 @@ Interacts with 25.28c (the interval clock), 25.28d (a failed fsync poisons
 the cache) and 25.28e (O_SYNC and O_DSYNC opens). Ordering: after 25.28b
 merges.
 
+## 25.28g Spin-ups are modelled (russ, 2026-11-16)
+
+russ, 2026-11-16: "I realized that an atime update that triggers a dirty
+writeback will spin up the drive after having only accessed metadata, which
+is not the intent with dircachefs. I understand that to behave like the
+backing we need to do it if atime is enabled, so fine (we should document
+this surprise and recommend using noatime, but we _should_ still support
+filesystems that have atime or relatime). However this surprising case
+should have come up sooner. I think the thing we're missing is a formal
+model of spinups."
+
+The model checks the promises of README's opening paragraphs, its "reads
+nothing from the backing disk" paragraph and its limitations, and of
+`docs/design.md`'s "Keep spun-down disks asleep for metadata work" and "One
+spin-up per directory". It adds a device to the protocol model in
+`formal/`: the device is spun or idle, an idle timeout may idle it when no
+I/O is in flight, and any backing I/O while it is idle is a spin-up. Backing
+I/O is a backing syscall that misses the kernel's page, inode or dentry
+caches, the kernel's writeback of a dirty inode or page, the backing's
+journal commit while something is dirty, dcfs's sync point steps (an fsync,
+a syncfs) and recovery's re-reads. The cache database's I/O is on the SSD
+and never counts. The kernel's writeback is the event 25.28f's model calls
+KernelWriteback; the two merge when both land.
+
+The four questions:
+
+1. With noatime, does a workload of only metadata requests that dcfs
+   answers from its cache (lookup, getattr, readdir, readdirplus, readlink,
+   getxattr, listxattr, access on cached entries), dcfs's own sync points
+   and timers included, cause no spin-up?
+2. With atime or relatime, a witness: a read of a file served from the page
+   cache dirties the backing inode's atime, and the kernel's writeback then
+   spins the device up. Does any request dcfs answers from its cache, with
+   no file read, update a backing atime (a directory's on readdir, a
+   symlink's on readlink)? Which kernel symbol decides it?
+3. One spin-up per directory: does the first listing spin the device up at
+   most once, and later cached requests in it never?
+4. After a power loss, what bounds the spin-ups of recovery's re-reads, in
+   terms of the rows it must re-check?
+
+And a design question for russ, not decided here: today an atime mark
+committed at normal durability can be lost to a power loss while the
+backing keeps the new atime (25.28f's AtimeMarkDropped). russ asked: "maybe
+we should set atime as unknown on a read instead?" The model has that
+alternative as a model constant and compares both designs on spin-ups (a
+getattr after a read; after a power loss) and on staleness (no clean row
+behind the backing's atime after a power loss).
+
+Follow-ups the model drives:
+
+- README.md's limitations: on a backing mounted with atime or relatime,
+  reading a file, even from the page cache, can spin the disk up later
+  through the kernel's writeback of its atime; recommend noatime (this
+  step's last commit).
+- Whatever the model finds against the promises: each finding becomes a
+  followups row with its trace, and the code or the docs change in a step
+  of its own, test first.
+- The atime design (unknown on read, or the mark as today), once russ
+  chooses: `docs/design.md`, "Access times", the code and the model.
+
+Owner: dcfs-protocol.
+
 ## 25.28c An idle daemon reaches its sync point: a one-shot timer, modelled (russ, 2026-10-17; after 25.28b)
 
 25.28 built the "periodic" checkpoint as a clock check on request arrival,
