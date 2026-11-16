@@ -585,6 +585,20 @@ class ReadReviewTest(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertTrue(self.read(line).refused)
 
+    def test_a_label_before_a_place_is_a_grade(self):
+        # The prompts ask "blocking or non-blocking"; a label in capitals
+        # before the file it names is a grade, not a file.
+        for line in ("BLOCKING | a.py:3 | x", "Non-blocking | a.py:3 | x",
+                     "NON-BLOCKING | a.py:3 | x", "P1 | a.py:3 | x",
+                     "SEV2 | docs/b.md | x"):
+            with self.subTest(line=line):
+                self.assertTrue(self.read(line).refused)
+
+    def test_a_name_in_capitals_before_text_is_a_file(self):
+        review = self.read("LICENSE | no year | add it")
+        self.assertFalse(review.refused)
+        self.assertEqual(review.findings, [("LICENSE", "no year", "add it")])
+
     def test_an_indented_verdict_after_a_finding_refuses(self):
         review = self.read("a.py:3 | no timeout | add one",
                            "  VERDICT: FIX")
