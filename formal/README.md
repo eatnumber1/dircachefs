@@ -811,11 +811,18 @@ bugs `sync_file_row_on_dir_fsync`, `sync_written_row_on_commit`,
 condition is for.
 
 A row of F for a mutation (`"mut"`) may stand for F's create (born
-dirty, step 23.11), and an fsync of F persists F's attributes, not D's
-entry naming F. So `ClearDirty` takes F's `"mut"` row out (or makes it
-atime-only) only when F's name is durable too (`FNameDurable`): a step
-that persists D's entries succeeded at this point, or D's row was not in
-`BeginSync`'s snapshot (`ddirty`), so D's entries were durable before.
+dirty, step 23.11), and an fsync of F persists F's attributes but need
+not persist D's entry naming F: fsync(2) promises the entry only with
+D's fsync, and the model takes no such promise from any regime (btrfs's
+fsync of F does keep it: a new inode is set to full sync,
+`btrfs_set_inode_full_sync` in `btrfs_create_new_inode`,
+`fs/btrfs/inode.c:6533`, so its fsync copies F's `INODE_REF` items into
+the log, `copy_inode_items_to_log`, `fs/btrfs/tree-log.c:6321`, and
+replay's `add_inode_ref`, `:1566`, restores the entry; Linux v6.18). So
+`ClearDirty` takes F's `"mut"` row out (or makes it atime-only) only
+when F's name is durable too (`FNameDurable`): a step that persists D's
+entries succeeded at this point, or D's row was not in `BeginSync`'s
+snapshot (`ddirty`), so D's entries were durable before.
 `ClearOnlyAfterSync` and `ClearedMeansSynced` check F's name
 (`FNamePartF`) with F's attributes. `known_bugs/sync_born_row_on_file_fsync`
 clears the row on F's fsync alone and violates `CrashSafe`: after F's

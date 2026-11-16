@@ -321,10 +321,11 @@ SyncTrustsClock(r) == FALSE
 \* that persists D's entries succeeded, or D's row was not in BeginSync's
 \* snapshot (`ddirty`), so D's entry naming F was durable before it. A
 \* row of F for a mutation ("mut") may stand for F's create (born dirty,
-\* step 23.11), and an fsync of F does not persist D's entry naming F
+\* step 23.11), and an fsync of F need not persist D's entry naming F
 \* (ForceKinds; ext4 makes no promise of it, and the model takes none of
-\* any regime): the row stays "mut" until F's name is durable too, or a
-\* power loss could keep the cleared row and lose F (BornDirty).
+\* any regime, though btrfs keeps it): the row stays "mut" until F's name
+\* is durable too, or a power loss could keep the cleared row and lose F
+\* (BornDirty).
 \* known_bugs/sync_born_row_on_file_fsync overrides it with TRUE.
 FNameDurable(r, done) == CoversD(done) \/ ~r.ddirty
 

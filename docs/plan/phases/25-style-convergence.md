@@ -1421,9 +1421,11 @@ the benchmark checks its cost, and the result goes in a note under
     until that file is made durable by its own `fsync` (or a client's), or by
     a SYNCFS. A born-dirty row of that file (one set by its create since the
     row was last cleared) also waits until the entry of its parent naming it
-    is durable: a file's `fsync` does not persist its parent's entry, so
-    clearing on it alone could keep a clean row for a file a power loss
-    drops (the model's `FNameDurable`; known bug
+    is durable: a file's `fsync` need not persist its parent's entry
+    (`fsync(2)` promises the entry only with the directory's `fsync`, and
+    the model takes no such promise from any regime, though btrfs keeps
+    it), so clearing on it alone could keep a clean row for a file a power
+    loss drops (the model's `FNameDurable`; known bug
     `sync_born_row_on_file_fsync`).
 
   If either ioctl fails, every mark stays. Arm A has the same regular-file
