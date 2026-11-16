@@ -2319,7 +2319,7 @@ class NextTest(Repo):
             stdout=out, stderr=err)
         return code, out.getvalue(), err.getvalue()
 
-    def next(self, rev=None):
+    def next_lines(self, rev=None):
         code, out, err = self.run_next(rev or "HEAD")
         self.assertEqual((code, err), (0, ""))
         return out.splitlines()
@@ -2330,7 +2330,7 @@ class NextTest(Repo):
                       verdict=verdict, round_number=round_number)
 
     def test_no_seat_has_reviewed_so_both_are_sent(self):
-        self.assertEqual(self.next(), [
+        self.assertEqual(self.next_lines(), [
             "SEND dcfs-reviewer", "SEND dcfs-style-reviewer"])
 
     def test_done_seats_do_not_say_may_merge_when_land_would_refuse(self):
@@ -2341,7 +2341,7 @@ class NextTest(Repo):
                       verdict="MERGE", round_number="1")
         self.say(STYLE, "MERGE")
 
-        lines = self.next()
+        lines = self.next_lines()
 
         self.assertEqual(lines[:2], [
             "DONE dcfs-reviewer", "DONE dcfs-style-reviewer"])
@@ -2351,7 +2351,7 @@ class NextTest(Repo):
     def test_a_merge_on_an_older_tree_is_held_for_a_seat_not_yet_seen(self):
         self.say(REVIEWER, "MERGE", self.first)
 
-        self.assertEqual(self.next(), [
+        self.assertEqual(self.next_lines(), [
             "HOLD dcfs-reviewer: MERGE on %s, waits for "
             "dcfs-style-reviewer" % self.first[:12],
             "SEND dcfs-style-reviewer"])
@@ -2360,21 +2360,21 @@ class NextTest(Repo):
         self.say(REVIEWER, "MERGE", self.first)
         self.say(STYLE, "MERGE", self.first)
 
-        self.assertEqual(self.next(), [
+        self.assertEqual(self.next_lines(), [
             "SEND dcfs-reviewer", "SEND dcfs-style-reviewer"])
 
     def test_a_merge_on_the_tip_is_done_and_the_older_one_is_sent(self):
         self.say(REVIEWER, "MERGE")
         self.say(STYLE, "MERGE", self.first)
 
-        self.assertEqual(self.next(), [
+        self.assertEqual(self.next_lines(), [
             "DONE dcfs-reviewer", "SEND dcfs-style-reviewer"])
 
     def test_a_fix_on_the_tip_waits_for_the_author_and_holds_the_merge(self):
         self.say(REVIEWER, "FIX")
         self.say(STYLE, "MERGE", self.first)
 
-        self.assertEqual(self.next(), [
+        self.assertEqual(self.next_lines(), [
             "FIX dcfs-reviewer: author fixes first",
             "HOLD dcfs-style-reviewer: MERGE on %s, waits for "
             "dcfs-reviewer" % self.first[:12]])
@@ -2383,7 +2383,7 @@ class NextTest(Repo):
         self.say(REVIEWER, "FIX", self.first)
         self.say(STYLE, "MERGE", self.first)
 
-        self.assertEqual(self.next(), [
+        self.assertEqual(self.next_lines(), [
             "SEND dcfs-reviewer",
             "HOLD dcfs-style-reviewer: MERGE on %s, waits for "
             "dcfs-reviewer" % self.first[:12]])
@@ -2392,14 +2392,14 @@ class NextTest(Repo):
         self.say(REVIEWER, "BLOCK", self.first)
         self.say(STYLE, "MERGE")
 
-        self.assertEqual(self.next(), [
+        self.assertEqual(self.next_lines(), [
             "SEND dcfs-reviewer", "DONE dcfs-style-reviewer"])
 
     def test_every_seat_done_may_merge(self):
         self.say(REVIEWER, "MERGE")
         self.say(STYLE, "MERGE")
 
-        self.assertEqual(self.next(), [
+        self.assertEqual(self.next_lines(), [
             "DONE dcfs-reviewer", "DONE dcfs-style-reviewer", "MAY MERGE"])
 
     def test_the_latest_round_of_a_seat_decides(self):
@@ -2407,7 +2407,7 @@ class NextTest(Repo):
         self.say(REVIEWER, "MERGE", self.first, "2")
         self.say(STYLE, "MERGE")
 
-        self.assertEqual(self.next(), [
+        self.assertEqual(self.next_lines(), [
             "SEND dcfs-reviewer", "DONE dcfs-style-reviewer"])
 
     def test_the_latest_commit_with_a_verdict_decides(self):
@@ -2415,7 +2415,7 @@ class NextTest(Repo):
         self.say(REVIEWER, "FIX")
         self.say(STYLE, "MERGE")
 
-        self.assertEqual(self.next(), [
+        self.assertEqual(self.next_lines(), [
             "FIX dcfs-reviewer: author fixes first",
             "DONE dcfs-style-reviewer"])
 
@@ -2425,7 +2425,7 @@ class NextTest(Repo):
         self.recorded(commit_id=self.first, role="dcfs-fact-checker",
                       model=SONNET, verdict="MERGE")
 
-        self.assertEqual(self.next(), [
+        self.assertEqual(self.next_lines(), [
             "DONE dcfs-reviewer", "DONE dcfs-style-reviewer",
             "SEND dcfs-fact-checker"])
 
@@ -2436,7 +2436,7 @@ class NextTest(Repo):
                       model=SONNET, verdict="MERGE")
         git(self.repo, "checkout", "-q", "step")
 
-        self.assertEqual(self.next(), [
+        self.assertEqual(self.next_lines(), [
             "SEND dcfs-reviewer", "SEND dcfs-style-reviewer"])
 
     def test_an_unreadable_record_is_no_answer_not_a_send(self):
@@ -2473,7 +2473,7 @@ class NextTest(Repo):
         self.run_main(["record", "--repo", self.repo, "--main", "main",
                        "--commit", rebased, "--rebased-from", self.second])
 
-        self.assertEqual(self.next(), [
+        self.assertEqual(self.next_lines(), [
             "DONE dcfs-reviewer", "DONE dcfs-style-reviewer", "MAY MERGE"])
 
     def test_a_mechanical_carry_is_current_for_every_seat(self):
@@ -2484,7 +2484,7 @@ class NextTest(Repo):
         git(self.repo, "checkout", "-q", "step")
         git(self.repo, "rebase", "-q", "main")
 
-        self.assertEqual(self.next(), [
+        self.assertEqual(self.next_lines(), [
             "DONE dcfs-reviewer", "DONE dcfs-style-reviewer", "MAY MERGE"])
 
     def test_an_unreadable_record_is_no_answer(self):

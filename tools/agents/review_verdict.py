@@ -1270,15 +1270,17 @@ def cmd_show(args, environ, stdout, stderr):
 SEND = "SEND"
 HOLD = "HOLD"
 DONE = "DONE"
-FIX_FIRST = "FIX"
+FIX = "FIX"
 MAY_MERGE = "MAY MERGE"
 NO_MERGE = "NO MERGE: "
 
 
 def seat_verdicts(repo, directory, tip, main):
-    """Maps each role to (a commit, its latest verdict's entry) over the
-    commits main..tip: the latest verdict is the highest round on the latest
-    commit whose tree has one for the role."""
+    """Maps each role to its latest verdict over main..tip.
+
+    The value is (a commit, the entry): the latest verdict is the highest
+    round on the latest commit whose tree has one for the role.
+    """
     status, out = git(repo, "rev-list", "--topo-order", "%s..%s" % (
         main, tip))
     if status != 0:
@@ -1295,13 +1297,15 @@ def seat_verdicts(repo, directory, tip, main):
 
 
 def seat_states(repo, directory, tip, main):
-    """([(role, state, the commit its latest verdict is on, or None)] for
-    each seat, in ROLES order; the second element is the roles awaiting a
-    first look or a fix). The states: DONE (a passing verdict on the
-    tip's tree, or carried to it), FIX (a failing one on it), SEND (none,
-    or a failing one on an older tree), HOLD (a passing one on an older
-    tree, sent again only when no other seat awaits a first look or a
-    fix)."""
+    """Returns the state of each review seat for `tip`.
+
+    The result is ([(role, state, the commit its latest verdict is on, or
+    None)] for each seat in ROLES order, the roles awaiting a first look or
+    a fix). The states: DONE (a passing verdict on the tip's tree, or
+    carried to it), FIX (a failing one on it), SEND (none, or a failing one
+    on an older tree), HOLD (a passing one on an older tree, sent again
+    only when no other seat awaits a first look or a fix).
+    """
     latest = seat_verdicts(repo, directory, tip, main)
     tree = resolve(repo, tip, "tree")
     carried = False
@@ -1328,13 +1332,13 @@ def seat_states(repo, directory, tip, main):
             if entry["verdict"] in PASSING:
                 states.append((role, DONE if current else HOLD, commit))
             else:
-                states.append((role, FIX_FIRST if current else SEND, commit))
+                states.append((role, FIX if current else SEND, commit))
 
     # A seat on an older MERGE waits while another seat has yet to look at
     # anything or the author has yet to fix; once none does, each gets its
     # one round on the tip.
     waiting = [role for role, state, _ in states
-               if state in (SEND, FIX_FIRST)]
+               if state in (SEND, FIX)]
     return [(role, SEND if state == HOLD and not waiting else state, commit)
             for role, state, commit in states], waiting
 
@@ -1357,7 +1361,7 @@ def cmd_next(args, environ, stdout, stderr):
         if state == HOLD:
             lines.append("HOLD %s: MERGE on %s, waits for %s" % (
                 role, commit[:12], ", ".join(waiting)))
-        elif state == FIX_FIRST:
+        elif state == FIX:
             lines.append("FIX %s: author fixes first" % role)
         else:
             lines.append("%s %s" % (state, role))
@@ -1558,14 +1562,14 @@ def main(argv, environ=None, stdout=sys.stdout, stderr=sys.stderr,
                       help="the chain entry the run uses")
     show = commands.add_parser("show", help="what land makes of a commit")
     show.add_argument("--commit", required=True, help="a commit or ref")
-    following = commands.add_parser(
+    next_seats = commands.add_parser(
         "next", help="which review seats to send a tip to, and which to hold")
-    following.add_argument("--commit", required=True,
+    next_seats.add_argument("--commit", required=True,
                            help="the tip: a commit or ref")
-    for command in (record, run, note, show, following):
+    for command in (record, run, note, show, next_seats):
         command.add_argument("--repo", default=None,
                              help="the checkout (default: the current one)")
-    for command in (record, run, show, following):
+    for command in (record, run, show, next_seats):
         command.add_argument("--main", default=DEFAULT_MAIN,
                              help="the branch the step merges into "
                              "(default: %s)" % DEFAULT_MAIN)
