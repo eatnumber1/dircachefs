@@ -579,10 +579,10 @@ daemon starts:
 	# frame is 4120 bytes after the 32-byte header), for the mixed runs.
 	# Gated on the kernel command-line word dcfs_walframes=1 (run-qemu.sh
 	# turns DCFS_WALFRAMES=1 into it), off by default: the stat(2) below
-	# warms the WAL's metadata pages in the page cache, and the VFS meter
-	# (test/qemu/cost_bpf.c:vfs_add) counts those warmed reads, so an
-	# un-gated print would move the counted read bytes it is meant to
-	# measure.
+	# warms the WAL's metadata pages in the page cache, and the bio meter
+	# (test/qemu/cost_bpf.c:on_bio_queue) then no longer sees the daemon's
+	# recovery-open metadata reads, so an un-gated print would lower
+	# dcfs_read_bytes by 65536.
 	case " $(cat /proc/cmdline) " in *" dcfs_walframes=1 "*)
 		[ -n "${MIXED_SEQ:-}" ] && [ -f "$CACHE_DIR/dcfs.db-wal" ] && \
 			wf_s=$(stat -c %s "$CACHE_DIR/dcfs.db-wal") && \
