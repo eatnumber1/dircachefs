@@ -108,6 +108,20 @@ class DrawsTest(unittest.TestCase):
         self.assertEqual([d.get("coordinator") for d in draws],
                          ["knuth", None])
 
+    def test_an_argon_run_draws_the_pool_of_its_start(self):
+        # agy billed Argon in its own week until F536 (2026-11-05), then in
+        # Gemini Models (Main 546); a run is dated by its start, as a
+        # ledger row by its dispatch.
+        run(self.root, "before", [session("gemini-4-argon-high", 300)],
+            99, 100)
+        run(self.root, "after", [session("gemini-4-argon-high", 200)], 1, 2)
+
+        draws = pool_draws.draws(self.root, NOW, hours=200)
+
+        self.assertEqual({d["run"]: d["pool"] for d in draws},
+                         {"before": "Gemini 4 Argon week",
+                          "after": "Gemini week"})
+
     def test_a_claude_session_draws_the_claude_pool(self):
         run(self.root, "3.1",
             [session("claude-opus-5-5", 90, cost_usd=1.0,
