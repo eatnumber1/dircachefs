@@ -1620,7 +1620,8 @@ on 2026-11-16, read whole at every refresh under the dashboard lock). In
 `turn_log_offsets/` beside `--out`, one file per log keeps its inode, the
 offset after its last whole line and the few fields `turn_logs` and
 `read_episodes` use of each event before it (`read_turn_log`); a new inode or
-a shorter file is read again from its start. The dashboard refresh reads
+a shorter file is read again from its start, and a log cut short while it is
+read ends the read at its new end. The dashboard refresh reads
 what grew into these files and `main_transcript_offsets.json` before it takes
 the dashboard lock (`admission.read_ahead`), so its measure under the lock
 reads only what grew since.

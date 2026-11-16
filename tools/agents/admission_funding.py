@@ -253,14 +253,76 @@ def _turn_event(event):
         return event
     if kind == "step_finish":
         part = event.get("part")
-        if isinstance(part, dict):
-            part = {"tokens": part["tokens"]} if "tokens" in part else {}
+        if isinstance(part, dict) and "tokens" in part:
+            part = {"tokens": part["tokens"]}
+        else:
+            part = {}
         return {"type": kind, "timestamp": stamp, "part": part}
     if kind == "result":
         return {"type": kind, "timestamp": stamp, "usage": event.get("usage")}
     if kind == "step_start" or reservations.points(stamp):
         return {"type": kind, "timestamp": stamp}
     return None
+
+
+def _load_turn_cache(cache):
+    """The saved {inode, offset, events} of one turn log, or {} when there
+    is none or it is not one."""
+    try:
+        with open(cache, encoding="utf-8") as stream:
+            saved = json.load(stream)
+    except (OSError, ValueError):
+        return {}
+    return saved if isinstance(saved, dict) else {}
+
+
+def _cached_start(saved, info):
+    """(offset, events) to read on from: the saved ones when they fit the
+    log `info` describes, else (0, []) to read it from its start."""
+    offset, events = saved.get("offset"), saved.get("events")
+    if (saved.get("inode") == info.st_ino
+            and isinstance(offset, int) and not isinstance(offset, bool)
+            and 0 <= offset <= info.st_size
+            and isinstance(events, list)
+            and all(isinstance(event, dict) for event in events)):
+        return offset, events
+    return 0, []
+
+
+def _read_turn_lines(stream, start, size, events):
+    """Reads `stream` from `start` up to `size` or its end, whichever comes
+    first (a log cut short meanwhile ends the read). Appends the used part
+    of each whole line to `events`; returns (offset after the last whole
+    line, the used part of a last line not yet ended)."""
+    stream.seek(start)
+    done = start
+    tail = []
+    while stream.tell() < size:
+        line = stream.readline()
+        if not line:
+            break
+        whole = line.endswith(b"\n")
+        if whole:
+            done = stream.tell()
+        try:
+            event = json.loads(line.decode("utf-8", errors="replace"))
+        except ValueError:
+            continue
+        kept = _turn_event(event) if isinstance(event, dict) else None
+        if kept is not None:
+            (events if whole else tail).append(kept)
+    return done, tail
+
+
+def _save_turn_cache(cache, inode, offset, events):
+    """Replaces the cache file whole; a failure leaves the next read to
+    read the log again."""
+    try:
+        os.makedirs(os.path.dirname(cache), exist_ok=True)
+        reservations.write(cache, {"inode": inode, "offset": offset,
+                                   "events": events})
+    except OSError:
+        pass  # The next read reads it again; the events stand.
 
 
 def read_turn_log(path, cache_dir=None):
@@ -274,47 +336,15 @@ def read_turn_log(path, cache_dir=None):
     OSError."""
     cache = (os.path.join(cache_dir, os.path.basename(path) + ".json")
              if cache_dir else None)
-    saved = {}
-    if cache:
-        try:
-            with open(cache, encoding="utf-8") as stream:
-                saved = json.load(stream)
-        except (OSError, ValueError):
-            saved = {}
-    if not isinstance(saved, dict):
-        saved = {}
+    saved = _load_turn_cache(cache) if cache else {}
+
     with open(path, "rb") as stream:
         info = os.fstat(stream.fileno())
-        if (saved.get("inode") == info.st_ino
-                and isinstance(saved.get("offset"), int)
-                and not isinstance(saved["offset"], bool)
-                and 0 <= saved["offset"] <= info.st_size
-                and isinstance(saved.get("events"), list)):
-            start, events = saved["offset"], saved["events"]
-        else:
-            start, events = 0, []
-        stream.seek(start)
-        done = start
-        tail = []
-        while stream.tell() < info.st_size:
-            line = stream.readline()
-            whole = line.endswith(b"\n")
-            if whole:
-                done = stream.tell()
-            try:
-                event = json.loads(line.decode("utf-8", errors="replace"))
-            except ValueError:
-                continue
-            kept = _turn_event(event) if isinstance(event, dict) else None
-            if kept is not None:
-                (events if whole else tail).append(kept)
+        start, events = _cached_start(saved, info)
+        done, tail = _read_turn_lines(stream, start, info.st_size, events)
+
     if cache and (done != start or saved.get("offset") != done):
-        try:
-            os.makedirs(cache_dir, exist_ok=True)
-            reservations.write(cache, {"inode": info.st_ino, "offset": done,
-                                       "events": events})
-        except OSError:
-            pass  # The next read reads it again; the events stand.
+        _save_turn_cache(cache, info.st_ino, done, events)
     return {"events": events + tail, "read_bytes": done - start}
 
 

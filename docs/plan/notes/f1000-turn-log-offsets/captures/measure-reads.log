@@ -1,0 +1,12 @@
+command: python3 -I docs/plan/notes/f1000-turn-log-offsets/measure_reads.py /tmp/f979/r1-cache
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-16T12:52:50Z
+---
+turn logs: 23, 763 MB
+full read: 21.44 s
+empty cache: 11.84 s
+warm cache: 0.40 s
+empty cache equals full read: True
+warm cache equals full read: True
+cache: 9.2 MB

@@ -1,0 +1,45 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=streamed --nocache_test_results //tools/agents:admission_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-16T12:49:20Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+............................................................................................................................................................F.F.F......................
+======================================================================
+FAIL: test_a_cache_holding_a_non_object_event_is_not_used (__main__.TurnLogOffsetTest.test_a_cache_holding_a_non_object_event_is_not_used)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/188/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2469, in test_a_cache_holding_a_non_object_event_is_not_used
+    self.assertEqual(admission.funding.read_turn_log(path, self.cache),
+AssertionError: {'events': [1, {'type': 'dcfs_turn', 'reservation': '[801 chars]1653} != {'events': [{'type': 'dcfs_turn', 'reservation': 't1'[798 chars]1653}
+Diff is 1228 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_a_log_cut_short_while_it_is_read_ends_the_read (__main__.TurnLogOffsetTest.test_a_log_cut_short_while_it_is_read_ends_the_read)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/188/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2456, in test_a_log_cut_short_while_it_is_read_ends_the_read
+    self.assertTrue(done.wait(30), "the read never ended")
+AssertionError: False is not true : the read never ended
+
+======================================================================
+FAIL: test_a_step_whose_part_is_not_an_object_keeps_no_part (__main__.TurnLogOffsetTest.test_a_step_whose_part_is_not_an_object_keeps_no_part)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/188/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2473, in test_a_step_whose_part_is_not_an_object_keeps_no_part
+    self.assertEqual(admission.funding._turn_event(
+AssertionError: {'typ[50 chars]rt': 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx[257 chars]xxx'} != {'typ[50 chars]rt': {}}
++ {'part': {}, 'timestamp': 1793793570000, 'type': 'step_finish'}
+- {'part': 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
+-  'timestamp': 1793793570000,
+-  'type': 'step_finish'}
+
+----------------------------------------------------------------------
+Ran 183 tests in 32.581s
+
+FAILED (failures=3)
+FAIL: //tools/agents:admission_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log)
+//tools/agents:admission_test                                            FAILED in 33.4s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
