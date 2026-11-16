@@ -340,14 +340,16 @@ def _try(dir_, rec, buckets, view, now, started, start, tell, busy="waits"):
     return rec["id"], "tried"
 
 
-def idle_episode(view, now, seen=None):
+def idle_episode(view, now, freed=None):
     """The idle episode of a pool, from bucket_state's `view` of it at
     `now` (seconds), or None when it is not idle (F971, Main 513-515):
     a reservation still open on it holds it, and a reading at 100% before
     its reset spends it. A free pool (a zero window: Yubaba, NVIDIA,
     Cloudflare) is idle from its renewal or a landing; its episode is its
-    latest reset and `seen`, the last sweep that saw a job on it, so a
-    renewal or a job's end starts another. A perishable one (MiniMax's
+    latest reset and `freed`, the first sweep that no longer saw a job a
+    sweep had seen running on it, so a renewal or the end of such a job
+    starts another (a job that starts and ends between two sweeps is not
+    seen). A perishable one (MiniMax's
     windows) is idle only in its last `ramp_hours` before its reset, by a
     fresh reading: unknown use is no evidence of room."""
     pool, reading = view["pool"], view["reading"]
@@ -362,7 +364,8 @@ def idle_episode(view, now, seen=None):
         renewal = reading[1] if reading and reading[2] is False else None
         return ("a free pool" + (", renewed to %s" % renewal
                                  if renewal else "")
-                + (", free after a job seen at %d" % seen if seen else ""))
+                + (", free since a job ended by %d" % freed
+                   if freed else ""))
     ramp = pool.get("ramp_hours")
     if (not admission_reservations.points(ramp) or not ramp
             or reading is None or reading[2] is not False
@@ -385,10 +388,12 @@ def idle_pools(dir_, now, pools, state, tell, running=()):
     gap at 15:4x PST, 2026-11-15) and returns [(id, pool, message)]. A
     record waits when its `not_before` has passed, no sweep is trying it
     and its last run was refused (`checked`): one never tried yet is the
-    sweep's to try. A pool a `running` job draws (admission.running_models:
-    admission charges a zero window nothing) is busy, and the sweep keeps
-    when it last saw it so. For the first of its buckets (record_buckets)
-    that idle_episode finds idle, its launcher is told through `tell`, once
+    sweep's to try. A pool is busy when the `running` jobs
+    (admission.running_models: admission charges a zero window nothing)
+    fill it (admission.concurrency_refusal); the sweep keeps which pools
+    they draw, and when one stops being drawn, for idle_episode. For the
+    first of its buckets (record_buckets) that idle_episode finds idle,
+    its launcher is told through `tell`, once
     per record and episode; a record with no notify command has no
     owner, and its message is for Main (Main 514). The [pool, episode]
     pairs told are kept in IDLE_TOLD, for the records that still wait."""
@@ -401,11 +406,19 @@ def idle_pools(dir_, now, pools, state, tell, running=()):
     if not isinstance(memory, dict):
         memory = {}
     told = memory.get("told") if isinstance(memory.get("told"), dict) else {}
-    seen = memory.get("seen") if isinstance(memory.get("seen"), dict) else {}
-    busy = set()
+    freed = (memory.get("freed") if isinstance(memory.get("freed"), dict)
+             else {})
+    drawn = set()
     for entries in running:
-        busy |= buckets_of(entries, pools)
-    seen.update({name: now for name in busy})
+        drawn |= buckets_of(entries, pools)
+    before = memory.get("drawn")
+    if not isinstance(before, list):
+        before = []
+    freed.update({name: now for name in set(before) - drawn
+                  if isinstance(name, str)})
+    tables = {pool.get("name"): pool for pool in pools}
+    busy = {name for name in drawn if name in tables
+            and _admission().concurrency_refusal(tables[name], running)}
     records = load(dir_)
     kept = {rec["id"]: told[rec["id"]] for rec in records
             if rec["id"] in told}
@@ -417,7 +430,7 @@ def idle_pools(dir_, now, pools, state, tell, running=()):
             continue
         for name in sorted(record_buckets(rec, pools)):
             view = state({name}, now) if state and name not in busy else None
-            episode = (idle_episode(view[name], now, seen.get(name))
+            episode = (idle_episode(view[name], now, freed.get(name))
                        if view else None)
             if episode is None:
                 continue
@@ -432,11 +445,12 @@ def idle_pools(dir_, now, pools, state, tell, running=()):
             kept.setdefault(rec["id"], []).append([name, episode])
             result.append((rec["id"], name, message))
             break
-    if kept or seen or memory:
+    if kept or freed or drawn or memory:
         os.makedirs(dir_, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=dir_, prefix=".tmp-")
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump({"told": kept, "seen": seen}, f, sort_keys=True)
+            json.dump({"told": kept, "freed": freed,
+                       "drawn": sorted(drawn)}, f, sort_keys=True)
         os.replace(tmp, path)
     return result
 

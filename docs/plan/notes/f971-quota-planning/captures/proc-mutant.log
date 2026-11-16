@@ -1,0 +1,24 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=streamed --nocache_test_results //tools/agents:deferred_launch_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-16T02:45:10Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+..............................................................F...
+======================================================================
+FAIL: test_the_timers_sweep_sees_the_jobs_running_on_the_pool (__main__.IdlePoolTest.test_the_timers_sweep_sees_the_jobs_running_on_the_pool)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5480/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 954, in test_the_timers_sweep_sees_the_jobs_running_on_the_pool
+    self.assertNotIn("idle Yubaba", out)
+AssertionError: 'idle Yubaba' unexpectedly found in 'dl-1794720000-e93cb8\tidle Yubaba\ndl-1794720000-e93cb8\ttried\n'
+
+----------------------------------------------------------------------
+Ran 66 tests in 0.461s
+
+FAILED (failures=1)
+FAIL: //tools/agents:deferred_launch_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/deferred_launch_test/test.log)
+//tools/agents:deferred_launch_test                                      FAILED in 0.9s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/deferred_launch_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

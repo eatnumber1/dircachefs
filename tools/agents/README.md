@@ -1688,19 +1688,20 @@ work like any other).
 Idle pools (F971; russ's gap at 15:4x PST, 2026-11-15): before it tries the
 records, the sweep tells of a pool that waiting work could run on and nothing
 holds (`idle_pools`). A record waits when its `not_before` has passed, no
-sweep is trying it and its last run was refused. Its pool is idle when no
-foreman job that draws it runs (`/proc`, as `screen_refusal` reads screens),
-no reservation charged to it is open and no reading before its reset shows it
-spent; a free pool (a zero window: Yubaba, NVIDIA, Cloudflare) from its
-renewal, and a perishable one (MiniMax's windows, Main 515) only in its last
-`ramp_hours` before its reset, by a fresh reading. The record's notify
-command is told once per record and episode (a renewal, or a job's end,
-starts another;
-`.idle-told.json` in the records' directory), and the sweep prints
-`ID<TAB>idle POOL`. A record with no notify command belongs to Main (Main
-514), but its line goes only to the sweep's stderr, which the refresh unit's
-journal keeps and no one reads: it does not reach Main until a channel to Main
-exists (F972). The model is `formal/admission_quota_planning.tla`.
+sweep is trying it and its last run was refused. Its pool is idle when the
+foreman jobs that draw it (`/proc`, as `screen_refusal` reads screens) leave
+room under its `concurrency` (`concurrency_refusal`), no reservation charged
+to it is open and no reading before its reset shows it spent; a free pool
+(a zero window: Yubaba, NVIDIA, Cloudflare) from its renewal, and a
+perishable one (MiniMax's windows, Main 515) only in its last `ramp_hours`
+before its reset, by a fresh reading. The record's notify command is told
+once per record and episode (a renewal, or the end of a job a sweep saw
+running on it, starts another; a job that starts and ends between two
+sweeps is not seen; `.idle-told.json` in the records' directory), and the
+sweep prints `ID<TAB>idle POOL`. A record with no notify command belongs to
+Main (Main 514), but its line goes only to the sweep's stderr, which the
+refresh unit's journal keeps and no one reads: it does not reach Main until
+a channel to Main exists (F972). The model is `formal/admission_quota_planning.tla`.
 
 The sweep is run by
 `dashboard_lanes.py sweep-deferred`, which the `ExecStartPost` of
