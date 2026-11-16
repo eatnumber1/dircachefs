@@ -33,16 +33,12 @@ dcfs/testonly/backing_fixture.h 2
 dcfs/testonly/hypervisor.h 1
 dcfs/testonly/thread_without_cap_fsetid.h 1
 docs/maintainability.md 1
-docs/plan/audits/crash.md 2
-docs/plan/audits/races.md 15
-docs/plan/audits/review-2026-10-07-phase23.md 3
-docs/plan/audits/tristate.md 8
 docs/plan/history.md 2
 docs/plan/log.md 10
 docs/plan/notes/25.79-survey-2026-10-24.md 1
 docs/plan/notes/26.46-round2-map-2026-10-22.md 26
 docs/plan/notes/citation-screen-2026-10-24.md 16
-docs/plan/notes/contract-audit-2026-10-17.md 28
+docs/plan/notes/contract-audit-2026-10-17.md 2
 docs/plan/notes/disk-count-variance-2026-11-11.md 10
 docs/plan/notes/kernel-bugs-2026-10-09.md 15
 docs/plan/notes/kernel-cache-invalidation-2026-10-17.md 1

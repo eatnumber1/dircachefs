@@ -123,7 +123,8 @@ Each function takes the root of a source tree and returns a list of problems
   docs/rules/style/kernel-citation-form.md says, except those counted in
   tools/repo_shape_kernel_citations.txt, a list that only shrinks. A line
   citation whose next version, on its line or the next, is `QEMU vX.Y` is
-  QEMU's (QEMU has block/ and net/ too) and passes. lib/ and tools/ are
+  QEMU's (QEMU has block/ and net/ too) and passes, and a review or a
+  report (LINE_CITATION_EXEMPT) keeps its lines. lib/ and tools/ are
   not kernel paths on purpose: they are libfuse's lib/ and this
   repository's tools/. It does not check the symbol or the kernel version;
   a reviewer does;
@@ -2258,18 +2259,20 @@ def citation_files(root, tracked):
         p not in exempt)
 
 
-def citation_problem_line(line, after=""):
+def citation_problem_line(line, after="", report=False):
     """Whether `line` holds a kernel path with a line number (or a range), or
     a path on a developer's machine cited into the kernel tree. A line
     citation is QEMU's, and allowed, when the first version after it, on
-    its line or in `after` (the next line), is written `QEMU vX.Y`."""
+    its line or in `after` (the next line), is written `QEMU vX.Y`. A
+    `report` (a review or a report, LINE_CITATION_EXEMPT) keeps its lines
+    (docs/rules/style/cite-by-symbol.md item 3)."""
     if HOST_CITATION_RE.search(line):
         return True
     host = HOST_ROOT_RE.search(line)
     for match in KERNEL_PATH_RE.finditer(line):
         if host:
             return True
-        if LINE_NUMBER_RE.match(line, match.end()):
+        if not report and LINE_NUMBER_RE.match(line, match.end()):
             version = PIN_VERSION_RE.search(line[match.end():] + " " + after)
             if not (version and version.group(1)):
                 return True
@@ -2339,11 +2342,13 @@ def count_citation_problems(path, text):
     host path cited into the kernel tree."""
     if text.startswith(GENERATED_MARKER):
         return 0
+    report = any(fnmatch.fnmatch(path, glob) for glob in LINE_CITATION_EXEMPT)
     lines = prose_lines(path, text)
     by_number = dict(lines)
     return len({number for number, line in lines
                 if citation_problem_line(line,
-                                         by_number.get(number + 1, ""))})
+                                         by_number.get(number + 1, ""),
+                                         report)})
 
 
 def kernel_citation_form(root, tracked=None):
