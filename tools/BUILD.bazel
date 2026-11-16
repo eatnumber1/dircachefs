@@ -641,11 +641,11 @@ py_test(
     name = "repo_shape_self_check_test",
     size = "small",
     # 15.5 s of CPU measured (F996): fixture trees and the checks'
-    # messages. Size small keeps it in --config=fast; the timeout below is
-    # the hang guard, and 79 s of wall at load 24 is far inside it.
-    # A hang inside a check emits no event, so Bazel's timeout is the only
-    # signal; 300 s is the moderate class (TEST_TIMEOUT_SECONDS in
-    # repo_shape.py).
+    # messages. Size small is chosen from CPU time, the measure of the
+    # size tiers, and keeps it in --config=fast. The timeout below is a
+    # hang guard only: a hang inside a check emits no event, so Bazel's
+    # timeout is the only signal; 300 s is the moderate class
+    # (TEST_TIMEOUT_SECONDS in repo_shape.py).
     timeout = "moderate",
     srcs = ["repo_shape_self_check_test.py"],
     args = ["anchor=$(location //:MODULE.bazel)"],
