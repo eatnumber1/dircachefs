@@ -1565,7 +1565,7 @@ def main(argv, environ=None, stdout=sys.stdout, stderr=sys.stderr,
     next_seats = commands.add_parser(
         "next", help="which review seats to send a tip to, and which to hold")
     next_seats.add_argument("--commit", required=True,
-                           help="the tip: a commit or ref")
+                            help="the tip: a commit or ref")
     for command in (record, run, note, show, next_seats):
         command.add_argument("--repo", default=None,
                              help="the checkout (default: the current one)")
