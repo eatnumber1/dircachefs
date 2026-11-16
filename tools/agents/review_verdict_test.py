@@ -2436,6 +2436,37 @@ class NextTest(Repo):
         self.assertEqual(self.next(), [
             "SEND dcfs-reviewer", "SEND dcfs-style-reviewer"])
 
+    def run_next(self, rev):
+        out, err = io.StringIO(), io.StringIO()
+        code = review_verdict.main(
+            ["next", "--repo", self.repo, "--main", "main", "--commit", rev],
+            environ={"DCFS_DASHBOARD_DIR": self.dashboard},
+            stdout=out, stderr=err)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_an_unreadable_record_is_no_answer_not_a_send(self):
+        self.say(REVIEWER, "MERGE")
+        self.say(STYLE, "MERGE")
+        git(self.repo, "checkout", "-q", "main")
+        commit(self.repo, "1.3: main moves", name="other", text="o\n")
+        git(self.repo, "checkout", "-q", "step")
+        git(self.repo, "rebase", "-q", "main")
+        elsewhere = os.path.join(self.dashboard, "review", "0" * 40)
+        os.makedirs(elsewhere)
+        write(os.path.join(elsewhere, "dcfs-reviewer-1.json"), "not json")
+
+        code, out, err = self.run_next("HEAD")
+
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("no answer", err)
+
+    def test_a_tip_with_no_commits_to_review_is_no_answer(self):
+        code, out, err = self.run_next("main")
+
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("no commits to review", err)
+        self.assertIn("no answer", err)
+
     def test_a_rebase_carried_verdict_is_current_for_the_new_tip(self):
         self.say(REVIEWER, "MERGE")
         self.say(STYLE, "MERGE")

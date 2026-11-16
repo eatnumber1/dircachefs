@@ -481,20 +481,19 @@ history checks was revisited.
       - `FIX role: author fixes first`: its latest verdict on TIP's tree is
         FIX or BLOCK. Send it nothing; the author fixes.
       - `SEND role`: it has no verdict, or its latest verdict is FIX or BLOCK
-        on an older tree (the fix is not yet read), or its latest verdict is
-        a MERGE on an older tree and no other seat awaits a first look or a
-        fix. That last case is the one round the seats that said MERGE on
-        earlier code each get.
-      - `HOLD role: MERGE on COMMIT, waits for ROLES`: its latest verdict is
-        a MERGE on an older tree while another seat is SEND (no verdict, or a
+        on an older tree (the fix is not yet read), or its latest verdict
+        passes (`review_verdict.PASSING`) on an older tree and no other seat
+        awaits a first look or a fix. That last case is the round each seat
+        that said MERGE on earlier code gets, each time the others have said
+        MERGE.
+      - `HOLD role: MERGE on COMMIT, waits for ROLES`: its latest verdict
+        passes (`review_verdict.PASSING`) on an older tree while another seat is SEND (no verdict, or a
         fix not yet read) or FIX. Send it nothing: it already said MERGE.
 
       Applying it is the foreman's duty: run `next` before every review
-      round, and send a round to the SEND seats only. No tool sends rounds
-      from a seat state yet: `tools/agents/foreman.py`'s review prompt
-      builder has no tip, seat or record to ask, and the row's one-line
-      change (F1023) does not fit it, so until the C++ foreman takes the call
-      (F187 lists it) it is a step of the foreman's own routine.
+      round, and send a round to the SEND seats only. Until a tool sends
+      rounds from the seat states (F1023, F187), it is a step of the
+      foreman's own routine.
 
       Why: a seat that already said MERGE and is sent the branch again
       repeats itself, spending a round and a model's tokens on a decision it
@@ -971,7 +970,7 @@ from the orchestrator on 2026-10-31).
   [one quality bar](/docs/rules/process/one-quality-bar.md), unchanged: every
   other finding still blocks
   ([every finding blocks](/docs/rules/process/every-finding-blocks.md)), and a
-  ruling's row that omits its source words, its date or its home is a finding. A
+  pointer row that omits its source words, its date or its home is a finding. A
   brief for a row-only review cites this rule and restates none of it.
 - Since 7.1b (2026-10-08) the first Bazel command in an output base
   extracts `@dcfs_llvm` (a streaming extract of the 11.6 GB LLVM release

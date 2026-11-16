@@ -1283,6 +1283,9 @@ def seat_verdicts(repo, directory, tip, main):
         main, tip))
     if status != 0:
         raise RecordError("%s..%s is no range of %s" % (main, tip, repo))
+    if not out.split():
+        raise RecordError("%s..%s holds no commits to review (no answer, %s)"
+                          % (main, tip, premerge.NO_ANSWER))
     latest = {}
     for commit in out.split():
         entries = read_entries(directory, resolve(repo, commit, "tree"))
@@ -1293,15 +1296,22 @@ def seat_verdicts(repo, directory, tip, main):
 
 def seat_states(repo, directory, tip, main):
     """([(role, state, the commit its latest verdict is on, or None)] for
-    each seat, in ROLES order, the roles awaiting a first look or a fix).
-    The states: DONE (a passing verdict on the tip's tree, or carried to
-    it), FIX (a failing one on it), SEND (none, or a failing one on an
-    older tree), HOLD (a passing one on an older tree, sent again only when
-    no other seat awaits a first look)."""
+    each seat, in ROLES order; the second element is the roles awaiting a
+    first look or a fix). The states: DONE (a passing verdict on the
+    tip's tree, or carried to it), FIX (a failing one on it), SEND (none,
+    or a failing one on an older tree), HOLD (a passing one on an older
+    tree, sent again only when no other seat awaits a first look)."""
     latest = seat_verdicts(repo, directory, tip, main)
     tree = resolve(repo, tip, "tree")
-    carried = not read_entries(directory, tree) and mechanical_carry(
-        repo, directory, tip, main)[0] is not None
+    carried = False
+    if not read_entries(directory, tree):
+        # A tip with no record of its own is current for every seat when a
+        # mechanical carry stands for it (review-seat-scheduling.md); a carry
+        # that cannot be read is no answer, not a seat to send.
+        row, why = mechanical_carry(repo, directory, tip, main)
+        if row is None and why and premerge.NO_ANSWER in why:
+            raise RecordError(why)
+        carried = row is not None
     seats = [role for role in ROLES
              if role in latest or role in (DECIDING_ROLE, STYLE_ROLE)]
     states = []
@@ -1318,6 +1328,7 @@ def seat_states(repo, directory, tip, main):
                 states.append((role, DONE if current else HOLD, commit))
             else:
                 states.append((role, FIX_FIRST if current else SEND, commit))
+
     # A seat on an older MERGE waits while another seat has yet to look at
     # anything or the author has yet to fix; once none does, each gets its
     # one round on the tip.
@@ -1349,6 +1360,7 @@ def cmd_next(args, environ, stdout, stderr):
             lines.append("FIX %s: author fixes first" % role)
         else:
             lines.append("%s %s" % (state, role))
+
     if all(state == DONE for _, state, _ in states):
         # DONE is the seat's, not land's: the bar of the deciding round and
         # a NITS-FIXED stand only when judge passes them.

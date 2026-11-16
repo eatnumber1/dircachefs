@@ -26,5 +26,5 @@ the detail is filed as a followups row against the home. The quality bar is
 [one quality bar](/docs/rules/process/one-quality-bar.md), unchanged: every
 other finding still blocks
 ([every finding blocks](/docs/rules/process/every-finding-blocks.md)), and a
-ruling's row that omits its source words, its date or its home is a finding. A
+pointer row that omits its source words, its date or its home is a finding. A
 brief for a row-only review cites this rule and restates none of it.
