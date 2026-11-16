@@ -1881,10 +1881,10 @@ its observability merged.
   every lane ran at high effort: the agent type's default had decided it).
   Pass `effort` explicitly, by rule 6 of "Using Gemini through `agy`", "Vary
   the effort knob per job" (russ, 2026-10-17): start one notch lower than
-  seems needed and raise it only when the answer comes back shallow; its
-  table gives judgement reviews and protocol or crash-safety work Opus medium,
-  and no job runs above medium until a modern screen shows the higher effort
-  is warranted (russ, 2026-11-16).
+  seems needed and raise it, up to medium, only when the answer comes back
+  shallow; its table gives judgement reviews and protocol or crash-safety work
+  Opus medium. Above medium only as
+  [model choice](/docs/rules/process/model-choice.md) allows.
 - **Use the cheapest model that passes the screen** (russ, 2026-10-26: "If we
   trust our screening process, then we should use the cheapest model that passes
   the screen. If we don't trust the screening process, then we need to improve
@@ -1893,7 +1893,18 @@ its observability merged.
   and proposed skipping low effort without measuring it. Consequences: every
   model and effort level is screened; a chain uses the cheapest entry that
   passes; a doubt about a screen's result goes into fixing the screen (corpus,
-  decoys, scoring), not into picking a stronger model by judgement. It refines
+  decoys, scoring), not into picking a stronger model by judgement.
+
+  **No job runs above medium effort until a screen warrants it** (russ,
+  2026-11-16: "Any models that are set to 'high' effort and have not completed
+  our modern screens indicating that 'high' is warranted, have Knuth them to
+  medium effort. Make sure Knuth screens at lowest effort first, then moves
+  upwards. Again, 'cheapest first'."). Main's reading, not russ's words: per
+  model and role; a level up only after the lower level fails. A screen
+  warrants an effort when `docs/plan/slice-screen.tsv` has a row showing the
+  next lower effort of that model, in that role, failed.
+
+  The cheapest-pass rule refines
   [chain free local fit](/docs/rules/orchestrator/chain-free-local-fit.md):
   that rule orders the models that fit by cost, and this one makes the screen
   the test of fit, so a doubt about the screen is fixed in the screen (corpus,
@@ -2267,8 +2278,8 @@ reading. Not for writing code, nor for subtle protocol judgement.
    rereading slices; 133 commands), 51.7M cached context tokens and 260k
    output, about 5% of the Gemini week. So a prompt: (1) gives the map
    (files and line ranges) and says to read each file whole, once; (2)
-   uses Flash medium for mechanical work, high only where judgement is
-   needed; (3) keeps one task per job (a refactor and its test are two
+   uses Flash medium for mechanical work and medium where judgement is
+   needed, higher only as model choice allows (rule 6); (3) keeps one task per job (a refactor and its test are two
    jobs); (4) prefers the narrow design to a wide refactor. The dispatch
    ledger records each job's calls and token totals from the transcript.
 5. Narrow jobs, several of them (russ, 2026-10-17: "The long context is
@@ -2290,22 +2301,16 @@ reading. Not for writing code, nor for subtle protocol judgement.
    |---|---|---|
    | Listing, census, grep-like survey | Flash low | Haiku low |
    | One narrow check (a doc against code, one directory) | Flash medium | Sonnet medium |
-   | Verification of findings, an audit | Argon low or Flash high | Sonnet medium |
+   | Verification of findings, an audit | Argon low or Flash medium | Sonnet medium |
    | Review needing judgement | Argon medium | Sonnet medium, Opus medium |
    | Protocol, crash safety, a puzzling failure | not Gemini | Opus medium |
 
-   Start a job one notch lower than seems needed and raise it only when
-   the answer comes back shallow. The orchestrator's own effort is the
-   session's, which russ sets.
-   No job runs above medium until a modern screen of that model in that
-   role shows the higher effort is warranted, and screens go cheapest
-   first: the lowest effort first, a level up only after a fail, and the
-   chain carries the lowest level that passed (russ, 2026-11-16: "Any
-   models that are set to 'high' effort and have not completed our
-   modern screens indicating that 'high' is warranted, have Knuth them
-   to medium effort. Make sure Knuth screens at lowest effort first, then
-   moves upwards. Again, 'cheapest first'."). This replaces the
-   reviewer default of 2026-10-18, Opus high and xhigh for protocol steps.
+   Start a job one notch lower than seems needed and raise it, up to
+   medium, only when the answer comes back shallow; above medium only as
+   [model choice](/docs/rules/process/model-choice.md) allows, which
+   replaces the reviewer default of 2026-10-18 (Opus high, xhigh for
+   protocol steps). The orchestrator's own effort is the session's, which
+   russ sets.
 7. Gemini has no network: a prompt that asks about style tells it to read
    the pinned Google guides in `bazel-bin/third_party/google_styleguide/`
    (`cpp.md`, `python.md`, `shell.md`, `markdown.md`; build them with

@@ -23,5 +23,5 @@ refinement mapping's design), and Fable is not used (russ, 2026-11-07,
 relayed by Main: "Don't use Fable. Opus 5.5 is better."; this replaces his
 2026-10-09 allowance of Fable subagents). russ (2026-10-09): "[...]
 Also remember to leverage different effort levels too." Choose the effort
-per task: low for mechanical batches, medium by default, high for protocol
-work; the reviewer defaults are in `docs/plan/process.md` rule 6.
+per task: low for mechanical batches, medium by default, and above medium
+only as [model choice](/docs/rules/process/model-choice.md) allows.

@@ -89,10 +89,10 @@ Tiers, not products: pick whatever your providers offer in each.
 |---|---|---|---|
 | `dcfs-mechanical` | cheap and fast | low | the batch needs judgement |
 | `dcfs-implementer` | mid | medium | the step has several interacting parts |
-| `dcfs-investigator` | mid | high | a failure already beat one mid-tier investigation: go frontier |
-| `dcfs-protocol` | frontier | high | crash safety across several paths: highest effort |
-| `dcfs-reviewer` | frontier | high | |
-| `dcfs-style-reviewer` | mid | high | the step reshapes code with much judgement: frontier |
+| `dcfs-investigator` | mid | medium, higher after a screen ([model choice](/docs/rules/process/model-choice.md)) | a failure already beat one mid-tier investigation: go frontier |
+| `dcfs-protocol` | frontier | medium, higher after a screen ([model choice](/docs/rules/process/model-choice.md)) | crash safety across several paths: a higher effort after a screen |
+| `dcfs-reviewer` | frontier | medium, higher after a screen ([model choice](/docs/rules/process/model-choice.md)) | |
+| `dcfs-style-reviewer` | mid | medium, higher after a screen ([model choice](/docs/rules/process/model-choice.md)) | the step reshapes code with much judgement: frontier |
 | clerk batches | cheap and fast | low | |
 | read-only surveys, greps, doc passes | foreman (Gemini Flash) or a free or small model | | |
 

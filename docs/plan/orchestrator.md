@@ -40,8 +40,8 @@ refinement mapping's design), and Fable is not used (russ, 2026-11-07,
 relayed by Main: "Don't use Fable. Opus 5.5 is better."; this replaces his
 2026-10-09 allowance of Fable subagents). russ (2026-10-09): "[...]
 Also remember to leverage different effort levels too." Choose the effort
-per task: low for mechanical batches, medium by default, high for protocol
-work; the reviewer defaults are in `docs/plan/process.md` rule 6.
+per task: low for mechanical batches, medium by default, and above medium
+only as [model choice](/docs/rules/process/model-choice.md) allows.
 
 **Main finds and fixes problems without russ having to, and looks for
 agents solving problems that should not exist** (russ, 2026-11-07: "I want
@@ -168,10 +168,10 @@ Tiers, not products: pick whatever your providers offer in each.
 |---|---|---|---|
 | `dcfs-mechanical` | cheap and fast | low | the batch needs judgement |
 | `dcfs-implementer` | mid | medium | the step has several interacting parts |
-| `dcfs-investigator` | mid | high | a failure already beat one mid-tier investigation: go frontier |
-| `dcfs-protocol` | frontier | high | crash safety across several paths: highest effort |
-| `dcfs-reviewer` | frontier | high | |
-| `dcfs-style-reviewer` | mid | high | the step reshapes code with much judgement: frontier |
+| `dcfs-investigator` | mid | medium, higher after a screen ([model choice](/docs/rules/process/model-choice.md)) | a failure already beat one mid-tier investigation: go frontier |
+| `dcfs-protocol` | frontier | medium, higher after a screen ([model choice](/docs/rules/process/model-choice.md)) | crash safety across several paths: a higher effort after a screen |
+| `dcfs-reviewer` | frontier | medium, higher after a screen ([model choice](/docs/rules/process/model-choice.md)) | |
+| `dcfs-style-reviewer` | mid | medium, higher after a screen ([model choice](/docs/rules/process/model-choice.md)) | the step reshapes code with much judgement: frontier |
 | clerk batches | cheap and fast | low | |
 | read-only surveys, greps, doc passes | foreman (Gemini Flash) or a free or small model | | |
 

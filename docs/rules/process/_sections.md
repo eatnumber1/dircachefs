@@ -314,8 +314,8 @@ reading. Not for writing code, nor for subtle protocol judgement.
    rereading slices; 133 commands), 51.7M cached context tokens and 260k
    output, about 5% of the Gemini week. So a prompt: (1) gives the map
    (files and line ranges) and says to read each file whole, once; (2)
-   uses Flash medium for mechanical work, high only where judgement is
-   needed; (3) keeps one task per job (a refactor and its test are two
+   uses Flash medium for mechanical work and medium where judgement is
+   needed, higher only as model choice allows (rule 6); (3) keeps one task per job (a refactor and its test are two
    jobs); (4) prefers the narrow design to a wide refactor. The dispatch
    ledger records each job's calls and token totals from the transcript.
 5. Narrow jobs, several of them (russ, 2026-10-17: "The long context is
@@ -337,22 +337,16 @@ reading. Not for writing code, nor for subtle protocol judgement.
    |---|---|---|
    | Listing, census, grep-like survey | Flash low | Haiku low |
    | One narrow check (a doc against code, one directory) | Flash medium | Sonnet medium |
-   | Verification of findings, an audit | Argon low or Flash high | Sonnet medium |
+   | Verification of findings, an audit | Argon low or Flash medium | Sonnet medium |
    | Review needing judgement | Argon medium | Sonnet medium, Opus medium |
    | Protocol, crash safety, a puzzling failure | not Gemini | Opus medium |
 
-   Start a job one notch lower than seems needed and raise it only when
-   the answer comes back shallow. The orchestrator's own effort is the
-   session's, which russ sets.
-   No job runs above medium until a modern screen of that model in that
-   role shows the higher effort is warranted, and screens go cheapest
-   first: the lowest effort first, a level up only after a fail, and the
-   chain carries the lowest level that passed (russ, 2026-11-16: "Any
-   models that are set to 'high' effort and have not completed our
-   modern screens indicating that 'high' is warranted, have Knuth them
-   to medium effort. Make sure Knuth screens at lowest effort first, then
-   moves upwards. Again, 'cheapest first'."). This replaces the
-   reviewer default of 2026-10-18, Opus high and xhigh for protocol steps.
+   Start a job one notch lower than seems needed and raise it, up to
+   medium, only when the answer comes back shallow; above medium only as
+   [model choice](/docs/rules/process/model-choice.md) allows, which
+   replaces the reviewer default of 2026-10-18 (Opus high, xhigh for
+   protocol steps). The orchestrator's own effort is the session's, which
+   russ sets.
 7. Gemini has no network: a prompt that asks about style tells it to read
    the pinned Google guides in `bazel-bin/third_party/google_styleguide/`
    (`cpp.md`, `python.md`, `shell.md`, `markdown.md`; build them with
