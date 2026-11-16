@@ -766,12 +766,12 @@ class IdlePoolTest(unittest.TestCase):
         return deferred_launch.bucket_state(
             keys, IDLE_POOLS, self.history, self.ledger, now)
 
-    def idle(self, now=BNOW + 10, pools=IDLE_POOLS):
+    def idle(self, now=BNOW + 10, pools=IDLE_POOLS, running=()):
         def state(keys, at):
             return deferred_launch.bucket_state(
                 keys, pools, self.history, self.ledger, at)
         return deferred_launch.idle_pools(
-            self.dir, now, pools, state,
+            self.dir, now, pools, state, running=list(running), tell=
             lambda rec, message: self.told.append((rec["id"], message)))
 
     def test_a_free_pool_with_refused_work_waiting_tells_its_owner(self):
@@ -803,29 +803,32 @@ class IdlePoolTest(unittest.TestCase):
 
     def test_a_pool_told_once_is_not_told_again_after_another(self):
         # Hamming, Opus seat f971a (3): X, then Y, then X in one episode of
-        # X tells X once.
-        pools = IDLE_POOLS + [{"name": "Yubaba GPU", "kind": "local",
-                               "providers": ["yubaba"], "window_seconds": 0}]
-        self.defer()
+        # X tells X once. MiniMax's reading turns spent, then back, with
+        # the same reset: one episode of its ramp.
+        pools = IDLE_POOLS + [{"name": "MiniMax spare", "kind": "local",
+                               "routes": ["minimax/"], "window_seconds": 0}]
+        self.defer(entry="minimax/m3")
+        self.history = [reading("MiniMax five-hour", 40, resets=IN_RAMP)]
         self.idle(pools=pools)
-        self.ledger["reservations"]["r1"] = {
-            "charges": {"Yubaba": {"points": 1, "window_end": IN_RAMP}}}
+        self.history.append(reading("MiniMax five-hour", 100, resets=IN_RAMP,
+                                    when="2026-11-15T05:10:00Z"))
         self.idle(now=BNOW + 300, pools=pools)
-        self.ledger["reservations"] = {}
+        self.history.append(reading("MiniMax five-hour", 40, resets=IN_RAMP,
+                                    when="2026-11-15T05:20:00Z"))
         self.idle(now=BNOW + 600, pools=pools)
         self.assertEqual([m.split(" is idle")[0] for _, m in self.told],
-                         ["pool Yubaba", "pool Yubaba GPU"])
+                         ["pool MiniMax five-hour", "pool MiniMax spare"])
 
     def test_a_free_pool_with_no_reading_is_idle_again_after_a_job(self):
-        # Hamming, Opus seat f971a (3): Yubaba has no reading; it is told
-        # idle, gets busy, and is idle again when the job's reservation
-        # completes: another episode.
+        # Hamming, Opus seats f971a (3) and f971b (1): Yubaba has no
+        # reading and admission charges a zero window nothing, so a job on
+        # it is seen running (/proc, as screen_refusal sees screens); it is
+        # told idle, gets busy, and is idle again when the job ends:
+        # another episode.
         self.defer()
         self.idle()
-        self.ledger["reservations"]["r1"] = {
-            "charges": {"Yubaba": {"points": 1, "window_end": IN_RAMP}}}
-        self.assertEqual(self.idle(now=BNOW + 300), [])
-        self.ledger["reservations"]["r1"]["completed_at"] = BNOW + 400
+        self.assertEqual(self.idle(now=BNOW + 300,
+                                   running=[["yubaba/qwen3.8-27b"]]), [])
         self.assertEqual(len(self.idle(now=BNOW + 600)), 1)
         self.assertEqual(len(self.told), 2)
 
@@ -843,10 +846,16 @@ class IdlePoolTest(unittest.TestCase):
         self.assertEqual(self.idle(), [])
         self.assertEqual(len(self.idle(now=BNOW + 3600)), 1)
 
-    def test_a_pool_with_an_open_reservation_is_not_idle(self):
+    def test_a_pool_with_a_job_running_on_it_is_not_idle(self):
         self.defer()
-        self.ledger["reservations"]["r1"] = {
-            "charges": {"Yubaba": {"points": 1, "window_end": IN_RAMP}}}
+        self.assertEqual(self.idle(running=[["yubaba/glm-5"]]), [])
+        self.assertEqual(len(self.idle(running=[["minimax/m3"]])), 1)
+
+    def test_a_perishable_pool_with_an_open_reservation_is_not_idle(self):
+        self.defer(entry="minimax/m3")
+        self.history = [reading("MiniMax five-hour", 40, resets=IN_RAMP)]
+        self.ledger["reservations"]["r1"] = {"charges": {
+            "MiniMax five-hour": {"points": 1, "window_end": IN_RAMP}}}
         self.assertEqual(self.idle(), [])
 
     def test_a_perishable_pool_is_idle_only_in_its_ramp(self):
