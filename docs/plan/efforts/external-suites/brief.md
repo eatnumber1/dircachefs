@@ -39,9 +39,10 @@ their subjects.
   (`bazel_gate.py`, never a bare bazel); knowable, not statistical: a dcfs
   result that differs from native is a finding to explain, never a flake to
   retry; no timers or retry loops in checked-in code.
-- Authoring on Gemini (Argon high for quality, Flash for bulk); deciding
-  reviews by Opus with a Gemini first pass; Sonnet for judgment. Max starts
-  go through admission, within the share.
+- Authoring on Gemini (Argon medium for quality, above medium only as model
+  choice allows; Flash for bulk); deciding reviews by Opus with a Gemini
+  first pass; Sonnet for judgment. Max starts go through admission, within
+  the share.
 - Numbered lanes russ has trusted, handed out by Lamport (foreman-11); never
   create a checkout. Run agent tools from main, not from a lane's tree.
 - Reading: `AGENTS.md`; `AGENTS.local.md`; `docs/philosophy.md`;

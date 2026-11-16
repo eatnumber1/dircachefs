@@ -1901,15 +1901,17 @@ its observability merged.
   medium effort. Make sure Knuth screens at lowest effort first, then moves
   upwards. Again, 'cheapest first'."). Main's reading, not russ's words: per
   model and role; a level up only after the lower level fails.
-  Knuth's reading (F1012 review r1), not russ's or Main's words: a screen
-  warrants an effort above medium for a model in a role when that role's
-  screen has scored the model failing at the next lower effort and passing
-  at this one. For a reviewing role, failing means
+  Knuth's reading, 2026-11-16 (F1012 review r1), not russ's or Main's words:
+  a screen warrants an effort above medium for a model in a role when that
+  role's screen has scored the model failing at the next lower effort and
+  passing at this one. For a reviewing role, failing means
   `docs/plan/slice-screen.tsv` holds a row for that chain entry whose status
-  is not `deciding`; the first `slice_score --write` creates that table. For
-  a role scored on its work, it means that screen's own result (rows F930 to
-  F934). The screen's run at the higher effort is the one job allowed above
-  medium before it passes. A role with no screen yet stays at medium.
+  is not `deciding`, and passing means its row for every slice is `deciding`
+  (as one review bar asks); the first `slice_score --write` creates that
+  table. For a role scored on its work, it means that screen's own result
+  (rows F930 to F934). The screen's run at the higher effort is the one job
+  allowed above medium before it passes. A role with no screen yet stays at
+  medium.
 
   The cheapest-pass rule refines
   [chain free local fit](/docs/rules/orchestrator/chain-free-local-fit.md):
@@ -2122,8 +2124,8 @@ fact-checker of the researcher's own model family (the `Researched by:` line
 names it) says so and stops.
 
 The head of the note, in its first 20 lines, names both models, one line
-each, as the chain names them: `Researched by: max/claude-sonnet-5-5#high` and
-`Fact-checked by: agy/gemini-3.8-flash-high`. The `repo_shape` check
+each, as the chain names them: `Researched by: max/claude-sonnet-5-5#medium` and
+`Fact-checked by: agy/gemini-4-hydrogen-medium`. The `repo_shape` check
 `research_notes_fact_checked` fails a note with a `Researched by:` line and no
 `Fact-checked by:` line, or one that names a model of the same family; running
 the citation check and the fact-check is the orchestrator's, before the merge.

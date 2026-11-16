@@ -56,8 +56,8 @@ fact-checker of the researcher's own model family (the `Researched by:` line
 names it) says so and stops.
 
 The head of the note, in its first 20 lines, names both models, one line
-each, as the chain names them: `Researched by: max/claude-sonnet-5-5#high` and
-`Fact-checked by: agy/gemini-3.8-flash-high`. The `repo_shape` check
+each, as the chain names them: `Researched by: max/claude-sonnet-5-5#medium` and
+`Fact-checked by: agy/gemini-4-hydrogen-medium`. The `repo_shape` check
 `research_notes_fact_checked` fails a note with a `Researched by:` line and no
 `Fact-checked by:` line, or one that names a model of the same family; running
 the citation check and the fact-check is the orchestrator's, before the merge.

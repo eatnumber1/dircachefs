@@ -58,8 +58,9 @@ line on each row.
   and land them. Refresh the brief at milestones; it's your restart point.
 - Use only numbered lanes russ has trusted, handed out by Lamport; never
   create a checkout. Run agent tools from main, not a lane's tree.
-- Labour on Gemini first (Argon high for quality, Flash for bulk), within
-  Erlang's ceiling; Sonnet for your judgment.
+- Labour on Gemini first (Argon medium for quality, above medium only as
+  model choice allows; Flash for bulk), within Erlang's ceiling; Sonnet for
+  your judgment.
 - Read: AGENTS.md; AGENTS.local.md; docs/philosophy.md;
   docs/rules/index-foreman.md and the process index;
   tools/agents/foreman_session.py, foreman.py, tell.py;
