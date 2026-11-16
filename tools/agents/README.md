@@ -1458,7 +1458,9 @@ whose meter stopped reporting its window is gone, not stale (F966, Main
 449): when its last reading's window has ended and a pool of the same
 `meter` was read after that, admission leaves it out, so it neither refuses
 nor is charged (Claude Code's five-hour window after 2026-11-01; agy's Argon
-week). A reading whose reset is not after its read time is no reading.
+week, which `quota` no longer reads at all since agy bills Argon in Gemini
+Models, Main 546). A reading whose reset is not after its read time is no
+reading.
 `quota` likewise drops the kept row of a Claude or agy window once that
 meter reads other windows without it; a meter that read nothing keeps its
 rows. A job running across the reset spends in the new window beyond what
@@ -3939,7 +3941,8 @@ CLI is how it is spent.
   read and the pool of each agy model is checked against the same
   `--min-weekly-pct` too: Gemini models draw on the Gemini week, `claude-*`
   and `gpt-*` models on the Claude and GPT week, `*argon*` models on the
-  Gemini 4 Argon week, and a spent five-hour window of the pool (Gemini, or
+  Gemini 4 Argon week while /usage prints that row and on the Gemini week
+  otherwise, and a spent five-hour window of the pool (Gemini, or
   Claude and GPT) refuses the run too. Either meter can refuse the run. The
   meter is read before a job and one job can then use a window up (the
   Claude and GPT week went from 51% to 100% used in the 2026-10-28 job, the
@@ -4806,7 +4809,8 @@ dashboard's cost panel (`week_spend`), its quota panel (`collect_share`) and
 (`week_readings`).
 
 - `pool_of(row)` is the pool a ledger row's tokens came out of: an `agy` row
-  by its model (Argon, the other Gemini models, the Claude and GPT group), an
+  by its model (the Gemini models, Argon among them since agy bills it in
+  Gemini Models (Main 546), or the Claude and GPT group), an
   `opencode-go/` model the Go week, a bare Claude model the Claude week;
   any other provider-prefixed model (the paid credit, a free tier, a local
   server) draws no weekly pool.

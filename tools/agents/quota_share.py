@@ -44,16 +44,15 @@ AGY_CLAUDE_MODEL = re.compile(r"claude-|gpt")
 def pool_of(row):
     """The pool whose weekly meter a ledger row's tokens came out of, or None.
 
-    An `agy` row draws one of agy's pools by its model: Argon, the other
-    Gemini models, or the Claude and GPT group. Any other model named with
+    An `agy` row draws one of agy's pools by its model: the Gemini models,
+    Argon among them (agy bills it in Gemini Models, Main 546), or the
+    Claude and GPT group. Any other model named with
     a provider prefix ran through OpenCode: `opencode-go/` is the Go plan,
     and the rest (the paid credit, a free tier or a local server) has no
     weekly pool. A bare Claude model ran on the Claude plan.
     """
     model = row["model"].strip().lower()
     if row["agent"] == "agy":
-        if "argon" in model:
-            return ARGON_WEEK
         if model.startswith("gemini"):
             return GEMINI_WEEK
         if AGY_CLAUDE_MODEL.match(model):

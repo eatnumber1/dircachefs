@@ -380,7 +380,6 @@ POOL_ORDER = [
     "Gemini five-hour",
     "agy Claude/GPT week",
     "agy Claude/GPT five-hour",
-    "Gemini 4 Argon week",
     "ChatGPT Plus five-hour",
     "ChatGPT Plus week",
     "OpenCode Go five-hour",
@@ -546,9 +545,7 @@ def agy_pool(model_group, limit_name):
             return "agy Claude/GPT week"
         if "Five Hour" in limit_name:
             return "agy Claude/GPT five-hour"
-    elif "Gemini 4 Argon" in model_group and "Weekly" in limit_name:
-        return "Gemini 4 Argon week"
-    return None
+    return None  # Argon is in Gemini Models (Main 546); others untracked.
 
 
 def parse_agy_disabled(text):
@@ -1026,7 +1023,9 @@ def read_console_balance(env, runner):
 
 # The windows each of these meters reads. A window the meter stopped
 # reporting while it reads others is gone (F966, Main 449: Claude Code's
-# five-hour window, agy's Argon week), so its kept row is dropped.
+# five-hour window, agy's Argon week), so its kept row is dropped. The
+# Argon week is no window of agy_pool's any more (Main 546), so a kept row
+# of it is dropped at the next read.
 CLAUDE_WINDOWS = ("Claude session", "Claude week")
 AGY_WINDOWS = ("Gemini week", "Gemini five-hour", "agy Claude/GPT week",
                "agy Claude/GPT five-hour", "Gemini 4 Argon week")
