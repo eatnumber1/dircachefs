@@ -240,6 +240,39 @@ tlc_test(
     for mutation in ["hold", "paused_hold"]
 ]
 
+# F971 (Main 513, 514): quota planning holds blocked preferred work's
+# cost to the reset, wakes its coordinator at the planned start and tells
+# the owner of work that could run on a free pool that sits idle.
+[
+    tlc_test(
+        name = "admission_quota_planning%s_test" % suffix,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_admission_quota_planning%s.cfg" % suffix,
+        spec = "admission_quota_planning.tla",
+    )
+    for suffix in ["", "_cleared", "_late"]
+]
+
+[
+    tlc_test(
+        name = "known_bug_admission_quota_planning_%s_test" % mutation,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/admission_quota_planning_%s.cfg" % mutation,
+        spec = "admission_quota_planning.tla",
+        expect_violation = violation,
+    )
+    for mutation, violation in [
+        ("none", "Invariant PreferredFunded is violated"),
+        ("hoard", "Invariant Conserves is violated"),
+        ("early", "Invariant WokenAtPlannedStart is violated"),
+        ("silent", "Temporal properties were violated"),
+    ]
+]
+
 tlc_test(
     name = "known_bug_admission_reservation_expired_test",
     resources = "small",

@@ -1,0 +1,356 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=streamed --nocache_test_results //formal:known_bug_admission_quota_planning_none_test //formal:known_bug_admission_quota_planning_hoard_test //formal:known_bug_admission_quota_planning_early_test //formal:known_bug_admission_quota_planning_silent_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-16T01:10:43Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 81 and seed 3126968572251452808 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3835/execroot/_main/_tmp/309d3f606a9091138fdd1fe144e964ec/tlc/admission_quota_planning.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3835/execroot/_main/_tmp/309d3f606a9091138fdd1fe144e964ec/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_quota_planning
+Starting... (2026-11-16 01:10:44)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-16 01:10:44.
+Error: Invariant Conserves is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ wrongRefusal = FALSE
+/\ used = 0
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 0
+/\ t = 0
+/\ tells = 0
+/\ free = FALSE
+/\ woken = FALSE
+/\ screen = "waiting"
+/\ wokeAt = 0
+
+State 2: <LaunchL line 47, col 12 to line 51, col 39 of module admission_quota_planning>
+/\ wrongRefusal = FALSE
+/\ used = 1
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 1
+/\ t = 0
+/\ tells = 0
+/\ free = FALSE
+/\ woken = FALSE
+/\ screen = "waiting"
+/\ wokeAt = 0
+
+State 3: <LaunchL line 47, col 12 to line 51, col 39 of module admission_quota_planning>
+/\ wrongRefusal = FALSE
+/\ used = 2
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 2
+/\ t = 0
+/\ tells = 0
+/\ free = FALSE
+/\ woken = FALSE
+/\ screen = "waiting"
+/\ wokeAt = 0
+
+State 4: <RefuseL line 54, col 12 to line 59, col 47 of module admission_quota_planning>
+/\ wrongRefusal = TRUE
+/\ used = 2
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 2
+/\ t = 0
+/\ tells = 0
+/\ free = FALSE
+/\ woken = FALSE
+/\ screen = "waiting"
+/\ wokeAt = 0
+
+14 states generated, 11 distinct states found, 4 states left on queue.
+The depth of the complete state graph search is 4.
+The average outdegree of the complete state graph is 2 (minimum is 1, the maximum 3 and the 95th percentile is 3).
+Finished in 00s at (2026-11-16 01:10:44)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant Conserves is violated
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 7 and seed 3396611631128172876 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3837/execroot/_main/_tmp/a49b7ae4b978b054bd34abb7d3a0515f/tlc/admission_quota_planning.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3837/execroot/_main/_tmp/a49b7ae4b978b054bd34abb7d3a0515f/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_quota_planning
+Starting... (2026-11-16 01:10:45)
+Implied-temporal checking--satisfiability problem has 2 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-16 01:10:45.
+Progress(9) at 2026-11-16 01:10:45: 49 states generated, 27 distinct states found, 0 states left on queue.
+Checking 2 branches of temporal properties for the complete state space with 54 total distinct states at (2026-11-16 01:10:45)
+Error: Temporal properties were violated.
+
+Error: The following behavior constitutes a counter-example:
+
+State 1: <Initial predicate>
+/\ wrongRefusal = FALSE
+/\ used = 0
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 0
+/\ t = 0
+/\ tells = 0
+/\ free = FALSE
+/\ woken = FALSE
+/\ screen = "waiting"
+/\ wokeAt = 0
+
+State 2: <LaunchL line 47, col 12 to line 51, col 39 of module admission_quota_planning>
+/\ wrongRefusal = FALSE
+/\ used = 1
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 1
+/\ t = 0
+/\ tells = 0
+/\ free = FALSE
+/\ woken = FALSE
+/\ screen = "waiting"
+/\ wokeAt = 0
+
+State 3: <LaunchL line 47, col 12 to line 51, col 39 of module admission_quota_planning>
+/\ wrongRefusal = FALSE
+/\ used = 2
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 2
+/\ t = 0
+/\ tells = 0
+/\ free = FALSE
+/\ woken = FALSE
+/\ screen = "waiting"
+/\ wokeAt = 0
+
+State 4: <Tick line 43, col 9 to line 46, col 44 of module admission_quota_planning>
+/\ wrongRefusal = FALSE
+/\ used = 2
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 2
+/\ t = 1
+/\ tells = 0
+/\ free = FALSE
+/\ woken = FALSE
+/\ screen = "waiting"
+/\ wokeAt = 0
+
+State 5: <Tick line 43, col 9 to line 46, col 44 of module admission_quota_planning>
+/\ wrongRefusal = FALSE
+/\ used = 2
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 2
+/\ t = 2
+/\ tells = 0
+/\ free = TRUE
+/\ woken = FALSE
+/\ screen = "waiting"
+/\ wokeAt = 0
+
+State 6: <WakeB line 60, col 10 to line 63, col 37 of module admission_quota_planning>
+/\ wrongRefusal = FALSE
+/\ used = 2
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 2
+/\ t = 2
+/\ tells = 0
+/\ free = TRUE
+/\ woken = TRUE
+/\ screen = "waiting"
+/\ wokeAt = 2
+
+State 7: <LaunchB line 64, col 12 to line 68, col 47 of module admission_quota_planning>
+/\ wrongRefusal = FALSE
+/\ used = 4
+/\ told = FALSE
+/\ b = "launched"
+/\ launchedL = 2
+/\ t = 2
+/\ tells = 0
+/\ free = TRUE
+/\ woken = TRUE
+/\ screen = "waiting"
+/\ wokeAt = 2
+
+State 8: <Tick line 43, col 9 to line 46, col 44 of module admission_quota_planning>
+/\ wrongRefusal = FALSE
+/\ used = 4
+/\ told = FALSE
+/\ b = "launched"
+/\ launchedL = 2
+/\ t = 3
+/\ tells = 0
+/\ free = TRUE
+/\ woken = TRUE
+/\ screen = "waiting"
+/\ wokeAt = 2
+
+State 9: <Tick line 43, col 9 to line 46, col 44 of module admission_quota_planning>
+/\ wrongRefusal = FALSE
+/\ used = 4
+/\ told = FALSE
+/\ b = "launched"
+/\ launchedL = 2
+/\ t = 4
+/\ tells = 0
+/\ free = TRUE
+/\ woken = TRUE
+/\ screen = "waiting"
+/\ wokeAt = 2
+
+State 10: Stuttering
+Finished checking temporal properties in 00s at 2026-11-16 01:10:45
+49 states generated, 27 distinct states found, 0 states left on queue.
+Finished in 00s at (2026-11-16 01:10:45)
+tlc_test: TLC exited with status 13
+tlc_test: PASS: found the expected violation: Temporal properties were violated
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 38 and seed -6077482510319906634 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3839/execroot/_main/_tmp/054a3d17e665196bc710bae84680c891/tlc/admission_quota_planning.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3839/execroot/_main/_tmp/054a3d17e665196bc710bae84680c891/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_quota_planning
+Starting... (2026-11-16 01:10:46)
+Implied-temporal checking--satisfiability problem has 2 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-16 01:10:46.
+Error: Invariant PreferredFunded is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ wrongRefusal = FALSE
+/\ used = 0
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 0
+/\ t = 0
+/\ tells = 0
+/\ free = FALSE
+/\ woken = FALSE
+/\ screen = "waiting"
+/\ wokeAt = 0
+
+State 2: <Tick line 43, col 9 to line 46, col 44 of module admission_quota_planning>
+/\ wrongRefusal = FALSE
+/\ used = 0
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 0
+/\ t = 1
+/\ tells = 0
+/\ free = FALSE
+/\ woken = FALSE
+/\ screen = "waiting"
+/\ wokeAt = 0
+
+State 3: <Tick line 43, col 9 to line 46, col 44 of module admission_quota_planning>
+/\ wrongRefusal = FALSE
+/\ used = 0
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 0
+/\ t = 2
+/\ tells = 0
+/\ free = TRUE
+/\ woken = FALSE
+/\ screen = "waiting"
+/\ wokeAt = 0
+
+State 4: <LaunchL line 47, col 12 to line 51, col 39 of module admission_quota_planning>
+/\ wrongRefusal = FALSE
+/\ used = 1
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 1
+/\ t = 2
+/\ tells = 0
+/\ free = TRUE
+/\ woken = FALSE
+/\ screen = "waiting"
+/\ wokeAt = 0
+
+State 5: <LaunchL line 47, col 12 to line 51, col 39 of module admission_quota_planning>
+/\ wrongRefusal = FALSE
+/\ used = 2
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 2
+/\ t = 2
+/\ tells = 0
+/\ free = TRUE
+/\ woken = FALSE
+/\ screen = "waiting"
+/\ wokeAt = 0
+
+State 6: <LaunchL line 47, col 12 to line 51, col 39 of module admission_quota_planning>
+/\ wrongRefusal = FALSE
+/\ used = 3
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 3
+/\ t = 2
+/\ tells = 0
+/\ free = TRUE
+/\ woken = FALSE
+/\ screen = "waiting"
+/\ wokeAt = 0
+
+28 states generated, 20 distinct states found, 7 states left on queue.
+The depth of the complete state graph search is 6.
+The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 3 and the 95th percentile is 3).
+Finished in 00s at (2026-11-16 01:10:46)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant PreferredFunded is violated
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 116 and seed 7919810672656935324 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3841/execroot/_main/_tmp/0072f67a677f7ebfd91ff7e94dc5d56e/tlc/admission_quota_planning.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3841/execroot/_main/_tmp/0072f67a677f7ebfd91ff7e94dc5d56e/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_quota_planning
+Starting... (2026-11-16 01:10:47)
+Implied-temporal checking--satisfiability problem has 2 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-16 01:10:48.
+Error: Invariant WokenAtPlannedStart is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ wrongRefusal = FALSE
+/\ used = 0
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 0
+/\ t = 0
+/\ tells = 0
+/\ free = FALSE
+/\ woken = FALSE
+/\ screen = "waiting"
+/\ wokeAt = 0
+
+State 2: <WakeB line 60, col 10 to line 63, col 37 of module admission_quota_planning>
+/\ wrongRefusal = FALSE
+/\ used = 0
+/\ told = FALSE
+/\ b = "blocked"
+/\ launchedL = 0
+/\ t = 0
+/\ tells = 0
+/\ free = FALSE
+/\ woken = TRUE
+/\ screen = "waiting"
+/\ wokeAt = 0
+
+4 states generated, 4 distinct states found, 2 states left on queue.
+The depth of the complete state graph search is 2.
+Finished in 00s at (2026-11-16 01:10:48)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant WokenAtPlannedStart is violated
+
+Executed 4 out of 4 tests: 4 tests pass.

@@ -1,0 +1,77 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=streamed --nocache_test_results //formal:admission_quota_planning_test //formal:admission_quota_planning_cleared_test //formal:admission_quota_planning_late_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-16T01:10:55Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 17 and seed -663343353721407008 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3843/execroot/_main/_tmp/b7c15d59f46008a9528a668c5850043f/tlc/admission_quota_planning.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3843/execroot/_main/_tmp/b7c15d59f46008a9528a668c5850043f/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_quota_planning
+Starting... (2026-11-16 01:10:56)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-16 01:10:57.
+Progress(10) at 2026-11-16 01:10:57: 81 states generated, 44 distinct states found, 0 states left on queue.
+Checking temporal properties for the complete state space with 44 total distinct states at (2026-11-16 01:10:57)
+Finished checking temporal properties in 00s at 2026-11-16 01:10:57
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 8.8E-17
+81 states generated, 44 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 10.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 3 and the 95th percentile is 3).
+Finished in 00s at (2026-11-16 01:10:57)
+tlc_test: TLC exited with status 0
+tlc_test: PASS: no error found
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 37 and seed 7857561234556978768 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3845/execroot/_main/_tmp/7ec173995313f095f766da90759047ab/tlc/admission_quota_planning.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3845/execroot/_main/_tmp/7ec173995313f095f766da90759047ab/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_quota_planning
+Starting... (2026-11-16 01:10:58)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-16 01:10:58.
+Progress(10) at 2026-11-16 01:10:58: 81 states generated, 44 distinct states found, 0 states left on queue.
+Checking temporal properties for the complete state space with 44 total distinct states at (2026-11-16 01:10:58)
+Finished checking temporal properties in 00s at 2026-11-16 01:10:58
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 8.8E-17
+81 states generated, 44 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 10.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 3 and the 95th percentile is 3).
+Finished in 00s at (2026-11-16 01:10:58)
+tlc_test: TLC exited with status 0
+tlc_test: PASS: no error found
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 44 and seed -2729792809695456098 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3847/execroot/_main/_tmp/4b58c9aaafb50966d787a3019e66f26e/tlc/admission_quota_planning.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3847/execroot/_main/_tmp/4b58c9aaafb50966d787a3019e66f26e/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_quota_planning
+Starting... (2026-11-16 01:10:59)
+Implied-temporal checking--satisfiability problem has 2 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-16 01:10:59.
+Progress(11) at 2026-11-16 01:10:59: 163 states generated, 69 distinct states found, 0 states left on queue.
+Checking 2 branches of temporal properties for the complete state space with 138 total distinct states at (2026-11-16 01:10:59)
+Finished checking temporal properties in 00s at 2026-11-16 01:10:59
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 3.5E-16
+163 states generated, 69 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 11.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 3 and the 95th percentile is 3).
+Finished in 00s at (2026-11-16 01:10:59)
+tlc_test: TLC exited with status 0
+tlc_test: PASS: no error found
+
+Executed 3 out of 3 tests: 3 tests pass.
