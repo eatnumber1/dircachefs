@@ -829,9 +829,11 @@ def turn_logs(sessions, pools, now, cache_dir=None):
         if session["backend"] == "claude":
             events = claude_turn_events(logged, since)
         else:
-            events = [event for event in (step_event(item, since)
-                                          for item in logged)
-                      if event is not None]
+            events = []
+            for item in logged:
+                event = step_event(item, since)
+                if event is not None:
+                    events.append(event)
         label = name[:-len(admission_policy.SESSION_SUFFIX)]
         for pool in pools_of(session["model"], pools):
             logs.setdefault(pool["name"], {})[label] = events

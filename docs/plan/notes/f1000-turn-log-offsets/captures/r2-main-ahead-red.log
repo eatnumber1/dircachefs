@@ -1,0 +1,35 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=streamed --nocache_test_results //tools/agents:dashboard_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-16T14:16:41Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+............................................................................F...................................................................................................................................................................................................................................................................................................................................................................................................................
+======================================================================
+FAIL: test_the_turn_logs_are_read_before_the_refresh_takes_the_lock (__main__.CollectPoolsTest.test_the_turn_logs_are_read_before_the_refresh_takes_the_lock)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/726/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 1013, in test_the_turn_logs_are_read_before_the_refresh_takes_the_lock
+    self.assertEqual(seen[0],
+AssertionError: Tuples differ: (['foreman-20.session.json.turns.jsonl.json'], False) != (['foreman-20.session.json.turns.jsonl.json'], True)
+
+First differing element 1:
+False
+True
+
+- (['foreman-20.session.json.turns.jsonl.json'], False)
+?                                                ^^^^
+
++ (['foreman-20.session.json.turns.jsonl.json'], True)
+?                                                ^^^
+
+
+----------------------------------------------------------------------
+Ran 480 tests in 2.730s
+
+FAILED (failures=1)
+FAIL: //tools/agents:dashboard_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_test/test.log)
+//tools/agents:dashboard_test                                            FAILED in 3.9s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

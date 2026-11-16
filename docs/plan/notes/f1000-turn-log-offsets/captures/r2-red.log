@@ -1,0 +1,29 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=streamed --nocache_test_results //tools/agents:admission_test //tools/agents:dashboard_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-16T14:19:32Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+..............................................................................................................................................................E........................
+======================================================================
+ERROR: test_a_log_cut_short_while_it_is_read_ends_the_read (__main__.TurnLogOffsetTest.test_a_log_cut_short_while_it_is_read_ends_the_read)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/728/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2444, in test_a_log_cut_short_while_it_is_read_ends_the_read
+    admission.funding.read_turn_log(path, self.cache, fstat_then_cut)
+TypeError: read_turn_log() takes from 1 to 2 positional arguments but 3 were given
+
+----------------------------------------------------------------------
+Ran 183 tests in 3.683s
+
+FAILED (errors=1)
+FAIL: //tools/agents:admission_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log)
+................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+----------------------------------------------------------------------
+Ran 480 tests in 4.649s
+
+OK
+//tools/agents:admission_test                                            FAILED in 4.8s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log
+
+Executed 2 out of 2 tests: 1 test passes and 1 fails locally.

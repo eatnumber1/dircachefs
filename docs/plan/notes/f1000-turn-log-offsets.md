@@ -11,9 +11,9 @@ queued more refreshes, foremen's ledger add at run exit, lane-state,
 `admission.py measure`, which the refresh runs under the lock, read every
 coordinator's turn log in full, twice: once in `turn_logs` and once in
 `admission_funding.read_episodes`, each parsing every line as JSON. The
-outage's 12 to 22 minutes were that work on a loaded host (Main 539: load
-16 to 31 on 8 cores after the pause lifted), with refreshes queued one
-after another.
+outage's 12 to 22 minutes were that work on a loaded host, with refreshes
+queued one after another; Main 539 reported a load of 16 to 31 on 8 cores
+after the pause lifted.
 
 ## The fix
 
@@ -29,7 +29,11 @@ after another.
   lock. It reads what grew in every turn log and in Main's transcripts into
   the caches. The measure under the lock then reads only the few seconds of
   lines that grew since. Each cache file is replaced whole, so two
-  refreshes reading at once each leave a consistent file.
+  refreshes reading at once each leave a consistent file. A test puts one
+  of Main's transcripts beside a turn log and finds both caches written
+  before the lock is taken; with the read of Main's transcripts taken out
+  of `read_ahead`, it fails:
+  `docs/plan/notes/f1000-turn-log-offsets/captures/r2-main-ahead-red.log`.
 
 `measure_reads.py`, beside this note, runs both readers on the real logs:
 in full, as the measure did before, then through an empty cache and a warm

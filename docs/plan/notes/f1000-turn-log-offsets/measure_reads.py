@@ -4,6 +4,7 @@ from saved offsets (an empty cache, then a warm one). Run from a lane:
 python3 -I docs/plan/notes/f1000-turn-log-offsets/measure_reads.py CACHE
 with CACHE a new, empty directory outside ~/.cache/dcfs-dashboard."""
 
+import argparse
 import datetime
 import glob
 import os
@@ -32,7 +33,10 @@ def timed(label, sessions, pools, now, cache):
     return result
 
 
-def main(cache):
+def main(argv):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("cache", help="a new, empty directory for the cache")
+    cache = parser.parse_args(argv).cache
     sessions = os.path.expanduser("~/.cache/dcfs")
     pools = admission.read_pools(admission.DEFAULT_POOLS)
     now = datetime.datetime.now(datetime.timezone.utc)
@@ -47,7 +51,8 @@ def main(cache):
     print("cache: %.1f MB" % (sum(
         os.path.getsize(path) for path in
         glob.glob(os.path.join(cache, "*"))) / 1e6))
+    return 0
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    sys.exit(main(sys.argv[1:]))

@@ -325,21 +325,21 @@ def _save_turn_cache(cache, inode, offset, events):
         pass  # The next read reads it again; the events stand.
 
 
-def read_turn_log(path, cache_dir=None):
+def read_turn_log(path, cache_dir=None, fstat=os.fstat):
     """{"events", "read_bytes"}: the used part (_turn_event) of each JSON
     object line of the turn log `path` (F1000). With `cache_dir`, the log
     is read from where the last read stopped, as read_main reads Main's
     transcripts: the cache keeps its inode, the offset after its last
     whole line and the events before it; a new inode or a shorter file is
     read again from its start. A last line not yet ended is read but not
-    kept, and read again next time. A log that cannot be opened raises
-    OSError."""
+    kept, and read again next time. `fstat` stats the open log (a test
+    cuts the log there). A log that cannot be opened raises OSError."""
     cache = (os.path.join(cache_dir, os.path.basename(path) + ".json")
              if cache_dir else None)
     saved = _load_turn_cache(cache) if cache else {}
 
     with open(path, "rb") as stream:
-        info = os.fstat(stream.fileno())
+        info = fstat(stream.fileno())
         start, events = _cached_start(saved, info)
         done, tail = _read_turn_lines(stream, start, info.st_size, events)
 
