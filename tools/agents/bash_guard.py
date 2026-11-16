@@ -604,7 +604,7 @@ AGENT_PROCESS = re.compile(
     # group or the next word, and a group with c or m runs code, not a file.
     r"^\S*python[0-9.]* (-(?:[^-\sXWcm]+(?:[XW](?: \S+|\S+))?|"
     r"[XW](?: \S+|\S+)) |-- "
-    r"|--check-hash-based-pycs \S+ |--\S+ )*"
+    r"|--check-hash-based-pycs \S+ )*"
     r"\S*foreman(_session)?\.py")
 LANE_IN_PATH = re.compile(r"/lanes/(lane-[0-9]+)(?:\.gate)?(?:/|$)")
 SIGNAL_WORD = re.compile(r"-([0-9]+|SIG[A-Z0-9+]+|[A-Z][A-Z0-9+]+)$")
@@ -624,8 +624,9 @@ COMM_LENGTH = 15  # TASK_COMM_LEN - 1: what /proc/PID/comm keeps of a name
 
 
 def bracket_backslash(pattern):
-    """True if a bracket expression of pattern holds a backslash. One pass:
-    each match consumes what it reads, so the scan is linear."""
+    """Returns whether a bracket expression of pattern holds a backslash.
+
+    One pass: each match consumes what it reads, so the scan is linear."""
     return any("\\" in found.group(1) for found in
                BRACKET_SCAN.finditer(pattern) if found.group(1))
 
@@ -768,14 +769,12 @@ def signalled_pids(name, args):
             return None, [], (
                 "`%s` names an executable, which killall matches by file "
                 "and the guard cannot" % pattern)
-        if name == "killall" and not regex:
-            pass  # a name, compared whole: no pattern to read
-        elif ERE_ONLY.search(pattern) or bracket_backslash(pattern):
-            return None, [], (
-                "`%s` uses extended-regular-expression syntax (a word "
-                "boundary, a bracket class or a backslash inside a "
-                "bracket) that Python reads differently" % pattern)
-        else:
+        if name != "killall" or regex:  # else a name, compared whole
+            if ERE_ONLY.search(pattern) or bracket_backslash(pattern):
+                return None, [], (
+                    "`%s` uses extended-regular-expression syntax (a word "
+                    "boundary, a bracket class or a backslash inside a "
+                    "bracket) that Python reads differently" % pattern)
             try:
                 re.compile(pattern)
             except re.error:
@@ -843,8 +842,8 @@ def real_command(words):
 
 def check_kill(simple, procs, project_dir):
     """rule-kill-only-your-own: a signal for a process that is not the
-    caller's (Main, F838: an agent killed another agent's
-    //tools/... test run without checking whose it was)."""
+    caller's (Main's ruling of 2026-11-10, F838: an agent killed another
+    agent's //tools/... test run without checking whose it was)."""
     words = real_command(simple.words)
     if not words:
         return None

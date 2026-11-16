@@ -852,8 +852,8 @@ class KillOwnerTest(unittest.TestCase):
         self.allowed("pkill 'a\\(b\\)'")
 
     def test_a_killall_name_is_literal_unless_it_is_a_regex(self):
-        # killall without -r compares the name whole (F852),
-        # so `c++`, `x[y` and `a\d` are names, not patterns to refuse.
+        # killall without -r compares the name whole (F852), so `c++`,
+        # `x[y` and `a\d` are names, not patterns to refuse.
         write_proc(self.root, 392, "x[y", MAIN + "/lanes/lane-9", sid=392)
         write_proc(self.root, 393, "c++", MAIN + "/lanes/lane-9", sid=393)
         for name in ("x[y", "c++"):
@@ -882,11 +882,10 @@ class KillOwnerTest(unittest.TestCase):
         # The scan for a backslash in a bracket reads a run of brackets as
         # one match, so its work follows the length (F852). This cannot
         # show linearity in general: another quadratic pattern could also
-        # give few matches. The 100000 brackets are the guard: Bazel's
-        # timeout fails a quadratic scan of them.
+        # give few matches. The length of the run, 100000, is arbitrary.
         word = "[" * 100000 + "\\x]"
         matches = list(bash_guard.BRACKET_SCAN.finditer(word))
-        self.assertLessEqual(len(matches), len(word) // 1000)
+        self.assertEqual(len(matches), 1)
         self.assertTrue(bash_guard.bracket_backslash(word))
         (refusal,) = self.refused("pkill '%s'" % word)
         self.assertIn("extended-regular-expression", refusal.message)
@@ -923,9 +922,10 @@ class KillOwnerTest(unittest.TestCase):
 
 
 class KillOrphanTest(unittest.TestCase):
-    """A run whose owner is provably gone may be killed by anyone (Main
-    (F838): otherwise an orphan, as in the 2026-10-07 class, could be
-    stopped only by russ), and the permission says which case applied."""
+    """A run whose owner is provably gone may be killed by anyone (Main's
+    ruling of 2026-11-10, F838: otherwise an orphan, as in the 2026-10-07
+    class, could be stopped only by russ), and the permission says which
+    case applied."""
 
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="bash_guard_orphan_")
@@ -1577,7 +1577,7 @@ class EntryPointTest(unittest.TestCase):
 class AgentCommandLineTest(unittest.TestCase):
     """The command lines of the agents the guard anchors on (F852)."""
 
-    def test_a_foreman_run_with_an_option_that_takes_a_value(self):
+    def test_a_foreman_run_is_seen_through_python_options(self):
         for line in ("python3 -I tools/agents/foreman.py x",
                      "python3 -X dev tools/agents/foreman.py x",
                      "python3 -W ignore -I /r/tools/agents/foreman.py x",
@@ -1590,6 +1590,8 @@ class AgentCommandLineTest(unittest.TestCase):
                      "tools/agents/foreman.py x"):
             with self.subTest(line=line):
                 self.assertTrue(bash_guard.AGENT_PROCESS.search(line))
+
+    def test_python_that_runs_code_or_stdin_is_no_foreman(self):
         for line in ("python3 -X dev tools/other.py foreman.py",
                      "python3 -c foreman.py", "python3 -Ic foreman.py",
                      "python3 - tools/agents/foreman.py x",
