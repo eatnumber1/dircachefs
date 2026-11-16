@@ -245,10 +245,6 @@ VARIABLES
     clk,      \* the phase configurations' clock (quarters of a period)
     remounted \* the policy run's one remount has happened
 
-vars == <<fine, env, seen, now, ba, bd, kd, fresh, cfresh, ic, held, pt, ca,
-          mk, pd, dca, dmk, dpd, mut, mutDone, crashed, dev, waits, fs, nspins,
-          xspins, odd, clk, remounted>>
-
 Des == IF Policy THEN PolicyOf(seen) ELSE TheDesign
 
 FineEnvs ==
@@ -615,8 +611,6 @@ Next ==
     \/ Tick \/ CacheFlush
     \/ KernelWriteback \/ KernelExpiry \/ Evict \/ IdleTimeout \/ Day
     \/ Advance \/ PowerLoss \/ Remount \/ Notice
-
-Spec == Init /\ [][Next]_vars
 
 -----------------------------------------------------------------------------
 (* Properties. *)
