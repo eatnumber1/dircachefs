@@ -209,6 +209,12 @@ Each function takes the root of a source tree and returns a list of problems
   (docs/rules/process/route-before-dispatch.md), except the known ones
   counted per file in tools/repo_shape_model_ids.txt, a list that only
   shrinks;
+- python_frozen: no new Python tool (russ, 2026-10-25): a tracked .py file
+  outside the unmodified carried copies is listed in
+  tools/repo_shape_python_files.txt, a module a listed file imports, or a
+  test of one, and a py_binary or py_library target is listed too; a listed
+  tool may grow, and the list only shrinks
+  (docs/rules/style/freeze-python.md);
 - evidence_from_captures: a fenced block in a tracked Markdown file under
   docs/ (not a generated page or an unmodified carried copy) whose info
   string is `capture=PATH` quotes one consecutive, byte-identical run of
@@ -4820,6 +4826,216 @@ def evidence_from_captures(root, tracked=None):
     return problems
 
 
+PYTHON_FILES_LIST = ("tools", "repo_shape_python_files.txt")
+PYTHON_FILES_RULE = "docs/rules/style/freeze-python.md"
+PYTHON_TOOL_RULES = ("py_binary", "py_library")
+
+
+def python_is_test(path):
+    """A Python test: a *_test.py file or a file under testonly/."""
+    return (os.path.basename(path).endswith("_test.py") or
+            "/testonly/" in "/" + path)
+
+
+def python_resolve(files, parts, base, is_test, ancestors):
+    """The tracked files a dotted name `parts` is, as Python finds it: a
+    .py file or a package's __init__.py, from `base` and, if `ancestors`,
+    each directory above it (a test also tries the testonly/ of each)."""
+    above = [base]
+    while ancestors and above[-1]:
+        above.append(os.path.dirname(above[-1]))
+    directories = []
+    for directory in above:
+        directories.append(directory)
+        if ancestors and is_test:
+            directories.append(os.path.join(directory, "testonly"))
+    rel = "/".join(parts)
+    names = (os.path.normpath(os.path.join(directory, form))
+             for directory in directories
+             for form in (rel + ".py", rel + "/__init__.py"))
+    return {name for name in names if name in files}
+
+
+def python_imports(root, path, files):
+    """The tracked Python files `path` imports, as a set of paths, resolved
+    by path and never by a bare file stem (docs/rules/style/freeze-python.md).
+    A file that does not parse raises SyntaxError or ValueError."""
+    package = os.path.dirname(path)
+    is_test = python_is_test(path)
+    found = set()
+    for node in ast.walk(ast.parse(read(root, path))):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                parts = alias.name.split(".")
+                for i in range(1, len(parts) + 1):
+                    found |= python_resolve(
+                        files, parts[:i], package, is_test, True)
+        elif isinstance(node, ast.ImportFrom):
+            base = package
+            for _ in range(node.level - 1):
+                base = os.path.dirname(base)
+            module = node.module.split(".") if node.module else []
+            names = [module[:i] for i in range(1, len(module) + 1)]
+            names += [module + [alias.name] for alias in node.names]
+            for parts in names:
+                found |= python_resolve(
+                    files, parts, base, is_test, node.level == 0)
+    return found
+
+
+def python_allowed(files, listed, imports):
+    """The files that may exist: the listed ones, every file a listed file
+    imports (a new helper, and what it imports in turn), and each test (a
+    *_test.py or a testonly/ file) that imports an allowed file. A new
+    test, let in by a listed test or by that import, lets in only the test
+    files it imports: a new module it imports could be a tool. `imports`
+    maps each file to the files it imports."""
+    allowed = set()
+    todo = [path for path in listed if path in imports]
+    while todo:
+        path = todo.pop()
+        if path not in allowed:
+            allowed.add(path)
+            todo.extend(g for g in imports[path]
+                        if path in listed or not python_is_test(path) or
+                        python_is_test(g))
+    tests = set()
+    while True:
+        before = len(allowed)
+        for path in files:
+            if path not in allowed and python_is_test(path) and (
+                    imports[path] & allowed):
+                allowed.add(path)
+                tests.add(path)
+        for path in sorted(tests):
+            allowed.update(g for g in imports[path] if python_is_test(g))
+            tests.update(g for g in imports[path] if python_is_test(g))
+        if len(allowed) == before:
+            return allowed
+
+
+def python_tool_targets(path, tree):
+    """The py_binary and py_library calls of a parsed BUILD or .bzl file, as
+    `//package:name`, or `path:rule` when the name is no string literal (a
+    macro)."""
+    package = os.path.dirname(path)
+    targets = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        rule = None
+        if isinstance(func, ast.Name):
+            rule = func.id
+        elif (isinstance(func, ast.Attribute) and
+              isinstance(func.value, ast.Name) and
+              func.value.id == "native"):
+            rule = func.attr
+        if rule not in PYTHON_TOOL_RULES:
+            continue
+        name = next((kw.value.value for kw in node.keywords
+                     if kw.arg == "name" and
+                     isinstance(kw.value, ast.Constant) and
+                     isinstance(kw.value.value, str)), None)
+        targets.add("//%s:%s" % (package, name) if name is not None
+                    else "%s:%s" % (path, rule))
+    return targets
+
+
+def python_listed(root, problems):
+    """The lines of the Python list, as a set; a line twice is a problem."""
+    list_name = "/".join(PYTHON_FILES_LIST)
+    listed = set()
+    for line in read(root, *PYTHON_FILES_LIST).splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line in listed:
+            problems.append(problem(
+                list_name, "lists %s twice" % line,
+                "remove the second line for %s" % line, PYTHON_FILES_RULE))
+        listed.add(line)
+    return listed
+
+
+def python_read_tree(root, tracked, problems):
+    """The tracked .py files, what each imports, the Python tool targets of
+    the BUILD and .bzl files, and whether one of those did not parse. A
+    file that does not parse is a problem."""
+
+    def unparsed(path):
+        problems.append(problem(
+            path, "does not parse, so its %s cannot be read" % (
+                "imports" if path.endswith(".py") else "targets"),
+            "make it valid %s" % (
+                "Python" if path.endswith(".py") else "Starlark"),
+            PYTHON_FILES_RULE))
+
+    files = sorted(path for path in tracked if path.endswith(".py"))
+    known, imports = set(files), {}
+    for path in files:
+        try:
+            imports[path] = python_imports(root, path, known)
+        except (SyntaxError, ValueError):
+            unparsed(path)
+            imports[path] = set()
+    targets, build_unread = set(), False
+    for path in tracked:
+        if (path.endswith(".bzl") or
+                os.path.basename(path) in ("BUILD", "BUILD.bazel")):
+            try:
+                targets |= python_tool_targets(
+                    path, ast.parse(read_bytes_text(root, path)))
+            except (SyntaxError, ValueError):
+                unparsed(path)
+                build_unread = True
+    return files, imports, targets, build_unread
+
+
+def python_frozen(root, tracked=None):
+    """The Python tools are frozen (docs/rules/style/freeze-python.md): a
+    tracked .py file is listed in tools/repo_shape_python_files.txt, is
+    imported by a listed file or is a test of one, and a py_binary or
+    py_library target is listed too. The list only shrinks. A missing
+    list, a line twice in it and a file that does not parse are reported,
+    so that a missing list does not read as a clean tree."""
+    exempt = unmodified_copies(root)
+    tracked = [path for path in tracked_files(root, tracked)
+               if path not in exempt and
+               os.path.isfile(os.path.join(root, path))]
+    list_name = "/".join(PYTHON_FILES_LIST)
+    if not os.path.isfile(os.path.join(root, *PYTHON_FILES_LIST)):
+        return [problem(
+            list_name, "is missing, so no Python file or target can be "
+            "judged", "restore the list of the Python files and targets "
+            "(git show main:%s)" % list_name, PYTHON_FILES_RULE)]
+    problems = []
+    listed = python_listed(root, problems)
+    files, imports, targets, build_unread = python_read_tree(
+        root, tracked, problems)
+    allowed = python_allowed(files, listed, imports)
+    for path in files:
+        if path not in allowed:
+            problems.append(problem(
+                path, "is new Python that is no listed tool, no file a "
+                "listed tool imports and no test of one",
+                "write the tool in C++ (new tools are C++), or import this "
+                "module from a listed tool", PYTHON_FILES_RULE))
+    for target in sorted(targets - listed):
+        problems.append(problem(
+            target, "is a new py_binary or py_library",
+            "write the tool in C++ (new tools are C++)", PYTHON_FILES_RULE))
+    for entry in sorted(listed - allowed - targets):
+        if build_unread and entry.startswith("//"):
+            continue  # its BUILD file is reported; the target is unread
+        problems.append(problem(
+            list_name,
+            "lists %s, which is no tracked Python file or target (the "
+            "list only shrinks)" % entry,
+            "remove the line for %s" % entry, PYTHON_FILES_RULE))
+    return problems
+
+
 # Every rule, once: `all_problems` runs them, `//tools:repo_shape_test`
 # asserts each is clean and the command line (`python3 -I
 # tools/repo_shape.py`) prints their problems, so the three cannot differ
@@ -4842,7 +5058,8 @@ CHECKS = (
     research_notes_fact_checked, followups_shape, xfstests_slow_shards,
     gate_trace_timeout,
     formal_model_registry, bazel_through_the_gate, slice_tables,
-    one_copy_of_each_library, model_ids, evidence_from_captures)
+    one_copy_of_each_library, model_ids, evidence_from_captures,
+    python_frozen)
 
 # Written and tested, but not run by `all_problems` while the tree has sites
 # the check reports: a gate that is red from the start is ignored. The change

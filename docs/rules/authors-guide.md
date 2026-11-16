@@ -846,6 +846,7 @@ text on one page is [docs/style.md](/docs/style.md).
   environment](/docs/rules/style/python-tests-inject-environment.md)
 - [Host tooling has a style](/docs/rules/style/host-tooling-has-style.md)
 - [Python reviewer decisions](/docs/rules/style/python-reviewer-decisions.md)
+- [Python is frozen](/docs/rules/style/freeze-python.md)
 
 ## 6. TLA+
 

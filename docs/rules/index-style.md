@@ -164,6 +164,9 @@ the whole guide on one page.
   style. I just don't care what it is."); Python follows Google's guide.
   [style 5](/docs/rules/style/host-tooling-has-style.md),
   [style 5](/docs/rules/style/python-style.md)
+- Python is frozen: no new Python tool, existing tools may grow (russ,
+  2026-10-25); by Main's reading, a list of the Python files only shrinks as
+  ports land. [style 5](/docs/rules/style/freeze-python.md)
 - Docs: decisions go in design.md, behavior in README.md, plan files belong to
   the orchestrator. [style 7](/docs/rules/style/where-things-go.md)
 - Prose and Markdown follow the style guide.

@@ -16,10 +16,11 @@ index_text: tools/agents/foreman.py is frozen: fixes only. Every new foreman fea
 **`tools/agents/foreman.py` takes fixes only; new foreman features go in the
 C++ foreman (F187).** russ, 2026-10-28, delegated the call to Main: "You make
 the call." Main's reasoning: every Python feature added to `foreman.py` is more
-code to port to the C++ foreman. This narrows F187's general rule (russ,
-2026-10-25: existing Python tools may grow) for this one tool. A change to
-`foreman.py` is a fix to behaviour that is already there; anything new is
-written in the C++ foreman. Row F267 (`docs/plan/followups/F267.tsv`) tracks it.
+code to port to the C++ foreman. This narrows [Python is
+frozen](/docs/rules/style/freeze-python.md) (russ, 2026-10-25: "Existing tools
+can get new Python code added") for this one tool. A change to `foreman.py` is
+a fix to behaviour that is already there; anything new is written in the C++
+foreman. Row F267 (`docs/plan/followups/F267.tsv`) tracks it.
 
 **One-off exceptions.** Main approved one call into `tools/agents/admission.py`
 from `foreman.py` (F430, 2026-11-04): the admission decision lives in its own

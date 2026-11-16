@@ -26,6 +26,7 @@
 | [Minimize shell; new tools are C++](/docs/rules/style/cpp-over-shell.md) | `repo_shape:shell_in_the_tree` |
 | [A disabled check is a documented limitation](/docs/rules/style/disabled-checks-listed.md) | `repo_shape:disabled_checks_listed` |
 | [A cache database is locked through InstanceLock](/docs/rules/style/flock-gate.md) | `//tools:flock_users_test` |
+| [Python is frozen](/docs/rules/style/freeze-python.md) | `repo_shape:python_frozen` |
 | [Function shape, the checks](/docs/rules/style/function-shape-mechanized.md) | `style_matcher:happy_path_nested`, `style_matcher:status_uninitialized` |
 | [Every guest script is used](/docs/rules/style/guest-scripts-used.md) | `repo_shape:guest_scripts_used` |
 | [Include blocks](/docs/rules/style/include-blocks.md) | `//tools:format_test` |
