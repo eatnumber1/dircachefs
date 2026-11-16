@@ -1860,6 +1860,7 @@ python3 -I tools/agents/review_verdict.py record --commit ID --model MODEL \
 python3 -I tools/agents/review_verdict.py record --commit ID \
     --rebased-from ID [--main REV]
 python3 -I tools/agents/review_verdict.py show --commit REV [--main REV]
+python3 -I tools/agents/review_verdict.py next --commit TIP [--main REV]
 python3 -I tools/agents/review_verdict.py note-run --run DIR --commit HEAD \
     --role ROLE --model MODEL
 python3 -I tools/agents/review_verdict.py record-run --run DIR [--main REV]
@@ -1882,6 +1883,17 @@ refused, as a round's verdict is never rewritten: a new verdict is a new
 round. `show` prints what land would make of a commit (any ref) merged
 into `--main` (default `origin/main`): the trailers, exit 0, or the
 refusal, exit 1.
+
+`next` is read-only: for the commits `--main`..`--commit` it prints one
+line per review seat (`dcfs-reviewer`, `dcfs-style-reviewer`, and
+`dcfs-fact-checker` once it has a record on the branch): `SEND ROLE`,
+`HOLD ROLE: MERGE on COMMIT, waits for ROLES`, `DONE ROLE` or
+`FIX ROLE: author fixes first`, and a last line `MAY MERGE` when every seat
+is DONE.
+A foreman runs it before each review round and sends the round to the
+`SEND` seats only
+([review-seat-scheduling](../../docs/rules/process/review-seat-scheduling.md)
+has the cases).
 
 **A run records its own verdict.** The launcher of a deciding review runs
 three commands in one task that runs in the background, and `foreman.py`

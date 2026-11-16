@@ -48,6 +48,10 @@ repeat them. The table is the one in `AGENTS.md`, "Read before you start".
    `record-run` after it; which other lines make it record nothing is in
    `tools/agents/README.md` ("record-run").
 
+**Whom to send.** Run `review_verdict.py next --commit TIP` before a round and
+send it to the `SEND` seats only
+([`rule-review-seat-scheduling`](/docs/rules/process/review-seat-scheduling.md)).
+
 **Reading the report.** Treat a finding as a lead until you have read the
 cited line. Send each fix back with its file:line and the concrete fix
 (`rule-review-continuity`), then record the block with the

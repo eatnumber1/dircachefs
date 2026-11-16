@@ -7,6 +7,8 @@
     python3 -I tools/agents/review_verdict.py record --commit ID \\
         --rebased-from ID [--main REV]
     python3 -I tools/agents/review_verdict.py show --commit REV [--main REV]
+    python3 -I tools/agents/review_verdict.py next --commit TIP \\
+        [--main REV]
     python3 -I tools/agents/review_verdict.py note-run --run DIR \\
         --commit HEAD --role ROLE --model MODEL
     python3 -I tools/agents/review_verdict.py record-run --run DIR \\
@@ -22,6 +24,8 @@ the records, never of text a foreman types, on the branch's tip
 it voids the pre-merge record; a rebase that keeps the patch carries it
 (--rebased-from), and one that main's change is independent of (a record
 names its delta_id and base) needs no record at all (mechanical_carry).
+`next` says which reviewer seat to send a tip to and which to
+hold (docs/rules/process/review-seat-scheduling.md).
 """
 
 import argparse
@@ -1263,6 +1267,92 @@ def cmd_show(args, environ, stdout, stderr):
     return 0
 
 
+SEND = "SEND"
+HOLD = "HOLD"
+DONE = "DONE"
+FIX_FIRST = "FIX"
+MAY_MERGE = "MAY MERGE"
+
+
+def seat_verdicts(repo, directory, tip, main):
+    """{role: (the commit, the entry of its latest verdict)} over the
+    commits main..tip, newest first: a role's latest verdict is its highest
+    round on the latest commit whose tree has one for it."""
+    status, out = git(repo, "rev-list", "--topo-order", "%s..%s" % (
+        main, tip))
+    if status != 0:
+        raise RecordError("%s..%s is no range of %s" % (main, tip, repo))
+    latest = {}
+    for commit in out.split():
+        entries = read_entries(directory, resolve(repo, commit, "tree"))
+        for role, rounds in rounds_by_role(entries).items():
+            latest.setdefault(role, (commit, rounds[-1]))
+    return latest
+
+
+def seat_states(repo, directory, tip, main):
+    """[(role, state, the commit its latest verdict is on, or None)] for
+    each seat, in ROLES order. The states: DONE (a passing verdict on the
+    tip's tree, or carried to it), FIX (a failing one on it), SEND (none, or
+    a failing one on an older tree), HOLD (a passing one on an older tree,
+    sent again only when no other seat awaits a first look)."""
+    latest = seat_verdicts(repo, directory, tip, main)
+    tree = resolve(repo, tip, "tree")
+    carried = not read_entries(directory, tree) and mechanical_carry(
+        repo, directory, tip, main)[0] is not None
+    seats = [role for role in ROLES
+             if role in latest or role in (DECIDING_ROLE, STYLE_ROLE)]
+    states = []
+    for role in seats:
+        found = latest.get(role)
+        if carried:
+            states.append((role, DONE, None))
+        elif found is None:
+            states.append((role, SEND, None))
+        else:
+            commit, entry = found
+            current = resolve(repo, commit, "tree") == tree
+            if entry["verdict"] in PASSING:
+                states.append((role, DONE if current else HOLD, commit))
+            else:
+                states.append((role, FIX_FIRST if current else SEND, commit))
+    # A seat on an older MERGE waits while another seat has yet to look at
+    # anything or the author has yet to fix; once none does, each gets its
+    # one round on the tip.
+    waiting = [role for role, state, _ in states
+               if state in (SEND, FIX_FIRST)]
+    return [(role, SEND if state == HOLD and not waiting else state, commit,
+             waiting) for role, state, commit in states]
+
+
+def cmd_next(args, environ, stdout, stderr):
+    repo = repo_of(args.repo)
+    tip = resolve(repo, args.commit, "commit") if repo else None
+    if tip is None:
+        stderr.write("review_verdict: %s is no commit of %s\n" %
+                     (args.commit, repo or args.repo or os.getcwd()))
+        return 1
+    try:
+        states = seat_states(repo, premerge.dashboard_dir(environ), tip,
+                             args.main)
+    except RecordError as error:
+        stderr.write("review_verdict: %s\n" % error)
+        return 1
+    lines = []
+    for role, state, commit, waiting in states:
+        if state == HOLD:
+            lines.append("HOLD %s: MERGE on %s, waits for %s" % (
+                role, commit[:12], ", ".join(waiting)))
+        elif state == FIX_FIRST:
+            lines.append("FIX %s: author fixes first" % role)
+        else:
+            lines.append("%s %s" % (state, role))
+    if all(state == DONE for _, state, _, _ in states):
+        lines.append(MAY_MERGE)
+    stdout.write("\n".join(lines) + "\n")
+    return 0
+
+
 # A review run writes its own record (Main, 2026-11-11: the hand-typed MERGE
 # of 2026-11-08): `note-run` writes RUN_NOTE before the review, `record-run`
 # reads the verdict from the report after it, never from a person or a model
@@ -1449,16 +1539,22 @@ def main(argv, environ=None, stdout=sys.stdout, stderr=sys.stderr,
                       help="the chain entry the run uses")
     show = commands.add_parser("show", help="what land makes of a commit")
     show.add_argument("--commit", required=True, help="a commit or ref")
-    for command in (record, run, note, show):
+    following = commands.add_parser(
+        "next", help="which review seats to send a tip to, and which to hold")
+    following.add_argument("--commit", required=True,
+                           help="the tip: a commit or ref")
+    for command in (record, run, note, show, following):
         command.add_argument("--repo", default=None,
                              help="the checkout (default: the current one)")
-    for command in (record, run, show):
+    for command in (record, run, show, following):
         command.add_argument("--main", default=DEFAULT_MAIN,
                              help="the branch the step merges into "
                              "(default: %s)" % DEFAULT_MAIN)
     args = parser.parse_args(argv)
     if args.command == "record":
         return cmd_record(args, environ, stdout, stderr, now)
+    if args.command == "next":
+        return cmd_next(args, environ, stdout, stderr)
     if args.command == "note-run":
         return cmd_note_run(args, stderr)
     if args.command == "record-run":

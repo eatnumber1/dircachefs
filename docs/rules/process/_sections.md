@@ -47,6 +47,7 @@ process (its waves and file ownership table) is in `history.md`.
 <!-- rules: test-weakening -->
 
 <!-- rules: review-continuity -->
+<!-- rules: review-seat-scheduling -->
 <!-- rules: russ-gated-files -->
    5. Findings are recorded per slice in `review-findings.tsv`
       ([`rule-track-review-findings`](/docs/rules/process/track-review-findings.md)).

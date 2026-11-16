@@ -2306,6 +2306,162 @@ class ShowTest(Repo):
         self.assertIn("no review verdict is recorded", err)
 
 
+class NextTest(Repo):
+    """`next`: what each review seat does next for a tip, so that a seat
+    that said MERGE is not sent the branch again until the others have
+    (docs/rules/process/review-seat-scheduling.md)."""
+
+    def next(self, rev=None):
+        out, err = io.StringIO(), io.StringIO()
+        code = review_verdict.main(
+            ["next", "--repo", self.repo, "--main", "main",
+             "--commit", rev or "HEAD"],
+            environ={"DCFS_DASHBOARD_DIR": self.dashboard},
+            stdout=out, stderr=err)
+        self.assertEqual((code, err.getvalue()), (0, ""))
+        return out.getvalue().splitlines()
+
+    def say(self, role, verdict, commit_id=None, round_number="1"):
+        self.recorded(commit_id=commit_id or self.second, role=role,
+                      model=OPUS if role == REVIEWER else SONNET,
+                      verdict=verdict, round_number=round_number)
+
+    def test_no_seat_has_reviewed_so_both_are_sent(self):
+        self.assertEqual(self.next(), [
+            "SEND dcfs-reviewer", "SEND dcfs-style-reviewer"])
+
+    def test_a_merge_on_an_older_tree_is_held_for_a_seat_not_yet_seen(self):
+        self.say(REVIEWER, "MERGE", self.first)
+
+        self.assertEqual(self.next(), [
+            "HOLD dcfs-reviewer: MERGE on %s, waits for "
+            "dcfs-style-reviewer" % self.first[:12],
+            "SEND dcfs-style-reviewer"])
+
+    def test_every_seat_on_an_older_merge_gets_one_more_round(self):
+        self.say(REVIEWER, "MERGE", self.first)
+        self.say(STYLE, "MERGE", self.first)
+
+        self.assertEqual(self.next(), [
+            "SEND dcfs-reviewer", "SEND dcfs-style-reviewer"])
+
+    def test_a_merge_on_the_tip_is_done_and_the_older_one_is_sent(self):
+        self.say(REVIEWER, "MERGE")
+        self.say(STYLE, "MERGE", self.first)
+
+        self.assertEqual(self.next(), [
+            "DONE dcfs-reviewer", "SEND dcfs-style-reviewer"])
+
+    def test_a_fix_on_the_tip_waits_for_the_author_and_holds_the_merge(self):
+        self.say(REVIEWER, "FIX")
+        self.say(STYLE, "MERGE", self.first)
+
+        self.assertEqual(self.next(), [
+            "FIX dcfs-reviewer: author fixes first",
+            "HOLD dcfs-style-reviewer: MERGE on %s, waits for "
+            "dcfs-reviewer" % self.first[:12]])
+
+    def test_a_fix_on_an_older_tree_is_sent_and_the_merge_held(self):
+        self.say(REVIEWER, "FIX", self.first)
+        self.say(STYLE, "MERGE", self.first)
+
+        self.assertEqual(self.next(), [
+            "SEND dcfs-reviewer",
+            "HOLD dcfs-style-reviewer: MERGE on %s, waits for "
+            "dcfs-reviewer" % self.first[:12]])
+
+    def test_a_block_on_an_older_tree_is_sent(self):
+        self.say(REVIEWER, "BLOCK", self.first)
+        self.say(STYLE, "MERGE")
+
+        self.assertEqual(self.next(), [
+            "SEND dcfs-reviewer", "DONE dcfs-style-reviewer"])
+
+    def test_every_seat_done_may_merge(self):
+        self.say(REVIEWER, "MERGE")
+        self.say(STYLE, "MERGE")
+
+        self.assertEqual(self.next(), [
+            "DONE dcfs-reviewer", "DONE dcfs-style-reviewer", "MAY MERGE"])
+
+    def test_the_latest_round_of_a_seat_decides(self):
+        self.say(REVIEWER, "FIX", self.first, "1")
+        self.say(REVIEWER, "MERGE", self.first, "2")
+        self.say(STYLE, "MERGE")
+
+        self.assertEqual(self.next(), [
+            "SEND dcfs-reviewer", "DONE dcfs-style-reviewer"])
+
+    def test_the_latest_commit_with_a_verdict_decides(self):
+        self.say(REVIEWER, "MERGE", self.first)
+        self.say(REVIEWER, "FIX")
+        self.say(STYLE, "MERGE")
+
+        self.assertEqual(self.next(), [
+            "FIX dcfs-reviewer: author fixes first",
+            "DONE dcfs-style-reviewer"])
+
+    def test_a_fact_checker_is_a_seat_only_when_it_has_a_record(self):
+        self.say(REVIEWER, "MERGE")
+        self.say(STYLE, "MERGE")
+        self.recorded(commit_id=self.first, role="dcfs-fact-checker",
+                      model=SONNET, verdict="MERGE")
+
+        self.assertEqual(self.next(), [
+            "DONE dcfs-reviewer", "DONE dcfs-style-reviewer",
+            "SEND dcfs-fact-checker"])
+
+    def test_a_verdict_of_another_branch_is_no_seat_of_this_one(self):
+        git(self.repo, "checkout", "-q", "-b", "other", "main")
+        elsewhere = commit(self.repo, "1.9: other", text="o\n")
+        self.recorded(commit_id=elsewhere, role="dcfs-fact-checker",
+                      model=SONNET, verdict="MERGE")
+        git(self.repo, "checkout", "-q", "step")
+
+        self.assertEqual(self.next(), [
+            "SEND dcfs-reviewer", "SEND dcfs-style-reviewer"])
+
+    def test_a_rebase_carried_verdict_is_current_for_the_new_tip(self):
+        self.say(REVIEWER, "MERGE")
+        self.say(STYLE, "MERGE")
+        git(self.repo, "checkout", "-q", "main")
+        commit(self.repo, "1.3: main moves", name="other", text="o\n")
+        git(self.repo, "checkout", "-q", "step")
+        git(self.repo, "rebase", "-q", "main")
+        rebased = git(self.repo, "rev-parse", "HEAD")
+        self.run_main(["record", "--repo", self.repo, "--main", "main",
+                       "--commit", rebased, "--rebased-from", self.second])
+
+        self.assertEqual(self.next(), [
+            "DONE dcfs-reviewer", "DONE dcfs-style-reviewer", "MAY MERGE"])
+
+    def test_a_mechanical_carry_is_current_for_every_seat(self):
+        self.say(REVIEWER, "MERGE")
+        self.say(STYLE, "MERGE")
+        git(self.repo, "checkout", "-q", "main")
+        commit(self.repo, "1.3: main moves", name="other", text="o\n")
+        git(self.repo, "checkout", "-q", "step")
+        git(self.repo, "rebase", "-q", "main")
+
+        self.assertEqual(self.next(), [
+            "DONE dcfs-reviewer", "DONE dcfs-style-reviewer", "MAY MERGE"])
+
+    def test_an_unreadable_record_is_no_answer(self):
+        self.say(REVIEWER, "MERGE")
+        with open(self.entry_path(), "w", encoding="utf-8") as f:
+            f.write("{")
+        out, err = io.StringIO(), io.StringIO()
+
+        code = review_verdict.main(
+            ["next", "--repo", self.repo, "--main", "main",
+             "--commit", "HEAD"],
+            environ={"DCFS_DASHBOARD_DIR": self.dashboard},
+            stdout=out, stderr=err)
+
+        self.assertEqual((code, out.getvalue()), (1, ""))
+        self.assertIn("no answer", err.getvalue())
+
+
 class RecordRunTest(Repo):
     """A review run records its own verdict from the reviewer's last line
     (Main, 2026-11-11: the hand-typed MERGE of 2026-11-08 must not recur)."""

@@ -63,6 +63,12 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   re-reviews, a fresh one for the last whole-branch check (russ, 2026-10-19:
   "Agreed, but let's write this down into the documentation on how reviews work
   so you don't forget."). [process](/docs/rules/process/review-continuity.md)
+- After a reviewer says MERGE, send it nothing until every other seat has said
+  MERGE, then one more round to the seats that have not read the latest code;
+  `review_verdict.py next --commit TIP` says which (russ, 2026-11-16: "when
+  doing reviews after a reviewer says MERGE stop sending to that reviewer until
+  all others say MERGE").
+  [process](/docs/rules/process/review-seat-scheduling.md)
 - Rules for every agent: stop after two failures, report only what you observed,
   stay in your lane, report design decisions with their alternative, leave the
   lane's Bazel server running, run commands in the foreground.
