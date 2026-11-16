@@ -2086,19 +2086,19 @@ def shell_comment_lines(text):
 # function of the text (F996).
 @functools.lru_cache(maxsize=None)
 def _cached_cxx_comment_lines(text):
-    """Returns cxx_comment_lines as a tuple, kept per text (F996)."""
+    """Memoized per text; a tuple so a caller cannot change the cache."""
     return tuple(cxx_comment_lines(text))
 
 
 @functools.lru_cache(maxsize=None)
 def _cached_shell_comment_lines(text):
-    """Returns shell_comment_lines as a tuple, kept per text (F996)."""
+    """Memoized per text; a tuple so a caller cannot change the cache."""
     return tuple(shell_comment_lines(text))
 
 
 @functools.lru_cache(maxsize=None)
 def _cached_python_comment_lines(text):
-    """Returns python_comment_lines as a tuple, kept per text (F996)."""
+    """Memoized per text; a tuple so a caller cannot change the cache."""
     return tuple(python_comment_lines(text))
 
 
@@ -2204,7 +2204,7 @@ def python_docstring_lines(text):
 
 @functools.lru_cache(maxsize=None)
 def _cached_docstring_lines(text):
-    """Returns python_docstring_lines as a tuple, kept per text (F996)."""
+    """Memoized per text; a tuple so a caller cannot change the cache."""
     try:
         tree = ast.parse(text)
     except (SyntaxError, ValueError):
