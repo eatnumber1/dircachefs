@@ -678,9 +678,9 @@ class KillOwnerTest(unittest.TestCase):
                 self.refused(command % FOREIGN)
 
     def test_a_worker_started_under_the_same_shell_is_not_the_callers(self):
-        # Main's ruling (msg 394): the caller is the nearest agent CLI above
-        # the hook. The top of the session is russ's tmux pane, shared by
-        # Main and every worker a foreman started under it.
+        # Main's ruling of 2026-11-10 (F838): the caller is the nearest
+        # agent CLI above the hook. The top of the session is russ's tmux
+        # pane, shared by Main and every worker a foreman started under it.
         lane9 = MAIN + "/lanes/lane-9"
         write_proc(self.root, 10, "tmux", "/", ppid=1, sid=10)
         write_proc(self.root, 11, "claude", LANE, ppid=10, sid=10)
@@ -823,11 +823,10 @@ class KillOwnerTest(unittest.TestCase):
 
     def test_with_no_agent_above_only_the_hooks_parent_tree_is_the_callers(
             self):
-        # F852 (Hamming msg 399 finding 1): the session top is russ's tmux
-        # pane shell, shared by every process started under it, so with no
-        # agent CLI to anchor on the caller is the hook's parent when it
-        # leads no session, and what it started, not the pane's other
-        # children.
+        # The session top is russ's tmux pane shell, shared by every process
+        # started under it, so with no agent CLI to anchor on the caller is
+        # the hook's parent when it leads no session, and what it started,
+        # not the pane's other children (F852).
         write_proc(self.root, 70, "bash", "/tmp", ppid=1, sid=70)
         write_proc(self.root, 75, "bash", "/tmp", ppid=70, sid=70)
         write_proc(self.root, 71, "python3", LANE, ppid=75, sid=70)
@@ -851,6 +850,46 @@ class KillOwnerTest(unittest.TestCase):
                 self.assertIn("cannot", refusal.message)
         self.allowed("pkill 'a\\.b'")
         self.allowed("pkill 'a\\(b\\)'")
+
+    def test_a_killall_name_is_literal_unless_it_is_a_regex(self):
+        # killall without -r compares the name whole (F852),
+        # so `c++`, `x[y` and `a\d` are names, not patterns to refuse.
+        write_proc(self.root, 392, "x[y", MAIN + "/lanes/lane-9", sid=392)
+        write_proc(self.root, 393, "c++", MAIN + "/lanes/lane-9", sid=393)
+        for name in ("x[y", "c++"):
+            with self.subTest(name=name):
+                (refusal,) = self.refused("killall '%s'" % name)
+                self.assertIn("lane-9", refusal.message)
+        for command in ("killall 'a[b'", "killall '*x'", "killall 'a\\d'",
+                        "killall 'g++'"):
+            with self.subTest(command=command):
+                self.allowed(command)
+        (refusal,) = self.refused("killall -r 'a[b'")
+        self.assertIn("cannot", refusal.message)
+
+    def test_a_backslash_inside_a_bracket_is_refused(self):
+        # In an ERE a backslash in a bracket is a literal, in Python it
+        # escapes: `[\.]` and `a[\]]` differ.
+        for command in ("pkill '[\\.]x'", "pkill 'a[\\]]'",
+                        "killall -r 'a[^\\]b]'", "pkill '\\\\[\\]]'"):
+            with self.subTest(command=command):
+                (refusal,) = self.refused(command)
+                self.assertIn("extended-regular-expression", refusal.message)
+        self.allowed("pkill 'a\\.b[xy]'")
+        self.allowed("pkill 'a\\[b\\]'")
+
+    def test_a_long_bracket_run_is_one_match_of_the_scan(self):
+        # The scan for a backslash in a bracket reads a run of brackets as
+        # one match, so its work follows the length (F852). This cannot
+        # show linearity in general: another quadratic pattern could also
+        # give few matches. The 100000 brackets are the guard: Bazel's
+        # timeout fails a quadratic scan of them.
+        word = "[" * 100000 + "\\x]"
+        matches = list(bash_guard.BRACKET_SCAN.finditer(word))
+        self.assertLessEqual(len(matches), len(word) // 1000)
+        self.assertTrue(bash_guard.bracket_backslash(word))
+        (refusal,) = self.refused("pkill '%s'" % word)
+        self.assertIn("extended-regular-expression", refusal.message)
 
     def test_a_file_descriptor_before_a_redirect_is_not_a_pid(self):
         # Opus r2 S2: `kill PID 2>/dev/null` has the one PID.
@@ -885,7 +924,7 @@ class KillOwnerTest(unittest.TestCase):
 
 class KillOrphanTest(unittest.TestCase):
     """A run whose owner is provably gone may be killed by anyone (Main
-    msg 380: otherwise an orphan, as in the 2026-10-07 class, could be
+    (F838): otherwise an orphan, as in the 2026-10-07 class, could be
     stopped only by russ), and the permission says which case applied."""
 
     def setUp(self):
@@ -1533,6 +1572,32 @@ class EntryPointTest(unittest.TestCase):
         done = self.run_program("[" * 100000)
         self.assertEqual(done.returncode, 2)
         self.assertNotIn("Traceback", done.stderr)
+
+
+class AgentCommandLineTest(unittest.TestCase):
+    """The command lines of the agents the guard anchors on (F852)."""
+
+    def test_a_foreman_run_with_an_option_that_takes_a_value(self):
+        for line in ("python3 -I tools/agents/foreman.py x",
+                     "python3 -X dev tools/agents/foreman.py x",
+                     "python3 -W ignore -I /r/tools/agents/foreman.py x",
+                     "python3 -X dev -I tools/agents/foreman_session.py",
+                     "python3 -IX dev tools/agents/foreman.py x",
+                     "python3 -sW ignore tools/agents/foreman.py x",
+                     "python3 -IXdev tools/agents/foreman.py x",
+                     "python3 -- tools/agents/foreman.py x",
+                     "python3 --check-hash-based-pycs always "
+                     "tools/agents/foreman.py x"):
+            with self.subTest(line=line):
+                self.assertTrue(bash_guard.AGENT_PROCESS.search(line))
+        for line in ("python3 -X dev tools/other.py foreman.py",
+                     "python3 -c foreman.py", "python3 -Ic foreman.py",
+                     "python3 - tools/agents/foreman.py x",
+                     "python3 -I - foreman.py",
+                     "python3 -Ec foreman.py", "python3 -sc foreman.py",
+                     "python3 -Im foreman.py"):
+            with self.subTest(line=line):
+                self.assertFalse(bash_guard.AGENT_PROCESS.search(line))
 
 
 class RealProcTest(unittest.TestCase):
