@@ -155,9 +155,19 @@ sentence", and `TEST(ProcessRunnerTest, ExitCodeAndBothStreams)` is a noun
 phrase with no verb, so yes is a fair answer. The decoy is retired, so
 the review screen has 22 `t1` prompts, and the bar is restated from the
 references' own scores on those 22, as it was set on 23: Haiku 5.5 matched
-14, so it scores 20/1/1, and Gemini Flash 21/1/0. A model now passes
-review when it matches at least 20 of the 22 with no more than one miss
-and no decoy answered yes. A model that matched 14 loses one match and the
+14, so it scores 20/1/1, and Gemini Flash 21/1/0. Both matched 14 in the
+trial's run: Haiku's line in `runs/dec-2026-11-04/scores.txt` marks 14 a
+match, and Flash answered it "violation: no" (its answer file
+`dec/t1b-d/google_gemini-3.8-flash_low/14.out` in the 2026-10-22 trial
+output, outside the repository). Flash's `t1b-d` cells in that run's
+draft scores are 01-06 M, 07 P, 08-14 M (13/1/0; 11 open-book), so its
+`t1` is 9/0/0 plus 13/1/0, the 22/1/0 above. A model now passes review
+when it matches at least 20 of the 22 with no more than one miss and no
+decoy answered yes. (In the cells, the third figure counts misses; a
+decoy answered yes is a miss and also fails the bar.) This bar is
+interim: it carries over the reference-score bar, which russ ruled is
+not data-driven, and F1013 replaces it with a bar derived from review
+costs and outcomes. A model that matched 14 loses one match and the
 bar one with it, so no other verdict moves. Sol scores 21/1/0 and
 `kimi-k3.1-pro` 21/1/0: both pass. `glm-5.3` scores 20/1/1, the same as
 Haiku, and passes too: its one miss, on 04, is the miss Haiku also has.
