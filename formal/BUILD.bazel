@@ -393,6 +393,35 @@ tlc_test(
     ]
 ]
 
+# F972: the message path to Main's session (docs/plan/notes/f972-main-inbox.md).
+[
+    tlc_test(
+        name = "main_inbox%s_test" % suffix,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_main_inbox%s.cfg" % suffix,
+        spec = "main_inbox.tla",
+    )
+    for suffix in ["", "_next"]
+]
+
+[
+    tlc_test(
+        name = "known_bug_main_inbox_%s_test" % mutation,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/main_inbox_%s.cfg" % mutation,
+        spec = "main_inbox.tla",
+        expect_violation = violation,
+    )
+    for mutation, violation in [
+        ("dropOnFail", "Invariant NoLoss is violated"),
+        ("noRetry", "Temporal properties were violated"),
+    ]
+]
+
 tlc_test(
     name = "known_bug_admission_reservation_expired_test",
     resources = "small",
