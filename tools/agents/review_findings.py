@@ -123,6 +123,28 @@ def finding_fields(line, count, review=False):
     return fields
 
 
+def join_continuations(lines, starts, breaks=None,
+                       takes_more=lambda last: True):
+    """`lines` with each item's indented continuation lines joined to it.
+
+    An item starts on a line `starts` accepts. A line after it that starts
+    with white space, is not blank and is not one `breaks` accepts (by
+    default, one that starts an item) continues it, while `takes_more`
+    accepts the item joined so far: models wrap a long item so.
+    """
+    breaks = breaks or starts
+    joined = []
+    open_item = False
+    for line in lines:
+        if (open_item and line[:1].isspace() and line.strip()
+                and not breaks(line) and takes_more(joined[-1])):
+            joined[-1] = joined[-1].rstrip() + " " + line.strip()
+            continue
+        joined.append(line)
+        open_item = starts(line)
+    return joined
+
+
 def finding_lines(lines, severities, count=None):
   """`lines` with each finding's wrapped lines joined to it.
 
@@ -139,17 +161,8 @@ def finding_lines(lines, severities, count=None):
     fields = finding_fields(line, count)
     return len(fields) == count and "|" not in fields[-1]
 
-  joined = []
-  open_finding = False
-  for line in lines:
-    if (open_finding and line[:1].isspace() and line.strip()
-        and not starts(line)
-        and not (count and complete(joined[-1]))):
-      joined[-1] = joined[-1].rstrip() + " " + line.strip()
-      continue
-    joined.append(line)
-    open_finding = starts(line)
-  return joined
+  return join_continuations(
+      lines, starts, takes_more=lambda last: not (count and complete(last)))
 
 
 # A review's grammar (F903, docs/rules/process/every-finding-blocks.md): a
@@ -220,17 +233,12 @@ def read_review(lines):
     Refused: it is still the model's answer, but no review the tooling
     reads.
     """
-    joined = []
-    open_item = False
-    for line in lines:
-        if (open_item and line[:1].isspace() and line.strip()
-                and _line_kind(line) is None
-                and not VERDICT_LINE.match(line)):
-            joined[-1] = joined[-1].rstrip() + " " + line.strip()
-            continue
+    def starts(line):
+        return _line_kind(line) is not None
 
-        joined.append(line)
-        open_item = _line_kind(line) is not None
+    joined = join_continuations(
+        lines, starts,
+        breaks=lambda line: starts(line) or VERDICT_LINE.match(line))
 
     findings, remarks = [], []
     empty = False
