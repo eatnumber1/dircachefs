@@ -602,9 +602,8 @@ class ReadReviewTest(unittest.TestCase):
     def test_an_indented_verdict_after_a_finding_refuses(self):
         review = self.read("a.py:3 | no timeout | add one",
                            "  VERDICT: FIX")
+        # Joined to the finding, the line would refuse nothing.
         self.assertTrue(review.refused)
-        self.assertEqual(review.findings,
-                         [("a.py:3", "no timeout", "add one")])
 
     def test_a_file_keeps_the_marks_it_starts_with(self):
         review = self.read(
@@ -621,7 +620,25 @@ class ReadReviewTest(unittest.TestCase):
 
     def test_a_finding_without_its_fix_still_blocks(self):
         self.assertEqual(self.read("a.py:3 | no timeout").findings,
-                         [("a.py:3", "no timeout", "")])
+                         [("a.py:3", "no timeout", None)])
+
+    def test_a_remark_without_its_text_has_none(self):
+        self.assertEqual(self.read("remark | a.py:3").remarks,
+                         [("a.py:3", None)])
+
+    def test_a_refused_review_keeps_no_findings(self):
+        # Refused, the review says nothing the tooling reads.
+        review = self.read("a.py:3 | no timeout | add one",
+                           "remark | b.py | c", "should | a.py:4 | x")
+        self.assertEqual((review.findings, review.remarks, review.refused),
+                         ([], [], True))
+
+    def test_a_file_named_verdict_is_no_verdict_line(self):
+        review = self.read("verdict.py:3 | no timeout | add one",
+                           "Verdict/a.py | x | y")
+        self.assertFalse(review.refused)
+        self.assertEqual([f[0] for f in review.findings],
+                         ["verdict.py:3", "Verdict/a.py"])
 
     def test_an_indented_line_continues_the_finding_before_it(self):
         review = self.read("a.py:3 | no", "  timeout | add", "  one",
