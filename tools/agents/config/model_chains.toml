@@ -9,6 +9,12 @@
 # 2026-11-16 (F1012, docs/rules/process/model-choice.md): no entry is
 # above medium until a screen warrants it, so every -high and #high
 # entry is now -medium or #medium.
+# 2026-11-16 (F1016): every Gemini 3.8 Flash seat is Gemini 4 Hydrogen,
+# provisionally. russ: "Any chains which currently use Flash can use
+# Hydrogen instead (as a provisional exception), and the provisional
+# ends when Hydrogen's screening is finished." When the screens finish,
+# a seat keeps Hydrogen where it passed; Flash returns where Hydrogen
+# failed and Flash had passed.
 # Rewritten 2026-10-24 (russ: "Go ahead and change the model chains"):
 # Go retired Argon (gemini-4-argon-contributor) that morning; its seats go
 # to the Go models that passed feeder-1's screens
@@ -101,7 +107,7 @@ models = [
   # russ-approved 2026-11-01 via Main, 3-chunk check pending.
   "yubaba/qwen3.8-27b#medium",
   # Mechanical screen t2 11/2/1 (decomposed-screens-2026-10-24.md:52).
-  "agy/gemini-3.8-flash-medium",
+  "agy/gemini-4-hydrogen-medium",
   "opencode-go/kimi-k3",             # mechanical 11/3/0
   "openai/gpt-6.1-sol",              # mechanical 11/3/0
   "opencode-go/claude-haiku-5-5",
@@ -125,7 +131,7 @@ tier_penalty = 0.5
 models = [
   "yubaba/qwen3.8-27b#medium",       # T4b 7/7 (2026-10-22)
   # T4b pass (decomposed-screens-2026-10-24.md:52).
-  "agy/gemini-3.8-flash-medium",
+  "agy/gemini-4-hydrogen-medium",
   "opencode-go/kimi-k3",             # T4b 7/7, no false positives
   "openai/gpt-6.1-sol",              # T4b 7/7 in 30 s
   "opencode-go/deepseek-v4-pro",     # T4b 7/7, no false positives
@@ -160,7 +166,7 @@ models = [
   "agy/gemini-4-argon-medium",
   # Review screen 22/1/0, same as Kimi
   # (decomposed-screens-2026-10-24.md:52); not a whole-diff reviewer (T1a 1/5).
-  "agy/gemini-3.8-flash-medium",
+  "agy/gemini-4-hydrogen-medium",
   "opencode-go/claude-haiku-5-5",    # review 20/1/2 on Go: below the bar
   "max/claude-haiku-5-5#medium",
   # Last resort, usable when nothing else can do the job (russ, 2026-11-01:
@@ -247,7 +253,7 @@ models = [
   # (Main/russ 2026-11-01): no Max Sonnet entry.
   "yubaba/qwen3.8-27b#medium",
   # t5-d 6/6, review 22/1/0, mechanical 11/2/1; trial as implementer 2026-11-01.
-  "agy/gemini-3.8-flash-medium",
+  "agy/gemini-4-hydrogen-medium",
   "agy/gemini-4-argon-medium",         # Argon week; unscreened as an implementer
   # agy's small Claude/GPT pool (5h window); not Max.
   "agy/claude-sonnet-5-5-medium",
@@ -269,7 +275,7 @@ models = [
   "opencode/glm-5.3-flash-free",
   # Local, free, slow; T4b 7/7 survey; Max reserved: no Max Sonnet entry.
   "yubaba/qwen3.8-27b#medium",
-  "agy/gemini-3.8-flash-medium",       # Gemini week; survey pass, review 22/1/0
+  "agy/gemini-4-hydrogen-medium",  # Flash: survey pass, review 22/1/0
   "agy/gemini-4-argon-medium",
   "agy/claude-sonnet-5-5-medium",
   # Max's week is perishable (Lamport, 2026-11-02, Main msg 67), so it follows
@@ -288,7 +294,7 @@ tier_penalty = 1.5
 # WebFetch is the last resort.
 models = [
   "agy/gemini-4-argon-medium",
-  "agy/gemini-3.8-flash-medium",
+  "agy/gemini-4-hydrogen-medium",
   "max/claude-sonnet-5-5#medium",
 ]
 
@@ -301,5 +307,5 @@ models = [
   # Claude family on agy's idle Claude/GPT week.
   "agy/claude-sonnet-5-5-medium",
   "max/claude-haiku-5-5#medium",
-  "agy/gemini-3.8-flash-medium",
+  "agy/gemini-4-hydrogen-medium",
 ]
