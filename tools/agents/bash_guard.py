@@ -24,10 +24,10 @@ directory for the hook configuration.
                               binary, pytest, python -m unittest
     rule-kill-only-your-own   kill, pkill or killall of a process that is
                               not an orphan and not the caller's:
-                              the agent CLI that runs the hook, what it
-                              started or a session it leads (no other
-                              agent CLI between), or a directory under
-                              its lane
+                              the agent CLI that runs the hook,
+                              what it started or a session it leads
+                              (no other agent CLI between),
+                              or a directory under its lane
 
 The command is split with shlex into simple commands and operators. It is a
 guard against a known mistake, not a shell parser: it refuses only what a rule
@@ -602,6 +602,8 @@ AGENT_PROCESS = re.compile(
     AGENT_CLI.pattern + r"|"
     # A short-option group as Python reads it: X and W take the rest of the
     # group or the next word, and a group with c or m runs code, not a file.
+    # "-- " ends the options; "--check-hash-based-pycs VALUE" is the one
+    # long Python option that takes a value.
     r"^\S*python[0-9.]* (-(?:[^-\sXWcm]+(?:[XW](?: \S+|\S+))?|"
     r"[XW](?: \S+|\S+)) |-- "
     r"|--check-hash-based-pycs \S+ )*"
@@ -624,7 +626,7 @@ COMM_LENGTH = 15  # TASK_COMM_LEN - 1: what /proc/PID/comm keeps of a name
 
 
 def bracket_backslash(pattern):
-    """Returns whether a bracket expression of pattern holds a backslash.
+    """Returns whether pattern has a backslash between a [ and its ].
 
     One pass over the pattern; each match consumes what it reads."""
     return any("\\" in found.group(1) for found in

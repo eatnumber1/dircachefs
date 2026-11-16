@@ -852,8 +852,9 @@ class KillOwnerTest(unittest.TestCase):
         self.allowed("pkill 'a\\(b\\)'")
 
     def test_a_killall_name_is_literal_unless_it_is_a_regex(self):
-        # killall without -r compares the name whole (F852), so `c++`,
-        # `x[y` and `a\d` are names, not patterns to refuse.
+        # killall without -r compares the name whole (F852): `c++`, `x[y`
+        # and `a\d` are not refused for their syntax (a lane-9 process
+        # named `c++` or `x[y` is still refused).
         write_proc(self.root, 392, "x[y", MAIN + "/lanes/lane-9", sid=392)
         write_proc(self.root, 393, "c++", MAIN + "/lanes/lane-9", sid=393)
         for name in ("x[y", "c++"):
@@ -879,12 +880,9 @@ class KillOwnerTest(unittest.TestCase):
         self.allowed("pkill 'a\\[b\\]'")
 
     def test_a_long_bracket_run_is_one_match_of_the_scan(self):
-        # The scan for a backslash in a bracket reads a run of brackets as
-        # one bracket match, so the count is 1 whatever the length (F852).
-        # A per-character scan would report 100000 matches on this input,
-        # so the test fails on it; a run of two or more brackets is enough
-        # to tell one match from many. This cannot show linearity in
-        # general: another quadratic pattern could also give few matches.
+        # The scan reads a run of brackets as one match, so the count is 1
+        # whatever the length (F852); a per-character scan gives about
+        # 100000 here. It cannot show linearity in general.
         word = "[" * 100000 + "\\x]"
         matches = list(bash_guard.BRACKET_SCAN.finditer(word))
         self.assertEqual(len(matches), 1)
