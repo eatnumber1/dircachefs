@@ -1,0 +1,1 @@
+F1007	2026-11-16	Church (rules)	F554 round 3, a remark of the rules review	A check that a kernel citation by path:symbol names the kernel version it was read at (Linux vX.Y, once per comment; docs/rules/style/kernel-citation-form.md): kernel_citation_form reports only a line or a host path, and the version is left to the reviewer.	open
