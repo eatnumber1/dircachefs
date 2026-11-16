@@ -23,7 +23,7 @@ main makes `merge_lane` refuse).
    recorded), one per line, each pipe set off by spaces. A finding is
    recorded with severity `blocker` and a remark with `remark`
    (`docs/rules/process/track-review-findings.md`); `should` and `nit`
-   appear only on rows recorded before F903:
+   appear only on rows recorded before F875:
    ```text
    severity | category | rule | file:line | summary | mechanizable | outcome
    ```
