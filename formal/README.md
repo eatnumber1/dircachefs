@@ -2435,6 +2435,199 @@ is open, and the last release records them clean.
 | unknown on read | `spinup_choice_unknown_meta_test` | | holds (468): open, reads, getattrs, sync points and evictions under noatime spin up only for F's contents |
 | either, forgetting | `spinup_choice_code_forget_recovery_test`, `spinup_choice_unknown_forget_recovery_test` | | `RecoverySpinBound` violated (259, 200): F's first getattr after the loss reads its inode though its row was clean |
 
+### The access-time matrix
+
+`atime_matrix.tla` puts every access-time design in every backing mount
+(russ, 2026-11-16: "Is there a way to get TLC to explore the design
+options?"), and records what TLC finds. It chooses no design (russ: "I'm
+interested in what TLC says about this option. I'm not endorsing it yet
+though."). It abstracts the protocol to one object X's row, X's inode in
+the kernel and the disk; its header has the kernel's behaviour it models,
+by symbol (Linux 6.18). Every run is two accesses, one mutation and one
+power loss.
+
+The design axes (model constants for a choice, not dcfs settings):
+
+- the writer of the backing's atime: `kernel` (a passthrough read stamps
+  it: today's code), `dcfs` (dcfs computes the atime by the mount's rules
+  and applies it with `utimensat` at the sync point, but reads stay
+  passthrough, so the kernel still stamps: `fuse_passthrough_open` gives
+  the backing file the application's flags) or `dcfs-direct` (as `dcfs`,
+  but dcfs serves reads from its own `O_NOATIME` file: nobody proposed it);
+- what a read-only open records: `none`, `mark` (an atime-only dirty row)
+  or `unknown`;
+- its durability: `normal` or `sync` (one cache fsync before the reply);
+- where the row's atime comes from after the open: `none` (a sync point's
+  stat of a marked row), `fstat` (an fstat of the held file at release) or
+  `computed` (the `dcfs` writers');
+- after a power loss: `trust` the rows or `forget` every atime.
+
+`Sensible` keeps 24 designs, each named
+`<writer>_<record>_<durability>_<source>_<recovery>` (the `dcfs` writers
+as `dcfs[_direct]_<durability>`). Today's code is
+`kernel_mark_normal_fstat_trust`, with one difference: the matrix records
+a mark only when the mount's rules let the read stamp, where the code
+marks every cold read-only open, noatime too
+(`limitation_spinup_noatime_open_sync_test`). The 15 environment cells:
+noatime, relatime and strictatime on ext4, xfs and btrfs, and relatime and
+strictatime with lazytime. A cell's fine environment (a file or a
+directory, `FS_NOATIME_FL`, nodiratime, relatime's freshness) is chosen in
+`Init`, so each run covers all of it.
+
+The properties, by letter: C `CleanNotBehind`, S `CrashSafe`, O
+`NoAtimeOnlySpinup`, E `NoAtimeSpinupBeforeExpiry`, K
+`AtimeEventuallyKnown`, B `BackingAgrees`, F `KernelFlagsKept`, W
+`NoBackwardAtime` (the module's header defines each). The counters are the
+worst case of cache fsyncs, spin-ups and sync periods waited, all for
+atimes (held fds were 1 everywhere). `atime_<design>_<cell>_test` checks
+that TLC prints exactly the violations, counters and distinct states that
+`atime_results.bzl` records (360 runs, 832 to 858,009 distinct states).
+
+**Per cell (a).** A design's results and counters agree in every cell of
+one column, so the 15 cells fold into three: noatime (on each filesystem),
+and relatime or strictatime, with or without lazytime, on ext4 and on xfs
+or btrfs. The violated properties, then (fsyncs, spin-ups, waits):
+
+| Design | noatime | stamping, ext4 | stamping, xfs or btrfs |
+|---|---|---|---|
+| `dcfs_direct_normal` | none (0,0,0) | OF (4,2,2) | OF (4,2,2) |
+| `dcfs_direct_sync` | none (0,0,0) | OF (6,2,2) | OF (6,2,2) |
+| `dcfs_normal` | none (0,0,0) | CSOEKBFW (4,4,2) | CSOEKBFW (4,4,2) |
+| `dcfs_sync` | none (0,0,0) | CSOEKBFW (6,4,2) | CSOEKBFW (6,4,2) |
+| `kernel_mark_normal_fstat_forget` | OEKB (0,1,0) | OEKBF (6,6,2) | OEKBF (6,3,2) |
+| `kernel_mark_normal_fstat_trust` (the code's) | none (0,0,0) | CSOEKBF (6,6,2) | CSOEKBF (6,2,2) |
+| `kernel_mark_normal_none_forget` | OEKB (0,1,0) | OEKBF (6,6,2) | OEKBF (6,5,2) |
+| `kernel_mark_normal_none_trust` | none (0,0,0) | CSOEKBF (6,6,2) | CSOEKBF (6,4,2) |
+| `kernel_mark_sync_fstat_forget` | OEKB (0,1,0) | OEKBF (6,6,2) | OEKBF (6,3,2) |
+| `kernel_mark_sync_fstat_trust` | none (0,0,0) | OEBF (6,6,2) | OEBF (6,2,2) |
+| `kernel_mark_sync_none_forget` | OEKB (0,1,0) | OEKBF (6,6,2) | OEKBF (6,5,2) |
+| `kernel_mark_sync_none_trust` | none (0,0,0) | OEBF (6,6,2) | OEBF (6,4,2) |
+| `kernel_none_normal_fstat_forget` | OEKB (0,1,0) | OEKBF (0,3,0) | OEKBF (0,3,0) |
+| `kernel_none_normal_fstat_trust` | none (0,0,0) | CSOEKBF (0,2,0) | CSOEKBF (0,2,0) |
+| `kernel_none_normal_none_forget` | OEKB (0,1,0) | COEKBF (0,3,0) | COEKBF (0,3,0) |
+| `kernel_none_normal_none_trust` | none (0,0,0) | CSOEKBF (0,2,0) | CSOEKBF (0,2,0) |
+| `kernel_unknown_normal_fstat_forget` | OEKB (0,1,0) | OEKBF (0,3,0) | OEKBF (0,3,0) |
+| `kernel_unknown_normal_fstat_trust` | none (0,0,0) | CSOEKBF (0,3,0) | CSOEKBF (0,3,0) |
+| `kernel_unknown_normal_none_forget` | OEKB (0,1,0) | OEKBF (0,5,0) | OEKBF (0,5,0) |
+| `kernel_unknown_normal_none_trust` | none (0,0,0) | CSOEKBF (0,5,0) | CSOEKBF (0,5,0) |
+| `kernel_unknown_sync_fstat_forget` | OEKB (0,1,0) | OEKBF (2,3,0) | OEKBF (2,3,0) |
+| `kernel_unknown_sync_fstat_trust` | none (0,0,0) | OEKBF (2,3,0) | OEKBF (2,3,0) |
+| `kernel_unknown_sync_none_forget` | OEKB (0,1,0) | OEKBF (2,5,0) | OEKBF (2,5,0) |
+| `kernel_unknown_sync_none_trust` | none (0,0,0) | OEKBF (2,5,0) | OEKBF (2,5,0) |
+
+The cheapest design in each cell, by fewest violations and then the
+lowest counters:
+
+- noatime: 14 designs tie, with no violation and no cost: every design
+  that trusts its rows, and the four `dcfs` ones. Every `forget` design
+  violates OEKB, at one spin-up for an atime.
+- every stamping cell: `dcfs_direct_normal` alone, OF (4,2,2). No design
+  passes all eight there. O needs no spin-up for atimes, and a stamped
+  atime must reach the disk some time; F needs dcfs to read
+  `FS_NOATIME_FL`, which no design does, so the `dcfs` writers stamp
+  where the kernel would not. `dcfs_direct_sync` passes the same six at
+  two more fsyncs. The designs at the lowest counters
+  (`kernel_none_normal_*_trust`, (0,2,0)) violate CSOEKBF.
+
+**Per design (b).** No design passes every property in every cell. The
+gap is the design's extra violations and counters beside the cell's best
+(noatime: none at (0,0,0); stamping: `dcfs_direct_normal`'s OF at
+(4,2,2)); its worst counters are its ext4 column's.
+
+| Design | Passes everywhere | Worst | Gap, noatime | Gap, stamping ext4 | Gap, stamping xfs or btrfs |
+|---|---|---|---|---|---|
+| `dcfs_direct_normal` | all but OF | (4,2,2) | none | none | none |
+| `dcfs_direct_sync` | all but OF | (6,2,2) | none | +2 fsyncs | +2 fsyncs |
+| `dcfs_normal` | no | (4,4,2) | none | +CSEKBW, +2 spin-ups | +CSEKBW, +2 spin-ups |
+| `dcfs_sync` | no | (6,4,2) | none | +CSEKBW, (+2,+2,0) | +CSEKBW, (+2,+2,0) |
+| `kernel_mark_normal_fstat_forget` | no | (6,6,2) | +OEKB, +1 spin-up | +EKB, (+2,+4,0) | +EKB, (+2,+1,0) |
+| `kernel_mark_normal_fstat_trust` | no | (6,6,2) | none | +CSEKB, (+2,+4,0) | +CSEKB, +2 fsyncs |
+| `kernel_mark_normal_none_forget` | no | (6,6,2) | +OEKB, +1 spin-up | +EKB, (+2,+4,0) | +EKB, (+2,+3,0) |
+| `kernel_mark_normal_none_trust` | no | (6,6,2) | none | +CSEKB, (+2,+4,0) | +CSEKB, (+2,+2,0) |
+| `kernel_mark_sync_fstat_forget` | no | (6,6,2) | +OEKB, +1 spin-up | +EKB, (+2,+4,0) | +EKB, (+2,+1,0) |
+| `kernel_mark_sync_fstat_trust` | no | (6,6,2) | none | +EB, (+2,+4,0) | +EB, +2 fsyncs |
+| `kernel_mark_sync_none_forget` | no | (6,6,2) | +OEKB, +1 spin-up | +EKB, (+2,+4,0) | +EKB, (+2,+3,0) |
+| `kernel_mark_sync_none_trust` | no | (6,6,2) | none | +EB, (+2,+4,0) | +EB, (+2,+2,0) |
+| `kernel_none_normal_fstat_forget` | no | (0,3,0) | +OEKB, +1 spin-up | +EKB, (-4,+1,-2) | +EKB, (-4,+1,-2) |
+| `kernel_none_normal_fstat_trust` | no | (0,2,0) | none | +CSEKB, (-4,0,-2) | +CSEKB, (-4,0,-2) |
+| `kernel_none_normal_none_forget` | no | (0,3,0) | +OEKB, +1 spin-up | +CEKB, (-4,+1,-2) | +CEKB, (-4,+1,-2) |
+| `kernel_none_normal_none_trust` | no | (0,2,0) | none | +CSEKB, (-4,0,-2) | +CSEKB, (-4,0,-2) |
+| `kernel_unknown_normal_fstat_forget` | no | (0,3,0) | +OEKB, +1 spin-up | +EKB, (-4,+1,-2) | +EKB, (-4,+1,-2) |
+| `kernel_unknown_normal_fstat_trust` | no | (0,3,0) | none | +CSEKB, (-4,+1,-2) | +CSEKB, (-4,+1,-2) |
+| `kernel_unknown_normal_none_forget` | no | (0,5,0) | +OEKB, +1 spin-up | +EKB, (-4,+3,-2) | +EKB, (-4,+3,-2) |
+| `kernel_unknown_normal_none_trust` | no | (0,5,0) | none | +CSEKB, (-4,+3,-2) | +CSEKB, (-4,+3,-2) |
+| `kernel_unknown_sync_fstat_forget` | no | (2,3,0) | +OEKB, +1 spin-up | +EKB, (-2,+1,-2) | +EKB, (-2,+1,-2) |
+| `kernel_unknown_sync_fstat_trust` | no | (2,3,0) | none | +EKB, (-2,+1,-2) | +EKB, (-2,+1,-2) |
+| `kernel_unknown_sync_none_forget` | no | (2,5,0) | +OEKB, +1 spin-up | +EKB, (-2,+3,-2) | +EKB, (-2,+3,-2) |
+| `kernel_unknown_sync_none_trust` | no | (2,5,0) | none | +EKB, (-2,+3,-2) | +EKB, (-2,+3,-2) |
+
+The "close enough" single algorithm: `dcfs_direct_normal`, the best in
+every cell (no gap anywhere). It costs passthrough for reads of files,
+which dcfs would serve itself. Of the proposals, the `dcfs` writer fails
+every property where the mount stamps: the kernel still stamps through
+passthrough, and its sync point can move the atime back (W).
+
+**The policy** (`AtimePolicy`): the code's design under noatime,
+`dcfs_direct_normal` elsewhere, switched when dcfs notices a remount.
+`atime_policy_from_noatime_{ext4,xfs}_test` start under noatime,
+`atime_policy_from_strictatime_{ext4,xfs}_test` under strictatime, and
+the mount is remounted once to any other options. Checking the switch
+costs 57,653 and 69,506 distinct states, 8 to 16 times one design's run
+(`dcfs_direct_normal`: 4,272 to 7,144). It adds violations that neither
+design has alone in its cell: C, S, K and B, and E from noatime. Each
+run's violations, and its trace:
+
+- from noatime (C, S, O, E, K, B, F): between the remount and dcfs's
+  noticing, a read stamps the backing while dcfs, still under the noatime
+  design, records nothing; the kernel writes the stamp back, and after a
+  power loss the clean row is behind;
+- from strictatime (C, S, O, K, B, F): `dcfs-direct` has a computed atime
+  pending; after the remount to noatime the code's design records the
+  backing's older atime at the release, and the sync point (or the
+  recovery) then applies the pending one: the row is behind. A switch
+  must apply or carry the old design's pending atimes.
+
+**The sync point's phase** against the kernel's writeback (in the same
+quarter of the period, one quarter later, or three: just before the next
+writeback) changes nothing, for either `dcfs` writer under
+strictatime on ext4 (`atime_phase_*_test`, 17,088 distinct states for
+`dcfs_direct_normal`, 33,984 for `dcfs_normal`, each also printing that a
+pending atime was applied at its phase): the sync point issues its own
+`syncfs`, so it never waits for the kernel's writeback.
+
+**Combinations nobody proposed.** No combination passes every cell. Under
+noatime, all 14 that pass include ones nobody proposed (a `none` record,
+a `sync` mark). Where the mount stamps:
+
+- `dcfs-direct`, at either durability, is the only writer that passes C,
+  S, E, K, B and W.
+- `kernel_mark_sync_*_trust` (the code's mark, made durable before the
+  open replies) is the kernel writer with the fewest violations, OEBF:
+  it passes C, S, K and W, at the most counters (6,6,2) on ext4.
+
+Forgetting after a power loss (fold1's item 4) changes the kernel
+writers' results both ways. At normal durability it clears C and S
+(`kernel_none_normal_none_forget` clears only S). With a `mark` made
+`sync` it adds K. Under noatime it adds OEKB and a spin-up.
+
+`atime_matrix_dir_touch_test` is the witness that dcfs's own stamp of a
+listed directory's cached atime (`DirCacheFS::StampAtime`) is reached: it
+expects `DirAtimeUnstamped` violated (69 distinct states).
+
+Each property has a known bug: a hook the designs leave `TRUE`, replaced by
+`Off`, in a design and a cell where the property holds.
+
+| Test (`known_bug_atime_matrix_..._test`) | Hook | Design, cell | Violated | States |
+|---|---|---|---|---|
+| `sync_not_durable` | `SyncDurable`: the sync point does not make the rows durable | `dcfs_direct_normal`, strictatime ext4 | `CrashSafe` | 317 |
+| `sync_not_durable_backward` | the same | the same | `NoBackwardAtime` | 2,152 |
+| `pending_without_row` | `RecordsRow`: a pending atime without its row | the same | `CleanNotBehind` | 111 |
+| `sync_drops_pending` | `SyncApplies`: the sync point drops the pending atime | the same | `BackingAgrees` | 504 |
+| `sync_clears_held_mark` | `SyncKeepsHeldMark`: the sync point clears a held file's mark (as `known_bugs/atime_sync_clears_held.tla`) | `kernel_mark_sync_none_trust`, strictatime ext4 | `AtimeEventuallyKnown` | 711 |
+| `direct_without_onoatime` | `DirectNoatime`: dcfs's own read file lacks `O_NOATIME` | `dcfs_direct_normal`, strictatime ext4 | `NoAtimeSpinupBeforeExpiry` | 120 |
+| `ignores_noatime` | `HonoursNoatime`: dcfs stamps under noatime | `dcfs_direct_normal`, noatime ext4 | `NoAtimeOnlySpinup` | 332 |
+| `ignores_noatime_flag` | the same | the same | `KernelFlagsKept` | 51 |
+
 No trace spec covers `spinup.tla`: the device and the kernel's caches are
 not dcfs's, and dcfs emits no event for them
 (`tools/repo_shape_models.txt`, `dcfs_spinup`).
