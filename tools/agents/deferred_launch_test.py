@@ -781,13 +781,15 @@ class IdlePoolTest(unittest.TestCase):
                 BNOW - 300)
         return ident
 
-    def idle(self, now=BNOW + 10, pools=IDLE_POOLS, running=()):
+    def idle(self, now=BNOW + 10, pools=IDLE_POOLS, running=(),
+             to_main=None, err=None):
         def state(keys, at):
             return deferred_launch.bucket_state(
                 keys, pools, self.history, self.ledger, at)
         return deferred_launch.idle_pools(
             self.dir, now, pools, state, running=list(running), tell=
-            lambda rec, message: self.told.append((rec["id"], message)))
+            lambda rec, message: self.told.append((rec["id"], message)),
+            err=err, to_main=to_main)
 
     def test_a_free_pool_with_refused_work_waiting_tells_its_owner(self):
         # Yubaba sat idle after F979 landed while Knuth's screen, refused
@@ -903,7 +905,60 @@ class IdlePoolTest(unittest.TestCase):
         self.assertEqual(self.told, [])
         self.assertIn("Yubaba", message)
 
-    def timer_idle(self, jobs=()):
+    # F972 (Main 526): a record with no owner is Main's, and Main's inbox
+    # takes it unprompted; the sweep's stderr says it only when that fails.
+    def test_work_with_no_owner_goes_to_main_not_to_stderr(self):
+        self.defer(notify=())
+        sent, err = [], io.StringIO()
+        [(_, _, message)] = self.idle(
+            to_main=lambda text: sent.append(text) or True, err=err)
+        self.assertEqual(sent, [message])
+        self.assertEqual(err.getvalue(), "")
+        self.assertEqual(self.told, [])
+
+    def test_a_failed_delivery_to_main_is_said_on_stderr(self):
+        self.defer(notify=())
+        err = io.StringIO()
+        [(_, _, message)] = self.idle(to_main=lambda text: False, err=err)
+        self.assertIn("for Main, no owner known: " + message, err.getvalue())
+
+    def test_work_with_an_owner_is_not_sent_to_main(self):
+        self.defer()
+        sent = []
+        self.idle(to_main=lambda text: sent.append(text) or True)
+        self.assertEqual(sent, [])
+
+    def test_main_is_told_once_per_episode(self):
+        self.defer(notify=())
+        sent = []
+        self.idle(to_main=lambda text: sent.append(text) or True)
+        self.idle(now=BNOW + 300, to_main=lambda text: sent.append(text))
+        self.assertEqual(len(sent), 1)
+
+    def test_tell_main_runs_tell_for_the_sweep_and_reports_the_outcome(self):
+        calls = []
+
+        def runner(argv, **kwargs):
+            calls.append(argv)
+            return subprocess.CompletedProcess(argv, status[0])
+
+        status = [0]
+        self.assertTrue(deferred_launch.tell_main("pool X idle", runner))
+        status[0] = 1
+        self.assertFalse(deferred_launch.tell_main("pool X idle", runner))
+        argv = calls[0]
+        self.assertEqual(os.path.basename(argv[2]), "tell.py")
+        self.assertEqual(argv[3:], ["--from", "deferred sweep", "Main",
+                                    "pool X idle"])
+
+    def test_tell_main_is_false_when_tell_cannot_run_or_hangs(self):
+        for error in (OSError("no python"),
+                      subprocess.TimeoutExpired("tell.py", 1)):
+            def runner(argv, error=error, **kwargs):
+                raise error
+            self.assertFalse(deferred_launch.tell_main("x", runner))
+
+    def timer_idle(self, jobs=(), to_main=None):
         """(status, out, err, told) of the timer's sweep with Yubaba in its
         pools file and the foreman `jobs` (argvs) in its /proc."""
         with tempfile.TemporaryDirectory() as home:
@@ -928,7 +983,7 @@ class IdlePoolTest(unittest.TestCase):
                     ["--dir", self.dir, "sweep"], out=out, err=err,
                     clock=lambda: BNOW + 10, start=lambda rec: None,
                     tell=lambda rec, msg: told.append(rec["id"]),
-                    proc_root=proc)
+                    proc_root=proc, to_main=to_main or (lambda msg: False))
         return status, out.getvalue(), err.getvalue(), told
 
     def test_the_timers_sweep_says_the_idle_pool(self):
@@ -939,6 +994,15 @@ class IdlePoolTest(unittest.TestCase):
         self.assertIn("%s\tidle Yubaba\n" % unowned, out)
         self.assertEqual(told, [owned])
         self.assertIn("for Main", err)
+
+    def test_the_timers_sweep_sends_the_unowned_line_to_main(self):
+        self.defer(notify=())
+        sent = []
+        status, _, err, _ = self.timer_idle(
+            to_main=lambda msg: sent.append(msg) or True)
+        self.assertEqual(status, 0)
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(err, "")
 
     def test_the_timers_sweep_sees_the_jobs_running_on_the_pool(self):
         # Hamming, Opus seat f971c (1): main passes /proc's foreman jobs.

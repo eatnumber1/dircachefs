@@ -342,6 +342,68 @@ class WakeTest(unittest.TestCase):
         self.assertIsNotNone(self.wake(FakeRunner(1, "login expired")))
         self.assertFalse(os.path.exists(self.pending))
 
+    # F972 (Main 516, 531; formal/main_inbox.tla): the switch route keeps a
+    # failed message like the dispatcher routes do, and `dropOnFail`, the
+    # bug that fails NoLoss, is what it did before: "three of your messages
+    # to Main were lost yesterday".
+    def wake_switched(self, runner, message):
+        return wake_orchestrator.wake(
+            message, self.switch, self.log, runner, lambda: "T0",
+            pending_dir=self.pending)
+
+    def kept(self):
+        return [os.path.join(self.pending, name)
+                for name in sorted(os.listdir(self.pending))
+                if name.endswith(".jsonl")]
+
+    def test_a_failed_message_to_the_orchestrator_is_kept(self):
+        self.write_switch("claude-code Main")
+        error = self.wake_switched(FakeRunner(1, "login expired"), "A")
+        self.assertIn("1 notice(s) kept", error)
+        path, = self.kept()
+        self.assertEqual(wake_orchestrator.read_pending(path), ["A"])
+        self.assertIn("kept", self.log_text())
+
+    def test_kept_messages_go_first_in_order_with_the_next_one(self):
+        self.write_switch("claude-code Main")
+        for name in "AB":
+            self.wake_switched(FakeRunner(1, "login expired"), name)
+        runner = FakeRunner(0, "WAKE-SENT\n")
+        self.assertIsNone(self.wake_switched(runner, "C"))
+        (_, stdin), = runner.calls
+        self.assertTrue(stdin.endswith("MESSAGE: A\nB\nC"), stdin)
+        self.assertEqual(self.kept(), [])
+        # Cleared once: the next message goes alone.
+        runner = FakeRunner(0, "WAKE-SENT\n")
+        self.assertIsNone(self.wake_switched(runner, "D"))
+        self.assertTrue(runner.calls[0][1].endswith("MESSAGE: D"))
+
+    def test_a_message_the_switch_file_cannot_route_is_kept_too(self):
+        # No switch file (or a malformed one) is a failure like any other:
+        # the message waits for the next one.
+        self.assertIsNotNone(self.wake_switched(FakeRunner(), "A"))
+        self.write_switch("claude-code Main")
+        runner = FakeRunner(0, "WAKE-SENT\n")
+        self.assertIsNone(self.wake_switched(runner, "B"))
+        self.assertTrue(runner.calls[0][1].endswith("MESSAGE: A\nB"))
+
+    def test_kept_messages_for_main_are_not_a_foremans(self):
+        self.write_switch("claude-code Main")
+        self.wake_switched(FakeRunner(1, "login expired"), "for Main")
+        runner = FakeRunner(0, "")
+        self.assertIsNone(self.wake_dispatched(
+            runner, "run B finished", "opencode ses_owner"))
+        self.assertNotIn("for Main", runner.calls[0][0][-1])
+        self.assertEqual(len(self.kept()), 1)
+
+    def test_main_keeps_what_the_orchestrator_switch_failed_to_send(self):
+        self.write_switch("claude-code Main")
+        env = {"DCFS_ORCHESTRATOR_FILE": self.switch}
+        self.assertEqual(wake_orchestrator.main(
+            ["m"], env, FakeRunner(1, "login expired"), self.log), 1)
+        path, = self.kept()
+        self.assertEqual(wake_orchestrator.read_pending(path), ["m"])
+
     def test_truncated_pending_tail_does_not_block_delivery(self):
         route = "opencode ses_owner"
         self.wake_dispatched(FakeRunner(1, "quota"), "A finished", route)
