@@ -278,11 +278,11 @@ class ReviewFindingsTest(unittest.TestCase):
       return exit_code, [line.split("\t")[4:] for line in f.readlines()[1:]]
 
   def test_add_takes_a_remark(self):
-    # A remark is recorded as one; a finding as blocker (F903).
-    exit_code, rows = self._add_block(
-        "remark | naming | | a.py:3 | a long name | no | open\n")
-    self.assertEqual(exit_code, 0)
-    self.assertEqual(rows[0][0], "remark")
+      # A remark is recorded as one; a finding as blocker (F903).
+      exit_code, rows = self._add_block(
+          "remark | naming | | a.py:3 | a long name | no | open\n")
+      self.assertEqual(exit_code, 0)
+      self.assertEqual(rows[0][0], "remark")
 
   def test_add_takes_a_severity_in_capitals(self):
     # Qwen writes "BLOCKER |" (corpus-3, c3-qwen3.8-27b s13).

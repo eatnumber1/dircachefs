@@ -96,28 +96,30 @@ FIELD_SEPARATOR = re.compile(r"\s*\|\s*")
 
 
 def finding_fields(line, count, review=False):
-  """The fields of a finding line, at most `count`.
+    """The fields of a finding line, at most `count`.
 
-  A ledger's line starts with a severity, lowercased here. A `review`'s
-  line starts with a file, kept as written, so only its list marker is cut.
+    A ledger's line starts with a severity, lowercased here. A `review`'s
+    line starts with a file, kept as written, so only its list marker is cut.
 
-  Fields are split at " | " first, so a "|" inside a field stays in it, and
-  at a bare "|" when that does not give `count` fields, or gives one that
-  starts or ends with "|": an empty field ("docs | | b.md" splits at " | "
-  into "docs" and "| b.md"). The last field keeps any further "|": a
-  caller that wants exactly `count` fields checks it.
-  """
-  prefix = REVIEW_PREFIX if review else FINDING_PREFIX
-  body = prefix.sub("", line.strip(), count=1)
-  for split in (lambda: body.split(" | ", count - 1),
-                lambda: FIELD_SEPARATOR.split(body, count - 1)):
-    fields = [field.strip() for field in split()]
-    if (len(fields) == count and "|" not in fields[-1]
-        and not any(f.startswith("|") or f.endswith("|") for f in fields)):
-      break
-  if not review:
-    fields[0] = fields[0].lower()
-  return fields
+    Fields are split at " | " first, so a "|" inside a field stays in it, and
+    at a bare "|" when that does not give `count` fields, or gives one that
+    starts or ends with "|": an empty field ("docs | | b.md" splits at " | "
+    into "docs" and "| b.md"). The last field keeps any further "|": a
+    caller that wants exactly `count` fields checks it.
+    """
+    prefix = REVIEW_PREFIX if review else FINDING_PREFIX
+    body = prefix.sub("", line.strip(), count=1)
+    for split in (lambda: body.split(" | ", count - 1),
+                  lambda: FIELD_SEPARATOR.split(body, count - 1)):
+        fields = [field.strip() for field in split()]
+        if (len(fields) == count and "|" not in fields[-1]
+                and not any(f.startswith("|") or f.endswith("|")
+                            for f in fields)):
+            break
+
+    if not review:
+        fields[0] = fields[0].lower()
+    return fields
 
 
 def finding_lines(lines, severities, count=None):
