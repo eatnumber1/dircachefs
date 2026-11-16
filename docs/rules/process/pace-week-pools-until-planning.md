@@ -7,23 +7,28 @@ strength: rule
 section: pace-claude-quota
 order: 20
 layout: bullet
-title: Pace week pools until quota planning lands
+title: Week-pool pacing is off until it is deleted
 index: process
 index_order: 645
-index_text: Temporary, until F971 (quota planning) lands: admission again paces every perishable pool with a window of a week or more that some model_chains entry draws, refusing a job whose draw would put the pool ahead of its line to the reset, on top of the ceiling and the holds (russ, 2026-11-14: "Yes, add back pacing until we have quota planning landed. Once that lands we don't need pacing anymore.").
+index_text: Since F971 (quota planning) landed, the week-pool pacing F976 added back is off behind one tracked setting, and F985 deletes it on its date unless it is turned back on (russ, relayed in Main 503: "When we remove pacing, let's initially just disable it, with a future date to delete it. That way we don't have to build it again if it becomes needed.").
 ---
 
-**Until quota planning lands, week pools are paced** (russ, 2026-11-14:
+**Week-pool pacing is off until it is deleted.** F976 added it back until
+quota planning landed (russ, 2026-11-14:
 "Yes, add back pacing until we have quota planning landed. Once that lands
 we don't need pacing anymore."; Main's paraphrase of the question: whether
 F941's ceiling and holds should stand alone while F971 is built). The case
 that asked it: the Gemini week went from 66% to 88% in 47 minutes (05:27Z to
 06:14Z on 2026-11-15, the evening of 2026-11-14 PT) with six days to its
 reset (Main 458); Carbon, the deciding reviewer of another family for most
-steps, draws on the same pool.
+steps, draws on the same pool. Quota planning (F971) landed, and pacing is
+now off behind one tracked setting, not deleted (russ, relayed in Main 503:
+"When we remove pacing, let's initially just disable it, with a future date
+to delete it. That way we don't have to build it again if it becomes
+needed.").
 
-How to apply (Main's reading, 2026-11-14, of "add back pacing": the pre-F941
-pace line, not russ's words):
+How to apply while `pace_week_pools` is on (Main's reading, 2026-11-14, of
+"add back pacing": the pre-F941 pace line, not russ's words):
 
 - **What is paced**: every perishable pool with a window of a week or more,
   the `weekly` and `monthly` pools of `pools.toml`. As before F958, each
@@ -56,45 +61,22 @@ pace line, not russ's words):
   read exempts nothing.
   Cloudflare's own limits stay: the free daily neurons, never the prepaid
   credit (Main 463 to Erlang; `docs/plan/followups/F973.tsv`).
-- **One screen at a time on such a pool** (russ, 2026-11-15, relayed by Main
-  in Main 466 to Erlang, verbatim: "Knuth should probably do one screen at a
-  time per pool or he'll burn through all the quota before any model
-  passes"). Main's reading (Main 466 to Erlang): on a pool no chain draws,
-  screens are unpaced but run one at a time per pool. Admission
-  (`screen_refusal`) sees the screens that run: the foremen
-  `screen_driver.py` starts with `--parent F158`, read from `/proc`
-  (`check --running-from-proc`). It is not told whether the job it judges
-  is a screen, so on such a pool it refuses any job while a screen runs
-  there; the only jobs there are screens (this file's reading of russ's
-  "entirely unused otherwise"). The refusal is one of capacity (exit 1),
-  so foreman defers the launch.
-- **Erlang's work is not paced** (russ, 2026-11-15: "Ok to exempting
-  Erlang now. Make sure the exemption is removed once we have quota
-  planning"; row F984). Pacing had deferred Erlang, the owner of the quota
-  work it waits for. Admission passes a job whose coordinator is Erlang (in
-  `admission.pace_refusal`, so the exemption goes when F971 deletes it),
-  including, by Main's reading (2026-11-15: "work on Erlang's behalf is
-  Erlang's work"), a turn that runs under Erlang's name by priority
-  inheritance and the runs it starts. While Erlang is class 3, the worst
-  class, no turn inherits his name, so today only Erlang's own turns and
-  runs are exempt. The ceiling, the holds and the physical checks still
-  refuse him.
+- **One screen at a time on such a pool** is russ's own screen rule, not
+  pacing, and stays while pacing is off (Main 514):
+  [its own rule file](/docs/rules/process/one-screen-per-unchained-pool.md).
+- **Erlang's work is paced like any other** when pacing is on: F984
+  exempted it until quota planning (russ, 2026-11-15: "Make sure the
+  exemption is removed once we have quota planning"), and F971 removed
+  the exemption.
 - **What stays**: F941's ceiling (russ's reserve and the Thursday ramp), the
   holds of [Claude quota](/docs/rules/process/pace-claude-quota.md) and the
   physical checks. Pacing is an extra refusal on top of them.
-- **It is temporary.** It ends when F971 (quota planning) lands. F971's
-  done condition (`docs/plan/followups/F971.tsv`) includes deleting
-  `admission.pace_refusal`, its tests (`PaceTest` and the F976 cases in
-  `AgyRoutesTest`) and this rule file in the same change (Main 459), and
-  with them the Erlang exemption inside `pace_refusal` and
-  `PaceTest.test_erlangs_work_is_not_paced_until_f971` (F984).
-  Whether one screen at a time per pool outlives pacing (`screen_refusal`,
-  `is_screen`, `SCREEN_PARENT`, `running_models`' `screens_only`,
-  `running_screens` and their tests) is asked of Main and recorded as open
-  in F971; until Main rules, F971 keeps them, and with them
-  `chained_pools`, `mark_chained` and `check`'s `--chains`, which
-  `screen_refusal` reads through each pool's `chained`, and rehomes the
-  bullet "One screen at a time on such a pool" in a rule file of its own.
-  This file's reading: if Main rules that the screen limit ends with
-  pacing, `chained_pools`, `mark_chained`, `--chains` and all of
-  `UnchainedPaceTest` go with it.
+- **It is off, then deleted.** `pace_week_pools` in the tracked
+  `tools/agents/config/admission.toml` switches it (`admission.pacing_on`)
+  and is `false`; settings that cannot be read, or a value that is not a
+  boolean, pace, since no answer about the switch is no exemption. Turned
+  back on, pacing refuses as this file describes. F985 deletes
+  `admission.pace_refusal`, its setting, its tests (`PaceTest` and the F976
+  cases in `AgyRoutesTest`) and this file on `date:2026-12-15` (provisional:
+  Main takes the date to russ), unless pacing is on then; the one-screen
+  limit, `chained_pools`, `mark_chained` and `check`'s `--chains` stay.

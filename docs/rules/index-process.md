@@ -274,13 +274,16 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   models (russ, 2026-10-24, "Please adopt this chain and the
   researcher-plus-fact-checker-split").
   [process](/docs/rules/process/research-notes-fact-checked.md)
-- Temporary, until F971 (quota planning) lands: admission again paces every
-  perishable pool with a window of a week or more that some model_chains entry
-  draws, refusing a job whose draw would put the pool ahead of its line to the
-  reset, on top of the ceiling and the holds (russ, 2026-11-14: "Yes, add back
-  pacing until we have quota planning landed. Once that lands we don't need
-  pacing anymore.").
+- Since F971 (quota planning) landed, the week-pool pacing F976 added back is
+  off behind one tracked setting, and F985 deletes it on its date unless it is
+  turned back on (russ, relayed in Main 503: "When we remove pacing, let's
+  initially just disable it, with a future date to delete it. That way we don't
+  have to build it again if it becomes needed.").
   [process](/docs/rules/process/pace-week-pools-until-planning.md)
+- On a pool no model_chains entry draws, Knuth's screens run one at a time, with
+  or without pacing (russ, 2026-11-15: "Knuth should probably do one screen at a
+  time per pool or he'll burn through all the quota before any model passes").
+  [process](/docs/rules/process/one-screen-per-unchained-pool.md)
 - Mechanical first: for every incident, review finding, chore or own mistake,
   the first question is which check, script, type or skill stops it recurring
   (russ, 2026-10-18, "prioritize mechanical first"; the orchestrator's reading,
