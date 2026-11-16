@@ -1900,9 +1900,16 @@ its observability merged.
   our modern screens indicating that 'high' is warranted, have Knuth them to
   medium effort. Make sure Knuth screens at lowest effort first, then moves
   upwards. Again, 'cheapest first'."). Main's reading, not russ's words: per
-  model and role; a level up only after the lower level fails. A screen
-  warrants an effort when `docs/plan/slice-screen.tsv` has a row showing the
-  next lower effort of that model, in that role, failed.
+  model and role; a level up only after the lower level fails.
+  Knuth's reading (F1012 review r1), not russ's or Main's words: a screen
+  warrants an effort above medium for a model in a role when that role's
+  screen has scored the model failing at the next lower effort and passing
+  at this one. For a reviewing role, failing means
+  `docs/plan/slice-screen.tsv` holds a row for that chain entry whose status
+  is not `deciding`; the first `slice_score --write` creates that table. For
+  a role scored on its work, it means that screen's own result (rows F930 to
+  F934). The screen's run at the higher effort is the one job allowed above
+  medium before it passes. A role with no screen yet stays at medium.
 
   The cheapest-pass rule refines
   [chain free local fit](/docs/rules/orchestrator/chain-free-local-fit.md):
