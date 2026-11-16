@@ -20,11 +20,13 @@ class FakeRunner:
 
     def __init__(self, returncode=0, output=""):
         self.calls = []
+        self.timeouts = []
         self.returncode = returncode
         self.output = output
 
-    def __call__(self, argv, stdin):
+    def __call__(self, argv, stdin, timeout=None):
         self.calls.append((argv, stdin))
+        self.timeouts.append(timeout)
         return self.returncode, self.output
 
 
@@ -348,10 +350,10 @@ class WakeTest(unittest.TestCase):
     # failed message like the dispatcher routes do, and `dropOnFail`, the
     # bug that fails NoLoss, is what it did before: "three of your messages
     # to Main were lost yesterday".
-    def wake_switched(self, runner, message):
+    def wake_switched(self, runner, message, **kwargs):
         return wake_orchestrator.wake(
             message, self.switch, self.log, runner, lambda: "T0",
-            pending_dir=self.pending)
+            pending_dir=self.pending, **kwargs)
 
     def kept(self):
         return [os.path.join(self.pending, name)
@@ -411,8 +413,8 @@ class WakeTest(unittest.TestCase):
         path, = self.kept()
         self.assertEqual(wake_orchestrator.read_pending(path), ["m"])
 
-    # F972 review round 1: "failed, kept" has an exit status of its own, so
-    # tell.py claims "kept" only when the message is on disk.
+    # "Failed, kept" has an exit status of its own, so tell.py claims "kept"
+    # only when the message is on disk.
     def test_the_kept_status_is_neither_failure_nor_usage(self):
         self.assertNotIn(wake_orchestrator.KEPT_EXIT, (0, 1, 2))
 
@@ -433,11 +435,11 @@ class WakeTest(unittest.TestCase):
     def test_a_send_that_hangs_is_a_failed_send_that_keeps_the_batch(self):
         self.write_switch("claude-code Main")
 
-        def hangs(argv, stdin):
-            return wake_orchestrator.run_process(["sleep", "60"], stdin)
+        def hangs(argv, stdin, timeout=None):
+            return wake_orchestrator.run_process(
+                ["sleep", "60"], stdin, timeout)
 
-        with mock.patch.object(wake_orchestrator, "SEND_TIMEOUT", 0.2):
-            error = self.wake_switched(hangs, "A")
+        error = self.wake_switched(hangs, "A", send_timeout=0.2)
         self.assertIn("timed out", error)
         self.assertIn("1 notice(s) kept", error)
         runner = FakeRunner(0, "WAKE-SENT\n")
@@ -498,6 +500,24 @@ class WakeTest(unittest.TestCase):
         self.assertNotIn("notice(s) kept", error)
         self.assertNotIn("notice(s) kept", self.log_text())
 
+    # Only the claude-code send is bounded: it is a short haiku turn that
+    # cannot signal a stall. An opencode or a resumed claude or agy route
+    # runs the coordinator's whole turn, which can take far longer.
+    def test_the_claude_code_send_alone_is_bounded(self):
+        for route, timeout in (("claude-code Main",
+                                wake_orchestrator.SEND_TIMEOUT),
+                               ("opencode ses_main", None)):
+            self.write_switch(route)
+            runner = FakeRunner(0, "WAKE-SENT\n")
+            self.wake(runner)
+            self.assertEqual(runner.timeouts, [timeout], route)
+
+    def test_a_resumed_coordinator_turn_is_not_bounded(self):
+        for route in ("claude ses_c opus", "agy conv_a gemini-3.8-flash"):
+            runner = FakeRunner(1, "")
+            self.wake_dispatched(runner, "m", route)
+            self.assertEqual(runner.timeouts, [None], route)
+
 
 class RealRunnerTest(unittest.TestCase):
 
@@ -506,9 +526,9 @@ class RealRunnerTest(unittest.TestCase):
         self.assertEqual((rc, out), (0, "hi"))
 
     def test_run_gives_up_on_a_child_that_outlives_the_timeout(self):
-        with mock.patch.object(wake_orchestrator, "SEND_TIMEOUT", 0.2):
-            rc, out = wake_orchestrator.run_process(["sleep", "60"], "")
-        self.assertNotEqual(rc, 0)
+        rc, out = wake_orchestrator.run_process(["sleep", "60"], "", 0.2)
+        # timeout(1)'s status for a command that timed out.
+        self.assertEqual(rc, 124)
         self.assertIn("timed out", out)
 
     def test_run_missing_binary(self):
