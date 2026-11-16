@@ -2311,15 +2311,18 @@ class NextTest(Repo):
     that said MERGE is not sent the branch again until the others have
     (docs/rules/process/review-seat-scheduling.md)."""
 
-    def next(self, rev=None):
+    def run_next(self, rev):
         out, err = io.StringIO(), io.StringIO()
         code = review_verdict.main(
-            ["next", "--repo", self.repo, "--main", "main",
-             "--commit", rev or "HEAD"],
+            ["next", "--repo", self.repo, "--main", "main", "--commit", rev],
             environ={"DCFS_DASHBOARD_DIR": self.dashboard},
             stdout=out, stderr=err)
-        self.assertEqual((code, err.getvalue()), (0, ""))
-        return out.getvalue().splitlines()
+        return code, out.getvalue(), err.getvalue()
+
+    def next(self, rev=None):
+        code, out, err = self.run_next(rev or "HEAD")
+        self.assertEqual((code, err), (0, ""))
+        return out.splitlines()
 
     def say(self, role, verdict, commit_id=None, round_number="1"):
         self.recorded(commit_id=commit_id or self.second, role=role,
@@ -2435,14 +2438,6 @@ class NextTest(Repo):
 
         self.assertEqual(self.next(), [
             "SEND dcfs-reviewer", "SEND dcfs-style-reviewer"])
-
-    def run_next(self, rev):
-        out, err = io.StringIO(), io.StringIO()
-        code = review_verdict.main(
-            ["next", "--repo", self.repo, "--main", "main", "--commit", rev],
-            environ={"DCFS_DASHBOARD_DIR": self.dashboard},
-            stdout=out, stderr=err)
-        return code, out.getvalue(), err.getvalue()
 
     def test_an_unreadable_record_is_no_answer_not_a_send(self):
         self.say(REVIEWER, "MERGE")

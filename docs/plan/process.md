@@ -487,13 +487,15 @@ history checks was revisited.
         that said MERGE on earlier code gets, each time the others have said
         MERGE.
       - `HOLD role: MERGE on COMMIT, waits for ROLES`: its latest verdict
-        passes (`review_verdict.PASSING`) on an older tree while another seat is SEND (no verdict, or a
-        fix not yet read) or FIX. Send it nothing: it already said MERGE.
+        passes (`review_verdict.PASSING`) on an older tree while another
+        seat is SEND (no verdict, or a fix not yet read) or FIX. Send it
+        nothing: it already said MERGE.
 
-      Applying it is the foreman's duty: run `next` before every review
-      round, and send a round to the SEND seats only. Until a tool sends
-      rounds from the seat states (F1023, F187), it is a step of the
-      foreman's own routine.
+      Applying it (Main's ruling, 2026-11-16, row F1023: not russ's words) is
+      the duty of whoever sends review rounds, Main or a foreman: run `next`
+      before every review round, and send a round to the SEND seats only.
+      Until a tool sends rounds from the seat states (F1023, F187), it is a
+      step of that routine.
 
       Why: a seat that already said MERGE and is sent the branch again
       repeats itself, spending a round and a model's tokens on a decision it

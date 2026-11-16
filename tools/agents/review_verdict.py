@@ -1300,7 +1300,8 @@ def seat_states(repo, directory, tip, main):
     first look or a fix). The states: DONE (a passing verdict on the
     tip's tree, or carried to it), FIX (a failing one on it), SEND (none,
     or a failing one on an older tree), HOLD (a passing one on an older
-    tree, sent again only when no other seat awaits a first look)."""
+    tree, sent again only when no other seat awaits a first look or a
+    fix)."""
     latest = seat_verdicts(repo, directory, tip, main)
     tree = resolve(repo, tip, "tree")
     carried = False
