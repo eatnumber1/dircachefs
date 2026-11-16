@@ -1394,8 +1394,8 @@ KNOWN_BUG_TIMEOUTS = {"rename_stale_source": "long"}
     ]
 ]
 
-# Step 25.28f: sync_born_row_on_file_fsync on the periodic point too (arm
-# A, WrittenFileSync "fsync", D's fsync failing): a second configuration.
+# sync_born_row_on_file_fsync on the periodic point too (arm A,
+# WrittenFileSync "fsync", D's fsync failing): a second configuration.
 tlc_test(
     name = "known_bug_sync_born_row_on_file_fsync_dir_failed_test",
     resources = tlc_class(
