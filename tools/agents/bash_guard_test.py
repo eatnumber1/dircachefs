@@ -1601,6 +1601,11 @@ class AgentCommandLineTest(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertFalse(bash_guard.AGENT_PROCESS.search(line))
 
+    def test_no_option_follows_the_double_dash(self):
+        # Python reads no option after --: it runs a script named -X.
+        self.assertFalse(bash_guard.AGENT_PROCESS.search(
+            "python3 -- -X dev foreman.py"))
+
     def test_a_long_option_with_no_value_is_no_foreman(self):
         # Python exits on such an option (--help, --version), so no
         # script runs after it.
