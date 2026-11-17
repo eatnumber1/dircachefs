@@ -101,6 +101,10 @@ the guide. A rule a check enforces is in
 - [Syscall fault injection stays
   link-time](/docs/rules/design/link-time-fault-injection.md)
 
+## General design guidance
+
+- [dcfs is knobless](/docs/rules/design/knobless.md)
+
 ## Google C++ Style Guide
 
 - [Forward Declarations](/docs/rules/google/cpp-forward-declarations.md)
