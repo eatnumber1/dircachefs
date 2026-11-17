@@ -775,13 +775,11 @@ WEEK = datetime.timedelta(days=7)
 
 
 def week_window(when, resets):
-    """Index of the weekly meter window containing `when` (a time or its
-    ISO text); 0 ends at `resets`.
+    """Index of the weekly meter window containing the time `when`; 0 ends
+    at `resets`.
 
     A window is [resets - 7 days, resets), stepped back from `resets`.
     """
-    if not isinstance(when, datetime.datetime):
-        when = parse_iso_datetime(when)
     diff = parse_iso_datetime(resets) - when
     # Ceiling by negation: resets - 7 days belongs to window 0, and resets
     # itself starts the next window.
@@ -794,7 +792,7 @@ def row_window(row, resets):
     Budget plan rows are hand-written, so a bad `when` is reachable.
     """
     try:
-        return week_window(row["when"], resets)
+        return week_window(parse_iso_datetime(row["when"]), resets)
     except (KeyError, ValueError, TypeError, AttributeError):
         return None
 
@@ -879,9 +877,13 @@ def meter_reset(env, args):
 WEEK_FALL_TOLERANCE = 2
 
 
-def drop_regressions(budget, resets, env, reset_times=()):
+def drop_regressions(budget, resets, env, reset_times):
     """Drops falls beyond the tolerance in the same weekly window, measured
-    from the last recorded reset before each row."""
+    from the last recorded reset before each row. Unreadable resets
+    (`reset_times` None) drop nothing: without the record a row after a
+    reset looks like a regression, and a dropped row is gone for good."""
+    if reset_times is None:
+        return budget
     kept = []
     for row in budget:
         actual = row.get("actual")
@@ -900,15 +902,14 @@ def drop_regressions(budget, resets, env, reset_times=()):
     return kept
 
 
-def week_reading_ok(budget, reading, env, pool="Claude week",
-                    reset_times=None):
+def week_reading_ok(budget, reading, env, pool, reset_times):
     """Refuses large falls; notes accepted small falls from the window peak.
     The peak counts only readings since the pool's last recorded reset
-    (`reset_times`; None reads them, and an unreadable record is none)."""
+    (`reset_times`, recorded_resets'; None, unreadable, excuses no fall)."""
     if reset_times is None:
-        reset_times = recorded_resets(env, pool) or []
+        reset_times = []
     now = env.current_time()
-    window = week_window(now, reading["resets"])
+    window = week_window(parse_iso_datetime(now), reading["resets"])
     since = last_reset(reset_times, reading["resets"], window, now)
     peak = window_peak(budget, reading["resets"], window, since)
     if peak is None or reading["used_pct"] >= peak:
@@ -1173,19 +1174,16 @@ def quota(env):
     refused = False
     claude_parsed = False
     if claude_out is not None:
-        # None (unreadable) excuses no fall, and skips the cleanup: without
-        # the record a row after a reset looks like a regression.
         reset_times = recorded_resets(env, "Claude week")
         try:
             rows = parse_claude_usage(claude_out, env)
             drop_unreported(by_pool, CLAUDE_WINDOWS, rows)
             for r in rows:
                 if r["pool"] == "Claude week":
-                    if reset_times is not None:
-                        budget = drop_regressions(budget, r["resets"], env,
-                                                  reset_times)
-                    if not week_reading_ok(budget, r, env,
-                                           reset_times=reset_times or []):
+                    budget = drop_regressions(budget, r["resets"], env,
+                                              reset_times)
+                    if not week_reading_ok(budget, r, env, r["pool"],
+                                           reset_times):
                         refused = True
                         continue
                     # The pools date the row by this, not by quota.json's
@@ -1285,7 +1283,7 @@ def quota(env):
         while idx < len(budget) and budget[idx].get("when", "") <= when:
             idx += 1
         # Only this run's reading: a kept row is not one, and dated now it
-        # would undo a recorded reset (Hamming 605).
+        # would undo a recorded reset (F1057).
         if claude_parsed:
             budget.insert(idx, {
                 "when": when,

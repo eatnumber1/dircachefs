@@ -2644,7 +2644,7 @@ class QuotaCommandTest(Fixture):
     def test_a_failed_read_after_a_reset_adds_no_budget_row(self):
         # The kept quota.json row (99% from before the reset) must not
         # enter budget.json dated now: it would be the peak since the
-        # reset and refuse every later reading (Hamming 605, Opus 1).
+        # reset and refuse every later reading (F1057).
         os.makedirs(self.dash, exist_ok=True)
         self.write(self.env.path("budget.json"), json.dumps([
             self.budget_row("2026-10-17T07:00:00Z", 99),
@@ -2669,7 +2669,7 @@ class QuotaCommandTest(Fixture):
 
     def test_the_week_row_says_when_it_was_read(self):
         # A kept row keeps its own read time, so the pools do not date it
-        # by quota.json's fresh modification time (F966; Hamming 605).
+        # by quota.json's fresh modification time (F966, F1057).
         os.makedirs(self.dash, exist_ok=True)
         self.run_quota()
         self.assertEqual(self.week_row()["read_at"], "2026-10-17T15:00:00Z")
@@ -2704,7 +2704,7 @@ class QuotaCommandTest(Fixture):
 
     def test_an_unreadable_record_keeps_the_rows_after_a_reset(self):
         # Without the record a post-reset row looks like a regression; it
-        # must not be deleted for good (Hamming 605, Opus 3).
+        # must not be deleted for good (F1057).
         os.makedirs(self.dash, exist_ok=True)
         self.write(self.env.path("budget.json"), json.dumps([
             self.budget_row("2026-10-17T07:00:00Z", 80),

@@ -763,9 +763,9 @@ def vet_reading(env, state, pool, reading, history):
         return reading
     err = io.StringIO()
     budget = [{"when": h["when"], "actual": h["used_pct"]} for h in history]
-    if lanes.week_reading_ok(budget, reading,
-                             dataclasses.replace(env, stderr=err),
-                             pool=pool["name"]):
+    at = dataclasses.replace(env, stderr=err)
+    if lanes.week_reading_ok(budget, reading, at, pool["name"],
+                             lanes.recorded_resets(at, pool["name"])):
         if err.getvalue():
             return dict(reading, note=" ".join(err.getvalue().split()))
         return reading

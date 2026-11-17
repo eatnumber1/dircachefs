@@ -93,8 +93,7 @@ def window_of(when, resets):
         at = lanes.parse_iso_datetime(when)
         if at.tzinfo is None:
             at = at.replace(tzinfo=datetime.timezone.utc)
-        at = at.astimezone(datetime.timezone.utc)
-        return lanes.week_window(at.strftime("%Y-%m-%dT%H:%M:%SZ"), resets)
+        return lanes.week_window(at, resets)
     except ValueError:
         return None
 

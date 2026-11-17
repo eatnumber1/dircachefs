@@ -666,7 +666,7 @@ class CollectPoolsTest(Fixture):
     def test_a_quota_row_is_dated_by_its_own_read_time(self):
         # A kept row (a failed read) is rewritten with quota.json, so the
         # file's modification time would make a reading from before a
-        # reset the newest one (F1057; Hamming 605, Opus 1).
+        # reset the newest one (F1057).
         self.write(os.path.join(self.dash, "quota.json"), json.dumps([
             {"pool": "Claude week", "used_pct": 99,
              "resets": "2026-10-30T08:00:00Z", "read_at": iso(3 * HOUR)}]))
