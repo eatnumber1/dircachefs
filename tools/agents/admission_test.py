@@ -325,11 +325,11 @@ class PacingSwitchTest(unittest.TestCase):
             return admission.admit(pool, history, {"priority": 3}, [], [],
                                    NOW)
 
-    def test_the_tracked_setting_is_on_after_the_max_reset(self):
-        # russ, 2026-11-17: "Once I use the reset I want the protections
-        # re-enabled" (after the Max burn and weekly reset).
+    def test_the_tracked_setting_is_off_until_max_reaches_100(self):
+        # russ, 2026-11-17: "I want Max to go to 100% used before I do" (the
+        # weekly reset for Max).
         with open(admission.TRACKED_SETTINGS, "rb") as f:
-            self.assertIs(tomllib.load(f)["pace_week_pools"], True)
+            self.assertIs(tomllib.load(f)["pace_week_pools"], False)
 
     def test_pacing_off_refuses_nothing_the_ceiling_admits(self):
         self.assertTrue(self.admit(PACING_OFF).admitted)
