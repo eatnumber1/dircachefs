@@ -502,9 +502,10 @@ class WakeTest(unittest.TestCase):
         self.assertNotIn("notice(s) kept", error)
         self.assertNotIn("notice(s) kept", self.log_text())
 
-    # Only the claude-code send is bounded: it is a short haiku turn that
-    # cannot signal a stall. An opencode or a resumed claude or agy route
-    # runs the coordinator's whole turn, which can take far longer.
+    # Only the claude-code send is bounded: a haiku turn that only relays
+    # the message, of a measured length (tell.WAKE_TIMEOUT). An opencode or
+    # a resumed claude or agy route runs the coordinator's whole turn, of
+    # no known length.
     def test_the_claude_code_send_alone_is_bounded(self):
         for route, timeout in (("claude-code Main",
                                 wake_orchestrator.SEND_TIMEOUT),

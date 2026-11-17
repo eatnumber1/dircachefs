@@ -46,7 +46,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import admission_reservations  # noqa: E402
 import model_chain  # noqa: E402
 import priority_class  # noqa: E402
-import tell  # noqa: E402
+# Aliased: sweep, _try, idle_pools and main take a `tell` callback.
+import tell as tell_module  # noqa: E402
 
 DEFAULT_DIR = "~/.cache/dcfs/deferred-launches"
 EXIT_DEFERRED = 4
@@ -473,7 +474,7 @@ def idle_pools(dir_, now, pools, state, tell, running=(), err=None,
 # command it started; the wake under it goes on (tell_main). It is the bound
 # tell_launcher gives a record's notify command and tell_main gives tell.py;
 # the number is tell.WAKE_TIMEOUT's.
-NOTIFY_TIMEOUT = tell.WAKE_TIMEOUT
+NOTIFY_TIMEOUT = tell_module.WAKE_TIMEOUT
 
 
 def tell_launcher(rec, message, runner=subprocess.run):

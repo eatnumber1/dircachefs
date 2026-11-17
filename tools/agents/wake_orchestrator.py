@@ -100,13 +100,13 @@ FAILED = "WAKE-FAILED"
 # (the failure came before write_pending, or the wake was killed); tell.py
 # claims "kept" only for this one.
 KEPT_EXIT = tell.WAKE_KEPT_EXIT
-# How long the claude-code send may take. That send is a headless haiku
-# turn that only relays the message, and it cannot signal a stall; the wake
-# holds the lock on the pending file while it sends, so a hung send would
-# block every later message to Main. The timeout bounds how long a caller
-# waits for it. An opencode, claude or agy route runs the coordinator's whole
-# turn, which can take far longer, so it has no bound. The number is
-# tell.WAKE_TIMEOUT's.
+# How long the claude-code send may take. No child says it is stuck (1.11),
+# and the wake holds the lock on the pending file while it sends, so a hung
+# send would block every later message to Main. That send is a headless
+# haiku turn that only relays the message, of a measured length
+# (tell.WAKE_TIMEOUT), so it can be bounded. An opencode, claude or agy
+# route runs the coordinator's whole turn, of no known length, so it has no
+# bound. The number is tell.WAKE_TIMEOUT's.
 SEND_TIMEOUT = tell.WAKE_TIMEOUT
 # timeout(1)'s exit status for a command that timed out (`man 1 timeout`,
 # "Exit status": "124 if COMMAND times out, and --preserve-status is not
@@ -196,7 +196,7 @@ def deliver(kind, target, message, run, send_timeout=SEND_TIMEOUT):
         else:
             argv = foreman.agy_command("agy", model, conversation=target)
             line = foreman.agy_user_line(message)
-        rc, out = run(argv, line, None)
+        rc, out = run(argv, line, timeout=None)
         failure = foreman.coordinator_error(kind, foreman.stream_events(out))
         if rc == 0 and not failure:
             return None
@@ -260,7 +260,7 @@ def send_to_session(state, message, run):
     # A run's end is a verdict: the turn asks admission as a deciding job.
     rc, out = run(
         [sys.executable, "-I", script, "--deciding", state, message], "",
-        None)
+        timeout=None)
     if rc == 0:
         return None
     return f"foreman_session send to {state} exited {rc}: {out.strip()}"
