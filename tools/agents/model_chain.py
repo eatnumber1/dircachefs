@@ -1564,7 +1564,7 @@ def cmd_catalogue(args, chains, chains_file, environ, out, err, runner):
     known = set()
     for name in names:
         known |= known_forms(name)
-    claude_known = [n.split("/", 1)[-1] for n in known]
+    known_bare = [n.split("/", 1)[-1] for n in known]
     entries, unreadable = catalogue_entries(runner, claude_in_use)
     unscreened, shown = [], []
     for provider, model in entries:
@@ -1572,7 +1572,7 @@ def cmd_catalogue(args, chains, chains_file, environ, out, err, runner):
         if known & known_forms(full) or (
                 provider == MAX_ROUTE and any(
                     n.startswith("claude-") and model in n.split("-")
-                    for n in claude_known)):
+                    for n in known_bare)):
             continue
         if full in excluded:
             shown.append((full, excluded[full]))
