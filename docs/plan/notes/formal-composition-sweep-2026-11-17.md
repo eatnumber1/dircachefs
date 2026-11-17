@@ -300,9 +300,11 @@ much headroom does not carry to the real one (read: `Counted` in
 `admission_reservation_release.tla`, `Held` in
 `admission_quota_planning.tla`).
 
-**Cost.** Small. `admission_reservation_release_test` has 1,177 distinct
+**Cost.** Small (inferred from the 1,177 measured states of the model it
+would extend). `admission_reservation_release_test` has 1,177 distinct
 states in 5 s (2026-11-17, lane-26, host, 1 TLC worker; captured,
-"Measured and inferred" below). Its `_paused` cell,
+"Measured and inferred" below).
+`//formal:admission_reservation_release_paused_test`,
 `admission_quota_planning_test`, `admission_test`,
 `admission_reservation_ledger_test` and `admission_meter_coverage_test`
 are small (inferred); each one's size is in its target's
@@ -371,16 +373,15 @@ conditional on an unstated premise.
 states without crashes in 63 s, 2026-11-17, lane-26, host, 1 TLC worker,
 captured below; 176,910 with one crash, cited from
 `formal/README-foreman-inbox.md`, not run here) with admission is needed.
-State
-the contract instead: admission guarantees, for the turns of a named class
-(F1030's quota-control duties), "a waiting turn that fits the physical
-meter is eventually admitted", checked in the model of 2.1; the inbox model
-replaces `MaxDefers` by that premise (an unbounded `Defer` with fairness
-that is conditional on the contract), and for every other coordinator the
-premise is false, so its liveness must be weakened to "deferred, or
-reported". The liveness scan's deferred exemption then needs a bound: a
-deferral older than some number of readings is a finding (a counted bound,
-not a timer).
+State the contract instead: admission guarantees, for the turns of a
+named class (F1030's quota-control duties), "a waiting turn that fits the
+physical meter is eventually admitted", checked in the model of 2.1; the
+inbox model replaces `MaxDefers` by that premise (an unbounded `Defer`
+with fairness that is conditional on the contract), and for every other
+coordinator the premise is false, so its liveness must be weakened to
+"deferred, or reported". The liveness scan's deferred exemption then needs
+a bound: a deferral older than some number of readings is a finding (a
+counted bound, not a timer).
 
 **Verdict: assume-guarantee contract**, checked inside 2.1's model.
 Owners: Erlang (admission's side), the inbox's and the scan's stewards
@@ -537,8 +538,7 @@ states, cited from `formal/README.md:configurations`; `ident_power_oob`
 is the one `dcfs.tla` already offers: its effect points
 (`ReplyObservable`) say each request takes effect at one step, which is
 the premise the four models need, for D's requests. At the coroutine
-step, extend that guarantee to the requests the four models take as
-atomic.
+step, extend that guarantee to the requests the four models take as atomic.
 
 **Verdict: assume-guarantee**, triggered by the coroutine step: record the
 premise in each of the four models as an explicit assumption that names
@@ -654,10 +654,9 @@ its header names the pipeline. The run's output was first written to
 `LANE/.review/`; the script then prefixed the header and wrote the
 committed capture, whose body is that output byte for byte.
 `--ui_event_filters=+info` is in it because the repository's `.bazelrc`
-filters out Bazel's INFO events, and
-`--test_output=all` prints each test's log as one. The counts and times
-below are TLC's own lines in that capture. Bazel ran all four, none
-cached:
+filters out Bazel's INFO events, and `--test_output=all` prints each
+test's log as one. The counts and times below are TLC's own lines in that
+capture. Bazel ran all four, none cached:
 
 ```capture=docs/plan/notes/formal-composition-sweep-2026-11-17/captures/tlc-counts.log
 //formal:admission_reservation_release_test                              PASSED in 6.6s
