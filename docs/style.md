@@ -1605,9 +1605,9 @@ the obvious what or how." Apply the core principles:
   line").
 
   `tools/repo_shape.py` reports a kernel path followed by `:LINE` or a range,
-  and a path on a developer's machine into the kernel tree, with two
-  exceptions. A review or a report keeps `file:line` ([cite by
-  symbol](/docs/rules/style/cite-by-symbol.md) item 3): the files
+  and a path on a developer's machine into the kernel tree, with the two
+  exceptions and the baseline below. A review or a report keeps `file:line`
+  ([cite by symbol](/docs/rules/style/cite-by-symbol.md) item 3): the files
   `KERNEL_LINE_EXEMPT` names (`docs/plan/review-fixes.md`,
   `docs/plan/audits/`, run logs, and notes named as reports, audits or, in a
   subdirectory of `docs/plan/notes/`, reviews). A line citation of a path

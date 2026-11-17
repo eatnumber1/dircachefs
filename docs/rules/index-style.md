@@ -203,7 +203,7 @@ the whole guide on one page.
   [Comments explain the why](/docs/rules/style/comments-explain-why.md) (russ,
   2026-10-12),
   [How to cite the kernel](/docs/rules/style/kernel-citation-form.md) (russ,
-  2026-10-17; 2026-11-16, relayed by Brooks).
+  2026-10-17; russ, 2026-11-16, relayed by Brooks).
 - Durable text that cites this repository (notes, docs, READMEs, code comments)
   cites a path and a symbol, never a line; an external source at an immutable
   pin keeps path:line and its version, but a kernel citation has no line (russ,
