@@ -1,8 +1,54 @@
-command: grep -E 'distinct states found|^Finished in' bazel-testlogs/formal/interrupt_borndirty_test/test.log
+command: cat bazel-testlogs/formal/interrupt_borndirty_test/test.log
 cwd: /home/russ/Sources/dircachefs/lanes/lane-26
 exit: 0
-date: 2026-11-17T07:49:10-08:00
+date: 2026-11-17T08:57:35-08:00
 ---
-Progress(15) at 2026-11-17 15:48:22: 10,390 states generated (10,390 s/min), 4,644 distinct states found (4,644 ds/min), 1,088 states left on queue.
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //formal:interrupt_borndirty_test
+-----------------------------------------------------------------------------
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 86 and seed -7218939636299408350 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 46] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/ae30c9724b0532da309d41f227f23fc1/sandbox/linux-sandbox/57/execroot/_main/_tmp/f72c7f2a4f980506ca789867fd1432e6/tlc/MC.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/ae30c9724b0532da309d41f227f23fc1/sandbox/linux-sandbox/57/execroot/_main/_tmp/f72c7f2a4f980506ca789867fd1432e6/tlc/dcfs.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/ae30c9724b0532da309d41f227f23fc1/sandbox/linux-sandbox/57/execroot/_main/_tmp/f72c7f2a4f980506ca789867fd1432e6/tlc/dcfs_steps.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/ae30c9724b0532da309d41f227f23fc1/sandbox/linux-sandbox/57/execroot/_main/_tmp/f72c7f2a4f980506ca789867fd1432e6/tlc/dcfs_borndirty.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/ae30c9724b0532da309d41f227f23fc1/sandbox/linux-sandbox/57/execroot/_main/_tmp/f72c7f2a4f980506ca789867fd1432e6/tlc/dcfs_atime.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/ae30c9724b0532da309d41f227f23fc1/sandbox/linux-sandbox/57/execroot/_main/_tmp/f72c7f2a4f980506ca789867fd1432e6/tlc/dcfs_interrupt.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/ae30c9724b0532da309d41f227f23fc1/sandbox/linux-sandbox/57/execroot/_main/_tmp/f72c7f2a4f980506ca789867fd1432e6/tlc/dcfs_sync.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/ae30c9724b0532da309d41f227f23fc1/sandbox/linux-sandbox/57/execroot/_main/_tmp/f72c7f2a4f980506ca789867fd1432e6/tlc/dcfs_ns_mutations.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/ae30c9724b0532da309d41f227f23fc1/sandbox/linux-sandbox/57/execroot/_main/_tmp/f72c7f2a4f980506ca789867fd1432e6/tlc/dcfs_phase1.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/ae30c9724b0532da309d41f227f23fc1/sandbox/linux-sandbox/57/execroot/_main/_tmp/f72c7f2a4f980506ca789867fd1432e6/tlc/dcfs_ns_reads.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/ae30c9724b0532da309d41f227f23fc1/sandbox/linux-sandbox/57/execroot/_main/_tmp/f72c7f2a4f980506ca789867fd1432e6/tlc/dcfs_base.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/ae30c9724b0532da309d41f227f23fc1/sandbox/linux-sandbox/57/execroot/_main/_tmp/f72c7f2a4f980506ca789867fd1432e6/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/ae30c9724b0532da309d41f227f23fc1/sandbox/linux-sandbox/57/execroot/_main/_tmp/f72c7f2a4f980506ca789867fd1432e6/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/ae30c9724b0532da309d41f227f23fc1/sandbox/linux-sandbox/57/execroot/_main/_tmp/f72c7f2a4f980506ca789867fd1432e6/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/ae30c9724b0532da309d41f227f23fc1/sandbox/linux-sandbox/57/execroot/_main/_tmp/f72c7f2a4f980506ca789867fd1432e6/tmp/TLC.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module dcfs_base
+Semantic processing of module dcfs_ns_reads
+Semantic processing of module dcfs_phase1
+Semantic processing of module dcfs_ns_mutations
+Semantic processing of module dcfs_sync
+Semantic processing of module dcfs_interrupt
+Semantic processing of module dcfs_atime
+Semantic processing of module dcfs_borndirty
+Semantic processing of module dcfs_steps
+Semantic processing of module dcfs
+Semantic processing of module MC
+Starting... (2026-11-17 16:57:09)
+Computing initial states...
+Finished computing initial states: 2 distinct states generated at 2026-11-17 16:57:10.
+Progress(16) at 2026-11-17 16:57:13: 13,134 states generated (13,134 s/min), 5,641 distinct states found (5,641 ds/min), 1,112 states left on queue.
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 1.8E-11
 37774 states generated, 14114 distinct states found, 0 states left on queue.
-Finished in 09s at (2026-11-17 15:48:27)
+The depth of the complete state graph search is 33.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 8 and the 95th percentile is 4).
+Finished in 07s at (2026-11-17 16:57:16)
+tlc_test: TLC exited with status 0
+tlc_test: PASS: no error found

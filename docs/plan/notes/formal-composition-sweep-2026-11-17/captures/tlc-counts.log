@@ -1,8 +1,12 @@
-command: python3 -I tools/agents/bazel_gate.py bazel test //formal:admission_reservation_release_test //formal:foreman_inbox_test //formal:land_lock_test //formal:interrupt_borndirty_test --nocache_test_results --test_output=all
+command: python3 -I tools/agents/bazel_gate.py bazel test //formal:admission_reservation_release_test //formal:foreman_inbox_test //formal:land_lock_test //formal:interrupt_borndirty_test --nocache_test_results --test_summary=short
 cwd: /home/russ/Sources/dircachefs/lanes/lane-26
 exit: 0
-date: 2026-11-17T07:48:46-08:00
+date: 2026-11-17T08:52:10-08:00
 ---
+//formal:admission_reservation_release_test                              PASSED in 2.8s
+//formal:foreman_inbox_test                                              PASSED in 44.5s
+//formal:interrupt_borndirty_test                                        PASSED in 8.3s
+//formal:land_lock_test                                                  PASSED in 17.5s
 
 Executed 4 out of 4 tests: 4 tests pass.
 There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

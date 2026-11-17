@@ -300,9 +300,9 @@ much headroom does not carry to the real one (read: `Counted` in
 `admission_quota_planning.tla`).
 
 **Cost.** Small. `admission_reservation_release_test` has 1,177 distinct
-states in 3 s (captured, "Measured and inferred" below); from a local run,
-not committed: its `_paused` cell 115, `admission_quota_planning_test`
-159, `admission_test` 108, `admission_reservation_ledger_test` 146,
+states in 2 s (2026-11-17, lane-26, KVM; captured, "Measured and
+inferred" below); from a local run, not committed: its `_paused` cell
+115, `admission_quota_planning_test` 159, `admission_test` 108, `admission_reservation_ledger_test` 146,
 `admission_meter_coverage_test` 1,600, each in seconds. A product of all of
 them would be pointless; the proposal is one new module over
 `admission_reservation_release`'s coordinators, turns, holds and lag, with
@@ -364,7 +364,8 @@ stronger than what admission guarantees. Their liveness properties are
 conditional on an unstated premise.
 
 **Cost and alternative.** No product of `foreman_inbox` (38,261 distinct
-states without crashes in 50 s, captured below; 176,910 with one
+states without crashes in 43 s, 2026-11-17, lane-26, KVM, captured
+below; 176,910 with one
 crash, `formal/README-foreman-inbox.md`) with admission is needed. State
 the contract instead: admission guarantees, for the turns of a named class
 (F1030's quota-control duties), "a waiting turn that fits the physical
@@ -455,7 +456,8 @@ not checked).
 **Cost.** The base is `MC_interrupt_borndirty.cfg`, which has the
 born-dirty requests and interrupts and no crash: 14,114 distinct states
 (`formal/README.md:configurations`, and `interrupt_borndirty_test` in
-9 s on this tree, captured below). The "about four" of that
+7 s on this tree, 2026-11-17, lane-26, KVM, captured below). The "about
+four" of that
 README section is what step 22.5's arrival (`InterruptArrives`, at any step
 of a request in flight) added to the interrupt configurations, not the
 cost of interrupts in general. A crash multiplies the states by an amount
@@ -492,7 +494,8 @@ one land; not examined for several.
 
 **Cost.** `gate_order` is two units and three claims; making `Land` a set
 of two is a constant change plus a quantifier (inferred: small). No product
-with `land_lock` (68,846 distinct states in 16 s, captured below;
+with `land_lock` (68,846 distinct states in 16 s, 2026-11-17, lane-26,
+KVM, captured below;
 `gate_order_test` 165, from a local run, not committed) is needed:
 `land_lock` supplies "at most N lands in presubmit at once" as the
 environment.
@@ -635,33 +638,50 @@ check it.
 ## Measured and inferred
 
 Measured, with captures: the four cells whose counts the cost paragraphs
-lean on, run again on this tree with `--nocache_test_results`. Bazel ran
-all four (none cached):
+lean on, run again on this tree on 2026-11-17 in lane-26, through the
+Bazel gate on russ's machine with KVM, with `--nocache_test_results`
+and `--test_summary=short`. One scripted run, made with `tee` through `bash -c`,
+captured Bazel's whole output and then each target's `test.log` (a `cat`
+of it, untrimmed); the counts and times below are read from those logs.
+Bazel ran all four, none cached:
 
 ```capture=docs/plan/notes/formal-composition-sweep-2026-11-17/captures/tlc-counts.log
+//formal:admission_reservation_release_test                              PASSED in 2.8s
+//formal:foreman_inbox_test                                              PASSED in 44.5s
+//formal:interrupt_borndirty_test                                        PASSED in 8.3s
+//formal:land_lock_test                                                  PASSED in 17.5s
+
 Executed 4 out of 4 tests: 4 tests pass.
 ```
 
-and their test logs give the counts and times:
+and TLC's own lines in each test log give the counts and times:
 
 ```capture=docs/plan/notes/formal-composition-sweep-2026-11-17/captures/admission_reservation_release_test.log
 3909 states generated, 1177 distinct states found, 0 states left on queue.
-Finished in 03s at (2026-11-17 15:47:59)
+The depth of the complete state graph search is 22.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 4 and the 95th percentile is 3).
+Finished in 02s at (2026-11-17 16:57:19)
 ```
 
 ```capture=docs/plan/notes/formal-composition-sweep-2026-11-17/captures/foreman_inbox_test.log
 97344 states generated, 38261 distinct states found, 0 states left on queue.
-Finished in 50s at (2026-11-17 15:48:46)
+The depth of the complete state graph search is 56.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 4 and the 95th percentile is 2).
+Finished in 43s at (2026-11-17 16:57:35)
 ```
 
 ```capture=docs/plan/notes/formal-composition-sweep-2026-11-17/captures/land_lock_test.log
 132368 states generated, 68846 distinct states found, 0 states left on queue.
-Finished in 16s at (2026-11-17 15:48:17)
+The depth of the complete state graph search is 27.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 7 and the 95th percentile is 3).
+Finished in 16s at (2026-11-17 16:57:08)
 ```
 
 ```capture=docs/plan/notes/formal-composition-sweep-2026-11-17/captures/interrupt_borndirty_test.log
 37774 states generated, 14114 distinct states found, 0 states left on queue.
-Finished in 09s at (2026-11-17 15:48:27)
+The depth of the complete state graph search is 33.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 8 and the 95th percentile is 4).
+Finished in 07s at (2026-11-17 16:57:16)
 ```
 
 Measured, from a local run, not committed: the other counts, from this
@@ -671,7 +691,7 @@ inputs): `admission_reservation_release_paused_test` 115;
 `admission_quota_planning_test` 159; `admission_test` 108;
 `admission_reservation_ledger_test` 146; `admission_meter_coverage_test`
 1,600; `durability_test` 764; `admission_chain_reference_test` 22,829
-(21 s); `admission_quota_reference_test` 23;
+(21 s, 2026-11-16, lane-26, KVM); `admission_quota_reference_test` 23;
 `admission_dependency_reference_test` 9; `admission_service_test` 17;
 `admission_pool_service_test` 8; `admission_pick_loss_test` 11;
 `gate_order_test` 165; `allocator_test` 432; `liveness_scan_test` 10,631.
