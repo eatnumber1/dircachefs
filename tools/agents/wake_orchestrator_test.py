@@ -24,7 +24,9 @@ class FakeRunner:
         self.returncode = returncode
         self.output = output
 
-    def __call__(self, argv, stdin, timeout=None):
+    # The bound has no default: a call site that drops its bound is a
+    # TypeError here, so each route's bound is pinned where it is made.
+    def __call__(self, argv, stdin, timeout):
         self.calls.append((argv, stdin))
         self.timeouts.append(timeout)
         return self.returncode, self.output
@@ -435,7 +437,7 @@ class WakeTest(unittest.TestCase):
     def test_a_send_that_hangs_is_a_failed_send_that_keeps_the_batch(self):
         self.write_switch("claude-code Main")
 
-        def hangs(argv, stdin, timeout=None):
+        def hangs(argv, stdin, timeout):
             return wake_orchestrator.run_process(
                 ["sleep", "60"], stdin, timeout)
 
@@ -522,7 +524,7 @@ class WakeTest(unittest.TestCase):
 class RealRunnerTest(unittest.TestCase):
 
     def test_run_passes_stdin_and_captures_output(self):
-        rc, out = wake_orchestrator.run_process(["cat"], "hi")
+        rc, out = wake_orchestrator.run_process(["cat"], "hi", None)
         self.assertEqual((rc, out), (0, "hi"))
 
     def test_run_gives_up_on_a_child_that_outlives_the_timeout(self):
@@ -532,7 +534,7 @@ class RealRunnerTest(unittest.TestCase):
         self.assertIn("timed out", out)
 
     def test_run_missing_binary(self):
-        rc, out = wake_orchestrator.run_process(["/nonexistent/x"], "")
+        rc, out = wake_orchestrator.run_process(["/nonexistent/x"], "", None)
         self.assertNotEqual(rc, 0)
         self.assertIn("nonexistent", out)
 
