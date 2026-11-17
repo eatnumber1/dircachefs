@@ -461,6 +461,11 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   is overly restrictive and whether it can be made more mechanizable, and
   proposes the adjusted text (russ, 2026-11-05 and 2026-11-06).
   [process](/docs/rules/process/rules-review.md)
+- The Concierge (russ's question-answering assistant) changes nothing in the
+  repository, is not Main, messages foremen and Main without asking russ, never
+  uses `tell.py --deciding` or `--outage`, cites its sources and gives times in
+  Pacific (russ, 2026-11-16 and 2026-11-17).
+  [process](/docs/rules/process/concierge-read-only.md)
 
 - Docker on this machine is production (russ, 2026-10-06): the rule is in the
   maintainer's `AGENTS.local.md`, not the repository.
