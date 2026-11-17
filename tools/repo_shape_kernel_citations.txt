@@ -68,7 +68,7 @@ docs/rules/design/power-loss-recovery.md 9
 docs/rules/design/reuse-existing-paths.md 2
 docs/rules/design/sync-points.md 5
 docs/rules/style/pidfds-over-pids.md 5
-docs/testing.md 5
+docs/testing.md 4
 formal/README-lane-containment.md 3
 formal/README.md 3
 formal/dcfs_ns_mutations.tla 1

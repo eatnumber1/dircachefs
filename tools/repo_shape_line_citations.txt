@@ -102,7 +102,7 @@ docs/rules/style/signature-says-can-fail.md 1
 docs/rules/style/status-messages.md 2
 docs/rules/style/statusbuilder.md 11
 docs/rules/style/tla-conventions.md 1
-docs/testing.md 21
+docs/testing.md 20
 formal/README-foreman.md 12
 formal/README-lane-containment.md 2
 formal/dcfs_ns_mutations.tla 1

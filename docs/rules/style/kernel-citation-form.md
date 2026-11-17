@@ -11,7 +11,7 @@ title: How to cite the kernel
 index: style
 index_order: 820
 index_with: comments-explain-why
-index_note: (russ, 2026-10-17; 2026-11-16, relayed by Brooks)
+index_note: (russ, 2026-10-17; russ, 2026-11-16, relayed by Brooks)
 ---
 
 **A kernel citation gives the path in the kernel tree, never a line
@@ -30,9 +30,9 @@ symbol](/docs/rules/style/cite-by-symbol.md), and Main's ruling of
 line").
 
 `tools/repo_shape.py` reports a kernel path followed by `:LINE` or a range,
-and a path on a developer's machine into the kernel tree, with two
-exceptions. A review or a report keeps `file:line` ([cite by
-symbol](/docs/rules/style/cite-by-symbol.md) item 3): the files
+and a path on a developer's machine into the kernel tree, with the two
+exceptions and the baseline below. A review or a report keeps `file:line`
+([cite by symbol](/docs/rules/style/cite-by-symbol.md) item 3): the files
 `KERNEL_LINE_EXEMPT` names (`docs/plan/review-fixes.md`,
 `docs/plan/audits/`, run logs, and notes named as reports, audits or, in a
 subdirectory of `docs/plan/notes/`, reviews). A line citation of a path

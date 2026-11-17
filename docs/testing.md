@@ -721,12 +721,13 @@ copy_file_range or chown clears them for, natively; a chmod of the setid bits
 keeping the access ACL; the user namespace check; what `/proc` lets dcfs read);
 nothing about handles, generations or `syncfs`. An `O_DIRECT` open of a FUSE
 passthrough file is an `O_DIRECT` open of the backing file
-(`fs/fuse/passthrough.c:170`, `fs/backing-file.c:34-57`), `F_SETFL` clearing it
+(`fs/fuse/passthrough.c:fuse_passthrough_open`,
+`fs/backing-file.c:backing_file_open`, Linux v7.3-rc7), `F_SETFL` clearing it
 leaves the backing file direct, and inotify sees changes made through the mount,
 a passthrough write raises `IN_MODIFY` on both, a backing change raises no event
 on the mount. Each runs the same steps natively and through dcfs and compares.
-The tests are `manual` and run only in the weekly `noisy` job (`ci.yml:1292`,
-with `DCFS_NOISY=1`), where a test failure exits 0 as a finding
+The tests are `manual` and run only in the weekly `noisy` job (`ci.yml`, job
+`noisy`, with `DCFS_NOISY=1`), where a test failure exits 0 as a finding
 (`.github/ci/noisy.sh`). The Alpine kernel is fetched fresh on each run
 (`ci.yml` header), so a kernel change surfaces at best as a weekly report, not
 as a red push. `tools/kernel_bugs/` holds two standalone reproducers of Linux
