@@ -192,13 +192,13 @@ U3(p) ==
 
 (* Rename within D (DirCacheFS::Rename): flags 0, RENAME_NOREPLACE or     *)
 (* RENAME_EXCHANGE (`fl`: "none", "noreplace", "exchange"; RenameFlags).  *)
-(* RENAME_WHITEOUT (`fl` "whiteout"; followups row F321: dcfs's refusal   *)
-(* of it is a bug): one backing step, m names what n named and n a new     *)
-(* object (the whiteout), which phase 3 leaves unknown. P6-S7: or between  *)
-(* D and E (Cross: either name is E's), a move or an exchange; its phase 1 *)
-(* marks E as it marks D (RenameMarks), its                                *)
-(* phase 3 records each name if it owns that name's directory, and it     *)
-(* refreshes D's attributes, then E's (RefreshAfterRename).                *)
+(* RENAME_WHITEOUT (`fl` "whiteout"; followups row F321): one backing     *)
+(* step, m names what n named and n a new object (the whiteout), which    *)
+(* phase 3 leaves unknown. P6-S7: or between D and E (Cross: either name  *)
+(* is E's), a move or an exchange; its phase 1 marks E as it marks D      *)
+(* (RenameMarks), its phase 3 records each name if it owns that name's    *)
+(* directory, and it refreshes D's attributes, then E's                   *)
+(* (RefreshAfterRename).                                                  *)
 
 \* After resolving the source: ENOENT, or resolve the destination.
 R0(p) ==

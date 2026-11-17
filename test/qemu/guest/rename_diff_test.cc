@@ -588,17 +588,19 @@ void CheckCase(const Case &c) {
   // btrfs where directory items and inodes share metadata leaves), while dcfs
   // retains served's attributes in its daemon cache.
   ASSERT_THAT(DropCachesQuiesced(Src()), IsOk());
+  if ((c.flags & RENAME_WHITEOUT) != 0 && native_outcome == "ok") {
+    // A whiteout that succeeded left the old name unknown (the model's
+    // WhiteoutEntry): dcfs reads that one name from the backing filesystem.
+    // Ask for it here, so the check below covers every other name.
+    ASSERT_THAT(syscalls::stat(Path(served, c.old_path)).status(), IsOk());
+  }
   ASSERT_OK_AND_ASSIGN(uint64_t reads_before, CostCgroupReadRequests(kDevice));
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> served_after,
                        Observe(served, names, served_objects));
   ASSERT_OK_AND_ASSIGN(uint64_t reads_after, CostCgroupReadRequests(kDevice));
   EXPECT_EQ(served_after, native_after) << "dcfs after the call";
-  // A whiteout that succeeded left the old name unknown (the model's
-  // WhiteoutEntry): dcfs reads it from the backing filesystem, once.
-  if ((c.flags & RENAME_WHITEOUT) == 0 || native_outcome != "ok") {
-    EXPECT_EQ(reads_after, reads_before)
-        << "dcfs read the backing device to answer after rename";
-  }
+  EXPECT_EQ(reads_after, reads_before)
+      << "dcfs read the backing device to answer after rename";
 }
 
 TEST(RenameDiffTest, DcfsAnswersAsTheBackingDoes) {

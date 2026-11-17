@@ -2360,6 +2360,8 @@ TEST_F(DirCacheFSTest, AWhiteoutRenameLeavesTheWhiteoutAtTheOldName) {
   EXPECT_EQ(whiteout_stat.st_mode & S_IFMT, static_cast<mode_t>(S_IFCHR));
   EXPECT_EQ(whiteout_stat.st_rdev, 0U);
 
+  EXPECT_EQ(Cached(d, "b"),
+            std::make_pair(LookupResult::Kind::kFound, InoOf(Path("d/b"))));
   ASSERT_OK_AND_ASSIGN(InodeId b, Id("b", d));
   EXPECT_EQ(b, a);
   ASSERT_OK_AND_ASSIGN(InodeId whiteout, Id("a", d));
