@@ -1087,6 +1087,13 @@ def default_cloudflare_reader(environ, now):
     return lambda: neuron_meter.read_status(config, now)
 
 
+def pools_path(environ, home):
+    """pools.toml: $DCFS_POOLS, else ~/.config/dcfs/pools.toml under
+    `home`."""
+    return environ.get("DCFS_POOLS") or os.path.join(
+        home, ".config", "dcfs", "pools.toml")
+
+
 def default_admission_view(environ, now):
     """A function: admission's view now (admission.pick_view) of each of
     the entries it is given, {entry: view}, from admission's own files
@@ -1106,8 +1113,7 @@ def default_admission_view(environ, now):
         cache = os.path.join(home, ".cache")
         ledger = os.path.join(cache, "dcfs", "admission_reservations.json")
         try:
-            pools = admission.read_pools(environ.get("DCFS_POOLS") or (
-                os.path.join(home, ".config", "dcfs", "pools.toml")))
+            pools = admission.read_pools(pools_path(environ, home))
             history = admission.read_history(os.path.join(
                 cache, "dcfs-dashboard", "pools_history.json"))
             try:
@@ -1376,7 +1382,8 @@ AGY_MODELS = ("agy", "models")
 CLAUDE_ALIASES = ("haiku", "sonnet", "opus")
 # Of OpenRouter the check lists the `:free` ids only: that scope is the
 # F1009 row's ("OpenRouter :free", docs/plan/followups/F1009.tsv).
-OPENROUTER_FREE = ("openrouter", ":free")
+OPENROUTER = "openrouter"
+FREE_SUFFIX = ":free"
 # Speed tiers of one model; `#effort` is the entry's variant.
 SPEED_SUFFIXES = ("-ultrafast", "-flex", "-fast")
 # agy puts the effort in the id (agy/gemini-4-argon-medium).
@@ -1439,8 +1446,7 @@ def catalogue_entries(runner, claude_in_use):
             provider, _, model = line.strip().partition("/")
             if not provider or not model or " " in line.strip():
                 continue
-            if provider == OPENROUTER_FREE[0] and not model.endswith(
-                    OPENROUTER_FREE[1]):
+            if provider == OPENROUTER and not model.endswith(FREE_SUFFIX):
                 continue
             found.add((provider, model))
     code, text = runner(AGY_MODELS)
@@ -1512,8 +1518,7 @@ def read_pools(environ, err):
     import admission
     home = environ.get("HOME", "/")
     try:
-        return admission.read_pools(environ.get("DCFS_POOLS") or (
-            os.path.join(home, ".config", "dcfs", "pools.toml")))
+        return admission.read_pools(pools_path(environ, home))
     except admission.InputError as e:
         err.write(f"pools unreadable: {e}\n")
         return []
@@ -1551,7 +1556,7 @@ def cmd_catalogue(args, chains, chains_file, environ, out, err, runner):
                  for m in role.models + role.non_deciding]
         claude_in_use = any(provider_of(n) == MAX_ROUTE for n in names)
         names += screen_record_models(runs, notes)
-    except OSError as e:
+    except (OSError, ValueError) as e:
         raise ChainError(f"cannot read: {e}") from e
     known = set()
     for name in names:
