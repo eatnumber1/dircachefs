@@ -1,0 +1,25 @@
+command: curl -sI https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/APKINDEX.tar.gz | tr -d '\r' | sed 's/ *$//'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-3
+exit: 0
+date: 2026-11-16T18:04:01-08:00
+---
+HTTP/2 200
+content-security-policy: script-src 'self'
+content-type: application/octet-stream
+etag: "6afba211-81038"
+last-modified: Tue, 17 Nov 2026 00:38:41 GMT
+referrer-policy: origin-when-cross-origin
+server: nginx/1.29.0
+strict-transport-security: max-age=63072000; includeSubDomains; preload
+x-content-type-options: nosniff
+x-frame-options: DENY
+via: 1.1 varnish, 1.1 varnish
+accept-ranges: bytes
+date: Tue, 17 Nov 2026 02:04:01 GMT
+age: 8
+x-served-by: cache-ams-eham8680087-AMS, cache-sjc1000123-SJC
+x-cache: HIT, HIT
+x-cache-hits: 85, 1
+x-timer: S1794881041.166791,VS0,VE2
+vary: Origin
+content-length: 528440

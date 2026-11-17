@@ -1,0 +1,7 @@
+command: curl -s https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/APKINDEX.tar.gz | tar xzO APKINDEX | awk 'BEGIN{RS="";FS="\n"} $2=="P:git"{print $2; print $3}'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-3
+exit: 0
+date: 2026-11-16T18:01:41-08:00
+---
+P:git
+V:2.54.1-r0

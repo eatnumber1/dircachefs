@@ -1,0 +1,10 @@
+command: grep -n '404 Not Found\|Usually the index' /home/russ/Sources/dircachefs/lanes/lane-30/.review/qwen-shape.log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-3
+exit: 0
+date: 2026-11-16T18:10:01-08:00
+---
+1:WARNING: Download from https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/git-2.54.0-r0.apk failed: class java.io.FileNotFoundException GET returned 404 Not Found
+2:WARNING: Download from https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/linux-virt-6.18.60-r0.apk failed: class java.io.FileNotFoundException GET returned 404 Not Found
+6:		fail(("%s could not be downloaded from %s. Usually the index " +
+7:Error in fail: git-2.54.0-r0.apk could not be downloaded from https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/git-2.54.0-r0.apk. Usually the index snapshot names a build the mirror no longer serves (it drops superseded builds within about a week): run `bazel fetch --force --repo=@alpine_index`. Otherwise check the network and the mirror.
+8:ERROR: /home/russ/Sources/dircachefs/lanes/lane-30/tools/BUILD.bazel:1674:10: //tools:test_first_tool depends on //tools:test_list in repository @@ which failed to fetch. no such package '@@+alpine_package+alpine_lane_git//root/usr/bin': git-2.54.0-r0.apk could not be downloaded from https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/git-2.54.0-r0.apk. Usually the index snapshot names a build the mirror no longer serves (it drops superseded builds within about a week): run `bazel fetch --force --repo=@alpine_index`. Otherwise check the network and the mirror.

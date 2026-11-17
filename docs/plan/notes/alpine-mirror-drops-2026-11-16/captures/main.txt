@@ -1,0 +1,6 @@
+command: git show origin/main:third_party/alpine/alpine.bzl | grep -c 'Usually the index'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-3
+exit: 1
+date: 2026-11-16T18:15:54-08:00
+---
+0

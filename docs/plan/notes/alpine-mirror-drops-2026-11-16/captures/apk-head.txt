@@ -1,0 +1,23 @@
+command: curl -sI https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/git-2.54.0-r0.apk | tr -d '\r' | sed 's/ *$//'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-3
+exit: 0
+date: 2026-11-16T18:04:01-08:00
+---
+HTTP/2 404
+content-security-policy: script-src 'self'
+content-type: text/html
+referrer-policy: origin-when-cross-origin
+server: nginx/1.27.5
+strict-transport-security: max-age=63072000; includeSubDomains; preload
+x-content-type-options: nosniff
+x-frame-options: DENY
+via: 1.1 varnish, 1.1 varnish
+accept-ranges: bytes
+age: 0
+date: Tue, 17 Nov 2026 02:04:01 GMT
+x-served-by: cache-ams-eham8680042-AMS, cache-sjc10028-SJC
+x-cache: MISS, MISS
+x-cache-hits: 0, 0
+x-timer: S1794881041.934249,VS0,VE150
+vary: Origin
+content-length: 153

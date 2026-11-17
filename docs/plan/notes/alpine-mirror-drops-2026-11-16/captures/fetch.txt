@@ -1,0 +1,8 @@
+command: python3 -I tools/agents/bazel_gate.py bazel fetch --force --repo=@@+alpine_package+alpine_lane_git; ls -l --time-style=full-iso /home/russ/.cache/bazel/_bazel_russ/102718b759c6cdf4d061d204f38200fe/external/+alpine_package+alpine_lane_git/resolved.json; grep -A5 '"name": "git"' /home/russ/.cache/bazel/_bazel_russ/102718b759c6cdf4d061d204f38200fe/external/+alpine_package+alpine_lane_git/resolved.json | grep -E 'name|version'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-3
+exit: 0
+date: 2026-11-16T18:10:09-08:00
+---
+-rwxrwxr-x 1 russ russ 1995 2026-11-16 18:10:09.340594805 -0800 /home/russ/.cache/bazel/_bazel_russ/102718b759c6cdf4d061d204f38200fe/external/+alpine_package+alpine_lane_git/resolved.json
+			"name": "git",
+			"version": "2.54.1-r0"

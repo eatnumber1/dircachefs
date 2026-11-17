@@ -1,0 +1,9 @@
+command: git log --format='%h %ad %s' --date=short -S'Usually the index' -- third_party/alpine/alpine.bzl; grep -c 'Usually the index' third_party/alpine/alpine.bzl; git -C /home/russ/Sources/dircachefs/lanes/lane-30 log -1 --format='%h %ad %s' --date=iso
+cwd: /home/russ/Sources/dircachefs/lanes/lane-3
+exit: 0
+date: 2026-11-16T18:10:01-08:00
+---
+9a5be5d14 2026-11-13 F895: third_party/alpine: each package fetches its own fresh index
+92b66156e 2026-10-06 24.1 (review N3): download failures say what else it can be; the index download fails clearly too
+0
+536642149 2026-11-16 17:44:19 -0800 notes: F1013: qwen3.8-27b at medium fails the style screen

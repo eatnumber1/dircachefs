@@ -1,0 +1,6 @@
+command: git -C ../lane-30 merge-base --is-ancestor 9a5be5d14 HEAD && echo ancestor || echo not-ancestor
+cwd: /home/russ/Sources/dircachefs/lanes/lane-3
+exit: 0
+date: 2026-11-16T18:16:08-08:00
+---
+ancestor

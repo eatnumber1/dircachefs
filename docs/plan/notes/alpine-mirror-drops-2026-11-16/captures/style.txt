@@ -1,0 +1,7 @@
+command: set -o pipefail; python3 -I tools/agents/bazel_gate.py bazel test --config=fast --nocache_test_results --test_summary=short //tools:style_checks_test 2>&1 | grep 'PASSED\|FAILED\|Executed' | sed 's/  */ /g'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-3
+exit: 0
+date: 2026-11-16T18:21:28-08:00
+---
+//tools:style_checks_test PASSED in 6.1s
+Executed 1 out of 1 test: 1 test passes.
