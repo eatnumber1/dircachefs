@@ -2753,10 +2753,9 @@ first.
     hears from foremen), because russ's 2026-11-16 "They can message other
     foremen / orchestrators" lets it ask them; it reaches queued foremen with
     `tell.py`, as that rule says.
-  - It never uses tell.py's --deciding or --outage, and sends no message that
-    `is_deciding` in tools/agents/foreman_session.py counts as deciding: one
-    that starts with `DECIDING`, or whose first line has the word GATE or
-    starts, after an optional sender prefix, with one of `DECIDING_FORMS`.
+  - It never uses `tell.py`'s `--deciding` or `--outage`, and sends no message
+    that `is_deciding` in `tools/agents/foreman_session.py` accepts (the module
+    docstring lists the forms).
 
   Its answers follow
   [check before claiming](/docs/rules/orchestrator/check-before-claiming.md).
