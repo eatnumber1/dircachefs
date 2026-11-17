@@ -12,7 +12,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstdint>
-#include <cstdio>  // RENAME_NOREPLACE, RENAME_EXCHANGE
+#include <cstdio>  // RENAME_NOREPLACE, RENAME_EXCHANGE, RENAME_WHITEOUT
 #include <cstring>
 #include <optional>
 #include <span>
@@ -1374,11 +1374,18 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, fuse_ino_t parent_ino,
                                 std::string_view newname, unsigned int flags) {
   InodeId parent = static_cast<InodeId>(parent_ino);
   InodeId newparent = static_cast<InodeId>(newparent_ino);
-  // RENAME_WHITEOUT (overlayfs's) and anything unknown are not supported.
-  if (flags != 0 && flags != RENAME_NOREPLACE && flags != RENAME_EXCHANGE) {
+  // The kernel's own check (fs/namei.c:6288-6293, Linux v7.3-rc7,
+  // filename_renameat2; fs/fuse/dir.c:1319-1320, fuse_rename2): RENAME_EXCHANGE
+  // excludes the other two; anything unknown is refused. RENAME_WHITEOUT
+  // (followups row F321) goes to the backing like the others.
+  constexpr unsigned int kKnown =
+      RENAME_NOREPLACE | RENAME_EXCHANGE | RENAME_WHITEOUT;
+  if ((flags & ~kKnown) != 0 ||
+      ((flags & RENAME_EXCHANGE) != 0 && (flags & ~RENAME_EXCHANGE) != 0)) {
     return req.ReplyErrno(EINVAL);
   }
-  bool exchange = flags == RENAME_EXCHANGE;
+  bool exchange = (flags & RENAME_EXCHANGE) != 0;
+  bool whiteout = (flags & RENAME_WHITEOUT) != 0;
   // Out of or into a stub: across the boundary.
   if (cache::IsStub(parent)) return RefuseStub(req, parent, "rename", EXDEV);
   if (cache::IsStub(newparent)) {
@@ -1491,13 +1498,23 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, fuse_ino_t parent_ino,
     if (own_parent) {
       if (exchange || same_inode) {
         RETURN_IF_ERROR(cache::LinkDentry(ctx_, parent, name, dst.id));
-      } else {
+      } else if (!whiteout) {
         RETURN_IF_ERROR(cache::SetNegative(ctx_, parent, name));
       }
+      // A whiteout is a new object at `name` that the transaction did not
+      // see: the name stays unknown, as phase 1 left it (the model's
+      // WhiteoutEntry).
     }
     return absl::OkStatus();
   }));
   mutation.End();
+  if (whiteout) {
+    // Read the whiteout now, as a fill (guarded like any lookup), rather
+    // than at the next lookup of the name: the name is safe unknown, not
+    // free (ReresolveAfterFailure).
+    LogPhase3Failure("Rename",
+                     backing::LookupOrPopulate(ctx_, parent, name).status());
+  }
 
   RefreshAfterRename(parent, newparent, src, dst, dst_exists, same_inode,
                      exchange, std::move(held_dst));

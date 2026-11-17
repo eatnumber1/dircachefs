@@ -778,3 +778,28 @@ The texts of the two rows this note asks for, for the clerk to file in
   CAP_MKNOD; xfstests `generic/078` is notrun because of it. Intended
   divergence (`docs/design.md` says so, T1 expects it) or a bug (a fix
   slice)? Open; the P6 rename note and T1 list it as an open divergence."
+
+## Update 2026-11-08: slice W (F321)
+
+RENAME_WHITEOUT is no longer outside the model or refused: the model has the
+flag `whiteout` (`RenamedNames`: m takes what n held, n a new object that
+phase 3 leaves unknown; cell `rename_whiteout_test`; known bug
+`rename_whiteout_records_absent`), `DirCacheFS::Rename` passes it to the
+backing, `rename_diff_test` has its cases, and `generic/078` is off the
+notrun lists. The passages above that say WHITEOUT stays out of the model,
+or dcfs replies EINVAL to it (sections 0, 2, 3.2, 3.4, 4, 5 and 6,
+appendices A and C, and the Q2 ruling), record the state before W.
+
+F321 asked for a known-bug cell for a non-atomic whiteout. The cell is
+`rename_whiteout_records_absent` instead: the whiteout is one backing step,
+so the bug worth catching is the cache's record (phase 3 writing the old
+name absent as for a plain move), which violates `CacheNeverWrong`. The model
+leaves out `RENAME_WHITEOUT | RENAME_NOREPLACE`, a whiteout across
+directories, and the rename's own fill of the old name (the model leaves it
+unknown, which the code's fill only narrows).
+
+Evidence that `generic/078` runs and passes with dcfs (temporary
+`xfstests_run=generic/078` targets, one per filesystem, not kept):
+`xfstests: generic/078 pass 4s` on ext4, `pass 6s` on xfs and `pass 6s` on
+btrfs; it was `notrun` ("kernel doesn't support renameatN syscall") on all
+three before.
