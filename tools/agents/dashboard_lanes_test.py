@@ -5,6 +5,7 @@ Every test runs on temporary directories standing in for the dashboard
 directory, the lanes root, the agent definitions and /proc.
 """
 
+import datetime
 import fcntl
 import io
 import json
@@ -2639,6 +2640,105 @@ class QuotaCommandTest(Fixture):
                 "pool": "Claude week", "at": self.env.current_time(),
                 "by": "russ", "why": "Max reset token"}])
         self.assertIn("Claude week", out.getvalue())
+
+    def test_a_failed_read_after_a_reset_adds_no_budget_row(self):
+        # The kept quota.json row (99% from before the reset) must not
+        # enter budget.json dated now: it would be the peak since the
+        # reset and refuse every later reading (Hamming 605, Opus 1).
+        os.makedirs(self.dash, exist_ok=True)
+        self.write(self.env.path("budget.json"), json.dumps([
+            self.budget_row("2026-10-17T07:00:00Z", 99),
+        ]))
+        self.write(self.env.path("quota.json"), json.dumps([{
+            "pool": "Claude week", "used_pct": 99,
+            "resets": "2026-10-23T08:00:00Z",
+            "read_at": "2026-10-17T07:00:00Z",
+        }]))
+        self.record_reset("2026-10-17T12:00:00Z")
+        self.claude_fail = True
+        budget, _ = self.run_quota()
+        self.assertEqual([r["actual"] for r in budget], [99])
+        self.claude_fail = False
+        budget, err = self.run_quota()
+        self.assertEqual([r["actual"] for r in budget], [99, 57])
+        self.assertNotIn("refused", err)
+
+    def week_row(self):
+        with open(self.env.path("quota.json"), encoding="utf-8") as f:
+            return next(r for r in json.load(f) if r["pool"] == "Claude week")
+
+    def test_the_week_row_says_when_it_was_read(self):
+        # A kept row keeps its own read time, so the pools do not date it
+        # by quota.json's fresh modification time (F966; Hamming 605).
+        os.makedirs(self.dash, exist_ok=True)
+        self.run_quota()
+        self.assertEqual(self.week_row()["read_at"], "2026-10-17T15:00:00Z")
+        self.claude_fail = True
+        self.env.now = lambda: "2026-10-17T16:00:00Z"
+        self.run_quota()
+        self.assertEqual(self.week_row()["read_at"], "2026-10-17T15:00:00Z")
+
+    def test_a_kept_row_without_a_read_time_takes_the_files_old_one(self):
+        os.makedirs(self.dash, exist_ok=True)
+        path = self.env.path("quota.json")
+        self.write(path, json.dumps([{
+            "pool": "Claude week", "used_pct": 99,
+            "resets": "2026-10-23T08:00:00Z"}]))
+        old = datetime.datetime(2026, 10, 17, 9, 0,
+                                tzinfo=datetime.timezone.utc).timestamp()
+        os.utime(path, (old, old))
+        self.claude_fail = True
+        self.run_quota()
+        self.assertEqual(self.week_row()["read_at"], "2026-10-17T09:00:00Z")
+
+    def test_meter_reset_refuses_a_pool_it_does_not_know(self):
+        os.makedirs(self.dash, exist_ok=True)
+        err = io.StringIO()
+        dashboard_lanes.main(
+            ["meter-reset", "claude week", "russ", "token"],
+            stdin=io.StringIO(""), stdout=io.StringIO(), stderr=err,
+            env=self.env)
+        self.assertFalse(os.path.exists(self.env.path("meter_resets.json")))
+        self.assertIn("claude week", err.getvalue())
+        self.assertIn("Claude week", err.getvalue())
+
+    def test_an_unreadable_record_keeps_the_rows_after_a_reset(self):
+        # Without the record a post-reset row looks like a regression; it
+        # must not be deleted for good (Hamming 605, Opus 3).
+        os.makedirs(self.dash, exist_ok=True)
+        self.write(self.env.path("budget.json"), json.dumps([
+            self.budget_row("2026-10-17T07:00:00Z", 80),
+            self.budget_row("2026-10-17T13:00:00Z", 30),
+        ]))
+        # The kept week row makes the run rewrite budget.json.
+        self.write(self.env.path("quota.json"), json.dumps([{
+            "pool": "Claude week", "used_pct": 30,
+            "resets": "2026-10-23T08:00:00Z",
+            "read_at": "2026-10-17T13:00:00Z",
+        }]))
+        self.write(self.env.path("meter_resets.json"), "{not json")
+        budget, err = self.run_quota()
+        self.assertEqual([r["actual"] for r in budget], [80, 30])
+        self.assertIn("refused Claude week 57%", err)
+        self.assertEqual(err.count("meter_resets.json"), 1)
+
+    def test_each_unusable_reset_entry_is_named(self):
+        os.makedirs(self.dash, exist_ok=True)
+        self.write(self.env.path("budget.json"), json.dumps([
+            self.budget_row("2026-10-17T07:00:00Z", 80),
+        ]))
+        self.write(self.env.path("meter_resets.json"), json.dumps([
+            "token",
+            {"pool": "Claude week"},
+            {"pool": "Claude week", "at": "soon"},
+            {"pool": "Claude week", "at": "2026-10-17T12:00:00"},
+            {"pool": "Claude week", "at": "2026-10-17T12:00:00Z"},
+        ]))
+        budget, err = self.run_quota()
+        self.assertEqual([r["actual"] for r in budget], [80, 57])
+        for index in range(4):
+            self.assertIn("meter_resets.json entry %d" % index, err)
+        self.assertNotIn("entry 4", err)
 
     def test_history_regressions_are_dropped_and_window_start_kept(self):
         os.makedirs(self.dash, exist_ok=True)

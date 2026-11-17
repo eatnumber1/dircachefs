@@ -663,6 +663,19 @@ class CollectPoolsTest(Fixture):
         self.assertIn("a/usage.after", pool["source"])
         self.assertEqual(pool["resets"], "2026-10-30T08:00:00Z")
 
+    def test_a_quota_row_is_dated_by_its_own_read_time(self):
+        # A kept row (a failed read) is rewritten with quota.json, so the
+        # file's modification time would make a reading from before a
+        # reset the newest one (F1057; Hamming 605, Opus 1).
+        self.write(os.path.join(self.dash, "quota.json"), json.dumps([
+            {"pool": "Claude week", "used_pct": 99,
+             "resets": "2026-10-30T08:00:00Z", "read_at": iso(3 * HOUR)}]))
+        self.write(os.path.join(self.runs, "a", "usage.after"),
+                   claude_panel(1, 4), age=HOUR)
+        pool = self.pool(dashboard.refresh(self.env), "Claude week")
+        self.assertEqual(pool["used_pct"], 4)
+        self.assertEqual(pool["read_at"], iso(HOUR))
+
     def test_the_api_credit_pools_window_is_the_consoles_not_a_length(self):
         self.write(self.pools_path, pool_toml(
             dict(name="Anthropic API credit", kind="monthly",
@@ -925,6 +938,18 @@ class CollectPoolsTest(Fixture):
                                     reading, history)
         self.assertEqual(got["used_pct"], 0)
         self.assertEqual(state["errors"], [])
+
+    def test_an_unreadable_reset_record_excuses_no_fall_in_the_pools(self):
+        reading = {"used_pct": 0, "resets": "2026-10-30T08:00:00Z"}
+        history = [{"when": iso(2 * HOUR), "used_pct": 99,
+                    "resets": reading["resets"]}]
+        self.write(os.path.join(self.dash, "meter_resets.json"), "{not json")
+        state = {"errors": []}
+        got = dashboard.vet_reading(self.env, state, weekly("Claude week"),
+                                    reading, history)
+        self.assertEqual(got["used_pct"], 99)
+        self.assertEqual(len(state["errors"]), 1)
+        self.assertIn("refused Claude week 0%", state["errors"][0])
 
     def test_an_accepted_reading_joins_the_history_once(self):
         self.write(os.path.join(self.runs, "a", "usage.after"),
