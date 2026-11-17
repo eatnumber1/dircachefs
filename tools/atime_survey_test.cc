@@ -105,6 +105,62 @@ TEST(ParseRunsTest, ARunWithoutItsStatesLineIsAnError) {
                                         HasSubstr("atime_x_test")));
 }
 
+TEST(ParseRunsTest, MalformedFinalStatesLinesDoNotCount) {
+  for (std::string_view counts :
+       {"1", "many states generated, 1", "1 states generated, many"}) {
+    SCOPED_TRACE(counts);
+    std::vector<std::string> logs = {Section(
+        "//formal:atime_x_test",
+        absl::StrCat(kDone, counts,
+                     " distinct states found, 0 states left on queue.\n"))};
+    EXPECT_THAT(ParseRuns(logs), StatusIs(absl::StatusCode::kInvalidArgument,
+                                          HasSubstr("no final states line")));
+  }
+}
+
+TEST(ParseRunsTest, AHeaderWithoutItsClosingColonIsNotARun) {
+  std::vector<std::string> logs = {absl::StrCat(
+      "==================== Test output for //formal:atime_x_test\n", kDone,
+      "1 states generated, 1 distinct states found, 0 states left on "
+      "queue.\n")};
+  EXPECT_THAT(ParseRuns(logs),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("the logs hold no test's output")));
+}
+
+TEST(ParseRunsTest, AnUnclosedViolationIsNotAnObservation) {
+  std::vector<std::string> logs = {Section(
+      "//formal:atime_x_test",
+      absl::StrCat("<<\"violated\", \"CrashSafe\"\n", kDone,
+                   "1 states generated, 1 distinct states found, 0 states left "
+                   "on queue.\n"))};
+  RunResult want = {.generated = 1, .distinct = 1};
+  EXPECT_THAT(ParseRuns(logs),
+              IsOkAndHolds(ElementsAre(Pair("atime_x", want))));
+}
+
+TEST(ParseRunsTest, AnUnclosedMaximumIsNotAnObservation) {
+  std::vector<std::string> logs = {Section(
+      "//formal:atime_x_test",
+      absl::StrCat("<<\"max\", \"spins\", 2\n", kDone,
+                   "1 states generated, 1 distinct states found, 0 states left "
+                   "on queue.\n"))};
+  RunResult want = {.generated = 1, .distinct = 1};
+  EXPECT_THAT(ParseRuns(logs),
+              IsOkAndHolds(ElementsAre(Pair("atime_x", want))));
+}
+
+TEST(ParseRunsTest, ALabelWithoutAPackageKeepsItsName) {
+  std::vector<std::string> logs = {Section(
+      "atime_x_test",
+      absl::StrCat(kDone,
+                   "1 states generated, 1 distinct states found, 0 states left "
+                   "on queue.\n"))};
+  RunResult want = {.generated = 1, .distinct = 1};
+  EXPECT_THAT(ParseRuns(logs),
+              IsOkAndHolds(ElementsAre(Pair("atime_x", want))));
+}
+
 TEST(ParseRunsTest, AnUnknownPropertyIsAnError) {
   std::vector<std::string> logs = {Section(
       "//formal:atime_x_test",
@@ -235,6 +291,14 @@ TEST(FormatResultsTest, AReachLineWithAQuoteIsAnError) {
   EXPECT_THAT(
       FormatResults(results),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("atime_a")));
+}
+
+TEST(FormatResultsTest, AReachLineWithABackslashIsAnError) {
+  Results results = {{"atime_a", {.reached = {R"(<<"reached", "a\b">>)"}}}};
+  EXPECT_THAT(
+      FormatResults(results),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               HasSubstr("atime_a: a reach line with a quote or a backslash")));
 }
 
 }  // namespace
