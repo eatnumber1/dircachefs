@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-// The command's exit contract (tools/atime_survey_main.cc): a log it cannot
-// read is no file, exit 2; a survey's log is the file on standard output.
+// The command's exit contract (tools/atime_survey_main.cc): a relative path,
+// an unreadable log or a log holding no run produces no file, exit 2; a
+// survey's log is the file on standard output.
 #include <fcntl.h>
 
 #include <string>
