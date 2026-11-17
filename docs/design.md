@@ -1933,8 +1933,9 @@ each kind of dirt named: "For a mutation that's the kernel's ordinary
 writeback; for a lazytime timestamp it's the expiry". russ answered on
 2026-11-17: "yes agreed to that rule."
 
-(Brooks's reading (b), recorded in rows F1038 and F1062, which russ's
-answer above agreed to; the items' wording is Church's:)
+Reading (b) is Brooks's, recorded in rows F1038 and F1062, and russ's
+answer above agreed to it. Church wrote the wording of the items below.
+
 - **A mutation's row** waits for the kernel's ordinary writeback of dirty
   data (`vm.dirty_expire_centisecs`). When the backing writes its metadata
   is the backing's own: ext4's journal commits every 5 s by default
@@ -1960,8 +1961,8 @@ start needs no recovery (`backing::FinishRun`).
 
 No check enforces the rule yet, because no test of it can pass today: the
 fixed 5 s period breaks it for a mutation's row until row F1062 lands.
-Row F1063 asks for the test that will (a simulated clock that counts the
-`syncfs` calls a dirty row drives), to land with or after F1062.
+Row F1063 asks for a test of the rule: a simulated clock that counts the
+`syncfs` calls a dirty row drives. It lands with or after F1062.
 
 ### Why not `synchronous=FULL` everywhere
 
