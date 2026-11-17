@@ -20,14 +20,22 @@ namespace dcfs::atime_survey {
 
 // atime_matrix.bzl's PROPERTIES and COUNTERS, in their order: a result
 // lists its violated properties and its maxima in it.
-inline constexpr std::array<std::string_view, 8> kProperties = {
-    "CleanNotBehind",       "CrashSafe",
-    "NoAtimeOnlySpinup",    "NoAtimeSpinupBeforeExpiry",
-    "AtimeEventuallyKnown", "BackingAgrees",
-    "KernelFlagsKept",      "NoBackwardAtime",
+inline constexpr std::array kProperties = {
+    std::string_view("CleanNotBehind"),
+    std::string_view("CrashSafe"),
+    std::string_view("NoAtimeOnlySpinup"),
+    std::string_view("NoAtimeSpinupBeforeExpiry"),
+    std::string_view("AtimeEventuallyKnown"),
+    std::string_view("BackingAgrees"),
+    std::string_view("KernelFlagsKept"),
+    std::string_view("NoBackwardAtime"),
 };
-inline constexpr std::array<std::string_view, 4> kCounters = {"fsyncs", "spins",
-                                                              "waits", "held"};
+inline constexpr std::array kCounters = {
+    std::string_view("fsyncs"), std::string_view("spins"),
+    std::string_view("waits"), std::string_view("held")};
+// The lengths of atime_matrix.bzl's lists.
+static_assert(kProperties.size() == 8);
+static_assert(kCounters.size() == 4);
 
 // What TLC printed for one run.
 struct RunResult {
