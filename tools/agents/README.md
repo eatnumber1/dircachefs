@@ -5618,8 +5618,8 @@ python3 -I tools/agents/model_chain.py [--chains PATH] [--state PATH] \
   A model that cannot be screened (no route, a context shorter than the screen
   prompt) goes in `config/dcfs-model-catalogue-exclusions.tsv` or the file of
   that name beside the chains file (`--exclusions FILE` replaces the latter):
-  `MODEL<TAB>REASON`, `#` for a comment. It is not printed;
-  `--show-excluded` prints those of the catalogue as
+  `MODEL<TAB>REASON`, `#` for a comment. An excluded model is not
+  listed; `--show-excluded` prints those of the catalogue as
   `excluded<TAB>MODEL<TAB>REASON`.
   `model_chain_test.py:CatalogueTest` runs every source through a fake runner.
 

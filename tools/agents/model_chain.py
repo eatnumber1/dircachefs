@@ -1488,7 +1488,8 @@ def screen_record_models(runs, notes):
 def read_exclusions(paths, required=False):
     """{provider/model: reason} of the TSV files (`#` lines are comments).
     A file that is not there is no exclusions, unless `required`, which
-    raises the FileNotFoundError."""
+    raises the FileNotFoundError; one that is not UTF-8 is a ChainError
+    naming it."""
     excluded = {}
     for path in paths:
         try:
@@ -1498,6 +1499,8 @@ def read_exclusions(paths, required=False):
             if required:
                 raise
             continue
+        except ValueError as e:
+            raise ChainError(f"cannot read {path}: {e}") from e
         for number, line in enumerate(lines, 1):
             if not line.strip() or line.startswith("#"):
                 continue
@@ -1529,7 +1532,7 @@ def pool_names(chains, pools, provider, model):
     kind the chains file gives the provider (a route is a subscription),
     else "unknown"."""
     if pools:
-        import admission
+        import admission  # imported when asked, as in read_pools
         names = sorted(pool["name"] for pool in admission.pools_of(
             f"{provider}/{model}", pools) if "name" in pool)
         if names:
