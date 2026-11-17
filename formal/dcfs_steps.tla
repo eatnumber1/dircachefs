@@ -20,8 +20,9 @@ LockFree(locked) == locked => \A q \in Procs : ~ps[q].locked
 \* (the litmus configurations put in a fixed program instead, step 12.8:
 \* ArriveAllowed <- ScriptAllows in MClitmus.tla).
 ArriveAllowed(kind, n, m) == TRUE
-\* The flags a rename arrives with: none (the rename configurations add
-\* RENAME_NOREPLACE and RENAME_EXCHANGE: RenameFlags <- AllRenameFlags).
+\* The flags a rename arrives with: none (the rename configurations
+\* override RenameFlags: AllRenameFlags adds RENAME_NOREPLACE and
+\* RENAME_EXCHANGE, PlainOrWhiteout adds RENAME_WHITEOUT).
 RenameFlags == {"none"}
 \* The sets of names D may start with (Init): any (a litmus configuration
 \* fixes them: InitPresent <- ...).

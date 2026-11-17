@@ -2,7 +2,7 @@
 #include "dcfs/dir_cache_fs.h"
 
 #include <fcntl.h>
-#include <linux/fs.h>  // FS_IOC_*
+#include <linux/fs.h>  // FS_IOC_*, RENAME_*
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>

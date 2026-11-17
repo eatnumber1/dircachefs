@@ -571,9 +571,10 @@ absl::Status UnlinkAt(Context &ctx, const Credentials &caller, InodeId parent,
 // renameat2(2) of `parent`/`name` to `newparent`/`newname`, with both
 // parents opened O_RDONLY|O_DIRECTORY via OpenNode, as `caller` (as
 // UnlinkAt, for both directories). `flags` is passed
-// through unchanged (0, RENAME_NOREPLACE or RENAME_EXCHANGE -- the caller
-// validates it). Whatever renameat2(2) returns is returned unchanged,
-// including EXDEV when the two parents are on different filesystems.
+// through unchanged (the caller lets through 0, RENAME_NOREPLACE,
+// RENAME_EXCHANGE, RENAME_WHITEOUT and RENAME_WHITEOUT | RENAME_NOREPLACE).
+// Whatever renameat2(2) returns is returned unchanged, including EXDEV when the
+// two parents are on different filesystems.
 absl::Status RenameAt(Context &ctx, const Credentials &caller, InodeId parent,
                       std::string_view name, InodeId newparent,
                       std::string_view newname, unsigned flags);

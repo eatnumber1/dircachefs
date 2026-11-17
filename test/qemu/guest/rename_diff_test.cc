@@ -579,6 +579,13 @@ void CheckCase(const Case &c) {
   // dcfs documents ("safe, not free"), not a wrong answer: it is reported, not
   // pinned here.
   ASSERT_THAT(syscalls::stat(served).status(), IsOk());
+  if ((c.flags & RENAME_WHITEOUT) != 0 && native_outcome == "ok") {
+    // A whiteout that succeeded left the old name unknown (the model's
+    // WhiteoutEntry): dcfs reads that one name from the backing filesystem.
+    // Ask for it before the caches are dropped, so the stat does not warm the
+    // directory's block for the names the check below covers.
+    ASSERT_THAT(syscalls::stat(Path(served, c.old_path)).status(), IsOk());
+  }
 
   // What dcfs holds now is what the backing holds. With the kernel's caches
   // gone, what dcfs answers for the served tree is its own cache's: a name it
@@ -588,12 +595,6 @@ void CheckCase(const Case &c) {
   // btrfs where directory items and inodes share metadata leaves), while dcfs
   // retains served's attributes in its daemon cache.
   ASSERT_THAT(DropCachesQuiesced(Src()), IsOk());
-  if ((c.flags & RENAME_WHITEOUT) != 0 && native_outcome == "ok") {
-    // A whiteout that succeeded left the old name unknown (the model's
-    // WhiteoutEntry): dcfs reads that one name from the backing filesystem.
-    // Ask for it here, so the check below covers every other name.
-    ASSERT_THAT(syscalls::stat(Path(served, c.old_path)).status(), IsOk());
-  }
   ASSERT_OK_AND_ASSIGN(uint64_t reads_before, CostCgroupReadRequests(kDevice));
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> served_after,
                        Observe(served, names, served_objects));
