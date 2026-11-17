@@ -360,13 +360,17 @@ class DeferredLaunchTest(unittest.TestCase):
     def test_tell_launcher_runs_the_notify_command_with_the_message(self):
         calls = []
 
-        deferred_launch.tell_launcher(
-            {"notify": ["wake", "STATE"]}, "it ended",
-            runner=lambda cmd, **k: calls.append(cmd))
-        deferred_launch.tell_launcher(
-            {"notify": []}, "nobody", runner=lambda cmd, **k: calls.append(1))
+        # `timeout` is a required keyword, so a call that drops the bound
+        # is a TypeError here.
+        def runner(cmd, *, timeout, **kwargs):
+            calls.append((cmd, timeout))
 
-        self.assertEqual(calls, [["wake", "STATE", "it ended"]])
+        deferred_launch.tell_launcher(
+            {"notify": ["wake", "STATE"]}, "it ended", runner=runner)
+        deferred_launch.tell_launcher({"notify": []}, "nobody", runner=runner)
+
+        self.assertEqual(calls, [(["wake", "STATE", "it ended"],
+                                  deferred_launch.NOTIFY_TIMEOUT)])
 
     def test_list_prints_each_record(self):
         ident = self.defer()
@@ -938,8 +942,11 @@ class IdlePoolTest(unittest.TestCase):
     def test_tell_main_runs_tell_for_the_sweep_and_reports_the_outcome(self):
         calls = []
 
-        def runner(argv, **kwargs):
+        # `timeout` is a required keyword, so a call that drops the bound
+        # is a TypeError here.
+        def runner(argv, *, timeout, **kwargs):
             calls.append(argv)
+            self.assertEqual(timeout, deferred_launch.NOTIFY_TIMEOUT)
             return subprocess.CompletedProcess(argv, status[0])
 
         status = [0]
@@ -957,7 +964,7 @@ class IdlePoolTest(unittest.TestCase):
         # that idle_pools also prints to stderr (at least once).
         for error in (OSError("no python"),
                       subprocess.TimeoutExpired("tell.py", 1)):
-            def runner(argv, error=error, **kwargs):
+            def runner(argv, error=error, *, timeout, **kwargs):
                 raise error
             self.assertFalse(deferred_launch.tell_main("x", runner))
 

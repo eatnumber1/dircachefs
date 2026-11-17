@@ -1,0 +1,50 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=streamed --nocache_test_results //tools/agents:deferred_launch_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-27
+exit: 3
+date: 2026-11-17T17:47:30Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+........................................E.......................EE........
+======================================================================
+ERROR: test_tell_launcher_runs_the_notify_command_with_the_message (__main__.DeferredLaunchTest.test_tell_launcher_runs_the_notify_command_with_the_message)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/484/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 368, in test_tell_launcher_runs_the_notify_command_with_the_message
+    deferred_launch.tell_launcher(
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/484/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch.py", line 483, in tell_launcher
+    runner(list(rec["notify"]) + [message], capture_output=True,
+TypeError: DeferredLaunchTest.test_tell_launcher_runs_the_notify_command_with_the_message.<locals>.runner() missing 1 required keyword-only argument: 'timeout'
+
+======================================================================
+ERROR: test_tell_main_is_false_when_tell_cannot_run_or_hangs (__main__.IdlePoolTest.test_tell_main_is_false_when_tell_cannot_run_or_hangs)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/484/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 969, in test_tell_main_is_false_when_tell_cannot_run_or_hangs
+    self.assertFalse(deferred_launch.tell_main("x", runner))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/484/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch.py", line 502, in tell_main
+    done = runner(
+           ^^^^^^^
+TypeError: IdlePoolTest.test_tell_main_is_false_when_tell_cannot_run_or_hangs.<locals>.runner() missing 1 required keyword-only argument: 'timeout'
+
+======================================================================
+ERROR: test_tell_main_runs_tell_for_the_sweep_and_reports_the_outcome (__main__.IdlePoolTest.test_tell_main_runs_tell_for_the_sweep_and_reports_the_outcome)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/484/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 953, in test_tell_main_runs_tell_for_the_sweep_and_reports_the_outcome
+    self.assertTrue(deferred_launch.tell_main("pool X idle", runner))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/484/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch.py", line 502, in tell_main
+    done = runner(
+           ^^^^^^^
+TypeError: IdlePoolTest.test_tell_main_runs_tell_for_the_sweep_and_reports_the_outcome.<locals>.runner() missing 1 required keyword-only argument: 'timeout'
+
+----------------------------------------------------------------------
+Ran 74 tests in 1.121s
+
+FAILED (errors=3)
+FAIL: //tools/agents:deferred_launch_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/deferred_launch_test/test.log)
+//tools/agents:deferred_launch_test                                      FAILED in 1.8s
+  /home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/deferred_launch_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
