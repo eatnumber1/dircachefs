@@ -65,9 +65,12 @@
 [providers]
 opencode = "free"             # daily cap shared by all free models
 yubaba = "local"
-# RETIRED 2026-11-01 (foreman-11, Main approved): in no chain; failed t1/t2
-# re-screens 2026-10-28 (deciding-reviewer-shadow-2026-10-26.md:67-97), no
-# driver for the site rewriter (25.97, F154).
+# RETIRED 2026-11-01 (foreman-11, Main approved): in no chain; failed the
+# t1/t2 re-screens (deciding-reviewer-shadow-2026-10-26.md, "Totoro
+# re-screen, 2026-10-28: results"). Its site rewriter seat is gone: 25.97c
+# gave the edits to the deciding model and removed site_edit.py's decide and
+# run driver (64dee561), leaving only `sites`. Revisit as an ensemble first
+# stage: F1028.
 totoro = "local"
 # Free, rate-limited, no daily cap: ONE job at a time (3 at once got HTTP
 # 429, 2026-10-24). Kind free, not local, since 2026-11-01: from-error does
