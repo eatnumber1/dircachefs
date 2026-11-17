@@ -745,7 +745,7 @@ must not have aborted.
 |---|---|---|
 | `crash_test` | `SIGKILL` of the daemon with passthrough writes unflushed; after restart sizes and mtimes match the backing files | 3 (per fs) |
 | `power_test` | The state a power loss leaves, made deterministically: mutate, kill, undo each mutation on the backing, restart. Recovery must warn and every touched entry show the backing's truth; with recovery off the checks fail | 3 |
-| `fault_backing_test`, `fault_cache_test` | Read and write errors on the backing disk or the cache disk through dm-flakey and dm-error; the error reaches the caller, phase 1 failure means no backing change, the dirty set survives a failed clear | 3 + 3 |
+| `fault_backing_test`, `fault_lookup_test`, `fault_cache_test` | Read and write errors on the backing disk or the cache disk through dm-flakey and dm-error; the error reaches the caller, phase 1 failure means no backing change, the dirty set survives a failed clear | 3 + 3 + 3 |
 | `fault_recover_test` | Five failure modes over every operation class: the record reads unknown, the error returns, after recovery the same operation works | 3 (+1 unpinned btrfs) |
 | `fault_shutdown_test` | An instant crash of the backing (`FS_IOC_SHUTDOWN` on ext4 and xfs, a dead disk on btrfs) under a running daemon | 3 |
 | `fault_power_test`, `fault_power_kill_test` | Both disks drop writes at one instant, placed in a create's phases, in a sync point with `fsfreeze`, with atime and born-dirty scenarios; the kill variant has the host kill QEMU at the cut and a second boot check. The kill-mode cut keeps what was synced and loses the rest (self-checked) | 3 + 3 |

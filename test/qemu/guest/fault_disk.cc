@@ -29,12 +29,19 @@ constexpr std::string_view kDmsetup = "/sbin/dmsetup";
 // dmsetup(8) tables count 512-byte sectors.
 constexpr uint64_t kSectorBytes = 512;
 
-std::string Table(std::string_view device, uint64_t sectors, bool drop_writes) {
-  // fault_lib.sh: a flakey table with a zero up interval is always in its down
-  // interval, so drop_writes applies to every write.
-  if (drop_writes) {
-    return absl::StrCat("0 ", sectors, " flakey ", device,
-                        " 0 0 1 1 drop_writes");
+std::string Table(std::string_view device, uint64_t sectors,
+                  FaultDisk::Mode mode) {
+  // fault_lib.sh fault_table: a flakey table with a zero up interval is always
+  // in its down interval, so its one feature applies to every I/O.
+  switch (mode) {
+    case FaultDisk::Mode::kDropWrites:
+      return absl::StrCat("0 ", sectors, " flakey ", device,
+                          " 0 0 1 1 drop_writes");
+    case FaultDisk::Mode::kErrorReads:
+      return absl::StrCat("0 ", sectors, " flakey ", device,
+                          " 0 0 1 1 error_reads");
+    case FaultDisk::Mode::kHealthy:
+      break;
   }
   return absl::StrCat("0 ", sectors, " linear ", device, " 0");
 }
@@ -57,7 +64,7 @@ absl::StatusOr<std::unique_ptr<FaultDisk> absl_nonnull> FaultDisk::Wrap(
   ASSIGN_OR_RETURN(uint64_t sectors, Sectors(device));
   RETURN_IF_ERROR(testonly::RunCommand(
       {std::string(kDmsetup), "create", "--noudevsync", std::string(name),
-       "--table", Table(device, sectors, /*drop_writes=*/false)}));
+       "--table", Table(device, sectors, Mode::kHealthy)}));
   return std::unique_ptr<FaultDisk>(
       new FaultDisk(std::string(name), std::string(device), sectors));
 }
@@ -75,7 +82,7 @@ std::string FaultDisk::Path() const {
 // fault_lib.sh fault_mode: suspend without freezing the filesystem (it would
 // flush, and the point is to leave the mounted filesystem's writes in flight),
 // load the table, resume.
-absl::Status FaultDisk::Switch(bool drop_writes) {
+absl::Status FaultDisk::Switch(Mode mode) {
   RETURN_IF_ERROR(testonly::RunCommand(
       {std::string(kDmsetup), "suspend", "--nolockfs", "--noudevsync", name_}));
   // A failed load still resumes the device, with its old table.
@@ -86,7 +93,7 @@ absl::Status FaultDisk::Switch(bool drop_writes) {
   };
   RETURN_IF_ERROR(
       testonly::RunCommand({std::string(kDmsetup), "load", name_, "--table",
-                            Table(device_, sectors_, drop_writes)}));
+                            Table(device_, sectors_, mode)}));
   std::move(resume_after_failure).Cancel();
   return testonly::RunCommand(
       {std::string(kDmsetup), "resume", "--noudevsync", name_});

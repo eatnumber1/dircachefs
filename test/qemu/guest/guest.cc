@@ -419,8 +419,6 @@ absl::StatusOr<uint64_t> CostCgroupReadRequests(std::string_view device) {
   return CgroupReadRequests(io_stat, major(node.st_rdev), minor(node.st_rdev));
 }
 
-namespace {
-
 absl::Status DropCaches(std::string_view backing_dir) {
   ASSIGN_OR_RETURN(
       FileDescriptor dir,
@@ -431,8 +429,6 @@ absl::Status DropCaches(std::string_view backing_dir) {
       backing::Openat(DirFd::Cwd(), "/proc/sys/vm/drop_caches", O_WRONLY));
   return backing::Write(caches, "3", 1).status();
 }
-
-}  // namespace
 
 // Omits daemon quiescence (guest/lib.sh:quiesce_daemon): DropCachesQuiesced
 // operates on the backing directory without a daemon reference; lib.sh's

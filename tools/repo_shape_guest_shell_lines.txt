@@ -34,7 +34,7 @@ test/qemu/guest/destroy.sh 120
 test/qemu/guest/enospc_backing.sh 200
 test/qemu/guest/enospc_cache.sh 250
 test/qemu/guest/fault_ace.sh 482
-test/qemu/guest/fault_backing.sh 150
+test/qemu/guest/fault_backing.sh 113
 test/qemu/guest/fault_cache.sh 162
 test/qemu/guest/fault_dcfs_lib.sh 137
 test/qemu/guest/fault_freeze.sh 340

@@ -3,9 +3,9 @@
 #define TEST_QEMU_GUEST_FAULT_DISK_H_
 
 // A disk behind a device-mapper device that a guest test can make drop every
-// write from now on: a power cut for that disk (guest/fault_lib.sh
-// `fault_wrap` and `fault_mode`, in C++). The test target needs
-// `dmsetup = True` and `modules = ["dm_flakey"]`.
+// write from now on (a power cut for that disk) or fail every read
+// (guest/fault_lib.sh `fault_wrap` and `fault_mode`, in C++). The test target
+// needs `dmsetup = True` and `modules = ["dm_flakey"]`.
 
 #include <cstdint>
 #include <memory>
@@ -34,14 +34,23 @@ class FaultDisk {
   // /dev/mapper/<name>: mount the filesystem on this, never on the raw disk.
   std::string Path() const;
 
-  // From now on writes complete and are lost (dm-flakey drop_writes).
-  absl::Status DropWrites() { return Switch(/*drop_writes=*/true); }
+  // What the disk does with I/O from a switch on.
+  enum class Mode {
+    kHealthy,     // every I/O reaches the disk
+    kDropWrites,  // writes complete and are lost (dm-flakey drop_writes)
+    kErrorReads,  // reads fail with EIO, writes reach the disk (error_reads)
+  };
+
+  // From now on writes complete and are lost.
+  absl::Status DropWrites() { return Switch(Mode::kDropWrites); }
+  // From now on every read fails.
+  absl::Status ErrorReads() { return Switch(Mode::kErrorReads); }
   // Every I/O reaches the disk again; what was dropped stays lost.
-  absl::Status Heal() { return Switch(/*drop_writes=*/false); }
+  absl::Status Heal() { return Switch(Mode::kHealthy); }
 
  private:
   FaultDisk(std::string name, std::string device, uint64_t sectors);
-  absl::Status Switch(bool drop_writes);
+  absl::Status Switch(Mode mode);
 
   std::string name_;
   std::string device_;

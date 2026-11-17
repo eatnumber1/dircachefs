@@ -171,6 +171,10 @@ absl::StatusOr<uint64_t> CgroupReadRequests(std::string_view io_stat,
 // (rename_diff_test.cc, RenameDiffCounterTest).
 absl::StatusOr<uint64_t> CostCgroupReadRequests(std::string_view device);
 
+// What guest/lib.sh `drop_caches` does for the filesystem holding
+// `backing_dir`: sync it, then drop the kernel's page, dentry and inode caches.
+absl::Status DropCaches(std::string_view backing_dir);
+
 // What guest/lib.sh `drop_caches_quiesced` does for the filesystem holding
 // `backing_dir`: sync, drop the kernel's caches, freeze and thaw the
 // filesystem (xfs finishes its deferred inode inactivation then, which would

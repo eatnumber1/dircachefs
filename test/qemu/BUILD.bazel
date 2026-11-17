@@ -3587,7 +3587,7 @@ qemu_cc_test(
 ]
 
 # A disk that a guest test can make drop every write (guest/fault_disk.cc),
-# the power cut of rename_crash_test.
+# the power cut of rename_crash_test, or fail every read (fault_lookup_test).
 cc_library(
     name = "fault_disk",
     testonly = 1,
@@ -3644,6 +3644,48 @@ qemu_cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+# guest/fault_lookup_test.cc: a backing read error during a cold lookup goes
+# back to the caller and is recorded neither as present nor as absent. sdb is
+# TEST_TMPDIR (the cache database), sdc the backing filesystem, behind a
+# FaultDisk. Declared once per backing filesystem, since each keeps different
+# metadata in memory.
+[
+    qemu_cc_test(
+        name = "fault_lookup_test_" + fstype,
+        size = "small",
+        timeout = "short",
+        srcs = ["guest/fault_lookup_test.cc"],
+        dcfs = True,
+        dmsetup = True,
+        disks = [
+            ("sdb", "ext4", "64M"),
+            ("sdc", fstype, "320M"),
+        ],
+        # The value is a C string literal. A define is "subject to ... Bourne
+        # shell tokenization" (Bazel's C/C++ rules reference, cc_binary
+        # local_defines), so the single quotes keep the double ones.
+        local_defines = ["'DCFS_BACKING_FSTYPE=\"%s\"'" % fstype],
+        modules = ["dm_flakey"],
+        deps = [
+            ":fault_disk",
+            ":guest",
+            "//dcfs:backing_syscalls",
+            "//dcfs:status",
+            "//dcfs:syscalls",
+            "//dcfs/testonly:assert_ok_and_assign",
+            "//dcfs/testonly:files",
+            "@absl//absl/base:nullability",
+            "@absl//absl/status",
+            "@absl//absl/status:status_macros",
+            "@absl//absl/status:status_matchers",
+            "@absl//absl/status:statusor",
+            "@absl//absl/strings",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for fstype in ["ext4", "xfs", "btrfs"]
+]
 
 # The umount helper with real daemons (step 26.46): it returns only once the
 # cache database is free, also of a daemon killed by SIGKILL (the moment of a
