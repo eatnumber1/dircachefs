@@ -310,7 +310,8 @@ Subcommands (all read the hook JSON from stdin, all exit 0):
   record becomes the peak. POOL must be a name of `POOL_ORDER`, such as
   `Claude week`; any other is refused and nothing is written. An
   unreadable record excuses nothing, deletes no budget row, and is named
-  on stderr, as is each unusable entry (by index). Main or russ runs it.
+  on stderr, as is each unusable entry (by index); `meter-reset` refuses
+  to add to it and leaves it for repair by hand. Main or russ runs it.
 - `f-number allocate TEXT...`: takes the next free F number and prints it
   (`F<n>`). In use are the row ids of `docs/plan/followups/` on main (its
   file names, listed with `git ls-tree` in `DCFS_MAIN_REPO`), the `F<n>`
