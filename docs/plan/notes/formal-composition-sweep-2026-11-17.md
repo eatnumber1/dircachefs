@@ -38,17 +38,26 @@ predicate is the conjunction of terms that five models check one at a
 time, each with the others at zero, two of its terms (pacing and the outage
 ceiling) are in no model, and every consumer of admission (the inbox, the
 foreman lifecycle, the liveness scan) assumes a guarantee admission does
-not give. The 2026-11-16/17 starvations of Lamport and Erlang are that
-composition; no single model could have shown them.
+not give. Starvations of coordinators are the evidence. Erlang's on
+2026-11-13 (`docs/plan/followups/F888.tsv`: the burn budget, since removed
+by F941) ended with a hand move to class 1. On 2026-11-16/17 Lamport
+waited about 21 h, refused by the unmodelled pace term while the inbox
+and the liveness scan assumed admission would let it run (2.2), and Erlang
+waited about 18 h, refused at ceilings where the held charges of finished
+turns and the outage path's fixed ceiling compose (2.1). No single model
+could have shown either.
 
 Ranked list (risk of a real composition bug times cost to check; details in
 "Candidates"):
 
 1. **Admission's refusal terms together, over coordinator turns.**
-   Combine (one new small model). Evidence of a real bug: the incident.
+   Combine (one new small model). Evidence: the ceiling refusals that
+   counted the held charges of finished turns (the local `pools.toml`
+   note, Erlang's "ceiling of 100.0%" refusals), and pacing in no model.
 2. **Admission's guarantee to its consumers** (`foreman_inbox.tla`,
    `foreman.tla`, `liveness_scan.py`). Assume-guarantee contract, checked
-   in the model of 1.
+   in the model of 1. Evidence: Lamport's 21 h, refused on pacing and
+   reported by nothing.
 3. **The outage exemption against the guarantees of the chain holds and of
    planning.** Combine, inside F1030's model (model first).
 4. **A failed durable point under `dcfs.tla`.** Already step 25.28d's
@@ -196,49 +205,84 @@ Each term is in its own model, with the others at zero (read):
 | the outage ceiling (`OUTAGE_CEILING`) | none | |
 | a pool target above 100 | none: every model's ceiling is one constant | |
 
-**A scenario no model alone sees: the incident.** The F1029 row
+**The evidence, and what it shows.** Two starvations of 2026-11-16/17,
+of different causes.
+
+*Lamport: the pace term, not a composition.* The F1029 row
 (`docs/plan/followups/F1029.tsv`) records that admission refused Lamport's
 turn at 00:36 PST on 2026-11-17, deferred since about 03:20 PST on
-2026-11-16, for pacing; F1030 (`docs/plan/followups/F1030.tsv`) records
-Erlang's starvation on 2026-11-13 and Lamport's of about 21 h. Lamport's
+2026-11-16, for pacing ("Claude week at 85.0% plus 3.42 reserved and 3.46
+job points would be ahead of its pace line of 56.9%"); F1030
+(`docs/plan/followups/F1030.tsv`) gives the wait as about 21 h. Lamport's
 drain log, `~/.cache/dcfs/foreman-11.session.json.drain.log` (untracked;
-its lines carry no time), alternates the ordinary path's two refusals, the
-ceiling and the pace line, both counting the held charges:
+its lines carry no time), ends with refusals of the same kind:
 
-```
-Claude week at 84.0% plus 10.24 reserved and 3.46 job points exceeds its ceiling of 95.6%: refused
+```text
 Claude week at 85.0% plus 3.42 reserved and 3.46 job points would be ahead of its pace line of 56.9% (...): refused
 Claude week at 86.0% plus 10.41 reserved and 0.00 job points would be ahead of its pace line of 57.8% (...): refused
 ```
 
-The last line is a turn of bound zero refused by other turns' holds alone.
-Erlang's log (`foreman-20`) has, by my count of its `deferred: admission`
-lines, 70 pace refusals, 24 ceiling refusals and 11 refusals for
-"preferred spend before expiry" (planning's displacement), among 389 (it
-spans weeks, older burn-budget refusals included; no times). Main then
-raised the local Claude week target to 115; its comment in
+`pace_refusal` refuses when the meter plus the reserved points plus the
+bound pass the line (`tools/agents/admission.py:pace_refusal`, read). In
+both lines the meter alone (85.0, 86.0) is already past the line (56.9,
+57.8), so the holds decided nothing: pacing refused on the meter. Lamport's
+starvation is the unmodelled pace term together with the consumers'
+premise of 2.2, not several terms composing.
+
+*The holds and the ceiling: where terms do compose.* Main raised the local
+Claude week target from 100 to 115; its comment in
 `~/.config/dcfs/pools.toml` (untracked) reads: "at 100 the reservations of
 finished turns (estimates held until the meter covers them, F983) counted
 86% used + ~14 reserved = 99.98 and refused every Claude job while the
-meter read 86%". From then on the ordinary ceiling was 115 and the outage
-ceiling stayed 100, so a turn marked as an outage's (F1029's own work,
-which Lamport's turns carried with `--outage F1029`) faced the lower
-ceiling. Twelve coordinators' drain logs hold refusals "exceeds its
-ceiling of 100.0%", among them `foreman-20` (Erlang) with 7, for example
-"Claude week at 86.0% plus 13.98 reserved and 3.52 job points exceeds its
-ceiling of 100.0%". The message is `budget_refusal`'s for both paths, so a
-line does not say which path refused; that these were outage turns is
-Main's account (the F1033 brief), not something the logs show (inferred
-from the ceiling's value only).
+meter read 86%". That is the ceiling refusing with the meter below it, on
+the held charges of turns that had finished: two terms, two models
+(`admission_reservation_release.tla` holds them, `admission.tla` has the
+ceiling as a bit). After the change, the ordinary ceiling is
+`pool_target` of a target of 115 (`tools/agents/admission.py:pool_target`:
+the target less a reserve scaled by the time left, or `ramp_target` in the
+last `ramp_hours`), while the outage path's ceiling is `OUTAGE_CEILING`, 100.
+With the local reserve at 0, `pool_target` is 115 outside the ramp; in the
+last 24 h before the Friday reset it is the seed's `ramp_target`, 99
+(`tools/agents/config/pools.toml`, inherited by
+`tools/agents/admission.py:seed_ramps`). So on 2026-11-17 an outage turn
+faced 100 where an ordinary turn faced 115.
 
-Why no model could see it, by the shapes above:
+*Erlang.* Its turn log, `~/.cache/dcfs/foreman-20.session.json.turns.jsonl`
+(untracked), has a record at 2026-11-16 10:14:52 PST and none after it until
+2026-11-17 04:26:04 PST, about 18 h (my scan of its `timestamp` fields for
+gaps over 3 h). Its `.deferred` file was gone when I read it, the deferral
+having ended, so I could not read when it began. Its drain log
+(`foreman-20.session.json.drain.log`; no times; last written 04:25:50 PST
+on 2026-11-17) ends with ceiling refusals, of which in order:
+
+```text
+Claude week at 86.0% plus 13.98 reserved and 3.52 job points exceeds its ceiling of 100.0%: refused
+Claude week at 86.0% plus 28.03 reserved and 3.51 job points exceeds its ceiling of 115.0%: refused
+Claude week at 86.0% plus 28.03 reserved and 3.51 job points exceeds its ceiling of 100.0%: refused
+Claude week at 87.0% plus 24.55 reserved and 3.56 job points exceeds its ceiling of 100.0%: refused
+Claude week at 87.0% plus 24.55 reserved and 3.56 job points exceeds its ceiling of 115.0%: refused
+```
+
+In each, the meter (86, 87) is under the ceiling and the sum passes it
+only with the reserved points: 86 + 13.98 + 3.52 > 100, and
+86 + 28.03 + 3.51 > 115. These are the held charges and the ceiling
+composing. The message is `budget_refusal`'s for both paths, so a line
+does not name its path; that the lines at 100.0% after a line at 115.0%
+are outage turns is inferred from the ceilings' values (only
+`OUTAGE_CEILING` gives 100 once the target is 115), not shown by the log.
+Twelve coordinators' drain logs hold refusals "exceeds its ceiling of
+100.0%" (`foreman-20` 7 of them). Erlang's whole log has, by my count of
+its `deferred: admission` lines, 70 pace refusals, 24 ceiling refusals and
+11 for "preferred spend before expiry" (planning's displacement), among
+389, over weeks.
+
+Why no model could see the composing part, by the shapes above:
 
 - **environment**: `admission_reservation_release.tla:FitTurnAdmitted`
   proves a fitting turn is admitted, but with one `Ceiling` and nothing
-  else counted. Its `Counted` has no pacing term, so it cannot show a turn
-  of cost zero refused for the holds of others, and no second ceiling, so
-  it cannot show an exemption that is stricter than the rule it exempts
-  from (115 against 100).
+  else counted. It has no second ceiling, so it cannot show an exemption
+  that is stricter than the rule it exempts from (100 against a
+  `pool_target` of 115), and no pacing term at all.
 - **resource**: the ledger's held charges, the chain holds and planning's
   held room are three claims on one headroom; each model proves its own
   claim fits with the other two at zero.
@@ -269,7 +313,7 @@ thousands to tens of thousands of states).
 Properties to check there: (a) a quota-control coordinator's turn that fits
 the physical meter is admitted (F1030's intent); (b) an exemption is
 monotone: the exempt path admits every turn the ordinary path admits (fails
-today when `Target` > `OUTAGE_CEILING`; it is also a pure predicate, so a
+today when `pool_target` > `OUTAGE_CEILING`; it is also a pure predicate, so a
 unit test of `admit` over the targets is a cheaper first check); (c)
 `FitTurnAdmitted` with every term present; (d) `CeilingSafe` against the
 physical cap.
@@ -306,7 +350,8 @@ admission model has a liveness property for an arbitrary coordinator turn;
 `FitTurnAdmitted` is the only one, for fitting turns (read).
 
 **Scenario.** Lamport's inbox: every reading sweeps it (`Reading`,
-`WakeDeferred`), every sweep is refused (pace or ceiling, 2.1), the inbox
+`WakeDeferred`), every sweep is refused (on pacing, with the meter alone
+past the line, 2.1), the inbox
 model's second `Defer` is not in its state space, and the liveness scan
 reports nothing: about 21 h with no finding (F1030's row).
 
@@ -403,12 +448,18 @@ that an interrupted request leaves the same durable state as a failed phase
 3, which `known_bugs/borndirty_fill_unmarked_after_failed_phase3` covers;
 not checked).
 
-**Cost.** Interrupts multiply a configuration's states by about four
-(`formal/README.md:configurations`: small grows to 2,154,085 with them);
-`MC_small` is 1,869,733 there. A cell of `MC_interrupt_files.cfg` with one
-crash and the born-dirty requests is a new `.cfg` and a `_tlc_test`, no new
-spec; inferred to be in the hundreds of thousands to low millions of
-states.
+**Cost.** The base is `MC_interrupt_borndirty.cfg`, which has the
+born-dirty requests and interrupts and no crash: 14,114 distinct states
+(`formal/README.md:configurations`, and this lane's log of
+`interrupt_borndirty_test` of 2026-11-04, 10 s). The "about four" of that
+README section is what step 22.5's arrival (`InterruptArrives`, at any step
+of a request in flight) added to the interrupt configurations, not the
+cost of interrupts in general. A crash multiplies the states by an amount
+I have not measured; the born-dirty configurations with and without crash
+cover different requests, so they give no ratio. A copy of
+`MC_interrupt_borndirty.cfg` with `MaxCrashes = 1` is a new `.cfg` and a
+`_tlc_test`, no new spec; inferred to stay within the medium tier (minutes),
+starting from 14,114 states.
 
 **Verdict: add the configuration.** Owner: Brooks (kernel boundary and file
 semantics, until their sub-foremen exist).
@@ -453,8 +504,9 @@ step) and `ident.tla` ("Each request is one step") all assume one request
 at a time (read: their header comments). `dcfs_base.tla` models requests
 "interleaving at every backing syscall: the coroutine architecture the
 design prepares for" (read). Production serves one request at a time today:
-`dcfs/session_loop.cc:ServeNext` runs the handler "inside this call, on
-this thread" (read).
+the comment on `dcfs/session_loop.cc:Process`, which
+`SessionLoop::ServeNext` calls, says libfuse runs the op handler "inside
+this call, on this thread" (read).
 
 **Scenario** (interleaving), for when coroutines land: a request's durable
 point (`FinishSyncPoint`) runs while another request has committed but not
@@ -566,8 +618,8 @@ check it.
 
 | Rank | Candidate | Risk | Cost | Verdict |
 |---|---|---|---|---|
-| 1 | 2.1 admission's terms together | observed (2026-11-16/17) | small model, seconds of TLC | combine |
-| 2 | 2.2 admission to its consumers | observed (21 h unreported) | inside 1, plus two model edits | assume-guarantee |
+| 1 | 2.1 admission's terms together | observed: held charges refusing at the ceiling with the meter below it (the local `pools.toml` note; Erlang's 100.0% refusals on 2026-11-16/17, about 18 h). Erlang's earlier starvation, 2026-11-13 (F888), was the burn budget F941 removed |  small model, seconds of TLC | combine |
+| 2 | 2.2 admission to its consumers | observed: Lamport refused on pacing about 21 h on 2026-11-16/17, reported by nothing | inside 1, plus two model edits | assume-guarantee |
 | 3 | 2.3 exemption against holds | by design, unstated | inside 1 | combine (properties) |
 | 4 | 2.4 failed durable point | real but rare (cache disk error, then power loss) | planned (25.28d) | land 25.28d |
 | 5 | 2.5 interrupts, files and a crash | unknown; one unchecked cell | one cfg, minutes | add configuration |
