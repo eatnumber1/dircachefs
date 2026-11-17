@@ -130,6 +130,12 @@ class GenerateTest(StubsTest):
         for copied in ("All header files", "Decision text", "Intro text"):
             self.assertNotIn(copied, text)
 
+    def test_the_stub_fence_names_its_language(self):
+        # markdown_form refuses a code fence with no language.
+        text = self.generated()[
+            "docs/rules/google/cpp-self-contained-headers.md"]
+        self.assertIn("```bash\nbazel run //tools:google_section", text)
+
     def test_the_python_and_shell_links_name_their_guide_pages(self):
         stubs = self.generated()
         self.assertIn(

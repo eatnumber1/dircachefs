@@ -1428,6 +1428,157 @@ class ParsedOncePerFileTest(unittest.TestCase):
         self.assertEqual(repo_shape.prose_lines("b.py", text), prose[:-1])
 
 
+class MarkdownFormTest(unittest.TestCase):
+    """The Markdown form of docs/rules/style/markdown-style.md: `-` for
+    every bullet and a language on every opening code fence."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = self.dir.name
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def form_problems(self, files, allow=""):
+        write(self.root, "tools/repo_shape_markdown_form.txt",
+              "# known\n" + allow)
+        for path, text in files.items():
+            write(self.root, path, text)
+        return repo_shape.markdown_form(self.root, tracked=sorted(files))
+
+    def test_one_star_bullet_in_a_dash_list_document_is_reported(self):
+        items = "".join("- item %d\n" % n for n in range(6))
+        problems = self.form_problems(
+            {"docs/a.md": "# T\n\n" + items + "* seventh\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("docs/a.md: has 1 Markdown form problem(s), 0 known",
+                      problems[0])
+
+    def test_a_plus_bullet_beside_dash_bullets_is_reported(self):
+        problems = self.form_problems({"docs/a.md": "- a\n\n+ b\n"})
+        self.assertEqual(1, len(problems), problems)
+
+    def test_a_lone_marker_with_no_text_is_reported(self):
+        # A bullet with no text yet is still a bullet; a rule line is not.
+        problems = self.form_problems(
+            {"docs/a.md": "- a\n*\n", "docs/b.md": "- a\n\n* * *\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("docs/a.md: has 1 Markdown form problem(s)",
+                      problems[0])
+
+    def test_an_indented_nested_marker_counts(self):
+        problems = self.form_problems({"docs/a.md": "- a\n  * b\n"})
+        self.assertEqual(1, len(problems), problems)
+
+    def test_every_bullet_that_is_not_a_dash_is_reported(self):
+        # The rule says "-" bullets: a document of one other marker fails,
+        # whatever its majority is.
+        problems = self.form_problems({"docs/a.md": "* a\n* b\n",
+                                       "docs/b.md": "- a\n- b\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("docs/a.md: has 2 Markdown form problem(s), 0 known",
+                      problems[0])
+
+    def test_a_star_bullet_in_a_quote_is_reported(self):
+        problems = self.form_problems({"docs/a.md": "> * x\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("has 1 Markdown form problem(s)", problems[0])
+
+    def test_a_star_bullet_after_a_tab_is_reported(self):
+        problems = self.form_problems({"docs/a.md": "*\tx\n"})
+        self.assertEqual(1, len(problems), problems)
+
+    def test_a_plus_run_is_no_horizontal_rule(self):
+        # CommonMark's rule characters are - * _, so "+ + +" is a nested
+        # "+" bullet list.
+        problems = self.form_problems({"docs/a.md": "- a\n\n+ + +\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("has 1 Markdown form problem(s)", problems[0])
+
+    def test_a_dash_bullet_in_a_quote_and_a_quoted_rule_are_clean(self):
+        self.assertEqual([], self.form_problems(
+            {"docs/a.md": "> - x\n>\n> * * *\n\n-\tx\n"}))
+
+    def test_a_star_majority_does_not_flip_the_count(self):
+        problems = self.form_problems(
+            {"docs/a.md": "- a\n- b\n* c\n* d\n* e\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("has 3 Markdown form problem(s)", problems[0])
+        problems = self.form_problems(
+            {"docs/a.md": "- a\n- b\n- c\n* d\n* e\n* f\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("has 3 Markdown form problem(s)", problems[0])
+
+    def test_an_unmodified_carried_copy_is_exempt(self):
+        write(self.root, "tools/carried_copies.txt",
+              "third_party/p/up.md | unmodified | x | y | " + "0" * 64 + "\n")
+        self.assertEqual([], self.form_problems(
+            {"third_party/p/up.md": "* a\n\n```\nx\n```\n"}))
+
+    def test_ordered_lists_are_no_bullet_marker(self):
+        self.assertEqual([], self.form_problems(
+            {"docs/a.md": "- a\n\n1. one\n2. two\n"}))
+
+    def test_a_star_inside_a_fenced_block_is_ignored(self):
+        text = "- a\n\n```text\n* not a bullet\n+ nor this\n```\n"
+        self.assertEqual([], self.form_problems({"docs/a.md": text}))
+
+    def test_emphasis_and_rules_are_no_bullets(self):
+        text = ("- a\n\n*emphasis* opens a line\n\n**bold** too\n\n"
+                "* * *\n\n***\n\n- b\n")
+        self.assertEqual([], self.form_problems({"docs/a.md": text}))
+
+    def test_a_bare_fence_is_reported(self):
+        problems = self.form_problems(
+            {"docs/a.md": "# T\n\n```\ncode\n```\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("has 1 Markdown form problem(s)", problems[0])
+
+    def test_a_bare_tilde_fence_is_reported(self):
+        problems = self.form_problems({"docs/a.md": "~~~\ncode\n~~~\n"})
+        self.assertEqual(1, len(problems), problems)
+
+    def test_a_closing_fence_is_not_an_opening_one(self):
+        text = "```bash\nx\n```\n\n```text\ny\n```\n"
+        self.assertEqual([], self.form_problems({"docs/a.md": text}))
+
+    def test_an_info_string_names_the_language(self):
+        text = "```capture=docs/x.txt\nx\n```\n\n  ```c++\ny\n  ```\n"
+        self.assertEqual([], self.form_problems({"docs/a.md": text}))
+
+    def test_a_long_fence_holds_a_shorter_one(self):
+        text = "````text\n```\ninside\n```\n````\n"
+        self.assertEqual([], self.form_problems({"docs/a.md": text}))
+
+    def test_a_bare_fence_inside_a_long_fence_is_not_an_opening_one(self):
+        text = "````text\n```\n* x\n```\n````\n- a\n"
+        self.assertEqual([], self.form_problems({"docs/a.md": text}))
+
+    def test_a_generated_page_and_other_files_are_skipped(self):
+        files = {"docs/a.md": repo_shape.GENERATED_MARKER + " -->\n- a\n"
+                 "* b\n```\nx\n```\n",
+                 "tools/a.py": "# * x\n```\n"}
+        self.assertEqual([], self.form_problems(files))
+
+    def test_both_problems_in_one_file_are_counted(self):
+        problems = self.form_problems(
+            {"docs/a.md": "- a\n* b\n```\nx\n```\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("has 2 Markdown form problem(s)", problems[0])
+
+    def test_a_listed_problem_is_accepted_and_a_stale_one_is_not(self):
+        files = {"docs/a.md": "- a\n* b\n"}
+        self.assertEqual([], self.form_problems(files, "docs/a.md 1\n"))
+        problems = self.form_problems({"docs/a.md": "- a\n"},
+                                      "docs/a.md 1\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("lists 1 for docs/a.md, which has 0", problems[0])
+
+    def test_the_message_names_the_rule_file(self):
+        problems = self.form_problems({"docs/a.md": "```\nx\n```\n"})
+        self.assertIn("docs/rules/style/markdown-style.md", problems[0])
+
+
 class CommentRulesTest(unittest.TestCase):
     """The comment rules of docs/style.md 1.9 and the first-person rule for
     the reference docs (plan step 25.45, item 4)."""
@@ -3899,7 +4050,8 @@ NEW_LISTS = ("repo_shape_step_numbers.txt", "repo_shape_comment_blocks.txt",
              "repo_shape_shell_shebangs.txt", "repo_shape_model_ids.txt",
              "repo_shape_non_ascii.txt", "repo_shape_kernel_citations.txt",
              "repo_shape_test_tiers.txt", "repo_shape_line_citations.txt",
-             "repo_shape_python_files.txt")
+             "repo_shape_python_files.txt",
+             "repo_shape_markdown_form.txt")
 
 
 class CliFixture:
@@ -5096,7 +5248,8 @@ TRACKED = frozenset({"spdx_licenses", "long_lines", "split_code_spans",
                      "bazel_through_the_gate", "shell_in_the_tree",
                      "model_ids", "ascii_only", "kernel_citation_form",
                      "explicit_test_tier", "evidence_from_captures",
-                     "repo_line_citations", "python_frozen"})
+                     "repo_line_citations", "python_frozen",
+                     "markdown_form"})
 EOL_TRACKED = frozenset({"approved_binaries"})
 
 # One tree change per check that makes it report at least one problem.
@@ -5156,6 +5309,8 @@ MUTATIONS = {
     "long_lines": lambda root: write(root, "docs/long.md", "word " * 17 + "\n"),
     "split_code_spans": lambda root: write(
         root, "docs/split.md", "a `b\nc` d\n"),
+    "markdown_form": lambda root: write(
+        root, "docs/form.md", "```\nx\n```\n"),
     "step_numbers_in_comments": lambda root: write(
         root, "dcfs/step.cc", "// Added for step 23.2.\n"),
     "ascii_only": lambda root: write(
