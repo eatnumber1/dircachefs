@@ -21,8 +21,8 @@ every claim cites a fetched URL or a repository `path:symbol` (a function,
 class, test name or rule id, or a Markdown heading's anchor, as
 `docs/a.md:the-heading`; a line, `path:LINE` or `path:FIRST-LAST`, only for an
 external source at an exact pin other than the kernel, which is cited
-`path:symbol` (see
-[how to cite the kernel](/docs/rules/style/kernel-citation-form.md)); see
+`path:symbol`; see
+[how to cite the kernel](/docs/rules/style/kernel-citation-form.md) and
 [cite by symbol](/docs/rules/style/cite-by-symbol.md)), and every claim the
 researcher could not verify is marked `UNVERIFIED`. A paper's title is given in
 double quotes just before its arXiv id or URL, so the check can compare it. A

@@ -83,8 +83,9 @@ interruptibility, and no stronger or weaker guarantees. This gives the testing a
 concrete oracle: the backing filesystem itself, run without dcfs. Where a claim
 about the backing, the kernel or POSIX is made, it cites its source (a man page,
 POSIX text, or the kernel, cited as
-[how to cite the kernel](/docs/rules/style/kernel-citation-form.md) says), and
-where it can be measured a native differential test backs it (`AGENTS.md`).
+[how to cite the kernel](/docs/rules/style/kernel-citation-form.md) sets out),
+and where it can be measured a native differential test backs it
+(`AGENTS.md`).
 
 ### Assumptions the tests do not question
 
@@ -713,25 +714,25 @@ sanitizers (shards are incompatible with them; a curated subset is step
 **Kernel facts** (`test/qemu/guest/kernel_facts_test.cc`, fifteen tests, ext4,
 xfs and btrfs, `manual`, run weekly by the `noisy` job). Each pins a fact about
 the kernel that dcfs relies on, with its kernel citation ([how to cite the
-kernel](/docs/rules/style/kernel-citation-form.md)), and fails when the
-kernel stops doing it. Today they pin three
-areas: `O_DIRECT` through passthrough, inotify, and the rules dcfs's own
-removal of setuid, setgid and file capabilities follows (step 17.2e: whom a
-write, truncate, fallocate, copy_file_range or chown clears them for,
-natively; a chmod of the setid bits keeping the access ACL; the user namespace
-check; what `/proc` lets dcfs read); nothing about handles, generations or
-`syncfs`. An `O_DIRECT` open of a FUSE passthrough file is an `O_DIRECT` open
-of the backing file (`fs/fuse/passthrough.c:170`, `fs/backing-file.c:34-57`),
-`F_SETFL` clearing it leaves the backing file direct, and inotify sees changes
-made through the mount, a passthrough write raises `IN_MODIFY` on both, a
-backing change raises no event on the mount. Each runs the same steps natively
-and through dcfs and compares. The tests are `manual` and run only in the weekly
-`noisy` job (`ci.yml:1292`, with `DCFS_NOISY=1`), where a test failure exits 0
-as a finding (`.github/ci/noisy.sh`). The Alpine kernel is fetched fresh on each
-run (`ci.yml` header), so a kernel change surfaces at best as a weekly report,
-not as a red push. `tools/kernel_bugs/` holds two standalone reproducers of
-Linux bugs the suite found (btrfs failed inode read, ext4 casefold tune), each
-with no dcfs in it.
+kernel](/docs/rules/style/kernel-citation-form.md)), and fails when the kernel
+stops doing it. Today they pin three areas: `O_DIRECT` through passthrough,
+inotify, and the rules dcfs's own removal of setuid, setgid and file
+capabilities follows (step 17.2e: whom a write, truncate, fallocate,
+copy_file_range or chown clears them for, natively; a chmod of the setid bits
+keeping the access ACL; the user namespace check; what `/proc` lets dcfs read);
+nothing about handles, generations or `syncfs`. An `O_DIRECT` open of a FUSE
+passthrough file is an `O_DIRECT` open of the backing file
+(`fs/fuse/passthrough.c:170`, `fs/backing-file.c:34-57`), `F_SETFL` clearing it
+leaves the backing file direct, and inotify sees changes made through the mount,
+a passthrough write raises `IN_MODIFY` on both, a backing change raises no event
+on the mount. Each runs the same steps natively and through dcfs and compares.
+The tests are `manual` and run only in the weekly `noisy` job (`ci.yml:1292`,
+with `DCFS_NOISY=1`), where a test failure exits 0 as a finding
+(`.github/ci/noisy.sh`). The Alpine kernel is fetched fresh on each run
+(`ci.yml` header), so a kernel change surfaces at best as a weekly report, not
+as a red push. `tools/kernel_bugs/` holds two standalone reproducers of Linux
+bugs the suite found (btrfs failed inode read, ext4 casefold tune), each with no
+dcfs in it.
 
 ## Crash and fault testing
 
