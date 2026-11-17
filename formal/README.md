@@ -2502,11 +2502,13 @@ The properties, by letter: C `CleanNotBehind`, S `CrashSafe`, O
 `AtimeEventuallyKnown`, B `BackingAgrees`, F `KernelFlagsKept`, W
 `NoBackwardAtime` (the module's header defines each). The counters are the
 worst case of cache fsyncs, spin-ups and sync periods waited, all for
-atimes (held fds were 1 everywhere). `atime_<design>_<cell>_test` checks
-that TLC prints exactly the violations, counters and final states line
-(states generated, distinct states found) that `atime_results.bzl`
-records, and each reach line it records (360 runs, 832 to 858,009
-distinct states).
+atimes (held fds were 1 everywhere). A counter saturates at 6 (`SatMax`):
+`>=6` marks one that reached it, at least 6 and not counted further, and a
+difference against it is a lower bound (`>=+2` is at least two more).
+`atime_<design>_<cell>_test` checks that TLC prints exactly the
+violations, counters and final states line (states generated, distinct
+states found) that `atime_results.bzl` records, and each reach line it
+records (360 runs, 832 to 858,009 distinct states).
 
 `//tools:atime_results` writes `atime_results.bzl` from a survey's logs:
 set `survey = True` in `BUILD.bazel`'s `atime_matrix` call, run its tests
@@ -2524,17 +2526,17 @@ or btrfs. The violated properties, then (fsyncs, spin-ups, waits):
 | Design | noatime | stamping, ext4 | stamping, xfs or btrfs |
 |---|---|---|---|
 | `dcfs_direct_normal` | none (0,0,0) | OF (4,2,2) | OF (4,2,2) |
-| `dcfs_direct_sync` | none (0,0,0) | OF (6,2,2) | OF (6,2,2) |
+| `dcfs_direct_sync` | none (0,0,0) | OF (>=6,2,2) | OF (>=6,2,2) |
 | `dcfs_normal` | none (0,0,0) | CSOEKBFW (4,4,2) | CSOEKBFW (4,4,2) |
-| `dcfs_sync` | none (0,0,0) | CSOEKBFW (6,4,2) | CSOEKBFW (6,4,2) |
-| `kernel_mark_normal_fstat_forget` | OEKB (0,1,0) | OEKBF (6,6,2) | OEKBF (6,3,2) |
-| `kernel_mark_normal_fstat_trust` (the code's) | none (0,0,0) | CSOEKBF (6,6,2) | CSOEKBF (6,2,2) |
-| `kernel_mark_normal_none_forget` | OEKB (0,1,0) | OEKBF (6,6,2) | OEKBF (6,5,2) |
-| `kernel_mark_normal_none_trust` | none (0,0,0) | CSOEKBF (6,6,2) | CSOEKBF (6,4,2) |
-| `kernel_mark_sync_fstat_forget` | OEKB (0,1,0) | OEKBF (6,6,2) | OEKBF (6,3,2) |
-| `kernel_mark_sync_fstat_trust` | none (0,0,0) | OEBF (6,6,2) | OEBF (6,2,2) |
-| `kernel_mark_sync_none_forget` | OEKB (0,1,0) | OEKBF (6,6,2) | OEKBF (6,5,2) |
-| `kernel_mark_sync_none_trust` | none (0,0,0) | OEBF (6,6,2) | OEBF (6,4,2) |
+| `dcfs_sync` | none (0,0,0) | CSOEKBFW (>=6,4,2) | CSOEKBFW (>=6,4,2) |
+| `kernel_mark_normal_fstat_forget` | OEKB (0,1,0) | OEKBF (>=6,>=6,2) | OEKBF (>=6,3,2) |
+| `kernel_mark_normal_fstat_trust` (the code's) | none (0,0,0) | CSOEKBF (>=6,>=6,2) | CSOEKBF (>=6,2,2) |
+| `kernel_mark_normal_none_forget` | OEKB (0,1,0) | OEKBF (>=6,>=6,2) | OEKBF (>=6,5,2) |
+| `kernel_mark_normal_none_trust` | none (0,0,0) | CSOEKBF (>=6,>=6,2) | CSOEKBF (>=6,4,2) |
+| `kernel_mark_sync_fstat_forget` | OEKB (0,1,0) | OEKBF (>=6,>=6,2) | OEKBF (>=6,3,2) |
+| `kernel_mark_sync_fstat_trust` | none (0,0,0) | OEBF (>=6,>=6,2) | OEBF (>=6,2,2) |
+| `kernel_mark_sync_none_forget` | OEKB (0,1,0) | OEKBF (>=6,>=6,2) | OEKBF (>=6,5,2) |
+| `kernel_mark_sync_none_trust` | none (0,0,0) | OEBF (>=6,>=6,2) | OEBF (>=6,4,2) |
 | `kernel_none_normal_fstat_forget` | OEKB (0,1,0) | OEKBF (0,3,0) | OEKBF (0,3,0) |
 | `kernel_none_normal_fstat_trust` | none (0,0,0) | CSOEKBF (0,2,0) | CSOEKBF (0,2,0) |
 | `kernel_none_normal_none_forget` | OEKB (0,1,0) | COEKBF (0,3,0) | COEKBF (0,3,0) |
@@ -2549,7 +2551,8 @@ or btrfs. The violated properties, then (fsyncs, spin-ups, waits):
 | `kernel_unknown_sync_none_trust` | none (0,0,0) | OEKBF (2,5,0) | OEKBF (2,5,0) |
 
 The cheapest design in each cell, by fewest violations and then the
-lowest counters:
+lowest counters (a capped counter is above any count under 6, and no
+choice below rests on comparing two capped ones):
 
 - noatime: 14 designs tie, with no violation and no cost: every design
   that trusts its rows, and the four `dcfs` ones. Every `forget` design
@@ -2558,29 +2561,30 @@ lowest counters:
   passes all eight there. O needs no spin-up for atimes, and a stamped
   atime must reach the disk some time; F needs dcfs to read
   `FS_NOATIME_FL`, which no design does, so the `dcfs` writers stamp
-  where the kernel would not. `dcfs_direct_sync` passes the same six at
-  two more fsyncs. The designs at the lowest counters
+  where the kernel would not. `dcfs_direct_sync` passes the same six for
+  at least two more fsyncs. The designs at the lowest counters
   (`kernel_none_normal_*_trust`, (0,2,0)) violate CSOEKBF.
 
 **Per design.** No design passes every property in every cell. The
 gap is the design's extra violations and counters beside the cell's best
 (noatime: none at (0,0,0); stamping: `dcfs_direct_normal`'s OF at
-(4,2,2)); its worst counters are its ext4 column's.
+(4,2,2)); its worst counters are each counter's largest over its cells,
+a `>=6` there a lower bound as in the cells.
 
 | Design | Passes everywhere | Worst | Gap, noatime | Gap, stamping ext4 | Gap, stamping xfs or btrfs |
 |---|---|---|---|---|---|
 | `dcfs_direct_normal` | all but OF | (4,2,2) | none | none | none |
-| `dcfs_direct_sync` | all but OF | (6,2,2) | none | +2 fsyncs | +2 fsyncs |
+| `dcfs_direct_sync` | all but OF | (>=6,2,2) | none | >=+2 fsyncs | >=+2 fsyncs |
 | `dcfs_normal` | no | (4,4,2) | none | +CSEKBW, +2 spin-ups | +CSEKBW, +2 spin-ups |
-| `dcfs_sync` | no | (6,4,2) | none | +CSEKBW, (+2,+2,0) | +CSEKBW, (+2,+2,0) |
-| `kernel_mark_normal_fstat_forget` | no | (6,6,2) | +OEKB, +1 spin-up | +EKB, (+2,+4,0) | +EKB, (+2,+1,0) |
-| `kernel_mark_normal_fstat_trust` | no | (6,6,2) | none | +CSEKB, (+2,+4,0) | +CSEKB, +2 fsyncs |
-| `kernel_mark_normal_none_forget` | no | (6,6,2) | +OEKB, +1 spin-up | +EKB, (+2,+4,0) | +EKB, (+2,+3,0) |
-| `kernel_mark_normal_none_trust` | no | (6,6,2) | none | +CSEKB, (+2,+4,0) | +CSEKB, (+2,+2,0) |
-| `kernel_mark_sync_fstat_forget` | no | (6,6,2) | +OEKB, +1 spin-up | +EKB, (+2,+4,0) | +EKB, (+2,+1,0) |
-| `kernel_mark_sync_fstat_trust` | no | (6,6,2) | none | +EB, (+2,+4,0) | +EB, +2 fsyncs |
-| `kernel_mark_sync_none_forget` | no | (6,6,2) | +OEKB, +1 spin-up | +EKB, (+2,+4,0) | +EKB, (+2,+3,0) |
-| `kernel_mark_sync_none_trust` | no | (6,6,2) | none | +EB, (+2,+4,0) | +EB, (+2,+2,0) |
+| `dcfs_sync` | no | (>=6,4,2) | none | +CSEKBW, (>=+2,+2,0) | +CSEKBW, (>=+2,+2,0) |
+| `kernel_mark_normal_fstat_forget` | no | (>=6,>=6,2) | +OEKB, +1 spin-up | +EKB, (>=+2,>=+4,0) | +EKB, (>=+2,+1,0) |
+| `kernel_mark_normal_fstat_trust` | no | (>=6,>=6,2) | none | +CSEKB, (>=+2,>=+4,0) | +CSEKB, >=+2 fsyncs |
+| `kernel_mark_normal_none_forget` | no | (>=6,>=6,2) | +OEKB, +1 spin-up | +EKB, (>=+2,>=+4,0) | +EKB, (>=+2,+3,0) |
+| `kernel_mark_normal_none_trust` | no | (>=6,>=6,2) | none | +CSEKB, (>=+2,>=+4,0) | +CSEKB, (>=+2,+2,0) |
+| `kernel_mark_sync_fstat_forget` | no | (>=6,>=6,2) | +OEKB, +1 spin-up | +EKB, (>=+2,>=+4,0) | +EKB, (>=+2,+1,0) |
+| `kernel_mark_sync_fstat_trust` | no | (>=6,>=6,2) | none | +EB, (>=+2,>=+4,0) | +EB, >=+2 fsyncs |
+| `kernel_mark_sync_none_forget` | no | (>=6,>=6,2) | +OEKB, +1 spin-up | +EKB, (>=+2,>=+4,0) | +EKB, (>=+2,+3,0) |
+| `kernel_mark_sync_none_trust` | no | (>=6,>=6,2) | none | +EB, (>=+2,>=+4,0) | +EB, (>=+2,+2,0) |
 | `kernel_none_normal_fstat_forget` | no | (0,3,0) | +OEKB, +1 spin-up | +EKB, (-4,+1,-2) | +EKB, (-4,+1,-2) |
 | `kernel_none_normal_fstat_trust` | no | (0,2,0) | none | +CSEKB, (-4,0,-2) | +CSEKB, (-4,0,-2) |
 | `kernel_none_normal_none_forget` | no | (0,3,0) | +OEKB, +1 spin-up | +CEKB, (-4,+1,-2) | +CEKB, (-4,+1,-2) |
@@ -2636,7 +2640,8 @@ a `sync` mark). Where the mount stamps:
   S, E, K, B and W.
 - `kernel_mark_sync_*_trust` (the code's mark, made durable before the
   open replies) is the kernel writer with the fewest violations, OEBF:
-  it passes C, S, K and W, at the most counters (6,6,2) on ext4.
+  it passes C, S, K and W, at counters (>=6,>=6,2) on ext4, both
+  capped.
 
 Forgetting after a power loss (as `MC_spinup_choice_*_forget.cfg` does
 in `spinup.tla`) changes the kernel writers' results both ways. At
