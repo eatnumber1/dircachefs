@@ -41,7 +41,8 @@ PROPERTIES = [
 # The counters, in the order of a result's maxima.
 COUNTERS = ["fsyncs", "spins", "waits", "held"]
 
-# The bounds a survey run checks: the model's saturation (SatMax).
+# The bounds a survey run checks: the model's saturation (SatMax) for
+# the first three, and for held fds atime_matrix.tla's held \in 0..1.
 SURVEY_BOUNDS = (6, 6, 6, 1)
 
 # A run under this many distinct states is in the "small" resource class,

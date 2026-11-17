@@ -2435,12 +2435,12 @@ cache's `filemap_read`).
 | `limitations/spinup_shutdown` | `limitation_spinup_shutdown_test` | `NoBarrierSpinup` | the clean shutdown's `syncfs` (`backing::FinishRun`) flushes the idle disk |
 | `limitations/spinup_dir_relatime` | `limitation_spinup_dir_relatime_test` | `DirSpinOnce` | under relatime the population stamps D's access time, and its writeback spins the disk up a second time |
 
-The bound of `RecoverySpinBound`: D's row costs at most two read spin-ups after a power
-loss (its inode, then its blocks and children), F's one (its inode), for
-the rows the crash left dirty (the recovery re-checks them) or unknown. It
-assumes the kernel's caches stay (no eviction after the loss); the
-start's own reads (the root, `statvfs`) are not modelled, and the sync
-point's barrier is not a read.
+The bound of `RecoverySpinBound`: D's row costs at most two read
+spin-ups after a power loss (its inode, then its blocks and children),
+F's one (its inode), for the rows the crash left dirty (the recovery
+re-checks them) or unknown. It assumes the kernel's caches stay (no
+eviction after the loss); the start's own reads (the root, `statvfs`)
+are not modelled, and the sync point's barrier is not a read.
 
 **The access-time design question** (russ: "maybe we should set
 atime as unknown on a read instead?"). `AtimeUnknownOnRead` and
