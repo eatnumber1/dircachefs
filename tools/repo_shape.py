@@ -2056,10 +2056,11 @@ MAX_COMMENT_BLOCK = 10
 # A comment that lists citations (a path:line, or a kernel path:symbol) may
 # run longer, when most of its lines hold one (docs/style.md 1.9).
 MAX_CITATION_BLOCK = 20
-# The top-level directories of the kernel tree. QEMU also has block/, net/
-# and crypto/, so a citation of QEMU source reads as a kernel one; QEMU is
-# cited at its tag with a line (docs/rules/style/cite-by-symbol.md), so a
-# line citation pinned at a QEMU version is not reported.
+# The top-level directories of the kernel tree. QEMU also has block/, net/,
+# crypto/ and include/net/, so a citation of QEMU source there reads as a
+# kernel one; a line citation of one of those paths followed by QEMU's exact
+# tag (QEMU_SHARED_RE, docs/rules/style/kernel-citation-form.md) is not
+# reported.
 KERNEL_SUBTREES = (r"(?:fs|mm|kernel|include/linux|include/uapi|net|ipc|"
                    r"security|block|arch|drivers|io_uring|init|crypto|virt|"
                    r"include/trace|include/net|include/asm-generic)")
@@ -2083,8 +2084,9 @@ HOST_CITATION_RE = re.compile(
     HOST_ROOT + r"/(?:" + KERNEL_SUBTREES + r"|Documentation)/")
 HOST_ROOT_RE = re.compile(HOST_ROOT)
 LINE_NUMBER_RE = re.compile(r":\d+")
-# A version a citation is pinned at; group 1 is set when it is QEMU's.
-PIN_VERSION_RE = re.compile(r"(QEMU\W{0,3})?\bv\d+\.\d+")
+# A version after a citation; group 1 marks it QEMU's, group 2 its patch
+# number (QEMU is cited at its exact tag, QEMU vX.Y.Z).
+PIN_VERSION_RE = re.compile(r"(QEMU\W{0,3})?\bv\d+\.\d+(\.\d+)?")
 # `I` and `we`, `our` and `us` as whole words; not I/O, I-node or us-ascii.
 FIRST_PERSON_RE = re.compile(r"\b(?:I|[Ww]e|[Oo]ur|[Uu]s)\b(?![/-])")
 CODE_SPAN_RE = re.compile(r"(`+)(?!`).+?(?<!`)\1(?!`)", re.DOTALL)
@@ -2287,7 +2289,7 @@ def citation_problem_line(line, after="", report=False):
             if ends:
                 rest = rest[:min(ends)]
             version = PIN_VERSION_RE.search(rest)
-            if not (version and version.group(1) and
+            if not (version and version.group(1) and version.group(2) and
                     QEMU_SHARED_RE.match(match.group(0))):
                 return True
     return False
