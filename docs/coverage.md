@@ -72,7 +72,6 @@ add its row here.
 
 | File | Text of the line | Reason |
 |---|---|---|
-| `tools/atime_survey.h` | `friend bool operator==(const RunResult &, const RunResult &) = default;` | the defaulted comparison is used by the tests' whole-result matchers, not by the survey reader or writer; its unequal-result branch is reached by mutation failures, not by the passing coverage run |
 | `dcfs/syscalls.cc` | `if (::uname(&names) == -1) return ErrnoToStatus(errno, "uname");` | uname(2) fails only with EFAULT for a bad pointer, and the buffer is a local struct |
 | `dcfs/metadata_cache.cc` | `RETURN_IF_ERROR(stmt.Bind(first + kNumAttrColumns - 2,` | binding an integer to a parameter of a statement that was just prepared fails only on SQLITE_RANGE or SQLITE_NOMEM, neither of which a test can cause without fault injection |
 | `dcfs/metadata_cache.cc` | `RETURN_IF_ERROR(stmt.Bind(first + kNumAttrColumns - 2, std::nullopt));` | binding NULL to a parameter of a statement that was just prepared fails only on SQLITE_RANGE or SQLITE_NOMEM, which no test can cause without fault injection |

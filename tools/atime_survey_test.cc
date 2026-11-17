@@ -24,6 +24,11 @@ using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::Pair;
 
+testing::Matcher<RunResult> RunResultIs(const RunResult &want) {
+  return testing::FieldsAre(want.violated, want.maxima, want.generated,
+                            want.distinct, want.reached);
+}
+
 constexpr std::string_view kDone =
     "Model checking completed. No error has been found.\n";
 // A reach line as Observe prints it.
@@ -72,7 +77,7 @@ TEST(ParseRunsTest, ReadsWhatTheRunPrinted) {
       .reached = {std::string(kReachLine)},
   };
   EXPECT_THAT(ParseRuns(logs),
-              IsOkAndHolds(ElementsAre(Pair("atime_x", want))));
+              IsOkAndHolds(ElementsAre(Pair("atime_x", RunResultIs(want)))));
 }
 
 TEST(ParseRunsTest, ReadsEveryRunOfEveryLog) {
@@ -136,7 +141,7 @@ TEST(ParseRunsTest, AnUnclosedViolationIsNotAnObservation) {
                    "on queue.\n"))};
   RunResult want = {.generated = 1, .distinct = 1};
   EXPECT_THAT(ParseRuns(logs),
-              IsOkAndHolds(ElementsAre(Pair("atime_x", want))));
+              IsOkAndHolds(ElementsAre(Pair("atime_x", RunResultIs(want)))));
 }
 
 TEST(ParseRunsTest, AnUnclosedMaximumIsNotAnObservation) {
@@ -147,7 +152,7 @@ TEST(ParseRunsTest, AnUnclosedMaximumIsNotAnObservation) {
                    "on queue.\n"))};
   RunResult want = {.generated = 1, .distinct = 1};
   EXPECT_THAT(ParseRuns(logs),
-              IsOkAndHolds(ElementsAre(Pair("atime_x", want))));
+              IsOkAndHolds(ElementsAre(Pair("atime_x", RunResultIs(want)))));
 }
 
 TEST(ParseRunsTest, ALabelWithoutAPackageKeepsItsName) {
@@ -158,7 +163,7 @@ TEST(ParseRunsTest, ALabelWithoutAPackageKeepsItsName) {
                    "on queue.\n"))};
   RunResult want = {.generated = 1, .distinct = 1};
   EXPECT_THAT(ParseRuns(logs),
-              IsOkAndHolds(ElementsAre(Pair("atime_x", want))));
+              IsOkAndHolds(ElementsAre(Pair("atime_x", RunResultIs(want)))));
 }
 
 TEST(ParseRunsTest, AnUnknownPropertyIsAnError) {

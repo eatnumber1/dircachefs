@@ -50,8 +50,6 @@ struct RunResult {
   int64_t distinct = 0;   // distinct states found
   // The reach lines, as printed, each once, in the order they first came.
   std::vector<std::string> reached;
-
-  friend bool operator==(const RunResult &, const RunResult &) = default;
 };
 
 // Each run's result, by its test's name without "_test".
