@@ -1,0 +1,7 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --nocache_test_results --test_output=all //formal:admission_quota_duty_test //formal:admission_quota_duty_all_test //formal:known_bug_admission_quota_duty_before_test //formal:known_bug_admission_quota_duty_before_all_test //formal:known_bug_admission_quota_duty_timer_test //formal:known_bug_admission_quota_duty_twice_test //formal:known_bug_admission_quota_duty_twice_spend_test //formal:known_bug_admission_quota_duty_leak_test //formal:known_bug_admission_quota_duty_chain_test //formal:known_bug_admission_quota_duty_unlimited_test //formal:known_bug_admission_quota_duty_unscreened_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-13
+exit: 0
+date: 2026-11-17T13:22:09Z
+---
+
+Executed 11 out of 11 tests: 11 tests pass.

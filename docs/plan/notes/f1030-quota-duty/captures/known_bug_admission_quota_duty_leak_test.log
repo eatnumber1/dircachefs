@@ -1,0 +1,121 @@
+command: cat bazel-testlogs/formal/known_bug_admission_quota_duty_leak_test/test.log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-13
+exit: 0
+date: 2026-11-17T13:33:14Z
+---
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //formal:known_bug_admission_quota_duty_leak_test
+-----------------------------------------------------------------------------
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 105 and seed -5590025819742655822 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/5/execroot/_main/_tmp/b8025af264645b7f1998c6529fe4026d/tlc/admission_quota_duty.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/5/execroot/_main/_tmp/b8025af264645b7f1998c6529fe4026d/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/5/execroot/_main/_tmp/b8025af264645b7f1998c6529fe4026d/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/5/execroot/_main/_tmp/b8025af264645b7f1998c6529fe4026d/tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_quota_duty
+Starting... (2026-11-17 13:31:57)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-17 13:31:58.
+Error: Invariant ExemptOnlyControlled is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ kidClaim = {}
+/\ exempted = 0
+/\ running = [pa |-> 0, pb |-> 0]
+/\ nOthers = 0
+/\ kid = "none"
+/\ evStatus = <<"unborn", "unborn">>
+/\ others = [pa |-> 0, pb |-> 0]
+/\ wake = FALSE
+/\ turnExempt = FALSE
+/\ passed = {}
+/\ duty = "idle"
+/\ nKids = 0
+/\ evKind = <<"message", "message">>
+/\ used = [pa |-> 0, pb |-> 0]
+/\ uses = <<0, 0>>
+/\ nTimers = 0
+/\ burn = [pa |-> FALSE, pb |-> FALSE]
+/\ turnCites = {}
+/\ evOutside = <<FALSE, FALSE>>
+/\ nEv = 0
+/\ uncited = 0
+
+State 2: <Produce line 114, col 5 to line 121, col 52 of module admission_quota_duty>
+/\ kidClaim = {}
+/\ exempted = 0
+/\ running = [pa |-> 0, pb |-> 0]
+/\ nOthers = 0
+/\ kid = "none"
+/\ evStatus = <<"pending", "unborn">>
+/\ others = [pa |-> 0, pb |-> 0]
+/\ wake = FALSE
+/\ turnExempt = FALSE
+/\ passed = {}
+/\ duty = "idle"
+/\ nKids = 0
+/\ evKind = <<"message", "message">>
+/\ used = [pa |-> 0, pb |-> 0]
+/\ uses = <<0, 0>>
+/\ nTimers = 0
+/\ burn = [pa |-> FALSE, pb |-> FALSE]
+/\ turnCites = {}
+/\ evOutside = <<TRUE, FALSE>>
+/\ nEv = 1
+/\ uncited = 0
+
+State 3: <Burn line 132, col 5 to line 136, col 27 of module admission_quota_duty>
+/\ kidClaim = {}
+/\ exempted = 0
+/\ running = [pa |-> 0, pb |-> 0]
+/\ nOthers = 0
+/\ kid = "none"
+/\ evStatus = <<"pending", "unborn">>
+/\ others = [pa |-> 0, pb |-> 0]
+/\ wake = FALSE
+/\ turnExempt = FALSE
+/\ passed = {}
+/\ duty = "idle"
+/\ nKids = 0
+/\ evKind = <<"message", "message">>
+/\ used = [pa |-> 0, pb |-> 0]
+/\ uses = <<0, 0>>
+/\ nTimers = 0
+/\ burn = [pa |-> FALSE, pb |-> TRUE]
+/\ turnCites = {}
+/\ evOutside = <<TRUE, FALSE>>
+/\ nEv = 1
+/\ uncited = 0
+
+State 4: <AdmitDuty line 143, col 8 to line 151, col 48 of module admission_quota_duty>
+/\ kidClaim = {}
+/\ exempted = 1
+/\ running = [pa |-> 1, pb |-> 1]
+/\ nOthers = 0
+/\ kid = "none"
+/\ evStatus = <<"consumed", "unborn">>
+/\ others = [pa |-> 0, pb |-> 0]
+/\ wake = FALSE
+/\ turnExempt = TRUE
+/\ passed = {"pb"}
+/\ duty = "running"
+/\ nKids = 0
+/\ evKind = <<"message", "message">>
+/\ used = [pa |-> 1, pb |-> 1]
+/\ uses = <<1, 0>>
+/\ nTimers = 0
+/\ burn = [pa |-> FALSE, pb |-> TRUE]
+/\ turnCites = {1}
+/\ evOutside = <<TRUE, FALSE>>
+/\ nEv = 1
+/\ uncited = 0
+
+241 states generated, 83 distinct states found, 66 states left on queue.
+The depth of the complete state graph search is 4.
+The average outdegree of the complete state graph is 5 (minimum is 0, the maximum 9 and the 95th percentile is 9).
+Finished in 04s at (2026-11-17 13:31:59)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant ExemptOnlyControlled is violated

@@ -1,0 +1,98 @@
+command: cat bazel-testlogs/formal/known_bug_admission_quota_duty_timer_test/test.log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-13
+exit: 0
+date: 2026-11-17T13:33:14Z
+---
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //formal:known_bug_admission_quota_duty_timer_test
+-----------------------------------------------------------------------------
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 104 and seed -5207020334201722183 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/20/execroot/_main/_tmp/6c58dd0a5c7aad3cd3e2376c16363717/tlc/admission_quota_duty.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/20/execroot/_main/_tmp/6c58dd0a5c7aad3cd3e2376c16363717/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/20/execroot/_main/_tmp/6c58dd0a5c7aad3cd3e2376c16363717/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/20/execroot/_main/_tmp/6c58dd0a5c7aad3cd3e2376c16363717/tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_quota_duty
+Starting... (2026-11-17 13:32:25)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-17 13:32:26.
+Error: Invariant NoTimerExemption is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ kidClaim = {}
+/\ exempted = 0
+/\ running = [pa |-> 0, pb |-> 0]
+/\ nOthers = 0
+/\ kid = "none"
+/\ evStatus = <<"unborn", "unborn">>
+/\ others = [pa |-> 0, pb |-> 0]
+/\ wake = FALSE
+/\ turnExempt = FALSE
+/\ passed = {}
+/\ duty = "idle"
+/\ nKids = 0
+/\ evKind = <<"message", "message">>
+/\ used = [pa |-> 0, pb |-> 0]
+/\ uses = <<0, 0>>
+/\ nTimers = 0
+/\ burn = [pa |-> FALSE, pb |-> FALSE]
+/\ turnCites = {}
+/\ evOutside = <<FALSE, FALSE>>
+/\ nEv = 0
+/\ uncited = 0
+
+State 2: <TimerWake line 124, col 5 to line 128, col 68 of module admission_quota_duty>
+/\ kidClaim = {}
+/\ exempted = 0
+/\ running = [pa |-> 0, pb |-> 0]
+/\ nOthers = 0
+/\ kid = "none"
+/\ evStatus = <<"unborn", "unborn">>
+/\ others = [pa |-> 0, pb |-> 0]
+/\ wake = TRUE
+/\ turnExempt = FALSE
+/\ passed = {}
+/\ duty = "idle"
+/\ nKids = 0
+/\ evKind = <<"message", "message">>
+/\ used = [pa |-> 0, pb |-> 0]
+/\ uses = <<0, 0>>
+/\ nTimers = 1
+/\ burn = [pa |-> FALSE, pb |-> FALSE]
+/\ turnCites = {}
+/\ evOutside = <<FALSE, FALSE>>
+/\ nEv = 0
+/\ uncited = 0
+
+State 3: <AdmitDuty line 143, col 8 to line 151, col 48 of module admission_quota_duty>
+/\ kidClaim = {}
+/\ exempted = 1
+/\ running = [pa |-> 1, pb |-> 1]
+/\ nOthers = 0
+/\ kid = "none"
+/\ evStatus = <<"unborn", "unborn">>
+/\ others = [pa |-> 0, pb |-> 0]
+/\ wake = FALSE
+/\ turnExempt = TRUE
+/\ passed = {}
+/\ duty = "running"
+/\ nKids = 0
+/\ evKind = <<"message", "message">>
+/\ used = [pa |-> 1, pb |-> 1]
+/\ uses = <<0, 0>>
+/\ nTimers = 1
+/\ burn = [pa |-> FALSE, pb |-> FALSE]
+/\ turnCites = {}
+/\ evOutside = <<FALSE, FALSE>>
+/\ nEv = 0
+/\ uncited = 1
+
+58 states generated, 41 distinct states found, 35 states left on queue.
+The depth of the complete state graph search is 3.
+The average outdegree of the complete state graph is 9 (minimum is 8, the maximum 9 and the 95th percentile is 9).
+Finished in 03s at (2026-11-17 13:32:27)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant NoTimerExemption is violated

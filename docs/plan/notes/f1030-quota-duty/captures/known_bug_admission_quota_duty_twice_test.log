@@ -1,0 +1,98 @@
+command: cat bazel-testlogs/formal/known_bug_admission_quota_duty_twice_test/test.log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-13
+exit: 0
+date: 2026-11-17T13:33:14Z
+---
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //formal:known_bug_admission_quota_duty_twice_test
+-----------------------------------------------------------------------------
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 127 and seed 8278208848439445246 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/8/execroot/_main/_tmp/5d983091667dcfd4a00f956f9be957e7/tlc/admission_quota_duty.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/8/execroot/_main/_tmp/5d983091667dcfd4a00f956f9be957e7/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/8/execroot/_main/_tmp/5d983091667dcfd4a00f956f9be957e7/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/8/execroot/_main/_tmp/5d983091667dcfd4a00f956f9be957e7/tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_quota_duty
+Starting... (2026-11-17 13:32:01)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-17 13:32:01.
+Error: Invariant ExemptTracesToEvent is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ kidClaim = {}
+/\ exempted = 0
+/\ running = [pa |-> 0, pb |-> 0]
+/\ nOthers = 0
+/\ kid = "none"
+/\ evStatus = <<"unborn", "unborn">>
+/\ others = [pa |-> 0, pb |-> 0]
+/\ wake = FALSE
+/\ turnExempt = FALSE
+/\ passed = {}
+/\ duty = "idle"
+/\ nKids = 0
+/\ evKind = <<"message", "message">>
+/\ used = [pa |-> 0, pb |-> 0]
+/\ uses = <<0, 0>>
+/\ nTimers = 0
+/\ burn = [pa |-> FALSE, pb |-> FALSE]
+/\ turnCites = {}
+/\ evOutside = <<FALSE, FALSE>>
+/\ nEv = 0
+/\ uncited = 0
+
+State 2: <Produce line 114, col 5 to line 121, col 52 of module admission_quota_duty>
+/\ kidClaim = {}
+/\ exempted = 0
+/\ running = [pa |-> 0, pb |-> 0]
+/\ nOthers = 0
+/\ kid = "none"
+/\ evStatus = <<"pending", "unborn">>
+/\ others = [pa |-> 0, pb |-> 0]
+/\ wake = FALSE
+/\ turnExempt = FALSE
+/\ passed = {}
+/\ duty = "idle"
+/\ nKids = 0
+/\ evKind = <<"message", "message">>
+/\ used = [pa |-> 0, pb |-> 0]
+/\ uses = <<0, 0>>
+/\ nTimers = 0
+/\ burn = [pa |-> FALSE, pb |-> FALSE]
+/\ turnCites = {}
+/\ evOutside = <<TRUE, FALSE>>
+/\ nEv = 1
+/\ uncited = 0
+
+State 3: <AdmitDuty line 143, col 8 to line 151, col 48 of module admission_quota_duty>
+/\ kidClaim = {}
+/\ exempted = 1
+/\ running = [pa |-> 1, pb |-> 1]
+/\ nOthers = 0
+/\ kid = "none"
+/\ evStatus = <<"pending", "unborn">>
+/\ others = [pa |-> 0, pb |-> 0]
+/\ wake = FALSE
+/\ turnExempt = TRUE
+/\ passed = {}
+/\ duty = "running"
+/\ nKids = 0
+/\ evKind = <<"message", "message">>
+/\ used = [pa |-> 1, pb |-> 1]
+/\ uses = <<1, 0>>
+/\ nTimers = 0
+/\ burn = [pa |-> FALSE, pb |-> FALSE]
+/\ turnCites = {1}
+/\ evOutside = <<TRUE, FALSE>>
+/\ nEv = 1
+/\ uncited = 0
+
+20 states generated, 18 distinct states found, 15 states left on queue.
+The depth of the complete state graph search is 3.
+The average outdegree of the complete state graph is 8 (minimum is 8, the maximum 8 and the 95th percentile is 8).
+Finished in 02s at (2026-11-17 13:32:01)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant ExemptTracesToEvent is violated
