@@ -912,6 +912,20 @@ class CollectPoolsTest(Fixture):
         self.assertIn(name, state["errors"][0])
         self.assertNotIn("Claude", state["errors"][0])
 
+    def test_a_recorded_reset_lets_the_pools_take_a_lower_reading(self):
+        # F1057: after a reset token the pool reads the new, lower meter.
+        reading = {"used_pct": 0, "resets": "2026-10-30T08:00:00Z"}
+        history = [{"when": iso(2 * HOUR), "used_pct": 99,
+                    "resets": reading["resets"]}]
+        self.write(os.path.join(self.dash, "meter_resets.json"), json.dumps([
+            {"pool": "Claude week", "at": iso(HOUR), "by": "russ",
+             "why": "Max weekly reset token"}]))
+        state = {"errors": []}
+        got = dashboard.vet_reading(self.env, state, weekly("Claude week"),
+                                    reading, history)
+        self.assertEqual(got["used_pct"], 0)
+        self.assertEqual(state["errors"], [])
+
     def test_an_accepted_reading_joins_the_history_once(self):
         self.write(os.path.join(self.runs, "a", "usage.after"),
                    claude_panel(1, 4), age=HOUR)

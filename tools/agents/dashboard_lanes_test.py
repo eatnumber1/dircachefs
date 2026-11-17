@@ -2570,6 +2570,76 @@ class QuotaCommandTest(Fixture):
         self.assertEqual([r["actual"] for r in budget], [95, 57])
         self.assertEqual(err, "")
 
+    def record_reset(self, at, pool="Claude week"):
+        self.write(self.env.path("meter_resets.json"), json.dumps([
+            {"pool": pool, "at": at, "by": "russ",
+             "why": "Max weekly reset token"}]))
+
+    def test_a_recorded_reset_lets_a_lower_reading_in(self):
+        # F1057: a reset token zeroes the week without moving its reset
+        # time; the recorded event makes the fall a real one.
+        os.makedirs(self.dash, exist_ok=True)
+        self.write(self.env.path("budget.json"), json.dumps([
+            self.budget_row("2026-10-17T07:00:00Z", 80),
+        ]))
+        self.record_reset("2026-10-17T12:00:00Z")
+        budget, err = self.run_quota()
+        self.assertEqual([r["actual"] for r in budget], [80, 57])
+        self.assertNotIn("refused", err)
+        with open(self.env.path("quota.json"), encoding="utf-8") as f:
+            week = next(r for r in json.load(f) if r["pool"] == "Claude week")
+        self.assertEqual(week["used_pct"], 57)
+
+    def test_a_reset_before_the_peak_does_not_excuse_a_fall(self):
+        os.makedirs(self.dash, exist_ok=True)
+        self.write(self.env.path("budget.json"), json.dumps([
+            self.budget_row("2026-10-17T07:00:00Z", 80),
+        ]))
+        for at, pool in (("2026-10-17T06:00:00Z", "Claude week"),
+                         ("2026-10-17T12:00:00Z", "Gemini week"),
+                         ("2026-10-15T12:00:00Z", "Claude week")):
+            with self.subTest(at=at, pool=pool):
+                self.record_reset(at, pool)
+                budget, err = self.run_quota()
+                self.assertEqual([r["actual"] for r in budget], [80])
+                self.assertIn("refused Claude week 57%", err)
+
+    def test_rows_after_a_recorded_reset_are_not_regressions(self):
+        os.makedirs(self.dash, exist_ok=True)
+        self.write(self.env.path("budget.json"), json.dumps([
+            self.budget_row("2026-10-17T07:00:00Z", 80),
+            self.budget_row("2026-10-17T13:00:00Z", 30),
+        ]))
+        self.record_reset("2026-10-17T12:00:00Z")
+        budget, err = self.run_quota()
+        self.assertEqual([r["actual"] for r in budget], [80, 30, 57])
+        self.assertNotIn("dropped", err)
+        self.assertNotIn("refused", err)
+
+    def test_an_unreadable_reset_record_excuses_nothing(self):
+        os.makedirs(self.dash, exist_ok=True)
+        self.write(self.env.path("budget.json"), json.dumps([
+            self.budget_row("2026-10-17T07:00:00Z", 80),
+        ]))
+        self.write(self.env.path("meter_resets.json"), "{not json")
+        budget, err = self.run_quota()
+        self.assertEqual([r["actual"] for r in budget], [80])
+        self.assertIn("refused Claude week 57%", err)
+        self.assertIn("meter_resets.json", err)
+
+    def test_meter_reset_records_who_and_why_at_now(self):
+        os.makedirs(self.dash, exist_ok=True)
+        out, err = io.StringIO(), io.StringIO()
+        dashboard_lanes.main(
+            ["meter-reset", "Claude week", "russ", "Max", "reset", "token"],
+            stdin=io.StringIO(""), stdout=out, stderr=err, env=self.env)
+        self.assertEqual(err.getvalue(), "")
+        with open(self.env.path("meter_resets.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f), [{
+                "pool": "Claude week", "at": self.env.current_time(),
+                "by": "russ", "why": "Max reset token"}])
+        self.assertIn("Claude week", out.getvalue())
+
     def test_history_regressions_are_dropped_and_window_start_kept(self):
         os.makedirs(self.dash, exist_ok=True)
         plan = [
