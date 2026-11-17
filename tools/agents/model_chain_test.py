@@ -2667,6 +2667,14 @@ class CatalogueTest(unittest.TestCase):
         self.assertEqual((code, out), (2, ""))
         self.assertIn("cannot read", err)
 
+    def test_an_exclusions_file_that_is_not_utf8_exits_2(self):
+        excl = os.path.join(self.dir, "latin1.tsv")
+        with open(excl, "wb") as f:
+            f.write(b"pa/x\t\xff\n")
+        code, out, err = self.catalogue("--exclusions", excl)
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("cannot read", err)
+
     def test_unreadable_pools_are_noted_and_the_pool_falls_back(self):
         self.pools = os.path.join(self.dir, "no-such-pools.toml")
         self.sources[self.OPENCODE] = (0, "pa/other\n")
