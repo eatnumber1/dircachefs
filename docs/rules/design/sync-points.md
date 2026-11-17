@@ -19,8 +19,8 @@ filesystems, `ClearDirty` if the dirty set may be non-empty, then the
 cache's durable point (below). The kernel's `FSYNC` and `FSYNCDIR` are
 **a file's sync points**: the backing fsync, then the cache's durable
 point, and no `syncfs`. How soon a dirty row may drive the periodic sync
-point's `syncfs` is [a dirty row forces no write sooner than the kernel
-would](/docs/rules/design/dirty-row-no-sooner.md).
+point's `syncfs` is set by the rule [A dirty row drives no syncfs before
+the kernel's own writeback](/docs/rules/design/dirty-row-no-sooner.md).
 
 `backing::SyncBacking`: `syncfs(2)` on every mount fd, each checked for the
 two known successes that made nothing durable (a filesystem that went
