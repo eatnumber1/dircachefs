@@ -182,6 +182,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "limitation_ident_target_out_of_band_test": "small",  # 236
     "limitation_ident_target_uncached_nodeid_test": "small",  # 437
     "limitation_ident_wipe_test": "small",  # 1,057
+    "limitation_idle_journal_abort_test": "small",  # 137
     "limitation_litmus_create_ext4_test": "small",  # 1,801
     "limitation_litmus_create_metaprefix_test": "small",  # 1,255
     "limitation_litmus_replace_ext4_test": "small",  # 1,933

@@ -3714,6 +3714,7 @@ property violated:
 |---|---|---|
 | `limitations/durability_durable_point_fails.cfg` | `BoundIgnoringFailures`, the bound without its exception | a failed durable point leaves every commit losable until the next start |
 | `limitations/durability_idle.cfg` | `LostWithinInterval` (`oldest = None \/ oldest < Interval`), the bound at every moment | with no timer an idle daemon runs nothing: a commit, then time passing with no request |
+| `limitations/idle_journal_abort.cfg` | `CrashSafe`, violated (`limitation_idle_journal_abort_test`, small; 137 states, about 5 s on 2026-11-16, host Bazel sandbox, not a KVM guest) | a create and a sync point whose syncfs succeeds and persists nothing (`SyncBarrier <- AbortedSyncfs`: an ext4 whose journal aborted while idle and no handle started since, which `ext4_sync_fs` does not see); the dirty set is cleared, a power loss loses the create. The emergency read-only flag, which `ext4_sync_fs` would look at, is not set by a journal's own abort until the next journal handle starts (`ext4_journal_check_start`), so a `syncfs` with no handle since the abort is the case; taking every `syncfs` so is an over-approximation, sound for a limitation, and the sync point has no signal to act on |
 
 Known bugs, the code before this step and one change the properties must
 catch (`Bug*` constants, FALSE in the real configuration; small tests):

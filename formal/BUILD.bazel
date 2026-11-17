@@ -1710,6 +1710,20 @@ CRASH_LIMITATIONS = {
     for limitation, violation in CRASH_LIMITATIONS.items()
 ]
 
+# What a syncfs that succeeds and persists nothing leaves to the caller
+# (limitations/idle_journal_abort.tla, D3): an ext4 journal that aborted while
+# idle, which the sync point cannot see.
+tlc_test(
+    name = "limitation_idle_journal_abort_test",
+    resources = tlc_class("limitation_idle_journal_abort_test"),
+    size = "small",
+    timeout = "short",
+    config = "limitations/idle_journal_abort.cfg",
+    expect_violation = "Invariant CrashSafe is violated",
+    spec = "limitations/idle_journal_abort.tla",
+    srcs = MODEL,
+)
+
 # The revalidation model (reval.tla; README.md, "The revalidation model"):
 # what dcfs reuses across a change of the backing state. MC_reval: every
 # invariant, changes through dcfs only; MC_reval_oob: the flags part with
