@@ -305,9 +305,9 @@ states in 5 s (2026-11-17, lane-26, host, 1 TLC worker; captured,
 "Measured and inferred" below). Its `_paused` cell,
 `admission_quota_planning_test`, `admission_test`,
 `admission_reservation_ledger_test` and `admission_meter_coverage_test`
-are small; `bazel test //formal:<target>` prints each one's size. A
-product of all of
-them would be pointless; the proposal is one new module over
+are small (inferred); each one's size is in its target's
+`test.log`, or printed with `--test_output=all --ui_event_filters=+info`.
+A product of all of them would be pointless; the proposal is one new module over
 `admission_reservation_release`'s coordinators, turns, holds and lag, with
 the predicate of `reserved_decision` written once: the meter, held charges,
 an abstract chain hold and planning hold (nondeterministic amounts within
@@ -369,9 +369,9 @@ conditional on an unstated premise.
 
 **Cost and alternative.** No product of `foreman_inbox` (38,261 distinct
 states without crashes in 63 s, 2026-11-17, lane-26, host, 1 TLC worker,
-captured
-below; 176,910 with one
-crash, `formal/README-foreman-inbox.md`) with admission is needed. State
+captured below; 176,910 with one crash, cited from
+`formal/README-foreman-inbox.md`, not run here) with admission is needed.
+State
 the contract instead: admission guarantees, for the turns of a named class
 (F1030's quota-control duties), "a waiting turn that fits the physical
 meter is eventually admitted", checked in the model of 2.1; the inbox model
@@ -461,13 +461,12 @@ not checked).
 
 **Cost.** The base is `MC_interrupt_borndirty.cfg`, which has the
 born-dirty requests and interrupts and no crash: 14,114 distinct states
-(`formal/README.md:configurations`, and `interrupt_borndirty_test` in
-22 s on this tree, 2026-11-17, lane-26, host, 1 TLC worker, captured
-below). The "about
-four" of that
-README section is what step 22.5's arrival (`InterruptArrives`, at any step
-of a request in flight) added to the interrupt configurations, not the
-cost of interrupts in general. A crash multiplies the states by an amount
+(`formal/README.md:configurations` gives the same count; the run here is
+`interrupt_borndirty_test` in 22 s on this tree, 2026-11-17, lane-26,
+host, 1 TLC worker, captured below). The "about four" of that README
+section is what step 22.5's arrival (`InterruptArrives`, at any step of a
+request in flight) added to the interrupt configurations, not the cost of
+interrupts in general. A crash multiplies the states by an amount
 I have not measured; the born-dirty configurations with and without crash
 cover different requests, so they give no ratio. A copy of
 `MC_interrupt_borndirty.cfg` with `MaxCrashes = 1` is a new `.cfg` and a
@@ -502,10 +501,9 @@ one land; not examined for several.
 **Cost.** `gate_order` is two units and three claims; making `Land` a set
 of two is a constant change plus a quantifier (inferred: small). No product
 with `land_lock` (68,846 distinct states in 40 s, 2026-11-17, lane-26,
-host, 1 TLC worker, captured below; `gate_order_test` is small) is
-needed:
-`land_lock` supplies "at most N lands in presubmit at once" as the
-environment.
+host, 1 TLC worker, captured below; `gate_order_test` is small,
+inferred) is needed: `land_lock` supplies "at most N lands in
+presubmit at once" as the environment.
 
 **Verdict: interface check**: extend `gate_order` to a set of lands and
 decide, with the result, whether a bound on non-land waits is wanted.
@@ -533,12 +531,14 @@ with an OPEN's check in `reval.tla`'s terms (inferred).
 behaviour. When the coroutine step lands, no.
 
 **Cost.** A product with `dcfs` is out of reach (`MC_small` 1,869,733
-states; `ident_power_oob` 1,562,849 alone, `formal/README.md:configurations-3`
-has the ident table). The cheaper route is the one `dcfs.tla` already
-offers: its effect points (`ReplyObservable`) say each request takes effect
-at one step, which is the premise the four models need, for D's requests.
-At the coroutine step, extend that guarantee to the requests the four
-models take as atomic.
+states, cited from `formal/README.md:configurations`; `ident_power_oob`
+1,562,849 alone, cited from the ident table at
+`formal/README.md:configurations-3`; neither run here). The cheaper route
+is the one `dcfs.tla` already offers: its effect points
+(`ReplyObservable`) say each request takes effect at one step, which is
+the premise the four models need, for D's requests. At the coroutine
+step, extend that guarantee to the requests the four models take as
+atomic.
 
 **Verdict: assume-guarantee**, triggered by the coroutine step: record the
 premise in each of the four models as an explicit assumption that names
@@ -699,19 +699,22 @@ The average outdegree of the complete state graph is 1 (minimum is 0, the maximu
 Finished in 01min 03s at (2026-11-17 17:47:51)
 ```
 
-TLC's times depend on the host's load; its counts do not. No other TLC
-count is
-quoted: the other cells are small, and their sizes are what
-`bazel test //formal:<target>` prints. The refusal counts in the drain
-logs are my counts of their lines.
+TLC's times depend on the host's load; its counts do not. No other count
+from a run is quoted here. The README counts the note uses are cited, not
+run here: 176,910 (`formal/README-foreman-inbox.md`), `MC_small`'s
+1,869,733 and `ident_power_oob`'s 1,562,849 (`formal/README.md`), and the
+README's own 14,114 beside the run's in 2.5. The refusal counts in the
+drain logs are my counts of their lines.
 
 Read, not run: every cited symbol and README section; the code paths of
 `admission.py`, `foreman_session.py`, `liveness_scan.py`,
 `dashboard_lanes.py` and `session_loop.cc` named above.
 
 Inferred, marked where used: the state-space estimates of the proposed
-models and configuration; the dcfs scenario of 2.4 (from the models'
-variables and the step text, not from a TLC run); the equivalence of an
-interrupted born-dirty create and a failed phase 3 (2.5); quota spreading
-from gate starvation (2.6); the allocator's safety by the issued file
-(2.8); which of the 100% refusals were outage turns (2.1).
+models and configuration; that the cells with no count here are small
+(the other admission cells in 2.1, `gate_order_test` in 2.6); the dcfs
+scenario of 2.4 (from the models' variables and the step text, not from a
+TLC run); the equivalence of an interrupted born-dirty create and a
+failed phase 3 (2.5); quota spreading from gate starvation (2.6); the
+allocator's safety by the issued file (2.8); which of the 100% refusals
+were outage turns (2.1).
