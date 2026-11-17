@@ -2381,10 +2381,13 @@ steps are `IdleTimeout`, `Evict` (not F's inode while dcfs holds F),
 `KernelWriteback` (the flusher, the dirtytime expiry and the journal's
 commit; step 25.28f's model has the same event, to merge), `KRead` (the
 protocol's `FRead`, with the mount's access-time policy, which
-`AtimeMode` chooses) and `RelatimeDay`. A sync point arrives only when
-`DirCacheFS::SyncDue` would run it (`SyncRuns`). The cache database is on
-the SSD and is never I/O of the disk's. A power loss reboots the machine:
-the kernel's caches are empty and the disk is idle.
+`AtimeMode` chooses) and `RelatimeDay`. Whether a flush wakes a disk in
+standby is the disk's choice; the model counts it as a spin-up. The
+protocol model lets a sync point run on any row (it then changes
+nothing); here one arrives only when `DirCacheFS::SyncDue` would run it
+(`SyncRuns`). The cache database is on the SSD and is never I/O of the
+disk's. A power loss reboots the machine: the kernel's caches are empty
+and the disk is idle.
 
 Whether a read stamps an access time is the kernel's `atime_needs_update`'s
 (with `relatime_need_update`, Linux 6.18). A request dcfs serves from its
@@ -2445,6 +2448,26 @@ though."). It abstracts the protocol to one object X's row, X's inode in
 the kernel and the disk; its header has the kernel's behaviour it models,
 by symbol (Linux 6.18). Every run is two accesses, one mutation and one
 power loss.
+
+Beyond the header's pins: dcfs's own `O_NOATIME` on the file it
+registers for passthrough does not reach the backing file
+(`fuse_backing_open` keeps only the file and its credentials); an fstat
+of a held file reads nothing (`generic_fillattr`); the dirtytime expiry
+is `dirtytime_expire_interval`, 12 hours; `utimensat` sets ctime and
+dirties the inode fully, lazytime or not (`ext4_setattr`,
+`xfs_setattr_nonsize`, `btrfs_setattr`), so the next syncfs writes it;
+reaching an inode by handle reads the disk unless it is cached
+(`__ext4_iget`'s `iget_locked`, `xfs_iget`, `btrfs_iget_locked`).
+Nothing tells dcfs when an inode was written back: statx reports no
+writeback state (`cp_statx`), and only fsync and syncfs force it. So
+"wait for the kernel's writeback, then read the atime" is no design:
+dcfs cannot observe the moment.
+
+`AtimeEventuallyKnown` is a state predicate that stands for a liveness
+property: only an access, a getattr or dcfs's own work changes the row
+or the backing's atime, so under fairness of dcfs's steps a row it
+leaves unknown or behind once it has no atime work left stays so until
+the application asks.
 
 The design axes (model constants for a choice, not dcfs settings):
 

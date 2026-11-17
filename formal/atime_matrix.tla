@@ -1,92 +1,36 @@
 \* SPDX-License-Identifier: MIT
 ---------------------------- MODULE atime_matrix ----------------------------
 (***************************************************************************)
-(* The access-time designs, against the backing mount's options (step     *)
-(* 25.28g, part B; russ, 2026-11-16: "Is there a way to get TLC to        *)
-(* explore the design options? ... there's a finite number of "things"    *)
-(* that can vary here"). No design is chosen here: each configuration is  *)
-(* one design in one environment, and formal/README.md ("The access-time  *)
-(* matrix") tables what TLC says of each.                                 *)
+(* The access-time designs against the backing mount's options (russ,      *)
+(* 2026-11-16: "Is there a way to get TLC to explore the design            *)
+(* options?"). Each configuration is one design (the constants Writer,     *)
+(* OpenRecord, OpenDur, Source and RecAtime) in one cell of the mount's    *)
+(* options (Mode, Regime, Lazy). No design is chosen here:                 *)
+(* formal/README.md ("The access-time matrix") tables what TLC says of     *)
+(* each, with the argument.                                                *)
 (*                                                                         *)
-(* One backing object X (a file, or a directory: Init chooses), its       *)
-(* inode in the kernel, the backing disk, and X's row in dcfs's cache     *)
-(* (on the SSD: its commits and fsyncs are no I/O of the backing disk's). *)
-(* Access times are the access's number: the k-th access is at time k,    *)
-(* and 0 is X's atime at the start, which the cache and the disk agree    *)
-(* on. spinup.tla puts the same disk under the whole protocol; this       *)
-(* module abstracts the protocol to the row of X, so that every design    *)
-(* fits in a small configuration.                                          *)
+(* Scope: one backing object X (a file or a directory: Init chooses), its  *)
+(* inode in the kernel, the backing disk, and X's row in dcfs's cache (on  *)
+(* the SSD: no I/O of the disk's). The k-th access is at time k; 0 is X's  *)
+(* atime at the start. spinup.tla puts the same disk under the whole       *)
+(* protocol; this module abstracts the protocol to X's row. The properties *)
+(* and the counters are defined under "Properties".                        *)
 (*                                                                         *)
-(* The kernel (Linux 6.18; formal/README.md has the readings):             *)
-(*  - A read of a file through passthrough stamps the backing inode       *)
-(*    unless the backing file has O_NOATIME: fuse_passthrough_open passes *)
-(*    the application's f_flags to backing_file_open, and filemap_read    *)
-(*    calls file_accessed on that file, which skips on O_NOATIME. dcfs's  *)
-(*    own O_NOATIME on the file it registers does not reach it            *)
-(*    (fuse_backing_open keeps only the file and its credentials).        *)
-(*    atime_needs_update then skips under S_NOATIME (FS_NOATIME_FL,       *)
-(*    ext4_set_inode_flags), MNT_NOATIME, nodiratime on a directory, and  *)
-(*    relatime_need_update saying no: under relatime a stamp is made only *)
-(*    if the atime is not after mtime and ctime, or a day old (`fresh`).  *)
-(*  - A stamp dirties the inode: under lazytime only I_DIRTY_TIME         *)
-(*    (generic_update_time), written at the dirtytime expiry              *)
-(*    (dirtytime_expire_interval, 12 h), at a syncfs, at fsync, or when   *)
-(*    the inode's last reference goes (iput marks it dirty, so the        *)
-(*    flusher writes it); without lazytime, or on btrfs, whose            *)
-(*    btrfs_update_time has no lazytime branch, the inode is logged and   *)
-(*    the next commit writes it (`kd`).                                   *)
-(*  - utimensat and futimens (vfs_utimes, notify_change) set ctime to now *)
-(*    and dirty the inode fully, lazytime or not (ext4_setattr,           *)
-(*    xfs_setattr_nonsize, btrfs_setattr): the next syncfs writes it.     *)
-(*  - Reaching an inode by handle (open_by_handle_at) reads the disk      *)
-(*    unless the inode is cached (`ic`; __ext4_iget's iget_locked,        *)
-(*    xfs_iget, btrfs_iget_locked); an fstat of a held file reads nothing *)
-(*    (generic_fillattr).                                                 *)
-(*  - syncfs on ext4 flushes the disk's cache even when nothing is dirty  *)
-(*    (ext4_sync_fs, blkdev_issue_flush); on xfs (xfs_log_force on an     *)
-(*    idle log) and btrfs (btrfs_attach_transaction_barrier finds no      *)
-(*    transaction) a clean syncfs does no I/O.                            *)
-(*  - Nothing tells dcfs when an inode was written back: statx reports no *)
-(*    writeback state (cp_statx), and only fsync and syncfs force it.     *)
-(*    So "waiting for the kernel's writeback" and then reading the atime  *)
-(*    is no design: dcfs cannot observe the moment; it is not a constant. *)
-(*                                                                         *)
-(* dcfs's periodic sync point runs when DirCacheFS::SyncDue says: a       *)
-(* mutation's dirty row, or an atime row (a mark or a pending atime)      *)
-(* that has waited ExpiryTicks sync periods (the code's dirtytime         *)
-(* expiry). Its order, for the "dcfs" writers: (1) the cache's durable    *)
-(* point; (2) utimensat of the pending atime, on the held file or by      *)
-(* handle; (3) the backing's syncfs; (4) ClearDirty; (5) the cache's      *)
-(* durable point. A marked row is stat'ed instead at (2), unless the      *)
-(* application holds the file open (the row stays marked).                *)
-(*                                                                         *)
-(* The properties, each recorded when found violated (Observe) and the    *)
-(* ones a configuration expects to hold checked as invariants:            *)
-(*  - CleanNotBehind: while no application holds X, a row that is known  *)
-(*    and not marked is never behind the backing's atime (fold1's         *)
-(*    FileExactStrict, with no exception after a crash).                  *)
-(*  - CrashSafe: whatever a power loss may leave of the cache, recovery   *)
-(*    makes a row that is not behind the disk's (checked in every state). *)
-(*  - NoAtimeOnlySpinup: no spin-up for atimes at all (only a mutation,   *)
-(*    a content read or a recovery may spin the disk up); and             *)
-(*    NoAtimeSpinupBeforeExpiry, the same but for the dirtytime expiry's  *)
-(*    (the kernel's, or a sync point that runs only for an expired atime  *)
-(*    row).                                                               *)
-(*  - AtimeEventuallyKnown: once the application has closed X and dcfs   *)
-(*    has no atime work left (no mark, no pending atime), the row knows   *)
-(*    X's atime (not unknown, not behind), with no getattr to stat it.    *)
-(*    Since only an access, a getattr or dcfs's own work changes the row  *)
-(*    or the backing's atime, this state predicate is the liveness        *)
-(*    property under fairness of dcfs's steps: a row it finds unknown or  *)
-(*    behind stays so until the application asks.                         *)
-(*  - BackingAgrees: in that state, the backing has the atime dcfs serves. *)
-(*  - KernelFlagsKept: dcfs never stamps where the kernel would not       *)
-(*    (FS_NOATIME_FL, which dcfs does not read).                          *)
-(*  - NoBackwardAtime: no utimensat moves the backing's atime back.       *)
-(* Counters (worst case per configuration, over a run of MaxAccess        *)
-(* accesses, one mutation and one power loss): cache fsyncs for atimes,   *)
-(* spin-ups for atimes, fds dcfs holds, and sync periods a pending or     *)
-(* marked atime waits.                                                    *)
+(* The kernel, Linux v6.18 (formal/README.md has the readings):            *)
+(*  - a passthrough read stamps the backing unless the backing file has    *)
+(*    O_NOATIME (fuse_passthrough_open gives backing_file_open the         *)
+(*    application's flags; filemap_read, file_accessed);                   *)
+(*    atime_needs_update skips under S_NOATIME (ext4_set_inode_flags),     *)
+(*    MNT_NOATIME, nodiratime and relatime_need_update (`fresh`);          *)
+(*  - under lazytime a stamp leaves the inode I_DIRTY_TIME                 *)
+(*    (generic_update_time), written at the dirtytime expiry, a syncfs,    *)
+(*    an fsync or iput; otherwise, and on btrfs (btrfs_update_time), the   *)
+(*    inode is logged for the next commit (`kd`);                          *)
+(*  - utimensat (vfs_utimes, notify_change) dirties the inode fully;       *)
+(*  - open_by_handle_at reads the disk unless the inode is cached (`ic`);  *)
+(*  - ext4_sync_fs flushes the disk's cache even when nothing is dirty; a  *)
+(*    clean syncfs on xfs (xfs_log_force) or btrfs                         *)
+(*    (btrfs_attach_transaction_barrier) does no I/O.                      *)
 (***************************************************************************)
 EXTENDS Integers, TLC
 
@@ -127,10 +71,10 @@ CONSTANTS
     \* "any": no clock, every interleaving. "0", "90", "delayed": the
     \* sync point's phase against the kernel's writeback (PhaseOf).
     Phase,
-    \* TRUE: the policy run (B6): the design is PolicyOf(the environment
-    \* dcfs has noticed), and the mount may be remounted.
+    \* TRUE: the policy run: the design is PolicyOf(the environment dcfs
+    \* has noticed), and the mount may be remounted.
     Policy,
-    \* Each counter's worst case the configuration expects (Bounded).
+    \* Each counter's maximum the configuration expects (Bounded).
     MaxFsyncs, MaxSpins, MaxWaits, MaxHeld
 
 MaxAccess == 2
@@ -182,7 +126,7 @@ ASSUME /\ Sensible(TheDesign)
 \* configuration replaces it (PolicyOf <- ...).
 PolicyOf(e) == TheDesign
 Envs == [mode : Modes, lazy : BOOLEAN]
-\* The policy the policy runs check (B6): in each cell, the design with the
+\* The policy the policy runs check: in each cell, the design with the
 \* fewest violations at the lowest counters (formal/README.md, "The
 \* access-time matrix"). Under noatime every design that trusts its rows
 \* ties, at no cost; the code's is the one with the most kinds of row (a
@@ -432,8 +376,12 @@ PhaseOf == CASE Phase = "0" -> 0 [] Phase = "90" -> 1 [] OTHER -> 3
 SyncAtClock == Phase = "any" \/ clk = PhaseOf
 WritebackAtClock == Phase = "any" \/ clk = 0
 
-\* The sync point; `byMut`: a mutation made it due, so its barrier is the
-\* mutation's, not the atimes'.
+\* The sync point, as DirCacheFS::SyncDue runs it; `byMut`: a mutation
+\* made it due, so its barrier is the mutation's, not the atimes'. Its
+\* order for the "dcfs" writers: the cache's durable point, utimensat of
+\* the pending atime (on the held file or by handle), the backing's
+\* syncfs, ClearDirty, the cache's durable point. A marked row is stat'ed
+\* instead, unless the application holds X (the mark stays).
 SyncPoint(byMut) ==
     LET apply == pd # N
         applied == apply /\ SyncApplies
@@ -617,14 +565,28 @@ Next ==
 
 Settled == held = 0 /\ ~mk /\ pd = N
 
+\* While no application holds X, a known row that is not marked is never
+\* behind the backing's atime (dcfs.tla's FileExactStrict, with no
+\* exception after a crash).
 CleanNotBehind == (held = 0 /\ ca # U /\ ~mk) => ca >= ba
+\* Whatever a power loss may leave of the cache, recovery makes a row that
+\* is not behind the disk's.
 CrashSafe ==
     \A img \in Images :
         LET r == Recovered(img) IN r.ca # U => r.ca >= r.ba
+\* No spin-up for atimes (only a mutation, a content read or a recovery
+\* may spin the disk up); the second allows the dirtytime expiry's (the
+\* kernel's, or a sync point run only for an expired atime row).
 NoAtimeOnlySpinup == nspins + xspins = 0
 NoAtimeSpinupBeforeExpiry == nspins = 0
+\* Once X is closed and dcfs has no atime work left, the row knows X's
+\* atime with no getattr to stat it (formal/README.md: why this state
+\* predicate stands for the liveness property), and the backing has the
+\* atime dcfs serves.
 AtimeEventuallyKnown == Settled => ca # U /\ ca >= ba
 BackingAgrees == Settled => ca = ba
+\* dcfs never stamps where the kernel would not (FS_NOATIME_FL, which dcfs
+\* does not read), and no utimensat moves the backing's atime back.
 KernelFlagsKept == "flag" \notin odd
 NoBackwardAtime == "backward" \notin odd
 
@@ -632,8 +594,10 @@ NoBackwardAtime == "backward" \notin odd
 \* stamps a directory's row (expected violated: a listing does).
 DirAtimeUnstamped == fine.dir /\ Des.writer = "kernel" => ca <= 0
 
-\* The counters' bounds (the configuration's expected worst cases; the
-\* waits' is Tick's Assert).
+\* The counters' bounds (the configuration's expected maxima; the waits'
+\* is Tick's Assert): cache fsyncs, spin-ups and sync periods waited, all
+\* for atimes, and the fds dcfs holds. A counter saturates at SatMax, so a
+\* maximum of SatMax reads "at least SatMax".
 FsyncsBounded == fs <= MaxFsyncs
 SpinsBounded == Sat(nspins + xspins) <= MaxSpins
 HeldBounded == held <= MaxHeld

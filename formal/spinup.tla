@@ -1,80 +1,42 @@
 \* SPDX-License-Identifier: MIT
 ------------------------------- MODULE spinup -------------------------------
 (***************************************************************************)
-(* Spin-ups of the backing disk (step 25.28g). docs/design.md's first goal *)
-(* is to "keep spun-down disks asleep for metadata work", and "One        *)
-(* spin-up per directory" says when a disk spins up for a directory. This *)
-(* module puts the backing disk's spindle under dcfs's protocol (MC, as   *)
-(* it is) and counts its spin-ups.                                         *)
+(* Spin-ups of the backing disk: does dcfs keep spun-down disks            *)
+(* asleep for metadata work (docs/design.md's first goal, and its          *)
+(* "One spin-up per directory")? This module puts the backing              *)
+(* disk's spindle under dcfs's protocol (MC, as it is) and counts          *)
+(* its spin-ups. formal/README.md ("Spin-ups") has the argument, the       *)
+(* configurations and the findings.                                        *)
 (*                                                                         *)
-(* The device (`dev`) is spun or idle. It idles by a timer of its own     *)
-(* (IdleTimeout) at any moment between two steps: each step's I/O is one  *)
-(* burst, done when the step is. Any I/O while it is idle spins it up     *)
-(* (`spinups`, a ghost, with the cause in `causes`). I/O is:              *)
+(* Scope: the disk (`dev`) idles by its own timer (IdleTimeout) between    *)
+(* any two steps; any I/O while it is idle is a spin-up (`spinups`,        *)
+(* `causes`). I/O is a read that misses the kernel's caches (`kc`:         *)
+(* SlotReads for dcfs's syscalls, KRead for the kernel's passthrough read  *)
+(* of F's pages), a barrier (a sync point's syncfs, FSYNC, FSYNCDIR), or   *)
+(* the kernel's writeback of what it holds dirty (`kdirty`, KWriteback;    *)
+(* 25.28f's clock, dcfs_sync.tla's KernelWriteback of F, is off:           *)
+(* ~WritebackClock). The cache database is on the SSD: its commits are no  *)
+(* I/O of the disk's. A power loss empties the kernel's caches and idles   *)
+(* the disk. A sync point arrives only when the code's SyncDue would run   *)
+(* it (SyncRuns). A read stamps an access time by the mount's AtimeMode    *)
+(* (StampsAt, `fresh`); KRead under StampsAt("F") spends the mutation      *)
+(* budget (muts < MaxMutations), so the kernel's reads of F stop once it   *)
+(* is spent.                                                               *)
 (*                                                                         *)
-(*  - a read that misses the kernel's caches (`kc`: D's inode "Di", D's    *)
-(*    blocks "Dd", the inodes of D's named children "Ci", F's inode "Fi"  *)
-(*    and F's pages "Fd"). A backing syscall of dcfs's reads what         *)
-(*    SlotReads says; the kernel's own read of F through passthrough      *)
-(*    (KRead) reads "Fd". A hit is no I/O. The kernel may drop its caches *)
-(*    between requests (Evict), but not F's inode while dcfs holds F open. *)
-(*  - a barrier: the syncfs of a sync point (backing::SyncBacking: a      *)
-(*    periodic one, and the clean shutdown's), and the fsync of FSYNC and *)
-(*    FSYNCDIR. ext4's syncfs flushes the disk's cache even when nothing   *)
-(*    is dirty (ext4's ext4_sync_fs, Linux 6.18: needs_barrier            *)
-(*    once jbd2_trans_will_send_data_barrier finds the transaction        *)
-(*    committed, then blkdev_issue_flush). Whether a flush wakes a disk in *)
-(*    standby is the disk's choice; it counts here.                       *)
-(*  - the kernel's writeback of what is dirty in its memory (`kdirty`: a  *)
-(*    write of a syscall's, or an access time a read stamped): KWriteback, *)
-(*    which stands for the flusher threads, the dirtytime expiry and the   *)
-(*    journal's periodic commit alike. Step 25.28f's clock                 *)
-(*    (dcfs_sync.tla's KernelWriteback, off here: ~WritebackClock) is the  *)
-(*    kernel's writeback of F alone, by its own test (fm.young); the two   *)
-(*    are not merged.                                                      *)
-(*                                                                         *)
-(* The cache database is on the SSD: its commits and fsyncs are no I/O of *)
-(* the backing disk's. A power loss reboots the machine: the kernel's     *)
-(* caches are empty, nothing is dirty, and the disk is idle.              *)
-(*                                                                         *)
-(* Access times (AtimeMode, the backing mount's): a read of F's pages     *)
-(* stamps F's (KRead: the protocol's FRead, which this module turns off, *)
-(* with the policy), and a population's getdents64 stamps D's            *)
-(* (iterate_dir calls file_accessed, Linux 6.18). Whether a stamp is made *)
-(* is the kernel's atime_needs_update's: never under                     *)
-(* noatime, always under strictatime, and under relatime only if the     *)
-(* access time is not after the modification or change time, or a day    *)
-(* old (relatime_need_update; `fresh` holds the objects whose access time *)
-(* is after both and younger than a day: RelatimeDay is the day passing). *)
-(* A stamp is a write of the inode, so a writeback follows.               *)
-(*                                                                         *)
-(* The code's periodic sync point runs only when DirCacheFS::SyncDue      *)
-(* says (a mutation's dirty row, or an atime-only row past the dirtytime  *)
-(* expiry); the protocol model lets a sync point run on any row (it then  *)
-(* changes nothing), so here a sync point arrives only when SyncRuns.     *)
-(*                                                                         *)
-(* Properties (each with its configurations: formal/README.md, "Spin-ups") *)
-(*  - NoSpinup: no spin-up at all (3a: cached metadata requests, noatime). *)
-(*  - NoWritebackSpinup: no spin-up by the kernel's writeback (3b's       *)
-(*    witness: a read from the page cache under atime or relatime).        *)
-(*  - DirSpinOnce: at most one spin-up (3c: a directory's first listing). *)
-(*  - RecoverySpinBound: after a power loss, the read spin-ups of the     *)
-(*    recovery's probe and of the reads that refill what it forgot are at *)
-(*    most two for D and one for F, counting only the rows the crash left *)
-(*    dirty (which the recovery must re-check) or unknown (3d).           *)
-(*  - NoBarrierSpinup, NothingToWriteBack: no spin-up by a barrier; no    *)
-(*    write of the backing's waiting in the kernel.                       *)
-(*  - NoMetaSpinup: no spin-up but by the kernel's reads of F's pages     *)
-(*    (item 4's comparison of the access-time designs).                   *)
+(* The kernel, Linux v6.18: ext4_sync_fs flushes the disk's cache          *)
+(* even when nothing is dirty (blkdev_issue_flush); iterate_dir            *)
+(* and filemap_read call file_accessed, and atime_needs_update with        *)
+(* relatime_need_update decides whether that stamps.                       *)
 (***************************************************************************)
 EXTENDS MC
 
 CONSTANTS
     AtimeMode,             \* the backing mount's: "noatime", "relatime"
                            \* or "strictatime"
-    \* A model constant for a design choice, not a dcfs setting (step
-    \* 25.28g's question for russ): a read-only open makes F's attributes
-    \* unknown instead of marking its row dirty, atime only (SpinOpenMark).
+    \* A model constant for a design choice, not a dcfs setting (the
+    \* access-time design question for russ): a read-only open makes F's
+    \* attributes unknown instead of marking its row dirty, atime only
+    \* (SpinOpenMark).
     AtimeUnknownOnRead,
     \* Likewise a design choice, not a dcfs setting: the start after an
     \* unclean shutdown forgets F's attributes, dirty or not (ForgetAtimes).
@@ -146,9 +108,9 @@ WarmDB(b) ==
                          !.fDent = IF b.fn THEN "present" ELSE "absent",
                          !.fValid = b.fn, !.fAttr = IF b.fn THEN b.f ELSE 0]
 
-\* The kernel's caches and the disk at the start: KernelWarm's, idle. 3a's
-\* configuration starts from any (KernelStart <- AnyKernel, DevStart <-
-\* AnyDev), so that its evictions and idle timeouts have work.
+\* The kernel's caches and the disk at the start: KernelWarm's, idle.
+\* MC_spinup_meta.cfg starts from any (KernelStart <- AnyKernel, DevStart
+\* <- AnyDev), so that its evictions and idle timeouts have work.
 KernelStart == {KernelWarm}
 AnyKernel == SUBSET KItems
 DevStart == {"idle"}
@@ -328,7 +290,7 @@ RelatimeDay ==
 \* cache::GetXattr's and cache::ListXattrs's; ACCESS replies EACCES with no
 \* syscall (dcfs mounts with default_permissions, so the kernel does not
 \* send it). The model has no symlink and no xattr: such a request stands
-\* for one of a cached object, D or F. None by default; 3a's configuration
+\* for one of a cached object, D or F. None by default; MC_spinup_meta.cfg
 \* puts them in (CachedKinds <- MetaCachedKinds). The step is the code's
 \* claim, not a check of it: what this checks is that they interleave with
 \* the rest and the device's steps with no I/O. (EACCES is not in Errnos,
@@ -350,14 +312,15 @@ CachedServe(p) ==
 -----------------------------------------------------------------------------
 (* The specification. *)
 
-\* Whether a mutation may start after a power loss (3d's configuration
+\* Whether a mutation may start after a power loss (MC_spinup_recovery.cfg
 \* turns it off, MutsAfterLoss <- Off: a mutation's reads are its own
 \* cost, not the recovery's).
 MutsAfterLoss == TRUE
-\* Whether the device is followed before a power loss (3d's configuration
-\* turns it off, TrackBeforeLoss <- Off: it counts only after the loss,
-\* which resets the device, so nothing before it matters; off, the device
-\* stays as it started, and its own steps wait for the loss).
+\* Whether the device is followed before a power loss
+\* (MC_spinup_recovery.cfg turns it off, TrackBeforeLoss <- Off: it counts
+\* only after the loss, which resets the device, so nothing before it
+\* matters; off, the device stays as it started, and its own steps wait
+\* for the loss).
 TrackBeforeLoss == TRUE
 Tracking == TrackBeforeLoss \/ lossSeen
 
@@ -384,39 +347,46 @@ NextS ==
 SpecS == InitS /\ [][NextS]_varsS
 
 ViewS == <<View, devVars>>
-\* 3a's view keeps each slot's last reply (View drops an idle slot's), so
-\* that each reply in each state of the kernel's caches and the disk is a
-\* state of its own.
+\* MC_spinup_meta.cfg's view keeps each slot's last reply (View drops an
+\* idle slot's), so that each reply in each state of the kernel's caches
+\* and the disk is a state of its own.
 ViewReplies == <<View, devVars, [q \in Procs |-> ps[q].rep]>>
 
 -----------------------------------------------------------------------------
 (* Properties. *)
 
+\* No spin-up at all (MC_spinup_meta.cfg: cached metadata requests).
 NoSpinup == spinups = 0
+\* No spin-up by the kernel's writeback, nor by a barrier.
 NoWritebackSpinup == "writeback" \notin causes
 NoBarrierSpinup == "barrier" \notin causes
 \* No spin-up but for F's contents (design.md: "A backing disk spins up for
-\* file contents"): item 4's comparison of the two designs.
+\* file contents"): the access-time design question's comparison.
 NoMetaSpinup == causes \subseteq {"content"}
 \* Nothing the kernel must write back: no request changed the backing (an
 \* access time included).
 NothingToWriteBack == ~kdirty
+\* At most one spin-up (MC_spinup_dir.cfg: a directory's first listing).
 DirSpinOnce == spinups <= 1
+\* After a power loss, the read spin-ups of the recovery's probe and of the
+\* reads that refill what it forgot: at most two for D and one for F,
+\* counting only the rows the crash left dirty or unknown (`owed`).
 RecoverySpinBound ==
     postReads <= (IF "D" \in owed THEN 2 ELSE 0)
                  + (IF "F" \in owed THEN 1 ELSE 0)
 
-\* 3a's reach witness (MC_spinup_meta_reach.cfg, violated): the disk idle,
-\* the kernel's caches empty, one slot's last reply a request the protocol
-\* models and the other's one CachedServe serves.
+\* MC_spinup_meta.cfg's reach witness (MC_spinup_meta_reach.cfg,
+\* violated): the disk idle, the kernel's caches empty, one slot's last
+\* reply a request the protocol models and the other's one CachedServe
+\* serves.
 ColdMixUnreached ==
     ~(/\ dev = "idle" /\ kc = {}
       /\ \E q, r \in Procs : /\ ps[q].rep.k \in Requests
                              /\ ps[r].rep.k \in CachedKinds)
 
 -----------------------------------------------------------------------------
-(* The access-time design question (step 25.28g, item 4; russ: "maybe we  *)
-(* should set atime as unknown on a read instead?"). Each configuration    *)
+(* The access-time design question (russ: "maybe we should set atime as   *)
+(* unknown on a read instead?"; MC_spinup_choice_*.cfg). Each one          *)
 (* puts in OpenMark <- SpinOpenMark, HeldFillMark <- SpinHeldFillMark,     *)
 (* FillF <- SpinFillF and RecoverMore <- ForgetAtimes; the constants      *)
 (* choose.                                                                 *)
