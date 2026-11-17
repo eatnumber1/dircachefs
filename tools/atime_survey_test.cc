@@ -56,8 +56,8 @@ TEST(ParseRunsTest, ReadsWhatTheRunPrinted) {
                   "<<\"max\", \"spins\", 1>>\n",
                   "<<\"violated\", \"CrashSafe\">>\n",
                   "<<\"max\", \"spins\", 2>>\n", "<<\"max\", \"held\", 1>>\n",
-                  "<<\"violated\", \"KernelFlagsKept\">>\n",
-                  kReachLine, "\n", kReachLine, "\n",
+                  "<<\"violated\", \"KernelFlagsKept\">>\n", kReachLine, "\n",
+                  kReachLine, "\n",
                   "Progress(13) at 2026-11-16 20:24:16: 173,001 states "
                   "generated (173,001 s/min), 37,516 distinct states found "
                   "(37,516 ds/min), 8,000 states left on queue.\n",
