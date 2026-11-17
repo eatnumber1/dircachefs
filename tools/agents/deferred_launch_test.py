@@ -952,6 +952,9 @@ class IdlePoolTest(unittest.TestCase):
                                     "pool X idle"])
 
     def test_tell_main_is_false_when_tell_cannot_run_or_hangs(self):
+        # False on a timeout says only that the sweep stopped waiting: the
+        # wake tell.py started goes on and may still deliver the message
+        # that idle_pools also prints to stderr (at least once).
         for error in (OSError("no python"),
                       subprocess.TimeoutExpired("tell.py", 1)):
             def runner(argv, error=error, **kwargs):

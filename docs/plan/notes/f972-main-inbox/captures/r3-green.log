@@ -1,0 +1,13 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=streamed --nocache_test_results //tools/agents:wake_orchestrator_test //tools/agents:foreman_test //tools/agents:deferred_launch_test //formal:main_inbox_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-27
+exit: 0
+date: 2026-11-17T13:26:50Z
+---
+[trimmed: the per-target results and the summary]
+Ran 74 tests in 1.147s
+OK
+Ran 42 tests in 0.438s
+OK
+Ran 661 tests in 238.118s
+OK
+Executed 4 out of 4 tests: 4 tests pass.

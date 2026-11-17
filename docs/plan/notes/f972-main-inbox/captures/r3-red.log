@@ -1,0 +1,33 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=streamed --nocache_test_results //tools/agents:wake_orchestrator_test //tools/agents:foreman_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-27
+exit: 3
+date: 2026-11-17T12:26:52Z
+---
+[trimmed: the ERROR lines, the first traceback and the summary]
+ERROR: test_a_failed_send_is_kept_like_a_failed_delivery (__main__.WakeTest.test_a_failed_send_is_kept_like_a_failed_delivery)
+ERROR: test_a_resumed_coordinator_turn_is_not_bounded (__main__.WakeTest.test_a_resumed_coordinator_turn_is_not_bounded)
+ERROR: test_a_wake_of_a_foreman_session_is_sent_not_resumed (__main__.WakeTest.test_a_wake_of_a_foreman_session_is_sent_not_resumed)
+ERROR: test_corrupt_middle_pending_record_is_not_skipped (__main__.WakeTest.test_corrupt_middle_pending_record_is_not_skipped)
+ERROR: test_kept_messages_for_main_are_not_a_foremans (__main__.WakeTest.test_kept_messages_for_main_are_not_a_foremans)
+ERROR: test_kept_notice_goes_only_to_its_own_foreman (__main__.WakeTest.test_kept_notice_goes_only_to_its_own_foreman)
+ERROR: test_main_looks_for_the_state_file_beside_the_log (__main__.WakeTest.test_main_looks_for_the_state_file_beside_the_log)
+ERROR: test_main_success (__main__.WakeTest.test_main_success)
+ERROR: test_multiline_failure_is_one_log_line (__main__.WakeTest.test_multiline_failure_is_one_log_line)
+ERROR: test_opencode_nonzero_fails (__main__.WakeTest.test_opencode_nonzero_fails)
+ERROR: test_opencode_runs_session (__main__.WakeTest.test_opencode_runs_session)
+ERROR: test_the_claude_code_send_alone_is_bounded (__main__.WakeTest.test_the_claude_code_send_alone_is_bounded)
+ERROR: test_the_dispatcher_state_names_the_state_file (__main__.WakeTest.test_the_dispatcher_state_names_the_state_file)
+ERROR: test_truncated_pending_tail_does_not_block_delivery (__main__.WakeTest.test_truncated_pending_tail_does_not_block_delivery)
+ERROR: test_unwritable_log_adds_to_a_failed_delivery (__main__.WakeTest.test_unwritable_log_adds_to_a_failed_delivery)
+ERROR: test_unwritable_log_keeps_a_successful_delivery (__main__.WakeTest.test_unwritable_log_keeps_a_successful_delivery)
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 351, in wake
+    error = send_to_session(state, "\n".join(notices), run)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 258, in send_to_session
+    rc, out = run(
+              ^^^^
+TypeError: FakeRunner.__call__() missing 1 required positional argument: 'timeout'
+Ran 42 tests in 0.495s
+FAILED (errors=16)
+FAIL: //tools/agents:wake_orchestrator_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/wake_orchestrator_test/test.log)
+Executed 1 out of 1 test: 1 fails locally.

@@ -58,9 +58,9 @@ route, so the session that owns the route learns of every run that ended. The
 orchestrator switch keeps a failed message the same way, in one file for
 whichever orchestrator it names, under the same lock (F972, Main 516:
 tell.py Main reaches Main's session through it; formal/main_inbox.tla is the
-model, and its bug `dropOnFail` is the switch keeping nothing). That the
-failure is also logged and printed is unchanged; it exits KEPT_EXIT when the
-message is kept and 1 when nothing is (the failure came before the message was
+model, and its bug `dropOnFail` is the switch keeping nothing). A failed wake
+logs the failure, prints it to stderr, and exits KEPT_EXIT when the message
+is kept and 1 when nothing is (the failure came before the message was
 written, or the wake was killed first), so a caller knows which. A kept message
 waits for the next message to the route: nothing retries it on its own.
 """
@@ -120,9 +120,10 @@ class Outcome(NamedTuple):
     kept: bool
 
 
-def run_process(argv, stdin, timeout=None):
+def run_process(argv, stdin, timeout):
     """Runs argv with stdin; (status, output). `timeout`, in seconds, bounds
-    the run (None: no bound)."""
+    the run (None: no bound). It has no default, so every call site names
+    its bound."""
     try:
         done = subprocess.run(
             argv, input=stdin, stdout=subprocess.PIPE,
@@ -194,13 +195,14 @@ def deliver(kind, target, message, run, send_timeout=SEND_TIMEOUT):
         else:
             argv = foreman.agy_command("agy", model, conversation=target)
             line = foreman.agy_user_line(message)
-        rc, out = run(argv, line)
+        rc, out = run(argv, line, None)
         failure = foreman.coordinator_error(kind, foreman.stream_events(out))
         if rc == 0 and not failure:
             return None
         return (f"{kind} resume {target} exited {rc}: "
                 f"{failure or out.strip()}")
-    rc, out = run(["opencode", "run", "--session", target, message], "")
+    rc, out = run(
+        ["opencode", "run", "--session", target, message], "", None)
     if rc == 0:
         return None
     return f"opencode run --session {target} exited {rc}: {out.strip()}"
@@ -256,7 +258,8 @@ def send_to_session(state, message, run):
         os.path.dirname(os.path.abspath(__file__)), "foreman_session.py")
     # A run's end is a verdict: the turn asks admission as a deciding job.
     rc, out = run(
-        [sys.executable, "-I", script, "--deciding", state, message], "")
+        [sys.executable, "-I", script, "--deciding", state, message], "",
+        None)
     if rc == 0:
         return None
     return f"foreman_session send to {state} exited {rc}: {out.strip()}"

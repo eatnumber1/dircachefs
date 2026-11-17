@@ -465,13 +465,15 @@ def idle_pools(dir_, now, pools, state, tell, running=(), err=None,
     return result
 
 
-# How long a wake may take before the sweep stops waiting for it. A headless
-# claude turn cannot signal a stall, so this bounds how long the caller waits
-# for a wake that has gone quiet; it is the bound tell_launcher gives a
-# record's notify command, a wake of the same kind. The number has stood
-# since that bound came in with F750 (b3982151f), which gave no reason for
-# it; no measurement backs it. wake_orchestrator.py's SEND_TIMEOUT is the
-# same number, for the same reason.
+# How long the sweep waits for a wake before it goes on without the answer.
+# A wake can run as long as the turn it starts (an opencode or a resumed
+# claude or agy route runs the session's whole turn) or hang, and the sweep
+# has other records to try. On a timeout subprocess.run kills only the
+# command it started; the wake under it goes on (tell_main). It is the bound
+# tell_launcher gives a record's notify command and tell_main gives tell.py.
+# The number has stood since that bound came in with F750 (b3982151f), which
+# gave no reason for it; no measurement backs it. wake_orchestrator.py's
+# SEND_TIMEOUT is the same number.
 NOTIFY_TIMEOUT = 90
 
 
@@ -486,13 +488,17 @@ def tell_main(message, runner=subprocess.run):
     """Sends `message` to Main's inbox through tell.py (F972) and says
     whether it was delivered. A message that failed is kept by the wake, and
     goes out with the next one to Main, only when the wake got as far as
-    writing it (tell.py's exit status 4); otherwise it is not kept."""
+    writing it (tell.py's exit status 4); otherwise it is not kept.
+
+    On a timeout the sweep stops waiting and says False, but only tell.py is
+    killed: the wake it started goes on, on an opencode route as on the
+    claude-code send, and the message it has written to the pending file can
+    still reach Main while the caller also prints it to stderr: delivery is
+    at least once, not exactly once."""
     script = os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "tell.py")
     try:
-        # A headless claude turn cannot signal a stall: the timeout bounds
-        # how long the sweep waits for a wake that has gone quiet (the bound
-        # of tell_launcher).
+        # NOTIFY_TIMEOUT says why the sweep does not wait longer.
         done = runner(
             [sys.executable, "-I", script, "--from", "deferred sweep",
              "Main", message],
