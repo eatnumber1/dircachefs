@@ -40,4 +40,6 @@ How to apply (Brooks's reading, 2026-11-16, not russ's words): a citation
 that backs a claim about behaviour names the function and the version,
 which the reviewer judges. A line citation you edit, or one in a comment
 or paragraph you rewrite, is converted; the rest stay until then, counted
-in `tools/repo_shape_kernel_citations.txt`, a list that only shrinks.
+in `tools/repo_shape_kernel_citations.txt`. That list was re-baselined
+when the check was inverted on 2026-11-16, from 219 lines without a line
+to 918 lines with one, and only shrinks from there.

@@ -2264,9 +2264,9 @@ def citation_problem_line(line, after="", report=False):
     a path on a developer's machine cited into the kernel tree. A line
     citation is QEMU's, and allowed, when the first version after it, on
     its line or in `after` (the next line) and before the next kernel
-    path, is written `QEMU vX.Y`. A
-    `report` (a review or a report, KERNEL_LINE_EXEMPT) keeps its lines
-    (docs/rules/style/cite-by-symbol.md item 3)."""
+    path, is written `QEMU vX.Y`. A `report` (a review or a report,
+    KERNEL_LINE_EXEMPT) keeps its lines (docs/rules/style/cite-by-symbol.md
+    item 3)."""
     if HOST_CITATION_RE.search(line):
         return True
     host = HOST_ROOT_RE.search(line)

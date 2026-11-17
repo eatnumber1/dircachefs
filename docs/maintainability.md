@@ -749,12 +749,10 @@ weight the review of risky code. The dead-code category (5) is why a
   (style 7).
 - **Contracts cite their source where they are written.** A claim about what
   the backing, the kernel or POSIX promises cites POSIX text, a man page, or
-  the kernel code path. A kernel citation gives the path, the symbol and the
-  kernel version once per comment, with no line:
-  `fs/ext4/namei.c:ext4_rename (Linux v7.3-rc4)`; never a host path ([how to
-  cite the kernel](/docs/rules/style/kernel-citation-form.md)). A native
-  differential test (the same operation with dcfs out of the loop) backs a
-  claim wherever one can be measured. The kernel source is pinned
+  the kernel code path. A kernel citation is written as
+  [how to cite the kernel](/docs/rules/style/kernel-citation-form.md) says. A
+  native differential test (the same operation with dcfs out of the loop) backs
+  a claim wherever one can be measured. The kernel source is pinned
   (`third_party/linux`), so a citation can be checked against that tag, but **a
   checker for citations does not exist**: wrong line numbers were found by
   reviewers in steps 22.5, 17.6 and 25.28b, and a checker is an item of step

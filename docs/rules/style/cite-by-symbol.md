@@ -25,10 +25,12 @@ file:function instead? Up to you." Main decided:
    `dcfs/backing.cc:RecordNewChild`, or `docs/x.md:the-pre-merge-record` for a
    heading. Lines in this repository move with every edit and rebase, so a
    cited line goes stale at the next merge.
-2. An external source at an exact immutable pin (libfuse fuse-3.18.2, QEMU at
-   a tag, its version written `QEMU vX.Y` after the citation) keeps
-   `path:line` and the version. A kernel citation has no line: see [how to
-   cite the kernel](/docs/rules/style/kernel-citation-form.md).
+2. An external source at an exact immutable pin (libfuse fuse-3.18.2, QEMU at a
+   tag) keeps `path:line` and the version. Two later additions, not Main's
+   2026-11-01 decision: a kernel citation has no line (russ, 2026-11-16), and a
+   QEMU line citation writes its version `QEMU vX.Y` after it, so the check can
+   tell it from a kernel one (the form F554 adopted, 2026-11-16); see
+   [how to cite the kernel](/docs/rules/style/kernel-citation-form.md).
 3. A review finding and a report describe one commit, so they keep `file:line`.
 
 `tools/agents/research_check.py` checks a research note's `path:symbol`: the

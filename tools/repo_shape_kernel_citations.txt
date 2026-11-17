@@ -1,9 +1,12 @@
 # Files with lines that cite the kernel by line (path:LINE or a range) or
-# by a path on a developer's machine (rule-kernel-citation-form). This is
-# the baseline of 2026-11-16, when kernel citations became path:symbol: it
-# was written whole then, and from here it only shrinks. tools/repo_shape.py:
-# a file may have no more than its count here, and the count must equal the
-# file's. FORMAT: path count
+# by a path on a developer's machine (rule-kernel-citation-form).
+# Re-baselined on 2026-11-16, when the check was inverted: the list before
+# counted citations without a line (219 lines in 88 files), which the rule
+# then forbade; this one counts the citations by line the rule now forbids
+# (918 lines in 92 files), written whole that day. From that baseline it
+# only shrinks. tools/repo_shape.py: a file may have no more than its
+# count here, and the count must equal the file's.
+# FORMAT: path count
 README.md 9
 bench/dm_delay.cc 4
 dcfs/backing.cc 12
