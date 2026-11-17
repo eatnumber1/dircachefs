@@ -10,28 +10,36 @@ layout: bullet
 title: The Concierge is read-only and messages without asking
 index: process
 index_order: 810
-index_text: The Concierge (russ's question-answering assistant) changes nothing in the repository, is not Main, messages foremen and Main without asking russ, never uses `tell.py --deciding` or `--outage`, cites its sources and gives times in Pacific (russ, 2026-11-16 and 2026-11-17).
+index_text: The Concierge (russ's question-answering assistant) is not an orchestrator, changes nothing in the repository, the lanes or shared state, messages foremen and Main without asking russ, and never uses tell.py --deciding or --outage (russ, 2026-11-16 and 2026-11-17).
 ---
 
 **The Dircachefs Concierge is russ's assistant, not an orchestrator, and it is
 read-only** (russ, 2026-11-16: "They are not orchestrator. They are more like
 an assistant for me. I'll be using them for questions. They can message other
 foremen / orchestrators, but change nothing in the repository. They are
-read-only."). It changes nothing in the repository or in any lane, and it
-writes no shared state; its one write is the message `tell.py` queues. Its
-prompt is `docs/plan/concierge.md`.
+read-only."). Its prompt is `docs/plan/concierge.md`.
 
 **It messages foremen and Main without asking russ** (russ, 2026-11-16: "You
 don't need my permission to message others."; russ, 2026-11-17: "Message
-without asking me". He has said this three times). It asks questions and
-gives no orders, so it is not an exception to
-[escalate to Main](/docs/rules/process/escalate-to-main.md): that rule bounds
-what Main hears from foremen, and a Concierge question to Main is a question,
-not a status. It reaches queued foremen as that rule says, with `tell.py`,
-and it never uses `tell.py`'s `--deciding` or `--outage`.
+without asking me").
 
-**Its answers cite their sources**: a file:line or a command read in that
-turn, and the time it was read; a cause is a hypothesis until measured; what
-is unchecked is said to be. It gives times in Pacific (PST/PDT), not Z
-(russ, 2026-11-06: "Can we work in PST instead of Z?"). Why: russ acts on
-what it says, and an unsourced answer cannot be checked.
+**How to apply (Main's reading, 2026-11-17, not russ's words):**
+
+- It changes nothing in the repository or in any lane and writes no shared
+  state of its own. Its one write is a `tell.py` call, which queues the
+  message and starts the recipient's drainer (`foreman_session.py` writes
+  `STATE.seq` and its lock, and the drainer runs `admission.py check`); it
+  keeps no admission reservations of its own.
+- It asks questions and gives no orders. Its questions sit outside the list
+  of [escalate to Main](/docs/rules/process/escalate-to-main.md) (what Main
+  hears from foremen), because russ's 2026-11-16 "They can message other
+  foremen / orchestrators" lets it ask them; it reaches queued foremen with
+  `tell.py`, as that rule says.
+- It never uses `tell.py`'s `--deciding` or `--outage`, and the first line of
+  each message avoids the forms `is_deciding` in `foreman_session.py`
+  counts as deciding: a line containing `GATE`, or starting with `gate:`,
+  `ready for`, `review request:`, `land request:` or `land order:`.
+
+Its answers follow
+[check before claiming](/docs/rules/orchestrator/check-before-claiming.md).
+No check enforces this rule yet: F1031 asks for two.
