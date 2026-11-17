@@ -2350,10 +2350,10 @@ TEST_F(DirCacheFSTest, AWhiteoutRenameLeavesTheWhiteoutAtTheOldName) {
 
   EXPECT_EQ(Rename2(d, "a", d, "b", RENAME_WHITEOUT).error, 0);
 
-  // Before any lookup, which would fill the name itself: the rename's own
-  // fill has recorded the whiteout (a character device 0/0, not `a`).
-  EXPECT_EQ(Cached(d, "a"),
-            std::make_pair(LookupResult::Kind::kFound, InoOf(Path("d/a"))));
+  // The old name is unknown, as the model's WhiteoutEntry leaves it (phase 3
+  // cannot know the object the backing put there), and the backing holds the
+  // whiteout, a character device 0/0, not `a`.
+  EXPECT_EQ(Cached(d, "a").first, LookupResult::Kind::kUnknown);
   ASSERT_OK_AND_ASSIGN(
       struct stat whiteout_stat,
       backing::Fstatat(DirFd::Cwd(), Path("d/a"), AT_SYMLINK_NOFOLLOW));
@@ -10316,8 +10316,7 @@ class InterruptRun : public DirCacheFSTest {
   }
 
   // After the whiteout rename of "f" to "g": the old name is unknown, as
-  // phase 3 left it (the rename's fill was interrupted), and "g" is the
-  // object "f" was.
+  // phase 3 left it, and "g" is the object "f" was.
   void ExpectOldNameUnknownAndNewNameTheSource() {
     EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kUnknown);
     EXPECT_THAT(Id("g"), IsOkAndHolds(f_));
@@ -10476,8 +10475,7 @@ const InterruptCase kInterruptCases[] = {
     {.scenario = "create_file", .run = 8},
     {.scenario = "unlink", .run = 4},
     {.scenario = "rename", .run = 8},
-    // Past the syscall, the whiteout's fill: an OpenNode and a statx more.
-    {.scenario = "rename_whiteout", .run = 12},
+    {.scenario = "rename_whiteout", .run = 8},
     {.scenario = "setattr", .run = 11},
     {.scenario = "write", .run = 0},
     {.scenario = "release", .run = 1},
@@ -10549,9 +10547,8 @@ TEST(InterruptSweepTest, BackingCallsAfterAnInterruptStayWithinTheRun) {
 }
 
 // A whiteout rename interrupted at its syscall (the interrupt pending from
-// the renameat2 call on): the rename happened, so it replies 0 (never EINTR),
-// and its fill of the old name, which met the interruption point, is left
-// undone: the name is unknown and the new name is the source.
+// the renameat2 call on): the rename happened, so it replies 0 (never EINTR);
+// the old name is unknown and the new name is the source.
 TEST(InterruptSweepTest, AWhiteoutRenameInterruptedAtItsSyscallStillReplies0) {
   constexpr std::string_view kScenario = "rename_whiteout";
   std::vector<std::string> every;

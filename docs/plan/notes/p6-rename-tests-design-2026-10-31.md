@@ -794,9 +794,10 @@ F321 asked for a known-bug cell for a non-atomic whiteout. The cell is
 `rename_whiteout_records_absent` instead: the whiteout is one backing step,
 so the bug worth catching is the cache's record (phase 3 writing the old
 name absent as for a plain move), which violates `CacheNeverWrong`. The model
-leaves out `RENAME_WHITEOUT | RENAME_NOREPLACE`, a whiteout across
-directories, and the rename's own fill of the old name (the model leaves it
-unknown, which the code's fill only narrows).
+leaves out `RENAME_WHITEOUT | RENAME_NOREPLACE` and a whiteout across
+directories. The code leaves the old name unknown after the rename, as the
+model does (an earlier version filled it at once, which put an interruption
+point after the syscall: review Opus r1 of 2026-11-16).
 
 `generic/078` ran and passed with dcfs on ext4, xfs and btrfs (temporary
 `xfstests_run=generic/078` targets, one per filesystem, not kept, so there is

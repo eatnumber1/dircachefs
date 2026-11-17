@@ -355,8 +355,7 @@ on the detail:
   across directories, out-of-band changes and `ReconcileAttrs`,
   `InvalidateInode` after `ESTALE`, refused boundaries, `ParentOf` of a
   non-root directory, `RENAME_WHITEOUT` with `RENAME_NOREPLACE`, a whiteout
-  across directories, and the rename's own fill of the old name (the model
-  leaves it unknown; `RENAME_NOREPLACE`, `RENAME_EXCHANGE` and, alone,
+  across directories (`RENAME_NOREPLACE`, `RENAME_EXCHANGE` and, alone,
   `RENAME_WHITEOUT` are modelled, in the rename configurations), and the
   periodic sync's timing (any request may be a sync point at any time, and
   `CacheDurable` may run between any two requests' steps; the durability

@@ -1507,13 +1507,6 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, fuse_ino_t parent_ino,
     return absl::OkStatus();
   }));
   mutation.End();
-  if (whiteout) {
-    // Read the whiteout now, as a fill (guarded like any lookup), rather
-    // than at the next lookup of the name: the name is safe unknown, not
-    // free (ReresolveAfterFailure).
-    LogPhase3Failure("Rename",
-                     backing::LookupOrPopulate(ctx_, parent, name).status());
-  }
 
   RefreshAfterRename(parent, newparent, src, dst, dst_exists, same_inode,
                      exchange, std::move(held_dst));
