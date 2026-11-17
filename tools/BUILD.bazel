@@ -408,6 +408,7 @@ SHIPPED_BINARIES = [
     "//dcfs:main",
     "//dcfs:main_static",
     "//test/qemu:pressure_probe",
+    "//tools:atime_results",
     "//tools:banned_symbols_fixture",
     "//tools:fhtest",
     "//tools:gated_files_tool",
