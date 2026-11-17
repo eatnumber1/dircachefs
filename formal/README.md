@@ -2373,13 +2373,24 @@ later, spins the disk up after only metadata was asked for.
 | `fresh` | relatime: the objects whose access time needs no update yet |
 | `owed`, `postReads`, `lossSeen` | `RecoverySpinBound`'s: the rows the last power loss left dirty or unknown, the read spin-ups since, and whether there was one |
 
+**Scope.** The disk (`dev`) idles by its own timer (`IdleTimeout`)
+between any two steps; any I/O while it is idle is a spin-up (`spinups`,
+`causes`). I/O is a read that misses the kernel's caches (`kc`:
+`SlotReads` for dcfs's syscalls, `KRead` for the kernel's passthrough
+read of F's pages), a barrier (a sync point's `syncfs`, `FSYNC`,
+`FSYNCDIR`), or the kernel's writeback of what it holds dirty (`kdirty`,
+`KWriteback`). A read stamps an access time by the mount's
+`AtimeMode` (`StampsAt`, `fresh`); `KRead` under `StampsAt("F")` spends
+the mutation budget (`muts < MaxMutations`), so the kernel's reads of F
+stop once it is spent.
+
 Every protocol step's backing syscall reads what `SlotReads` says (a miss
 of `kc` is I/O); the periodic sync point's `syncfs`, the shutdown's and
 an fsync are barriers, which ext4 sends to the disk even when nothing is
 dirty (ext4's `ext4_sync_fs`, Linux v6.18). The device's own
 steps are `IdleTimeout`, `Evict` (not F's inode while dcfs holds F),
-`KernelWriteback` (the flusher, the dirtytime expiry and the journal's
-commit; step 25.28f's model has the same event, to merge), `KRead` (the
+`KWriteback` (the flusher, the dirtytime expiry and the journal's
+commit, of anything the kernel holds dirty), `KRead` (the
 protocol's `FRead`, with the mount's access-time policy, which
 `AtimeMode` chooses) and `RelatimeDay`. Whether a flush wakes a disk in
 standby is the disk's choice; the model counts it as a spin-up. The
@@ -2388,6 +2399,16 @@ nothing); here one arrives only when `DirCacheFS::SyncDue` would run it
 (`SyncRuns`). The cache database is on the SSD and is never I/O of the
 disk's. A power loss reboots the machine: the kernel's caches are empty
 and the disk is idle.
+
+Step 25.28f's clock, `dcfs_sync.tla`'s `KernelWriteback`, is the same
+kernel event seen from F's row, but it is not this module's step:
+`spinup.tla` assumes `~WritebackClock`, so the clock never runs here.
+`KWriteback` runs whenever the kernel holds anything dirty (`kdirty`: any
+backing write, or a stamp of D's or F's access time) and only counts its
+spin-up; `KernelWriteback` runs only for F's young write or setattr
+(`fm.young`) and makes F's attributes durable (`ForceKinds`). One step
+for both would need the two tests reconciled; that merge is a follow-up
+of step 25.28g's.
 
 Whether a read stamps an access time is the kernel's `atime_needs_update`'s
 (with `relatime_need_update`, Linux v6.18). A request dcfs serves from its
@@ -2444,10 +2465,17 @@ is open, and the last release records them clean.
 (russ, 2026-11-16: "Is there a way to get TLC to explore the design
 options?"), and records what TLC finds. It chooses no design (russ: "I'm
 interested in what TLC says about this option. I'm not endorsing it yet
-though."). It abstracts the protocol to one object X's row, X's inode in
-the kernel and the disk; its header has the kernel's behaviour it models,
-by symbol (Linux v6.18). Every run is two accesses, one mutation and one
+though."). Its header has the kernel's behaviour it models, by symbol
+(Linux v6.18). Every run is two accesses, one mutation and one
 power loss.
+
+**Scope.** One backing object X (a file or a directory: `Init`
+chooses), its inode in the kernel, the backing disk, and X's row in
+dcfs's cache (on the SSD: no I/O of the disk's). The k-th access is at
+time k; 0 is X's atime at the start. `spinup.tla` puts the same disk
+under the whole protocol; this module abstracts the protocol to X's
+row. The module defines the properties and the counters under
+"Properties".
 
 Beyond the header's pins, in Linux v6.18 too: dcfs's own `O_NOATIME`
 on the file it registers for passthrough does not reach the backing
