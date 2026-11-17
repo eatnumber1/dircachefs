@@ -6,6 +6,7 @@ import datetime
 import io
 import json
 import os
+import sys
 import tempfile
 import tomllib
 import unittest
@@ -2698,6 +2699,64 @@ class CatalogueTest(unittest.TestCase):
     def test_a_bad_argument_exits_2(self):
         code, _, _ = self.catalogue("--no-such-flag")
         self.assertEqual(code, 2)
+
+    def test_agy_effort_ids_are_the_same_model(self):
+        self.chains = self.write("chains.toml", (
+            '[dcfs-implementer]\nmodels = ["agy/gemini-4-argon-medium"]\n'))
+        self.write("runs/t/run.log",
+                   "2026-11-16T10:00:00Z identity: max/claude-opus-5-5 "
+                   "[unknown]\n")
+        self.sources[self.AGY] = (
+            0, "gemini-4-argon-high\tArgon (High)\n"
+               "gemini-4-argon-low\tArgon (Low)\n"
+               "claude-opus-5-5-high\tOpus (High)\n"
+               "gemini-4-other-high\tOther (High)\n")
+        _, out, _ = self.catalogue()
+        self.assertEqual(
+            out, "agy\tgemini-4-other-high\tsubscription\nunscreened: 1\n")
+
+    def test_a_screen_record_naming_max_does_not_turn_the_aliases_on(self):
+        self.write("runs/t/run.log",
+                   "2026-11-16T10:00:00Z identity: max/claude-haiku-5-5 "
+                   "[unknown]\n")
+        code, out, _ = self.catalogue()
+        self.assertEqual((code, out), (0, "unscreened: 0\n"))
+
+    def test_an_agy_line_with_an_empty_id_is_skipped(self):
+        self.sources[self.AGY] = (0, "\tNo id\ngemini-9-high\tGemini 9\n")
+        _, out, _ = self.catalogue()
+        self.assertEqual(
+            out, "agy\tgemini-9-high\tsubscription\nunscreened: 1\n")
+
+    def test_a_corrupt_state_file_does_not_stop_it(self):
+        state = self.write("state.json", "{not json")
+        out, err = io.StringIO(), io.StringIO()
+        code = model_chain.main(
+            ["--chains", self.chains, "--state", state, "catalogue",
+             "--runs", self.runs, "--notes", self.notes],
+            stdout=out, stderr=err, clock=lambda: NOW,
+            environ={"DCFS_POOLS": self.pools},
+            catalogue_runner=self.runner)
+        self.assertEqual((code, out.getvalue(), err.getvalue()),
+                         (0, "unscreened: 0\n", ""))
+
+    def test_a_source_printing_invalid_utf8_is_read_not_fatal(self):
+        code, text = model_chain.run_command([
+            sys.executable, "-c",
+            "import sys; sys.stdout.buffer.write(b'a\\xffb')"])
+        self.assertEqual((code, text), (0, "a\ufffdb"))
+
+
+class ShippedExclusionsTest(unittest.TestCase):
+    def test_the_shipped_seed_lists_the_two_cloudflare_ids_with_reasons(self):
+        excluded = model_chain.read_exclusions(
+            [model_chain.config_seed(model_chain.EXCLUSIONS_NAME)])
+        self.assertEqual(
+            sorted(excluded),
+            ["cloudflare-workers-ai/@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+             "cloudflare-workers-ai/@cf/qwen/qwen2.5-coder-32b-instruct"])
+        self.assertTrue(all(reason.strip() for reason in excluded.values()))
+
 
 
 if __name__ == "__main__":
