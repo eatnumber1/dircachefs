@@ -1729,7 +1729,9 @@ sync point** (and the clean shutdown's) runs `syncfs` of the backing
 filesystems, `ClearDirty` if the dirty set may be non-empty, then the
 cache's durable point (below). The kernel's `FSYNC` and `FSYNCDIR` are
 **a file's sync points**: the backing fsync, then the cache's durable
-point, and no `syncfs`.
+point, and no `syncfs`. How soon a dirty row may drive the periodic sync
+point's `syncfs` is [a dirty row forces no write sooner than the kernel
+would](/docs/rules/design/dirty-row-no-sooner.md).
 
 `backing::SyncBacking`: `syncfs(2)` on every mount fd, each checked for the
 two known successes that made nothing durable (a filesystem that went
@@ -1924,33 +1926,39 @@ a backing change that did reach the disk). `BoundAtRequestEnd` and
 25.28d replaces this with a poison: the first failed fsync of the WAL
 discards the cache and ends the daemon.
 
-**A dirty row never makes dcfs force a write sooner than the kernel would
-do it itself.** The rule was put to russ with each kind of dirt named: "For
-a mutation that's the kernel's ordinary writeback; for a lazytime timestamp
-it's the expiry". russ answered on 2026-11-17: "yes agreed to that rule."
-A sync point's `syncfs` makes the backing filesystem write what it holds,
-at once. So for each kind of dirty row, the sync it drives waits until the
-kernel would write that state back by itself:
+**A dirty row never drives a sync point's `syncfs` before the kernel
+would write that state back by itself.** A `syncfs` makes the backing
+filesystem write what it holds, at once. The rule was put to russ with
+each kind of dirt named: "For a mutation that's the kernel's ordinary
+writeback; for a lazytime timestamp it's the expiry". russ answered on
+2026-11-17: "yes agreed to that rule."
 
+(Brooks's reading (b), messages 573 and 579, which russ's answer above
+agreed to; the items' wording is Church's:)
 - **A mutation's row** waits for the kernel's ordinary writeback of dirty
-  data and metadata (`vm.dirty_expire_centisecs`). russ, 2026-11-15:
-  "writing back dirty data every so often is part of its durability
-  promise". Today's `--sync_interval_sec` (5 s by default) runs sooner, and
-  breaks this rule. Plan step 26.39, amended by 26.48, removes the flag and
-  takes the period and the horizon from `vm.dirty_writeback_centisecs` and
-  `vm.dirty_expire_centisecs`. russ, 2026-11-15: "I agree to removing
-  sync_interval_sec. Make sure to set an inotify watch on
-  vm.dirty_writeback_centisecs and vm.dirty_expire_centisecs and update
-  the internal timer accordingly when it changes."
+  data (`vm.dirty_expire_centisecs`). When the backing writes its metadata
+  is the backing's own: ext4's journal commits every 5 s by default
+  (`JBD2_DEFAULT_MAX_COMMIT_AGE` in jbd2's header, Linux v6.8),
+  sooner than the data, and that is not dcfs forcing it. Today's
+  `--sync_interval_sec` (5 s by default) drives a `syncfs` sooner, and
+  breaks this rule; plan step 26.39 keeps the flag. Removing it, and
+  taking the period and the horizon from the kernel's settings, is row
+  F1062, which holds russ's words of 2026-11-15.
 - **An access time on a `lazytime` mount** (an `atime_only` row) waits for
   the dirtytime expiry (`dirtytime_expire_seconds`), which
   `DirCacheFS::SyncDue` keeps today ([Sync points](#sync-points)).
-- **A new kind of dirty row** says when the kernel would write its state
-  back, and waits that long before it may drive a `syncfs`.
+- **A new kind of dirty row** must say when the kernel would write its
+  state back, and drives no `syncfs` before then.
 
-Two syncs are not a dirty row forcing a write, and the rule does not cover
+Two syncs are not a dirty row driving a write, and the rule does not cover
 them. A client's own `FSYNC` or `FSYNCDIR` is one: the caller asked for it.
-The clean shutdown's sync is the other: it keeps dcfs's shutdown promise.
+The clean shutdown's sync is the other: dcfs promises that after a clean
+shutdown the backing holds every mutation it acknowledged and the cache
+records `clean_shutdown`, so the next start needs no recovery
+(`backing::FinishRun`).
+
+No check enforces the rule yet: row F1063 asks for a guest test on a
+simulated clock that counts the `syncfs` calls a dirty row drives.
 
 ### Why not `synchronous=FULL` everywhere
 
