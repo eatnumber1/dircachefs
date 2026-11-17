@@ -10,7 +10,7 @@ layout: bullet
 title: An error is worse than a cache miss
 index: code
 index_order: 35
-index_text: An error is worse for a caller than a cache miss: what dcfs cannot cache it serves uncached, with a warning; it fails a request only where the backing failed it or where success would let the cache later serve something wrong (russ, 2026-11-17: "errors are more harmful to callers than non-caching."; and on FSYNC: "failing an fsync if dcfs's cache fails to become durable is the correct choice.").
+index_text: An error is worse for a caller than a cache miss: what dcfs cannot cache it serves uncached, with a warning; it fails a request only where the backing failed it, where success would let the cache later serve something wrong, or where it has no correct answer to give, such as ESTALE or EINTR (russ, 2026-11-17: "errors are more harmful to callers than non-caching."; and on FSYNC: "failing an fsync if dcfs's cache fails to become durable is the correct choice.").
 ---
 
 **An error is worse for a caller than a cache miss.** russ, 2026-11-17,
@@ -34,7 +34,13 @@ if dcfs's cache fails to become durable is the correct choice."
   wherever the reply carries one (the attribute timeout, and on an entry
   reply the entry timeout too), and logs a WARNING, at most one such
   warning per minute for the whole daemon (one limit shared by every case).
-- dcfs fails a request only where the backing failed it, or where
-  answering success would let the cache later serve something wrong. A
-  failed durable point is the second kind, so it still fails an `FSYNC`
-  or `FSYNCDIR` with `EIO` ([sync points](/docs/rules/design/sync-points.md)).
+- dcfs fails a request only where the backing failed it, where answering
+  success would let the cache later serve something wrong, or where dcfs
+  has no correct answer to give. A failed durable point is the second
+  kind, so it still fails an `FSYNC` or `FSYNCDIR` with `EIO`
+  ([sync points](/docs/rules/design/sync-points.md)). A handle whose row
+  is gone gets `ESTALE`
+  ([identity match](/docs/rules/design/identity-match.md)), and a request
+  dcfs stopped gets `EINTR`
+  ([cancellation](/docs/rules/design/design-cancellation.md)): the third
+  kind.
