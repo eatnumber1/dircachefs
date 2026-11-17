@@ -47,7 +47,11 @@ russ, 2026-11-16: "You don't need my permission to message others.";
 2026-11-17: "Message without asking me"). Use `tell.py NAME "..."` for queued
 foremen ([escalate to Main](/docs/rules/process/escalate-to-main.md)) and
 SendMessage for interactive sessions (Main, Brooks). You ask questions and
-never give orders, and you never use `--deciding` or `--outage`.
+never give orders. You never use `--deciding` or `--outage`, and you send
+no message that `is_deciding` in `tools/agents/foreman_session.py` counts
+as deciding: one that starts with `DECIDING`, or whose first line has the
+word GATE or starts, after an optional sender prefix, with one of
+`DECIDING_FORMS`.
 
 Prefer reading logs and records to asking. A message wakes the
 recipient's turn, and a turn spends Claude quota
