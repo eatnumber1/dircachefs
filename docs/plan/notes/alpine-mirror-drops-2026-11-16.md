@@ -57,7 +57,9 @@ Two candidates fit what was logged:
   of `captures/idx-head.txt`). Bazel's repository cache never serves it (no
   sha256, `_fetch_index`). Nothing captured shows a stale index.
 
-I have no capture of main itself failing, and I did not read how the mirror
+Knuth and Main reported on 2026-11-16 that main `fd4308732` failed; that
+report is not captured. The captures show only the apk 404s, so I have no
+capture of main itself failing, and I did not read how the mirror
 orders its publishing, so I do not say it deletes an apk before it publishes
 the index naming the successor.
 
@@ -144,4 +146,22 @@ tree fails against a current index, record when the window opens and closes
 first (F896's fixture mirror, or a timestamped probe of one apk URL), then
 take 3a, the one that adds neither a lock nor a version in the tree, or 2.
 
-russ rules whether this changes his 2026-11-13 ruling.
+Correction (Main, 2026-11-16): option 3, our own copy of the pinned apks, does
+close the window; its cost is the lock and the stored binaries.
+
+My split of option 3 (Hoare): 3b costs the lock and the stored binaries, which
+russ excluded on 2026-10-07 and 2026-11-13. 3a is no lock by the text above;
+it costs a fall-back path and per-machine storage, closes the window only on
+a machine that already holds the apk, and whether it breaks the 2026-11-13
+ruling is russ's call.
+
+## russ's ruling (2026-11-16)
+
+russ chose option 1: "Leave it (Hoare's rec)". Main's relay of the ruling
+(2026-11-16, not russ's words): keep his rulings, measure first how long the
+windows last, then revisit. The measurement is row F1027.
+
+Mine, not the ruling's words: this keeps russ's 2026-10-07 and 2026-11-13
+rulings, so if a window opens on a current tree, main is red for its length;
+the report that main `fd4308732` failed (Knuth and Main, 2026-11-16) is
+uncaptured. The probe in F1027 is a timestamped probe of the pinned apk URLs.
