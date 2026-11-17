@@ -1804,45 +1804,54 @@ class CommentRulesTest(unittest.TestCase):
     def assert_one_citation_problem(self, problems, path):
         self.assertEqual(1, len(problems), problems)
         self.assertIn(
-            "%s: has 1 line(s) with a kernel citation without a line number "
-            "or a path on a developer's machine, 0 known" % path,
+            "%s: has 1 line(s) with a kernel citation by line or a path on "
+            "a developer's machine, 0 known" % path,
             problems[0])
 
-    def test_a_kernel_citation_without_line_is_reported_in_every_file_type(
-            self):
+    def test_a_kernel_citation_by_line_is_reported_in_every_file_type(self):
         files = {
-            "docs/a.md": "See fs/ext4/namei.c for details.\n",
-            "dcfs/a.c": "/* fs/ext4/namei.c */\n",
-            "dcfs/a.cc": "// fs/ext4/namei.c\n",
-            "dcfs/a.h": "// fs/ext4/namei.c\n",
-            "tools/a.py": "# fs/ext4/namei.c\n",
-            "tools/a.sh": "# fs/ext4/namei.c\n",
-            "tools/a.bzl": "# fs/ext4/namei.c\n",
-            "tools/BUILD.bazel": "# fs/ext4/namei.c\n",
-            "formal/BUILD": "# fs/ext4/namei.c\n",
+            "docs/a.md": "See fs/ext4/namei.c:1768 for details.\n",
+            "dcfs/a.c": "/* fs/ext4/namei.c:1768 */\n",
+            "dcfs/a.cc": "// fs/ext4/namei.c:1768\n",
+            "dcfs/a.h": "// fs/ext4/namei.c:1768\n",
+            "tools/a.py": "# fs/ext4/namei.c:1768\n",
+            "tools/a.sh": "# fs/ext4/namei.c:1768\n",
+            "tools/a.bzl": "# fs/ext4/namei.c:1768\n",
+            "tools/BUILD.bazel": "# fs/ext4/namei.c:1768\n",
+            "formal/BUILD": "# fs/ext4/namei.c:1768\n",
         }
         for path, text in files.items():
             with self.subTest(path=path):
                 self.assert_one_citation_problem(
                     self.citation_problems({path: text}), path)
 
-    def test_kernel_citation_with_line_number_and_range_are_clean(self):
+    def test_a_kernel_line_range_is_reported(self):
+        for text in ("See fs/ext4/namei.c:1768-1790.\n",
+                     "fs/ext4/namei.c:1768 (Linux v6.18.59, `ext4_rename`)\n"):
+            with self.subTest(text=text):
+                self.assert_one_citation_problem(
+                    self.citation_problems({"docs/a.md": text}), "docs/a.md")
+
+    def test_a_kernel_citation_by_symbol_or_a_bare_path_is_clean(self):
+        # russ, 2026-11-16: "It is kernel-version + file:function."
         self.assertEqual([], self.citation_problems({
             "docs/a.md": (
-                "See fs/ext4/namei.c:1768 and fs/ext4/namei.c:1768-1790.\n"),
+                "fs/ext4/super.c:ext4_sync_fs (Linux v6.18), and the rest of\n"
+                "fs/ext4/namei.c.\n"),
             "dcfs/a.cc": (
-                "// fs/ext4/namei.c:1768\n// fs/ext4/namei.c:1768-1790\n"),
+                "// fs/ext4/namei.c:ext4_rename (Linux v6.18.59)\n"
+                "// fs/ext4/namei.c\n"),
         }))
 
     def test_kernel_path_in_a_string_is_clean(self):
         self.assertEqual([], self.citation_problems({
-            "tools/a.py": 'path = "fs/ext4/namei.c"\n',
-            "dcfs/a.cc": 'const char* path = "fs/ext4/namei.c";\n',
+            "tools/a.py": 'path = "fs/ext4/namei.c:12"\n',
+            "dcfs/a.cc": 'const char* path = "fs/ext4/namei.c:12";\n',
         }))
 
     def test_kernel_path_inside_fenced_block_in_markdown_is_clean(self):
         self.assertEqual([], self.citation_problems({
-            "docs/a.md": "```\nfs/ext4/namei.c\n```\n",
+            "docs/a.md": "```\nfs/ext4/namei.c:12\n```\n",
         }))
 
     def test_host_paths_cited_into_the_kernel_tree_are_reported(self):
@@ -1869,7 +1878,8 @@ class CommentRulesTest(unittest.TestCase):
 
     def test_libfuse_lib_and_our_tools_paths_are_not_kernel_paths(self):
         self.assertEqual([], self.citation_problems({
-            "docs/a.md": "lib/fuse_lowlevel.c tools/lib/bpf/libbpf.c\n"}))
+            "docs/a.md":
+                "lib/fuse_lowlevel.c:12 tools/lib/bpf/libbpf.c:12\n"}))
 
     def test_a_host_path_on_the_line_of_a_kernel_path_is_reported(self):
         self.assert_one_citation_problem(
@@ -1894,23 +1904,24 @@ class CommentRulesTest(unittest.TestCase):
         for path in ("dcfs/mod.c", "dcfs/our.c"):
             with self.subTest(path=path):
                 self.assert_one_citation_problem(
-                    self.citation_problems({path: "/* fs/ext4/namei.c */\n"}),
+                    self.citation_problems(
+                        {path: "/* fs/ext4/namei.c:12 */\n"}),
                     path)
 
     def test_python_docstrings_are_read(self):
-        text = ('"""Module for fs/ext4/namei.c."""\n\n\n'
-                'def f():\n    """Calls\n    fs/ext4/namei.c:12 and\n'
-                '    mm/filemap.c."""\n')
-        # Line 1 and line 7 lack a line number; line 6 has one.
+        text = ('"""Module for fs/ext4/namei.c:3."""\n\n\n'
+                'def f():\n    """Calls\n    fs/ext4/namei.c and\n'
+                '    mm/filemap.c:9."""\n')
+        # Line 1 and line 7 cite a line; line 6 does not.
         problems = self.citation_problems({"tools/a.py": text})
         self.assertEqual(1, len(problems), problems)
         self.assertIn("has 2 line(s)", problems[0])
 
     def test_tla_comments_are_read(self):
         text = ("---- MODULE m ----\n"
-                "\\* see kernel/pid_namespace.c here\n"
-                "(* and fs/fuse/dev.c\n   in a block *)\n"
-                "x == \"fs/ext4/namei.c\"\n")
+                "\\* see kernel/pid_namespace.c:3 here\n"
+                "(* and fs/fuse/dev.c:9\n   in a block *)\n"
+                "x == \"fs/ext4/namei.c:1\"\n")
         problems = self.citation_problems({"formal/m.tla": text})
         self.assertEqual(1, len(problems), problems)
         self.assertIn("has 2 line(s)", problems[0])
@@ -1921,8 +1932,8 @@ class CommentRulesTest(unittest.TestCase):
         self.assertEqual([], self.citation_problems({
             "docs/design.md": (
                 "<!-- Generated by //tools:rules_gen from docs/rules/ -->\n"
-                "fs/ext4/namei.c\n"),
-            "dcfs/up.c": "/* fs/ext4/namei.c */\n",
+                "fs/ext4/namei.c:12\n"),
+            "dcfs/up.c": "/* fs/ext4/namei.c:12 */\n",
         }))
 
     def test_kernel_citation_reads_our_own_files_under_third_party(self):
@@ -1933,21 +1944,21 @@ class CommentRulesTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assert_one_citation_problem(
                     self.citation_problems({path: (
-                        "fs/ext4/namei.c\n" if path.endswith(".md")
-                        else "# fs/ext4/namei.c\n")}), path)
+                        "fs/ext4/namei.c:12\n" if path.endswith(".md")
+                        else "# fs/ext4/namei.c:12\n")}), path)
 
     def test_kernel_citation_reads_plan_notes_and_audits(self):
         for path in ("docs/plan/notes/n.md", "docs/plan/audits/a.md"):
             with self.subTest(path=path):
                 self.assert_one_citation_problem(
-                    self.citation_problems({path: "fs/ext4/namei.c\n"}),
+                    self.citation_problems({path: "fs/ext4/namei.c:12\n"}),
                     path)
 
     def test_a_kernel_citation_in_a_file_that_is_not_utf8_is_reported(self):
         write(self.root, "tools/repo_shape_kernel_citations.txt", "# known\n")
         os.makedirs(os.path.join(self.root, "docs"))
         with open(os.path.join(self.root, "docs/a.md"), "wb") as f:
-            f.write(b"fs/ext4/namei.c \xff\n")
+            f.write(b"fs/ext4/namei.c:12 \xff\n")
         self.assert_one_citation_problem(
             repo_shape.kernel_citation_form(self.root, tracked=["docs/a.md"]),
             "docs/a.md")
@@ -1963,26 +1974,27 @@ class CommentRulesTest(unittest.TestCase):
                           "include/asm-generic/io.h"):
             with self.subTest(path_text=path_text):
                 self.assert_one_citation_problem(
-                    self.citation_problems({"docs/a.md": path_text + "\n"}),
+                    self.citation_problems(
+                        {"docs/a.md": path_text + ":12\n"}),
                     "docs/a.md")
 
     def test_non_kernel_paths_are_clean(self):
         self.assertEqual([], self.citation_problems({
-            "docs/a.md": "dcfs/fs/x.h tools/lib/x.h\n",
-            "dcfs/a.cc": "// dcfs/fs/x.h tools/lib/x.h\n",
+            "docs/a.md": "dcfs/fs/x.h:12 tools/lib/x.h:12\n",
+            "dcfs/a.cc": "// dcfs/fs/x.h:12 tools/lib/x.h:12\n",
         }))
 
     def test_a_listed_kernel_citation_is_accepted_stale_and_above_reported(
             self):
-        files = {"dcfs/a.cc": "// fs/ext4/namei.c\n// mm/filemap.c\n"}
+        files = {"dcfs/a.cc": "// fs/ext4/namei.c:1\n// mm/filemap.c:2\n"}
         self.assertEqual([], self.citation_problems(files, "dcfs/a.cc 2\n"))
         problems = self.citation_problems(files, "dcfs/a.cc 1\n")
         self.assertIn(
-            "has 2 line(s) with a kernel citation without a line number or a "
-            "path on a developer's machine, 1 known",
+            "has 2 line(s) with a kernel citation by line or a path on a "
+            "developer's machine, 1 known",
             problems[0])
         problems = self.citation_problems(
-            {"dcfs/a.cc": "// fs/ext4/namei.c\n"}, "dcfs/a.cc 2\n")
+            {"dcfs/a.cc": "// fs/ext4/namei.c:1\n"}, "dcfs/a.cc 2\n")
         self.assertIn("lists 2 for dcfs/a.cc, which has 1", problems[0])
 
     def block_problems(self, files, allow=""):
@@ -4207,16 +4219,16 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
             "see docs/rules/style/ascii-only.md"]),
                          (code, out.splitlines()))
 
-    def test_a_new_kernel_citation_without_line_fails(self):
+    def test_a_new_kernel_citation_by_line_fails(self):
         write(self.root, "dcfs/a.cc",
-              "// SPDX-License-Identifier: MIT\n// fs/ext4/namei.c\n")
+              "// SPDX-License-Identifier: MIT\n// fs/ext4/namei.c:1768\n")
         code, out = self.run_cli()
         self.assertEqual((1, [
-            "dcfs/a.cc: has 1 line(s) with a kernel citation without a line "
-            "number or a path on a developer's machine, 0 known "
+            "dcfs/a.cc: has 1 line(s) with a kernel citation by line or a "
+            "path on a developer's machine, 0 known "
             "(the list tools/repo_shape_kernel_citations.txt does not grow); "
-            "fix: cite path:line and the kernel version (Linux vX.Y.Z, symbol) "
-            "as the rule says; never a host path; "
+            "fix: cite path:symbol and the kernel version (Linux vX.Y.Z), "
+            "no line; never a host path; "
             "see docs/rules/style/kernel-citation-form.md"]),
                          (code, out.splitlines()))
 
@@ -5316,7 +5328,7 @@ MUTATIONS = {
     "ascii_only": lambda root: write(
         root, "dcfs/ascii.cc", "// \u2014\n"),
     "kernel_citation_form": lambda root: write(
-        root, "dcfs/cite.cc", "// fs/ext4/namei.c\n"),
+        root, "dcfs/cite.cc", "// fs/ext4/namei.c:1768\n"),
     "explicit_test_tier": lambda root: write(
         root, "tools/BUILD.bazel", 'sh_test(name = "a", size = "small")\n'),
     "python_frozen": lambda root: write(
