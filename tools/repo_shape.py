@@ -119,15 +119,13 @@ Each function takes the root of a source tree and returns a list of problems
   include/asm-generic, or Documentation/*.rst) in prose, in a comment, in
   a Python docstring or in a TLA+ comment (a nested one ends at the first
   `*)`) is not followed by a `:line` or a range, and a path on a
-  developer's machine into the kernel tree is never a citation, as
-  docs/rules/style/kernel-citation-form.md says, except those counted in
-  tools/repo_shape_kernel_citations.txt, a list that only shrinks. A line
-  citation whose next version, on its line or the next and before the next
-  kernel path, is `QEMU vX.Y` is QEMU's (QEMU has block/ and net/ too)
-  and passes, and a review or a report (KERNEL_LINE_EXEMPT) keeps its
-  lines. lib/ and tools/ are not kernel paths on purpose: they are
-  libfuse's lib/ and this repository's tools/. It does not check the
-  symbol or the kernel version; a reviewer does;
+  developer's machine into the kernel tree is never a citation, except
+  those counted in tools/repo_shape_kernel_citations.txt, a list that only
+  shrinks; docs/rules/style/kernel-citation-form.md says which line
+  citations pass (QEMU's, a review's and a report's). lib/ and tools/ are
+  not kernel paths on purpose: they are libfuse's lib/ and this
+  repository's tools/. It does not check the symbol or the kernel version;
+  a reviewer does;
 - explicit_test_tier: every test target of a BUILD file, and every named
   test call in a .bzl file, sets a size and a timeout explicitly
   (docs/rules/style/test-tiers.md; Bazel fills a missing timeout from the
@@ -2068,8 +2066,14 @@ KERNEL_SUBTREES = (r"(?:fs|mm|kernel|include/linux|include/uapi|net|ipc|"
 KERNEL_PATH_RE = re.compile(
     r"(?<![\w/.-])(?:" + KERNEL_SUBTREES + r"/[A-Za-z0-9_./+-]*[A-Za-z0-9_]"
     r"\.[ch]|Documentation/[A-Za-z0-9_./+-]*[A-Za-z0-9_]\.rst)\b")
-CITATION_RE = re.compile(r"[\w./-]+\.[a-z]+:\d+|(?:" +
-                         KERNEL_PATH_RE.pattern + r"):[A-Za-z_]")
+# A path of any tree with a line: the line half of CITATION_RE.
+PATH_LINE = r"[\w./-]+\.[a-z]+:\d+"
+PATH_LINE_RE = re.compile(PATH_LINE)
+CITATION_RE = re.compile(PATH_LINE + r"|(?:" + KERNEL_PATH_RE.pattern +
+                         r"):[A-Za-z_]")
+# The kernel subtrees QEMU's tree has too (QEMU v11.0.3): a line citation
+# of one of them may be QEMU's.
+QEMU_SHARED_RE = re.compile(r"(?:block|net|crypto|include/net)/")
 # Where a developer keeps the kernel tree: `linux` as a whole path segment.
 HOST_ROOT = (r"(?:(?:~|\$HOME|/home/[a-z0-9_-]+)/(?:[\w.-]+/)*linux|"
              r"/usr/src/linux)(?:-[0-9][\w.]*)?(?![\w.-])")
@@ -2262,9 +2266,10 @@ def citation_files(root, tracked):
 def citation_problem_line(line, after="", report=False):
     """Whether `line` holds a kernel path with a line number (or a range), or
     a path on a developer's machine cited into the kernel tree. A line
-    citation is QEMU's, and allowed, when the first version after it, on
-    its line or in `after` (the next line) and before the next kernel
-    path, is written `QEMU vX.Y`. A `report` (a review or a report,
+    citation of a path QEMU's tree also has (QEMU_SHARED_RE) is QEMU's, and
+    allowed, when the first version after it, on its line or in `after`
+    (the next line) and before the next kernel path or line citation, is
+    written `QEMU vX.Y.Z`. A `report` (a review or a report,
     KERNEL_LINE_EXEMPT) keeps its lines (docs/rules/style/cite-by-symbol.md
     item 3)."""
     if HOST_CITATION_RE.search(line):
@@ -2276,11 +2281,14 @@ def citation_problem_line(line, after="", report=False):
         if not report and LINE_NUMBER_RE.match(line, match.end()):
             rest = line[match.end():] + " " + after
             # A version names the citation it follows, not one before it.
-            following = KERNEL_PATH_RE.search(rest)
-            if following:
-                rest = rest[:following.start()]
+            ends = [found.start() for found in (KERNEL_PATH_RE.search(rest),
+                                                PATH_LINE_RE.search(rest))
+                    if found]
+            if ends:
+                rest = rest[:min(ends)]
             version = PIN_VERSION_RE.search(rest)
-            if not (version and version.group(1)):
+            if not (version and version.group(1) and
+                    QEMU_SHARED_RE.match(match.group(0))):
                 return True
     return False
 
@@ -2380,7 +2388,7 @@ def kernel_citation_form(root, tracked=None):
         "machine",
         "cite path:symbol and the kernel version (Linux vX.Y.Z), no line; "
         "never a host path; a QEMU line citation is followed by its "
-        "version, written QEMU vX.Y",
+        "version, written QEMU vX.Y.Z",
         lambda path: "docs/rules/style/kernel-citation-form.md", root)
 
 

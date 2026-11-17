@@ -976,12 +976,12 @@ benchmark harness must therefore load the `xfs` module before writing
      `blkreplay_co_pdiscard`, `blkreplay_co_flush` at
      `block/blkreplay.c:74-129`, QEMU `v11.0.3`), queues
      `REPLAY_ASYNC_EVENT_BLOCK` via `block_request_create` ->
-     `replay_block_event` (`block/blkreplay.c:62-72`,
-     `replay/replay-events.c:156-163`, QEMU `v11.0.3`), and yields the
+     `replay_block_event` (`block/blkreplay.c:62-72`, QEMU `v11.0.3`, and
+     `replay/replay-events.c:156-163`), and yields the
      coroutine until `replay_save_events` (in `rr=record`) or
      `replay_read_events` (in `rr=replay`) wakes `blkreplay_bh_cb`
-     (`block/blkreplay.c:54-60`, `replay/replay-events.c:200-210, 272-287`,
-     QEMU `v11.0.3`).
+     (`block/blkreplay.c:54-60`, QEMU `v11.0.3`, and
+     `replay/replay-events.c:200-210, 272-287`).
    - During `rr=record`, the instruction count written into `rrfile` before
      each `REPLAY_ASYNC_EVENT_BLOCK` (`replay_checkpoint` and
      `replay_async_events` at `replay/replay.c:274-316`, QEMU `v11.0.3`) is
