@@ -1,0 +1,3 @@
+2026-10-24	25.127	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	naming		tools/agents/foreman.py:2899	module-level finish shares a name with run_foreman's nested finish	no	open
+2026-10-24	25.127	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	docs		tools/agents/README.md:921	a crash writes no summary either	no	open
+2026-10-24	25.127	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other		tools/agents/foreman.py:2449	summary.md path rebuilt	no	open

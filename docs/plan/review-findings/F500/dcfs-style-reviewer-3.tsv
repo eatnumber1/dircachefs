@@ -1,0 +1,1 @@
+2026-11-05	F500	3	dcfs-style-reviewer/yubaba-qwen3.8-27b/medium	should	docs	followups file	docs/plan/followups.tsv:435	F500 row still open though everything it promises merged in 01144672; close it with the merge hash	could	fixed 3038cf82

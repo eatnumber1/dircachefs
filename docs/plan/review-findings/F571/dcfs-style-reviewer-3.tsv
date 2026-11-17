@@ -1,0 +1,1 @@
+2026-11-06	F571	3	dcfs-style-reviewer/gpt-6.1-sol/high	should	docs	style/no-step-numbers-in-comments	docs/rules/style/no-step-numbers-in-comments.md:16	the docstring ban contradicted python-modules, which has a module docstring name its plan step (81 of 227 Python files do); the widening to docstrings is withdrawn, the sub-step forms stay	no	fixed 15852e5a

@@ -1,0 +1,1 @@
+2026-11-06	F577	1	foreman-correctness/gemini-4-argon/high	nit	comment-accuracy		tools/agents/slice_score.py:41	ALPHA comment cites two-sided intervals but the bar note uses one-sided 95% bounds; the bounds themselves were two-sided	no	fixed d9f0a96fa

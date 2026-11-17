@@ -1989,34 +1989,34 @@ the reasons the carries were refused. So far `judge` and `show` use this
 rule; land's regate (the re-check land does itself) still carries by
 patch-id until slice 2 moves it onto the same rule.
 
-A commit after the review makes a new tree, which has no record: the
-verdict is void, as the pre-merge record is. A rebase onto a moved main
-makes a new tree too, but one nobody needs to read again when it keeps the
-patch: `record --commit NEW --rebased-from OLD` carries every record of
-OLD's tree to NEW's, each marked `rebased_from: OLD`, when OLD's tree may
-merge and the change of NEW over its merge base with `--main` is the
-change of OLD over its own, as `git patch-id --verbatim` of the two diffs
-says (git-patch-id(1): the ID of a patch, with line numbers ignored and no
-whitespace stripped, since indentation is code in Python, YAML and
-Makefiles). The ledger `docs/plan/review-findings.tsv` is left out of the
-patch-id (the follow-ups are no ledger since F853: one file per row, so a row
-a branch adds is a new file, whose patch-id no move of main changes), because a
-rebase onto a moved main changes the context lines of the rows a branch adds
-to it (F573); it is compared as rows, as bytes split on newlines: the
-same rows added in the same order (their position is ignored), and no row
-removed or changed on either side, else the carry is refused. A step that
-closes a row (edits its status) is therefore never carried, and neither is a
-ledger diff with a mode change, a new or deleted file or a missing-newline
-marker (a ledger with NUL bytes is compared as bytes, like any other). A
-branch that only adds rows has no patch-id and is carried on its rows
-alone; a patch-id git cannot give is no answer. A
-rebase that had to change the patch outside the ledgers (a conflict
-resolved, a line re-indented) is refused, and the new tree needs a review. Every
-carried record is checked against NEW's records before any is written, so a
-carry refused at one record (NEW holds its role and round with another
-verdict) writes none. land and merge_lane check the patch and OLD's
-verdicts again when they judge, in the lane, which keeps OLD after the
-rebase.
+A commit after the review makes a new tree, which has no record: the verdict is
+void, as the pre-merge record is. A rebase onto a moved main makes a new tree
+too, but one nobody needs to read again when it keeps the patch:
+`record --commit NEW --rebased-from OLD` carries every record of OLD's tree to
+NEW's, each marked `rebased_from: OLD`, when OLD's tree may merge and the change
+of NEW over its merge base with `--main` is the change of OLD over its own, as
+`git patch-id --verbatim` of the two diffs says (git-patch-id(1): the ID of a
+patch, with line numbers ignored and no whitespace stripped, since indentation
+is code in Python, YAML and Makefiles). A ledger, `LEDGERS` (its one entry is
+still `docs/plan/review-findings.tsv`, a file F854 removed: the next slice drops
+the entry), is left out of the patch-id because a rebase onto a moved main
+changes the context lines of the rows a branch adds to it (F573). The follow-ups
+(F853) and the review findings (F854) are no ledger now: one file per row or
+review, so what a branch adds is a new file, whose patch-id no move of main
+changes, and the next slice retires this comparison. A ledger is compared as
+rows, as bytes split on newlines: the same rows added in the same order (their
+position is ignored), and no row removed or changed on either side, else the
+carry is refused. A step that closes a row (edits its status) is therefore never
+carried, and neither is a ledger diff with a mode change, a new or deleted file
+or a missing-newline marker (a ledger with NUL bytes is compared as bytes, like
+any other). A branch that only adds rows has no patch-id and is carried on its
+rows alone; a patch-id git cannot give is no answer. A rebase that had to change
+the patch outside the ledgers (a conflict resolved, a line re-indented) is
+refused, and the new tree needs a review. Every carried record is checked
+against NEW's records before any is written, so a carry refused at one record
+(NEW holds its role and round with another verdict) writes none. land and
+merge_lane check the patch and OLD's verdicts again when they judge, in the
+lane, which keeps OLD after the rebase.
 
 **Who records, and why a tool.** The foreman (or the orchestrator) that ran
 the round, right after the reviewer's report, with the commit id the review
@@ -3220,7 +3220,7 @@ liveness, merged and CI.
   current. `cost_model.py price` lists it as `paid:deepseek` with the dollars
   left, at the exchange rate of the first credit pool that has a period;
   jobs on `deepseek/*` draw that pool (`cost_data.pool_label`).
-- **Findings** counts the open rows of `docs/plan/review-findings.tsv`: an
+- **Findings** counts the open rows of `docs/plan/review-findings/`: an
   empty outcome, or one that begins with the word `open`; by severity, and by
   step and severity. Rows with severity `none` are clean reviews.
 - **Ledger anomalies** are rows of the dispatch ledger whose
@@ -3366,7 +3366,7 @@ panel; `docs/plan/questions.tsv` still feeds "Waiting on russ".
 The tests are `//tools/agents:dashboard_test`, over fixtures with an injected
 clock, command runner and fake `/proc` (the page is compared with
 `testdata/dashboard_golden.html`), and `//tools/agents:dashboard_docs_test`,
-which parses the real README, `questions.tsv` and `review-findings.tsv`.
+which parses the real README, `questions.tsv` and `review-findings/`.
 
 ## foreman
 
@@ -4732,12 +4732,27 @@ The tests are `//tools/agents:foreman_test`.
 
 ## review_findings
 
-Maintains the review findings ledger (`docs/plan/review-findings.tsv`) and
-provides summary counts across review sessions. `add` writes in the checkout
-it runs in (the step's lane; commit the ledger on the step's branch) and
-refuses the main checkout, so no tool dirties it (`merge_lane` needs a clean
-main). `add`, `summary` and `checks-owed` each take `--repo DIR`; without it
-`summary` and `checks-owed` read the main checkout's ledger.
+Maintains the review findings ledger and provides summary counts across review
+sessions. The ledger is one file per review (F854):
+`docs/plan/review-findings/<step>/<role>-<round>.tsv`, where `<role>` is the
+reviewer column up to its first `/` and `<round>` the round; the rows have the
+ledger's eleven columns and no header. Two reviewers of one role in one round
+get a suffix (`dcfs-reviewer-1-SUFFIX.tsv`): `migrate` gave the old rows the
+reviewer field after the role (model and effort), slugged (two that slug alike
+get `-x` after it), and `add --suffix SUFFIX` takes a name that starts with a
+letter or digit, then `[A-Za-z0-9._-]`, and refuses any other. `add` writes the
+review's file in the checkout it runs in (the step's lane; commit it on the
+step's branch), once: a review already recorded is an error, and the next round
+is the next file. It refuses the main checkout, so no tool dirties it
+(`merge_lane` needs a clean main). `add`, `summary` and `checks-owed` each take
+`--repo DIR`; without it `summary` and `checks-owed` read the main checkout's
+ledger. A row in a file that is not its (step, role, round), or with another
+field count, is an error that names the file. `land` refuses a branch that
+deletes a review file of `origin/main` and one that brings back the single
+`review-findings.tsv`, and says how a branch from before the split moves onto
+main: `git rm` the old file where the rebase stops, then `add` its own new rows.
+`migrate` split that file into the reviews once (F854); it refuses where the
+reviews directory is in use.
 
 Usage:
 
@@ -4750,6 +4765,9 @@ python3 -I tools/agents/review_findings.py summary
 
 # List the step, file and summary of every row with mechanizable=could
 python3 -I tools/agents/review_findings.py checks-owed
+
+# Split the single review-findings.tsv into one file per review
+python3 -I tools/agents/review_findings.py migrate
 ```
 
 Or via Bazel:
@@ -4802,7 +4820,7 @@ The tests are `//tools/agents:review_findings_test`.
 ## harness_report
 
 Generates a Markdown report of harness measurements from
-`docs/plan/review-findings.tsv` and the dispatch ledger in the dashboard
+`docs/plan/review-findings/` and the dispatch ledger in the dashboard
 directory:
 - First-review acceptance rate and review rounds per step (by agent type,
   by model, by brief shape and by slice size).
@@ -4929,7 +4947,7 @@ weekly percent) or `unpooled` (free or local).
   revisions) and counts the rows that recorded none as
   `fix_rounds_unmeasured`.
 - Reviewers' outcomes: `findings` by severity and `fixed`, the findings whose
-  outcome says fixed (`dashboard.outcome_kind`), from `review-findings.tsv`. A
+  outcome says fixed (`dashboard.outcome_kind`), from `review-findings/`. A
   finding is the reviewer's by the model its reviewer column names, so it may
   stand in a cell with no job (the reviewer ran as a subagent, or under an
   alias).
@@ -6305,34 +6323,32 @@ mutant under `C`, or empty for a clean unit. The narrow map's lines are
 
 Relative paths are taken from the directory `bazel run` was called in.
 
-Each unit is exported with `git archive` from the top of `--repo`'s
-checkout (`--repo` defaults to the checkout `bazel run` started in) into a
-fresh directory `TREES/TAG-UNIT-XXXXXXXX`. `--trees` defaults to
-`~/.cache/dcfs/screen-trees`. It must lie outside `RUNS`, also through a
-link, where one directory up from a tree would hold its twin's answer, and
-the driver refuses one that does not. The lane sandbox mounts an empty
-tmpfs over HOME and `/tmp` and binds only the lane, the run's output and
-its listed HOME directories, so a worker in it does not see the default
-TREES at all. A `--trees` outside HOME and `/tmp`, or a run with no lane
-sandbox, shows the worker every tree; there the random name keeps a twin
-from finding its tree by name, and the outside-lane audit catches a read of
-it (F819). A crashed run's tree is removed once its unit is claimed again,
-after its `RUNS/TAG/UNIT` has been removed by hand. So a tag names one
-`RUNS` for one `TREES`: two drivers of one tag on two `RUNS` would each
-claim the unit and remove each other's live tree.
-The unit's mutant is applied first, in a scratch object directory with the
-source's objects as an alternate. The tree is committed as a repository of
-one commit, with TIP's message and author and no parent, and foreman
-reviews it as its lane.
-So a screen holds no lane, moves no checkout and writes nothing into the
-source. Review rows go on the step's own branch, so the rows that BASE..TIP
-adds name the change's own findings. The review ledger keeps only its
-header, in the commit too, and the diff leaves the ledger out. The diff from
-merge-base(BASE, TIP), the commit list and the messages are in the tree's
-`.screen/`. The tree is removed when the unit ends, or when its snapshot
-fails. Only then is
-`RUNS/TAG/UNIT/snapshot.txt` written, with the commits the tree was built
-from and its patch.
+Each unit is exported with `git archive` from the top of `--repo`'s checkout
+(`--repo` defaults to the checkout `bazel run` started in) into a fresh
+directory `TREES/TAG-UNIT-XXXXXXXX`. `--trees` defaults to
+`~/.cache/dcfs/screen-trees`. It must lie outside `RUNS`, also through a link,
+where one directory up from a tree would hold its twin's answer, and the driver
+refuses one that does not. The lane sandbox mounts an empty tmpfs over HOME and
+`/tmp` and binds only the lane, the run's output and its listed HOME
+directories, so a worker in it does not see the default TREES at all. A
+`--trees` outside HOME and `/tmp`, or a run with no lane sandbox, shows the
+worker every tree; there the random name keeps a twin from finding its tree by
+name, and the outside-lane audit catches a read of it (F819). A crashed run's
+tree is removed once its unit is claimed again, after its `RUNS/TAG/UNIT` has
+been removed by hand. So a tag names one `RUNS` for one `TREES`: two drivers of
+one tag on two `RUNS` would each claim the unit and remove each other's live
+tree. The unit's mutant is applied first, in a scratch object directory with the
+source's objects as an alternate. The tree is committed as a repository of one
+commit, with TIP's message and author and no parent, and foreman reviews it as
+its lane. So a screen holds no lane, moves no checkout and writes nothing into
+the source. Review rows go on the step's own branch, so the rows that BASE..TIP
+adds name the change's own findings. The review ledger
+(docs/plan/review-findings/, or the single docs/plan/review-findings.tsv of
+before F854) is removed, in the tree and in the commit, and the diff leaves it
+out. The diff from merge-base(BASE, TIP), the commit list and the messages are
+in the tree's `.screen/`. The tree is removed when the unit ends, or when its
+snapshot fails. Only then is `RUNS/TAG/UNIT/snapshot.txt` written, with the
+commits the tree was built from and its patch.
 
 A unit is claimed by creating its directory, so several drivers can share
 one queue, and a directory that exists is never taken again.

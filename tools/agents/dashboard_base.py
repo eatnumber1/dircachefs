@@ -84,10 +84,8 @@ def parse_tsv(text, name, required, on_bad_row=None):
 
 
 def parse_findings(text, on_bad_row=None):
-    if text.split("\n", 1)[0] + "\n" != review_findings.TSV_HEADER:
-        raise ValueError("review-findings.tsv: unexpected header")
-    return parse_tsv(text, "review-findings.tsv",
-                     review_findings.TSV_HEADER.split(),
+    return parse_tsv(text, "review findings",
+                     review_findings.COLUMNS,
                      on_bad_row=on_bad_row)
 
 

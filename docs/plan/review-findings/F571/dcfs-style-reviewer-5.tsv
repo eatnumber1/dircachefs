@@ -1,0 +1,1 @@
+2026-11-06	F571	5	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	style/cite-by-symbol	docs/rules/style/no-step-numbers-in-comments.md:28	the rule cited review-findings line numbers, which move; the findings are now named by step and file	could	fixed 7c710085

@@ -642,7 +642,7 @@ Short, because it is largely infrastructure.
 Source: [`docs/plan/process.md`](plan/process.md), "A step, start to finish",
 step 5; [`.claude/agents/`](../.claude/agents/);
 `tools/agents/review_findings.py`;
-[`docs/plan/review-findings.tsv`](plan/review-findings.tsv).
+[`docs/plan/review-findings/`](plan/review-findings/).
 
 **What happens to every step.**
 
@@ -670,19 +670,21 @@ step 5; [`.claude/agents/`](../.claude/agents/);
 5. Every gate a step adds must carry a self-check with a known-bad fixture; a
    gate without one is itself a review finding.
 
-**The ledger.** `docs/plan/review-findings.tsv` records one row per finding
-with its date, step, round, reviewer, severity (`blocker`, `should`, `nit`,
-`none`), category, rule violated, file, summary, whether it could be
-mechanized (`checked`, `could`, `no`), and outcome.
-`tools/agents/review_findings.py` maintains it (`add` appends findings from a
-block on stdin, `summary` prints statistics) and has a unit test. The
-committed file is counted here; the main checkout's working copy may be ahead
-of it. It is young: all
-183 rows are from 2026-10-17 and 2026-10-18. 176 are findings, from six
-steps (25.34 with 77, 22.5 with 40, 25.28b with 23, 17.6 with 16, 12.24 with
-10, 17.2e with 10); the other 7 are clean-review rows (severity `none`: four
-`agents`, one each for 12.24, 25.33 and 25.33b). Treat the percentages below
-as indications.
+**The ledger.** `docs/plan/review-findings/` records one row per finding,
+one file per review (`<step>/<role>-<round>.tsv`), with its date, step,
+round, reviewer, severity (`blocker`, `should`, `nit`, `none`), category,
+rule violated, file, summary, whether it could be mechanized (`checked`,
+`could`, `no`), and outcome.
+`tools/agents/review_findings.py` maintains it (`add` writes one review's
+file from a block on stdin, `summary` prints statistics) and has a unit
+test. The counts below are of the 183 rows of `docs/plan/review-findings.tsv` at
+commit 44f56f660 (before F854 split it; 25 dated 2026-10-17, 158 dated
+2026-10-18); the directory holds more now (clerk batches recorded further
+reviews dated 2026-10-18 and later), and the main checkout's working copy may be
+ahead of the committed files. 176 of the 183 are findings, from six steps (25.34
+with 77, 22.5 with 40, 25.28b with 23, 17.6 with 16, 12.24 with 10, 17.2e with
+10); the other 7 are clean-review rows (severity `none`: four `agents`, one each
+for 12.24, 25.33 and 25.33b). Treat the percentages below as indications.
 
 | Cut | Counts |
 |---|---|
@@ -690,7 +692,7 @@ as indications.
 | Category (176 findings, clean reviews excluded) | style-other 50, comment-accuracy 28, docs 16, test-shape 14, test-gap 13, correctness 12, contract-claim 12, commit-hygiene 8, status-handling 6, naming 6, model-gap 6, dead-code 5 |
 | Category (should + blocker only, 79) | style-other 15, comment-accuracy 13, test-gap 12, correctness 10, contract-claim 7, model-gap 6, docs 5, test-shape 4, dead-code 3, status-handling 2, commit-hygiene 2 |
 | Could a tool have caught it (176 findings) | no 108, could 52, checked 16 (already caught by a gate) |
-| Outcome (183 rows) | fixed/merged 143, decided 17, open 18, other 5 |
+| Outcome (the 183 rows) | fixed/merged 143, decided 17, open 18, other 5 |
 | Reviewer | `dcfs-style-reviewer` 116, `dcfs-reviewer` 42, Gemini-family reviewers 25 |
 
 What this says. About 39 % of the findings (68 of 176) are rules a tool
@@ -835,7 +837,7 @@ spare-disk trial and the quota reset (`docs/plan/README.md`, Queue item 6).
 | No duplicate-code detection | duplicates found by review (three fork/exec copies and others) | 25.27 | listed in M2; its phase text says parked; reassigned to an agent 2026-10-17 |
 | Link-time `--wrap` fakes | works (49-site fault sweep) but is the only way to fake syscalls; fixed in the linker's naming | 25.41 | drafted, awaiting russ |
 | Stale text in the style guide and elsewhere | Appendix A of `docs/style.md` is dated at `e680508` (2026-10-07); its rows F1, F2 and F6 are false now (the format test, pinned clang-format and `.clang-tidy` exist); C3 is 9 lines, not 92; C13 is 642, not 292; D2 is about 207, not 21; N1's `cache` namespace is gone. Other items are in "Where `docs/style.md` and other documents run ahead of the tree" | none specific; 25.39 item 1 would reconcile; another branch is restructuring `docs/style.md` and `AGENTS.md` | open |
-| Young review ledger | 183 rows over two days; 18 rows are still `open` | accumulates | ongoing |
+| Young review ledger | the 183 rows of `review-findings.tsv` at 44f56f660 had 18 still `open` | accumulates | ongoing |
 | Plan bookkeeping is large | `log.md` is 4,235 lines; phase 25's file is 1,905 lines and carries stale text (for example, 25.39 item 4 says the findings ledger does not exist, and it does) | orchestrator's clerk | ongoing |
 | Style reviews depend on agents | reviewer quality is a variable; the ledger shows reviewers disagree with each other about tests | 25.39 reduces the surface | structural |
 | Enforcement tooling is itself large | `tools/` and the rest outside `dcfs/`, `test/` and `formal/` is 25,157 SLOC against 14,837 SLOC of production code (section 15) | none; a cost of the approach | structural |

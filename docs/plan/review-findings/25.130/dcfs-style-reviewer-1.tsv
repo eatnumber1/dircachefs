@@ -1,0 +1,6 @@
+2026-10-24	25.130	1	dcfs-style-reviewer/claude-sonnet-5-5/high	should	style-other	docs/rules/google/python-2-4-exceptions.md	tools/agents/setup_lane.py:89	try body wrapped read_proc as well as the readlink	no	fixed 5664dccb
+2026-10-24	25.130	1	dcfs-style-reviewer/claude-sonnet-5-5/high	should	style-other	docs/rules/style/one-way-to-do-each-thing.md	tools/agents/dashboard.py:998	STEP duplicated base.STEP_ID and matched a bare phase number	no	fixed 5664dccb
+2026-10-24	25.130	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/rules/style/reachable-cause.md	tools/agents/setup_lane.py:33	ESRCH had no named cause	no	fixed 5664dccb
+2026-10-24	25.130	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/rules/style/comments-length.md	tools/agents/dashboard.py:1012	squash_merged docstring 17 lines	no	fixed 5664dccb
+2026-10-24	25.130	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	test-shape	docs/rules/style/python-tests-inject-environment.md	tools/agents/setup_lane_test.py:122	os.readlink patched; test name	no	fixed 5664dccb (patch kept with its reason)
+2026-10-24	25.130	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	test-gap	docs/rules/style/reachable-cause.md	tools/agents/setup_lane.py:48	read_proc narrowing untested	could	fixed 5664dccb

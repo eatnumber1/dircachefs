@@ -1,0 +1,5 @@
+2026-10-21	25.84	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	test-gap	docs/style.md 2 (rule-test-first)	tools/bazel_downloader.cfg:6	config-only fix proven by a manual cold-cache run; dropping the .bazelrc line is invisible on warm caches	could	fixed in a later round
+2026-10-21	25.84	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	comment-accuracy	docs/style.md 1.9	.bazelrc:17	"sha256 still checks every archive" is wider than the libpfm case verified	no	fixed in a later round
+2026-10-21	25.84	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	comment-accuracy	docs/style.md 1.9	tools/bazel_downloader.cfg:4	undated claims about an external host; "serves the same file" is shown by sha256, not the rewrite	no	fixed in a later round
+2026-10-21	25.84	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	commit-hygiene	docs/style.md 7 (commit body)	fb4b6d93 body:74-77	three body lines over 72 columns	could	fixed in a later round
+2026-10-21	25.84	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	style-other	preference	tools/bazel_downloader.cfg:6	unescaped dots in the rewrite regex	no	fixed in a later round

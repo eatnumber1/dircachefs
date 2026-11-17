@@ -1,0 +1,8 @@
+2026-10-24	25.10b	1	dcfs-style-reviewer/claude-sonnet-5-5/high	should	style-other	docs/rules/style/numbers-cite-their-source.md	dcfs/backing_test.cc:580	bare literals in new TEST_F bodies (also dir_cache_fs_test.cc:7976-8097)	could	fixed ce12c57b
+2026-10-24	25.10b	1	dcfs-style-reviewer/claude-sonnet-5-5/high	should	commit-hygiene	docs/rules/style/commit-body.md	e70e8599	failing-first claim could not have run on the tests commit	no	fixed 93a8d9a9 (squash quotes test_first_tool)
+2026-10-24	25.10b	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/rules/style/kernel-citation-form.md	dcfs/backing.cc:2213	per-thread group list and ENOTSUP==EOPNOTSUPP claims uncited	no	fixed ce12c57b
+2026-10-24	25.10b	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	naming	docs/rules/style/comments-are-facts.md	dcfs/backing.cc:1302	BackingCall tags name the wrong callee	no	fixed ce12c57b
+2026-10-24	25.10b	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other	docs/rules/style/one-way-to-do-each-thing.md	dcfs/backing.cc:1330	list bytes, ENOTSUP fold and fd block duplicated	no	fixed ce12c57b
+2026-10-24	25.10b	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other	docs/rules/style/no-test-only-things.md	dcfs/backing.h:252	unused XattrBytes::operator==	no	fixed ce12c57b
+2026-10-24	25.10b	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	docs	docs/rules/style/comments-are-facts.md	docs/rules/design/_sections.md:1754	"one backing getxattr" stale	no	fixed ce12c57b
+2026-10-24	25.10b	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	test-shape	docs/abseil-utilities.md	dcfs/dir_cache_fs_test.cc:186	new raw-new statics instead of NoDestructor; EXPECT_FALSE on a hook	no	declined: a sweep

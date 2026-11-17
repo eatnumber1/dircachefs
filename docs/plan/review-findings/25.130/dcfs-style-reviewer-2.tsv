@@ -1,0 +1,2 @@
+2026-10-24	25.130	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/rules/style/comments-length.md	tools/agents/setup_lane_test.py:176	changelog-shaped comment "narrowed from OSError"	no	open
+2026-10-24	25.130	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	test-gap	docs/rules/style/reachable-cause.md	tools/agents/setup_lane.py:38	ProcessLookupError in GONE has no test	could	open

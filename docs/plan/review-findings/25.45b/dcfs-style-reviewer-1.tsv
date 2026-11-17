@@ -1,0 +1,3 @@
+2026-10-23	25.45b	1	dcfs-style-reviewer/unknown	should	correctness		tools/repo_shape.py:1091	.c files are not scanned	no	open
+2026-10-23	25.45b	1	dcfs-style-reviewer/unknown	should	correctness		tools/repo_shape.py:1093	third_party/ blanket exclusion	no	open
+2026-10-23	25.45b	1	dcfs-style-reviewer/unknown	should	correctness		tools/repo_shape.py:1188	shebang and SPDX lines count toward the 10	no	open

@@ -50,6 +50,7 @@ import openrouter_meter  # noqa: E402
 import pick_cost  # noqa: E402
 import pool_price  # noqa: E402
 import quota_share  # noqa: E402
+import review_findings  # noqa: E402
 
 UTC = datetime.timezone.utc
 DAY = datetime.timedelta(days=1)
@@ -1786,7 +1787,7 @@ def collect_findings(env, state):
     by_severity = {}
     by_step = {}
     for row in open_findings(base.parse_findings(
-            read_plan_file(env, "review-findings.tsv"))):
+            review_findings.ledger_text(env.main_repo))):
         severity = row["severity"]
         by_severity[severity] = by_severity.get(severity, 0) + 1
         steps = by_step.setdefault(row["step"], {})
@@ -1795,7 +1796,7 @@ def collect_findings(env, state):
             "by_step": by_step}
 
 
-FIT_SOURCES = ["docs/plan/review-findings.tsv"]
+FIT_SOURCES = ["docs/plan/review-findings/"]
 # (heading of the table's section, the file under docs/plan as path parts or
 # None for the draft in the user's cache, whether it is a draft)
 TRIALS = [
@@ -1847,7 +1848,7 @@ def collect_trials(env, notes):
 def collect_fit(env, state):
     """Per reviewer model: what it raised, and what became of it."""
     models = {}
-    for row in base.parse_findings(read_plan_file(env, "review-findings.tsv")):
+    for row in base.parse_findings(review_findings.ledger_text(env.main_repo)):
         if row["severity"] == "none":
             continue
         m = models.setdefault(reviewer_model(row["reviewer"]), {

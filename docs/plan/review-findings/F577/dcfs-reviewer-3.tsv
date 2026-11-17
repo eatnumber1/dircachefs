@@ -1,0 +1,3 @@
+2026-11-07	F577	3	dcfs-reviewer/claude-opus-5-5/low	should	correctness		tools/agents/slice_score.py:135	read_answer counted a draft's findings when a verdict-first final answer had none	no	fixed 098656306
+2026-11-07	F577	3	dcfs-reviewer/claude-opus-5-5/low	nit	correctness		tools/agents/slice_score.py:219	write_table raised IndexError on an empty table file	no	fixed 098656306
+2026-11-07	F577	3	dcfs-reviewer/claude-opus-5-5/low	nit	correctness		tools/agents/slice_score.py:229	a failed write left the .tmp file behind	no	fixed 098656306

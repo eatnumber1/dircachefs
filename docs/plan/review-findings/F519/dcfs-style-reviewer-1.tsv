@@ -1,0 +1,6 @@
+2026-11-05	F519	1	dcfs-style-reviewer/ollama-cloud-deepseek-v4-pro/medium	should	docs	-	docs/rules/process/reviewed-slices.md:48	cited F356 (the evidence tally) for the exemption; the ruling is F369	no	fixed baba7035
+2026-11-05	F519	1	dcfs-style-reviewer/ollama-cloud-deepseek-v4-pro/medium	should	docs	-	docs/plan/followups.tsv:325	F369 still open and stating the removed exemption; closed as superseded	could	fixed baba7035
+2026-11-05	F519	1	dcfs-style-reviewer/ollama-cloud-deepseek-v4-pro/medium	nit	docs	-	docs/plan/followups.tsv:361	F410 still listed the removed exemption; dropped	could	fixed baba7035
+2026-11-05	F519	1	dcfs-style-reviewer/ollama-cloud-deepseek-v4-pro/medium	should	docs	-	docs/plan/followups.tsv:423	F490 named the removed exemption; closed as superseded by the whole-change re-review decision	could	fixed baba7035
+2026-11-05	F519	1	dcfs-style-reviewer/ollama-cloud-deepseek-v4-pro/medium	nit	docs	-	docs/plan/notes/main-handoff-2026-11-02.md:192	restated the exemption without noting it is superseded; annotated	no	fixed baba7035
+2026-11-05	F519	1	dcfs-style-reviewer/ollama-cloud-deepseek-v4-pro/medium	nit	style-other	markdown style	docs/plan/efforts/trial/AGENTS.md:32	line of 114 columns; rewrapped	checked	fixed baba7035

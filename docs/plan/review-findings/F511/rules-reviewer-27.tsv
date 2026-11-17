@@ -1,0 +1,3 @@
+2026-11-06	F511	27	rules-reviewer/claude-opus-5-5/high	should	contract-claim	rules-review	docs/rules/process/parallelism-and-budget.md:49	lanes rule: the lapsed cap stayed under "What stays", unattributed; now a "What has lapsed" paragraph	no	fixed 4260ec52
+2026-11-06	F511	27	rules-reviewer/claude-opus-5-5/high	should	docs	rules-review	docs/rules/process/parallelism-and-budget.md:54	lanes rule: Hopper's disk budget defined nowhere; Main's description quoted, marked not yet in the repository	could	fixed 4260ec52
+2026-11-06	F511	27	rules-reviewer/claude-opus-5-5/high	nit	docs	rules-homed-once	docs/rules/process/numbered-trusted-lanes.md:26	lanes rule: restated the bound; now points to parallelism-and-budget	no	fixed 4260ec52

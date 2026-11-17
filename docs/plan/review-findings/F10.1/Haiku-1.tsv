@@ -1,0 +1,11 @@
+2026-10-31	F10.1	1	Haiku/claude-haiku-5-5/low	should	contract-claim	-	docs/plan/notes/kernel-tracing-2026-10-31.md:192	"measured below" but nothing is measured	no	fixed 55d940a3
+2026-10-31	F10.1	1	Haiku/claude-haiku-5-5/low	should	contract-claim	-	docs/plan/notes/kernel-tracing-2026-10-31.md:120	%pd described as a printed format; it is a kprobe fetch type	no	fixed 55d940a3
+2026-10-31	F10.1	1	Haiku/claude-haiku-5-5/low	should	comment-accuracy	-	docs/plan/notes/kernel-tracing-2026-10-31.md:222	misquoted russ line from third_party/linux/README.md	no	fixed 55d940a3
+2026-10-31	F10.1	1	Haiku/claude-haiku-5-5/low	should	contract-claim	-	docs/plan/notes/kernel-tracing-2026-10-31.md:364	says guest init mounts tracefs; it does not today	no	fixed 55d940a3
+2026-10-31	F10.1	1	Haiku/claude-haiku-5-5/low	should	contract-claim	-	docs/plan/notes/kernel-tracing-2026-10-31.md:369	fuse, jbd2, btrfs events exist only after module load; only xfs was hedged	no	fixed 55d940a3
+2026-10-31	F10.1	1	Haiku/claude-haiku-5-5/low	should	contract-claim	-	docs/plan/notes/kernel-tracing-2026-10-31.md:294	CheckRequestBegin wording for FORGET frames misleading	no	fixed 55d940a3
+2026-10-31	F10.1	1	Haiku/claude-haiku-5-5/low	should	contract-claim	-	docs/plan/notes/kernel-tracing-2026-10-31.md:52	Alpine patches touch nothing relevant claim unverified	could	fixed 55d940a3
+2026-10-31	F10.1	1	Haiku/claude-haiku-5-5/low	should	contract-claim	-	docs/plan/notes/kernel-tracing-2026-10-31.md:219	lttng-modules absence from index not marked as a name search	no	fixed 55d940a3
+2026-10-31	F10.1	1	Haiku/claude-haiku-5-5/low	should	contract-claim	-	docs/plan/notes/kernel-tracing-2026-10-31.md:123	unsigned modules load claim has no source	no	fixed 55d940a3
+2026-10-31	F10.1	1	Haiku/claude-haiku-5-5/low	nit	contract-claim	-	docs/plan/notes/kernel-tracing-2026-10-31.md:188	read merges per-CPU buffers by counter not read in docs	no	fixed 55d940a3
+2026-10-31	F10.1	1	Haiku/claude-haiku-5-5/low	should	contract-claim	-	docs/plan/notes/kernel-tracing-2026-10-31.md:134	fuse_trace.h:104 doubted; checker read the v7.3 tree, v6.18.59 line is right	no	declined

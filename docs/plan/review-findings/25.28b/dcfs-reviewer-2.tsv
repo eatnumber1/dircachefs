@@ -1,0 +1,12 @@
+2026-10-18	25.28b	2	dcfs-reviewer/opus/xhigh	should	test-gap	AGENTS.md "The protocol has a model"	formal/MC_interrupt_files.cfg:5	merged model's 22.5+25.28b configs never run after the rebase (interrupt_files/borndirty/liveness/liveness_slots, long_names none; interrupt_muts2/nolock only pre-rebase; nolock est. ~49 of 60 min)	could	fixed/merged
+2026-10-18	25.28b	2	dcfs-reviewer/opus/xhigh	should	docs	process.md step 5	docs/design.md:1924	says FSYNC's sync point has an interruption point after its fsync; since 25.28b FSYNC has neither	no	fixed/merged
+2026-10-18	25.28b	2	dcfs-reviewer/opus/xhigh	should	contract-claim	AGENTS.md "Behave like the backing"	README.md:1352	fs/readdir.c:519 relabelled v7.3-rc7 without re-check; EOVERFLOW is at :524 at rc7	could	fixed/merged
+2026-10-18	25.28b	2	dcfs-reviewer/opus/xhigh	should	contract-claim	AGENTS.md "Behave like the backing"	README.md:1466	fs/namei.c:5916 relabelled v7.3-rc7 without re-check; I_LINKABLE check is at :5945 at rc7	could	fixed/merged
+2026-10-18	25.28b	2	dcfs-reviewer/opus/xhigh	should	docs	process.md step 5	formal/README.md:739	state counts stale after rebase (prose on pre-22.5 bases; nolock_small, long_names, interrupt_*, atime/borndirty/crash rows; BUILD.bazel:24)	could	fixed/merged
+2026-10-18	25.28b	2	dcfs-reviewer/opus/xhigh	nit	contract-claim	AGENTS.md "Behave like the backing"	dcfs/dir_cache_fs.cc:688	"pages may never reach the disk" attributed to vfs.rst:718; cite ext4 page-io.c:114	no	fixed/merged
+2026-10-18	25.28b	2	dcfs-reviewer/opus/xhigh	nit	docs		docs/design.md:1649	"cancellation checkpoint" and durable point called a checkpoint in several places	no	fixed/merged
+2026-10-18	25.28b	2	dcfs-reviewer/opus/xhigh	nit	docs		formal/README.md:2890	sqlite_durability judges an FSYNC, not an FSYNCDIR	no	fixed/merged
+2026-10-18	25.28b	2	dcfs-reviewer/opus/xhigh	nit	comment-accuracy	style.md 1.9	formal/dcfs.tla:595	Counted's comment misses FsyncFrom; Y_reply missing from QuietPcs	no	fixed/merged
+2026-10-18	25.28b	2	dcfs-reviewer/opus/xhigh	nit	comment-accuracy	style.md 1.9	dcfs/dir_cache_fs_test.cc:8748	interrupt sweep "sync" scenario comment stale	no	fixed/merged
+2026-10-18	25.28b	2	dcfs-reviewer/opus/xhigh	nit	docs		README.md:745	failed-fsync gap scope: a same-boot crash restart keeps the on-disk gap	no	fixed/merged
+2026-10-18	25.28b	2	dcfs-reviewer/opus/xhigh	nit	docs	process.md step 5	docs/plan/phases/25-style-convergence.md:1138	25.28c should name the five guest tests that drive the sync point with date -s	no	plan: listed in 25.28c

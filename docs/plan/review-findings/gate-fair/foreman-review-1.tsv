@@ -1,0 +1,7 @@
+2026-10-31	gate-fair	1	foreman-review/claude-opus-5-5	blocker	correctness		tools/agents/bazel_gate.py:446	the inotify wait can miss the release it waits for: the close event precedes the removal of the flock	no	fixed e9525308
+2026-10-31	gate-fair	1	foreman-review/claude-opus-5-5	should	docs		tools/agents/README.md:1200	lanes still on the old gate defeat the new one; the README does not say so	no	fixed e9525308
+2026-10-31	gate-fair	1	foreman-review/claude-opus-5-5	should	test-gap		formal/BUILD.bazel:3303	no real recorded trace of the new wait	no	fixed e9525308
+2026-10-31	gate-fair	1	foreman-review/claude-opus-5-5	should	test-gap		tools/agents/bazel_gate_test.py:449	no mutant that waits on the lowest occupied unit fails the wake-on-any-release tests (moot: the flock wait of e9525308 waits on that unit by design; mutants in 0308168a, 51a7ba8a)	no	declined
+2026-10-31	gate-fair	1	foreman-review/claude-opus-5-5	nit	naming	docs/rules/style/no-step-numbers-in-comments.md	tools/agents/bazel_gate_test.py:362	the step name gate-fair in code comments	could	fixed 615a1683
+2026-10-31	gate-fair	1	foreman-review/claude-opus-5-5	nit	style-other	docs/rules/style/test-tiers.md	formal/BUILD.bazel:1272	gate_env_test is size small but takes 45 s	no	fixed e9525308
+2026-10-31	gate-fair	1	foreman-review/claude-opus-5-5	nit	docs		tools/agents/bazel_gate.py:434	an inotify failure exits 1 undocumented (moot: no inotify since e9525308)	no	declined

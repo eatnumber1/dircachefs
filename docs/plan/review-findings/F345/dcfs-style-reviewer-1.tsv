@@ -1,0 +1,1 @@
+2026-11-01	F345	1	dcfs-style-reviewer/nvidia-glm-5.3-flash/default	nit	docs		tools/agents/foreman.py:2919	the JSON-result guard assumes an ERROR result carries agy own text, never the model final message; recorded evidence agrees	no	declined

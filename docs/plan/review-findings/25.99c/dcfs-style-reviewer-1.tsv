@@ -1,0 +1,4 @@
+2026-10-24	25.99c	1	dcfs-style-reviewer/claude-sonnet-5-5/high	should	test-shape	docs/rules/style/test-first.md	tools/repo_shape_self_check_test.py:1656	test_a_missing_checklist_fails dropped its CLI exit-code assertions and duplicated ChecklistsTest	no	fixed efb8419d
+2026-10-24	25.99c	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	docs	docs/rules/style/prose-style.md	docs/plan/phases/25-style-convergence.md:4400	stale "pending/now" and ".opencode only" sentences after 25.99c	no	fixed efb8419d
+2026-10-24	25.99c	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	commit-hygiene	docs/rules/style/commit-subject.md	fe1a03d4,f72979b4:subject	subjects lacked the area	could	fixed efb8419d
+2026-10-24	25.99c	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	commit-hygiene	docs/rules/style/commit-body.md	f72979b4:body	body quoted no passing run	no	fixed efb8419d

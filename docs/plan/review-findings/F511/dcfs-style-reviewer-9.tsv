@@ -1,0 +1,1 @@
+2026-11-06	F511	9	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	style/everything-through-bazel	docs/rules/style/everything-through-bazel.md:18	rules-sweep: the no-fallback rule contradicts the direct repo_shape route F568 keeps until after F511 lands; say the deviation in the rule	could	fixed aa63cdbf

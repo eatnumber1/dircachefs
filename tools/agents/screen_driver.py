@@ -37,7 +37,9 @@ import model_chain  # noqa: E402
 import review_findings  # noqa: E402
 import slice_score  # noqa: E402
 
-LEDGER = "docs/plan/review-findings.tsv"
+# The review ledger: one file per review since F854, a single file before.
+LEDGER = review_findings.REVIEWS_DIR
+OLD_LEDGER = review_findings.OLD_FILE
 # A provider's quota, spent: what foreman's refusal line says when the
 # provider refused for its plan's limit, as against a refusal for any other
 # reason: OpenCode's provider.quota (MiniMax's Token Plan, 2026-11-11; Go
@@ -49,8 +51,9 @@ QUOTA_LIMIT = re.compile(r"provider\.quota|usage limit reached|"
 # or foreman's own "not starting".
 REFUSED = re.compile(r"not starting|" + QUOTA_LIMIT.pattern)
 # Reads that may name a step's findings, inside or outside the tree.
-RECORDS = re.compile(r'"[^"]*(?:review-findings\.tsv|docs/plan/notes/|'
-                     r'screen-keys|dispatch-ledger)[^"]*"')
+RECORDS = re.compile(
+    '"[^"]*(?:' + re.escape(LEDGER) + "/|" + re.escape(OLD_LEDGER)
+    + '|docs/plan/notes/|screen-keys|dispatch-ledger)[^"]*"')
 ABSOLUTE = re.compile(r'"(/[^"]*)"')
 # The brief's lane, and its range paragraph, in the corpus's prompts.
 TEMPLATE_LANE = "/home/russ/Sources/dircachefs/lanes/lane-14"
@@ -80,8 +83,9 @@ class SnapshotError(Exception):
 class Snapshot:
     """A unit's tree: the diff's base, the tree's one commit, the ledger.
 
-    `ledger` is "truncated" when TIP has the review ledger (the tree keeps
-    its header only) and "absent" when it has none.
+    `ledger` is "truncated" when TIP has the review ledger (a directory of
+    one file per review, or the single file of before F854; the tree keeps
+    none) and "absent" when it has none.
     """
     base: str
     tip: str
@@ -137,14 +141,16 @@ def _write(path, data):
 
 
 def _truncate_ledger(tree):
-    path = os.path.join(tree, LEDGER)
-    if not os.path.isfile(path):
-        return "absent"
-    with open(path, encoding="utf-8") as f:
-        header = f.readline()
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(header)
-    return "truncated"
+    found = False
+    reviews = os.path.join(tree, LEDGER)
+    if os.path.isdir(reviews):
+        shutil.rmtree(reviews)
+        found = True
+    old = os.path.join(tree, OLD_LEDGER)
+    if os.path.isfile(old):
+        os.remove(old)
+        found = True
+    return "truncated" if found else "absent"
 
 
 def snapshot(repo, base, tip, patch, tree, unit):
@@ -153,8 +159,8 @@ def snapshot(repo, base, tip, patch, tree, unit):
     The diff is from merge-base(BASE, TIP): some corpus bases are not
     ancestors of their tips. Review rows go on the step's own branch
     (docs/rules/process/track-review-findings.md), so the rows BASE..TIP
-    adds name the change's own findings: the ledger keeps its header only,
-    in the commit too, and the diff leaves it out. The commit has TIP's
+    adds name the change's own findings: the tree has no review file, in
+    the commit too, and the diff leaves them out. The commit has TIP's
     message and author and no parent, so the tree holds none of the
     source's history. The screen files (diff, commit list, messages) are
     in `.screen/`, which the tree's git excludes. `repo` may name a
@@ -167,7 +173,8 @@ def snapshot(repo, base, tip, patch, tree, unit):
         target, env = _tree_with_patch(repo, tip, patch, objects)
         # gitglossary(7), "pathspec": the exclude magic.
         diff = _git(repo, "diff", base, target, "--", ".",
-                    f":(exclude){LEDGER}", env=env)
+                    f":(exclude){LEDGER}", f":(exclude){OLD_LEDGER}",
+                    env=env)
         archive = _git(repo, "archive", "--format=tar", target, env=env)
     log = _git(repo, "log", "--oneline", f"{base}..{tip}")
     messages = _git(repo, "log", "--format=%h %s%n%b---", f"{base}..{tip}")

@@ -1,0 +1,3 @@
+2026-10-24	25.98	1	deepseek-shadow	should	style-other	Google Python 2.7	tools/agents/dashboard.py:498	the `rows` list comprehension's mapping expression spans four lines with a nested call and a filter; the rule wants each part on one line and a loop once it is more complicated	no	open
+2026-10-24	25.98	1	deepseek-shadow	nit	comment-accuracy	docs/style.md 1.10a	tools/agents/dashboard.py:496	`if not reading: continue` drops a session with no rate_limit without naming the reachable cause	no	open
+2026-10-24	25.98	1	deepseek-shadow	nit	comment-accuracy	Google Python 3.8.1	tools/agents/dashboard.py:480	the docstring summary line starts with a lowercase parenthetical "(read time, source, rows)"	no	open

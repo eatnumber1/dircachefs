@@ -1,0 +1,13 @@
+2026-10-19	25.58	4	Opus	blocker	test-gap	docs/style.md rule-macros-discouraged	dcfs/dir_cache_fs_test.cc:325	DCFS_INJECT is expressible as a function	no	fixed/merged
+2026-10-19	25.58	4	Opus	blocker	test-gap	docs/style.md rule-macros-discouraged	dcfs/status_test.cc:105	EXPECT_HELPER is expressible with a default SourceLocation	no	fixed/merged
+2026-10-19	25.58	4	Opus	should	test-gap	docs/style.md rule-macros-discouraged	test/qemu/BUILD.bazel:2439	the scan misses files; add a completeness check	could	fixed/merged
+2026-10-19	25.58	4	Opus	should	test-gap	tools/approved_macros.py	tools/approved_macros.py:guard_of	a default-value macro passes as a guard	no	fixed/merged
+2026-10-19	25.58	4	Opus	should	test-gap	docs/style.md 2	dcfs/fixed_string.h:1	no static_assert test	no	fixed/merged
+2026-10-19	25.58	4	Opus	nit	style-other	docs/style.md 1.2	dcfs/fixed_string.h:22	unterminated array accepted	no	fixed/merged
+2026-10-19	25.58	4	Opus	nit	comment-accuracy	docs/style.md 1.9	tools/approved_macros.py:5	stale docstring	no	fixed/merged
+2026-10-19	25.58	4	Opus	nit	docs	docs/style.md rule-macros-discouraged	tools/approved_macros.txt:34	quote drops 'likely'	no	fixed/merged
+2026-10-19	25.58	4	Opus	nit	docs	docs/style.md rule-macros-discouraged	docs/style.md:352	empty-macro shape missing	no	fixed/merged
+2026-10-19	25.58	4	Opus	nit	docs	docs/style.md 1.2	docs/rules/index-style.md:28	text outside the link	no	fixed/merged
+2026-10-19	25.58	4	Opus	nit	style-other	docs/style.md 1.2	.clang-tidy:15	92 columns	no	fixed/merged
+2026-10-19	25.58	4	Opus	nit	docs	docs/style.md rule-macros-discouraged	tools/approved_macros.txt	RETURN_IF_ERROR should be third_party	no	fixed/merged
+2026-10-19	25.58	4	Opus	nit	style-other	docs/style.md 1.2	dcfs/sql_statements.h:69	two public names	no	fixed/merged

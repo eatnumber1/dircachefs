@@ -1,0 +1,1 @@
+2026-11-05	F527	2	dcfs-style-reviewer/ollama-cloud-deepseek-v4-pro/medium	nit	docs	-	docs/plan/notes/review-without-sampling-2026-11-05.md:182	review-without-sampling note: "13-rule slice" meant 13 trials here but 39 elsewhere; now "13 mutants (one per rule)"	no	fixed 96dee582

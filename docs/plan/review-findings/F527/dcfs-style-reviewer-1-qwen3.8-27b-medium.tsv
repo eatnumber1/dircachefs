@@ -1,0 +1,3 @@
+2026-11-06	F527	1	dcfs-style-reviewer/qwen3.8-27b/medium	should	docs	numbers-cite-their-source	docs/plan/notes/slice-screen-bar-2026-11-06.md:129	The appendix code had no driver, so it printed nothing, and it lacked the alternating-models case	no	fixed c43a2459f
+2026-11-06	F527	1	dcfs-style-reviewer/qwen3.8-27b/medium	nit	docs	prose	docs/plan/notes/slice-screen-bar-2026-11-06.md:65	Four cells of the two-families column were blank, unexplained	no	fixed c43a2459f
+2026-11-06	F527	1	dcfs-style-reviewer/qwen3.8-27b/medium	nit	docs	numbers-cite-their-source	docs/plan/notes/slice-screen-bar-2026-11-06.md:83	The seed cost figures named no source or date	no	fixed c43a2459f

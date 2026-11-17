@@ -1,0 +1,14 @@
+2026-10-22	25.87	1	dcfs-style-reviewer/claude-haiku-5-5/high	blocker	correctness	-	tools/agents/foreman.py:160	usage from last result undercounts multi-turn sessions (per-turn per SDK docs)	checked	fixed in a later round
+2026-10-22	25.87	1	dcfs-style-reviewer/claude-haiku-5-5/high	blocker	correctness	-	tools/agents/foreman.py:147	model recorded from init (requested), not the answering modelUsage model	checked	fixed in a later round
+2026-10-22	25.87	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	correctness	-	tools/agents/foreman.py:537	worker ends turn without JOB-COMPLETE: hangs forever on stdout	no	fixed in a later round
+2026-10-22	25.87	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	test-gap	-	tools/agents/foreman.py:556	no-trailing-newline text block branch untested	could	fixed in a later round
+2026-10-22	25.87	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	test-gap	-	tools/agents/foreman.py:573	elif result-text, claude exit code, usage-cmd except, quota "no output", default usage cmd: untested	could	fixed in a later round
+2026-10-22	25.87	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	correctness	-	tools/agents/foreman.py:527	stdin write before try: BrokenPipe traceback on CLI flag rejection	no	fixed in a later round
+2026-10-22	25.87	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	style-other	1.11 host-tool comment	tools/agents/foreman.py:399	new timeout=90 without cannot-signal comment	no	fixed in a later round
+2026-10-22	25.87	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	correctness	-	tools/agents/foreman.py:584	permission_denials ignored: refused calls report success	no	fixed in a later round
+2026-10-22	25.87	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	style-other	Google Python 4-space	tools/agents/foreman.py:449	new code is 2-space in a 2-space file; the recorded-debt claim is not in style.md	checked	fixed in a later round
+2026-10-22	25.87	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	comment-accuracy	-	tools/agents/foreman.py:203	cost/cache fields by value; fallback reports placeholder output and $0 cost	no	fixed in a later round
+2026-10-22	25.87	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	dead-code	1.10a	tools/agents/foreman.py:577	if proc.stdout always true	checked	fixed in a later round
+2026-10-22	25.87	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	comment-accuracy	1.9	tools/agents/foreman.py:131	docstring says result usage covers the session; comments cite no source	no	fixed in a later round
+2026-10-22	25.87	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	docs	-	.claude/skills/dcfs-foreman/SKILL.md:36	points at gitignored personal file; default path is russ's	no	fixed in a later round
+2026-10-22	25.87	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	docs	80-col	.claude/skills/dcfs-foreman/SKILL.md:52	ragged markdown reflow	checked	fixed in a later round

@@ -1,0 +1,3 @@
+2026-11-01	MS-guard	1	dcfs-style-reviewer/agy-gemini-4-argon/high	should	correctness		tools/agents/model_chain.py:748	A huge 'Resets in' wait overflows timedelta or int() before the cap	no	fixed 13c0ec9e
+2026-11-01	MS-guard	1	dcfs-style-reviewer/agy-gemini-4-argon/high	should	test-gap		tools/agents/foreman_test.py:1906	The RESOURCE_EXHAUSTED half of the quota line, the unreachable ProcessLookupError handler and a stopwatch assertion	no	fixed 13c0ec9e
+2026-11-01	MS-guard	1	dcfs-style-reviewer/agy-gemini-4-argon/high	nit	comment-accuracy		tools/agents/foreman.py:1480	Comments cite the ephemeral run name MS-rev2, which is not in the repository	no	fixed 13c0ec9e

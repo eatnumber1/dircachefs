@@ -1076,15 +1076,18 @@ These are rules, enforced partly by tooling and partly by review, from
   (`docs/plan/process.md`, "A step, start to finish", step 5; the checklist
   includes test first, behave-like-the-backing, the invariants, coverage of new
   code, the TLA+ model updated for protocol changes, and a self-check for every
-  gate). Findings are appended to `docs/plan/review-findings.tsv`. The committed
-file has 183 rows (2026-10-17 and 2026-10-18): 9 blockers, 70 should-fix, 97
-nits and 7 clean reviews (severity "none"). Outcomes: 143 `fixed/merged`, 17
-`decided`, 18 open and 5 moved, listed elsewhere or not done. The counts are a
-lower bound, because rounds are missing: there are no round-1 rows for step
-22.5 (`docs/plan/log.md:4154`) and rounds 1 and 2 of step 17.2e were never
-appended (`log.md:4226`). The ledger records 13 test-gap and 14 test-shape
-findings, so it also shows where tests were weak. It starts on 2026-10-17;
-earlier reviews are in `docs/plan/audits/` and `docs/plan/log.md`.
+  gate). Findings are written to `docs/plan/review-findings/` (one file per
+  review). The 183 rows of `docs/plan/review-findings.tsv` at commit 44f56f660
+  (before F854 split it; dated 2026-10-17 and 2026-10-18) hold 9 blockers, 70
+  should-fix, 97 nits and 7 clean reviews (severity "none"). Outcomes: 143
+  `fixed/merged`, 17 `decided`, 18 open and 5 moved, listed elsewhere or not
+  done. The counts are a lower bound, because rounds are missing: there are no
+  round-1 rows for step 22.5 (the 2026-10-18 clerk batch 12 entry of
+  `docs/plan/log.md`) and rounds 1 and 2 of step 17.2e were never appended (the
+  2026-10-18 clerk batch 22 entry of `docs/plan/log.md`). The ledger records 13
+  test-gap and 14 test-shape findings, so it also shows where tests were weak.
+  It starts on 2026-10-17; earlier reviews are in `docs/plan/audits/` and
+  `docs/plan/log.md`.
 - **The model is kept in step with the code.** A protocol change updates the
   TLA+ model in the same change (`AGENTS.md`). For the directory model,
   trace validation fails if the code does, in a trace a test produces,
@@ -1280,7 +1283,7 @@ bazel test //tools/... //test/qemu:run_qemu_verdict_test \
 less .github/workflows/ci.yml .github/workflows/mutation.yml
 less test/qemu/README.md     # tiers, budgets, gates and their self-checks
 less formal/README.md        # the model, its tables and its limits
-less docs/plan/review-findings.tsv
+less docs/plan/review-findings/*/*.tsv
 ```
 
 To check that a regime bites, break something and watch it fail: remove a

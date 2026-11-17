@@ -1,0 +1,5 @@
+2026-11-05	F500	1	dcfs-style-reviewer/claude-sonnet-5-5/low	should	docs	rules homed once	docs/rules/process/sub-foremen.md:26	Name bullet pointed at a pioneer list that does not exist	no	fixed 01144672
+2026-11-05	F500	1	dcfs-style-reviewer/claude-sonnet-5-5/low	should	docs	-	docs/rules/process/sub-foremen.md:27	Register bullet gave no row shape for the flat efforts table	no	fixed 01144672
+2026-11-05	F500	1	dcfs-style-reviewer/claude-sonnet-5-5/low	nit	docs	-	docs/plan/efforts/rules/brief.md	Milestone said landed while the slice table said in review	no	fixed 01144672
+2026-11-05	F500	1	dcfs-style-reviewer/claude-sonnet-5-5/low	nit	docs	rules homed once	docs/plan/efforts/rules/brief.md	Standing rules restated without links	no	fixed 01144672
+2026-11-05	F500	1	dcfs-style-reviewer/claude-sonnet-5-5/low	nit	docs	rules homed once	docs/plan/efforts/rules/brief.md	russ's quote copied in brief, rule and row F500	no	declined

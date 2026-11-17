@@ -1,0 +1,9 @@
+2026-10-24	25.10b	1	dcfs-reviewer/claude-opus-5-5/high	should	test-gap	docs/rules/design/behave-like-backing.md	dcfs/dir_cache_fs_test.cc:7946	race tests used a client size equal to the stale sizing; pass-through vs re-read unpinned	no	fixed ce12c57b
+2026-10-24	25.10b	1	dcfs-reviewer/claude-opus-5-5/high	should	test-gap	docs/rules/style/test-first.md	dcfs/backing.cc:2106	create/link ERANGE leaves xattrs unknown was untested	no	fixed ce12c57b
+2026-10-24	25.10b	1	dcfs-reviewer/claude-opus-5-5/high	nit	commit-hygiene	docs/rules/style/test-first.md	tools/style_checks_allow.txt:92	style_checks_test red at the tests commit from its own stale count	could	declined: said in the squashed commit 93a8d9a9
+2026-10-24	25.10b	1	dcfs-reviewer/claude-opus-5-5/high	nit	docs	docs/rules/style/existing-retry-loops.md	docs/plan/notes/retry-loops-2026-10-10.md:17	inventory rows 4, 6a, 6b not struck	could	fixed in the merge bookkeeping
+2026-10-24	25.10b	1	dcfs-reviewer/claude-opus-5-5/high	nit	docs		docs/design.md:2831	"one backing getxattr" vs sizing+read; lookup/create/link ERANGE undocumented	no	fixed ce12c57b
+2026-10-24	25.10b	1	dcfs-reviewer/claude-opus-5-5/high	nit	naming		dcfs/backing.cc:1302	BackingCall labels named the wrong helpers	no	fixed ce12c57b
+2026-10-24	25.10b	1	dcfs-reviewer/claude-opus-5-5/high	nit	style-other	docs/rules/style/one-way-to-do-each-thing.md	dcfs/backing.cc:1330	name list encoded in two places	no	fixed ce12c57b
+2026-10-24	25.10b	1	dcfs-reviewer/claude-opus-5-5/high	nit	style-other	docs/abseil-utilities.md	dcfs/dir_cache_fs.cc:2656	LOG(ERROR) on an ordinary race	could	fixed ce12c57b
+2026-10-24	25.10b	1	dcfs-reviewer/claude-opus-5-5/high	nit	contract-claim	docs/rules/design/behave-like-backing.md	dcfs/backing.cc:1253	suspected, pre-existing: EOPNOTSUPP answered as ENODATA	no	declined: follow-up F70

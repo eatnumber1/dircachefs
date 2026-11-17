@@ -1,0 +1,12 @@
+2026-10-21	25.83	1	dcfs-style-reviewer/claude-haiku-5-5/high	blocker	correctness	-	tools/test_first.cc:293-296, 438-446, 386	unloaded packages skip the BUILD rule review; the widened name check accepts a production cc_library added to an unloaded BUILD file	no	fixed in a later round
+2026-10-21	25.83	1	dcfs-style-reviewer/claude-haiku-5-5/high	blocker	correctness	-	tools/test_first.cc:60-62, 366-368, 482-486	a changed .bzl is owned only by its own package tests; tests in loading packages never run and the tool can accept	no	fixed in a later round
+2026-10-21	25.83	1	dcfs-style-reviewer/claude-haiku-5-5/high	blocker	correctness	-	tools/test_first_test.cc:426, 448, 457, 619, 629, 834	segfault: unguarded .back() on an empty Checkouts() vector at fe32d1c7	checked	fixed in a later round
+2026-10-21	25.83	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	correctness	-	tools/test_first.cc:366-368, 411-414	Starlark-only slice accepted on an unrelated failure when owners is empty	no	fixed in a later round
+2026-10-21	25.83	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	correctness	-	tools/test_first.cc:386, 394-401	names-the-slice check is near-tautological for BUILD errors	no	fixed in a later round
+2026-10-21	25.83	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	style-other	docs/style.md 1.10	tools/test_first.cc:128-130, 240-242, 474-477	three ways to build a package BUILD path; add PackageOf and BuildFileOf	no	fixed in a later round
+2026-10-21	25.83	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	correctness	-	tools/test_first.cc:260-266	RulesAtParent ignores the parent exit 3	no	fixed in a later round
+2026-10-21	25.83	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	style-other	-	tools/test_first.cc:95-97	wrapped declaration from a long trailing comment	no	fixed in a later round
+2026-10-21	25.83	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	docs	-	tools/agents/README.md:522	stale file table omits *_test.bzl	checked	fixed in a later round
+2026-10-21	25.83	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	docs	-	tools/agents/README.md:524-525, 531-535, 537-539	README steps 3 and 4 stale against the code	checked	fixed in a later round
+2026-10-21	25.83	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	docs	-	docs/plan/process.md:197-199	stale tests-that-read-them sentence	checked	fixed in a later round
+2026-10-21	25.83	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	evidence	-	commits fe32d1c7, 95b10bb1	commit bodies assert red and rdeps evidence with none shown	no	fixed in a later round

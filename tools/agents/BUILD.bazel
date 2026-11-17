@@ -434,6 +434,8 @@ py_library(
     srcs = ["review_findings.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    # derive_queries reads the review files through read_reviews (F854).
+    visibility = ["//tools/embeddings:__pkg__"],
 )
 
 py_binary(
@@ -464,6 +466,7 @@ py_library(
         ":dashboard_base_lib",
         ":dashboard_lib",
         ":quota_share_lib",
+        ":review_findings_lib",
     ],
 )
 
@@ -1112,6 +1115,7 @@ py_library(
         ":pick_cost_lib",
         ":pool_price_lib",
         ":quota_share_lib",
+        ":review_findings_lib",
     ],
 )
 
@@ -1153,6 +1157,7 @@ py_test(
     deps = [
         ":dashboard_base_lib",
         ":dashboard_lib",
+        ":review_findings_lib",
     ],
 )
 
@@ -1478,6 +1483,7 @@ py_library(
     deps = [
         ":dashboard_lanes_lib",
         ":followups_lib",
+        ":review_findings_lib",
         ":review_verdict_lib",
     ],
 )
@@ -1825,6 +1831,7 @@ py_library(
         ":opencode_go_lib",
         ":pool_price_lib",
         ":quota_share_lib",
+        ":review_findings_lib",
     ],
 )
 
@@ -1856,6 +1863,7 @@ py_test(
         ":pick_cost_lib",
         ":pool_price_lib",
         ":quota_share_lib",
+        ":review_findings_lib",
     ],
 )
 

@@ -1,0 +1,1 @@
+2026-11-05	F522	2	dcfs-style-reviewer/qwen3.8-27b/medium	nit	docs	commit-message	docs/plan/review-findings.tsv:1505	Commit 594df37f7 had no body saying why the F522 rows are recorded (the round-2 verdict was FIX on this nit alone)	no	fixed 037095f9b

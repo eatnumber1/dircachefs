@@ -1,0 +1,3 @@
+2026-11-17	F1039	2	dcfs-reviewer/claude-opus-5-5/high	blocker	docs	rule-rule-index	docs/rules/design/error-worse-than-miss.md	the sync points link used a heading anchor of a generated page; it names the rule file	could	fixed edf243878
+2026-11-17	F1039	2	dcfs-reviewer/claude-opus-5-5/high	blocker	docs	rule-error-worse-than-miss	docs/plan/followups/F1061.tsv	the row did not say step 25.28d replaces the EIO with a poison that ends the daemon; it does, closed with russ's answer	no	fixed edf243878
+2026-11-17	F1039	2	dcfs-reviewer/claude-opus-5-5/high	blocker	docs	rule-error-worse-than-miss	docs/rules/design/error-worse-than-miss.md	"at most one per minute for the daemon" did not say per case or shared; one limit shared by every case	no	fixed edf243878

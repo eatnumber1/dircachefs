@@ -1,0 +1,5 @@
+2026-11-06	F519	3	rules-reviewer/claude-opus-5-5/default	blocker	docs	rule-reviewed-slices	docs/rules/process/reviewed-slices.md:34	"re-reviewed only where they touch" contradicted the whole-change decision; now each round reviews the whole slice	no	fixed 949007eb
+2026-11-06	F519	3	rules-reviewer/claude-opus-5-5/default	should	docs	rule-reviewed-slices	docs/rules/process/reviewed-slices.md:36	"every fix is re-reviewed" contradicted MERGE-AFTER-FIXES; reworded	no	fixed 949007eb
+2026-11-06	F519	3	rules-reviewer/claude-opus-5-5/default	should	docs	one-way-to-do-each-thing	tools/agents/README.md:1196	NITS-FIXED and MERGE-AFTER-FIXES name one verdict; rename added to F526	could	fixed 949007eb
+2026-11-06	F519	3	rules-reviewer/claude-opus-5-5/default	should	docs	rule-reviewed-slices	docs/rules/checklist-reviewer.md:53	reviewers not told to list fixes; folded into question 12 (13-question cap)	could	fixed 949007eb
+2026-11-06	F519	3	rules-reviewer/claude-opus-5-5/default	nit	docs	mechanize-rules	docs/rules/process/reviewed-slices.md:4	split item 3 into its own mechanized rule once F526 lands; added to F526	could	fixed 949007eb

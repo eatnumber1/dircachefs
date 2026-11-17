@@ -1,0 +1,4 @@
+2026-10-19	25.53	3	Sonnet	should	correctness	-	tools/test_first.cc RuleViolation	visibility check bypassed: a test-package entry such as //dcfs/testonly:__pkg__ counts as a test file	could	fixed/merged 4d25bdb5
+2026-10-19	25.53	3	Sonnet	should	correctness	-	tools/test_first.cc OnlyTestFileEntriesDiffer	deps gaining a testonly target and a kind change accepted; shortcut restricted to srcs by the orchestrator	could	fixed/merged 4d25bdb5
+2026-10-19	25.53	3	Sonnet	nit	comment-accuracy	-	tools/test_first.cc:~607	doc comment above the wrong function	could	fixed/merged 4d25bdb5
+2026-10-19	25.53	3	Sonnet	nit	dead-code	-	tools/test_first.cc RuleViolation	redundant parameter	could	fixed/merged 4d25bdb5

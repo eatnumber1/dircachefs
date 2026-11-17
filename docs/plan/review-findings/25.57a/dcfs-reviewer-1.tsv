@@ -1,0 +1,3 @@
+2026-10-23	25.57a	1	dcfs-reviewer/claude-opus-5-5/high	should	docs		docs/design.md:353	build-graph-alone claim stale (also docs/maintainability.md:546,1081 and dcfs/BUILD.bazel)	no	open
+2026-10-23	25.57a	1	dcfs-reviewer/claude-opus-5-5/high	should	style-other		tools/style_checks.py:354	twin list by regex	no	open
+2026-10-23	25.57a	1	dcfs-reviewer/claude-opus-5-5/high	should	docs		docs/plan/phases/25-style-convergence.md	plan 25.57 item 1 needs an As-built note for backing_syscalls.h	no	open

@@ -1,0 +1,3 @@
+2026-11-06	F511	25	dcfs-style-reviewer/claude-opus-5-5/high	nit	docs	numbers-cite-their-source	docs/rules/process/numbered-trusted-lanes.md:37	lanes rule: 900k cited to a file with no source, and a worktree called an output base; figure dropped, F603	no	fixed 4769a76b
+2026-11-06	F511	25	dcfs-style-reviewer/claude-opus-5-5/high	nit	docs	track-review-findings	docs/plan/review-findings.tsv:1703	lanes rule: F601 cited at followups.tsv:512, it is :514	could	fixed 4769a76b
+2026-11-06	F511	25	dcfs-style-reviewer/claude-opus-5-5/high	nit	docs	track-review-findings	docs/plan/review-findings.tsv:1708	lanes rule: the row fixing missing lines had none itself	could	fixed 4769a76b

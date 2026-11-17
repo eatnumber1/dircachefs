@@ -1,0 +1,8 @@
+2026-10-19	25.49a	1	dcfs-style-reviewer/sonnet/high	blocker	contract-claim	-	-	read-only reviewers pointed at a skill that checks out lanes	no	fixed/merged 8779ff6d
+2026-10-19	25.49a	1	dcfs-style-reviewer/sonnet/high	should	docs	-	-	Delegated: line scope	no	fixed/merged 8779ff6d
+2026-10-19	25.49a	1	dcfs-style-reviewer/sonnet/high	should	docs	-	-	/quota vs /usage	no	fixed/merged 8779ff6d
+2026-10-19	25.49a	1	dcfs-style-reviewer/sonnet/high	should	docs	-	-	rule 10 background wording	no	fixed/merged 8779ff6d
+2026-10-19	25.49a	1	dcfs-style-reviewer/sonnet/high	should	docs	-	-	rule 6 vs rule 9 routing reference	no	fixed/merged 8779ff6d
+2026-10-19	25.49a	1	dcfs-style-reviewer/sonnet/high	nit	docs	-	-	skill restates rule 12	no	fixed/merged 8779ff6d
+2026-10-19	25.49a	1	dcfs-style-reviewer/sonnet/high	nit	style-other	-	-	blank line in the rule list	could	fixed/merged 8779ff6d
+2026-10-19	25.49a	1	dcfs-style-reviewer/sonnet/high	nit	style-other	-	-	pointer-line wrapping	checked	fixed/merged 8779ff6d

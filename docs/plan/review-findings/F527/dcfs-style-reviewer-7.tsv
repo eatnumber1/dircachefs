@@ -1,0 +1,1 @@
+2026-11-06	F527	7	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	numbers-cite-their-source	docs/plan/notes/review-without-sampling-2026-11-05.md:76	review-without-sampling note: the recall range 0.13 to 0.93 left out the upper bounds of 1.0 in the nit-rounds table (25.83-S1, 26.46)	could	fixed 55ed8154

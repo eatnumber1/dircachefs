@@ -1,0 +1,1 @@
+2026-10-24	25.125	1	foreman-review/claude-haiku/default	nit	docs	tools/rules_gen.py	docs/rules/process/research-notes-fact-checked.md:5	rule said mechanized: none while naming its repo_shape check (the check covers only the head lines)	no	declined: mechanized stays none (ae36b2e1)

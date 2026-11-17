@@ -1,0 +1,2 @@
+2026-10-26	F194-wake-fix	1	dcfs-reviewer/claude-haiku-5-5	nit	correctness	isolated CLI imports	tools/agents/merge_lane.py:25	suspect pre-existing sibling imports under python3 -I; current documented production callers use plain python3, not blocking this focused fix	could	declined
+2026-10-26	F194-wake-fix	1	dcfs-reviewer/claude-haiku-5-5	nit	comment-accuracy	comments explain why	tools/agents/foreman_session.py:18	pre-existing path insert lacks the explanatory comment present in foreman.py	no	declined

@@ -21,7 +21,10 @@ py_library(
         "rules.py",
     ],
     imports = ["."],
-    deps = ["@embeddings_pip//numpy"],
+    deps = [
+        "//tools/agents:review_findings_lib",
+        "@embeddings_pip//numpy",
+    ],
 )
 
 py_test(
@@ -46,7 +49,7 @@ py_test(
 )
 
 # Writes data/use_a_rows.tsv and data/use_a_queries.jsonl beside the note
-# from docs/plan/review-findings.tsv and git history. Needs `git` on PATH, so
+# from docs/plan/review-findings/ and git history. Needs `git` on PATH, so
 # the tests do not depend on it; the two files are committed.
 py_binary(
     name = "derive_queries",

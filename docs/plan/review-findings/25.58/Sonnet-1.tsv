@@ -1,0 +1,7 @@
+2026-10-19	25.58	1	Sonnet	should	style-other	docs/style.md 1.2	.clang-tidy	ConstexprVariable flags local constants	could	fix first
+2026-10-19	25.58	1	Sonnet	should	style-other	docs/style.md 1.2	.clang-tidy	ClassMember reverses the underscore on static members	could	fix first
+2026-10-19	25.58	1	Sonnet	should	style-other	docs/style.md 1.2	.clang-tidy	MacroDefinitionCase should be enableable	could	fix first
+2026-10-19	25.58	1	Sonnet	should	style-other	docs/style.md 1.2	tools/style_matchers/function_names.query:16	INSTANTIATE_TEST_SUITE_P over-reported; use isExpandedFromMacro	could	fix first
+2026-10-19	25.58	1	Sonnet	should	style-other	docs/style.md 1.2	tools/style_matchers/function_names.query	overrides should be exempt	could	fix first
+2026-10-19	25.58	1	Sonnet	should	docs	docs/style.md 1.2	docs/style.md:157	accessors: awaiting russ	no	russ ruled 2026-10-19: lower-case getters and setters permitted; style.md edit in 25.58
+2026-10-19	25.58	1	Sonnet	nit	test-gap	docs/style.md 2	tools/style_matchers	fixtures leave gaps in coverage	could	fix first

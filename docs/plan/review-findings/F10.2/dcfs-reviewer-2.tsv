@@ -1,0 +1,14 @@
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	should	model-gap	docs/rules/process/fail-no-answer.md	formal/flight_recorder.tla:221	the guest never ended normally and init rebooted without waiting for the reader	no	fixed 5d05226d
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	should	model-gap	-	formal/flight_recorder.tla:200	the timeout guard emptied the pipeline so hangMark never mattered	no	fixed 5d05226d
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	should	model-gap	docs/rules/process/fail-no-answer.md	formal/flight_recorder.tla:110	a failed setup streamed nothing so the setup record decided nothing; partial setup not modelled	no	fixed 5d05226d
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	should	test-gap	-	formal/known_bugs/flight_recorder_complete_with_loss.cfg:11	no known bug ran with KillAnytime	no	fixed 5d05226d
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	should	model-gap	-	formal/flight_recorder.tla:216	the gap test duplicated the dropped count	no	fixed 5d05226d
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	should	model-gap	-	formal/flight_recorder.tla:239	the power cut was fair, so EveryRunEnds held through a kill; larger bounds only ran with the cut	no	fixed 5d05226d
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	nit	test-shape	docs/rules/process/fail-no-answer.md	formal/flight_recorder.tla:308	ReachNoAnswer was met by any noanswer, not only a failed setup	no	fixed 5d05226d
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	should	commit-hygiene	docs/rules/style/test-first.md	formal/MC_flight_recorder_reach_hung_kept.cfg:12	red commit failed on an undeclared constant, with no run quoted	could	fixed dc334e1a
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	nit	docs	-	tools/repo_shape_models.txt:97	gap line counts out of date	could	fixed 5d05226d
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	nit	docs	-	tools/repo_shape_models.txt:95	row comment named the sink, which the model leaves out	no	fixed 5d05226d
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	nit	docs	-	docs/plan/notes/kernel-tracing-2026-10-31.md:483	either nonzero after naming three counters; ftrace.rst unpinned	no	fixed 5d05226d
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	nit	docs	-	formal/README-flight-recorder.md:100	host tool rules homed only in the README	no	fixed 5d05226d
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	nit	docs	-	formal/README-flight-recorder.md:10	the review date	no	fixed 5d05226d
+2026-10-31	F10.2	2	dcfs-reviewer/claude-opus-5-5/high	nit	style-other	-	formal/flight_recorder.tla:98	Hello repeated HelloEnabled's guard; Ended duplicated stuttering	no	fixed 5d05226d

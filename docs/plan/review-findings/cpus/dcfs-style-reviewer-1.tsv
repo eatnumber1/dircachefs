@@ -1,0 +1,2 @@
+2026-11-05	cpus	1	dcfs-style-reviewer/ollama-deepseek-v4-pro/default	should	commit-hygiene	test-first (style 2)	8862dd80 (commit message)	red-test commit paraphrases the failure instead of quoting the failing run	no	declined: history, not fixable
+2026-11-05	cpus	1	dcfs-style-reviewer/ollama-deepseek-v4-pro/default	nit	comment-accuracy	1.9 comments	test/qemu/guest/cpus_test.cc:4	"cpus attribute is what gives it one": dangling "one" collides with "one vCPU" in the next clause	no	fixed 5fbd0e09

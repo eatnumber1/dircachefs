@@ -1,0 +1,1 @@
+2026-11-06	F577	2	dcfs-style-reviewer/gpt-6.1-sol/high	should	test-gap	style/test-first	tools/rules_gen.py:main	no test showed main refusing a malformed slice template in --write or --check	could	fixed 6298c474

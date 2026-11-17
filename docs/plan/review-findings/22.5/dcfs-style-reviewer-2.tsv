@@ -1,0 +1,10 @@
+2026-10-18	22.5	2	dcfs-style-reviewer/claude-sonnet-5-5/high	should	test-shape	docs/style.md 2	dcfs/dir_cache_fs_test.cc:7445	Six test comments open with step number prefix	checked	fixed/merged
+2026-10-18	22.5	2	dcfs-style-reviewer/claude-sonnet-5-5/high	should	comment-accuracy	docs/style.md 1.9	dcfs/dir_cache_fs_test.cc:8423-8445	Comment above kInterruptCases exceeds 10-line length guideline	could	fixed/merged
+2026-10-18	22.5	2	dcfs-style-reviewer/claude-sonnet-5-5/high	should	dead-code	docs/style.md 1.10a	dcfs/dir_cache_fs.h:358-360	Dead default argument on EntryForAttr parameter	could	fixed/merged
+2026-10-18	22.5	2	dcfs-style-reviewer/claude-sonnet-5-5/high	should	comment-accuracy	docs/style.md 1.9	dcfs/testonly/interruption_point_ignored.cc:7	Header comment omits second test target linking the library	no	fixed/merged
+2026-10-18	22.5	2	dcfs-style-reviewer/claude-sonnet-5-5/high	should	style-other	docs/style.md 1.2	dcfs/dir_cache_fs.cc:565	Local variables declared const against non-const default	could	fixed/merged
+2026-10-18	22.5	2	dcfs-style-reviewer/claude-sonnet-5-5/high	should	comment-accuracy	docs/style.md 1.9	dcfs/backing.cc:1660-1661	Comment restates following interruption check and repeats header contract	no	fixed/merged
+2026-10-18	22.5	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/style.md 1.9	dcfs/dir_cache_fs.cc:2364	Elliptical comments on short listing interruption points	no	fixed/merged
+2026-10-18	22.5	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other	docs/style.md 3	dcfs/BUILD.bazel:1231	asan_mem flag on test target missing explanatory comment	could	fixed/merged
+2026-10-18	22.5	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	status-handling	docs/style.md 1.2	dcfs/dir_cache_fs_test.cc:7710	Ignored status cast to void instead of calling IgnoreError()	checked	fixed/merged
+2026-10-18	22.5	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	commit-hygiene	docs/style.md 7		Commit subjects over 72 columns and body wrapping lines over 72	checked	fixed/merged

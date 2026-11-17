@@ -1,0 +1,1 @@
+2026-11-06	P5-perf	2	dcfs-reviewer/claude-opus-5-5/high	nit	docs		docs/plan/notes/performance-measurement-2026-11-06.md:48	wall clock against the backing credits 27.2 with "the in-memory case"; 27.2 compares dcfs's cache with the kernel's caches, not with the backing	no	fixed 8f1a5ba7

@@ -1,0 +1,3 @@
+2026-11-06	F511	29	dcfs-style-reviewer/opus/medium	should	contract-claim	rules-review	docs/rules/checklist-orchestrator.md:128	end-of-turn Q5 restated the rule with its own list and trigger	no	fixed 26d15718
+2026-11-06	F511	29	dcfs-style-reviewer/opus/medium	should	contract-claim	rules-review	docs/rules/checklist-orchestrator.md:132	linked repository-tools.md, which allows read-only scratch	no	fixed 26d15718
+2026-11-06	F511	29	dcfs-style-reviewer/opus/medium	nit	style-other	plain-english	docs/rules/checklist-coder.md:56	'script kept outside the repository' did not match the rule's subject, scratch	no	fixed 26d15718

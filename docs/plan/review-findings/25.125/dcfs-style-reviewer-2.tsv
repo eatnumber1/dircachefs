@@ -1,0 +1,2 @@
+2026-10-24	25.125	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/rules/style/comments-are-facts.md	tools/agents/research_check.py:290	arxiv_problems docstring says pairs, returns triples	no	open
+2026-10-24	25.125	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/rules/style/comments-are-facts.md	tools/agents/research_check.py:62	"133 URLs answered in 1.5 s" omits the one that did not	no	open

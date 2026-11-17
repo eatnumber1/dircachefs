@@ -1,0 +1,4 @@
+2026-10-19	25.49	2	Sonnet	should	test-gap	-	tools/agents/dashboard_lanes_test.py:1233	round-trip test used hand-written notes; foreman's real notes not linked to ledger_parent	no	fixed before slice 3 report
+2026-10-19	25.49	2	Sonnet	should	dead-code	1.10a	tools/agents/dashboard_lanes.py:1486	two-step lookup	could	fixed before slice 3 report
+2026-10-19	25.49	2	Sonnet	should	test-gap	-	tools/agents/dashboard_lanes_test.py	four missing by-parent cases: delegated-only, filter, extra args, empty tokens	no	fixed before slice 3 report
+2026-10-19	25.49	2	Sonnet	nit	docs	-	-	delegated_pct is a token share, not cost	no	fixed before slice 3 report

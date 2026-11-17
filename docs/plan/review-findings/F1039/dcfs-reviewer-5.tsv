@@ -1,0 +1,1 @@
+2026-11-17	F1039	5	dcfs-reviewer/claude-opus-5-5/high	blocker	commit-hygiene	rule-commit-body	f1c34c5a3	the body said repo_shape refuses a link to a rule by a generated page's heading anchor; rule_anchor_links catches only #rule-NAME anchors, and the body now says review caught this one	no	fixed f1c34c5a3

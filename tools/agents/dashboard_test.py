@@ -26,6 +26,7 @@ import dashboard
 import dashboard_base as base
 import followups
 import opencode_go
+import review_findings
 
 TESTDATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata")
 UTC = datetime.timezone.utc
@@ -314,6 +315,17 @@ class Fixture(unittest.TestCase):
     def plan_file(self, name, text):
         return self.write(
             os.path.join(self.main_repo, "docs", "plan", name), text)
+
+    def plan_findings(self, text):
+        """docs/plan/review-findings/ holds the rows of `text` (a header,
+        then rows), one file per review (F854), and no other."""
+        path = os.path.join(self.main_repo, "docs", "plan",
+                            "review-findings")
+        shutil.rmtree(path, ignore_errors=True)
+        os.makedirs(path)
+        review_findings.write_split(
+            self.main_repo, review_findings.split_ledger(
+                text.splitlines()[1:]))
 
     def plan_rows(self, text):
         """docs/plan/followups/ holds the rows of `text` (a header, then
@@ -1851,8 +1863,7 @@ class MainFindingsCiTest(Fixture):
             "2026-10-18\t25.37\t1\tr\tnit\tc\t-\tf\ts\tno\topen, known limit\n",
             "2026-10-18\t25.37\t1\tr\tnit\tc\t-\tf\ts\tno\tfixed later\n",
         ]
-        self.write(os.path.join(self.main_repo, "docs", "plan",
-                                "review-findings.tsv"), header + "".join(rows))
+        self.plan_findings(header + "".join(rows))
         findings = dashboard.refresh(self.env)["findings"]
         self.assertEqual(findings["open"], 5)
         self.assertEqual(findings["by_severity"], {"should": 3, "nit": 2})
@@ -1861,7 +1872,7 @@ class MainFindingsCiTest(Fixture):
             "25.37": {"nit": 1}})
 
     def test_the_word_open_is_an_open_finding(self):
-        self.plan_file("review-findings.tsv", FINDINGS_HEADER + "".join([
+        self.plan_findings(FINDINGS_HEADER + "".join([
             finding("25.1", "r", "should", "open"),
             finding("25.1", "r", "should", ""),
             finding("25.1", "r", "should", "fixed/merged"),
@@ -1871,9 +1882,11 @@ class MainFindingsCiTest(Fixture):
         self.assertEqual(findings["open"], 2)
         self.assertEqual(findings["by_severity"], {"should": 2})
 
-    def test_findings_with_the_wrong_header_are_refused(self):
+    def test_a_review_with_a_short_row_is_refused(self):
+        self.plan_findings(FINDINGS_HEADER)
         self.write(os.path.join(self.main_repo, "docs", "plan",
-                                "review-findings.tsv"), "a\tb\n")
+                                "review-findings", "25.1", "r-1.tsv"),
+                   "a\tb\n")
         state = dashboard.refresh(self.env)
         self.assertTrue(any(e.startswith("findings:")
                             for e in state["errors"]), state["errors"])
@@ -3415,7 +3428,7 @@ class FitTest(Fixture):
 
     def setUp(self):
         super().setUp()
-        self.plan_file("review-findings.tsv", FINDINGS_HEADER)
+        self.plan_findings(FINDINGS_HEADER)
 
     def fit(self):
         return dashboard.refresh(self.env)["fit"]
@@ -3461,7 +3474,7 @@ class FitTest(Fixture):
             self.assertEqual(base.outcome_kind(outcome), want, outcome)
 
     def test_findings_are_counted_per_reviewer_model(self):
-        self.plan_file("review-findings.tsv", FINDINGS_HEADER + "".join([
+        self.plan_findings(FINDINGS_HEADER + "".join([
             finding("1.1", "Sonnet", "should", "fixed/merged"),
             finding("1.1", "Sonnet", "should", "rejected"),
             finding("1.1", "Sonnet", "nit", ""),
@@ -3483,7 +3496,7 @@ class FitTest(Fixture):
         self.assertEqual((opus["total"], opus["decided"]), (1, 1))
 
     def test_models_are_listed_by_findings_raised(self):
-        self.plan_file("review-findings.tsv", FINDINGS_HEADER + "".join([
+        self.plan_findings(FINDINGS_HEADER + "".join([
             finding("1.1", "Opus", "should", "fixed"),
             finding("1.1", "Sonnet", "should", "fixed"),
             finding("1.1", "Sonnet", "nit", "fixed")]))
@@ -3530,7 +3543,7 @@ class FitTest(Fixture):
 
     def test_the_sources_are_named(self):
         sources = self.fit()["sources"]
-        self.assertIn("docs/plan/review-findings.tsv", sources)
+        self.assertIn("docs/plan/review-findings/", sources)
 
 
 class CostTest(Fixture):
@@ -4558,7 +4571,7 @@ def sample_state():
             {"role": "clerk", "first": "yubaba/qwen3.8-27b#low",
              "first_available": "yubaba/qwen3.8-27b#low", "warning": ""}],
         "fit": {
-            "sources": ["docs/plan/review-findings.tsv"],
+            "sources": ["docs/plan/review-findings/"],
             "notes": [],
             "models": [
                 {"model": "sonnet", "raised": {"should": 4, "nit": 6},
@@ -5146,7 +5159,7 @@ class RenderTest(unittest.TestCase):
     def test_the_fit_panel_names_its_sources_and_marks_the_draft(self):
         text = self.text()
         self.assertIn("Which model is fit for what", text)
-        self.assertIn("docs/plan/review-findings.tsv", text)
+        self.assertIn("docs/plan/review-findings/", text)
         self.assertRegex(text, r"sonnet\s+10\b")
         self.assertIn("(draft)", text)
         self.assertIn("dec-scores-draft.md", text)

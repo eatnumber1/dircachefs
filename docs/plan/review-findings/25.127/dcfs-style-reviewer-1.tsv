@@ -1,0 +1,6 @@
+2026-10-24	25.127	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	test-shape	docs/rules/style/python-tests-inject-environment.md	tools/agents/foreman_test.py:1269	order test patched injectable commands	no	fixed dc0c6836
+2026-10-24	25.127	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	docs	docs/rules/style/comments-explain-why.md	tools/agents/README.md:931	wake log claim false for a missing script; name collision	no	fixed dc0c6836
+2026-10-24	25.127	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/rules/style/comments-explain-why.md	tools/agents/foreman.py:2413	outcome docstring garbled	no	fixed dc0c6836
+2026-10-24	25.127	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	test-shape	docs/rules/style/python-tests-inject-environment.md	tools/agents/foreman_test.py:81	question: main takes environ vs setUpModule HOME	no	decided: main takes environ (dc0c6836)
+2026-10-24	25.127	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other		tools/agents/foreman.py:2387	question: out-dict vs return value for the verdict	no	decided: out-dict stays
+2026-10-24	25.127	1	dcfs-style-reviewer/claude-sonnet-5-5/high	should	correctness		tools/agents/foreman.py:main	an uncaught exception ended foreman without a wake	no	fixed dc0c6836

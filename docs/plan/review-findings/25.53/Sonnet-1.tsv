@@ -1,0 +1,4 @@
+2026-10-19	25.53	1	Sonnet	should	correctness	-	dcfs/subprocess.cc:~63-82	hang: parent pipe end held across waitpid after a read error	no	fixed/merged 4d25bdb5
+2026-10-19	25.53	1	Sonnet	should	style-other	docs/style.md 1.8	dcfs/syscalls_backing_users.txt	library entry uncommented in the tests section	could	fixed/merged 4d25bdb5
+2026-10-19	25.53	1	Sonnet	should	contract-claim	docs/style.md 1.6	dcfs/subprocess.cc	pipe read goes through the BackingDoor; ruled by the orchestrator: door-free read in 25.53, follow-up 25.55	no	question: ruled door-free read (25.55)
+2026-10-19	25.53	1	Sonnet	nit	style-other	-	dcfs/subprocess.cc	_exit(126) cause unnamed; kOutput unused until slice 2; pid_t not pidfd (25.42)	no	fixed/merged 4d25bdb5

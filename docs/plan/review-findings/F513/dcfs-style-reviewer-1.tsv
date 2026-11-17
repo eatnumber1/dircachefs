@@ -1,0 +1,5 @@
+2026-11-05	F513	1	dcfs-style-reviewer/glm-5.3-flash-free/default	should	docs	-	docs/plan/efforts/rules/brief.md:70	Messages bullet sent every foreman to its inbox, Brooks included	no	fixed 624c5d5e
+2026-11-05	F513	1	dcfs-style-reviewer/glm-5.3-flash-free/default	nit	docs	rules homed once	docs/plan/efforts/rules/brief.md:82	Brooks routing stated with no home	no	fixed 624c5d5e
+2026-11-05	F513	1	dcfs-style-reviewer/glm-5.3-flash-free/default	nit	docs	-	docs/plan/efforts/rules/brief.md:9	Max budget sentence ambiguous	no	fixed 624c5d5e
+2026-11-05	F513	1	dcfs-style-reviewer/glm-5.3-flash-free/default	should	docs	-	docs/plan/followups.tsv:273	F297 close condition names a fix no row carries	no	fixed 624c5d5e
+2026-11-05	F513	1	dcfs-style-reviewer/glm-5.3-flash-free/default	nit	docs	-	docs/plan/followups.tsv:273	F297 kept two close conditions	no	fixed 624c5d5e

@@ -1,0 +1,1 @@
+2026-11-06	F511	20	dcfs-style-reviewer/claude-opus-5-5/medium	nit	docs	markdown-style	docs/plan/notes/review-without-sampling-2026-11-05.md:126	rules batch: the round-19 fix left a ragged wrap in the Applies-to bullet; reflowed	could	fixed 7e01ce71

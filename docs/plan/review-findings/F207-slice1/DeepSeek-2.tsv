@@ -1,0 +1,4 @@
+2026-10-27	F207-slice1	2	DeepSeek	should	comment-accuracy	docs/rules/style/kernel-citation-form.md	third_party/alpine/bwrap_test.py:30-56	every kernel constant and both structs now cite path:line and "Linux v6.8" (lines verified against v6.8)	could	fixed 587473b4
+2026-10-27	F207-slice1	2	DeepSeek	nit	comment-accuracy	docs/rules/style/numbers-cite-their-source.md	third_party/alpine/bwrap_test.py:54-56	struct elf64_phdr now cited (elf.h:260-269) for p_type first field / e_phentsize stride	no	fixed 587473b4
+2026-10-27	F207-slice1	2	DeepSeek	nit	style-other	python-2-1-lint	third_party/alpine/bwrap_test.py:18-28	unused import re removed	could	fixed 587473b4
+2026-10-27	F207-slice1	2	DeepSeek	nit	style-other		third_party/alpine/bwrap_test.py:44,67	ELF magic named ELFMAG (identical bytes), compared via header[:len(ELFMAG)]	no	fixed 587473b4

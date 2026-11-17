@@ -1,0 +1,1 @@
+2026-11-17	F1039	1	dcfs-reviewer/claude-opus-5-5/high	blocker	contract-claim	rule-error-worse-than-miss	docs/rules/design/error-worse-than-miss.md	only the attribute timeout was set to 0; every kernel cache timeout on the reply is, the entry one too (3600 s by default)	no	fixed 2b184d2b9

@@ -1,0 +1,2 @@
+2026-11-05	F532	1	dcfs-style-reviewer/ollama-cloud-deepseek-v4-pro/medium	should	docs	-	docs/plan/followups.tsv:433	F499 still required a second reviewer for a kimi-k3 MERGE; clause removed	could	fixed 60a2fcfe
+2026-11-05	F532	1	dcfs-style-reviewer/ollama-cloud-deepseek-v4-pro/medium	should	docs	-	docs/plan/followups.tsv:451	F528 row duplicated F532, which already landed; row dropped	could	fixed 60a2fcfe

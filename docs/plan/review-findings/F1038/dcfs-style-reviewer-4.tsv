@@ -1,0 +1,2 @@
+2026-11-17	F1038	4	dcfs-style-reviewer/claude-haiku-5-5/default	blocker	contract-claim	rule-dirty-row-no-sooner	docs/plan/phases/26-bumpers.md:1128	syncfs no more often than the kernel's writeback age was false with the flag set; scoped to the flag unset, and the set flag breaks the rule until F1062	no	fixed af6f9b6e3
+2026-11-17	F1038	4	dcfs-style-reviewer/claude-haiku-5-5/default	none	docs	-	docs/rules/design/dirty-row-no-sooner.md:28	the jbd2 citation names no path	no	declined: by the reviewer seat, under Main's ruling of 2026-11-17

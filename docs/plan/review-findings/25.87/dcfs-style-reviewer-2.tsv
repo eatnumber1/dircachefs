@@ -1,0 +1,6 @@
+2026-10-22	25.87	2	dcfs-style-reviewer/claude-haiku-5-5/high	blocker	correctness	-	branch step-25.87	change commit 29c6f7ab not on the branch; Claude tests cannot pass	checked	fixed in a later round
+2026-10-22	25.87	2	dcfs-style-reviewer/claude-haiku-5-5/high	blocker	correctness	-	tools/agents/foreman.py (meter default)	meter default is the lane root, untrusted by claude; use DCFS_MAIN_REPO as setup_git_branch does	checked	fixed in a later round
+2026-10-22	25.87	2	dcfs-style-reviewer/claude-haiku-5-5/high	should	docs	1.9 / style 7	commit 9be16dbf	tests commit has no reason and no "Failing first" section	no	fixed in a later round
+2026-10-22	25.87	2	dcfs-style-reviewer/claude-haiku-5-5/high	should	commit-hygiene	style 7	commit 9160aa7d	body says "no other change"; docstring reworded, two strings split	checked	fixed in a later round
+2026-10-22	25.87	2	dcfs-style-reviewer/claude-haiku-5-5/high	should	test-shape	-	tools/agents/foreman_test.py:1128	fake permission_denied event carries tool_input, which the SDK type lacks	checked	fixed in a later round
+2026-10-22	25.87	2	dcfs-style-reviewer/claude-haiku-5-5/high	nit	test-gap	-	tools/agents/foreman_test.py (duration_s)	duration summed over results; per-turn assumed, not documented	no	fixed in a later round

@@ -1,0 +1,2 @@
+2026-10-26	F194-wake-fix	1	dcfs-reviewer/opencode-go/kimi-k3	nit	docs	doc completeness	tools/agents/README.md:3176-3178	optional wake documentation addition naming new direct_invocation_test	no	declined
+2026-10-26	F194-wake-fix	1	dcfs-reviewer/opencode-go/kimi-k3	nit	correctness	isolated CLI imports	tools/agents/merge_lane.py:25	suspect pre-existing sibling-import issue in merge_lane/setup_lane/quota_reading under python3 -I, outside F194 touched scripts; supported callers use plain python3	could	declined

@@ -113,7 +113,7 @@ concrete mechanization (which tool, which check).
     "plan-hygiene": """Task: plan hygiene. Report (1) steps in docs/plan/ marked
 done whose commits are not on main (`git log main --grep`), (2) rows of
 docs/plan/followups/ (one file per row) that are open although their
-trigger has already fired, and (3) rows of docs/plan/review-findings.tsv
+trigger has already fired, and (3) rows of docs/plan/review-findings/
 whose outcome is still open after their step merged.
 """,
     "stale-state": """Task: stale state. The facts below list what this

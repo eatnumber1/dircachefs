@@ -19,7 +19,7 @@ bazel test //tools/embeddings:all             # unit tests, lock check
   `cpp_funcs.py`: the C++ function extractor use 0 reads. `rules.py`: the
   rule files.
 - `derive_queries.py`: the use a inputs from git history and
-  `docs/plan/review-findings.tsv`, written beside the note's `data/`.
+  `docs/plan/review-findings/`, written beside the note's `data/`.
 - `common.py`: paths and small helpers shared by the above.
 - `requirements.in` and `requirements_lock.txt`: numpy, the one pip package
   these tools import, hashed. `bazel run //tools/embeddings:requirements.update`

@@ -113,6 +113,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard_lanes  # noqa: E402
 import followups  # noqa: E402
+import review_findings  # noqa: E402
 import review_verdict  # noqa: E402
 
 # The sources of main's land this process runs on (F474): land.py and every
@@ -457,6 +458,44 @@ def followups_ids_problem(number, name, lane_dir, log_path, env):
     return None
 
 
+def findings_problem(number, name, lane_dir, log_path):
+    """Why the review findings of HEAD may not merge, or None (F854): a
+    review file origin/main has that HEAD lacks (a stale copy dropped it), or
+    the single review-findings.tsv back on a branch once origin/main has split
+    it into one file per review."""
+
+    def listed(rev):
+        result = run_git(lane_dir, log_path, "a", "ls-tree", "-r", "-z",
+                         "--full-tree", "--name-only", rev, "--",
+                         review_findings.REVIEWS_DIR + "/",
+                         review_findings.OLD_FILE, quiet=True)
+        if result.returncode != 0:
+            raise StepFailed(number, name, "git ls-tree %s failed: %s" % (
+                rev, result.stderr.strip() or status_why(result.returncode)),
+                             log_path)
+        return {path for path in result.stdout.split("\0") if path}
+
+    old, new = listed("origin/main"), listed("HEAD")
+    prefix = review_findings.REVIEWS_DIR + "/"
+    lost = sorted(path[len(prefix):] for path in old - new
+                  if path != review_findings.OLD_FILE)
+    if lost:
+        return ("the branch deletes the review findings %s, which "
+                "origin/main has: a stale copy of the findings; rebase and "
+                "keep main's reviews" % ", ".join(lost))
+    if review_findings.OLD_FILE in new - old:
+        return ("the branch has %s, which origin/main split into one file "
+                "per review under %s (F854): `git rebase origin/main` in the "
+                "lane; where it stops on the file take main's deletion with "
+                "`git rm %s`, record the branch's own new rows with "
+                "`python3 -I tools/agents/review_findings.py add --step S "
+                "--round R --reviewer X --date D` (one review, one file; "
+                "tools/agents/README.md, review_findings), then "
+                "`git rebase --continue`"
+                % (review_findings.OLD_FILE, prefix, review_findings.OLD_FILE))
+    return None
+
+
 def run_ancestor(number, name, lane_dir, log_path, branch, env):
     """Step 1: branch checked out, origin fetched, then origin/main an ancestor
     of HEAD and the tree clean (`git status --porcelain` empty). A tree that is
@@ -501,6 +540,8 @@ def run_ancestor(number, name, lane_dir, log_path, branch, env):
         raise StepFailed(number, name, "git merge-base failed: %s"
                          % result.stderr.strip(), log_path)
     problem = followups_ids_problem(number, name, lane_dir, log_path, env)
+    if problem is None:
+        problem = findings_problem(number, name, lane_dir, log_path)
     if problem is not None:
         raise StepFailed(number, name, problem, log_path)
 

@@ -429,8 +429,9 @@ class ReserveCommandTest(unittest.TestCase):
         self.root = os.path.join(tmp.name, "repo")
         plan = os.path.join(self.root, "docs", "plan")
         os.makedirs(plan)
-        shutil.copy(os.path.join(TESTDATA, "cost_model",
-                                 "review-findings.tsv"), plan)
+        shutil.copytree(os.path.join(TESTDATA, "cost_model",
+                                     "review-findings"),
+                        os.path.join(plan, "review-findings"))
         shutil.copy(os.path.join(TESTDATA, "pool_price", "README.md"), plan)
         shutil.copytree(os.path.join(TESTDATA, "cost_model", "runs"),
                         os.path.join(self.home, ".cache", "dcfs",

@@ -1,0 +1,3 @@
+2026-11-06	F511	27	dcfs-style-reviewer/claude-opus-5-5/high	nit	docs	prose-style	docs/plan/followups.tsv:515	lanes rule: F602 said trusted twice; reworded	no	fixed 4260ec52
+2026-11-06	F511	27	dcfs-style-reviewer/claude-opus-5-5/high	nit	commit-hygiene	commit-body	docs/plan/review-findings.tsv:1700	lanes rule: the cap commit's body left out the hash remap amended into it; body now says so	no	fixed c5c21c7b
+2026-11-06	F511	27	dcfs-style-reviewer/claude-opus-5-5/high	nit	docs	track-review-findings	docs/plan/review-findings.tsv:1714	lanes rule: round-26 summary's review tip was remapped; now names e0156b86 (rebased as 0d0d0509)	could	fixed 4260ec52

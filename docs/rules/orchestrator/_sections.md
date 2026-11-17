@@ -112,7 +112,7 @@ scores about as much as tier did.
 #### Small, free and rate-limited models
 
 Before a model gets real work, run it on a task whose answer is already
-known: a past review whose findings are in `docs/plan/review-findings.tsv`,
+known: a past review whose findings are in `docs/plan/review-findings/`,
 or a merged mechanical batch replayed on its parent commit. Score it
 against the known result and write the score to `docs/plan/notes/`. Until
 a model passes, use it only for read-only work whose output a stronger

@@ -1,0 +1,2 @@
+2026-10-24	25.166	1	dcfs-style-reviewer/claude-haiku-5-5/default	should	test-gap	docs/rules/style/test-first.md	tools/agents/claude_usage_test.py:97	contention test could pass with a no-op lock; assert ordered reader lifetimes and reject skipped acquisition	checked	fixed 135ec4d3
+2026-10-24	25.166	1	dcfs-style-reviewer/claude-haiku-5-5/default	should	docs	docs/rules/style/no-timers.md	tools/agents/README.md:80	README incorrectly says all waits are bounded after introducing unbounded flock event wait	no	fixed 135ec4d3

@@ -38,6 +38,7 @@ import model_chain  # noqa: E402
 import opencode_go  # noqa: E402
 import pool_price  # noqa: E402
 import quota_share  # noqa: E402
+import review_findings  # noqa: E402
 
 EXIT_USAGE = 2
 
@@ -50,14 +51,12 @@ def merged_steps(root, ledger):
     return marked | landed
 
 
-def read_plan(root, name, parse, notes):
-    return read_tsv(os.path.join(root, "docs", "plan", name), parse, notes)
-
-
 def read_tsv(path, parse, notes):
     with open(path, "r", encoding="utf-8") as f:
-        text = f.read()
+        return parse_text(f.read(), parse, notes)
 
+
+def parse_text(text, parse, notes):
     def skipped(file, lineno, line, got, want):
         notes.append("%s line %d: %d fields, want %d: skipped"
                      % (file, lineno, got, want))
@@ -122,8 +121,8 @@ def read_inputs(env, root, findings=True):
         ledger = read_tsv(env.ledger_path(), base.parse_ledger, notes)
     except OSError as e:
         raise base.ledger_error(e, env.ledger_path()) from None
-    found = read_plan(root, "review-findings.tsv",
-                      base.parse_findings, notes) if findings else []
+    found = parse_text(review_findings.ledger_text(root), base.parse_findings,
+                       notes) if findings else []
     runs = cost_data.load_runs(env.foreman_runs, notes)
     return ledger, found, runs, read_readings(env, notes), notes
 

@@ -1,0 +1,4 @@
+2026-11-01	MS-guard	2	dcfs-reviewer/max-claude-opus-5-5/high	should	test-gap	docs/rules/style/no-timers.md	tools/agents/foreman_test.py:405	The fake agy gives up after a 20 s select, a timer where foreman can signal	no	fixed bc30546b
+2026-11-01	MS-guard	2	dcfs-reviewer/max-claude-opus-5-5/high	nit	comment-accuracy		tools/agents/README.md:2392	The README says the meter does not show the quota, against the note	no	fixed 4f9163f5
+2026-11-01	MS-guard	2	dcfs-reviewer/max-claude-opus-5-5/high	nit	comment-accuracy		tools/agents/foreman.py:3919	The run_foreman docstring omits the agy quota mark	no	fixed 4f9163f5
+2026-11-01	MS-guard	2	dcfs-reviewer/max-claude-opus-5-5/high	nit	correctness		tools/agents/model_chain.py:748	A zero-padded wait counts as a week	no	fixed bc30546b

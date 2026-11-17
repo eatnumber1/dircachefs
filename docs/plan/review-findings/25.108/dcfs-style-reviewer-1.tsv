@@ -1,0 +1,6 @@
+2026-10-24	25.108	1	dcfs-style-reviewer/claude-sonnet-5-5/high	should	docs	docs/rules/style/comments-are-facts.md	tools/agents/README.md:1287	--autocompact in -p mode stated as fact, unobserved	no	fixed f5cd4c31
+2026-10-24	25.108	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/rules/style/comments-are-facts.md	tools/agents/foreman.py:68	cited a nonexistent model-config section	no	fixed f5cd4c31
+2026-10-24	25.108	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/rules/style/comments-are-facts.md	tools/agents/foreman.py:71	warning documented for the env var, not the flag	no	fixed f5cd4c31
+2026-10-24	25.108	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	docs	docs/rules/style/comments-are-facts.md	tools/agents/README.md:1320	compaction cost overstated	no	fixed f5cd4c31
+2026-10-24	25.108	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/rules/style/comments-are-facts.md	tools/agents/foreman.py:19	default hard-coded in the docstring	no	fixed f5cd4c31
+2026-10-24	25.108	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other		tools/agents/foreman.py:2507	order-dependent rewrites of compact_above	no	fixed f5cd4c31

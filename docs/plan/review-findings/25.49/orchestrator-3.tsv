@@ -1,0 +1,1 @@
+2026-10-19	25.49	3	orchestrator/unknown	should	contract-claim	-	tools/agents/foreman.py	refusal message suggested rerunning with --min-weekly-pct 0, contradicting 'a refusal is final'; model unknown at clerk batch: no dispatch record	no	fixed/merged fe4f9953

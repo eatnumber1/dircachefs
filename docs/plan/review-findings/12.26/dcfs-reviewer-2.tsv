@@ -1,0 +1,1 @@
+2026-11-06	12.26	2	dcfs-reviewer/openai-gpt-6.1-sol/default	should	test-shape	authoritative-model; index-code.md:94-98; index-process.md:257-264	docs/plan/notes/dcfs-tla-split-2026-11-06.md:105	Stage 2 requires rerunning the historical ordered-body cut check, which rejects valid moves; specify immediate pre/post move-aware evidence instead	could	fixed 8f6906e5

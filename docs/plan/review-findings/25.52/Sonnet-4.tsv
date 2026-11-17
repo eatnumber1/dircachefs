@@ -1,0 +1,3 @@
+2026-10-19	25.52	4	Sonnet	nit	comment-accuracy	docs/style.md 1.2	test_first_main.cc:54	cites style 1.6 for no-exceptions; it is 1.2	could	fixed/merged d82f8168
+2026-10-19	25.52	4	Sonnet	should	test-gap	docs/style.md 1.13	test_first_main.cc:56	main untested: usage exit 2, Abseil unknown-flag exit 1, comma-split --bazel_flag, env fallback	no	fixed/merged d82f8168
+2026-10-19	25.52	4	Sonnet	nit	docs	-	tools/agents/README.md:493	two blank lines	could	fixed/merged d82f8168

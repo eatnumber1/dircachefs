@@ -1,0 +1,1 @@
+2026-10-24	25.108	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	docs	docs/rules/style/comments-are-facts.md	tools/agents/README.md:1296	"no run reached 100k" contradicted the recorded runs; "now compacts" unobserved	no	fixed f5cd4c31

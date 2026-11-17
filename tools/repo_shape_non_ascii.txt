@@ -74,7 +74,13 @@ docs/plan/phases/23-semantics-gaps.md 1
 docs/plan/phases/24-alpine-series-pins.md 2
 docs/plan/phases/25-style-convergence.md 20
 docs/plan/phases/26-bumpers.md 6
-docs/plan/review-findings.tsv 11
+docs/plan/review-findings/24.11/dcfs-reviewer-1.tsv 1
+docs/plan/review-findings/25.85/dcfs-style-reviewer-2.tsv 1
+docs/plan/review-findings/F260-allocator-model/dcfs-reviewer-1-deepseek-v4-pro-default.tsv 1
+docs/plan/review-findings/F297/dcfs-style-reviewer-1-nvidia-glm-5.3-flash-default.tsv 3
+docs/plan/review-findings/F332/dcfs-style-reviewer-1.tsv 1
+docs/plan/review-findings/F332/dcfs-style-reviewer-3.tsv 1
+docs/plan/review-findings/docs-testing/dcfs-reviewer-1.tsv 3
 docs/plan/review-fixes.md 5
 docs/rules/process/broken-main-blocks-merges.md 1
 docs/rules/process/warm-lanes-only.md 3

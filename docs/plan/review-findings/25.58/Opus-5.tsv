@@ -1,0 +1,6 @@
+2026-10-19	25.58	5	Opus	should	test-gap	docs/style.md rule-macros-discouraged	tools/repo_shape.py scan_covers_cxx	ignored glob extensions	could	fixed/merged
+2026-10-19	25.58	5	Opus	nit	docs	docs/style.md rule-macros-discouraged	docs/style.md:349	stale text	no	fixed/merged
+2026-10-19	25.58	5	Opus	nit	test-gap	docs/style.md rule-macros-discouraged	tools/approved_macros.py	exempt text missed CONCAT	no	fixed/merged
+2026-10-19	25.58	5	Opus	nit	style-other	docs/style.md 1.2	BUILD	indent	no	fixed/merged
+2026-10-19	25.58	5	Opus	nit	style-other	docs/style.md 1.2	tools/approved_macros.py	const local	no	fixed/merged
+2026-10-19	25.58	5	Opus	nit	style-other	docs/style.md 1.2	tools/BUILD.bazel	cxx_sources and all_cxx_sources duplicate	no	fixed (comment)

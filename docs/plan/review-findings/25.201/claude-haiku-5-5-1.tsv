@@ -1,0 +1,6 @@
+2026-10-27	25.201	1	claude-haiku-5-5/read-only	should	test-gap	test-first	test/qemu/guest/nfs_backing.sh:256	empty btime query outputs can compare equal; assert query validity without rejecting legitimate numeric zero	could	fixed 726154ae
+2026-10-27	25.201	1	claude-haiku-5-5/read-only	should	correctness	failure handling	test/qemu/guest/nfs_backing.sh:255	freeze and dump failures need checked failure status	could	fixed 726154ae
+2026-10-27	25.201	1	claude-haiku-5-5/read-only	should	test-gap	directly affected tests	test/qemu/BUILD.bazel:1651	reviewer questioned host-harness validation; earlier evidence exists, rerun final literal targets to close ambiguity	could	withdrawn: not supported as stated (round 2 H3/H4)
+2026-10-27	25.201	1	claude-haiku-5-5/read-only	should	docs	report observations	.review/25.201-stock-trace-worker-report.md:108	whole-branch validation evidence should distinguish prior host tests from current stock slice	no	withdrawn: not supported as stated (round 2 H3/H4)
+2026-10-27	25.201	1	claude-haiku-5-5/read-only	should	style-other	direct build dependencies	tools/BUILD.bazel	include owner dcfs/fd.h via direct syscalls dependency	could	fixed 726154ae
+2026-10-27	25.201	1	claude-haiku-5-5/read-only	nit	correctness	parser validity	tools/nfs_stock_trace.cc:172	malformed header without counts passes npos to remove_prefix	could	fixed 726154ae

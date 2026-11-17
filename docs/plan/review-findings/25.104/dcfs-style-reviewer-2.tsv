@@ -1,0 +1,2 @@
+2026-10-24	25.104	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other	docs/rules/style/googletest.md	dcfs/dir_cache_fs_test.cc:7704	::testing::Eq written qualified; add using ::testing::Eq	no	open
+2026-10-24	25.104	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/rules/style/comments-explain-why.md	dcfs/dir_cache_fs_test.cc:7634	LeftAt comment does not say the default is root, root	no	open

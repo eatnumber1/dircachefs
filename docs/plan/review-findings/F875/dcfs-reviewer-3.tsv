@@ -1,0 +1,2 @@
+2026-11-14	F875	3	dcfs-reviewer/gemini-4-carbon/high	blocker	commit-hygiene	docs/rules/process/test-weakening.md	tools/rules_gen_test.py:846	the Weakens trailer wrapped over four lines, so weakens.cc read a truncated reason; one line now, the reason in the body	checked	fixed 76c195ece
+2026-11-14	F875	3	dcfs-reviewer/gemini-4-carbon/high	blocker	docs	docs/rules/process/track-review-findings.md	docs/plan/review-findings.tsv:1979	the commit-hygiene row named an unrelated file and one of the four rewritten commits; file and commits corrected	no	fixed with this ledger commit

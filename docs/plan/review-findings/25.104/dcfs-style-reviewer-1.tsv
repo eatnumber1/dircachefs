@@ -1,0 +1,11 @@
+2026-10-24	25.104	1	dcfs-style-reviewer/claude-sonnet-5-5/high	should	comment-accuracy	docs/rules/style/comments-are-facts.md	dcfs/BUILD.bazel:1402	comment named SetgroupsFault and a step number; dangling "Its"	no	fixed 6905708e
+2026-10-24	25.104	1	dcfs-style-reviewer/claude-sonnet-5-5/high	should	style-other	docs/rules/style/test-comments.md	dcfs/dir_cache_fs_test.cc:508	"Step 25.9b:" kept on rewritten comments (also :7611, BUILD:1465)	checked	fixed 6905708e
+2026-10-24	25.104	1	dcfs-style-reviewer/claude-sonnet-5-5/high	should	style-other	docs/rules/style/suite-wide-test-state.md	dcfs/dir_cache_fs_test.cc:531	raw new in fault accessors	could	fixed 6905708e
+2026-10-24	25.104	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/rules/style/comments-are-facts.md	dcfs/dir_cache_fs_test.cc:526	"failed call does not reach the kernel" on one accessor	no	fixed 6905708e
+2026-10-24	25.104	1	dcfs-style-reviewer/claude-sonnet-5-5/high	should	test-shape	docs/rules/style/matchers-over-booleans.md	dcfs/dir_cache_fs_test.cc:7637	EXPECT_EQ on a computed bool for the WAL	no	fixed 6905708e
+2026-10-24	25.104	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/rules/style/comments-explain-why.md	dcfs/dir_cache_fs_test.cc:7623	helper header hard to read	no	fixed 6905708e
+2026-10-24	25.104	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other	docs/rules/google/cpp-comment-style.md	dcfs/dir_cache_fs_test.cc:7714	ragged comment wrap	could	fixed 6905708e
+2026-10-24	25.104	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	commit-hygiene	docs/rules/style/commit-body.md	commit 31143d77	stale failing-first line numbers	no	fixed 6905708e
+2026-10-24	25.104	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	test-shape	docs/rules/google/cpp-write-short-functions.md	dcfs/dir_cache_fs_test.cc:7629	helper about 44 lines	no	fixed 6905708e
+2026-10-24	25.104	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other	docs/rules/style/extend-or-new-test.md	dcfs/BUILD.bazel:1465	question: own target for PoisonedBackingTest	no	decided: keep (orchestrator)
+2026-10-24	25.104	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	test-shape	docs/rules/style/block-comments-argument-names.md	dcfs/dir_cache_fs_test.cc:7709	question: bare positional ids	no	decided: LeftAt struct (orchestrator)

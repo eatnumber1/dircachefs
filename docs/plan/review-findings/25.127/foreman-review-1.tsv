@@ -1,0 +1,1 @@
+2026-10-24	25.127	1	foreman-review/claude-haiku/default	nit	comment-accuracy	docs/rules/style/comments-name-source.md	tools/agents/foreman.py:1085	follow-up ids F38, F44 in docstrings	no	fixed b6107241

@@ -272,7 +272,8 @@ class CommandTest(unittest.TestCase):
         plan = os.path.join(self.root, "docs", "plan")
         os.makedirs(plan)
         data = os.path.join(TESTDATA, "cost_model")
-        shutil.copy(os.path.join(data, "review-findings.tsv"), plan)
+        shutil.copytree(os.path.join(data, "review-findings"),
+                        os.path.join(plan, "review-findings"))
         shutil.copy(os.path.join(TESTDATA, "pool_price", "README.md"), plan)
         shutil.copytree(os.path.join(data, "runs"), os.path.join(
             self.home, ".cache", "dcfs", "foreman-runs"))

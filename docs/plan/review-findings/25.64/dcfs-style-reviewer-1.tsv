@@ -1,0 +1,8 @@
+2026-10-20	25.64	1	dcfs-style-reviewer/sonnet/high	should	test-gap	-	tools/style_checks.py:431-449	run() macros branch has no unit test	-	fixed/merged ef722783
+2026-10-20	25.64	1	dcfs-style-reviewer/sonnet/high	should	test-shape	-	tools/style_checks_self_check_test.py	MACROS fixture says error: where the real clang-tidy output says warning:	-	fixed/merged ef722783
+2026-10-20	25.64	1	dcfs-style-reviewer/sonnet/high	should	hygiene	-	tools/style_checks.bzl:40-47	HeaderFilterRegex and CheckCapsOnly duplicated, unchecked	-	fixed/merged ef722783
+2026-10-20	25.64	1	dcfs-style-reviewer/sonnet/high	nit	docs	-	tools/style_checks.bzl:1-23	docstrings in style_checks.bzl:1-23 and style_checks.py-		fixed/merged ef722783
+2026-10-20	25.64	1	dcfs-style-reviewer/sonnet/high	nit	docs	-	tools/approved_macros_test.py:91	comment leads with the step number	-	fixed/merged ef722783
+2026-10-20	25.64	1	dcfs-style-reviewer/sonnet/high	nit	hygiene	-	tools/approved_macros.txt:20-26	ragged header	-	fixed/merged ef722783
+2026-10-20	25.64	1	dcfs-style-reviewer/sonnet/high	nit	hygiene	-	tools/style_checks.bzl:152-176	duplicated action	-	fixed/merged ef722783
+2026-10-20	25.64	1	dcfs-style-reviewer/sonnet/high	nit	hygiene	-	tools/style_checks.py:447	optional macros_text skips the check silently	-	fixed/merged ef722783

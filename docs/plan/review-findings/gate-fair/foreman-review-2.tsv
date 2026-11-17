@@ -1,0 +1,7 @@
+2026-10-31	gate-fair	2	foreman-review/unknown	blocker	test-gap	docs/rules/style/test-first.md	tools/agents/bazel_gate_test.py:537	the close-before-unlock test is not red; no explicit unlock, no model Wake before Free (the flock wait has no wake apart from the release: README "The wait", formal/README.md "The gate model")	no	declined
+2026-10-31	gate-fair	2	foreman-review/unknown	should	test-gap		tools/agents/bazel_gate_test.py:1616	no mutant that waits on an event fails the close-before-unlock test	no	fixed 51a7ba8a
+2026-10-31	gate-fair	2	foreman-review/unknown	should	docs		tools/agents/README.md:1330	README lines on old-gate lanes and the held-claim deadlock missing (already there since e9525308)	no	declined
+2026-10-31	gate-fair	2	foreman-review/unknown	should	test-gap		formal/BUILD.bazel:3656	no real trace of the new wait (real_flock_wait since e9525308)	no	declined
+2026-10-31	gate-fair	2	foreman-review/unknown	nit	naming	docs/rules/style/no-step-numbers-in-comments.md	formal/gate.tla	gate-fair in code comments (none at HEAD: 615a1683, 16eacc65)	could	declined
+2026-10-31	gate-fair	2	foreman-review/unknown	should	commit-hygiene		tools/repo_shape.py:428	the shell_in_the_tree check is out of scope (main's 5a52e51a..289d2927, not this branch)	no	declined
+2026-10-31	gate-fair	2	foreman-review/unknown	nit	test-shape		tools/repo_shape_self_check_test.py:2520	the fixture put appends to a list file (main's code, not this branch)	no	declined

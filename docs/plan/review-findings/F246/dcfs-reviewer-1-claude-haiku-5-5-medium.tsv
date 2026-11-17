@@ -1,0 +1,4 @@
+2026-10-28	F246	1	dcfs-reviewer/claude-haiku-5-5/medium	should	test-gap	reviewed-slices4a	test/qemu/memory_test.bzl	unchanged new large case passed at first; mechanical gate needed and strengthening exception separate	checked	fixed 090f97c8/6ae9b714/b0e381e3
+2026-10-28	F246	1	dcfs-reviewer/claude-haiku-5-5/medium	should	comment-accuracy	report observations	test/qemu/README.md	reviewer alleged full-quarantine population claim; actual text said sanitizer retention, not full population	no	declined
+2026-10-28	F246	1	dcfs-reviewer/claude-haiku-5-5/medium	should	docs	report observations	.review/F246-sol-r4-report.md	old OOM raw serial overwritten; retain honest provenance and separate observed evidence from surviving summary	could	fixed 6ae9b714
+2026-10-28	F246	1	dcfs-reviewer/claude-haiku-5-5/medium	should	docs	followups-file	docs/plan/followups.tsv	unresolved stress CI causes and scheduler under-reservation need durable ledger records	could	open

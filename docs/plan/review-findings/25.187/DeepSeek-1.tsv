@@ -1,0 +1,2 @@
+2026-10-27	25.187	1	DeepSeek	should	comment-accuracy	docs/rules/style/comments-name-source.md	tools/repo_shape_test.py:10	docstring still claims CI has no bazel-* symlink "while the first bazel test runs" (unsupported timing theory the 8be7bae4 round removed from the other two files)	no	open
+2026-10-27	25.187	1	DeepSeek	nit	comment-accuracy		tools/repo_shape.py:1294 tools/repo_shape_self_check_test.py:2864	cited CI times omit the UTC timezone the CI log uses (00:43:53/00:56:45, log is ...Z)	no	open

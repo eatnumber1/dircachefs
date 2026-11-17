@@ -1,0 +1,5 @@
+2026-10-22	25.88	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	commit-hygiene	style 7, rule-commit-body	commit 5aa6d25c, e2f87aad	commit bodies lack the why and the failing-first quote for a behavior change	no	fixed, merged 52df5841
+2026-10-22	25.88	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	commit-hygiene	style 7, rule-commit-subject	commit e2f87aad	subject 80 columns, about 72	no	fixed, merged 52df5841
+2026-10-22	25.88	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	docs	-	docs/plan/process.md:53-54	"two lane clones, lane-1 and lane-2" contradicts CLAUDE.md "N = 1 to 8"	no	fixed, merged 52df5841
+2026-10-22	25.88	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	comment-accuracy	style 1.9, rule-comments-invariants	.bazelignore:1	comment states what the lanes are, not why the file is needed	no	fixed, merged 52df5841
+2026-10-22	25.88	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	correctness	-	tools/agents/dashboard_lanes.py:1026	os.listdir(lanes_root) unguarded; crashes until the clones move into lanes/	no	fixed, merged 52df5841

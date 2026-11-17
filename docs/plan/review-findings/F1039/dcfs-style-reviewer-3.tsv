@@ -1,0 +1,2 @@
+2026-11-17	F1039	3	dcfs-style-reviewer/claude-haiku-5-5/default	blocker	commit-hygiene	rule-commit-body	docs/rules/design/error-worse-than-miss.md	the two regeneration commits had no body; each says the pages are generated from the rule text changed in the commit before	no	fixed 9cffc4191, e36b7db86
+2026-11-17	F1039	3	dcfs-style-reviewer/claude-haiku-5-5/default	blocker	docs	rule-track-review-findings	docs/plan/review-findings.tsv	a round 2 row's rule cell held a path; it names the rule-rule-index slug	no	fixed f1c34c5a3

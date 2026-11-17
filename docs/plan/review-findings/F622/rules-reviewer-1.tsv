@@ -1,0 +1,2 @@
+2026-11-09	F622	1	rules-reviewer/claude-opus-5-5/high	should	docs	rules-review	docs/rules/style/deciding-measures.md:24	relative links break in generated docs/style.md	no	fixed d9566ad0c
+2026-11-09	F622	1	rules-reviewer/claude-opus-5-5/high	nit	docs	rules-review	docs/rules/style/deciding-measures.md:36	11-09 attribution omits that it answered Brooks	no	fixed d9566ad0c

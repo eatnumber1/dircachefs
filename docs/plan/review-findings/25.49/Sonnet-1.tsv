@@ -1,0 +1,4 @@
+2026-10-19	25.49	1	Sonnet	should	correctness	-	tools/agents/foreman.py:254	weekly % regex search fail-open on '14.5%'; fullmatch	no	fixed before slice 2 report
+2026-10-19	25.49	1	Sonnet	should	test-gap	-	tools/agents/foreman.py:268	'no output' refusal branch untested	no	fixed before slice 2 report
+2026-10-19	25.49	1	Sonnet	nit	test-shape	-	tools/agents/foreman_test.py	captured stderr never asserted	could	fixed before slice 2 report
+2026-10-19	25.49	1	Sonnet	nit	docs	-	tools/agents/foreman.py:155	parent= note must be parsed by token and documented	no	fixed before slice 2 report

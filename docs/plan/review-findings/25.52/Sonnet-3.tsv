@@ -1,0 +1,10 @@
+2026-10-19	25.52	3	Sonnet	should	style-other	docs/style.md rule-no-exceptions	test_first_main.cc:95	try/catch in main	no	fixed/merged d82f8168
+2026-10-19	25.52	3	Sonnet	should	style-other	docs/style.md 1.10	process_runner.cc:50	hand-decoded wait status	no	fixed/merged d82f8168
+2026-10-19	25.52	3	Sonnet	should	status-handling	docs/style.md 1.6	process_runner.cc:56	ReadAll drops read errors	no	fixed/merged d82f8168
+2026-10-19	25.52	3	Sonnet	should	style-other	docs/style.md rule-program-output	test_first_main.cc:30	hand-written write loop	no	fixed/merged d82f8168
+2026-10-19	25.52	3	Sonnet	should	style-other	docs/style.md 1.10	test_first_main.cc:46	hand-parsed flags	no	fixed/merged d82f8168
+2026-10-19	25.52	3	Sonnet	should	test-gap	-	process_runner_test.cc:31	Resolve branches and main exit codes untested	no	fixed/merged d82f8168
+2026-10-19	25.52	3	Sonnet	nit	test-shape	-	process_runner_test.cc:44	test shape	could	fixed/merged d82f8168
+2026-10-19	25.52	3	Sonnet	nit	dead-code	-	process_runner.cc:56	duplicates dcfs/fsck.cc RunProgram and ReadAll	could	fixed/merged d82f8168
+2026-10-19	25.52	3	Sonnet	nit	style-other	-	-	include <utility> missing	could	fixed/merged d82f8168
+2026-10-19	25.52	3	Sonnet	nit	comment-accuracy	-	-	comment accuracy	could	fixed/merged d82f8168

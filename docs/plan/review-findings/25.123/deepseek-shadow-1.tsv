@@ -1,0 +1,2 @@
+2026-10-24	25.123	1	deepseek-shadow	should	correctness	docs/style.md parse don't validate	tools/agents/wake_orchestrator.py:56	parse_switch accepted a two-line switch file as one session name across lines, though the docs call it a one-line file (seen in the first commit's diff)	no	fixed 72344c92
+2026-10-24	25.123	1	deepseek-shadow	should	contract-claim	docs/style.md comments are facts	tools/agents/wake_orchestrator.py:80	success was `WAKE-SENT in out`, exit code ignored, while the README says exactly WAKE-SENT with exit 0 (seen in the first commit's diff)	no	fixed 1a17a4f0

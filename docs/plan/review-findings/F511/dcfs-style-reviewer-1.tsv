@@ -1,0 +1,5 @@
+2026-11-05	F511	1	dcfs-style-reviewer/glm-5.3-flash-free/default	should	docs	-	docs/plan/notes/main-memory-sweep-2026-11-05.md:42	F351 mapping not checkable from the row	no	fixed 69a6587d
+2026-11-05	F511	1	dcfs-style-reviewer/glm-5.3-flash-free/default	should	docs	-	docs/plan/followups.tsv:448	F513 open while the slice table says merged	no	fixed 69a6587d
+2026-11-05	F511	1	dcfs-style-reviewer/glm-5.3-flash-free/default	nit	docs	-	docs/plan/efforts/rules/brief.md:89	13 rule files overcounts two amendments	no	fixed 69a6587d
+2026-11-05	F511	1	dcfs-style-reviewer/glm-5.3-flash-free/default	nit	docs	-	docs/plan/notes/main-memory-sweep-2026-11-05.md:14	run name F510-inventory points at another row	no	fixed 69a6587d
+2026-11-05	F511	1	dcfs-style-reviewer/glm-5.3-flash-free/default	nit	docs	-	docs/plan/notes/main-memory-sweep-2026-11-05.md:3	nested double quotes	no	fixed 69a6587d

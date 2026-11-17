@@ -1,0 +1,3 @@
+2026-11-06	F567	2	rules-reviewer/claude-opus-5-5/default	should	contract-claim	process/escalate-to-main	docs/rules/process/escalate-to-main.md:16	the bold lead's "Main hears only" list left out the answers the body adds	no	fixed 9329e132
+2026-11-06	F567	2	rules-reviewer/claude-opus-5-5/default	should	docs	process/routing-duty	docs/rules/process/routing-duty.md:13	index_text "Main hears only of no fitting route or a priority conflict" contradicted escalate-to-main's list of exceptions	no	fixed 9329e132
+2026-11-06	F567	2	rules-reviewer/claude-opus-5-5/default	nit	docs	process/escalate-to-main	docs/rules/process/escalate-to-main.md:13	index_text did not credit Main, 2026-11-06, for the answers clause	no	fixed 9329e132

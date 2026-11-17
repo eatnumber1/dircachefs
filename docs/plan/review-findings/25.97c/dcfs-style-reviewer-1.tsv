@@ -1,0 +1,3 @@
+2026-10-24	25.97c	1	dcfs-style-reviewer/claude-sonnet-5-5/high	should	style-other	docs/rules/style/python-modules.md	tools/agents/site_edit.py:1	module docstring lost its plan step	no	fixed 64dee561
+2026-10-24	25.97c	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other	docs/rules/style/python-modules.md	tools/agents/site_edit_test.py:2	test module docstring lost its plan step	no	fixed 64dee561
+2026-10-24	25.97c	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other		tools/agents/site_edit.py:4	ragged docstring paragraph	no	fixed 64dee561

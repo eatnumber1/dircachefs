@@ -1,0 +1,5 @@
+2026-11-17	F1038	3	dcfs-style-reviewer/claude-haiku-5-5/default	blocker	commit-hygiene	rule-commit-body	docs/rules/design/dirty-row-no-sooner.md	the two regeneration commits had no body; each says its pages follow the rule text of a fold	no	fixed d5a6b0700, a1bb7cf55
+2026-11-17	F1038	3	dcfs-style-reviewer/claude-haiku-5-5/default	blocker	docs	rule-prose-style	docs/rules/design/dirty-row-no-sooner.md	the label of the readings was a fragment with a colon inside a parenthesis; full sentences	no	fixed 7733f7be5
+2026-11-17	F1038	3	dcfs-style-reviewer/claude-haiku-5-5/default	blocker	docs	rule-prose-style	docs/rules/design/dirty-row-no-sooner.md	the sentence on row F1063 hung on a parenthesis; two sentences	no	fixed 7733f7be5
+2026-11-17	F1038	3	dcfs-style-reviewer/claude-haiku-5-5/default	remark	docs		docs/rules/design/dirty-row-no-sooner.md	a blank line before the bullet list	no	noted
+2026-11-17	F1038	3	dcfs-style-reviewer/claude-haiku-5-5/default	remark	docs		docs/plan/review-findings.tsv	9ffbcb7a6's body says 26.48 removes the flag, corrected in 9a6da22dd; no rewrite	no	noted

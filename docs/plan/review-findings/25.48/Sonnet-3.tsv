@@ -1,0 +1,8 @@
+2026-10-19	25.48	3	Sonnet	should	docs	-	.claude/skills/dcfs-foreman/SKILL.md:50	DIR used for workdir and out dir	no	fixed/merged 1565b72d
+2026-10-19	25.48	3	Sonnet	should	docs	-	.claude/skills/dcfs-foreman/SKILL.md:56	worker.out implied absent in read-only	no	fixed/merged 1565b72d
+2026-10-19	25.48	3	Sonnet	nit	contract-claim	-	.claude/skills/dcfs-foreman/prompts.md:42	final answer vs all text minus JOB-COMPLETE	no	fixed/merged 1565b72d
+2026-10-19	25.48	3	Sonnet	should	docs	-	.claude/agents/dcfs-reviewer.md:33	pointer restates rule 12	no	fixed/merged 1565b72d
+2026-10-19	25.48	3	Sonnet	should	contract-claim	-	.claude/agents/dcfs-reviewer.md:8	reviewers write nothing vs foreman's ledger row; reconciled in rule 12	no	fixed/merged 1565b72d
+2026-10-19	25.48	3	Sonnet	nit	style-other	-	docs/plan/process.md:747	ragged reflow	could	fixed/merged 1565b72d
+2026-10-19	25.48	3	Sonnet	nit	docs	-	tools/agents/README.md:339	required args under --read-only	no	fixed/merged 1565b72d
+2026-10-19	25.48	3	Sonnet	nit	docs	-	docs/plan/phases/25-style-convergence.md:2223	stale Owner	no	fixed/merged 1565b72d

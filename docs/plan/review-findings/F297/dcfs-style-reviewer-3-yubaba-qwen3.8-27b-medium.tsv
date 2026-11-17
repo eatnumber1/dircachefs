@@ -1,0 +1,1 @@
+2026-11-06	F297	3	dcfs-style-reviewer/yubaba-qwen3.8-27b/medium	nit	docs	docs/rules/process/track-review-findings.md	docs/plan/review-findings.tsv:1520	The F297 row's anchor into the ledger went stale when the rebase put main's rows ahead	no	fixed d4fca513

@@ -1,0 +1,2 @@
+2026-11-05	F511	5	dcfs-style-reviewer/ollama-cloud-deepseek-v4-pro/medium	nit	docs	-	docs/philosophy.md:20	rules-reconcile: lead-in repeated the quote (pros and cons); dropped	no	fixed 158a2d3f
+2026-11-05	F511	5	dcfs-style-reviewer/ollama-cloud-deepseek-v4-pro/medium	nit	commit-hygiene	-	docs/plan/review-findings.tsv:1496	rules-reconcile: reviewer field lacked the effort segment; added /medium	could	fixed 158a2d3f

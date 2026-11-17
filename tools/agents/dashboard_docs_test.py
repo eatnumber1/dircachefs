@@ -16,6 +16,7 @@ import unittest
 import dashboard
 import dashboard_base as base
 import dashboard_lanes
+import review_findings
 
 REAL = {}
 
@@ -79,14 +80,14 @@ class RealReadmeTest(unittest.TestCase):
 class RealFindingsAndLedgerTest(unittest.TestCase):
 
     def test_findings_parse_and_some_are_open(self):
-        rows = base.parse_findings(read_plan_file("review-findings.tsv"))
+        rows = base.parse_findings(review_findings.ledger_text(REAL["root"]))
         self.assertGreater(len(rows), 100)
         opened = [r for r in rows if base.outcome_kind(r["outcome"])
                   == "open"]
         self.assertGreater(len(opened), 0)
 
     def test_every_recorded_reviewer_has_a_model_or_the_unrecorded_label(self):
-        rows = base.parse_findings(read_plan_file("review-findings.tsv"))
+        rows = base.parse_findings(review_findings.ledger_text(REAL["root"]))
         for row in rows:
             self.assertTrue(dashboard.reviewer_model(row["reviewer"]))
 

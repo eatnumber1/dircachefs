@@ -1,0 +1,10 @@
+2026-10-19	25.58	3	Opus	blocker	test-gap	docs/style.md rule-macros-discouraged	docs/style.md:339	macro-usage is silent on empty, non-literal object-like and #/## macros; add the source scan	could	fixed/merged
+2026-10-19	25.58	3	Opus	should	style-other	docs/style.md 1.2	.clang-tidy:130	CheckCapsOnly reason is wrong	no	fixed/merged
+2026-10-19	25.58	3	Opus	should	docs	docs/style.md 1.2	docs/rules/index-style.md:28	accessor ruling missing from the index line	no	fixed/merged
+2026-10-19	25.58	3	Opus	nit	style-other	docs/style.md 1.2	tools/approved_macros.py:21	the _H_ regex is broad	no	fixed/merged
+2026-10-19	25.58	3	Opus	nit	comment-accuracy	docs/style.md 1.9	.clang-tidy:13,120,126	comments need fixing	no	fixed/merged
+2026-10-19	25.58	3	Opus	nit	style-other	docs/style.md 1.2	tools/style_matchers/tidy_good.cc:105	a fake guard	no	fixed/merged
+2026-10-19	25.58	3	Opus	nit	docs	docs/style.md rule-macros-discouraged	tools/approved_macros.txt:6	header contradicts itself	no	fixed/merged
+2026-10-19	25.58	3	Opus	nit	test-gap	tools/approved_macros.py	tools/approved_macros.py:96	main is untested	could	fixed/merged
+2026-10-19	25.58	3	Opus	nit	hygiene	commit hygiene	commit 252b32c2	subject says 'ban'; the test landed in the code commit; fixed by the squash	no	fixed
+2026-10-19	25.58	3	Opus	nit	docs	docs/plan/phases/25-style-convergence.md	25.58 plan record	the record names rule-macro-prefix but the anchor is rule-macros-discouraged; fix at merge	no	fixed/merged

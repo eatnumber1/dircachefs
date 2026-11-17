@@ -1,0 +1,2 @@
+2026-11-05	F500	2	dcfs-style-reviewer/claude-sonnet-5-5/low	nit	docs	-	docs/rules/process/sub-foremen.md:26	Trailing "like every foreman" lost its referent	no	fixed 01144672
+2026-11-05	F500	2	dcfs-style-reviewer/claude-sonnet-5-5/low	nit	docs	-	docs/rules/process/sub-foremen.md:29	Register and Brief bullets named the sub-foreman's directory two ways	no	fixed 01144672

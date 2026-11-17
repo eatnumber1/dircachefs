@@ -2,6 +2,7 @@
 """Unit and end-to-end tests for harness_report."""
 
 import datetime
+import io
 import json
 import os
 import shutil
@@ -69,9 +70,9 @@ class HarnessReportTest(unittest.TestCase):
             os.path.join(self.environ["DCFS_DASHBOARD_DIR"],
                          "dispatch_ledger.tsv"),
         )
-        shutil.copy(
-            os.path.join(fixtures_dir, "review-findings.tsv"),
-            os.path.join(plan_dir, "review-findings.tsv"),
+        shutil.copytree(
+            os.path.join(fixtures_dir, "review-findings"),
+            os.path.join(plan_dir, "review-findings"),
         )
 
         # Commit for step-1: 100 added lines.
@@ -158,7 +159,6 @@ class HarnessReportTest(unittest.TestCase):
         # Check stderr reports malformed rows.
         self.assertIn("dispatch-ledger.tsv", err)
         self.assertIn("line 6", err)
-        self.assertIn("review-findings.tsv", err)
 
         # Section 1: Acceptance rate & rounds per step.
         self.assertIn("## 1. Acceptance rate and rounds", out)
@@ -205,9 +205,21 @@ class HarnessReportTest(unittest.TestCase):
         # Data quality section.
         self.assertIn("## 5. Data quality", out)
         self.assertIn("Malformed rows skipped in dispatch-ledger.tsv: 1", out)
-        self.assertIn("Malformed rows skipped in review-findings.tsv: 1", out)
         self.assertIn("Rows with empty rounds in dispatch-ledger.tsv: 1", out)
         self.assertIn("Rows with empty tokens in dispatch-ledger.tsv: 1", out)
+
+    def test_a_malformed_review_file_stops_the_report_naming_the_file(self):
+        # A short row is an error naming STEP/NAME.tsv, not a row skipped and
+        # counted (F854); main lets it end the run.
+        directory = os.path.join(
+            self.root, "docs", "plan", "review-findings", "step-9")
+        os.makedirs(directory)
+        with open(os.path.join(directory, "rev-1.tsv"), "w",
+                  encoding="utf-8", newline="") as f:
+            f.write("2026-11-16\tstep-9\t1\trev\n")
+        with self.assertRaisesRegex(ValueError, "step-9/rev-1.tsv"):
+            harness_report.generate_report(
+                self.root, stderr=io.StringIO(), environ=self.environ)
 
     def test_out_flag(self):
         script = os.path.join(

@@ -1,0 +1,1 @@
+2026-11-17	F1039	3	dcfs-reviewer/claude-opus-5-5/high	blocker	contract-claim	rule-error-worse-than-miss	docs/rules/design/error-worse-than-miss.md	"fails a request only where" was false for every request; dcfs answers ESTALE and EINTR itself; the third case, no correct answer to give, is named again	no	fixed 93087d842

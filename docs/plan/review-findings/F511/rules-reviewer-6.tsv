@@ -1,0 +1,2 @@
+2026-11-06	F511	6	rules-reviewer/claude-opus-5-5/default	nit	docs	-	docs/philosophy.md:19	rules-reconcile: lead-in repeated the quote; the quote now stands as the sentence	no	fixed 148a0705
+2026-11-06	F511	6	rules-reviewer/claude-opus-5-5/default	nit	docs	track-review-findings	docs/plan/review-findings.tsv:1496	rules-reconcile: stale round-4 outcome; now superseded by round 5	could	fixed 148a0705

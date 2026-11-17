@@ -1,0 +1,4 @@
+2026-11-06	F519	6	dcfs-style-reviewer/gpt-6.1-sol/high	should	docs	process/reviewed-slices	docs/plan/followups.tsv:481	F570 asks to refuse every NITS-FIXED whose fixes touch docs, contradicting item 3 and F526; mark it superseded by F526	could	fixed 96bc5f34
+2026-11-06	F519	6	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	process/track-review-findings	docs/plan/review-findings.tsv:1522	eleven round-1/3 findings appear twice after the rebase's union merge, once with bare fixed outcomes; drop the bare copies	could	fixed 96bc5f34
+2026-11-06	F519	6	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	process/track-review-findings	docs/plan/review-findings.tsv:1544	the four round-4 outcomes say only fixed; name the fixing commits	could	fixed 96bc5f34
+2026-11-06	F519	6	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	process/track-review-findings	docs/plan/review-findings.tsv:1547	round 5's clean review has no none row	could	fixed 96bc5f34

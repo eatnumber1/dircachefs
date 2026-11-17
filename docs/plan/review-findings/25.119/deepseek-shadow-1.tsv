@@ -1,0 +1,2 @@
+2026-10-24	25.119	1	deepseek-shadow	nit	style-other	docs/style.md one way to do each thing	tools/agents/dashboard_test.py:243	git_answers builds the ref from the literal "refs/dashboard/lanes/" where production has dashboard.LANE_REF_PREFIX	no	open
+2026-10-24	25.119	1	deepseek-shadow	nit	comment-accuracy	docs/style.md 1.6a	tools/agents/dashboard_test.py:1013	the comment "The lane's own repository has no main..HEAD to count" sits on a fake for a call production no longer makes (the comment's presence checked, the call's absence not)	no	open

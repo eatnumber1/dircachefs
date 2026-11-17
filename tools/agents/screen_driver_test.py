@@ -18,8 +18,10 @@ from tools.agents import foreman
 from tools.agents import screen_driver
 from tools.agents import slice_score
 
-LEDGER = "docs/plan/review-findings.tsv"
-LEDGER_HEADER = "id\tstep\tfinding\n"
+LEDGER = "docs/plan/review-findings"
+OLD_LEDGER = "docs/plan/review-findings.tsv"
+BASE_REVIEW = "F0/rev-1.tsv"
+TIP_REVIEW = "F1/rev-1.tsv"
 TEMPLATE = (
     "Review the change.\n"
     "Change under review: BASE..TIP = @BASE@..@TIP@.\n"
@@ -56,14 +58,14 @@ def make_repo(root):
     git(repo, "config", "user.name", "T")
     git(repo, "config", "commit.gpgsign", "false")
     write(os.path.join(repo, "README.md"), "base\n")
-    write(os.path.join(repo, LEDGER), LEDGER_HEADER)
+    write(os.path.join(repo, LEDGER, BASE_REVIEW), "R0\tF0\told finding\n")
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "base")
     base = git(repo, "rev-parse", "HEAD")
     write(os.path.join(repo, "calc.py"),
           "def under(a, b):\n    return a < b\n")
-    write(os.path.join(repo, LEDGER),
-          LEDGER_HEADER + "R1\tF1\tthe key: under is right\n")
+    write(os.path.join(repo, LEDGER, TIP_REVIEW),
+          "R1\tF1\tthe key: under is right\n")
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "F1: add under\n\nThe body says why.")
     tip = git(repo, "rev-parse", "HEAD")
@@ -136,15 +138,37 @@ class SnapshotTest(Fixture):
                          git(self.repo, "log", "-1", "--format=%an %ae %aI",
                              self.tip))
 
-    def test_the_ledger_holds_only_its_header_even_in_the_commit(self):
+    def test_the_ledger_holds_no_review_even_in_the_commit(self):
         tree, snap = self.snap()
-        self.assertEqual(read(os.path.join(tree, LEDGER)), LEDGER_HEADER)
-        self.assertEqual(git(tree, "show", f"HEAD:{LEDGER}") + "\n",
-                         LEDGER_HEADER)
+        self.assertFalse(os.path.exists(os.path.join(tree, LEDGER)))
+        self.assertEqual(git(tree, "ls-tree", "-r", "--name-only", "HEAD",
+                             "--", LEDGER), "")
         self.assertEqual(snap.ledger, "truncated")
 
+    def test_a_tip_with_the_single_ledger_file_holds_none_of_its_rows(self):
+        # Corpus commits from before F854 have docs/plan/review-findings.tsv
+        # (docs/rules/process/track-review-findings.md): its rows are the
+        # change's own findings too.
+        git(self.repo, "rm", "-rq", LEDGER)
+        write(os.path.join(self.repo, OLD_LEDGER),
+              "id\tstep\tfinding\nR2\tF1\tthe old key: a < b\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "F1: the single file")
+        self.tip = git(self.repo, "rev-parse", "HEAD")
+        tree, snap = self.snap()
+        self.assertEqual(snap.ledger, "truncated")
+        self.assertFalse(os.path.exists(os.path.join(tree, OLD_LEDGER)))
+        self.assertEqual(git(tree, "ls-tree", "-r", "--name-only", "HEAD",
+                             "--", OLD_LEDGER), "")
+        for root, dirs, files in os.walk(tree):
+            dirs[:] = [d for d in dirs if d != ".git"]
+            for name in files:
+                with open(os.path.join(root, name), "rb") as f:
+                    self.assertNotIn(b"the old key", f.read(),
+                                     os.path.join(root, name))
+
     def test_a_tip_without_a_ledger_says_absent(self):
-        git(self.repo, "rm", "-q", LEDGER)
+        git(self.repo, "rm", "-rq", LEDGER)
         git(self.repo, "commit", "-q", "-m", "drop the ledger")
         self.tip = git(self.repo, "rev-parse", "HEAD")
         tree, snap = self.snap()
@@ -389,6 +413,17 @@ class RunTest(Fixture):
             set(read(os.path.join(out, "outside-lane.txt")).splitlines()),
             {'"/home/russ/x"', f'"{up}"'})
         self.assertIn(self.base, read(os.path.join(out, "snapshot.txt")))
+
+    def test_the_audit_lists_both_shapes_of_the_review_records(self):
+        out = os.path.join(self.root, "audit")
+        write(os.path.join(out, "worker.jsonl"),
+              '{"read": "docs/plan/review-findings/F1/rev-1.tsv"}\n'
+              '{"read": "docs/plan/review-findings.tsv"}\n')
+        screen_driver.audit(out, os.path.join(self.root, "tree"), "truncated")
+        self.assertEqual(
+            read(os.path.join(out, "records-read.txt")).splitlines(),
+            ['"docs/plan/review-findings.tsv"',
+             '"docs/plan/review-findings/F1/rev-1.tsv"'])
 
     def test_a_claimed_unit_is_not_run_again(self):
         os.makedirs(os.path.join(self.runs, "t1", "s01"))

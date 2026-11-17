@@ -1,0 +1,3 @@
+2026-11-07	F617	4	dcfs-reviewer/claude-opus-5-5/medium	nit	contract-claim	rules-review	docs/rules/process/bar-is-the-job.md:13	index_text put Church's reading before russ's attribution, unmarked	no	fixed ffbe1e41
+2026-11-07	F617	4	dcfs-reviewer/claude-opus-5-5/medium	nit	style-other	plain-english	docs/rules/process/model-choice.md:29	pointer said 'set by' where russ said 'based on'	no	fixed ffbe1e41
+2026-11-07	F617	4	dcfs-reviewer/claude-opus-5-5/medium	nit	style-other	rules-review	docs/plan/followups.tsv:520	row F617 still described the narrow screen-only scope	no	fixed ffbe1e41

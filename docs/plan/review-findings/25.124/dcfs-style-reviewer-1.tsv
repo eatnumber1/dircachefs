@@ -1,0 +1,7 @@
+2026-10-24	25.124	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/rules/style/comments-are-facts.md	tools/agents/model_chain.py:164	EntryError docstring said "names no foreman route"	no	fixed b299fd41
+2026-10-24	25.124	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/rules/style/comments-invariants.md	tools/agents/model_chain.py:780	foreman-args early return had no why comment	no	fixed b299fd41
+2026-10-24	25.124	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	test-shape	docs/rules/style/python-tests.md	tools/agents/model_chain_test.py:54	fixture used anthropic/, a provider foreman refuses	no	fixed b299fd41
+2026-10-24	25.124	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	docs	docs/rules/style/prose-style.md	docs/rules/orchestrator/_sections.md:191	max/MODEL#EFFORT vs max/MODEL[#EFFORT]	no	fixed b299fd41
+2026-10-24	25.124	1	dcfs-style-reviewer/claude-sonnet-5-5/high	should	docs	docs/rules/style/comments-name-source.md	tools/agents/README.md:1879	cited foreman's OpenCode backend before 25.118 landed	no	fixed (merged after 25.118)
+2026-10-24	25.124	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other		tools/agents/model_chain.py:289	reserved-name case check duplicated	no	fixed b299fd41
+2026-10-24	25.124	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/rules/style/comments-are-facts.md	tools/agents/model_chain.py:283	parse_entry docstring ambiguous	no	fixed b299fd41

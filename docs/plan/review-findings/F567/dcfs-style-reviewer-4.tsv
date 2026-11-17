@@ -1,0 +1,1 @@
+2026-11-06	F567	4	dcfs-style-reviewer/gpt-6.1-sol/high	should	docs	process/escalate-to-main	docs/plan/efforts/observability/briefs/foreman-11.md:22	chain and pool edits still said "tell Main", an unconditional progress message; the landed commit is now the record, and "nothing fit remains" goes in the digest	no	fixed 398dff62

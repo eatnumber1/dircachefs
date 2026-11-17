@@ -1,0 +1,1 @@
+2026-11-06	F571	4	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	style/prose-style	docs/rules/style/no-step-numbers-in-comments.md:27	all four module-docstring findings were called against the rules, but rows 995 and 996 asked for a missing step as python-modules does; only 994 and 1273 flagged one	no	fixed 923d3be4

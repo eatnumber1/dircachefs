@@ -1,0 +1,4 @@
+2026-10-24	25.103a	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	test-gap	docs/rules/style/test-first.md	tools/style_checks.py:318	the _paths branch had no unit test	could	fixed 6a06fd74
+2026-10-24	25.103a	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	docs	docs/rules/style/comments-explain-why.md	tools/style_matchers/char_pointer_string.query:4	header did not name the _paths fixtures	no	fixed 6a06fd74
+2026-10-24	25.103a	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other	docs/rules/style/comments-explain-why.md	tools/style_checks.py:299	_paths regex wider than the BUILD glob	no	fixed 6a06fd74
+2026-10-24	25.103a	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	docs	docs/rules/style/no-char-pointer-strings.md	docs/rules/style/no-char-pointer-strings.md:37	"a template argument" wider than the matcher	no	fixed 6a06fd74

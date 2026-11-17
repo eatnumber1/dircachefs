@@ -1,0 +1,26 @@
+2026-10-21	25.85	1	dcfs-style-reviewer/claude-haiku-5-5/high	blocker	personal data	OPENCODE.md:10	tools/agents/testdata/model_chains.example.toml:10-11	yubaba and russ's role choices committed	partly (grep)	fixed in a later round
+2026-10-21	25.85	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	placement	OPENCODE.md:113-114	example.toml:14-16	local and free models first before the trial	no	fixed in a later round
+2026-10-21	25.85	1	dcfs-style-reviewer/claude-haiku-5-5/high	blocker	dead code	style 1.10a	model_chain.py:454	unreachable return; dead non-int branch 421-422	no	fixed in a later round
+2026-10-21	25.85	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	test coverage	style 1.10a, test-first	model_chain.py:131-134 (+ list in finding 4)	reachable branches untested	partly (coverage)	fixed in a later round
+2026-10-21	25.85	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	error handling	style 2.4	model_chain.py:198,209,280,353	tracebacks on malformed input	no	fixed in a later round
+2026-10-21	25.85	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	provenance	step spec	model_chain.py:56-57	source cites gitignored local file	no	fixed in a later round
+2026-10-21	25.85	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	provenance	step spec	model_chain.py:67-68	credit wording unsourced; generic alternative unsourced	no	fixed in a later round
+2026-10-21	25.85	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	provenance	step spec	model_chain.py:75	"Invalid API Key" has no repo source	no	fixed in a later round
+2026-10-21	25.85	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	behaviour	step spec ("never silently down")	model_chain.py:314-321	pick falls back silently	no	fixed in a later round
+2026-10-21	25.85	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	judgement	style 1.11	model_chain.py:71-76	invalid key marks provider until cleared	no	fixed in a later round
+2026-10-21	25.85	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	number without source	style 1.11	model_chain.py:80	one-hour window unsourced	no	fixed in a later round
+2026-10-21	25.85	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	false positive	none	model_chain.py:78	unanchored 429 and rate-limit patterns	no	fixed in a later round
+2026-10-21	25.85	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	rule placement	AGENTS.md rule convention	OPENCODE.md:111-120	rules lack anchor and index line	partly	fixed in a later round
+2026-10-21	25.85	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	Google style	style 5, rule-google-is-law; pyguide 3.4	model_chain.py (whole file)	two-space indent	yes (formatter, phase 7)	fixed in a later round
+2026-10-21	25.85	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	duplication	style 1.10a	model_chain.py:444-450	duplicate call paths	no	fixed in a later round
+2026-10-21	25.85	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	tautology	test-first	model_chain_test.py:116,303	redundant assertions	no	fixed in a later round
+2026-10-21	25.85	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	vacuous test	test-first	model_chain_test.py:312-314	source test checks only truthiness	no	fixed in a later round
+2026-10-21	25.85	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	message	none	model_chain.py:372-374	"exhausted" printed without marking	no	fixed in a later round
+2026-10-21	25.85	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	message	none	model_chain.py:158-169	substring line numbers	no	fixed in a later round
+2026-10-21	25.85	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	validation	none	model_chain.py:350-361	target not validated	no	fixed in a later round
+2026-10-21	25.85	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	concurrency	none	model_chain.py:255-266, 425-450	lost updates on parallel writes	no	fixed in a later round
+2026-10-21	25.85	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	line length	style Markdown 80	OPENCODE.md:142	over 80 columns	yes	fixed in a later round
+2026-10-21	25.85	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	blank lines	buildifier (unpinned)	tools/agents/BUILD.bazel:142-143	double blank line	yes	fixed in a later round
+2026-10-21	25.85	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	docs gap	none	OPENCODE.md:133-139	no relation to agent defaults; exit 2 unexplained	no	fixed in a later round
+2026-10-21	25.85	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	exit code	none	model_chain.py:376-378; README:589-590	exit 4 for local provider	no	fixed in a later round
+2026-10-21	25.85	1	dcfs-style-reviewer/claude-haiku-5-5/high	preference	exit code convention	none	model_chain.py:34-37	1 unused; siblings use 1 for errors	no	fixed in a later round

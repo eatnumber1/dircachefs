@@ -1,0 +1,8 @@
+2026-10-21	25.83	2	dcfs-style-reviewer/claude-haiku-5-5/high	blocker	correctness	-	tools/test_first.cc:645, 541-545, 464, 522	macro and load allowances reopen the unloaded-package hole	no	fixed in a later round
+2026-10-21	25.83	2	dcfs-style-reviewer/claude-haiku-5-5/high	blocker	correctness	-	tools/test_first.cc:674-693, 812-826, 842-861, 943-949	exit 3 means package did not load with no link to the package	no	fixed in a later round
+2026-10-21	25.83	2	dcfs-style-reviewer/claude-haiku-5-5/high	should	correctness	-	tools/test_first.cc:840; tools/test_first_test.cc:510	rbuildfiles arguments joined with spaces; the Bazel syntax is comma-separated	checked	fixed in a later round
+2026-10-21	25.83	2	dcfs-style-reviewer/claude-haiku-5-5/high	should	test-shape	-	tools/test_first.cc:923-931, 874-877	owner-failed check is vacuous; owners are package-wide	no	fixed in a later round
+2026-10-21	25.83	2	dcfs-style-reviewer/claude-haiku-5-5/high	nit	docs	-	tools/agents/README.md:557	unsupported claim about exit 3	no	fixed in a later round
+2026-10-21	25.83	2	dcfs-style-reviewer/claude-haiku-5-5/high	nit	dead-code	-	tools/test_first.cc:668, 691	BuildQuery::errors written and never read	checked	fixed in a later round
+2026-10-21	25.83	2	dcfs-style-reviewer/claude-haiku-5-5/high	nit	docs	-	docs/plan/process.md:197-199	stale sentence still present	checked	fixed in a later round
+2026-10-21	25.83	2	dcfs-style-reviewer/claude-haiku-5-5/high	nit	evidence	-	commit e04eb709 body	exit-3 claim asserted without a run	no	fixed in a later round

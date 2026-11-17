@@ -1,0 +1,1 @@
+2026-11-06	F577	1	dcfs-reviewer/claude-opus-5-5/medium	should	correctness		tools/agents/slice_score.py:39	FINDING missed numbered or markup-wrapped severities; confirm the screen prompts' verdict and severity words before trusting the numbers	could	fixed 1efaaa331

@@ -1,0 +1,4 @@
+2026-10-22	25.84	2	dcfs-style-reviewer/claude-haiku-5-5/high	should	style-other	docs/style.md 5 (Python: 80 columns)	tools/downloader_config_test.py:46,69,70,73,76,81	six breakable lines over 80 columns; repo_shape's long_line exemption passes them	could	fixed, merged 4d42770d
+2026-10-22	25.84	2	dcfs-style-reviewer/claude-haiku-5-5/high	nit	comment-accuracy	docs/style.md 1.9	tools/downloader_config_test.py:2	docstring says full Bazel grammar, implements rewrite only; 14 lines (about ten allowed)	no	fixed, merged 4d42770d
+2026-10-22	25.84	2	dcfs-style-reviewer/claude-haiku-5-5/high	nit	comment-accuracy	docs/style.md 1.9	tools/downloader_config_test.py:24	REGISTRY_URL fixture has no source	no	fixed, merged 4d42770d
+2026-10-22	25.84	2	dcfs-style-reviewer/claude-haiku-5-5/high	nit	style-other	BUILD precedent (tools/BUILD.bazel:187)	tools/BUILD.bazel:696	data order: plain names before // labels	could	fixed, merged 4d42770d

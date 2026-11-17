@@ -3,7 +3,7 @@
 """Generated harness measurements report.
 
 Generates a Markdown report from dispatch_ledger.tsv (in $DCFS_DASHBOARD_DIR)
-and docs/plan/review-findings.tsv:
+and docs/plan/review-findings/:
 1. First-review acceptance rate and rounds per step, by agent type, by model,
    by brief shape, and by slice size.
 2. Findings by category over time (per ISO week) and share with
@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard  # noqa: E402
 import dashboard_base as base  # noqa: E402
 import quota_share  # noqa: E402
+import review_findings  # noqa: E402
 
 QUOTA_NO_READING = (
     "A pool or week with no reading is unmeasured, never 0; a step with no "
@@ -198,11 +199,9 @@ def generate_report(repo_root, stderr=sys.stderr, environ=None):
     ledger_path = dashboard.Env.from_environ(
         os.environ if environ is None else environ
     ).ledger_path()
-    findings_path = os.path.join(
-        repo_root, "docs", "plan", "review-findings.tsv"
-    )
+    findings_dir = os.path.join(repo_root, "docs", "plan", "review-findings")
 
-    malformed_counts = {"dispatch-ledger.tsv": 0, "review-findings.tsv": 0}
+    malformed_counts = {"dispatch-ledger.tsv": 0}
 
     def on_bad_row(name, lineno, line, got, want):
         malformed_counts[name] = malformed_counts.get(name, 0) + 1
@@ -218,10 +217,9 @@ def generate_report(repo_root, stderr=sys.stderr, environ=None):
         ledger_rows = base.parse_ledger(text, on_bad_row=on_bad_row)
 
     findings_rows = []
-    if os.path.exists(findings_path):
-        with open(findings_path, "r", encoding="utf-8") as f:
-            text = f.read()
-        findings_rows = base.parse_findings(text, on_bad_row=on_bad_row)
+    if os.path.isdir(findings_dir):
+        findings_rows = base.parse_findings(
+            review_findings.ledger_text(repo_root))
 
     # Count empty rounds and tokens across all parsed ledger rows.
     empty_rounds_count = sum(
@@ -474,10 +472,6 @@ def generate_report(repo_root, stderr=sys.stderr, environ=None):
         f"{malformed_counts.get('dispatch-ledger.tsv', 0)}"
     )
     lines.append(
-        f"- Malformed rows skipped in review-findings.tsv: "
-        f"{malformed_counts.get('review-findings.tsv', 0)}"
-    )
-    lines.append(
         f"- Rows with empty rounds in dispatch-ledger.tsv: {empty_rounds_count}"
     )
     lines.append(
@@ -487,7 +481,6 @@ def generate_report(repo_root, stderr=sys.stderr, environ=None):
 
     return "\n".join(lines), {
         "malformed_ledger": malformed_counts.get("dispatch-ledger.tsv", 0),
-        "malformed_findings": malformed_counts.get("review-findings.tsv", 0),
         "empty_rounds": empty_rounds_count,
         "empty_tokens": empty_tokens_count,
     }

@@ -180,7 +180,8 @@ def writable_path(directory, entry):
 # path never carries a branch that changes or removes a row (the delta carry
 # of F738 does, delta_files). A row's position is ignored. The follow-ups are
 # no ledger since F853: one file per row, so a row a branch adds is a new file,
-# whose patch-id no move of main changes.
+# whose patch-id no move of main changes. So are the review findings since
+# F854: the entry below names a file gone, and the next slice deletes this.
 LEDGERS = ("docs/plan/review-findings.tsv",)
 
 # What patch_id says of a change with nothing outside the ledgers.

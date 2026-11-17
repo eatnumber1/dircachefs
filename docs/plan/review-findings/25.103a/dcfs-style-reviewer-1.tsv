@@ -1,0 +1,5 @@
+2026-10-24	25.103a	1	dcfs-style-reviewer/claude-sonnet-5-5/high	should	comment-accuracy	docs/rules/style/comments-length.md	tools/style_matchers/char_pointer_string.query:1	header 23 lines, restated the rule file	no	fixed 6a06fd74
+2026-10-24	25.103a	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/rules/style/comments-explain-why.md	tools/style_matchers/char_pointer_string.query:19	overclaim about syscalls_flock.cc	no	fixed 6a06fd74
+2026-10-24	25.103a	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	docs	AGENTS.md	docs/rules/style/no-char-pointer-strings.md:49	russ's 2026-10-23 narrowing unattributed	no	fixed 6a06fd74
+2026-10-24	25.103a	1	dcfs-style-reviewer/claude-sonnet-5-5/high	should	test-gap	docs/rules/style/no-char-pointer-strings.md	tools/style_matchers/char_pointer_string.query:25	containers of char * not reported (decided: report them)	could	fixed 6a06fd74
+2026-10-24	25.103a	1	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	test-shape	docs/rules/style/mechanize-rules.md	tools/style_matchers_test.py:62	fuse_ops structural exemption had no fixture (decided: _paths fixture)	could	fixed 6a06fd74

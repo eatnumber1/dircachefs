@@ -1,0 +1,4 @@
+2026-10-19	5.18	2	Sonnet	should	test-gap	-	test/qemu/BUILD.bazel:237	scsi_disks_test used LUNs 0 and 1, so a by-kernel-name link would pass; gap sdb/sdd	could	fixed/merged 37c2990a..9957121c
+2026-10-19	5.18	2	Sonnet	nit	comment-accuracy	-	run-qemu.sh:688	comment nit	could	fixed/merged 37c2990a..9957121c
+2026-10-19	5.18	2	Sonnet	nit	comment-accuracy	-	run-qemu.sh:642	comment nit	could	fixed/merged 37c2990a..9957121c
+2026-10-19	5.18	2	Sonnet	nit	style-other	-	guest/init:149	style nit	could	fixed/merged 37c2990a..9957121c

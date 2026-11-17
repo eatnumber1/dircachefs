@@ -1,0 +1,3 @@
+2026-10-19	25.58	2	Sonnet	should	style-other	docs/style.md 1.2	.clang-tidy:119	macro ignore regex hid any UPPER macro ending in _; narrowed	no	fixed/merged
+2026-10-19	25.58	2	Sonnet	should	style-other	docs/style.md 1.2	tools/style_matchers/function_names.query:20	void no-parameter methods passed as getters; tightened (reviewer also proposed requiring void setters; declined, Google does not require it)	no	fixed/merged
+2026-10-19	25.58	2	Sonnet	nit	style-other	docs/style.md 1.2	tools/style_checks_allow.txt:347	extern "C" declarations exempted in the matcher instead of allowlisted	no	fixed/merged

@@ -1,0 +1,3 @@
+2026-10-24	25.74	1	deepseek-shadow	should	style-other	docs/style.md posix-macro-includes	dcfs/backing_fault_test.cc:18	PATH_MAX is taken from <linux/limits.h>; the rule wants the C header <limits.h> where include-cleaner attributes the macro to it (backing.cc includes linux/limits.h for PATH_MAX and XATTR_* the same way)	checked	open
+2026-10-24	25.74	1	deepseek-shadow	nit	comment-accuracy		dcfs/syscalls.h:272	the readlinkat wrapper comment names one caller ("backing.cc reports it"); the same text is at dcfs/backing_syscalls.h:68	no	open
+2026-10-24	25.74	1	deepseek-shadow	nit	comment-accuracy	docs/style.md 1.6a	dcfs/backing_fault_test.cc:253	the comment and test name explain themselves by "the old PATH_MAX*4 read cap", a fact about deleted code	no	open

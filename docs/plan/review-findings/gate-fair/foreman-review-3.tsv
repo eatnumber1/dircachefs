@@ -1,0 +1,6 @@
+2026-10-31	gate-fair	3	foreman-review/unknown	blocker	test-gap	docs/rules/style/test-first.md	tools/agents/bazel_gate_test.py:537	the close-before-unlock test is not red; no model Wake before Free (no wake apart from the release in the flock wait; reasoning in README "The wait" since d962c5ad)	no	declined
+2026-10-31	gate-fair	3	foreman-review/unknown	should	docs		tools/agents/README.md:1255	items 2 to 6 not in the diff (on the branch since e9525308, 615a1683, 16eacc65; the review diffed from the tip before the rebase)	no	declined
+2026-10-31	gate-fair	3	foreman-review/unknown	nit	style-other	docs/rules/style/markdown-style.md	tools/agents/README.md:1259	a line over 80 columns	could	fixed 4cb91f02
+2026-10-31	gate-fair	3	foreman-review/unknown	nit	style-other	docs/rules/style/markdown-style.md	tools/repo_shape_shell_files.txt:2	a comment line over 80 columns (main's file, not this branch)	could	declined
+2026-10-31	gate-fair	3	foreman-review/unknown	nit	style-other		tools/repo_shape_shell_shebangs.txt:5	a ragged comment wrap (main's file, not this branch)	no	declined
+2026-10-31	gate-fair	3	foreman-review/unknown	should	commit-hygiene		tools/repo_shape.py:34	the shell_in_the_tree check is out of scope (main's 5a52e51a..289d2927, not this branch)	no	declined

@@ -23,8 +23,9 @@ expected to reason about the statistics on how to evaluate model quality and
 continually refine our process."). It covers the screens for every role
 (mechanical, implementer, survey, review and style, deciding reviewer), their
 corpora, keys, scoring and bars, and the real-review record as evidence
-(`docs/plan/review-findings.tsv`). Lamport (observability) keeps routing,
-quota, pacing and the chains, and edits a chain on this effort's verdicts.
+(`docs/plan/review-findings/`, one file per review). Lamport (observability)
+keeps routing, quota, pacing and the chains, and edits a chain on this effort's
+verdicts.
 
 ## Rules and rulings that bear on it
 

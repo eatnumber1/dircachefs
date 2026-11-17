@@ -1,0 +1,1 @@
+2026-11-05	F517	2	dcfs-style-reviewer/ollama-cloud-deepseek-v4-pro/medium	nit	comment-accuracy	-	tools/repo_shape_self_check_test.py:265	add_checklists docstring said three checklists; the role tuple now writes four	no	fixed 2816a1b8

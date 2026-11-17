@@ -1,0 +1,7 @@
+2026-11-06	F577	1	foreman-style/gemini-4-argon/high	should	style-other	docs/rules/style/bazel-comments.md	tools/agents/BUILD.bazel:603	slice_score block detached research_check_lib's comment and had none of its own	no	fixed d9f0a96fa
+2026-11-06	F577	1	foreman-style/gemini-4-argon/high	should	style-other	docs/rules/style/python-reviewer-decisions.md	tools/agents/slice_score.py:91	text open() calls omit encoding="utf-8"	could	fixed d9f0a96fa
+2026-11-06	F577	1	foreman-style/gemini-4-argon/high	should	test-gap	docs/rules/style/python-modules.md	tools/agents/slice_score.py:139	main parses argv by hand instead of argparse; usage error untested	no	fixed d9f0a96fa
+2026-11-06	F577	1	foreman-style/gemini-4-argon/high	should	style-other	docs/rules/style/numbers-cite-their-source.md	tools/agents/slice_score.py:66	bisect's 100 iterations and the regex bounds cite no source	no	fixed d9f0a96fa
+2026-11-06	F577	1	foreman-style/gemini-4-argon/high	should	commit-hygiene	docs/rules/style/commit-body.md	tools/agents/slice_score.py:80	one-sided fix commit body lacks a Failing first section	no	fixed d9f0a96fa
+2026-11-06	F577	1	foreman-style/gemini-4-argon/high	nit	commit-hygiene	docs/rules/style/commit-body.md	docs/plan/review-findings.tsv:1545	ledger commit has no body	no	fixed d9f0a96fa
+2026-11-06	F577	1	foreman-style/gemini-4-argon/high	nit	docs		tools/agents/README.md:5193	README still says two-sided bounds and FIX verdicts	no	fixed d9f0a96fa

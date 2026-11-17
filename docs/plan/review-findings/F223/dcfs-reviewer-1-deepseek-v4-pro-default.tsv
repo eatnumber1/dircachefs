@@ -1,0 +1,3 @@
+2026-10-28	F223	1	dcfs-reviewer/deepseek-v4-pro/default	nit	comment-accuracy	read-the-docs	formal/BUILD.bazel:1190	informational TLC action counters need named precedent and no committed coverage gate implication	checked	fixed d178e30e
+2026-10-28	F223	1	dcfs-reviewer/deepseek-v4-pro/default	nit	docs	comments-name-source	formal/testonly/MergeIncident.tla:28	explicitly state SGlobal mixed flags reuse names differently from two-global-owner incident	checked	fixed d178e30e
+2026-10-28	F223	1	dcfs-reviewer/deepseek-v4-pro/default	nit	comment-accuracy	comments-name-source	formal/mergegate_owned.tla:34	explain generic validation requirements and decision redundancy in bounded configurations accurately	checked	fixed d178e30e

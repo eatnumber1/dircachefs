@@ -1,0 +1,2 @@
+2026-10-24	25.10b	2	dcfs-reviewer/claude-opus-5-5/high	nit	test-gap	docs/rules/style/test-first.md	dcfs/backing.cc:2074	RecordTmpfile's ERANGE path has no test of its own (shared branch is tested)	no	declined: shared with the tested callers
+2026-10-24	25.10b	2	dcfs-reviewer/claude-opus-5-5/high	nit	style-other	docs/rules/style/one-way-to-do-each-thing.md	dcfs/dir_cache_fs.cc:2673	VLOG_IS_ON + LOG(INFO) beside VLOG(1), to dodge a const_local_value false positive	could	declined: follow-up F71

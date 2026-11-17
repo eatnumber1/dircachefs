@@ -1,0 +1,4 @@
+2026-10-24	25.102	1	deepseek-shadow	nit	comment-accuracy	docs/style.md 1.1	tools/agents/foreman.py:84	the worker instruction's `timeout 590` does not say where 590 comes from (the Bash tool's 600 s limit)	no	open
+2026-10-24	25.102	1	deepseek-shadow	nit	comment-accuracy	docs/style.md 1.6a	tools/agents/foreman.py:843	one comment describes both `background` and `left_running`; its second half does not sit at the variable it describes	no	open
+2026-10-24	25.102	1	deepseek-shadow	nit	style-other	docs/style.md 1.10a	tools/agents/foreman.py:874	`t.get("description") or t.get("task_id")` substitutes the id for a field without saying when it is missing	no	open
+2026-10-24	25.102	1	deepseek-shadow	nit	style-other	docs/style.md 1.11	tools/agents/foreman.py:84	claimed `timeout 590` in the instruction is a timer in host tooling: false positive, it is the prompt's example bounding a wait to the tool's limit, not code	no	declined

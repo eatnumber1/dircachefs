@@ -1,0 +1,9 @@
+2026-10-22	25.92	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	docs	-	CLAUDE.md:5	"subagents read neither *.local.md" false with AGENTS.local.md	could	fixed, merged 02035898
+2026-10-22	25.92	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	docs	-	.claude/agents/dcfs-{mechanical,implementer,investigator,protocol}.md:10	cites CLAUDE.md "Working on russ's machine"	could	fixed, merged 02035898
+2026-10-22	25.92	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	single home	AGENTS.md rule index	docs/rules/index-process.md:14	"never with worktree isolation" links a rule that does not say it	no	fixed, merged 02035898
+2026-10-22	25.92	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	single home	AGENTS.md rule index	docs/rules/index-process.md:4, AGENTS.md:96	Docker rule has no index line	no	fixed, merged 02035898
+2026-10-22	25.92	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	docs	-	docs/style.md:2041	zsh caveats point to CLAUDE.md	could	fixed, merged 02035898
+2026-10-22	25.92	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	docs	-	docs/plan/process.md:710	Docker rule location	could	fixed, merged 02035898
+2026-10-22	25.92	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	docs	-	AGENTS.md (Run Bazel bullet)	"Running Bazel" heading absent	could	fixed, merged 02035898
+2026-10-22	25.92	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	docs	-	AGENTS.local.md.draft:3	"outside the repository" is wrong	could	fixed, merged 02035898
+2026-10-22	25.92	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	commit-hygiene	-	c2f0d979 body	silent coverage and zsh removals	no	fixed, merged 02035898

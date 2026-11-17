@@ -1,0 +1,2 @@
+2026-11-17	F1038	2	dcfs-reviewer/claude-opus-5-5/high	blocker	docs	rule-dirty-row-no-sooner	docs/plan/followups/F1038.tsv	the row still said 26.48 removes the flag; it matches the rule	no	fixed 2951cb03e
+2026-11-17	F1038	2	dcfs-reviewer/claude-opus-5-5/high	blocker	docs	rule-dirty-row-no-sooner	docs/plan/phases/26-bumpers.md	step 26.39 did not name the rule or F1062 and planned a fixed period; it names both, says a period alone is not enough, and "much sooner" is "sooner"	no	fixed 2951cb03e

@@ -1,0 +1,1 @@
+2026-10-24	25.108	1	foreman-review/claude-sonnet/default	nit	style-other		tools/agents/BUILD.bazel:99	pick_cost.py added to a data list	no	declined: needed (foreman imports model_chain, which imports pick_cost)

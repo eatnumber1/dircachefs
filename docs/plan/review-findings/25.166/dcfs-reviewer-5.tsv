@@ -1,0 +1,1 @@
+2026-10-25	25.166	5	dcfs-reviewer/claude-haiku-5-5/low	nit	commit-hygiene	docs/rules/style/test-first.md	.review/25.166-final-test-first.log:5	gate log's failing: lists only claude_usage_test for the current slice; foreman_test failure is shown only by the direct probe log	could	declined: ACCEPTED AS NONBLOCKING; direct probes show both failures; no behavior defect or follow-up

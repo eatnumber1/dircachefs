@@ -1,0 +1,4 @@
+2026-11-06	F511	18	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	track-review-findings	docs/plan/review-findings.tsv:1551	rules batch: F511 round 3 named the pre-replay fix (also round 16)	could	fixed af44ef16
+2026-11-06	F511	18	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	prose-style	docs/plan/notes/main-memory-sweep-2026-11-05.md:72	rules batch: reconcile ruling said to wait for russ (also round 16)	could	fixed af44ef16
+2026-11-06	F511	18	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	prose-style	docs/rules/style/ascii-only.md:20	rules batch: "About 25 tracked files" against 98 entries in repo_shape_non_ascii.txt; not in the deciding round's list	could	fixed 91f9d135 (round 19)
+2026-11-06	F511	18	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	prose-style	docs/plan/notes/review-without-sampling-2026-11-05.md:124	rules batch: places applies_to in the generated page; read_slices reads the slices/_NAME.md template	could	fixed 91f9d135 (round 19)

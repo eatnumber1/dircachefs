@@ -1,0 +1,5 @@
+2026-11-06	F511	24	dcfs-style-reviewer/claude-opus-5-5/high	nit	docs	prose-style	docs/rules/process/numbered-trusted-lanes.md:27	lanes rule: "1 to 26 today" undated; now as of 2026-11-06 with the trust flag as record	could	fixed f0e21f1a
+2026-11-06	F511	24	dcfs-style-reviewer/claude-opus-5-5/high	nit	docs	numbers-cite-their-source	docs/rules/process/numbered-trusted-lanes.md:34	lanes rule: 900k inodes and three emergencies named no source; cited	no	fixed f0e21f1a
+2026-11-06	F511	24	dcfs-style-reviewer/claude-opus-5-5/high	nit	contract-claim	rules-review	docs/rules/process/warm-lanes-only.md:16	lanes rule: the 10-24 attribution covered narrowed text; narrowing now dated	no	fixed f0e21f1a
+2026-11-06	F511	24	dcfs-style-reviewer/claude-opus-5-5/high	nit	docs	markdown-style	docs/rules/agents/lane-checkouts.md:17	lanes rule: ragged wrap; reflowed	could	fixed f0e21f1a
+2026-11-06	F511	24	dcfs-style-reviewer/claude-opus-5-5/high	nit	docs	track-review-findings	docs/plan/review-findings.tsv:1694	lanes rule: two round-22 rows had no line in the file column; added	could	fixed f0e21f1a

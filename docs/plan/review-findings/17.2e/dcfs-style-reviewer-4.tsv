@@ -1,0 +1,12 @@
+2026-10-18	17.2e	4	dcfs-style-reviewer/claude-sonnet-5-5/high	should	comment-accuracy	2 test-comments	dcfs/dir_cache_fs_test.cc:6787	17 test/shell comments start with a step number	could	fixed/merged 26bf55c1
+2026-10-18	17.2e	4	dcfs-style-reviewer/claude-sonnet-5-5/high	should	commit-hygiene	7 commit-subject	dcfs/dir_cache_fs.cc:823	17.2e subjects over 72 columns, prose over 72 (08431e3b..3014ba33)	no	fixed/merged 26bf55c1
+2026-10-18	17.2e	4	dcfs-style-reviewer/claude-sonnet-5-5/high	should	commit-hygiene	4 guest-conversion	test/qemu/guest/credentials.sh:1	reformat commit 4771d731 lacks style: prefix and ignore-revs entry	no	fixed/merged 26bf55c1
+2026-10-18	17.2e	4	dcfs-style-reviewer/claude-sonnet-5-5/high	should	comment-accuracy	1.9 comments-length	dcfs/dir_cache_fs.h:658	comments of 12-20 lines instead of a pointer to design.md	no	fixed/merged 26bf55c1
+2026-10-18	17.2e	4	dcfs-style-reviewer/claude-sonnet-5-5/high	should	naming	1.2 locals-non-const	dcfs/backing.cc:2436	const locals (9 sites)	could	fixed/merged 26bf55c1
+2026-10-18	17.2e	4	dcfs-style-reviewer/claude-sonnet-5-5/high	should	style-other	1.4 no-in-band-sentinels	dcfs/proc_status.h:46	pid 0 handled in-band as a failed /proc open	no	fixed/merged 26bf55c1
+2026-10-18	17.2e	4	dcfs-style-reviewer/claude-sonnet-5-5/high	should	status-handling	1.6 codes	dcfs/proc_status.cc:32	malformed input reported by RET_CHECK (Internal)	no	fixed/merged 26bf55c1
+2026-10-18	17.2e	4	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	1.9 name-source	dcfs/dir_cache_fs.cc:823	kernel version repeated within one comment	no	fixed/merged 26bf55c1
+2026-10-18	17.2e	4	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	1.9 no-echo-docstrings	dcfs/proc_file.h:18	echo docstring; garbled comments at proc_file.cc:19 and fuse_request.cc:230	no	fixed/merged 26bf55c1
+2026-10-18	17.2e	4	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	test-shape	1.2 module-layout	dcfs/proc_file.cc:1	no proc_file_test.cc	no	fixed/merged 26bf55c1
+2026-10-18	17.2e	4	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	naming	1.1	dcfs/fuse_request.h:183	CallerStatus misleads	no	fixed/merged 26bf55c1
+2026-10-18	17.2e	4	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other	4	test/qemu/guest/credentials.sh:715	lines over 80 columns, magic capability numbers	no	fixed/merged 26bf55c1

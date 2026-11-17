@@ -1,0 +1,27 @@
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	naming	-	dcfs/syscalls_test.cc:765	test name says another process; pidfd is own process; outcome unknown at merge	checked	open
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	test-gap	1.8	dcfs/BUILD.bazel:2331-2350	flock gate universe omits crashed_daemon_test_bin; outcome unknown at merge	could	open
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	docs	1.2,1.5,1.8	docs/style.md:228,723,759,1428,1435	syscall-library lists stale; syscalls_flock missing; outcome unknown at merge	checked	open
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	style-other	1.8	dcfs/umount_helper.cc:219-220	comment names a test as reader of production message; outcome unknown at merge	no	open
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	status-handling	1.10a,1.12	dcfs/umount_helper.cc:199-206	waitpid EINTR loop unreachable by commit's own argument; outcome unknown at merge	no	open
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	test-shape	1.4	dcfs/umount_helper_test.cc:69-82	0 as absent sentinel; vacuous EXPECT_EQ; outcome unknown at merge	could	open
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	docs	1.9	dcfs/umount_helper.h:3-70	contract comment ~68 lines duplicates design.md; outcome unknown at merge	no	open
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	comment-accuracy	1.9	dcfs/umount_helper.h:32-33; dcfs/instance_lock.h:51-52; docs/design.md:3020-3022	kernel citations lack line numbers or version; outcome unknown at merge	checked	open
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	style-other	2	dcfs/instance_lock_test.cc:51-60,81-83	bool helper with EXPECT_TRUE/FALSE; outcome unknown at merge	no	open
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	dedup	1.10	test/qemu/guest/crashed_daemon_test.cc:78-108; test/qemu/guest/kernel_facts_test.cc:968-1019	duplicated fd and flock helpers across two binaries; outcome unknown at merge	no	open
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	style-other	3	dcfs/BUILD.bazel:306-311,896-905	deps indented 6 not 4; outcome unknown at merge	checked	open
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	comment-accuracy	2	dcfs/umount_helper_test.cc:2	test comment starts with step number, touched; outcome unknown at merge	checked	open
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	style-other	1.9	dcfs/instance_lock.h:51-52	81-column comment lines; outcome unknown at merge	could	open
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	contract-claim	1.9	docs/design.md:3034	dpkg and LMDB lock claim unverified; outcome unknown at merge	no	open
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	docs	7	docs/design.md:3017-3030	changelog paragraph; decision lacks maker/date; measurement undated; outcome unknown at merge	no	open
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	commit-hygiene	7	commit e47b8983	no Failing first heading; outcome unknown at merge	no	open
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	commit-hygiene	7	commit e7d26283	two Co-Authored-By trailers; outcome unknown at merge	no	open
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	docs	7	docs/plan/phases/26-bumpers.md:1513-1556	no As-built notes; outcome unknown at merge	no	open
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	naming	2	test/qemu/guest/kernel_facts_test.cc:1048	typo "Processs"; outcome unknown at merge	checked	open
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	style-other	1.1	kernel_facts_test.cc:996; umount_helper_test.cc:64	(void) on Status instead of .IgnoreError(); outcome unknown at merge	checked	open
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	naming	1.2	crashed_daemon_test.cc:157-158; crashed_daemon_test.cc:171-172	err name; boolean EXPECT; outcome unknown at merge	no	open
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	comment-accuracy	1.9	test/qemu/guest/crashed_daemon_test.cc:2-18	header 17 lines; outcome unknown at merge	no	open
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	style-other	1.2	crashed_daemon_test.cc:81,116,138-140; kernel_facts_test.cc:970,1021	const locals; outcome unknown at merge	no	open
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	comment-accuracy	1.9	instance_lock.h:50; syscalls_flock.h:8-9; commit e47b8983	caller named in lower layer; "only other flock" ignores test flocks; outcome unknown at merge	no	open
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	docs	7	docs/plan/notes/retry-loops-2026-10-10.md:19	BlockingLock row stale; outcome unknown at merge	no	open
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	style-other	1.1	tools/style_matchers/function_names.query:5	101-column comment; outcome unknown at merge	could	open
+2026-10-21	26.46	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	commit-hygiene	7	commit e7d26283 subject	says test/qemu; touches dcfs/syscalls.*; outcome unknown at merge	no	open

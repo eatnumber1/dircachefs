@@ -1,0 +1,2 @@
+2026-10-19	25.48	1	Sonnet	nit	test-shape	-	tools/agents/foreman_test.py:741	test name claims JOB-COMPLETE handling, covers only exit_early	no	fixed/merged a639c543
+2026-10-19	25.48	1	Sonnet	nit	style-other	-	tools/agents/foreman.py:554	mode conditional repeated	could	fixed/merged a639c543

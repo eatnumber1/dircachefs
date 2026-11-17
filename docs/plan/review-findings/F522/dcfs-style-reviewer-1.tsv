@@ -1,0 +1,2 @@
+2026-11-05	F522	1	dcfs-style-reviewer/qwen3.8-27b/medium	should	docs	prose	docs/plan/notes/nit-rounds-2026-11-05.md:68	The recall table's round counts drop three ledger rounds without saying so	no	fixed ffa9df7e5
+2026-11-05	F522	1	dcfs-style-reviewer/qwen3.8-27b/medium	nit	docs	prose	docs/plan/notes/nit-rounds-2026-11-05.md:58	The class shares mix the 51 classified findings with the recent cases' c and d	no	fixed ffa9df7e5

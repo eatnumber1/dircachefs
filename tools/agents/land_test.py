@@ -484,6 +484,65 @@ class LandTest(LandFixture):
         self.assertIn("deletes", err)
         self.assertEqual(self.ran(), [])
 
+    def review_files(self, main_names, branch_names):
+        """main has the review files `main_names`
+        (docs/plan/review-findings/<step>/<file>); the branch, rebased onto
+        it and reviewed, has exactly `branch_names`."""
+        def put(root, names):
+            for name in names:
+                write(os.path.join(root, "docs/plan/review-findings", name),
+                      "2026-11-14\t1.3\t1\tr\tnit\tc\t-\tf\ts\tno\t\n")
+        put(self.main, main_names)
+        git(self.main, "add", "-A")
+        git(self.main, "commit", "-q", "-m", "1.3: reviews")
+        git(self.lane, "fetch", "-q", "origin")
+        git(self.lane, "rebase", "-q", "origin/main")
+        for name in main_names:
+            if name not in branch_names:
+                git(self.lane, "rm", "-q",
+                    "docs/plan/review-findings/" + name)
+        put(self.lane, [n for n in branch_names if n not in main_names])
+        git(self.lane, "add", "-A")
+        git(self.lane, "commit", "-q", "--allow-empty", "-m", "1.4: reviews")
+        self.review_both()
+
+    def test_a_branch_that_deletes_a_review_file_is_refused(self):
+        # F854: a stale copy of the findings must not drop a review of main.
+        self.review_files(["1.1/a-1.tsv", "1.2/a-1.tsv"], ["1.1/a-1.tsv"])
+
+        code, _, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 1 (ancestor) failed:", err)
+        self.assertIn("1.2/a-1.tsv", err)
+        self.assertEqual(self.ran(), [])
+
+    def test_a_branch_with_the_single_findings_file_is_refused(self):
+        self.review_files(["1.1/a-1.tsv"], ["1.1/a-1.tsv"])
+        write(os.path.join(self.lane, "docs/plan/review-findings.tsv"), "x\n")
+        git(self.lane, "add", "-A")
+        git(self.lane, "commit", "-q", "-m", "1.5: the old file back")
+        self.review_both()
+
+        code, _, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("docs/plan/review-findings.tsv", err)
+        self.assertIn("one file per review", err)
+        # origin/main's directory is full, so migrate would refuse and
+        # write the rows twice: the way out is main's deletion and add.
+        self.assertIn("git rm docs/plan/review-findings.tsv", err)
+        self.assertIn("review_findings.py add", err)
+        self.assertNotIn("migrate", err)
+        self.assertEqual(self.ran(), [])
+
+    def test_a_branch_that_adds_a_review_file_lands(self):
+        self.review_files(["1.1/a-1.tsv"], ["1.1/a-1.tsv", "1.4/a-1.tsv"])
+
+        code, _, err = self.land()
+
+        self.assertEqual((code, err), (0, ""))
+
     def test_a_dry_run_reports_what_step_1_refuses(self):
         # F867: the checks of main's land that need no review, run before
         # one is asked for: a step-1 refusal (lost followups rows), found

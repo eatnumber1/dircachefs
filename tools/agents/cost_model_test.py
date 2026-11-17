@@ -28,6 +28,7 @@ import model_chain
 import pick_cost
 import pool_price
 import quota_share
+import review_findings
 
 TESTDATA = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "testdata", "cost_model")
@@ -56,10 +57,17 @@ def fixture_readings():
     return readings
 
 
+def fixture_findings():
+    with tempfile.TemporaryDirectory() as root:
+        shutil.copytree(os.path.join(TESTDATA, "review-findings"),
+                        os.path.join(root, "docs", "plan", "review-findings"))
+        return base.parse_findings(review_findings.ledger_text(root))
+
+
 def build(**kwargs):
     args = dict(
         ledger=base.parse_ledger(read("dispatch-ledger.tsv")),
-        findings=base.parse_findings(read("review-findings.tsv")),
+        findings=fixture_findings(),
         runs=fixture_runs(), readings=fixture_readings(),
         merged=STEPS_MERGED)
     args.update(kwargs)
@@ -437,7 +445,8 @@ class CommandTest(unittest.TestCase):
         self.root = os.path.join(tmp.name, "repo")
         plan = os.path.join(self.root, "docs", "plan")
         os.makedirs(plan)
-        shutil.copy(os.path.join(TESTDATA, "review-findings.tsv"), plan)
+        shutil.copytree(os.path.join(TESTDATA, "review-findings"),
+                        os.path.join(plan, "review-findings"))
         shutil.copytree(os.path.join(TESTDATA, "runs"), os.path.join(
             self.home, ".cache", "dcfs", "foreman-runs"))
         self.dash = os.path.join(self.home, "dash")
@@ -1659,7 +1668,8 @@ class PlanCommandTest(unittest.TestCase):
         self.root = os.path.join(tmp.name, "repo")
         plan = os.path.join(self.root, "docs", "plan")
         os.makedirs(plan)
-        shutil.copy(os.path.join(TESTDATA, "review-findings.tsv"), plan)
+        shutil.copytree(os.path.join(TESTDATA, "review-findings"),
+                        os.path.join(plan, "review-findings"))
         shutil.copy(os.path.join(PLAN_DATA, "README.md"), plan)
         shutil.copytree(os.path.join(TESTDATA, "runs"), os.path.join(
             self.home, ".cache", "dcfs", "foreman-runs"))

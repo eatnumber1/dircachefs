@@ -1,0 +1,5 @@
+2026-10-26	F194	1	dcfs-reviewer/opencode-go/kimi-k3	blocker	correctness	F194 notice retention	tools/agents/foreman_session.py:87-88	state route loses failed resume notices and logs neither notice nor reason	no	fixed 99b05fa1
+2026-10-26	F194	1	dcfs-reviewer/opencode-go/kimi-k3	blocker	correctness	F194 notice retention	tools/agents/wake_orchestrator.py:116-133	non-atomic pending writes can truncate and wedge the route while falsely claiming notices kept	no	fixed 99b05fa1
+2026-10-26	F194	1	dcfs-reviewer/opencode-go/kimi-k3	should	correctness	atomic state publication	tools/agents/foreman_session.py:80-83	non-atomic state write can leave corrupt JSON and wedge later turns	no	fixed 99b05fa1
+2026-10-26	F194	1	dcfs-reviewer/opencode-go/kimi-k3	nit	docs	documented refusal behavior	tools/agents/foreman.py:3169	branch refusal creates an output directory despite documented no-output guarantee	no	fixed 9f4cfe5b
+2026-10-26	F194	1	dcfs-reviewer/opencode-go/kimi-k3	nit	commit-hygiene	test-first	.bazelignore	nonbehavior ignore slice precedes tests-only F194 commit; reviewer permits checking the test commit as first	no	declined

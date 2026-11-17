@@ -1,0 +1,1 @@
+2026-10-24	25.97c	1	foreman-review/claude-haiku/default	nit	comment-accuracy	docs/rules/style/no-step-numbers-in-comments.md	tools/agents/site_edit.py:1	plan-step numbers in module docstrings	no	declined: python-modules.md asks for them; docstrings are exempt (64dee561)

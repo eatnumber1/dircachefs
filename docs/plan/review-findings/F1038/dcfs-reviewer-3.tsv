@@ -1,0 +1,1 @@
+2026-11-17	F1038	3	dcfs-reviewer/claude-opus-5-5/high	blocker	contract-claim	rule-dirty-row-no-sooner	docs/plan/phases/26-bumpers.md	step 26.39 said a sync point never forces a syncfs sooner than the kernel, and its next sentence disproved it; it says syncfs runs no more often than the kernel's writeback age, not yet per row	no	fixed 7733f7be5

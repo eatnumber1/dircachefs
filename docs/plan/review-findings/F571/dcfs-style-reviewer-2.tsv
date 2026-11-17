@@ -1,0 +1,2 @@
+2026-11-06	F571	2	dcfs-style-reviewer/gpt-6.1-sol/high	nit	docs	style/prose-style	docs/plan/followups.tsv:481	F571 said six docstring and sub-step findings, against the rule's corrected five	could	fixed c79a113d
+2026-11-06	F571	2	dcfs-style-reviewer/gpt-6.1-sol/high	nit	commit-hygiene	style/commit-subject	.git/logs/refs/heads/rules-backus:2	the rule changes used the style: prefix, which is for mechanical reformats; the branch is now one agents: commit	could	fixed c79a113d

@@ -1,0 +1,2 @@
+2026-10-29	F207.2	1	Haiku/claude-haiku-5-5/default	blocker	style-other	docs/rules/style/no-step-numbers-in-comments.md	test/qemu/cov_objects_test.py:60	comment cites the plan step (F207-w2)	no	fixed b89ee5d7
+2026-10-29	F207.2	1	Haiku/claude-haiku-5-5/default	blocker	style-other	docs/rules/style/no-step-numbers-in-comments.md	test/qemu/cov_objects_test.py:2	module docstring cites the plan step (F207.2)	no	fixed b89ee5d7

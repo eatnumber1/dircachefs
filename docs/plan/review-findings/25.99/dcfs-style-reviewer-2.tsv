@@ -1,0 +1,2 @@
+2026-10-23	25.99	2	dcfs-style-reviewer/claude-sonnet-5-5/high	should	correctness	docs/rules/style/test-first.md	tools/repo_shape.py:WAITING_WORDS_RE	fast-skip regex misses kMaxTries/maxTries, so a file is not scanned	no	fixed b995cabe
+2026-10-23	25.99	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	docs/rules/style/comments-are-facts.md	tools/repo_shape.py:SHELL_EVENT_RE	comment says the regex excludes `echo sleep`; shell_loops does	no	fixed b995cabe

@@ -1,0 +1,2 @@
+2026-11-05	F297	2	dcfs-style-reviewer/nvidia-glm-5.3-flash/default	should	docs		docs/plan/efforts/product/brief.md:39-41	Brief says Liskov becomes a sub-foreman "when the trial ends or the moratorium lifts, whichever is first", but Main's approved decision 6 (product-subject-split-2026-11-05.md:37-39) and the AGENTS.md P3 row fix the trigger at the moratorium's lift alone; rewrite the brief sentence to the approved trigger	no	fixed 050e93ca
+2026-11-05	F297	2	dcfs-style-reviewer/nvidia-glm-5.3-flash/default	none				clean review	no	open

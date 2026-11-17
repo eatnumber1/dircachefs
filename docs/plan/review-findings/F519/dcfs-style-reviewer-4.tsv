@@ -1,0 +1,4 @@
+2026-11-06	F519	4	dcfs-style-reviewer/openai-gpt-6.1-sol/high	should	docs	-	docs/plan/followups.tsv:423	F490 cited a note not on this branch; now cites reviewed-slices item 3	could	fixed 38506193
+2026-11-06	F519	4	dcfs-style-reviewer/openai-gpt-6.1-sol/high	should	docs	slice-table	docs/plan/efforts/rules/AGENTS.md:16	S6 still queued the superseded F490; row removed, brief annotated	could	fixed 38506193
+2026-11-06	F519	4	dcfs-style-reviewer/openai-gpt-6.1-sol/high	nit	docs	slice-table	docs/plan/efforts/rules/AGENTS.md	state awaits rules review is not in the vocabulary; in review	checked	fixed 38506193
+2026-11-06	F519	4	dcfs-style-reviewer/openai-gpt-6.1-sol/high	nit	docs	track-review-findings	docs/plan/review-findings.tsv	outcomes said only fixed; commit hashes added	could	fixed 38506193

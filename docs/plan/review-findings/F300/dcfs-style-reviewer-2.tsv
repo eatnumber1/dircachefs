@@ -1,0 +1,1 @@
+2026-11-06	F300	2	dcfs-style-reviewer/gpt-6.1-sol/high	nit	contract-claim	process/mechanized-whole	docs/plan/followups.tsv:473	F569 promotes mechanized: once the listed gaps are fixed, but other gaps remain (nested pgrep gets no check_pgrep); require a fresh whole-rule audit first	could	fixed 1d468654

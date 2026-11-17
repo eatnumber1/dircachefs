@@ -1,0 +1,4 @@
+2026-11-06	F511	28	dcfs-style-reviewer/opus/medium	should	contract-claim	rules-review	docs/rules/process/parallelism-and-budget.md:53	900k-inode figure read as the cap's reason after russ named machine overload	no	fixed 4b74916e
+2026-11-06	F511	28	dcfs-style-reviewer/opus/medium	should	contract-claim	rules-review	docs/plan/followups.tsv:517	F602 still attributed the cap's end to Main's 'lapsed' reading	no	fixed 4b74916e
+2026-11-06	F511	28	dcfs-style-reviewer/opus/medium	nit	style-other	plain-english	docs/rules/process/numbered-trusted-lanes.md:26	'ended the cap in parallelism-and-budget.md' ambiguous and undated	no	fixed 4b74916e
+2026-11-06	F511	28	dcfs-style-reviewer/opus/medium	nit	style-other	plain-english	docs/rules/process/parallelism-and-budget.md:13	index_text had no verb before 'gone'	no	fixed 4b74916e

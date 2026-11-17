@@ -1,0 +1,2 @@
+2026-11-17	F1039	6	dcfs-style-reviewer/claude-haiku-5-5/default	blocker	commit-hygiene	rule-cite-by-symbol	f1c34c5a3	the body named a ledger row by its line number; it names the row by round and rule cell	no	fixed f1c34c5a3
+2026-11-17	F1039	6	dcfs-style-reviewer/claude-haiku-5-5/default	remark	docs		2b184d2b9	chat message numbers in a body; the body drops it, the follow-up rows keep theirs to leave the tree as reviewed	no	noted

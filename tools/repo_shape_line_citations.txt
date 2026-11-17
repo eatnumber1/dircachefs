@@ -5,7 +5,7 @@
 # path count
 docs/abseil-utilities.md 20
 docs/maintainability.md 18
-docs/plan/log.md 29
+docs/plan/log.md 28
 docs/plan/notes/24.10-integration-2026-10-26.md 1
 docs/plan/notes/25.44-survey-2026-10-24.md 29
 docs/plan/notes/25.69-survey-2026-10-24.md 22
@@ -15,7 +15,7 @@ docs/plan/notes/25.77-survey-2026-10-24.md 13
 docs/plan/notes/25.78-survey-2026-10-24.md 40
 docs/plan/notes/25.79-survey-2026-10-24.md 24
 docs/plan/notes/25.81-survey-2026-10-24.md 27
-docs/plan/notes/25.89-survey-2026-10-22.md 64
+docs/plan/notes/25.89-survey-2026-10-22.md 62
 docs/plan/notes/25.90-survey-2026-10-22.md 7
 docs/plan/notes/26.46-round2-map-2026-10-22.md 33
 docs/plan/notes/F277c-diff-coverage-cost-2026-10-30.md 2
@@ -32,7 +32,7 @@ docs/plan/notes/dcfs-tla-split-2026-11-06.md 5
 docs/plan/notes/deciding-reviewer-shadow-2026-10-26.md 2
 docs/plan/notes/dependency-injection-2026-10-18.md 41
 docs/plan/notes/embeddings-benchmark-2026-10-24/results/use0.md 126
-docs/plan/notes/embeddings-survey-2026-10-24.md 56
+docs/plan/notes/embeddings-survey-2026-10-24.md 51
 docs/plan/notes/external-fs-test-suites-2026-11-02.md 31
 docs/plan/notes/f941-admission-service/fix-round-1.md 11
 docs/plan/notes/foreman-compaction-sites-2026-10-22.md 60
@@ -53,7 +53,7 @@ docs/plan/notes/lane-rootfs-wiring-2026-10-28.md 5
 docs/plan/notes/lane-sandbox-2026-10-27.md 4
 docs/plan/notes/liveness-waits-for-2026-11-07.md 1
 docs/plan/notes/llvm-from-source-2026-10-24.md 19
-docs/plan/notes/m0-status-2026-10-23.md 3
+docs/plan/notes/m0-status-2026-10-23.md 2
 docs/plan/notes/model-chain-backends-2026-10-22.md 55
 docs/plan/notes/model-quality-calibration-2026-11-04.md 4
 docs/plan/notes/model-selection-2026-11-01.md 5
@@ -69,7 +69,7 @@ docs/plan/notes/plan-inventory-2026-10-24.md 1
 docs/plan/notes/retry-loops-2026-10-10.md 10
 docs/plan/notes/rootfs-design-2026-10-28.md 11
 docs/plan/notes/rootfs-survey-2026-10-28.md 52
-docs/plan/notes/routing-survey-2026-10-24.md 74
+docs/plan/notes/routing-survey-2026-10-24.md 73
 docs/plan/notes/stress-test-coverage-2026-10-25.md 77
 docs/plan/notes/test-placement-2026-10-18.md 3
 docs/plan/notes/test-regime-2026-10-29.md 3
@@ -102,7 +102,7 @@ docs/rules/style/signature-says-can-fail.md 1
 docs/rules/style/status-messages.md 2
 docs/rules/style/statusbuilder.md 11
 docs/rules/style/tla-conventions.md 1
-docs/testing.md 23
+docs/testing.md 21
 formal/README-foreman.md 12
 formal/README-lane-containment.md 2
 formal/dcfs_ns_mutations.tla 1

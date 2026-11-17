@@ -1,0 +1,4 @@
+2026-10-23	25.97b	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other		tools/agents/site_edit.py:975	decide_command/run_command take a status only to return it; outcome unknown at merge	no	open
+2026-10-23	25.97b	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other		tools/agents/site_edit.py:694	failure[0]/failure[1] indexing; unpack kind, reason; outcome unknown at merge	no	open
+2026-10-23	25.97b	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	comment-accuracy	1.9	tools/agents/site_edit.py:575	check_decision docstring omits the SiteError it can raise; outcome unknown at merge	no	open
+2026-10-23	25.97b	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other		tools/agents/site_edit.py:78	example constants split the two answer patterns; outcome unknown at merge	no	open

@@ -1,0 +1,1 @@
+2026-11-01	F345	1	dcfs-reviewer/agy-gemini-4-argon/high	should	correctness		tools/agents/foreman.py:2813	agy_quota_text ran is_agy_quota_line on any error string, so a turn-end error quoting the model answer could mark agy/MODEL falsely	no	fixed 3ef70906

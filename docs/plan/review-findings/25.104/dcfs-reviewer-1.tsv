@@ -1,0 +1,6 @@
+2026-10-24	25.104	1	dcfs-reviewer/claude-opus-5-5/high	should	test-shape	docs/rules/style/one-way-to-do-each-thing.md	dcfs/dir_cache_fs_test.cc:7651	parent re-implements Start's cache open without HarnessDb(), so the NoTransactionAt backstop is off during the recovery	could	fixed 6905708e
+2026-10-24	25.104	1	dcfs-reviewer/claude-opus-5-5/high	nit	test-gap	docs/rules/process/step-review.md	dcfs/dir_cache_fs_test.cc:7676	no precondition that pub is not dirty before the MKDIR	no	fixed 6905708e
+2026-10-24	25.104	1	dcfs-reviewer/claude-opus-5-5/high	nit	test-gap	docs/rules/process/step-review.md	dcfs/dir_cache_fs_test.cc:7701	FinishRun checked as Not(IsOk()), not at the door	no	fixed 6905708e
+2026-10-24	25.104	1	dcfs-reviewer/claude-opus-5-5/high	nit	test-shape	docs/rules/style/matchers-over-booleans.md	dcfs/dir_cache_fs_test.cc:7647	WAL check compares .ok() to a bool	could	fixed 6905708e
+2026-10-24	25.104	1	dcfs-reviewer/claude-opus-5-5/high	nit	test-shape	docs/rules/style/one-way-to-do-each-thing.md	dcfs/dir_cache_fs_test.cc:1484	QueueRequest built its own header with pid 0, unlike SendOn	no	fixed 6905708e
+2026-10-24	25.104	1	dcfs-reviewer/claude-opus-5-5/high	nit	style-other	docs/rules/style/pidfds-over-pids.md	dcfs/dir_cache_fs_test.cc:7635	fork plus waitpid on a plain pid; no clone3 wrapper exists	could	declined

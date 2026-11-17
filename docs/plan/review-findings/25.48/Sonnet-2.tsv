@@ -1,0 +1,5 @@
+2026-10-19	25.48	2	Sonnet	should	test-gap	-	tools/agents/foreman_test.py	read-only test did not prove no git command runs; use git_bin=no-such-git	no	fixed/merged 6350ffd8
+2026-10-19	25.48	2	Sonnet	should	dead-code	1.10a	tools/agents/foreman.py	duplicate read_only-requires-single guard in run_foreman	could	fixed/merged 6350ffd8
+2026-10-19	25.48	2	Sonnet	should	test-gap	-	tools/agents/foreman_test.py	summary absences unchecked	no	fixed/merged 6350ffd8
+2026-10-19	25.48	2	Sonnet	should	test-gap	-	tools/agents/foreman_test.py	read-only failure path and main() read-only success path untested	no	fixed/merged 6350ffd8
+2026-10-19	25.48	2	Sonnet	nit	docs	1.9	tools/agents/foreman.py	echo docstring line	no	fixed/merged 6350ffd8

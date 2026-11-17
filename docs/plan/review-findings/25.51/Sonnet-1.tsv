@@ -1,0 +1,5 @@
+2026-10-19	25.51	1	Sonnet	should	test-gap	-	tools/repo_shape_test.py	CLI test called main(), not the __main__ entry	no	fixed/merged 64eadc13
+2026-10-19	25.51	1	Sonnet	should	dead-code	1.10a	tools/repo_shape.py	TRACKED_CHECKS only for one test	could	fixed/merged 64eadc13
+2026-10-19	25.51	1	Sonnet	should	contract-claim	1.9	tools/repo_shape.py	docstring 'every rule above' omitted five checks	no	fixed/merged 64eadc13
+2026-10-19	25.51	1	Sonnet	nit	test-gap	-	tools/repo_shape_self_check_test.py	one-list test	no	dropped by orchestrator
+2026-10-19	25.51	1	Sonnet	nit	test-shape	-	tools/repo_shape_test.py	assertIn on whole stdout	could	fixed/merged 64eadc13

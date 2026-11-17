@@ -1,0 +1,9 @@
+2026-10-18	22.5	2	dcfs-reviewer/claude-opus-5-5/high	blocker	test-gap	AGENTS.md	dcfs/dir_cache_fs.cc:585	FreshAttr interruption point before a held fill has no test	could	fixed/merged
+2026-10-18	22.5	2	dcfs-reviewer/claude-opus-5-5/high	should	model-gap	docs/style.md 1.12	dcfs/backing.cc:1451-1457	PD_commit Interrupt in model claims check after last batch not in code	no	fixed/merged
+2026-10-18	22.5	2	dcfs-reviewer/claude-opus-5-5/high	should	contract-claim	AGENTS.md	dcfs/dir_cache_fs.cc:2249	With none built EINTR differs from backing filldir64 which delivers at least one entry	no	fixed/merged
+2026-10-18	22.5	2	dcfs-reviewer/claude-opus-5-5/high	should	model-gap		formal/README.md:1814-1816	Reason given for no interruption point on LOOKUP reply entry does not match readdirplus	no	fixed/merged
+2026-10-18	22.5	2	dcfs-reviewer/claude-opus-5-5/high	should	contract-claim		docs/design.md:1824	design.md overclaims interruption sweep coverage of requests	no	fixed/merged
+2026-10-18	22.5	2	dcfs-reviewer/claude-opus-5-5/high	should	model-gap	AGENTS.md	formal/dcfs.tla	Add model sensitivity property and check reduction mechanically in TLA+	could	fixed/merged
+2026-10-18	22.5	2	dcfs-reviewer/claude-opus-5-5/high	nit	comment-accuracy	docs/style.md 1.9	dcfs/interruption_point.h:4-13	interruption_point.h header comment lists stale pre-round-2 sites	no	fixed/merged
+2026-10-18	22.5	2	dcfs-reviewer/claude-opus-5-5/high	nit	style-other		dcfs/dir_cache_fs.h:353-422	FreshAttr and EntryFor take empty string_view instead of optional for absent interruption point	could	fixed/merged
+2026-10-18	22.5	2	dcfs-reviewer/claude-opus-5-5/high	nit	test-shape	docs/style.md 2	dcfs/dir_cache_fs_test.cc	ListingIsInterruptedBetweenItsReads relies on ext4 64 KiB buffer behavior without comment	no	fixed/merged

@@ -1,0 +1,9 @@
+2026-10-19	25.52	1	Sonnet	should	correctness	-	test_first.cc:160	bazel query without --keep_going: a dangling dep errors instead of build-failed	no	fixed/merged d82f8168
+2026-10-19	25.52	1	Sonnet	should	style-other	docs/style.md 1.2	test_first.cc:46	std::ranges instead of absl::c_	could	fixed/merged d82f8168
+2026-10-19	25.52	1	Sonnet	should	comment-accuracy	-	test_first.h:64	unread test_files field	no	fixed/merged d82f8168
+2026-10-19	25.52	1	Sonnet	should	test-gap	-	test_first_test.cc	six error paths untested	no	fixed/merged d82f8168
+2026-10-19	25.52	1	Sonnet	should	correctness	-	test_first.cc:~226	targets passing at first unreported	no	fixed/merged d82f8168
+2026-10-19	25.52	1	Sonnet	nit	dead-code	-	test_first.cc:41	dead code	could	fixed/merged d82f8168
+2026-10-19	25.52	1	Sonnet	nit	style-other	docs/style.md 1.4	test_first.h:60	style 1.4	could	fixed/merged d82f8168
+2026-10-19	25.52	1	Sonnet	nit	comment-accuracy	-	test_first.cc:27	comment accuracy	could	fixed/merged d82f8168
+2026-10-19	25.52	1	Sonnet	nit	test-shape	-	test_first_test.cc:77	test shape	could	fixed/merged d82f8168

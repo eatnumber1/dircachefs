@@ -49,7 +49,7 @@ process (its waves and file ownership table) is in `history.md`.
 <!-- rules: review-continuity -->
 <!-- rules: russ-gated-files -->
 <!-- rules: review-seat-scheduling -->
-   5. Findings are recorded per slice in `review-findings.tsv`
+   5. Findings are recorded per slice in `review-findings/`
       ([`rule-track-review-findings`](/docs/rules/process/track-review-findings.md)).
 
    Until 25.47's focused review passes land, the orchestrator runs the

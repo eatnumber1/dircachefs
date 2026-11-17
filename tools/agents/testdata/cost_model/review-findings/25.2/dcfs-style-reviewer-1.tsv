@@ -1,0 +1,3 @@
+2026-10-18	25.2	1	dcfs-style-reviewer/claude-haiku-5-5/high	should	cat	rule	f.py:1	summary	no	fixed/merged 1234abcd
+2026-10-18	25.2	1	dcfs-style-reviewer/claude-haiku-5-5/high	blocker	cat	rule	f.py:1	summary	no	fixed 5678
+2026-10-18	25.2	1	dcfs-style-reviewer/claude-haiku-5-5/high	nit	cat	rule	f.py:1	summary	no	open

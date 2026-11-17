@@ -1,0 +1,2 @@
+2026-10-24	25.124	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	style-other	docs/rules/style/markdown-style.md	tools/agents/testdata/model_chains.example.toml:8	ragged comment wrap	no	open
+2026-10-24	25.124	2	dcfs-style-reviewer/claude-sonnet-5-5/high	nit	test-shape		tools/agents/model_chain_test.py:1056	assertIn("paid API") couples the test to foreman's wording	no	open

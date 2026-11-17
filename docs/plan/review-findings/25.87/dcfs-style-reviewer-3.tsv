@@ -1,0 +1,7 @@
+2026-10-22	25.87	3	dcfs-style-reviewer/claude-haiku-5-5/high	should	style-other	1.11, test tiers	tools/agents/BUILD.bazel:107	foreman_test is small with a moderate timeout; a 60 s+ suite is medium, and the hang-guard comment does not name what cannot signal	no	fixed, merged 7858437e
+2026-10-22	25.87	3	dcfs-style-reviewer/claude-haiku-5-5/high	nit	dead-code	1.10	tools/agents/foreman.py:55	CLAUDE_MIN_VERSION is used only in a docstring	checked	fixed, merged 7858437e
+2026-10-22	25.87	3	dcfs-style-reviewer/claude-haiku-5-5/high	nit	style-other	Google Python	tools/agents/foreman.py:493	four blank lines	checked	fixed, merged 7858437e
+2026-10-22	25.87	3	dcfs-style-reviewer/claude-haiku-5-5/high	nit	style-other	numbers cite source	tools/agents/foreman.py:142	display limit 200 has no source	no	fixed, merged 7858437e
+2026-10-22	25.87	3	dcfs-style-reviewer/claude-haiku-5-5/high	nit	comment-accuracy	1.9	tools/agents/foreman.py:346	"As the Claude rows count" describes every row	checked	fixed, merged 7858437e
+2026-10-22	25.87	3	dcfs-style-reviewer/claude-haiku-5-5/high	nit	comment-accuracy	1.9	tools/agents/foreman.py:163	duration comment assumes a scope it does not state	no	fixed, merged 7858437e
+2026-10-22	25.87	3	dcfs-style-reviewer/claude-haiku-5-5/high	nit	docs	commit wrap 72	commits 2ec314e6, 6dda206e, e2d14dbc	4, 10 and 16 body lines over 72	checked	fixed, merged 7858437e

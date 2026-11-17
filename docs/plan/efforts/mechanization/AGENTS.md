@@ -19,5 +19,5 @@ An index of links, not copies: rules are homed once. The restart point is
 
 - Checks: `tools/repo_shape.py`, `tools/style_matchers/`, `tools/banned_symbols.txt`;
   the list of checked rules is [mechanized.md](/docs/rules/mechanized.md).
-- Findings to mine: `docs/plan/review-findings.tsv`.
+- Findings to mine: `docs/plan/review-findings/` (one file per review).
 - Messages and escalation: `docs/rules/index-foreman.md`.

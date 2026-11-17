@@ -1,0 +1,7 @@
+2026-10-23	12.27a	1	dcfs-reviewer/claude-opus-5-5/high	blocker	correctness		formal/spec_check/spec_check.py:281	FALSE in value positions covers every variable; frame check vacuous for S2, HeldFillMark, FillF	no	open
+2026-10-23	12.27a	1	dcfs-reviewer/claude-opus-5-5/high	should	correctness		formal/spec_check/spec_check.py:198	`<-` replacements not handled (the foreman's note lists only "spec_check.py:198 <- replacements")	no	open
+2026-10-23	12.27a	1	dcfs-reviewer/claude-opus-5-5/high	should	correctness		formal/spec_check/spec_check.py:510	dead definitions count as uses	no	open
+2026-10-23	12.27a	1	dcfs-reviewer/claude-opus-5-5/high	should	correctness		formal/spec_check/spec_check.py:568	bare-name keying	no	open
+2026-10-23	12.27a	1	dcfs-reviewer/claude-opus-5-5/high	should	test-gap		formal/spec_check/spec_check.py	self-check fixtures missing	no	open
+2026-10-23	12.27a	1	dcfs-reviewer/claude-opus-5-5/high	should	correctness		third_party/tlaplus/tlc.bzl:172	javac -nowarn	no	open
+2026-10-23	12.27a	1	dcfs-reviewer/claude-opus-5-5/high	should	correctness		formal/BUILD.bazel:1601	late tlc_test escapes	no	open

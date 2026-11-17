@@ -1,0 +1,2 @@
+2026-11-05	F297	1	dcfs-style-reviewer/yubaba-qwen3.8-27b/medium	none				clean review	no	open
+2026-11-06	F297	1	dcfs-style-reviewer/yubaba-qwen3.8-27b/medium	nit	docs	docs/rules/process/track-review-findings.md	docs/plan/review-findings.tsv:1519	The clean round-3 correctness review of 12.26's design had no none row	no	fixed 4afdb9d3

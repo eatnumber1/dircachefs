@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Derives the use a queries from docs/plan/review-findings.tsv.
+"""Derives the use a queries from docs/plan/review-findings/.
 
 `bazel run //tools/embeddings:derive_queries` writes, beside the note,
 data/use_a_rows.tsv (each usable row, the commit its code was read at, and
@@ -23,6 +23,7 @@ import subprocess
 import sys
 
 import common
+import review_findings
 import rules as rules_lib
 
 # chosen: the reviewed range with a few lines either side, and at most one
@@ -105,16 +106,24 @@ def reviewed_commit(row, path, last, by_step):
     return None
 
 
+def findings_rows(root=None):
+    """[(id, cells)] of every review file, in file-name order. The id is
+    STEP/FILE:ROW (the file without .tsv, the row from 1), so a new review
+    file renumbers no other row. review_findings reads the files, so a blank
+    line or a row in the wrong file raises ValueError here as everywhere."""
+    return [(f"{where[:-len('.tsv')]}:{number}", fields)
+            for where, number, fields
+            in review_findings.read_reviews(root or common.workspace())]
+
+
 def main(argv):
     del argv
     rules = rules_lib.load()
     by_step = step_commits()
-    table = common.read_tsv(common.path_in_workspace(
-        "docs/plan/review-findings.tsv"))
-    header, body = table[0], table[1:]
+    header, body = review_findings.COLUMNS, findings_rows()
     stats = collections.Counter()
     rows_out, queries = [], []
-    for number, cells in enumerate(body, start=2):
+    for rid, cells in body:
         row = dict(zip(header, cells))
         stats["rows"] += 1
         match = _FILE.match(row.get("file", ""))
@@ -137,7 +146,6 @@ def main(argv):
         lines = text.splitlines()
         start = max(first - CONTEXT_LINES, 1)
         end = min(last + CONTEXT_LINES, len(lines), start + MAX_LINES - 1)
-        rid = "r%03d" % number
         rows_out.append([rid, row["date"], row["step"], path,
                          "%d-%d" % (first, last), sha[:12], method, kind,
                          row["rule"], ",".join(ids)])

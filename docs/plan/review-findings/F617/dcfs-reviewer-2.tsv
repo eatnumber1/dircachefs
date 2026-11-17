@@ -1,0 +1,3 @@
+2026-11-07	F617	2	dcfs-reviewer/claude-opus-5-5/medium	should	contract-claim	rules-review	docs/rules/process/bar-is-the-job.md:21	gloss not marked as a reading and kept one direction of 'not the worker' (dropped: not lowered to fit a cheap model)	no	fixed 5574a5dc
+2026-11-07	F617	2	dcfs-reviewer/claude-opus-5-5/medium	should	contract-claim	rules-review	docs/rules/process/bar-is-the-job.md:13	index_text carried the same unmarked one-direction reading	no	fixed 5574a5dc
+2026-11-07	F617	2	dcfs-reviewer/claude-opus-5-5/medium	nit	style-other	plain-english	docs/rules/process/model-choice.md:28	link sentence wordy	no	fixed 5574a5dc

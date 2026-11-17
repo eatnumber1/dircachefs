@@ -1,0 +1,1 @@
+2026-11-06	12.26-P5	2	dcfs-reviewer/claude-opus-5-5/high	nit	docs		docs/plan/efforts/namespace/brief.md:46	order 1 says "F332's fix slices S4 ..." then "S4, S5 and F332 S0b and S1 are merged" without the P6- prefix; a reader can take the merged S4 for F332-S4; write P6-S4, P6-S5 as the table does	no	fixed 3d5e9fa7
