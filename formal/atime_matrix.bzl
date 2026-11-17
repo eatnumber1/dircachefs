@@ -9,8 +9,8 @@ counter's maximum, the states generated and the distinct states, and the
 reach lines. The test checks the properties expected to hold as
 invariants, each maximum as a bound, and through expect_output each
 violated property's line, the line of each maximum above 0, TLC's final
-states line and each reach line, so a change in any of them fails it. A pair with no
-recorded result fails the build: none is dropped.
+states line and each reach line, so a change in any of them fails it. A
+pair with no recorded result fails the build: none is dropped.
 
 To regenerate atime_results.bzl after a change to the model: set survey =
 True in formal/BUILD.bazel's atime_matrix call (each run then only records
