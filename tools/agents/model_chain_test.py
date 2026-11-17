@@ -2493,5 +2493,212 @@ class EffortCapTest(unittest.TestCase):
                          "it (docs/rules/process/model-choice.md)")
 
 
+class CatalogueTest(unittest.TestCase):
+    """`catalogue`: the models a provider offers that no chain entry
+    or screen record names. Every source command goes through a fake runner;
+    no test runs opencode or agy."""
+
+    OPENCODE = ("opencode", "models")
+    AGY = ("agy", "models")
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        empty = os.path.join(self.dir, "empty-seed")
+        open(empty, "w", encoding="utf-8").close()
+        patch = mock.patch.object(model_chain, "config_seed",
+                                  return_value=empty)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.chains = self.write("chains.toml", CHAINS)
+        self.pools = self.write("pools.toml", (
+            '[[pool]]\nname = "Pool A"\nkind = "weekly"\n'
+            'providers = ["pa"]\n'))
+        self.runs = os.path.join(self.dir, "runs")
+        self.notes = os.path.join(self.dir, "notes")
+        os.makedirs(self.runs)
+        os.makedirs(self.notes)
+        self.sources = {self.OPENCODE: (0, ""), self.AGY: (0, "")}
+        self.calls = []
+
+    def write(self, name, text):
+        path = os.path.join(self.dir, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        return path
+
+    def runner(self, argv):
+        self.calls.append(tuple(argv))
+        return self.sources[tuple(argv)]
+
+    def catalogue(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        code = model_chain.main(
+            ["--chains", self.chains, "catalogue", "--runs", self.runs,
+             "--notes", self.notes, *args],
+            stdout=out, stderr=err, clock=lambda: NOW,
+            environ={"DCFS_POOLS": self.pools},
+            catalogue_runner=self.runner)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_lists_each_unscreened_model_sorted_with_pool_and_count(self):
+        self.sources[self.OPENCODE] = (0, "pb/large\npa/zeta\npa/alpha\n"
+                                       "pa/big\nnew/thing\n")
+        code, out, err = self.catalogue()
+        self.assertEqual(
+            (code, out, err),
+            (0, "new\tthing\tunknown\npa\talpha\tPool A\n"
+             "pa\tzeta\tPool A\nunscreened: 3\n", ""))
+
+    def test_reads_only_the_two_listing_commands(self):
+        self.catalogue()
+        self.assertEqual(sorted(self.calls), [self.AGY, self.OPENCODE])
+
+    def test_openrouter_keeps_only_free_ids(self):
+        self.sources[self.OPENCODE] = (
+            0, "openrouter/a/m:free\nopenrouter/a/paid\n")
+        _, out, _ = self.catalogue()
+        self.assertEqual(
+            out, "openrouter\ta/m:free\tunknown\nunscreened: 1\n")
+
+    def test_agy_ids_are_the_first_column_and_the_route_is_the_provider(self):
+        self.sources[self.AGY] = (
+            0, "Fetching available models...\n"
+               "gemini-9-high\tGemini 9 (High)\n")
+        _, out, _ = self.catalogue()
+        self.assertEqual(
+            out, "agy\tgemini-9-high\tsubscription\nunscreened: 1\n")
+
+    def test_claude_models_come_from_chains_and_aliases(self):
+        self.chains = self.write("chains.toml", (
+            '[dcfs-implementer]\nmodels = ["max/claude-haiku-5-5#low"]\n'))
+        _, out, _ = self.catalogue()
+        # haiku is covered by the chain's claude-haiku-5-5; the others are
+        # not named anywhere.
+        self.assertEqual(
+            out, "max\topus\tsubscription\nmax\tsonnet\tsubscription\n"
+                 "unscreened: 2\n")
+
+    def test_a_screen_record_in_a_run_log_makes_a_model_known(self):
+        self.write("runs/tag1/run.log",
+                   "2026-11-16T10:00:00Z identity: pa/seen [8B; precision "
+                   "q4; context 32768; effort high; route r]\n"
+                   "2026-11-16T10:00:01Z u1 start a..b as c\n")
+        self.sources[self.OPENCODE] = (0, "pa/seen\npa/other\n")
+        _, out, _ = self.catalogue()
+        self.assertEqual(out, "pa\tother\tPool A\nunscreened: 1\n")
+
+    def test_a_model_screened_on_another_route_is_known_without_prefix(self):
+        self.write("runs/t/run.log",
+                   "2026-11-16T10:00:00Z identity: yubaba/gpt-6.1-sol#high "
+                   "[unknown]\n")
+        self.sources[self.OPENCODE] = (0, "openai/gpt-6.1-sol\n")
+        _, out, _ = self.catalogue()
+        self.assertEqual(out, "unscreened: 0\n")
+
+    def test_speed_and_effort_suffixes_are_the_same_model(self):
+        self.write("runs/t/run.log",
+                   "2026-11-16T10:00:00Z identity: openai/gpt-6.1-sol#high "
+                   "[unknown]\n")
+        self.sources[self.OPENCODE] = (
+            0, "openai/gpt-6.1-sol-fast\nopenai/gpt-6.1-sol-flex\n"
+               "openai/gpt-6.1-sol-ultrafast\nopenai/gpt-6.1-terra-fast\n")
+        _, out, _ = self.catalogue()
+        self.assertEqual(
+            out, "openai\tgpt-6.1-terra-fast\tunknown\nunscreened: 1\n")
+
+    def test_score_table_ids_in_notes_make_models_known(self):
+        self.write("notes/model-trial-2026-10-21/t1-scores.md",
+                   "| model | recall |\n|---|---|\n| `pa/in-trial` | 4/5 |\n")
+        self.write("notes/my-screen-2026-11-01.md",
+                   "| model | recall |\n|---|---|\n| pa/in-screen | 1/5 |\n")
+        self.write("notes/other.md", "| `pa/elsewhere` | 1 |\n")
+        self.sources[self.OPENCODE] = (
+            0, "pa/in-trial\npa/in-screen\npa/elsewhere\n")
+        _, out, _ = self.catalogue()
+        self.assertEqual(out, "pa\telsewhere\tPool A\nunscreened: 1\n")
+
+    def test_an_excluded_model_is_not_reported_but_shown_on_request(self):
+        excl = self.write(
+            "excl.tsv",
+            "# a comment\npa/tiny\tcontext 24000, shorter than the prompt\n")
+        self.sources[self.OPENCODE] = (0, "pa/tiny\npa/other\n")
+        _, out, _ = self.catalogue("--exclusions", excl)
+        self.assertEqual(out, "pa\tother\tPool A\nunscreened: 1\n")
+        _, out, _ = self.catalogue("--exclusions", excl, "--show-excluded")
+        self.assertEqual(
+            out, "pa\tother\tPool A\nunscreened: 1\n"
+                 "excluded\tpa/tiny\tcontext 24000, shorter than the "
+                 "prompt\n")
+
+    def test_the_default_exclusions_sit_beside_the_chains_file(self):
+        self.write("dcfs-model-catalogue-exclusions.tsv",
+                   "pa/tiny\tno route\n")
+        self.sources[self.OPENCODE] = (0, "pa/tiny\n")
+        _, out, _ = self.catalogue()
+        self.assertEqual(out, "unscreened: 0\n")
+
+    def test_a_failing_source_is_reported_not_fatal(self):
+        self.sources[self.OPENCODE] = (3, "pa/ignored\n")
+        self.sources[self.AGY] = (127, "")
+        code, out, _ = self.catalogue()
+        self.assertEqual(
+            (code, out),
+            (0, "unreadable: opencode models (exit 3)\n"
+                "unreadable: agy models (exit 127)\nunscreened: 0\n"))
+
+    def test_a_missing_runs_tree_is_no_error(self):
+        os.rmdir(self.runs)
+        code, _, err = self.catalogue()
+        self.assertEqual((code, err), (0, ""))
+
+    def test_a_malformed_exclusion_row_exits_2_naming_the_line(self):
+        excl = self.write("excl.tsv", "# c\npa/tiny with no reason\n")
+        code, out, err = self.catalogue("--exclusions", excl)
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn(f"{excl}:2: want MODEL<TAB>REASON", err)
+
+    def test_an_exclusions_file_that_is_missing_exits_2(self):
+        missing = os.path.join(self.dir, "no-such.tsv")
+        code, out, err = self.catalogue("--exclusions", missing)
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("cannot read", err)
+
+    def test_unreadable_pools_are_noted_and_the_pool_falls_back(self):
+        self.pools = os.path.join(self.dir, "no-such-pools.toml")
+        self.sources[self.OPENCODE] = (0, "pa/other\n")
+        code, out, err = self.catalogue()
+        self.assertEqual(
+            (code, out), (0, "pa\tother\tunknown\nunscreened: 1\n"))
+        self.assertIn("pools unreadable", err)
+
+    def test_entry_model_and_hold_arguments_in_a_run_log_are_known(self):
+        self.write("runs/t/run.log",
+                   "2026-11-16T10:00:00Z foreman --entry pa/by-entry#low\n"
+                   "2026-11-16T10:00:01Z foreman --model=pa/by-model\n"
+                   "2026-11-16T10:00:02Z hold pa/by-hold until tomorrow\n")
+        self.sources[self.OPENCODE] = (
+            0, "pa/by-entry\npa/by-model\npa/by-hold\npa/other\n")
+        _, out, _ = self.catalogue()
+        self.assertEqual(out, "pa\tother\tPool A\nunscreened: 1\n")
+
+    def test_the_claude_aliases_are_skipped_without_a_max_route(self):
+        code, out, _ = self.catalogue()
+        self.assertEqual((code, out), (0, "unscreened: 0\n"))
+
+    def test_opencode_lines_that_are_no_model_id_are_skipped(self):
+        self.sources[self.OPENCODE] = (
+            0, "no-slash\n/no-provider\nprovider/\nsome banner text/here\n"
+               "pa/other\n")
+        _, out, _ = self.catalogue()
+        self.assertEqual(out, "pa\tother\tPool A\nunscreened: 1\n")
+
+    def test_a_bad_argument_exits_2(self):
+        code, _, _ = self.catalogue("--no-such-flag")
+        self.assertEqual(code, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
