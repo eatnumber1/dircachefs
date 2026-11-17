@@ -11,7 +11,7 @@ title: Cite this repository by symbol, not by line
 slice: [facts]
 index: style
 index_order: 825
-index_text: Durable text that cites this repository (notes, docs, READMEs, code comments) cites a path and a symbol, never a line; an external source at an immutable pin keeps path:line and its version, but a kernel citation has no line (russ, 2026-11-16); a review or report cites file:line (russ asked, 2026-11-01; Main decided).
+index_text: Durable text that cites this repository (notes, docs, READMEs, code comments) cites a path and a symbol, never a line; an external source at an immutable pin keeps path:line and its version, but a kernel citation has no line (russ, 2026-11-16, relayed by Brooks); a review or report cites file:line (russ asked, 2026-11-01; Main decided).
 ---
 
 **Durable text that cites this repository cites a path and a symbol, never a
