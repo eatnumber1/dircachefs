@@ -5598,9 +5598,10 @@ python3 -I tools/agents/model_chain.py [--chains PATH] [--state PATH] \
 - Times come from the system clock, in UTC; the tests inject a clock.
 - `catalogue` lists the models the connected providers offer that no
   chain entry and no screen record names, so a new model is noticed. It is
-  read-only and reports; it exits 0 unless an argument is bad. The sources
-  are `opencode models` (every connected OpenCode provider; of OpenRouter only
-  the `:free` ids), `agy models` (the Gemini catalogue; its banner line has
+  read-only and reports; it exits 0 unless an argument or a file it reads
+  (the chains file, an exclusion row) is bad; it reads no state file. The
+  sources are `opencode models` (every connected OpenCode provider; of
+  OpenRouter only the `:free` ids), `agy models` (the Gemini catalogue; its banner line has
   no tab, a model line is `ID<TAB>name`), and, for Claude, whose CLI lists
   nothing, the aliases foreman accepts (`haiku`, `sonnet`, `opus`) matched to
   the chains file's `claude-*` names; no paid API is called. A model is known
@@ -5608,8 +5609,9 @@ python3 -I tools/agents/model_chain.py [--chains PATH] [--state PATH] \
   `--runs DIR` (default `~/.cache/dcfs/foreman-13/runs`), or a
   `provider/model` in a table row of `docs/plan/notes/model-trial-*/*.md` or
   `docs/plan/notes/*screen*.md` (`--notes DIR`) names it, with or without
-  the provider prefix, and `-fast`, `-flex`, `-ultrafast` and `#effort`
-  count as the same model. Each other model prints as one tab-separated line,
+  the provider prefix, and `-fast`, `-flex`, `-ultrafast`, `#effort` and,
+  on `agy`, a trailing `-low`, `-medium` or `-high` count as the same
+  model. Each other model prints as one tab-separated line,
   `provider`, `model`, `pool` (the pools of `pools.toml` that draw it, else
   the `[providers]` kind of the chains file, else `unknown`), sorted, then
   `unscreened: N`; a source that fails prints `unreadable: COMMAND (exit N)`.

@@ -1365,7 +1365,8 @@ def cmd_from_error(
 # The catalogue sources: each is a command whose stdout lists model
 # ids, run read-only through one runner so a test never runs them.
 # `opencode models` prints one `provider/model` per line for every provider
-# opencode has connected. `agy models` (read from `agy help`: "models  List
+# opencode has connected (observed output: F842 quotes `yubaba/qwen3.8-27b`
+# as one of its lines). `agy models` (read from `agy help`: "models  List
 # available models") prints `ID<TAB>Display name` after a "Fetching available
 # models..." line; the route `agy` is the provider. The claude CLI has no
 # model listing, so Claude's models are the chains file's `max/` entries and
@@ -1373,15 +1374,18 @@ def cmd_from_error(
 OPENCODE_MODELS = ("opencode", "models")
 AGY_MODELS = ("agy", "models")
 CLAUDE_ALIASES = ("haiku", "sonnet", "opus")
-# Only the free tier of OpenRouter may be used (russ, 2026-10-24: prepaid
-# credit, only cheap models; chains seed), so a paid id there is no seat.
+# Of OpenRouter the check lists the `:free` ids only: that scope is the
+# F1009 row's ("OpenRouter :free", docs/plan/followups/F1009.tsv).
 OPENROUTER_FREE = ("openrouter", ":free")
 # Speed tiers of one model; `#effort` is the entry's variant.
 SPEED_SUFFIXES = ("-ultrafast", "-flex", "-fast")
+# agy puts the effort in the id (agy/gemini-4-argon-medium).
+AGY_EFFORT = re.compile(r"-(?:low|medium|high)$")
 EXCLUSIONS_NAME = "dcfs-model-catalogue-exclusions.tsv"
 DEFAULT_RUNS = os.path.join(".cache", "dcfs", "foreman-13", "runs")
-# A `provider/model` in a score table cell; the first character after the
-# slash and the letter before it keep a score such as 4/5 from matching.
+# A `provider/model` in a score table cell: the provider starts with a
+# letter that no word character, slash, dot, @ or hyphen precedes, so a
+# score such as 4/5 never matches.
 TABLE_ID = re.compile(
     r"(?<![\w/.@-])[A-Za-z][A-Za-z0-9_.-]*/[A-Za-z0-9@][^\s|`,;()]*")
 RUN_LOG_ID = re.compile(
@@ -1394,15 +1398,18 @@ def run_command(argv):
     try:
         done = subprocess.run(
             list(argv), stdin=subprocess.DEVNULL, capture_output=True,
-            text=True, check=False)
+            text=True, errors="replace", check=False)
     except OSError:
         return 127, ""
     return done.returncode, done.stdout
 
 
 def canonical(model):
-    """`model` without its `#effort` and one speed suffix: the same model."""
+    """`model` without its `#effort`, one speed suffix and, on the `agy`
+    route, the effort in the id: the same model."""
     model = model.split("#", 1)[0]
+    if provider_of(model) == AGY_ROUTE:
+        model = AGY_EFFORT.sub("", model)
     for suffix in SPEED_SUFFIXES:
         if model.endswith(suffix):
             return model[:-len(suffix)]
@@ -1442,8 +1449,9 @@ def catalogue_entries(runner, claude_in_use):
     else:
         # Only the lines with a tab are models; the banner has none.
         for line in text.splitlines():
-            if "\t" in line:
-                found.add((AGY_ROUTE, line.split("\t", 1)[0].strip()))
+            model = line.split("\t", 1)[0].strip()
+            if "\t" in line and model:
+                found.add((AGY_ROUTE, model))
     if claude_in_use:
         found.update((MAX_ROUTE, alias) for alias in CLAUDE_ALIASES)
     return sorted(found), unreadable
@@ -1471,15 +1479,18 @@ def screen_record_models(runs, notes):
     return names
 
 
-def read_exclusions(paths):
+def read_exclusions(paths, required=False):
     """{provider/model: reason} of the TSV files (`#` lines are comments).
-    A file that is not there is no exclusions."""
+    A file that is not there is no exclusions, unless `required`, which
+    raises the FileNotFoundError."""
     excluded = {}
     for path in paths:
         try:
             with open(path, encoding="utf-8") as f:
                 lines = f.read().splitlines()
         except FileNotFoundError:
+            if required:
+                raise
             continue
         for number, line in enumerate(lines, 1):
             if not line.strip() or line.startswith("#"):
@@ -1533,12 +1544,12 @@ def cmd_catalogue(args, chains, chains_file, environ, out, err, runner):
     beside = os.path.join(os.path.dirname(os.path.abspath(chains_file)),
                           EXCLUSIONS_NAME)
     try:
-        if args.exclusions:
-            with open(args.exclusions, encoding="utf-8"):
-                pass
-        excluded = read_exclusions([seed, args.exclusions or beside])
+        excluded = read_exclusions([seed])
+        excluded.update(read_exclusions(
+            [args.exclusions or beside], required=bool(args.exclusions)))
         names = [m for role in chains.roles.values()
                  for m in role.models + role.non_deciding]
+        claude_in_use = any(provider_of(n) == MAX_ROUTE for n in names)
         names += screen_record_models(runs, notes)
     except OSError as e:
         raise ChainError(f"cannot read: {e}") from e
@@ -1546,8 +1557,7 @@ def cmd_catalogue(args, chains, chains_file, environ, out, err, runner):
     for name in names:
         known |= known_forms(name)
     claude_known = [n.split("/", 1)[-1] for n in known]
-    entries, unreadable = catalogue_entries(
-        runner, any(provider_of(n) == MAX_ROUTE for n in names))
+    entries, unreadable = catalogue_entries(runner, claude_in_use)
     unscreened, shown = [], []
     for provider, model in entries:
         full = f"{provider}/{model}"
@@ -1696,6 +1706,12 @@ def main(
     if args.command == "foreman-args" and args.review is None:
         return cmd_foreman_args(args, out, err)
     try:
+        if args.command == "catalogue":
+            # It reads no state file, so a corrupt one cannot stop it.
+            chains_file = chains_path(args.chains, environ)
+            return cmd_catalogue(
+                args, load_chains(chains_file, environ), chains_file,
+                environ, out, err, catalogue_runner or run_command)
         avail = Availability(state_path(args.state, environ))
         if args.command == "clear":
             return cmd_clear(args, avail, out)
@@ -1703,9 +1719,6 @@ def main(
             return cmd_exhausted(args, avail, now, out, err)
         chains_file = chains_path(args.chains, environ)
         chains = load_chains(chains_file, environ)
-        if args.command == "catalogue":
-            return cmd_catalogue(args, chains, chains_file, environ, out,
-                                 err, catalogue_runner or run_command)
         gates = (GoGate(go_meter, err), CodexGate(codex_read, err))
         cost_path = dashboard_state_path(args.dashboard_state, environ)
         view = admission_view or default_admission_view(environ, now)
