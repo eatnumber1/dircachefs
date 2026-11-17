@@ -2503,8 +2503,10 @@ The properties, by letter: C `CleanNotBehind`, S `CrashSafe`, O
 `NoBackwardAtime` (the module's header defines each). The counters are the
 worst case of cache fsyncs, spin-ups and sync periods waited, all for
 atimes (held fds were 1 everywhere). `atime_<design>_<cell>_test` checks
-that TLC prints exactly the violations, counters and distinct states that
-`atime_results.bzl` records (360 runs, 832 to 858,009 distinct states).
+that TLC prints exactly the violations, counters and final states line
+(states generated, distinct states found) that `atime_results.bzl`
+records, and each reach line it records (360 runs, 832 to 858,009
+distinct states).
 
 `//tools:atime_results` writes `atime_results.bzl` from a survey's logs:
 set `survey = True` in `BUILD.bazel`'s `atime_matrix` call, run its tests

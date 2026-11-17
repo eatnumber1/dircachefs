@@ -5,10 +5,12 @@ Every design of atime_matrix.tla (atime_designs) in every cell of the
 backing mount's options (ATIME_CELLS) is one generated configuration and
 one tlc_test, atime_<design>_<cell>_test. ATIME_RESULTS (atime_results.bzl)
 holds what TLC printed for each: the properties it found violated, each
-counter's maximum and the distinct states. The test checks the properties
-expected to hold as invariants, each maximum as a bound, and every printed
-line through expect_output, so a change in any result fails it. A pair with
-no recorded result fails the build: none is dropped.
+counter's maximum, the states generated and the distinct states, and the
+reach lines. The test checks the properties expected to hold as
+invariants, each maximum as a bound, and through expect_output each
+violated property's line, the line of each maximum above 0, TLC's final
+states line and each reach line, so a change in any of them fails it. A pair with no
+recorded result fails the build: none is dropped.
 
 To regenerate atime_results.bzl after a change to the model: set survey =
 True in formal/BUILD.bazel's atime_matrix call (each run then only records
@@ -166,7 +168,7 @@ def atime_cfg(name, lines):
         ]),
     )
 
-def expected_lines(violated, maxima):
+def expected_lines(violated, maxima, states):
     """Returns the lines TLC must print for a recorded result."""
     return [
         "<<\"violated\", \"%s\">>" % prop
@@ -175,6 +177,9 @@ def expected_lines(violated, maxima):
         "<<\"max\", \"%s\", %d>>" % (COUNTERS[i], maxima[i])
         for i in range(len(COUNTERS))
         if maxima[i] > 0
+    ] + [
+        "%d states generated, %d distinct states found, " % states +
+        "0 states left on queue.",
     ]
 
 def atime_run(name, spec, design, cell, result, phase = "any", policy = False):
@@ -188,16 +193,16 @@ def atime_run(name, spec, design, cell, result, phase = "any", policy = False):
       result: None for a survey run (every property only recorded, the
         bounds the model's saturation), or (violated, maxima, states,
         reached): the properties TLC found violated, the counters'
-        maxima in COUNTERS' order, the distinct states (the resource
-        class: "small" under SMALL_STATES) and the lines a reach witness
-        printed.
+        maxima in COUNTERS' order, the states (generated, distinct) TLC
+        prints last (the distinct ones give the resource class: "small"
+        under SMALL_STATES) and the lines a reach witness printed.
       phase: the sync point's phase.
       policy: whether this is the policy run.
     """
     if result == None:
         lines = atime_cfg_lines(design, cell, phase, policy)
         output = []
-        states = 0
+        distinct = 0
     else:
         violated, maxima, states, reached = result
         for prop in violated:
@@ -206,11 +211,12 @@ def atime_run(name, spec, design, cell, result, phase = "any", policy = False):
         holding = [prop for prop in PROPERTIES if prop not in violated]
         bounds = (maxima[0], maxima[1], maxima[2], maxima[3])
         lines = atime_cfg_lines(design, cell, phase, policy, holding, bounds)
-        output = expected_lines(violated, maxima) + reached
+        distinct = states[1]
+        output = expected_lines(violated, maxima, states) + reached
     atime_cfg(name, lines)
     tlc_test(
         name = name + "_test",
-        resources = "small" if states < SMALL_STATES else "default",
+        resources = "small" if distinct < SMALL_STATES else "default",
         workers = 1,
         size = "small",
         timeout = "moderate",

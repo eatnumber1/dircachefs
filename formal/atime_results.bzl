@@ -2,169 +2,184 @@
 """What TLC printed for each access-time run (atime_matrix.bzl).
 
 Each entry is (violated, maxima, states, reached): the properties
-atime_matrix.tla's Observe found violated, the counters' maxima
-(cache fsyncs, spin-ups, sync periods waited, held fds; over a run of
-two accesses, one mutation and one power loss; 6 is the model's
-saturation), the distinct states, and the reach lines it printed. Each
-was read from a survey run's output (atime_matrix's survey = True,
-atime_run's result = None, with --test_output=all); the tests check
-that TLC still prints exactly these.
+atime_matrix.tla's Observe found violated; the counters' maxima (cache
+fsyncs, spin-ups, sync periods waited, held fds) over a run of two
+accesses, one mutation and one power loss, where a 6 is the model's
+saturation (SatMax) and reads "at least 6"; the states TLC generated
+and the distinct ones; and the reach lines it printed. The tests check
+each: a property recorded as holding is an invariant, a violated one's
+line must be printed, each maximum is a bound and its line must be
+printed when it is above 0, and so must the final states line and each
+reach line.
+
+//tools:atime_results writes this file from a survey's logs; do not
+edit it. atime_matrix.bzl's docstring says how to run a survey.
 """
 
 ATIME_RESULTS = {
-    "atime_dcfs_direct_normal_noatime_btrfs": ([], (0, 0, 0, 1), 832, []),
-    "atime_dcfs_direct_normal_noatime_ext4": ([], (0, 0, 0, 1), 832, []),
-    "atime_dcfs_direct_normal_noatime_xfs": ([], (0, 0, 0, 1), 832, []),
+    "atime_dcfs_direct_normal_noatime_btrfs": (
+        [],
+        (0, 0, 0, 1),
+        (2508, 832),
+        [],
+    ),
+    "atime_dcfs_direct_normal_noatime_ext4": (
+        [],
+        (0, 0, 0, 1),
+        (2508, 832),
+        [],
+    ),
+    "atime_dcfs_direct_normal_noatime_xfs": ([], (0, 0, 0, 1), (2508, 832), []),
     "atime_dcfs_direct_normal_relatime_btrfs": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (4, 2, 2, 1),
-        7144,
+        (31352, 7144),
         [],
     ),
     "atime_dcfs_direct_normal_relatime_btrfs_lazy": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (4, 2, 2, 1),
-        7144,
+        (31352, 7144),
         [],
     ),
     "atime_dcfs_direct_normal_relatime_ext4": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (4, 2, 2, 1),
-        7144,
+        (31352, 7144),
         [],
     ),
     "atime_dcfs_direct_normal_relatime_ext4_lazy": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (4, 2, 2, 1),
-        7144,
+        (31352, 7144),
         [],
     ),
     "atime_dcfs_direct_normal_relatime_xfs": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (4, 2, 2, 1),
-        7144,
+        (31352, 7144),
         [],
     ),
     "atime_dcfs_direct_normal_relatime_xfs_lazy": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (4, 2, 2, 1),
-        7144,
+        (31352, 7144),
         [],
     ),
     "atime_dcfs_direct_normal_strictatime_btrfs": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (4, 2, 2, 1),
-        4272,
+        (15152, 4272),
         [],
     ),
     "atime_dcfs_direct_normal_strictatime_btrfs_lazy": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (4, 2, 2, 1),
-        4272,
+        (15152, 4272),
         [],
     ),
     "atime_dcfs_direct_normal_strictatime_ext4": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (4, 2, 2, 1),
-        4272,
+        (15152, 4272),
         [],
     ),
     "atime_dcfs_direct_normal_strictatime_ext4_lazy": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (4, 2, 2, 1),
-        4272,
+        (15152, 4272),
         [],
     ),
     "atime_dcfs_direct_normal_strictatime_xfs": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (4, 2, 2, 1),
-        4272,
+        (15152, 4272),
         [],
     ),
     "atime_dcfs_direct_normal_strictatime_xfs_lazy": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (4, 2, 2, 1),
-        4272,
+        (15152, 4272),
         [],
     ),
-    "atime_dcfs_direct_sync_noatime_btrfs": ([], (0, 0, 0, 1), 832, []),
-    "atime_dcfs_direct_sync_noatime_ext4": ([], (0, 0, 0, 1), 832, []),
-    "atime_dcfs_direct_sync_noatime_xfs": ([], (0, 0, 0, 1), 832, []),
+    "atime_dcfs_direct_sync_noatime_btrfs": ([], (0, 0, 0, 1), (2508, 832), []),
+    "atime_dcfs_direct_sync_noatime_ext4": ([], (0, 0, 0, 1), (2508, 832), []),
+    "atime_dcfs_direct_sync_noatime_xfs": ([], (0, 0, 0, 1), (2508, 832), []),
     "atime_dcfs_direct_sync_relatime_btrfs": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (6, 2, 2, 1),
-        5028,
+        (18162, 5028),
         [],
     ),
     "atime_dcfs_direct_sync_relatime_btrfs_lazy": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (6, 2, 2, 1),
-        5028,
+        (18162, 5028),
         [],
     ),
     "atime_dcfs_direct_sync_relatime_ext4": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (6, 2, 2, 1),
-        5028,
+        (18162, 5028),
         [],
     ),
     "atime_dcfs_direct_sync_relatime_ext4_lazy": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (6, 2, 2, 1),
-        5028,
+        (18162, 5028),
         [],
     ),
     "atime_dcfs_direct_sync_relatime_xfs": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (6, 2, 2, 1),
-        5028,
+        (18162, 5028),
         [],
     ),
     "atime_dcfs_direct_sync_relatime_xfs_lazy": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (6, 2, 2, 1),
-        5028,
+        (18162, 5028),
         [],
     ),
     "atime_dcfs_direct_sync_strictatime_btrfs": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (6, 2, 2, 1),
-        2628,
+        (7698, 2628),
         [],
     ),
     "atime_dcfs_direct_sync_strictatime_btrfs_lazy": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (6, 2, 2, 1),
-        2628,
+        (7698, 2628),
         [],
     ),
     "atime_dcfs_direct_sync_strictatime_ext4": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (6, 2, 2, 1),
-        2628,
+        (7698, 2628),
         [],
     ),
     "atime_dcfs_direct_sync_strictatime_ext4_lazy": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (6, 2, 2, 1),
-        2628,
+        (7698, 2628),
         [],
     ),
     "atime_dcfs_direct_sync_strictatime_xfs": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (6, 2, 2, 1),
-        2628,
+        (7698, 2628),
         [],
     ),
     "atime_dcfs_direct_sync_strictatime_xfs_lazy": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (6, 2, 2, 1),
-        2628,
+        (7698, 2628),
         [],
     ),
-    "atime_dcfs_normal_noatime_btrfs": ([], (0, 0, 0, 1), 832, []),
-    "atime_dcfs_normal_noatime_ext4": ([], (0, 0, 0, 1), 832, []),
-    "atime_dcfs_normal_noatime_xfs": ([], (0, 0, 0, 1), 832, []),
+    "atime_dcfs_normal_noatime_btrfs": ([], (0, 0, 0, 1), (2508, 832), []),
+    "atime_dcfs_normal_noatime_ext4": ([], (0, 0, 0, 1), (2508, 832), []),
+    "atime_dcfs_normal_noatime_xfs": ([], (0, 0, 0, 1), (2508, 832), []),
     "atime_dcfs_normal_relatime_btrfs": (
         [
             "CleanNotBehind",
@@ -177,7 +192,7 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (4, 4, 2, 1),
-        15135,
+        (79057, 15135),
         [],
     ),
     "atime_dcfs_normal_relatime_btrfs_lazy": (
@@ -192,7 +207,7 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (4, 4, 2, 1),
-        15135,
+        (79057, 15135),
         [],
     ),
     "atime_dcfs_normal_relatime_ext4": (
@@ -207,7 +222,7 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (4, 4, 2, 1),
-        15135,
+        (79057, 15135),
         [],
     ),
     "atime_dcfs_normal_relatime_ext4_lazy": (
@@ -222,7 +237,7 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (4, 4, 2, 1),
-        20979,
+        (112987, 20979),
         [],
     ),
     "atime_dcfs_normal_relatime_xfs": (
@@ -237,7 +252,7 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (4, 4, 2, 1),
-        15135,
+        (79057, 15135),
         [],
     ),
     "atime_dcfs_normal_relatime_xfs_lazy": (
@@ -252,7 +267,7 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (4, 4, 2, 1),
-        20979,
+        (112987, 20979),
         [],
     ),
     "atime_dcfs_normal_strictatime_btrfs": (
@@ -267,7 +282,7 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (4, 4, 2, 1),
-        8496,
+        (31929, 8496),
         [],
     ),
     "atime_dcfs_normal_strictatime_btrfs_lazy": (
@@ -282,7 +297,7 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (4, 4, 2, 1),
-        8496,
+        (31929, 8496),
         [],
     ),
     "atime_dcfs_normal_strictatime_ext4": (
@@ -297,7 +312,7 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (4, 4, 2, 1),
-        8496,
+        (31929, 8496),
         [],
     ),
     "atime_dcfs_normal_strictatime_ext4_lazy": (
@@ -312,7 +327,7 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (4, 4, 2, 1),
-        11316,
+        (43019, 11316),
         [],
     ),
     "atime_dcfs_normal_strictatime_xfs": (
@@ -327,7 +342,7 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (4, 4, 2, 1),
-        8496,
+        (31929, 8496),
         [],
     ),
     "atime_dcfs_normal_strictatime_xfs_lazy": (
@@ -342,12 +357,12 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (4, 4, 2, 1),
-        11316,
+        (43019, 11316),
         [],
     ),
-    "atime_dcfs_sync_noatime_btrfs": ([], (0, 0, 0, 1), 832, []),
-    "atime_dcfs_sync_noatime_ext4": ([], (0, 0, 0, 1), 832, []),
-    "atime_dcfs_sync_noatime_xfs": ([], (0, 0, 0, 1), 832, []),
+    "atime_dcfs_sync_noatime_btrfs": ([], (0, 0, 0, 1), (2508, 832), []),
+    "atime_dcfs_sync_noatime_ext4": ([], (0, 0, 0, 1), (2508, 832), []),
+    "atime_dcfs_sync_noatime_xfs": ([], (0, 0, 0, 1), (2508, 832), []),
     "atime_dcfs_sync_relatime_btrfs": (
         [
             "CleanNotBehind",
@@ -360,7 +375,7 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (6, 4, 2, 1),
-        9694,
+        (40780, 9694),
         [],
     ),
     "atime_dcfs_sync_relatime_btrfs_lazy": (
@@ -375,7 +390,7 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (6, 4, 2, 1),
-        9694,
+        (40780, 9694),
         [],
     ),
     "atime_dcfs_sync_relatime_ext4": (
@@ -390,7 +405,7 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (6, 4, 2, 1),
-        9694,
+        (40780, 9694),
         [],
     ),
     "atime_dcfs_sync_relatime_ext4_lazy": (
@@ -405,7 +420,7 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (6, 4, 2, 1),
-        12419,
+        (53567, 12419),
         [],
     ),
     "atime_dcfs_sync_relatime_xfs": (
@@ -420,7 +435,7 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (6, 4, 2, 1),
-        9694,
+        (40780, 9694),
         [],
     ),
     "atime_dcfs_sync_relatime_xfs_lazy": (
@@ -435,7 +450,7 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (6, 4, 2, 1),
-        12419,
+        (53567, 12419),
         [],
     ),
     "atime_dcfs_sync_strictatime_btrfs": (
@@ -450,7 +465,7 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (6, 4, 2, 1),
-        5165,
+        (15590, 5165),
         [],
     ),
     "atime_dcfs_sync_strictatime_btrfs_lazy": (
@@ -465,7 +480,7 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (6, 4, 2, 1),
-        5165,
+        (15590, 5165),
         [],
     ),
     "atime_dcfs_sync_strictatime_ext4": (
@@ -480,7 +495,7 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (6, 4, 2, 1),
-        5165,
+        (15590, 5165),
         [],
     ),
     "atime_dcfs_sync_strictatime_ext4_lazy": (
@@ -495,7 +510,7 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (6, 4, 2, 1),
-        6411,
+        (19346, 6411),
         [],
     ),
     "atime_dcfs_sync_strictatime_xfs": (
@@ -510,7 +525,7 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (6, 4, 2, 1),
-        5165,
+        (15590, 5165),
         [],
     ),
     "atime_dcfs_sync_strictatime_xfs_lazy": (
@@ -525,7 +540,7 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (6, 4, 2, 1),
-        6411,
+        (19346, 6411),
         [],
     ),
     "atime_kernel_mark_normal_fstat_forget_noatime_btrfs": (
@@ -536,7 +551,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        1976,
+        (5872, 1976),
         [],
     ),
     "atime_kernel_mark_normal_fstat_forget_noatime_ext4": (
@@ -547,7 +562,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        1976,
+        (5872, 1976),
         [],
     ),
     "atime_kernel_mark_normal_fstat_forget_noatime_xfs": (
@@ -558,7 +573,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        1976,
+        (5872, 1976),
         [],
     ),
     "atime_kernel_mark_normal_fstat_forget_relatime_btrfs": (
@@ -570,7 +585,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 3, 2, 1),
-        116894,
+        (628362, 116894),
         [],
     ),
     "atime_kernel_mark_normal_fstat_forget_relatime_btrfs_lazy": (
@@ -582,7 +597,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 3, 2, 1),
-        116894,
+        (628362, 116894),
         [],
     ),
     "atime_kernel_mark_normal_fstat_forget_relatime_ext4": (
@@ -594,7 +609,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        301670,
+        (1642145, 301670),
         [],
     ),
     "atime_kernel_mark_normal_fstat_forget_relatime_ext4_lazy": (
@@ -606,7 +621,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        278141,
+        (1450354, 278141),
         [],
     ),
     "atime_kernel_mark_normal_fstat_forget_relatime_xfs": (
@@ -618,7 +633,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 3, 2, 1),
-        116894,
+        (628362, 116894),
         [],
     ),
     "atime_kernel_mark_normal_fstat_forget_relatime_xfs_lazy": (
@@ -630,7 +645,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 3, 2, 1),
-        119076,
+        (621061, 119076),
         [],
     ),
     "atime_kernel_mark_normal_fstat_forget_strictatime_btrfs": (
@@ -642,7 +657,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 3, 2, 1),
-        65234,
+        (298678, 65234),
         [],
     ),
     "atime_kernel_mark_normal_fstat_forget_strictatime_btrfs_lazy": (
@@ -654,7 +669,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 3, 2, 1),
-        65234,
+        (298678, 65234),
         [],
     ),
     "atime_kernel_mark_normal_fstat_forget_strictatime_ext4": (
@@ -666,7 +681,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        159384,
+        (735984, 159384),
         [],
     ),
     "atime_kernel_mark_normal_fstat_forget_strictatime_ext4_lazy": (
@@ -678,7 +693,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        137670,
+        (600936, 137670),
         [],
     ),
     "atime_kernel_mark_normal_fstat_forget_strictatime_xfs": (
@@ -690,7 +705,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 3, 2, 1),
-        65234,
+        (298678, 65234),
         [],
     ),
     "atime_kernel_mark_normal_fstat_forget_strictatime_xfs_lazy": (
@@ -702,25 +717,25 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 3, 2, 1),
-        63824,
+        (281364, 63824),
         [],
     ),
     "atime_kernel_mark_normal_fstat_trust_noatime_btrfs": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_mark_normal_fstat_trust_noatime_ext4": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_mark_normal_fstat_trust_noatime_xfs": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_mark_normal_fstat_trust_relatime_btrfs": (
@@ -734,7 +749,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 2, 2, 1),
-        77147,
+        (437235, 77147),
         [],
     ),
     "atime_kernel_mark_normal_fstat_trust_relatime_btrfs_lazy": (
@@ -748,7 +763,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 2, 2, 1),
-        77147,
+        (437235, 77147),
         [],
     ),
     "atime_kernel_mark_normal_fstat_trust_relatime_ext4": (
@@ -762,7 +777,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        205637,
+        (1176011, 205637),
         [],
     ),
     "atime_kernel_mark_normal_fstat_trust_relatime_ext4_lazy": (
@@ -776,7 +791,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        178652,
+        (987999, 178652),
         [],
     ),
     "atime_kernel_mark_normal_fstat_trust_relatime_xfs": (
@@ -790,7 +805,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 2, 2, 1),
-        77147,
+        (437235, 77147),
         [],
     ),
     "atime_kernel_mark_normal_fstat_trust_relatime_xfs_lazy": (
@@ -804,7 +819,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 2, 2, 1),
-        75176,
+        (415869, 75176),
         [],
     ),
     "atime_kernel_mark_normal_fstat_trust_strictatime_btrfs": (
@@ -818,7 +833,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 2, 2, 1),
-        46515,
+        (227278, 46515),
         [],
     ),
     "atime_kernel_mark_normal_fstat_trust_strictatime_btrfs_lazy": (
@@ -832,7 +847,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 2, 2, 1),
-        46515,
+        (227278, 46515),
         [],
     ),
     "atime_kernel_mark_normal_fstat_trust_strictatime_ext4": (
@@ -846,7 +861,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        115902,
+        (569145, 115902),
         [],
     ),
     "atime_kernel_mark_normal_fstat_trust_strictatime_ext4_lazy": (
@@ -860,7 +875,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        94244,
+        (442668, 94244),
         [],
     ),
     "atime_kernel_mark_normal_fstat_trust_strictatime_xfs": (
@@ -874,7 +889,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 2, 2, 1),
-        46515,
+        (227278, 46515),
         [],
     ),
     "atime_kernel_mark_normal_fstat_trust_strictatime_xfs_lazy": (
@@ -888,7 +903,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 2, 2, 1),
-        43758,
+        (207576, 43758),
         [],
     ),
     "atime_kernel_mark_normal_none_forget_noatime_btrfs": (
@@ -899,7 +914,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        2032,
+        (6076, 2032),
         [],
     ),
     "atime_kernel_mark_normal_none_forget_noatime_ext4": (
@@ -910,7 +925,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        2032,
+        (6076, 2032),
         [],
     ),
     "atime_kernel_mark_normal_none_forget_noatime_xfs": (
@@ -921,7 +936,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        2032,
+        (6076, 2032),
         [],
     ),
     "atime_kernel_mark_normal_none_forget_relatime_btrfs": (
@@ -933,7 +948,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 5, 2, 1),
-        354935,
+        (1984844, 354935),
         [],
     ),
     "atime_kernel_mark_normal_none_forget_relatime_btrfs_lazy": (
@@ -945,7 +960,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 5, 2, 1),
-        354935,
+        (1984844, 354935),
         [],
     ),
     "atime_kernel_mark_normal_none_forget_relatime_ext4": (
@@ -957,7 +972,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        766210,
+        (4357053, 766210),
         [],
     ),
     "atime_kernel_mark_normal_none_forget_relatime_ext4_lazy": (
@@ -969,7 +984,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        858009,
+        (4853894, 858009),
         [],
     ),
     "atime_kernel_mark_normal_none_forget_relatime_xfs": (
@@ -981,7 +996,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 5, 2, 1),
-        354935,
+        (1984844, 354935),
         [],
     ),
     "atime_kernel_mark_normal_none_forget_relatime_xfs_lazy": (
@@ -993,7 +1008,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 5, 2, 1),
-        424672,
+        (2379683, 424672),
         [],
     ),
     "atime_kernel_mark_normal_none_forget_strictatime_btrfs": (
@@ -1005,7 +1020,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 5, 2, 1),
-        184459,
+        (878114, 184459),
         [],
     ),
     "atime_kernel_mark_normal_none_forget_strictatime_btrfs_lazy": (
@@ -1017,7 +1032,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 5, 2, 1),
-        184459,
+        (878114, 184459),
         [],
     ),
     "atime_kernel_mark_normal_none_forget_strictatime_ext4": (
@@ -1029,7 +1044,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        385974,
+        (1865759, 385974),
         [],
     ),
     "atime_kernel_mark_normal_none_forget_strictatime_ext4_lazy": (
@@ -1041,7 +1056,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        412958,
+        (1984301, 412958),
         [],
     ),
     "atime_kernel_mark_normal_none_forget_strictatime_xfs": (
@@ -1053,7 +1068,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 5, 2, 1),
-        184459,
+        (878114, 184459),
         [],
     ),
     "atime_kernel_mark_normal_none_forget_strictatime_xfs_lazy": (
@@ -1065,25 +1080,25 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 5, 2, 1),
-        216085,
+        (1032808, 216085),
         [],
     ),
     "atime_kernel_mark_normal_none_trust_noatime_btrfs": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_mark_normal_none_trust_noatime_ext4": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_mark_normal_none_trust_noatime_xfs": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_mark_normal_none_trust_relatime_btrfs": (
@@ -1097,7 +1112,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 4, 2, 1),
-        244129,
+        (1416288, 244129),
         [],
     ),
     "atime_kernel_mark_normal_none_trust_relatime_btrfs_lazy": (
@@ -1111,7 +1126,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 4, 2, 1),
-        244129,
+        (1416288, 244129),
         [],
     ),
     "atime_kernel_mark_normal_none_trust_relatime_ext4": (
@@ -1125,7 +1140,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        543452,
+        (3198243, 543452),
         [],
     ),
     "atime_kernel_mark_normal_none_trust_relatime_ext4_lazy": (
@@ -1139,7 +1154,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        591596,
+        (3466041, 591596),
         [],
     ),
     "atime_kernel_mark_normal_none_trust_relatime_xfs": (
@@ -1153,7 +1168,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 4, 2, 1),
-        244129,
+        (1416288, 244129),
         [],
     ),
     "atime_kernel_mark_normal_none_trust_relatime_xfs_lazy": (
@@ -1167,7 +1182,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 4, 2, 1),
-        284826,
+        (1655763, 284826),
         [],
     ),
     "atime_kernel_mark_normal_none_trust_strictatime_btrfs": (
@@ -1181,7 +1196,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 4, 2, 1),
-        135190,
+        (674571, 135190),
         [],
     ),
     "atime_kernel_mark_normal_none_trust_strictatime_btrfs_lazy": (
@@ -1195,7 +1210,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 4, 2, 1),
-        135190,
+        (674571, 135190),
         [],
     ),
     "atime_kernel_mark_normal_none_trust_strictatime_ext4": (
@@ -1209,7 +1224,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        288518,
+        (1456138, 288518),
         [],
     ),
     "atime_kernel_mark_normal_none_trust_strictatime_ext4_lazy": (
@@ -1223,7 +1238,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        302034,
+        (1518526, 302034),
         [],
     ),
     "atime_kernel_mark_normal_none_trust_strictatime_xfs": (
@@ -1237,7 +1252,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 4, 2, 1),
-        135190,
+        (674571, 135190),
         [],
     ),
     "atime_kernel_mark_normal_none_trust_strictatime_xfs_lazy": (
@@ -1251,7 +1266,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 4, 2, 1),
-        155989,
+        (782617, 155989),
         [],
     ),
     "atime_kernel_mark_sync_fstat_forget_noatime_btrfs": (
@@ -1262,7 +1277,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        1976,
+        (5872, 1976),
         [],
     ),
     "atime_kernel_mark_sync_fstat_forget_noatime_ext4": (
@@ -1273,7 +1288,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        1976,
+        (5872, 1976),
         [],
     ),
     "atime_kernel_mark_sync_fstat_forget_noatime_xfs": (
@@ -1284,7 +1299,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        1976,
+        (5872, 1976),
         [],
     ),
     "atime_kernel_mark_sync_fstat_forget_relatime_btrfs": (
@@ -1296,7 +1311,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 3, 2, 1),
-        71504,
+        (367398, 71504),
         [],
     ),
     "atime_kernel_mark_sync_fstat_forget_relatime_btrfs_lazy": (
@@ -1308,7 +1323,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 3, 2, 1),
-        71504,
+        (367398, 71504),
         [],
     ),
     "atime_kernel_mark_sync_fstat_forget_relatime_ext4": (
@@ -1320,7 +1335,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        166400,
+        (868433, 166400),
         [],
     ),
     "atime_kernel_mark_sync_fstat_forget_relatime_ext4_lazy": (
@@ -1332,7 +1347,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        153207,
+        (769861, 153207),
         [],
     ),
     "atime_kernel_mark_sync_fstat_forget_relatime_xfs": (
@@ -1344,7 +1359,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 3, 2, 1),
-        71504,
+        (367398, 71504),
         [],
     ),
     "atime_kernel_mark_sync_fstat_forget_relatime_xfs_lazy": (
@@ -1356,7 +1371,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 3, 2, 1),
-        70464,
+        (351916, 70464),
         [],
     ),
     "atime_kernel_mark_sync_fstat_forget_strictatime_btrfs": (
@@ -1368,7 +1383,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 3, 2, 1),
-        42237,
+        (185258, 42237),
         [],
     ),
     "atime_kernel_mark_sync_fstat_forget_strictatime_btrfs_lazy": (
@@ -1380,7 +1395,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 3, 2, 1),
-        42237,
+        (185258, 42237),
         [],
     ),
     "atime_kernel_mark_sync_fstat_forget_strictatime_ext4": (
@@ -1392,7 +1407,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        95217,
+        (424137, 95217),
         [],
     ),
     "atime_kernel_mark_sync_fstat_forget_strictatime_ext4_lazy": (
@@ -1404,7 +1419,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        82983,
+        (350297, 82983),
         [],
     ),
     "atime_kernel_mark_sync_fstat_forget_strictatime_xfs": (
@@ -1416,7 +1431,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 3, 2, 1),
-        42237,
+        (185258, 42237),
         [],
     ),
     "atime_kernel_mark_sync_fstat_forget_strictatime_xfs_lazy": (
@@ -1428,25 +1443,25 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 3, 2, 1),
-        40312,
+        (170248, 40312),
         [],
     ),
     "atime_kernel_mark_sync_fstat_trust_noatime_btrfs": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_mark_sync_fstat_trust_noatime_ext4": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_mark_sync_fstat_trust_noatime_xfs": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_mark_sync_fstat_trust_relatime_btrfs": (
@@ -1457,7 +1472,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 2, 2, 1),
-        51864,
+        (285478, 51864),
         [],
     ),
     "atime_kernel_mark_sync_fstat_trust_relatime_btrfs_lazy": (
@@ -1468,7 +1483,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 2, 2, 1),
-        51864,
+        (285478, 51864),
         [],
     ),
     "atime_kernel_mark_sync_fstat_trust_relatime_ext4": (
@@ -1479,7 +1494,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        125423,
+        (697965, 125423),
         [],
     ),
     "atime_kernel_mark_sync_fstat_trust_relatime_ext4_lazy": (
@@ -1490,7 +1505,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        107151,
+        (579205, 107151),
         [],
     ),
     "atime_kernel_mark_sync_fstat_trust_relatime_xfs": (
@@ -1501,7 +1516,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 2, 2, 1),
-        51864,
+        (285478, 51864),
         [],
     ),
     "atime_kernel_mark_sync_fstat_trust_relatime_xfs_lazy": (
@@ -1512,7 +1527,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 2, 2, 1),
-        48292,
+        (259482, 48292),
         [],
     ),
     "atime_kernel_mark_sync_fstat_trust_strictatime_btrfs": (
@@ -1523,7 +1538,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 2, 2, 1),
-        32344,
+        (152513, 32344),
         [],
     ),
     "atime_kernel_mark_sync_fstat_trust_strictatime_btrfs_lazy": (
@@ -1534,7 +1549,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 2, 2, 1),
-        32344,
+        (152513, 32344),
         [],
     ),
     "atime_kernel_mark_sync_fstat_trust_strictatime_ext4": (
@@ -1545,7 +1560,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        75043,
+        (356998, 75043),
         [],
     ),
     "atime_kernel_mark_sync_fstat_trust_strictatime_ext4_lazy": (
@@ -1556,7 +1571,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        60911,
+        (277852, 60911),
         [],
     ),
     "atime_kernel_mark_sync_fstat_trust_strictatime_xfs": (
@@ -1567,7 +1582,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 2, 2, 1),
-        32344,
+        (152513, 32344),
         [],
     ),
     "atime_kernel_mark_sync_fstat_trust_strictatime_xfs_lazy": (
@@ -1578,7 +1593,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 2, 2, 1),
-        29384,
+        (134325, 29384),
         [],
     ),
     "atime_kernel_mark_sync_none_forget_noatime_btrfs": (
@@ -1589,7 +1604,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        2032,
+        (6076, 2032),
         [],
     ),
     "atime_kernel_mark_sync_none_forget_noatime_ext4": (
@@ -1600,7 +1615,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        2032,
+        (6076, 2032),
         [],
     ),
     "atime_kernel_mark_sync_none_forget_noatime_xfs": (
@@ -1611,7 +1626,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        2032,
+        (6076, 2032),
         [],
     ),
     "atime_kernel_mark_sync_none_forget_relatime_btrfs": (
@@ -1623,7 +1638,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 5, 2, 1),
-        174701,
+        (921407, 174701),
         [],
     ),
     "atime_kernel_mark_sync_none_forget_relatime_btrfs_lazy": (
@@ -1635,7 +1650,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 5, 2, 1),
-        174701,
+        (921407, 174701),
         [],
     ),
     "atime_kernel_mark_sync_none_forget_relatime_ext4": (
@@ -1647,7 +1662,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        357438,
+        (1929097, 357438),
         [],
     ),
     "atime_kernel_mark_sync_none_forget_relatime_ext4_lazy": (
@@ -1659,7 +1674,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        389481,
+        (2079418, 389481),
         [],
     ),
     "atime_kernel_mark_sync_none_forget_relatime_xfs": (
@@ -1671,7 +1686,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 5, 2, 1),
-        174701,
+        (921407, 174701),
         [],
     ),
     "atime_kernel_mark_sync_none_forget_relatime_xfs_lazy": (
@@ -1683,7 +1698,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 5, 2, 1),
-        202752,
+        (1066505, 202752),
         [],
     ),
     "atime_kernel_mark_sync_none_forget_strictatime_btrfs": (
@@ -1695,7 +1710,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 5, 2, 1),
-        99003,
+        (444478, 99003),
         [],
     ),
     "atime_kernel_mark_sync_none_forget_strictatime_btrfs_lazy": (
@@ -1707,7 +1722,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 5, 2, 1),
-        99003,
+        (444478, 99003),
         [],
     ),
     "atime_kernel_mark_sync_none_forget_strictatime_ext4": (
@@ -1719,7 +1734,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        199364,
+        (916593, 199364),
         [],
     ),
     "atime_kernel_mark_sync_none_forget_strictatime_ext4_lazy": (
@@ -1731,7 +1746,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        202477,
+        (914508, 202477),
         [],
     ),
     "atime_kernel_mark_sync_none_forget_strictatime_xfs": (
@@ -1743,7 +1758,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 5, 2, 1),
-        99003,
+        (444478, 99003),
         [],
     ),
     "atime_kernel_mark_sync_none_forget_strictatime_xfs_lazy": (
@@ -1755,25 +1770,25 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 5, 2, 1),
-        110814,
+        (494626, 110814),
         [],
     ),
     "atime_kernel_mark_sync_none_trust_noatime_btrfs": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_mark_sync_none_trust_noatime_ext4": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_mark_sync_none_trust_noatime_xfs": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_mark_sync_none_trust_relatime_btrfs": (
@@ -1784,7 +1799,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 4, 2, 1),
-        133194,
+        (737331, 133194),
         [],
     ),
     "atime_kernel_mark_sync_none_trust_relatime_btrfs_lazy": (
@@ -1795,7 +1810,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 4, 2, 1),
-        133194,
+        (737331, 133194),
         [],
     ),
     "atime_kernel_mark_sync_none_trust_relatime_ext4": (
@@ -1806,7 +1821,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        282793,
+        (1594477, 282793),
         [],
     ),
     "atime_kernel_mark_sync_none_trust_relatime_ext4_lazy": (
@@ -1817,7 +1832,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        298189,
+        (1665049, 298189),
         [],
     ),
     "atime_kernel_mark_sync_none_trust_relatime_xfs": (
@@ -1828,7 +1843,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 4, 2, 1),
-        133194,
+        (737331, 133194),
         [],
     ),
     "atime_kernel_mark_sync_none_trust_relatime_xfs_lazy": (
@@ -1839,7 +1854,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 4, 2, 1),
-        150560,
+        (830673, 150560),
         [],
     ),
     "atime_kernel_mark_sync_none_trust_strictatime_btrfs": (
@@ -1850,7 +1865,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 4, 2, 1),
-        79090,
+        (373793, 79090),
         [],
     ),
     "atime_kernel_mark_sync_none_trust_strictatime_btrfs_lazy": (
@@ -1861,7 +1876,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 4, 2, 1),
-        79090,
+        (373793, 79090),
         [],
     ),
     "atime_kernel_mark_sync_none_trust_strictatime_ext4": (
@@ -1872,7 +1887,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        163724,
+        (787377, 163724),
         [],
     ),
     "atime_kernel_mark_sync_none_trust_strictatime_ext4_lazy": (
@@ -1883,7 +1898,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 6, 2, 1),
-        161000,
+        (763359, 161000),
         [],
     ),
     "atime_kernel_mark_sync_none_trust_strictatime_xfs": (
@@ -1894,7 +1909,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 4, 2, 1),
-        79090,
+        (373793, 79090),
         [],
     ),
     "atime_kernel_mark_sync_none_trust_strictatime_xfs_lazy": (
@@ -1905,7 +1920,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (6, 4, 2, 1),
-        86631,
+        (407669, 86631),
         [],
     ),
     "atime_kernel_none_normal_fstat_forget_noatime_btrfs": (
@@ -1916,7 +1931,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        1976,
+        (5872, 1976),
         [],
     ),
     "atime_kernel_none_normal_fstat_forget_noatime_ext4": (
@@ -1927,7 +1942,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        1976,
+        (5872, 1976),
         [],
     ),
     "atime_kernel_none_normal_fstat_forget_noatime_xfs": (
@@ -1938,7 +1953,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        1976,
+        (5872, 1976),
         [],
     ),
     "atime_kernel_none_normal_fstat_forget_relatime_btrfs": (
@@ -1950,7 +1965,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        6221,
+        (26177, 6221),
         [],
     ),
     "atime_kernel_none_normal_fstat_forget_relatime_btrfs_lazy": (
@@ -1962,7 +1977,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        6221,
+        (26177, 6221),
         [],
     ),
     "atime_kernel_none_normal_fstat_forget_relatime_ext4": (
@@ -1974,7 +1989,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        6221,
+        (26177, 6221),
         [],
     ),
     "atime_kernel_none_normal_fstat_forget_relatime_ext4_lazy": (
@@ -1986,7 +2001,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        8742,
+        (37212, 8742),
         [],
     ),
     "atime_kernel_none_normal_fstat_forget_relatime_xfs": (
@@ -1998,7 +2013,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        6221,
+        (26177, 6221),
         [],
     ),
     "atime_kernel_none_normal_fstat_forget_relatime_xfs_lazy": (
@@ -2010,7 +2025,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        8742,
+        (37212, 8742),
         [],
     ),
     "atime_kernel_none_normal_fstat_forget_strictatime_btrfs": (
@@ -2022,7 +2037,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        4069,
+        (13661, 4069),
         [],
     ),
     "atime_kernel_none_normal_fstat_forget_strictatime_btrfs_lazy": (
@@ -2034,7 +2049,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        4069,
+        (13661, 4069),
         [],
     ),
     "atime_kernel_none_normal_fstat_forget_strictatime_ext4": (
@@ -2046,7 +2061,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        4069,
+        (13661, 4069),
         [],
     ),
     "atime_kernel_none_normal_fstat_forget_strictatime_ext4_lazy": (
@@ -2058,7 +2073,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        5570,
+        (18916, 5570),
         [],
     ),
     "atime_kernel_none_normal_fstat_forget_strictatime_xfs": (
@@ -2070,7 +2085,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        4069,
+        (13661, 4069),
         [],
     ),
     "atime_kernel_none_normal_fstat_forget_strictatime_xfs_lazy": (
@@ -2082,25 +2097,25 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        5570,
+        (18916, 5570),
         [],
     ),
     "atime_kernel_none_normal_fstat_trust_noatime_btrfs": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_none_normal_fstat_trust_noatime_ext4": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_none_normal_fstat_trust_noatime_xfs": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_none_normal_fstat_trust_relatime_btrfs": (
@@ -2114,7 +2129,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 2, 0, 1),
-        3159,
+        (14488, 3159),
         [],
     ),
     "atime_kernel_none_normal_fstat_trust_relatime_btrfs_lazy": (
@@ -2128,7 +2143,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 2, 0, 1),
-        3159,
+        (14488, 3159),
         [],
     ),
     "atime_kernel_none_normal_fstat_trust_relatime_ext4": (
@@ -2142,7 +2157,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 2, 0, 1),
-        3159,
+        (14488, 3159),
         [],
     ),
     "atime_kernel_none_normal_fstat_trust_relatime_ext4_lazy": (
@@ -2156,7 +2171,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 2, 0, 1),
-        4608,
+        (21120, 4608),
         [],
     ),
     "atime_kernel_none_normal_fstat_trust_relatime_xfs": (
@@ -2170,7 +2185,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 2, 0, 1),
-        3159,
+        (14488, 3159),
         [],
     ),
     "atime_kernel_none_normal_fstat_trust_relatime_xfs_lazy": (
@@ -2184,7 +2199,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 2, 0, 1),
-        4608,
+        (21120, 4608),
         [],
     ),
     "atime_kernel_none_normal_fstat_trust_strictatime_btrfs": (
@@ -2198,7 +2213,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 2, 0, 1),
-        2088,
+        (7440, 2088),
         [],
     ),
     "atime_kernel_none_normal_fstat_trust_strictatime_btrfs_lazy": (
@@ -2212,7 +2227,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 2, 0, 1),
-        2088,
+        (7440, 2088),
         [],
     ),
     "atime_kernel_none_normal_fstat_trust_strictatime_ext4": (
@@ -2226,7 +2241,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 2, 0, 1),
-        2088,
+        (7440, 2088),
         [],
     ),
     "atime_kernel_none_normal_fstat_trust_strictatime_ext4_lazy": (
@@ -2240,7 +2255,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 2, 0, 1),
-        3022,
+        (10976, 3022),
         [],
     ),
     "atime_kernel_none_normal_fstat_trust_strictatime_xfs": (
@@ -2254,7 +2269,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 2, 0, 1),
-        2088,
+        (7440, 2088),
         [],
     ),
     "atime_kernel_none_normal_fstat_trust_strictatime_xfs_lazy": (
@@ -2268,7 +2283,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 2, 0, 1),
-        3022,
+        (10976, 3022),
         [],
     ),
     "atime_kernel_none_normal_none_forget_noatime_btrfs": (
@@ -2279,7 +2294,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        2032,
+        (6076, 2032),
         [],
     ),
     "atime_kernel_none_normal_none_forget_noatime_ext4": (
@@ -2290,7 +2305,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        2032,
+        (6076, 2032),
         [],
     ),
     "atime_kernel_none_normal_none_forget_noatime_xfs": (
@@ -2301,7 +2316,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        2032,
+        (6076, 2032),
         [],
     ),
     "atime_kernel_none_normal_none_forget_relatime_btrfs": (
@@ -2314,7 +2329,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        6052,
+        (23746, 6052),
         [],
     ),
     "atime_kernel_none_normal_none_forget_relatime_btrfs_lazy": (
@@ -2327,7 +2342,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        6052,
+        (23746, 6052),
         [],
     ),
     "atime_kernel_none_normal_none_forget_relatime_ext4": (
@@ -2340,7 +2355,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        6052,
+        (23746, 6052),
         [],
     ),
     "atime_kernel_none_normal_none_forget_relatime_ext4_lazy": (
@@ -2353,7 +2368,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        8764,
+        (34358, 8764),
         [],
     ),
     "atime_kernel_none_normal_none_forget_relatime_xfs": (
@@ -2366,7 +2381,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        6052,
+        (23746, 6052),
         [],
     ),
     "atime_kernel_none_normal_none_forget_relatime_xfs_lazy": (
@@ -2379,7 +2394,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        8764,
+        (34358, 8764),
         [],
     ),
     "atime_kernel_none_normal_none_forget_strictatime_btrfs": (
@@ -2392,7 +2407,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        3857,
+        (11893, 3857),
         [],
     ),
     "atime_kernel_none_normal_none_forget_strictatime_btrfs_lazy": (
@@ -2405,7 +2420,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        3857,
+        (11893, 3857),
         [],
     ),
     "atime_kernel_none_normal_none_forget_strictatime_ext4": (
@@ -2418,7 +2433,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        3857,
+        (11893, 3857),
         [],
     ),
     "atime_kernel_none_normal_none_forget_strictatime_ext4_lazy": (
@@ -2431,7 +2446,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        5274,
+        (15966, 5274),
         [],
     ),
     "atime_kernel_none_normal_none_forget_strictatime_xfs": (
@@ -2444,7 +2459,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        3857,
+        (11893, 3857),
         [],
     ),
     "atime_kernel_none_normal_none_forget_strictatime_xfs_lazy": (
@@ -2457,25 +2472,25 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        5274,
+        (15966, 5274),
         [],
     ),
     "atime_kernel_none_normal_none_trust_noatime_btrfs": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_none_normal_none_trust_noatime_ext4": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_none_normal_none_trust_noatime_xfs": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_none_normal_none_trust_relatime_btrfs": (
@@ -2489,7 +2504,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 2, 0, 1),
-        1980,
+        (8562, 1980),
         [],
     ),
     "atime_kernel_none_normal_none_trust_relatime_btrfs_lazy": (
@@ -2503,7 +2518,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 2, 0, 1),
-        1980,
+        (8562, 1980),
         [],
     ),
     "atime_kernel_none_normal_none_trust_relatime_ext4": (
@@ -2517,7 +2532,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 2, 0, 1),
-        1980,
+        (8562, 1980),
         [],
     ),
     "atime_kernel_none_normal_none_trust_relatime_ext4_lazy": (
@@ -2531,7 +2546,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 2, 0, 1),
-        2532,
+        (10706, 2532),
         [],
     ),
     "atime_kernel_none_normal_none_trust_relatime_xfs": (
@@ -2545,7 +2560,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 2, 0, 1),
-        1980,
+        (8562, 1980),
         [],
     ),
     "atime_kernel_none_normal_none_trust_relatime_xfs_lazy": (
@@ -2559,7 +2574,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 2, 0, 1),
-        2532,
+        (10706, 2532),
         [],
     ),
     "atime_kernel_none_normal_none_trust_strictatime_btrfs": (
@@ -2573,7 +2588,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 2, 0, 1),
-        1383,
+        (4407, 1383),
         [],
     ),
     "atime_kernel_none_normal_none_trust_strictatime_btrfs_lazy": (
@@ -2587,7 +2602,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 2, 0, 1),
-        1383,
+        (4407, 1383),
         [],
     ),
     "atime_kernel_none_normal_none_trust_strictatime_ext4": (
@@ -2601,7 +2616,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 2, 0, 1),
-        1383,
+        (4407, 1383),
         [],
     ),
     "atime_kernel_none_normal_none_trust_strictatime_ext4_lazy": (
@@ -2615,7 +2630,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 2, 0, 1),
-        1732,
+        (5427, 1732),
         [],
     ),
     "atime_kernel_none_normal_none_trust_strictatime_xfs": (
@@ -2629,7 +2644,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 2, 0, 1),
-        1383,
+        (4407, 1383),
         [],
     ),
     "atime_kernel_none_normal_none_trust_strictatime_xfs_lazy": (
@@ -2643,7 +2658,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 2, 0, 1),
-        1732,
+        (5427, 1732),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_forget_noatime_btrfs": (
@@ -2654,7 +2669,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        1976,
+        (5872, 1976),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_forget_noatime_ext4": (
@@ -2665,7 +2680,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        1976,
+        (5872, 1976),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_forget_noatime_xfs": (
@@ -2676,7 +2691,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        1976,
+        (5872, 1976),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_forget_relatime_btrfs": (
@@ -2688,7 +2703,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        6187,
+        (27220, 6187),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_forget_relatime_btrfs_lazy": (
@@ -2700,7 +2715,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        6187,
+        (27220, 6187),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_forget_relatime_ext4": (
@@ -2712,7 +2727,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        6187,
+        (27220, 6187),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_forget_relatime_ext4_lazy": (
@@ -2724,7 +2739,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        8888,
+        (39917, 8888),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_forget_relatime_xfs": (
@@ -2736,7 +2751,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        6187,
+        (27220, 6187),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_forget_relatime_xfs_lazy": (
@@ -2748,7 +2763,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        8888,
+        (39917, 8888),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_forget_strictatime_btrfs": (
@@ -2760,7 +2775,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        4189,
+        (14805, 4189),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_forget_strictatime_btrfs_lazy": (
@@ -2772,7 +2787,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        4189,
+        (14805, 4189),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_forget_strictatime_ext4": (
@@ -2784,7 +2799,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        4189,
+        (14805, 4189),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_forget_strictatime_ext4_lazy": (
@@ -2796,7 +2811,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        5866,
+        (21228, 5866),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_forget_strictatime_xfs": (
@@ -2808,7 +2823,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        4189,
+        (14805, 4189),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_forget_strictatime_xfs_lazy": (
@@ -2820,25 +2835,25 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        5866,
+        (21228, 5866),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_trust_noatime_btrfs": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_trust_noatime_ext4": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_trust_noatime_xfs": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_trust_relatime_btrfs": (
@@ -2852,7 +2867,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        4318,
+        (20470, 4318),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_trust_relatime_btrfs_lazy": (
@@ -2866,7 +2881,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        4318,
+        (20470, 4318),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_trust_relatime_ext4": (
@@ -2880,7 +2895,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        4318,
+        (20470, 4318),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_trust_relatime_ext4_lazy": (
@@ -2894,7 +2909,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        6716,
+        (31643, 6716),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_trust_relatime_xfs": (
@@ -2908,7 +2923,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        4318,
+        (20470, 4318),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_trust_relatime_xfs_lazy": (
@@ -2922,7 +2937,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        6716,
+        (31643, 6716),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_trust_strictatime_btrfs": (
@@ -2936,7 +2951,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        2981,
+        (10998, 2981),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_trust_strictatime_btrfs_lazy": (
@@ -2950,7 +2965,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        2981,
+        (10998, 2981),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_trust_strictatime_ext4": (
@@ -2964,7 +2979,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        2981,
+        (10998, 2981),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_trust_strictatime_ext4_lazy": (
@@ -2978,7 +2993,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        4589,
+        (17059, 4589),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_trust_strictatime_xfs": (
@@ -2992,7 +3007,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        2981,
+        (10998, 2981),
         [],
     ),
     "atime_kernel_unknown_normal_fstat_trust_strictatime_xfs_lazy": (
@@ -3006,7 +3021,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 3, 0, 1),
-        4589,
+        (17059, 4589),
         [],
     ),
     "atime_kernel_unknown_normal_none_forget_noatime_btrfs": (
@@ -3017,7 +3032,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        2032,
+        (6076, 2032),
         [],
     ),
     "atime_kernel_unknown_normal_none_forget_noatime_ext4": (
@@ -3028,7 +3043,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        2032,
+        (6076, 2032),
         [],
     ),
     "atime_kernel_unknown_normal_none_forget_noatime_xfs": (
@@ -3039,7 +3054,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        2032,
+        (6076, 2032),
         [],
     ),
     "atime_kernel_unknown_normal_none_forget_relatime_btrfs": (
@@ -3051,7 +3066,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 5, 0, 1),
-        10269,
+        (48942, 10269),
         [],
     ),
     "atime_kernel_unknown_normal_none_forget_relatime_btrfs_lazy": (
@@ -3063,7 +3078,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 5, 0, 1),
-        10269,
+        (48942, 10269),
         [],
     ),
     "atime_kernel_unknown_normal_none_forget_relatime_ext4": (
@@ -3075,7 +3090,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 5, 0, 1),
-        10269,
+        (48942, 10269),
         [],
     ),
     "atime_kernel_unknown_normal_none_forget_relatime_ext4_lazy": (
@@ -3087,7 +3102,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 5, 0, 1),
-        17053,
+        (83022, 17053),
         [],
     ),
     "atime_kernel_unknown_normal_none_forget_relatime_xfs": (
@@ -3099,7 +3114,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 5, 0, 1),
-        10269,
+        (48942, 10269),
         [],
     ),
     "atime_kernel_unknown_normal_none_forget_relatime_xfs_lazy": (
@@ -3111,7 +3126,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 5, 0, 1),
-        17053,
+        (83022, 17053),
         [],
     ),
     "atime_kernel_unknown_normal_none_forget_strictatime_btrfs": (
@@ -3123,7 +3138,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 5, 0, 1),
-        6333,
+        (24166, 6333),
         [],
     ),
     "atime_kernel_unknown_normal_none_forget_strictatime_btrfs_lazy": (
@@ -3135,7 +3150,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 5, 0, 1),
-        6333,
+        (24166, 6333),
         [],
     ),
     "atime_kernel_unknown_normal_none_forget_strictatime_ext4": (
@@ -3147,7 +3162,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 5, 0, 1),
-        6333,
+        (24166, 6333),
         [],
     ),
     "atime_kernel_unknown_normal_none_forget_strictatime_ext4_lazy": (
@@ -3159,7 +3174,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 5, 0, 1),
-        10484,
+        (41498, 10484),
         [],
     ),
     "atime_kernel_unknown_normal_none_forget_strictatime_xfs": (
@@ -3171,7 +3186,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 5, 0, 1),
-        6333,
+        (24166, 6333),
         [],
     ),
     "atime_kernel_unknown_normal_none_forget_strictatime_xfs_lazy": (
@@ -3183,25 +3198,25 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 5, 0, 1),
-        10484,
+        (41498, 10484),
         [],
     ),
     "atime_kernel_unknown_normal_none_trust_noatime_btrfs": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_unknown_normal_none_trust_noatime_ext4": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_unknown_normal_none_trust_noatime_xfs": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_unknown_normal_none_trust_relatime_btrfs": (
@@ -3215,7 +3230,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 5, 0, 1),
-        8224,
+        (41146, 8224),
         [],
     ),
     "atime_kernel_unknown_normal_none_trust_relatime_btrfs_lazy": (
@@ -3229,7 +3244,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 5, 0, 1),
-        8224,
+        (41146, 8224),
         [],
     ),
     "atime_kernel_unknown_normal_none_trust_relatime_ext4": (
@@ -3243,7 +3258,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 5, 0, 1),
-        8224,
+        (41146, 8224),
         [],
     ),
     "atime_kernel_unknown_normal_none_trust_relatime_ext4_lazy": (
@@ -3257,7 +3272,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 5, 0, 1),
-        14555,
+        (72670, 14555),
         [],
     ),
     "atime_kernel_unknown_normal_none_trust_relatime_xfs": (
@@ -3271,7 +3286,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 5, 0, 1),
-        8224,
+        (41146, 8224),
         [],
     ),
     "atime_kernel_unknown_normal_none_trust_relatime_xfs_lazy": (
@@ -3285,7 +3300,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 5, 0, 1),
-        14555,
+        (72670, 14555),
         [],
     ),
     "atime_kernel_unknown_normal_none_trust_strictatime_btrfs": (
@@ -3299,7 +3314,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 5, 0, 1),
-        5071,
+        (20029, 5071),
         [],
     ),
     "atime_kernel_unknown_normal_none_trust_strictatime_btrfs_lazy": (
@@ -3313,7 +3328,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 5, 0, 1),
-        5071,
+        (20029, 5071),
         [],
     ),
     "atime_kernel_unknown_normal_none_trust_strictatime_ext4": (
@@ -3327,7 +3342,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 5, 0, 1),
-        5071,
+        (20029, 5071),
         [],
     ),
     "atime_kernel_unknown_normal_none_trust_strictatime_ext4_lazy": (
@@ -3341,7 +3356,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 5, 0, 1),
-        9146,
+        (36788, 9146),
         [],
     ),
     "atime_kernel_unknown_normal_none_trust_strictatime_xfs": (
@@ -3355,7 +3370,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 5, 0, 1),
-        5071,
+        (20029, 5071),
         [],
     ),
     "atime_kernel_unknown_normal_none_trust_strictatime_xfs_lazy": (
@@ -3369,7 +3384,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (0, 5, 0, 1),
-        9146,
+        (36788, 9146),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_forget_noatime_btrfs": (
@@ -3380,7 +3395,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        1976,
+        (5872, 1976),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_forget_noatime_ext4": (
@@ -3391,7 +3406,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        1976,
+        (5872, 1976),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_forget_noatime_xfs": (
@@ -3402,7 +3417,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        1976,
+        (5872, 1976),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_forget_relatime_btrfs": (
@@ -3414,7 +3429,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 3, 0, 1),
-        6068,
+        (24689, 6068),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_forget_relatime_btrfs_lazy": (
@@ -3426,7 +3441,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 3, 0, 1),
-        6068,
+        (24689, 6068),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_forget_relatime_ext4": (
@@ -3438,7 +3453,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 3, 0, 1),
-        6068,
+        (24689, 6068),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_forget_relatime_ext4_lazy": (
@@ -3450,7 +3465,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 3, 0, 1),
-        8280,
+        (34004, 8280),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_forget_relatime_xfs": (
@@ -3462,7 +3477,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 3, 0, 1),
-        6068,
+        (24689, 6068),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_forget_relatime_xfs_lazy": (
@@ -3474,7 +3489,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 3, 0, 1),
-        8280,
+        (34004, 8280),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_forget_strictatime_btrfs": (
@@ -3486,7 +3501,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 3, 0, 1),
-        4214,
+        (13406, 4214),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_forget_strictatime_btrfs_lazy": (
@@ -3498,7 +3513,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 3, 0, 1),
-        4214,
+        (13406, 4214),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_forget_strictatime_ext4": (
@@ -3510,7 +3525,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 3, 0, 1),
-        4214,
+        (13406, 4214),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_forget_strictatime_ext4_lazy": (
@@ -3522,7 +3537,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 3, 0, 1),
-        5633,
+        (18025, 5633),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_forget_strictatime_xfs": (
@@ -3534,7 +3549,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 3, 0, 1),
-        4214,
+        (13406, 4214),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_forget_strictatime_xfs_lazy": (
@@ -3546,25 +3561,25 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 3, 0, 1),
-        5633,
+        (18025, 5633),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_trust_noatime_btrfs": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_trust_noatime_ext4": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_trust_noatime_xfs": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_trust_relatime_btrfs": (
@@ -3576,7 +3591,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 3, 0, 1),
-        4148,
+        (17885, 4148),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_trust_relatime_btrfs_lazy": (
@@ -3588,7 +3603,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 3, 0, 1),
-        4148,
+        (17885, 4148),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_trust_relatime_ext4": (
@@ -3600,7 +3615,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 3, 0, 1),
-        4148,
+        (17885, 4148),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_trust_relatime_ext4_lazy": (
@@ -3612,7 +3627,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 3, 0, 1),
-        5981,
+        (25557, 5981),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_trust_relatime_xfs": (
@@ -3624,7 +3639,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 3, 0, 1),
-        4148,
+        (17885, 4148),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_trust_relatime_xfs_lazy": (
@@ -3636,7 +3651,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 3, 0, 1),
-        5981,
+        (25557, 5981),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_trust_strictatime_btrfs": (
@@ -3648,7 +3663,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 3, 0, 1),
-        2944,
+        (9538, 2944),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_trust_strictatime_btrfs_lazy": (
@@ -3660,7 +3675,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 3, 0, 1),
-        2944,
+        (9538, 2944),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_trust_strictatime_ext4": (
@@ -3672,7 +3687,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 3, 0, 1),
-        2944,
+        (9538, 2944),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_trust_strictatime_ext4_lazy": (
@@ -3684,7 +3699,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 3, 0, 1),
-        4211,
+        (13685, 4211),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_trust_strictatime_xfs": (
@@ -3696,7 +3711,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 3, 0, 1),
-        2944,
+        (9538, 2944),
         [],
     ),
     "atime_kernel_unknown_sync_fstat_trust_strictatime_xfs_lazy": (
@@ -3708,7 +3723,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 3, 0, 1),
-        4211,
+        (13685, 4211),
         [],
     ),
     "atime_kernel_unknown_sync_none_forget_noatime_btrfs": (
@@ -3719,7 +3734,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        2032,
+        (6076, 2032),
         [],
     ),
     "atime_kernel_unknown_sync_none_forget_noatime_ext4": (
@@ -3730,7 +3745,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        2032,
+        (6076, 2032),
         [],
     ),
     "atime_kernel_unknown_sync_none_forget_noatime_xfs": (
@@ -3741,7 +3756,7 @@ ATIME_RESULTS = {
             "BackingAgrees",
         ],
         (0, 1, 0, 1),
-        2032,
+        (6076, 2032),
         [],
     ),
     "atime_kernel_unknown_sync_none_forget_relatime_btrfs": (
@@ -3753,7 +3768,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 5, 0, 1),
-        8927,
+        (37950, 8927),
         [],
     ),
     "atime_kernel_unknown_sync_none_forget_relatime_btrfs_lazy": (
@@ -3765,7 +3780,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 5, 0, 1),
-        8927,
+        (37950, 8927),
         [],
     ),
     "atime_kernel_unknown_sync_none_forget_relatime_ext4": (
@@ -3777,7 +3792,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 5, 0, 1),
-        8927,
+        (37950, 8927),
         [],
     ),
     "atime_kernel_unknown_sync_none_forget_relatime_ext4_lazy": (
@@ -3789,7 +3804,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 5, 0, 1),
-        13535,
+        (58050, 13535),
         [],
     ),
     "atime_kernel_unknown_sync_none_forget_relatime_xfs": (
@@ -3801,7 +3816,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 5, 0, 1),
-        8927,
+        (37950, 8927),
         [],
     ),
     "atime_kernel_unknown_sync_none_forget_relatime_xfs_lazy": (
@@ -3813,7 +3828,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 5, 0, 1),
-        13535,
+        (58050, 13535),
         [],
     ),
     "atime_kernel_unknown_sync_none_forget_strictatime_btrfs": (
@@ -3825,7 +3840,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 5, 0, 1),
-        5752,
+        (18866, 5752),
         [],
     ),
     "atime_kernel_unknown_sync_none_forget_strictatime_btrfs_lazy": (
@@ -3837,7 +3852,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 5, 0, 1),
-        5752,
+        (18866, 5752),
         [],
     ),
     "atime_kernel_unknown_sync_none_forget_strictatime_ext4": (
@@ -3849,7 +3864,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 5, 0, 1),
-        5752,
+        (18866, 5752),
         [],
     ),
     "atime_kernel_unknown_sync_none_forget_strictatime_ext4_lazy": (
@@ -3861,7 +3876,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 5, 0, 1),
-        8687,
+        (28796, 8687),
         [],
     ),
     "atime_kernel_unknown_sync_none_forget_strictatime_xfs": (
@@ -3873,7 +3888,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 5, 0, 1),
-        5752,
+        (18866, 5752),
         [],
     ),
     "atime_kernel_unknown_sync_none_forget_strictatime_xfs_lazy": (
@@ -3885,25 +3900,25 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 5, 0, 1),
-        8687,
+        (28796, 8687),
         [],
     ),
     "atime_kernel_unknown_sync_none_trust_noatime_btrfs": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_unknown_sync_none_trust_noatime_ext4": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_unknown_sync_none_trust_noatime_xfs": (
         [],
         (0, 0, 0, 1),
-        832,
+        (2508, 832),
         [],
     ),
     "atime_kernel_unknown_sync_none_trust_relatime_btrfs": (
@@ -3915,7 +3930,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 5, 0, 1),
-        6839,
+        (30350, 6839),
         [],
     ),
     "atime_kernel_unknown_sync_none_trust_relatime_btrfs_lazy": (
@@ -3927,7 +3942,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 5, 0, 1),
-        6839,
+        (30350, 6839),
         [],
     ),
     "atime_kernel_unknown_sync_none_trust_relatime_ext4": (
@@ -3939,7 +3954,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 5, 0, 1),
-        6839,
+        (30350, 6839),
         [],
     ),
     "atime_kernel_unknown_sync_none_trust_relatime_ext4_lazy": (
@@ -3951,7 +3966,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 5, 0, 1),
-        10894,
+        (47957, 10894),
         [],
     ),
     "atime_kernel_unknown_sync_none_trust_relatime_xfs": (
@@ -3963,7 +3978,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 5, 0, 1),
-        6839,
+        (30350, 6839),
         [],
     ),
     "atime_kernel_unknown_sync_none_trust_relatime_xfs_lazy": (
@@ -3975,7 +3990,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 5, 0, 1),
-        10894,
+        (47957, 10894),
         [],
     ),
     "atime_kernel_unknown_sync_none_trust_strictatime_btrfs": (
@@ -3987,7 +4002,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 5, 0, 1),
-        4403,
+        (14693, 4403),
         [],
     ),
     "atime_kernel_unknown_sync_none_trust_strictatime_btrfs_lazy": (
@@ -3999,7 +4014,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 5, 0, 1),
-        4403,
+        (14693, 4403),
         [],
     ),
     "atime_kernel_unknown_sync_none_trust_strictatime_ext4": (
@@ -4011,7 +4026,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 5, 0, 1),
-        4403,
+        (14693, 4403),
         [],
     ),
     "atime_kernel_unknown_sync_none_trust_strictatime_ext4_lazy": (
@@ -4023,7 +4038,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 5, 0, 1),
-        7125,
+        (23917, 7125),
         [],
     ),
     "atime_kernel_unknown_sync_none_trust_strictatime_xfs": (
@@ -4035,7 +4050,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 5, 0, 1),
-        4403,
+        (14693, 4403),
         [],
     ),
     "atime_kernel_unknown_sync_none_trust_strictatime_xfs_lazy": (
@@ -4047,25 +4062,25 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (2, 5, 0, 1),
-        7125,
+        (23917, 7125),
         [],
     ),
     "atime_phase_dcfs_direct_normal_0": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (4, 2, 2, 1),
-        17088,
+        (67880, 17088),
         ['<<"reached", "applied", "0">>'],
     ),
     "atime_phase_dcfs_direct_normal_90": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (4, 2, 2, 1),
-        17088,
+        (67880, 17088),
         ['<<"reached", "applied", "90">>'],
     ),
     "atime_phase_dcfs_direct_normal_delayed": (
         ["NoAtimeOnlySpinup", "KernelFlagsKept"],
         (4, 2, 2, 1),
-        17088,
+        (67880, 17088),
         ['<<"reached", "applied", "delayed">>'],
     ),
     "atime_phase_dcfs_normal_0": (
@@ -4080,7 +4095,7 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (4, 4, 2, 1),
-        33984,
+        (132262, 33984),
         ['<<"reached", "applied", "0">>'],
     ),
     "atime_phase_dcfs_normal_90": (
@@ -4095,7 +4110,7 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (4, 4, 2, 1),
-        33984,
+        (132262, 33984),
         ['<<"reached", "applied", "90">>'],
     ),
     "atime_phase_dcfs_normal_delayed": (
@@ -4110,7 +4125,7 @@ ATIME_RESULTS = {
             "NoBackwardAtime",
         ],
         (4, 4, 2, 1),
-        33984,
+        (132262, 33984),
         ['<<"reached", "applied", "delayed">>'],
     ),
     "atime_policy_from_noatime_ext4": (
@@ -4124,7 +4139,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (4, 2, 2, 1),
-        57653,
+        (258561, 57653),
         [],
     ),
     "atime_policy_from_noatime_xfs": (
@@ -4138,7 +4153,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (4, 2, 2, 1),
-        57653,
+        (258561, 57653),
         [],
     ),
     "atime_policy_from_strictatime_ext4": (
@@ -4151,7 +4166,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (4, 2, 2, 1),
-        69506,
+        (320988, 69506),
         [],
     ),
     "atime_policy_from_strictatime_xfs": (
@@ -4164,7 +4179,7 @@ ATIME_RESULTS = {
             "KernelFlagsKept",
         ],
         (4, 2, 2, 1),
-        69506,
+        (320988, 69506),
         [],
     ),
 }
