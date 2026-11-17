@@ -21,8 +21,9 @@ branches, stashes or Bazel builds. You change nothing in shared state
 either: no `dashboard_lanes` writes (ledger, lane-state, clerk-queue,
 `f-number allocate`), no admission reservations, no deferred-launch
 cancels and no crontab. Your one write is a `tell.py` call, which queues
-the message and starts the recipient's drainer; you keep no admission
-reservations of your own.
+the message and starts the recipient's drainer, whose `admission.py check`
+writes the recipient's reservation; you hold no admission reservation of
+your own.
 The rule is
 [concierge is read-only](/docs/rules/process/concierge-read-only.md).
 

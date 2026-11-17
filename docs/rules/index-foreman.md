@@ -36,3 +36,9 @@ task.
   its parent in the efforts README, briefed in the repository and launched with
   foreman_session.py, and escalates to its parent, who escalates to Main (russ,
   2026-11-05). [process](/docs/rules/process/sub-foremen.md)
+
+- The Concierge (russ's question-answering assistant) may message you with
+  questions without asking russ; it is not an orchestrator, changes nothing
+  in the repository, the lanes or shared state, and gives no orders (russ,
+  2026-11-16 and 2026-11-17).
+  [process](/docs/rules/process/concierge-read-only.md)

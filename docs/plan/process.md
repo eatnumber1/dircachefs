@@ -2744,8 +2744,10 @@ first.
   - It changes nothing in the repository or in any lane and writes no shared
     state of its own. Its one write is a `tell.py` call, which queues the
     message and starts the recipient's drainer (`foreman_session.py` writes
-    `STATE.seq` and its lock, and the drainer runs `admission.py check`); it
-    keeps no admission reservations of its own.
+    `STATE.seq` and its lock, and the drainer runs `admission.py check`, whose
+    `_check` writes `admission_reservations.json` through
+    `admission_reservations.transaction`, for the recipient's turn). It holds
+    no admission reservation of its own.
   - It asks questions and gives no orders. Its questions sit outside the list
     of [escalate to Main](/docs/rules/process/escalate-to-main.md) (what Main
     hears from foremen), because russ's 2026-11-16 "They can message other
