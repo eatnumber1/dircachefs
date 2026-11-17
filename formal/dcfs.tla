@@ -556,6 +556,11 @@ NotRefusedStep(k) ==
         => ps'[p].rep.e # "EAGAIN"
 RenameNeverRefused == [][NotRefusedStep("rename")]_vars
 UnlinkNeverRefused == [][NotRefusedStep("unlink")]_vars
+\* A readdir's or readdirplus's listing that could not be recorded
+\* (ListingRefusal) does not make it reply EAGAIN either (followups row
+\* F818).
+ReaddirNeverRefused ==
+    [][NotRefusedStep("readdir") /\ NotRefusedStep("readdirplus")]_vars
 
 -----------------------------------------------------------------------------
 (* A rename is atomic (docs/plan/notes/p6-rename-tests-design-2026-10-31.md, *)

@@ -127,13 +127,12 @@ A3(p) ==
 \* implement, by a retry or a wait that blocks the overlapping change. The
 \* wait gives up the daemon's one thread (`running`), else the change it
 \* waits for could never end. known_bugs/rename_reply_eagain and
-\* unlink_reply_eagain override it with ReplyEagain, the model before
-\* P6-S1: EAGAIN, which docs/design.md forbids.
+\* unlink_reply_eagain override it with ReplyEagain (dcfs_ns_reads.tla),
+\* the model before P6-S1: EAGAIN, which docs/design.md forbids.
 WaitToRetry(p, r, wait) ==
     /\ ps' = [ps EXCEPT ![p] = [r EXCEPT !.pc = wait]]
     /\ running' = None
 Phase1Refusal(p, r, wait) == WaitToRetry(p, r, wait)
-ReplyEagain(p, r, wait) == Reply(p, r, Rep("EAGAIN", {}))
 \* The snapshot of D's entries a request takes when it resolves again.
 \* known_bugs/rename_no_retry_progress overrides it with
 \* StaleRetrySnapshot, which keeps the one it took at its arrival.

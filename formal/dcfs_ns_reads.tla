@@ -5,14 +5,27 @@ EXTENDS dcfs_base
 (* Readdir and Readdirplus (DirCacheFS::ListCached, then "." and "..").   *)
 (***************************************************************************)
 
+\* A request that cannot go on replies EAGAIN, and is done: what a readdir
+\* does when its listing cannot be recorded (ListingRefusal), and what an
+\* unlink's or a rename's phase 1 did before P6-S1 (known_bugs/
+\* rename_reply_eagain and unlink_reply_eagain: Phase1Refusal <-
+\* ReplyEagain). docs/design.md forbids it: "waiting or ... retrying
+\* without bound" (ReaddirNeverRefused, RenameNeverRefused,
+\* UnlinkNeverRefused).
+ReplyEagain(p, r, wait) == Reply(p, r, Rep("EAGAIN", {}))
+\* What a readdir whose listing is still not listable after its one
+\* population does: EAGAIN (DirCacheFS::ListCached).
+ListingRefusal(p, r, wait) == ReplyEagain(p, r, wait)
+
 \* ListCached: if the listing can be served (IsDirComplete), it is taken
 \* from the cache (ListDir: the present rows) at once, before any syscall,
 \* and that is the answer. Readdir then needs no syscall (ParentOf of the
 \* root needs none); Readdirplus replies "." with EntryFor(D), which
 \* refreshes D's attributes (BeginFill, then syscalls) if they are unknown.
 \* Otherwise populate once (`attempts` 1) and check again; still not
-\* listable, EAGAIN. BugReaddirplusUnlocked: Readdirplus lists only after
-\* "."'s refresh, without checking again (finding readdirplus_unlocked).
+\* listable, ListingRefusal. BugReaddirplusUnlocked: Readdirplus lists only
+\* after "."'s refresh, without checking again (finding
+\* readdirplus_unlocked).
 RDFromCode(p, r) ==
     /\ IF DirListable(dbCur)
        THEN LET list == ListRes(Listing(dbCur)) IN
@@ -27,7 +40,7 @@ RDFromCode(p, r) ==
        ELSE /\ NoServe
             /\ IF r.attempts = 0
                THEN Syscall(p, [r EXCEPT !.pc = "PD_read", !.attempts = 1])
-               ELSE Reply(p, r, Rep("EAGAIN", {}))
+               ELSE ListingRefusal(p, r, "RD_wait")
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards /\ UNCHANGED stamp
 
 \* (Split so that limitations/atime_limits.tla can put a stamp of D's access

@@ -1130,6 +1130,9 @@ KNOWN_BUGS = {
     "rename_phase3_before_syscall": "Action property RenameErrorAtomic is violated",
     "rename_reply_eagain": "Action property RenameNeverRefused is violated",
     "unlink_reply_eagain": "Action property UnlinkNeverRefused is violated",
+    # F818: the model's EAGAIN for a readdir whose listing cannot be
+    # recorded.
+    "readdir_reply_eagain": "Action property ReaddirNeverRefused is violated",
     "rename_no_retry_progress": "Temporal properties were violated",
     "rename_phase1_not_durable": "Invariant RenameCrashAtomic is violated",
     "rename_sync_clears_dirty": "Invariant RenameCrashAtomic is violated",
