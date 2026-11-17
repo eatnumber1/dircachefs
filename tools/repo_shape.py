@@ -118,9 +118,9 @@ Each function takes the root of a source tree and returns a list of problems
   include/linux, include/uapi, include/trace, include/net,
   include/asm-generic, or Documentation/*.rst) in prose, in a comment, in
   a Python docstring or in a TLA+ comment (a nested one ends at the first
-  `*)`) carries a `:line`, and a path on a developer's machine into the
-  kernel tree is never a citation (docs/rules/style/
-  kernel-citation-form.md), except those counted in
+  `*)`) carries no `:line` (it cites `path:symbol`; russ, 2026-11-16), and
+  a path on a developer's machine into the kernel tree is never a citation
+  (docs/rules/style/kernel-citation-form.md), except those counted in
   tools/repo_shape_kernel_citations.txt, a list that only shrinks. lib/ and
   tools/ are not kernel paths on purpose: they are libfuse's lib/ and this
   repository's tools/. It does not check the symbol or the kernel version;
@@ -2253,13 +2253,13 @@ def citation_files(root, tracked):
 
 
 def citation_problem_line(line):
-    """Whether `line` holds a kernel path without a line number, or a path on
-    a developer's machine cited into the kernel tree."""
+    """Whether `line` holds a kernel path with a line number (or a range), or
+    a path on a developer's machine cited into the kernel tree."""
     if HOST_CITATION_RE.search(line):
         return True
     host = HOST_ROOT_RE.search(line)
     for match in KERNEL_PATH_RE.finditer(line):
-        if host or not LINE_NUMBER_RE.match(line, match.end()):
+        if host or LINE_NUMBER_RE.match(line, match.end()):
             return True
     return False
 
@@ -2323,8 +2323,8 @@ def prose_lines(path, text):
 
 
 def count_citation_problems(path, text):
-    """How many lines of `path` hold a kernel path without a line number or
-    a host path cited into the kernel tree."""
+    """How many lines of `path` hold a kernel path with a line number or a
+    host path cited into the kernel tree."""
     if text.startswith(GENERATED_MARKER):
         return 0
     return len({number for number, line in prose_lines(path, text)
@@ -2332,10 +2332,10 @@ def count_citation_problems(path, text):
 
 
 def kernel_citation_form(root, tracked=None):
-    """A kernel path in prose, a comment or a docstring carries a `:line`,
-    and a developer's path into the kernel tree is no citation
-    (docs/rules/style/kernel-citation-form.md); the symbol and the kernel
-    version are not checked. The known lines are counted per file in
+    """A kernel path in prose, a comment or a docstring carries no `:line`
+    (it cites `path:symbol`), and a developer's path into the kernel tree is
+    no citation (docs/rules/style/kernel-citation-form.md); the symbol and
+    the kernel version are not checked. The known lines are counted per file in
     tools/repo_shape_kernel_citations.txt (a list that only shrinks). The
     bytes are read, so a file that is not UTF-8 is read too. A file that
     starts with the marker of a generated page is skipped: its rule files
@@ -2350,10 +2350,10 @@ def kernel_citation_form(root, tracked=None):
     return compare_counts(
         actual, known_counts(root, KERNEL_CITATIONS_LIST),
         "tools/repo_shape_kernel_citations.txt",
-        "line(s) with a kernel citation without a line number or a path on a "
-        "developer's machine",
-        "cite path:line and the kernel version (Linux vX.Y.Z, symbol) as the "
-        "rule says; never a host path",
+        "line(s) with a kernel citation by line or a path on a developer's "
+        "machine",
+        "cite path:symbol and the kernel version (Linux vX.Y.Z), no line; "
+        "never a host path",
         lambda path: "docs/rules/style/kernel-citation-form.md", root)
 
 
