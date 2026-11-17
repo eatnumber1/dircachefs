@@ -1125,12 +1125,13 @@ start, or something?"
   kernel's `vm.dirty_expire_centisecs` read at start (30 s on a stock
   kernel), the age at which the kernel itself writes dirty data back, as
   dcfs already reads `vm.dirtytime_expire_seconds` for access times; the
-  flag overrides it. A sync point then runs `syncfs` no more often than
-  the kernel's own writeback age; it does not yet wait for each dirty
-  row's age. The rule
-  [A dirty row drives no syncfs before the kernel's own
-  writeback](/docs/rules/design/dirty-row-no-sooner.md) (russ,
-  2026-11-17) asks more than a fixed period can give: a period alone
+  flag overrides it. With the flag unset, a sync point then runs `syncfs`
+  no more often than the kernel's own writeback age; it does not yet wait
+  for each dirty row's age. With the flag set, its period governs, which
+  breaks the rule [A dirty row drives no syncfs before the kernel's own
+  writeback](/docs/rules/design/dirty-row-no-sooner.md) until row F1062
+  lands. That rule (russ, 2026-11-17) asks more than a fixed period can
+  give in any case: a period alone
   still drives a `syncfs` soon after a row is dirtied, and an
   overriding flag breaks it. Row F1062 removes the flag and ties the
   sync to the dirty row's age; this step's amendment follows it.
