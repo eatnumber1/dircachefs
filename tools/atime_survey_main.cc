@@ -11,7 +11,6 @@
 // error.
 #include <fcntl.h>
 
-#include <cstdio>
 #include <span>
 #include <string>
 #include <string_view>
