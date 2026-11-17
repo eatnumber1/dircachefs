@@ -31,6 +31,12 @@ COUNTERS = ["fsyncs", "spins", "waits", "held"]
 # The bounds a survey run checks: the model's saturation (SatMax).
 SURVEY_BOUNDS = (6, 6, 6, 1)
 
+# A run under this many distinct states is in the "small" resource class,
+# the others in "default": the classes' line in
+# //third_party/tlaplus:tlc.bzl's TLC_CLASSES comment ("small: under 100 k
+# distinct states") and formal/tlc_classes.bzl, which sorts by the same count.
+SMALL_STATES = 100000
+
 _SOURCE_SHORT = {
     "none": "none",
     "fstat-release": "fstat",
@@ -171,7 +177,7 @@ def atime_run(name, spec, design, cell, result, phase = "any", policy = False):
         bounds the model's saturation), or (violated, maxima, states,
         reached): the properties TLC found violated, the counters'
         maxima in COUNTERS' order, the distinct states (the resource
-        class: "small" under 100,000) and the lines a reach witness
+        class: "small" under SMALL_STATES) and the lines a reach witness
         printed.
       phase: the sync point's phase.
       policy: whether this is the policy run.
@@ -192,7 +198,7 @@ def atime_run(name, spec, design, cell, result, phase = "any", policy = False):
     atime_cfg(name, lines)
     tlc_test(
         name = name + "_test",
-        resources = "small" if states < 100000 else "default",
+        resources = "small" if states < SMALL_STATES else "default",
         workers = 1,
         size = "small",
         timeout = "moderate",
