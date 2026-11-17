@@ -2516,10 +2516,10 @@ listing stamped a directory's atime).
 `//tools:atime_results` writes `atime_results.bzl` from a survey's logs:
 set `survey = True` in `BUILD.bazel`'s `atime_matrix` call, run its tests
 with their output shown, pass the logs to the tool and set `survey` back
-(`atime_matrix.bzl`'s docstring has the commands). Its test,
-`//tools:atime_survey_test`, runs on the host: it reads and writes text
-and needs neither root nor the kernel
-([tests-in-qemu](../docs/rules/style/tests-in-qemu.md)).
+(`atime_matrix.bzl`'s docstring has the commands). Its tests run in a
+guest ([tests-in-qemu](../docs/rules/style/tests-in-qemu.md)):
+`//tools:atime_survey_test` tests the reader and writer and
+`//tools:atime_results_main_test` the command's exit codes.
 
 **Per cell.** A design's results and counters agree in every cell of
 one column, so the 15 cells fold into three: noatime (on each filesystem),

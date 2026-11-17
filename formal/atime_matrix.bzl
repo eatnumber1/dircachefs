@@ -20,9 +20,8 @@ that `bazel query 'tests(attr(generator_function, "^atime_matrix$",
 configuration that filters INFO events, as --config=agent does, hides the
 output: add --ui_event_filters=+info); write the file with `bazel run
 //tools:atime_results -- "$PWD"/LOG... > formal/atime_results.bzl`; and set
-survey back. //tools:atime_survey_test tests the reader and writer on the
-host: they read and write text and need neither root nor the kernel
-(docs/rules/style/tests-in-qemu.md).
+survey back. //tools:atime_survey_test tests the reader and writer in a
+guest (docs/rules/style/tests-in-qemu.md).
 """
 
 load("//third_party/tlaplus:tlc.bzl", "tlc_test")

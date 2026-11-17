@@ -2142,14 +2142,14 @@ qemu_cc_test(
     ],
 )
 
-# On the host: the reader and writer of text need neither root nor the kernel
-# (docs/rules/style/tests-in-qemu.md), and the survey they read is the host's.
-cc_test(
+# The reader and writer of the survey's text, over logs the test holds as
+# strings; in a guest, as every GoogleTest binary is
+# (docs/rules/style/tests-in-qemu.md).
+qemu_cc_test(
     name = "atime_survey_test",
     size = "small",
     timeout = "short",
     srcs = ["atime_survey_test.cc"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":atime_survey",
         "//dcfs/testonly:assert_ok_and_assign",
