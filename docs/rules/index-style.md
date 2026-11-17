@@ -207,8 +207,9 @@ the whole guide on one page.
 - Durable text that cites this repository (notes, docs, READMEs, code comments)
   cites a path and a symbol, never a line; an external source at an immutable
   pin keeps path:line and its version, but a kernel citation has no line (russ,
-  2026-11-16); a review or report cites file:line (russ asked, 2026-11-01; Main
-  decided). [style 1.9](/docs/rules/style/cite-by-symbol.md)
+  2026-11-16, relayed by Brooks); a review or report cites file:line (russ
+  asked, 2026-11-01; Main decided).
+  [style 1.9](/docs/rules/style/cite-by-symbol.md)
 - Shell, split out of larger rules:
   [Google's shell guide applies](/docs/rules/style/google-shell-applies.md)
   (russ, 2026-10-17),
