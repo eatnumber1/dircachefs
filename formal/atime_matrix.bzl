@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The access-time matrix's configurations (step 25.28g, part B).
+"""The access-time matrix's configurations.
 
 Every design of atime_matrix.tla (atime_designs) in every cell of the
 backing mount's options (ATIME_CELLS) is one generated configuration and

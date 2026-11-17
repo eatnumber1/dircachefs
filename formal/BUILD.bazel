@@ -1549,13 +1549,14 @@ SPINUP = MODEL + ["spinup.tla"]
         srcs = MODEL,
     )
     for config in [
-        "meta",  # 3a: cached metadata requests under noatime
-        "dir",  # 3c: one spin-up per directory under noatime
-        "recovery",  # 3d: the reads after a power loss
+        "meta",  # NoSpinup: cached metadata requests under noatime
+        "dir",  # DirSpinOnce: one spin-up per directory under noatime
+        "recovery",  # RecoverySpinBound: the reads after a power loss
     ]
 ]
 
-# 3a's reach witness: the workload MC_spinup_meta.cfg checks is reached.
+# spinup_meta_test's reach witness: the workload MC_spinup_meta.cfg checks
+# is reached.
 tlc_test(
     name = "spinup_meta_reach_test",
     resources = "small",
@@ -1588,7 +1589,7 @@ tlc_test(
 # Not the designs: what the matrix's properties catch (ATIME_KNOWN_BUGS).
 atime_known_bugs(srcs = ["atime_matrix.tla"])
 
-# Item 4, the access-time design question for russ (MC_spinup_choice_*.cfg):
+# The access-time design question for russ (MC_spinup_choice_*.cfg):
 # the code's design ("code") against a cold open that makes F's attributes
 # unknown ("unknown"), each with or without a start after an unclean shutdown
 # that forgets F's attributes ("forget"). Each is (expected violation, "" for

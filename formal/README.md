@@ -2371,7 +2371,7 @@ later, spins the disk up after only metadata was asked for.
 | `kc` | the kernel's caches: D's inode `Di`, D's blocks `Dd`, its children's inodes `Ci`, F's inode `Fi`, F's pages `Fd` |
 | `kdirty` | a write of the backing (a syscall's, or an access time) waits in the kernel's memory |
 | `fresh` | relatime: the objects whose access time needs no update yet |
-| `owed`, `postReads`, `lossSeen` | 3d: the rows the last power loss left dirty or unknown, the read spin-ups since, and whether there was one |
+| `owed`, `postReads`, `lossSeen` | `RecoverySpinBound`'s: the rows the last power loss left dirty or unknown, the read spin-ups since, and whether there was one |
 
 Every protocol step's backing syscall reads what `SlotReads` says (a miss
 of `kc` is I/O); the periodic sync point's `syncfs`, the shutdown's and
@@ -2400,28 +2400,28 @@ cache's `filemap_read`).
 
 | Configuration or variant | Test | Expected | |
 |---|---|---|---|
-| `MC_spinup_meta.cfg` | `spinup_meta_test` | no error | 3a: noatime, a full cache, two slots, the kernel's caches starting with any items and evicted between requests, the disk starting spun or idle; lookup, readdir, readdirplus, getattr of D and F, and the code's cache-only readlink, getxattr, listxattr and access (`CachedServe`), with sync points and the kernel's timers: `NoSpinup`, `NothingToWriteBack`. 12,800 distinct states: the view keeps each slot's last reply (`ViewReplies`). A cached request replies in one step, so two slots interleave only between requests; the periodic sync point never arrives, since nothing is dirty (`SyncRuns`; `known_bug_spinup_sync_without_due` shows what one would cost) |
-| `MC_spinup_meta_reach.cfg` | `spinup_meta_reach_test` | `ColdMixUnreached` | 3a's reach witness: a protocol request's reply on one slot and a cache-only one's on the other, the disk idle and the kernel's caches empty. 2,438 distinct states |
-| `MC_spinup_dir.cfg` | `spinup_dir_test` | no error | 3c: noatime, D's attributes only, a cold kernel that evicts, 2 slots: `DirSpinOnce`. 70 distinct states |
-| `MC_spinup_recovery.cfg` | `spinup_recovery_test` | no error | 3d: noatime, a create and opens before a power loss, reads after it: `RecoverySpinBound`. 24,855 distinct states, 27 s |
+| `MC_spinup_meta.cfg` | `spinup_meta_test` | no error | `NoSpinup` under noatime, a full cache, two slots, the kernel's caches starting with any items and evicted between requests, the disk starting spun or idle; lookup, readdir, readdirplus, getattr of D and F, and the code's cache-only readlink, getxattr, listxattr and access (`CachedServe`), with sync points and the kernel's timers: `NoSpinup`, `NothingToWriteBack`. 12,800 distinct states: the view keeps each slot's last reply (`ViewReplies`). A cached request replies in one step, so two slots interleave only between requests; the periodic sync point never arrives, since nothing is dirty (`SyncRuns`; `known_bug_spinup_sync_without_due` shows what one would cost) |
+| `MC_spinup_meta_reach.cfg` | `spinup_meta_reach_test` | `ColdMixUnreached` | `spinup_meta_test`'s reach witness: a protocol request's reply on one slot and a cache-only one's on the other, the disk idle and the kernel's caches empty. 2,438 distinct states |
+| `MC_spinup_dir.cfg` | `spinup_dir_test` | no error | noatime, D's attributes only, a cold kernel that evicts, 2 slots: `DirSpinOnce`. 70 distinct states |
+| `MC_spinup_recovery.cfg` | `spinup_recovery_test` | no error | noatime, a create and opens before a power loss, reads after it: `RecoverySpinBound`. 24,855 distinct states, 27 s |
 | `known_bugs/spinup_getattr_reads_backing` | `known_bug_spinup_getattr_reads_backing_test` | `NoSpinup` | a cached getattr of D calls `statx` (`GAFrom <- GAFromAlwaysStat`) |
 | `known_bugs/spinup_sync_without_due` | `known_bug_spinup_sync_without_due_test` | `NoSpinup` | a sync point runs with nothing dirty (`SyncRuns <- On`) |
 | `known_bugs/spinup_readdir_repopulates` | `known_bug_spinup_readdir_repopulates_test` | `DirSpinOnce` | every readdir populates (`RDFrom <- RDFromAlwaysPopulates`): after an idle timeout and an eviction, a second spin-up |
 | `known_bugs/spinup_recover_forgets_clean` | `known_bug_spinup_recover_forgets_clean_test` | `RecoverySpinBound` | the recovery forgets D's clean attributes |
-| `limitations/spinup_strictatime_writeback` | `limitation_spinup_strictatime_writeback_test` | `NoWritebackSpinup` | 3b: an open and a read from the page cache stamp F's access time; its writeback spins the idle disk up |
+| `limitations/spinup_strictatime_writeback` | `limitation_spinup_strictatime_writeback_test` | `NoWritebackSpinup` | an open and a read from the page cache stamp F's access time; its writeback spins the idle disk up |
 | `limitations/spinup_relatime_writeback` | `limitation_spinup_relatime_writeback_test` | `NoWritebackSpinup` | the same under relatime (the first read after a change, or a day) |
 | `limitations/spinup_noatime_open_sync` | `limitation_spinup_noatime_open_sync_test` | `NoBarrierSpinup` | under noatime, the cold open's atime-only mark, once past the dirtytime expiry, drives a sync point whose `syncfs` flushes the idle disk |
 | `limitations/spinup_shutdown` | `limitation_spinup_shutdown_test` | `NoBarrierSpinup` | the clean shutdown's `syncfs` (`backing::FinishRun`) flushes the idle disk |
 | `limitations/spinup_dir_relatime` | `limitation_spinup_dir_relatime_test` | `DirSpinOnce` | under relatime the population stamps D's access time, and its writeback spins the disk up a second time |
 
-The bound of 3d: D's row costs at most two read spin-ups after a power
+The bound of `RecoverySpinBound`: D's row costs at most two read spin-ups after a power
 loss (its inode, then its blocks and children), F's one (its inode), for
 the rows the crash left dirty (the recovery re-checks them) or unknown. It
 assumes the kernel's caches stay (no eviction after the loss); the
 start's own reads (the root, `statvfs`) are not modelled, and the sync
 point's barrier is not a read.
 
-**Item 4: the access-time design question** (russ: "maybe we should set
+**The access-time design question** (russ: "maybe we should set
 atime as unknown on a read instead?"). `AtimeUnknownOnRead` and
 `RecoverForgetsAtimes` are model constants for the choice, not dcfs
 settings. Under the other design a cold read-only open makes F's
@@ -2506,7 +2506,7 @@ atimes (held fds were 1 everywhere). `atime_<design>_<cell>_test` checks
 that TLC prints exactly the violations, counters and distinct states that
 `atime_results.bzl` records (360 runs, 832 to 858,009 distinct states).
 
-**Per cell (a).** A design's results and counters agree in every cell of
+**Per cell.** A design's results and counters agree in every cell of
 one column, so the 15 cells fold into three: noatime (on each filesystem),
 and relatime or strictatime, with or without lazytime, on ext4 and on xfs
 or btrfs. The violated properties, then (fsyncs, spin-ups, waits):
@@ -2552,7 +2552,7 @@ lowest counters:
   two more fsyncs. The designs at the lowest counters
   (`kernel_none_normal_*_trust`, (0,2,0)) violate CSOEKBF.
 
-**Per design (b).** No design passes every property in every cell. The
+**Per design.** No design passes every property in every cell. The
 gap is the design's extra violations and counters beside the cell's best
 (noatime: none at (0,0,0); stamping: `dcfs_direct_normal`'s OF at
 (4,2,2)); its worst counters are its ext4 column's.
@@ -2628,8 +2628,9 @@ a `sync` mark). Where the mount stamps:
   open replies) is the kernel writer with the fewest violations, OEBF:
   it passes C, S, K and W, at the most counters (6,6,2) on ext4.
 
-Forgetting after a power loss (fold1's item 4) changes the kernel
-writers' results both ways. At normal durability it clears C and S
+Forgetting after a power loss (as `MC_spinup_choice_*_forget.cfg` does
+in `spinup.tla`) changes the kernel writers' results both ways. At
+normal durability it clears C and S
 (`kernel_none_normal_none_forget` clears only S). With a `mark` made
 `sync` it adds K. Under noatime it adds OEKB and a spin-up.
 
