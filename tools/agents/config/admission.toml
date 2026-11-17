@@ -11,6 +11,6 @@
 # leave no coordinator turns to feed the free pools until then.
 # Back on 2026-11-17 after the Max week reset (russ: "Once I use the reset I
 # want the protections re-enabled").
-# Off again 2026-11-17 (russ: "I haven't used the token. I want Max to go to
-# 100% used before I do"): the reset waits for the Max week to reach 100%.
-pace_week_pools = false
+# Back on 2026-11-17 after russ used the Max weekly reset (russ: "Once I use
+# the reset I want the protections re-enabled").
+pace_week_pools = true
