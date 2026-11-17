@@ -2508,7 +2508,10 @@ difference against it is a lower bound (`>=+2` is at least two more).
 `atime_<design>_<cell>_test` checks that TLC prints exactly the
 violations, counters and final states line (states generated, distinct
 states found) that `atime_results.bzl` records, and each reach line it
-records (360 runs, 832 to 858,009 distinct states).
+records (360 runs, 832 to 858,009 distinct states, the largest
+`atime_kernel_mark_normal_none_forget_relatime_ext4_lazy`; the message of
+the commit that added the matrix gives 856,839, that run's count before a
+listing stamped a directory's atime).
 
 `//tools:atime_results` writes `atime_results.bzl` from a survey's logs:
 set `survey = True` in `BUILD.bazel`'s `atime_matrix` call, run its tests
