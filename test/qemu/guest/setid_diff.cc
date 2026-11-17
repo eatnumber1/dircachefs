@@ -416,7 +416,7 @@ absl::StatusOr<std::string> OTruncOutcome(std::string_view path) {
   return Outcome(syscalls::open(path, O_WRONLY | O_TRUNC).status());
 }
 
-// The chown of the chown cases: chown(path, -1, -1), what credentials.sh's
+// The chown of the chown cases: chown(path, -1, -1), what
 // `testutil lchown PATH -1 -1` runs (fchownat with AT_SYMLINK_NOFOLLOW,
 // tools/testutil.c), which changes no id and so reaches dcfs as the SETATTR
 // that sets nothing (docs/design.md, "Caller credentials").
@@ -427,8 +427,8 @@ absl::StatusOr<std::string> ChownOutcome(std::string_view path) {
 }
 
 // A version 2 file capability granting CAP_NET_RAW (struct vfs_cap_data,
-// include/uapi/linux/capability.h:74-80 (Linux v7.3-rc7)), the one
-// credentials.sh sets.
+// include/uapi/linux/capability.h:74-80 (Linux v7.3-rc7)), the one the
+// cases' setup sets (SetFileCapability, called from RunOpOnSide).
 vfs_cap_data FileCapability() {
   vfs_cap_data capability{};
   capability.magic_etc = VFS_CAP_REVISION_2;
@@ -445,10 +445,10 @@ absl::Status SetFileCapability(std::string_view path) {
       0);
 }
 
-// The cells credentials.sh's case table pins, by every axis of a case,
+// The cells credentials.sh's case table pinned, by every axis of a case,
 // with the check name each logs; file_uid is nullopt except where a pinned
-// cell's file belongs to someone other than its caller's default. The
-// table's remaining operations stay in credentials.sh for their own slices.
+// cell's file belongs to someone other than its caller's default. The table
+// now holds every operation the registry runs.
 struct PortedCase {
   // A constructor, so the table below reads as one row per line of axes.
   constexpr PortedCase(CallerKind caller_in, OpKind op_in, mode_t mode_in,
@@ -1036,10 +1036,10 @@ void Report(const std::vector<std::string> &names, const Answers &answers) {
 }
 
 // Runs the case's operation on one side, as its caller, with the root steps
-// its axes ask for done first, in the order credentials.sh's braces and
-// redirections nest them: the kChmodWhileHeld setup (the writable hold,
-// then the chmod), the capability, then the hold the operation runs beside.
-// The steps are the parent's (root's), the caller's operation the child's.
+// its axes ask for done first, in this order: the kChmodWhileHeld setup (the
+// writable hold, then the chmod), the capability, then the hold the
+// operation runs beside. The steps are the parent's (root's), the caller's
+// operation the child's.
 absl::StatusOr<std::string> RunOpOnSide(const CaseSpec &c, const Sides &sides) {
   std::optional<FileDescriptor> hold;
   if (c.setup == SetupKind::kChmodWhileHeld) {
@@ -1166,8 +1166,8 @@ TEST(SetidDiffTest, EveryOperationMatchesTheBackingNativelyAndThroughTheMount) {
   for (const CaseSpec &c : AllCases()) {
     SCOPED_TRACE(c.base);
     // The files of both cache kinds are made now, so the cache holds the
-    // cold ones when the caches drop, as credentials.sh's second table loop
-    // makes name.cold beside name before any check.
+    // cold ones when the caches drop, as credentials.sh's table loops made
+    // name.cold beside name before any check, before the port.
     ASSERT_THAT(MakeCaseFile(c, NativeSides(c).op_path, CaseFileUid(c)),
                 IsOk());
     ASSERT_THAT(MakeCaseFile(c, MountSides(c).op_path, CaseFileUid(c)), IsOk());
