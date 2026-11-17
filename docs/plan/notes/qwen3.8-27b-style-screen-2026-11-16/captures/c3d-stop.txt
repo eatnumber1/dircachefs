@@ -1,0 +1,8 @@
+command: python3 -I tools/agents/bazel_gate.py bazel run //tools/agents:slice_score -- --stop-now ~/.cache/dcfs/screen-keys/corpus-3/KEYS.tsv ~/.cache/dcfs/foreman-13/runs c3d-qwen3.8-27b
+cwd: /home/russ/Sources/dircachefs/lanes/lane-15
+commit: 013737b43 (screen-tools)
+exit: 3
+date: 2026-11-16T17:51:29-08:00
+---
+model	slice	answer	why
+c3d-qwen3.8-27b	correctness	stop	recall: at best 41 of 45 proves 0.8080, under 0.81

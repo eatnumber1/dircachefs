@@ -1,0 +1,8 @@
+command: python3 -I tools/agents/bazel_gate.py bazel run //tools/agents:slice_score -- --stop-now ~/.cache/dcfs/screen-keys/style-1/KEYS.tsv ~/.cache/dcfs/foreman-13/runs s1d-qwen3.8-27b
+cwd: /home/russ/Sources/dircachefs/lanes/lane-15
+commit: 013737b43 (screen-tools)
+exit: 3
+date: 2026-11-16T17:43:53-08:00
+---
+model	slice	answer	why
+s1d-qwen3.8-27b	style	stop	recall: at best 35 of 39 proves 0.7805, under 0.81

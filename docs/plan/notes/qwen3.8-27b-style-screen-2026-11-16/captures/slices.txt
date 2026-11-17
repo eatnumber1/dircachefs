@@ -1,0 +1,8 @@
+command: python3 -I tools/agents/bazel_gate.py bazel run //tools/agents:slice_score -- ~/.cache/dcfs/screen-keys/style-1/KEYS.tsv ~/.cache/dcfs/foreman-13/runs s1d-qwen3.8-27b
+cwd: /home/russ/Sources/dircachefs/lanes/lane-15
+commit: 013737b43 (screen-tools)
+exit: 0
+date: 2026-11-16T17:43:50-08:00
+---
+model	slice	hits	positives	recall_lo	alarms	cleans	alarm_hi	verdict_fix	unanswered	refused
+s1d-qwen3.8-27b	style	20	24	0.6582	0	0		24	28	0
