@@ -648,8 +648,13 @@ Measured, with a capture: the four cells whose counts the cost paragraphs
 lean on, run again on this tree on 2026-11-17 in lane-26, on the host
 under Bazel's linux-sandbox with 1 TLC worker. The capture is the stdout
 and stderr of one pipeline, `tee`d through `bash -c` with `pipefail`;
-its header names the pipeline. `--ui_event_filters=+info` is in it
-because the repository's `.bazelrc` filters out Bazel's INFO events, and
+its header names the pipeline. The run's output was first written to
+`/tmp/lane26-run5.txt`, against the rule
+`docs/rules/process/worker-readable-scratch.md`, which puts scratch under
+`LANE/.review/`; the script then prefixed the header and wrote the
+committed capture, whose body is that output byte for byte.
+`--ui_event_filters=+info` is in it because the repository's `.bazelrc`
+filters out Bazel's INFO events, and
 `--test_output=all` prints each test's log as one. The counts and times
 below are TLC's own lines in that capture. Bazel ran all four, none
 cached:
