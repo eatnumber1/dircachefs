@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstdint>
-#include <cstdio>  // RENAME_NOREPLACE, RENAME_EXCHANGE, RENAME_WHITEOUT
 #include <cstring>
 #include <optional>
 #include <span>
@@ -1380,11 +1379,11 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, fuse_ino_t parent_ino,
   // (followups row F321) goes to the backing like the others.
   constexpr unsigned int kKnown =
       RENAME_NOREPLACE | RENAME_EXCHANGE | RENAME_WHITEOUT;
-  if ((flags & ~kKnown) != 0 ||
-      ((flags & RENAME_EXCHANGE) != 0 && (flags & ~RENAME_EXCHANGE) != 0)) {
+  bool exchange = (flags & RENAME_EXCHANGE) != 0;
+  bool exchange_with_other_flags = exchange && (flags & ~RENAME_EXCHANGE) != 0;
+  if ((flags & ~kKnown) != 0 || exchange_with_other_flags) {
     return req.ReplyErrno(EINVAL);
   }
-  bool exchange = (flags & RENAME_EXCHANGE) != 0;
   bool whiteout = (flags & RENAME_WHITEOUT) != 0;
   // Out of or into a stub: across the boundary.
   if (cache::IsStub(parent)) return RefuseStub(req, parent, "rename", EXDEV);

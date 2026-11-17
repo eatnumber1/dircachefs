@@ -17,9 +17,6 @@
 #include <fcntl.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 #include <sys/stat.h>
-// include-cleaner looks for RENAME_WHITEOUT in <stdio.h>, not <cstdio>.
-// NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
-#include <stdio.h>
 
 #include <cerrno>
 #include <cstddef>
@@ -69,7 +66,7 @@ constexpr std::string_view kDevice = "vdb";
 // page does.
 constexpr unsigned int kNoreplace = 1U << 0;
 constexpr unsigned int kExchange = 1U << 1;
-constexpr unsigned int kWhiteout = RENAME_WHITEOUT;
+constexpr unsigned int kWhiteout = 1U << 2;
 
 // NAME_MAX of the three backing filesystems (limits.h); ENAMETOOLONG is the
 // answer for one byte more.

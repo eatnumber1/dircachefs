@@ -798,8 +798,7 @@ leaves out `RENAME_WHITEOUT | RENAME_NOREPLACE`, a whiteout across
 directories, and the rename's own fill of the old name (the model leaves it
 unknown, which the code's fill only narrows).
 
-Evidence that `generic/078` runs and passes with dcfs (temporary
-`xfstests_run=generic/078` targets, one per filesystem, not kept):
-`xfstests: generic/078 pass 4s` on ext4, `pass 6s` on xfs and `pass 6s` on
-btrfs; it was `notrun` ("kernel doesn't support renameatN syscall") on all
-three before.
+`generic/078` ran and passed with dcfs on ext4, xfs and btrfs (temporary
+`xfstests_run=generic/078` targets, one per filesystem, not kept, so there is
+no capture to quote); it was `notrun` on all three before, and its line is off
+each notrun list.

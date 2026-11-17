@@ -2357,7 +2357,7 @@ TEST_F(DirCacheFSTest, AWhiteoutRenameLeavesTheWhiteoutAtTheOldName) {
   ASSERT_OK_AND_ASSIGN(
       struct stat whiteout_stat,
       backing::Fstatat(DirFd::Cwd(), Path("d/a"), AT_SYMLINK_NOFOLLOW));
-  EXPECT_TRUE(S_ISCHR(whiteout_stat.st_mode));
+  EXPECT_EQ(whiteout_stat.st_mode & S_IFMT, static_cast<mode_t>(S_IFCHR));
   EXPECT_EQ(whiteout_stat.st_rdev, 0U);
 
   ASSERT_OK_AND_ASSIGN(InodeId b, Id("b", d));
