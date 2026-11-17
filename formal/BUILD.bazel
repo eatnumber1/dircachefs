@@ -277,6 +277,53 @@ tlc_test(
     ]
 ]
 
+# F1030: a quota-control duty's turn passes the burn controls of the pools
+# it controls when it cites an event from outside the exempt turns, and
+# admission consumes each event once; no timer's turn is exempt.
+[
+    tlc_test(
+        name = "admission_quota_duty%s_test" % suffix,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_admission_quota_duty%s.cfg" % suffix,
+        spec = "admission_quota_duty.tla",
+    )
+    for suffix in ["", "_all"]
+]
+
+[
+    tlc_test(
+        name = "known_bug_admission_quota_duty_%s_test" % mutation,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/admission_quota_duty_%s.cfg" % mutation,
+        spec = "admission_quota_duty.tla",
+        expect_violation = "Invariant %s is violated" % invariant,
+    )
+    for mutation, invariant in [
+        ("before", "DutyNotStarved"),
+        ("timer", "NoTimerExemption"),
+        ("twice", "ExemptTracesToEvent"),
+        ("twice_spend", "ExemptSpendBounded"),
+        ("leak", "ExemptOnlyControlled"),
+        ("chain", "ExemptSpendBounded"),
+        ("unlimited", "ConcurrencySafe"),
+        ("unscreened", "ScreenSafe"),
+    ]
+]
+
+tlc_test(
+    name = "known_bug_admission_quota_duty_before_all_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_quota_duty_before_all.cfg",
+    spec = "admission_quota_duty.tla",
+    expect_violation = "Temporal properties were violated",
+)
+
 tlc_test(
     name = "known_bug_admission_reservation_expired_test",
     resources = "small",
