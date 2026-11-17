@@ -46,8 +46,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import admission_reservations  # noqa: E402
 import model_chain  # noqa: E402
 import priority_class  # noqa: E402
-# Aliased: sweep, _try, idle_pools and main take a `tell` callback.
-import tell as tell_module  # noqa: E402
 
 DEFAULT_DIR = "~/.cache/dcfs/deferred-launches"
 EXIT_DEFERRED = 4
@@ -467,14 +465,17 @@ def idle_pools(dir_, now, pools, state, tell, running=(), err=None,
     return result
 
 
-# How long the sweep waits for a wake before it goes on without the answer.
-# A wake can run as long as the turn it starts (an opencode or a resumed
-# claude or agy route runs the session's whole turn) or hang, and the sweep
-# has other records to try. On a timeout subprocess.run kills only the
-# command it started; the wake under it goes on (tell_main). It is the bound
-# tell_launcher gives a record's notify command and tell_main gives tell.py;
-# the number is tell.WAKE_TIMEOUT's.
-NOTIFY_TIMEOUT = tell_module.WAKE_TIMEOUT
+# How long the sweep waits for a record's notify command (tell_launcher) or
+# for tell.py (tell_main) before it goes on without the answer. Neither
+# child can say it is stuck (1.11): a wake can run as long as the turn it
+# starts (an opencode or a resumed claude or agy route runs the session's
+# whole turn) or hang, and the sweep has other records to try. On a timeout
+# subprocess.run kills only the command it started; the wake under it goes
+# on (tell_main). No measurement backs 90 s for these waits: it is the
+# number F750 (b3982151f) gave the notify command, kept until F1055
+# measures them (wake-orchestrator.log has a line per wake at its end, but
+# no start, so no duration yet).
+NOTIFY_TIMEOUT = 90
 
 
 def tell_launcher(rec, message, runner=subprocess.run):
@@ -498,7 +499,8 @@ def tell_main(message, runner=subprocess.run):
     script = os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "tell.py")
     try:
-        # NOTIFY_TIMEOUT says why the sweep does not wait longer.
+        # tell.py cannot say it is stuck; NOTIFY_TIMEOUT says why the sweep
+        # does not wait longer.
         done = runner(
             [sys.executable, "-I", script, "--from", "deferred sweep",
              "Main", message],

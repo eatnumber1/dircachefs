@@ -79,13 +79,12 @@ MAIN = "main"
 # The exit status of wake_orchestrator.py for a failed message it has kept on
 # disk. Any other non-zero status says nothing about the message.
 WAKE_KEPT_EXIT = 4
-# How long a caller waits for a wake before it goes on without the answer:
-# the deferred sweep for tell.py and a notify command, and the wake for its
-# claude-code send. That send was measured: three wakes by a headless
-# `claude -p --model haiku` took 10.6 to 11.5 s on 2026-10-24
-# (dashboard.WAKE_TIMEOUT), and 90 s is 7.8 times the slowest. It is below
-# the dashboard's 300 s because the sweep has other records to try. No
-# measurement backs it for a wake on another route (F1055).
+# How long the wake waits for its claude-code send, the one route measured:
+# three wakes by a headless `claude -p --model haiku` took 10.6 to 11.5 s on
+# 2026-10-24 (dashboard.WAKE_TIMEOUT), and 90 s is 7.8 times the slowest.
+# The deferred sweep's waits on tell.py and on a notify command, which can
+# run another route, are deferred_launch.NOTIFY_TIMEOUT's, still unmeasured
+# (F1055).
 WAKE_TIMEOUT = 90
 # The variables that name the calling foreman's own session.
 FOREMAN_ENV = ("DCFS_DISPATCHER", "DCFS_DISPATCHER_STATE")

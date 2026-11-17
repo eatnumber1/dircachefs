@@ -203,7 +203,8 @@ def deliver(kind, target, message, run, send_timeout=SEND_TIMEOUT):
         return (f"{kind} resume {target} exited {rc}: "
                 f"{failure or out.strip()}")
     rc, out = run(
-        ["opencode", "run", "--session", target, message], "", None)
+        ["opencode", "run", "--session", target, message], "",
+        timeout=None)
     if rc == 0:
         return None
     return f"opencode run --session {target} exited {rc}: {out.strip()}"
