@@ -289,9 +289,9 @@ coordinator run, and admission promises nothing of the kind:
   `tools/agents/dashboard_lanes.py:sweep_deferred`, which sweeps every
   deferred coordinator after each reading, with no bound on how many
   refusals follow.
-- `formal/foreman.tla:FairSpec` puts weak fairness on `Admit(r) \/
-  Refuse(r) \/ \E by \in Foremen : Start(r, by)`, so "a held run is
-  eventually started ... or refused", and checks
+- `formal/foreman.tla:FairSpec` puts weak fairness on
+  `Admit(r) \/ Refuse(r) \/ \E by \in Foremen : Start(r, by)`, so "a held
+  run is eventually started ... or refused", and checks
   `QuotaEventuallyResumes` (read; `formal/README-foreman.md` names the
   quota it waited on returning as the reason).
 - `tools/agents/liveness_scan.py:evaluate` skips the "unread, no drainer"
@@ -331,7 +331,7 @@ not a timer).
 Owners: Erlang (admission's side), the inbox's and the scan's stewards
 (the coordinator side; Main assigns).
 
-### 2.3 The outage exemption against the chain holds and planning (combine, in 2.1)
+### 2.3 The outage exemption against the holds (combine, in 2.1)
 
 **The interaction.** On the outage path `_headroom_decision` sets the chain
 holds to empty and `admit` skips `priority_refusal`
@@ -384,7 +384,7 @@ state is unreachable and the two models agree again.
 **Verdict: no new combination; land 25.28d's model half** (M1 order,
 `docs/plan/README.md`). Owner: Gray (durability).
 
-### 2.5 Interrupts, file requests and a crash in one configuration (add a configuration)
+### 2.5 Interrupts, file requests and a crash together (add a configuration)
 
 **The interaction.** The dcfs chain is one composed model, but each
 configuration switches parts on. Of the seven configurations with
@@ -578,9 +578,10 @@ check it.
 ## Measured and inferred
 
 Measured: TLC distinct-state counts from this lane's `bazel-testlogs`,
-for the tests I ran through `python3 -I tools/agents/bazel_gate.py bazel
-test` on this tree, which Bazel answered from cache (the logs are of
-2026-11-16 21:36 to 21:52, same inputs): `admission_reservation_release_test`
+for the tests I ran through
+`python3 -I tools/agents/bazel_gate.py bazel test` on this tree, which
+Bazel answered from cache (the logs are of 2026-11-16 21:36 to 21:52, same
+inputs): `admission_reservation_release_test`
 1,177; `admission_reservation_release_paused_test` 115;
 `admission_quota_planning_test` 159; `admission_test` 108;
 `admission_reservation_ledger_test` 146; `admission_meter_coverage_test`
