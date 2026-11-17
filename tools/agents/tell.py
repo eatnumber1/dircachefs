@@ -79,6 +79,10 @@ MAIN = "main"
 # The exit status of wake_orchestrator.py for a failed message it has kept on
 # disk. Any other non-zero status says nothing about the message.
 WAKE_KEPT_EXIT = 4
+# How long a caller waits for a wake before it goes on without the answer:
+# the deferred sweep for tell.py and a notify command, and the wake for its
+# claude-code send. No measurement or ruling backs the number yet (F1055).
+WAKE_TIMEOUT = 90
 # The variables that name the calling foreman's own session.
 FOREMAN_ENV = ("DCFS_DISPATCHER", "DCFS_DISPATCHER_STATE")
 
@@ -152,8 +156,9 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr, environ=None):
         "no foreman (the deferred sweep); default: the foreman of "
         "DCFS_DISPATCHER_STATE")
     parser.add_argument("--wake-cmd", default=None, help="the command that "
-                        "wakes Main (default: python3 -I wake_orchestrator.py "
-                        "beside this file)")
+                        "wakes Main, for a route other than the default "
+                        "(default: python3 -I wake_orchestrator.py beside "
+                        "this file)")
     parser.add_argument("--efforts", default=DEFAULT_EFFORTS)
     parser.add_argument("--state-dir", default=DEFAULT_STATE_DIR)
     parser.add_argument("--session-cmd", default=None, help="the command "

@@ -38,11 +38,13 @@ machine names the route `claude-code Dircachefs Main`. A headless
   order. tell.py exits non-zero; it says the message was kept only when
   the wake exits 4 (the file was written), and otherwise that it may not
   have been, so the sender also puts it in its turn text. The claude-code
-  send is bounded by 90 s (deferred_launch.py NOTIFY_TIMEOUT); a timeout
-  keeps the batch. An opencode, claude or agy route runs the coordinator's
-  whole turn and has no bound.
+  send is bounded by 90 s (wake_orchestrator.py SEND_TIMEOUT, which is
+  tell.py WAKE_TIMEOUT); a timeout keeps the batch. An opencode, claude or
+  agy route runs the coordinator's whole turn and has no bound.
 - The deferred sweep's line for a record with no owner goes through the same
-  path instead of stderr.
+  path, and to stderr as well when that delivery fails
+  (deferred_launch.py idle_pools). After the sweep's timeout the wake can
+  still deliver it, so it can reach both Main and stderr.
 - Delivery is at least once. A wake that dies after SendMessage and before it
   clears `pending/` sends the message again; that is already the dispatcher
   routes' contract ("it can repeat and must not be lost").

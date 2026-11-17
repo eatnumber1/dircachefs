@@ -60,8 +60,9 @@ whichever orchestrator it names, under the same lock (F972, Main 516:
 tell.py Main reaches Main's session through it; formal/main_inbox.tla is the
 model, and its bug `dropOnFail` is the switch keeping nothing). A failed wake
 logs the failure, prints it to stderr, and exits KEPT_EXIT when the message
-is kept and 1 when nothing is (the failure came before the message was
-written, or the wake was killed first), so a caller knows which. A kept message
+is kept and 1 when the failure came before the message was written, so a
+caller knows which. A wake killed by a signal exits with neither status, and
+tell.py treats any status but KEPT_EXIT as not kept. A kept message
 waits for the next message to the route: nothing retries it on its own.
 """
 
@@ -105,8 +106,8 @@ KEPT_EXIT = tell.WAKE_KEPT_EXIT
 # block every later message to Main. The timeout bounds how long a caller
 # waits for it. An opencode, claude or agy route runs the coordinator's whole
 # turn, which can take far longer, so it has no bound. The number is
-# deferred_launch.NOTIFY_TIMEOUT's, the bound of the same kind of wake.
-SEND_TIMEOUT = 90
+# tell.WAKE_TIMEOUT's.
+SEND_TIMEOUT = tell.WAKE_TIMEOUT
 # timeout(1)'s exit status for a command that timed out (`man 1 timeout`,
 # "Exit status": "124 if COMMAND times out, and --preserve-status is not
 # specified").

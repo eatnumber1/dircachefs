@@ -3,23 +3,21 @@ cwd: /home/russ/Sources/dircachefs/lanes/lane-27
 exit: 3
 date: 2026-11-17T12:26:52Z
 ---
-[trimmed: the ERROR lines, the first traceback and the summary]
+Starting local Bazel server (9.2.0) and connecting to it...
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+.....E..E..E..E....E.E..wake_orchestrator: claude-code send to 'Main' gave no WAKE-SENT (exit 1): login expired (1 notice(s) kept in /home/russ/Sources/dircachefs/lanes/lane-29/.review/tmp/tmpl4nvkw0_/sub/pending/orchestrator.jsonl for the next delivery)
+.EE...E.EE..EE.EEE
+======================================================================
 ERROR: test_a_failed_send_is_kept_like_a_failed_delivery (__main__.WakeTest.test_a_failed_send_is_kept_like_a_failed_delivery)
-ERROR: test_a_resumed_coordinator_turn_is_not_bounded (__main__.WakeTest.test_a_resumed_coordinator_turn_is_not_bounded)
-ERROR: test_a_wake_of_a_foreman_session_is_sent_not_resumed (__main__.WakeTest.test_a_wake_of_a_foreman_session_is_sent_not_resumed)
-ERROR: test_corrupt_middle_pending_record_is_not_skipped (__main__.WakeTest.test_corrupt_middle_pending_record_is_not_skipped)
-ERROR: test_kept_messages_for_main_are_not_a_foremans (__main__.WakeTest.test_kept_messages_for_main_are_not_a_foremans)
-ERROR: test_kept_notice_goes_only_to_its_own_foreman (__main__.WakeTest.test_kept_notice_goes_only_to_its_own_foreman)
-ERROR: test_main_looks_for_the_state_file_beside_the_log (__main__.WakeTest.test_main_looks_for_the_state_file_beside_the_log)
-ERROR: test_main_success (__main__.WakeTest.test_main_success)
-ERROR: test_multiline_failure_is_one_log_line (__main__.WakeTest.test_multiline_failure_is_one_log_line)
-ERROR: test_opencode_nonzero_fails (__main__.WakeTest.test_opencode_nonzero_fails)
-ERROR: test_opencode_runs_session (__main__.WakeTest.test_opencode_runs_session)
-ERROR: test_the_claude_code_send_alone_is_bounded (__main__.WakeTest.test_the_claude_code_send_alone_is_bounded)
-ERROR: test_the_dispatcher_state_names_the_state_file (__main__.WakeTest.test_the_dispatcher_state_names_the_state_file)
-ERROR: test_truncated_pending_tail_does_not_block_delivery (__main__.WakeTest.test_truncated_pending_tail_does_not_block_delivery)
-ERROR: test_unwritable_log_adds_to_a_failed_delivery (__main__.WakeTest.test_unwritable_log_adds_to_a_failed_delivery)
-ERROR: test_unwritable_log_keeps_a_successful_delivery (__main__.WakeTest.test_unwritable_log_keeps_a_successful_delivery)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 287, in test_a_failed_send_is_kept_like_a_failed_delivery
+    self.assertIn("exited 1", self.wake_to_session(
+                              ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 209, in wake_to_session
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
   File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 351, in wake
     error = send_to_session(state, "\n".join(notices), run)
             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -27,7 +25,279 @@ ERROR: test_unwritable_log_keeps_a_successful_delivery (__main__.WakeTest.test_u
     rc, out = run(
               ^^^^
 TypeError: FakeRunner.__call__() missing 1 required positional argument: 'timeout'
+
+======================================================================
+ERROR: test_a_resumed_coordinator_turn_is_not_bounded (__main__.WakeTest.test_a_resumed_coordinator_turn_is_not_bounded)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 520, in test_a_resumed_coordinator_turn_is_not_bounded
+    self.wake_dispatched(runner, "m", route)
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 189, in wake_dispatched
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 353, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 197, in deliver
+    rc, out = run(argv, line)
+              ^^^^^^^^^^^^^^^
+TypeError: FakeRunner.__call__() missing 1 required positional argument: 'timeout'
+
+======================================================================
+ERROR: test_a_wake_of_a_foreman_session_is_sent_not_resumed (__main__.WakeTest.test_a_wake_of_a_foreman_session_is_sent_not_resumed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 217, in test_a_wake_of_a_foreman_session_is_sent_not_resumed
+    self.assertIsNone(self.wake_to_session(
+                      ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 209, in wake_to_session
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 351, in wake
+    error = send_to_session(state, "\n".join(notices), run)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 258, in send_to_session
+    rc, out = run(
+              ^^^^
+TypeError: FakeRunner.__call__() missing 1 required positional argument: 'timeout'
+
+======================================================================
+ERROR: test_corrupt_middle_pending_record_is_not_skipped (__main__.WakeTest.test_corrupt_middle_pending_record_is_not_skipped)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 464, in test_corrupt_middle_pending_record_is_not_skipped
+    self.wake_dispatched(FakeRunner(1, "quota"), "A finished", route)
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 189, in wake_dispatched
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 353, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 203, in deliver
+    rc, out = run(["opencode", "run", "--session", target, message], "")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: FakeRunner.__call__() missing 1 required positional argument: 'timeout'
+
+======================================================================
+ERROR: test_kept_messages_for_main_are_not_a_foremans (__main__.WakeTest.test_kept_messages_for_main_are_not_a_foremans)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 400, in test_kept_messages_for_main_are_not_a_foremans
+    self.assertIsNone(self.wake_dispatched(
+                      ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 189, in wake_dispatched
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 353, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 203, in deliver
+    rc, out = run(["opencode", "run", "--session", target, message], "")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: FakeRunner.__call__() missing 1 required positional argument: 'timeout'
+
+======================================================================
+ERROR: test_kept_notice_goes_only_to_its_own_foreman (__main__.WakeTest.test_kept_notice_goes_only_to_its_own_foreman)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 342, in test_kept_notice_goes_only_to_its_own_foreman
+    self.assertIsNone(self.wake_dispatched(
+                      ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 189, in wake_dispatched
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 353, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 203, in deliver
+    rc, out = run(["opencode", "run", "--session", target, message], "")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: FakeRunner.__call__() missing 1 required positional argument: 'timeout'
+
+======================================================================
+ERROR: test_main_looks_for_the_state_file_beside_the_log (__main__.WakeTest.test_main_looks_for_the_state_file_beside_the_log)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 241, in test_main_looks_for_the_state_file_beside_the_log
+    rc = wake_orchestrator.main(
+         ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 395, in main
+    error, kept = wake(
+                  ^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 351, in wake
+    error = send_to_session(state, "\n".join(notices), run)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 258, in send_to_session
+    rc, out = run(
+              ^^^^
+TypeError: FakeRunner.__call__() missing 1 required positional argument: 'timeout'
+
+======================================================================
+ERROR: test_main_success (__main__.WakeTest.test_main_success)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 186, in test_main_success
+    wake_orchestrator.main(["m"], env, FakeRunner(), self.log), 0)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 395, in main
+    error, kept = wake(
+                  ^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 353, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 203, in deliver
+    rc, out = run(["opencode", "run", "--session", target, message], "")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: FakeRunner.__call__() missing 1 required positional argument: 'timeout'
+
+======================================================================
+ERROR: test_multiline_failure_is_one_log_line (__main__.WakeTest.test_multiline_failure_is_one_log_line)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 89, in test_multiline_failure_is_one_log_line
+    error = self.wake(FakeRunner(1, "line one\nline two\n\nthree"))
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 49, in wake
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 353, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 203, in deliver
+    rc, out = run(["opencode", "run", "--session", target, message], "")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: FakeRunner.__call__() missing 1 required positional argument: 'timeout'
+
+======================================================================
+ERROR: test_opencode_nonzero_fails (__main__.WakeTest.test_opencode_nonzero_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 104, in test_opencode_nonzero_fails
+    error = self.wake(runner)
+            ^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 49, in wake
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 353, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 203, in deliver
+    rc, out = run(["opencode", "run", "--session", target, message], "")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: FakeRunner.__call__() missing 1 required positional argument: 'timeout'
+
+======================================================================
+ERROR: test_opencode_runs_session (__main__.WakeTest.test_opencode_runs_session)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 96, in test_opencode_runs_session
+    self.assertIsNone(self.wake(runner, "wake up"))
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 49, in wake
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 353, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 203, in deliver
+    rc, out = run(["opencode", "run", "--session", target, message], "")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: FakeRunner.__call__() missing 1 required positional argument: 'timeout'
+
+======================================================================
+ERROR: test_the_claude_code_send_alone_is_bounded (__main__.WakeTest.test_the_claude_code_send_alone_is_bounded)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 514, in test_the_claude_code_send_alone_is_bounded
+    self.wake(runner)
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 49, in wake
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 353, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 203, in deliver
+    rc, out = run(["opencode", "run", "--session", target, message], "")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: FakeRunner.__call__() missing 1 required positional argument: 'timeout'
+
+======================================================================
+ERROR: test_the_dispatcher_state_names_the_state_file (__main__.WakeTest.test_the_dispatcher_state_names_the_state_file)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 259, in test_the_dispatcher_state_names_the_state_file
+    rc = wake_orchestrator.main(
+         ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 395, in main
+    error, kept = wake(
+                  ^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 351, in wake
+    error = send_to_session(state, "\n".join(notices), run)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 258, in send_to_session
+    rc, out = run(
+              ^^^^
+TypeError: FakeRunner.__call__() missing 1 required positional argument: 'timeout'
+
+======================================================================
+ERROR: test_truncated_pending_tail_does_not_block_delivery (__main__.WakeTest.test_truncated_pending_tail_does_not_block_delivery)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 453, in test_truncated_pending_tail_does_not_block_delivery
+    self.wake_dispatched(FakeRunner(1, "quota"), "A finished", route)
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 189, in wake_dispatched
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 353, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 203, in deliver
+    rc, out = run(["opencode", "run", "--session", target, message], "")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: FakeRunner.__call__() missing 1 required positional argument: 'timeout'
+
+======================================================================
+ERROR: test_unwritable_log_adds_to_a_failed_delivery (__main__.WakeTest.test_unwritable_log_adds_to_a_failed_delivery)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 178, in test_unwritable_log_adds_to_a_failed_delivery
+    error = self.wake(FakeRunner(1, "boom"))
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 49, in wake
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 353, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 203, in deliver
+    rc, out = run(["opencode", "run", "--session", target, message], "")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: FakeRunner.__call__() missing 1 required positional argument: 'timeout'
+
+======================================================================
+ERROR: test_unwritable_log_keeps_a_successful_delivery (__main__.WakeTest.test_unwritable_log_keeps_a_successful_delivery)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 171, in test_unwritable_log_keeps_a_successful_delivery
+    self.assertIsNone(self.wake(FakeRunner()))
+                      ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 49, in wake
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 353, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 203, in deliver
+    rc, out = run(["opencode", "run", "--session", target, message], "")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: FakeRunner.__call__() missing 1 required positional argument: 'timeout'
+
+----------------------------------------------------------------------
 Ran 42 tests in 0.495s
+
 FAILED (errors=16)
 FAIL: //tools/agents:wake_orchestrator_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/wake_orchestrator_test/test.log)
+//tools/agents:wake_orchestrator_test                                    FAILED in 1.6s
+  /home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/wake_orchestrator_test/test.log
+
 Executed 1 out of 1 test: 1 fails locally.

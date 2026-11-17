@@ -46,6 +46,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import admission_reservations  # noqa: E402
 import model_chain  # noqa: E402
 import priority_class  # noqa: E402
+import tell  # noqa: E402
 
 DEFAULT_DIR = "~/.cache/dcfs/deferred-launches"
 EXIT_DEFERRED = 4
@@ -470,11 +471,9 @@ def idle_pools(dir_, now, pools, state, tell, running=(), err=None,
 # claude or agy route runs the session's whole turn) or hang, and the sweep
 # has other records to try. On a timeout subprocess.run kills only the
 # command it started; the wake under it goes on (tell_main). It is the bound
-# tell_launcher gives a record's notify command and tell_main gives tell.py.
-# The number has stood since that bound came in with F750 (b3982151f), which
-# gave no reason for it; no measurement backs it. wake_orchestrator.py's
-# SEND_TIMEOUT is the same number.
-NOTIFY_TIMEOUT = 90
+# tell_launcher gives a record's notify command and tell_main gives tell.py;
+# the number is tell.WAKE_TIMEOUT's.
+NOTIFY_TIMEOUT = tell.WAKE_TIMEOUT
 
 
 def tell_launcher(rec, message, runner=subprocess.run):

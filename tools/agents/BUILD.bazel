@@ -346,6 +346,7 @@ py_library(
         ":admission_reservations_lib",
         ":model_chain_lib",
         ":priority_class_lib",
+        ":tell_lib",
     ],
 )
 
