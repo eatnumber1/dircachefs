@@ -653,8 +653,16 @@ def meter_candidates(env, state):
     found.extend(rate_limit_candidates(env))
     quota = env.path("quota.json")
     if os.path.isfile(quota):
-        found.append((mtime_of(quota), "quota.json",
-                      lanes.load_json(quota, [])))
+        # A row that says when it was read is dated by that: a kept row is
+        # rewritten with the file (F1057).
+        undated = []
+        for row in lanes.load_json(quota, []):
+            try:
+                found.append((base.parse_time(row["read_at"]), "quota.json",
+                              [row]))
+            except (KeyError, TypeError, ValueError, AttributeError):
+                undated.append(row)
+        found.append((mtime_of(quota), "quota.json", undated))
     if env.read_meters:
         now = now_of(env)
         # The deadlines are dashboard_lanes.quota's: the meters cannot say

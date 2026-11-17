@@ -303,9 +303,14 @@ Subcommands (all read the hook JSON from stdin, all exit 0):
   by BY, for WHY, in `meter_resets.json` (F1057). A reset token zeroes a
   week without moving its reset time, so the week check refuses the fall
   as a misread; after a recorded reset it measures the fall only from the
-  readings since, on the quota.json path and the pools path alike. An
-  unreadable record excuses nothing and is named on stderr. Main or russ
-  runs it when a token is used.
+  readings since, on the quota.json path and the pools path alike. Run it
+  after the token is used, never before: the first reading after a record
+  has no peak to be measured against and is taken at any value, so a
+  record made early lets a misread in, and a stale reading dated after the
+  record becomes the peak. POOL must be a name of `POOL_ORDER`, such as
+  `Claude week`; any other is refused and nothing is written. An
+  unreadable record excuses nothing, deletes no budget row, and is named
+  on stderr, as is each unusable entry (by index). Main or russ runs it.
 - `f-number allocate TEXT...`: takes the next free F number and prints it
   (`F<n>`). In use are the row ids of `docs/plan/followups/` on main (its
   file names, listed with `git ls-tree` in `DCFS_MAIN_REPO`), the `F<n>`
@@ -3036,8 +3041,9 @@ python3 -I tools/agents/dashboard.py show
   newest reading already on disk: the panels foreman records around each run
   (`usage.before`, `usage.after`), `quota.json` and, for the Claude pools,
   the `rate_limit` readings in foreman's `tokens.json` (below), by the
-  file's modification time (a `rate_limit` by its own `read_at`), shown as
-  "read N min ago".
+  file's modification time (a `rate_limit`, and a `quota.json` row that has
+  one, such as the Claude week's, by its own `read_at`), shown as "read N
+  min ago".
 - `show` prints the state: no collecting, so it is instant and works on a
   state another session wrote.
 - `foreman.py` runs `dashboard.py refresh` once when each run ends (flag

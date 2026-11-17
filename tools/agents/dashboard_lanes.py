@@ -775,11 +775,14 @@ WEEK = datetime.timedelta(days=7)
 
 
 def week_window(when, resets):
-    """Index of the weekly meter window containing `when`; 0 ends at `resets`.
+    """Index of the weekly meter window containing `when` (a time or its
+    ISO text); 0 ends at `resets`.
 
     A window is [resets - 7 days, resets), stepped back from `resets`.
     """
-    diff = parse_iso_datetime(resets) - parse_iso_datetime(when)
+    if not isinstance(when, datetime.datetime):
+        when = parse_iso_datetime(when)
+    diff = parse_iso_datetime(resets) - when
     # Ceiling by negation: resets - 7 days belongs to window 0, and resets
     # itself starts the next window.
     return -((-diff) // WEEK) - 1
@@ -814,8 +817,9 @@ METER_RESETS = "meter_resets.json"
 
 
 def recorded_resets(env, pool):
-    """The times a reset of `pool` was recorded. An unreadable record is
-    said on stderr and excuses no fall."""
+    """The times a reset of `pool` was recorded; None if the record is
+    unreadable, which excuses no fall but must not make the caller
+    delete rows for good. Each problem is said on stderr."""
     path = env.path(METER_RESETS)
     try:
         events = load_json(path, [])
@@ -824,17 +828,22 @@ def recorded_resets(env, pool):
     except (OSError, ValueError) as e:
         env.stderr.write("dashboard_lanes: unreadable %s (%r): no recorded "
                          "reset excuses a fall\n" % (path, e))
-        return []
+        return None
     times = []
-    for event in events:
-        if not isinstance(event, dict) or event.get("pool") != pool:
+    for index, event in enumerate(events):
+        if isinstance(event, dict) and event.get("pool") != pool:
             continue
         try:
+            if not isinstance(event, dict):
+                raise ValueError("not an object")
             at = parse_iso_datetime(event["at"])
-        except (KeyError, TypeError, ValueError, AttributeError):
+            if at.tzinfo is None:
+                raise ValueError("%r has no time zone" % event["at"])
+        except (KeyError, TypeError, ValueError, AttributeError) as e:
+            env.stderr.write("dashboard_lanes: skipped %s entry %d: %r\n"
+                             % (METER_RESETS, index, e))
             continue
-        if at.tzinfo is not None:
-            times.append(at)
+        times.append(at)
     return times
 
 
@@ -842,7 +851,7 @@ def last_reset(reset_times, resets, window, before):
     """The last recorded reset in `window` at or before `before`, or None."""
     found = [at for at in reset_times
              if at <= parse_iso_datetime(before)
-             and week_window(at.isoformat(), resets) == window]
+             and week_window(at, resets) == window]
     return max(found, default=None)
 
 
@@ -851,6 +860,9 @@ def meter_reset(env, args):
     reset the meter's reset time does not show (a reset token, F1057)."""
     if len(args) < 3:
         raise ValueError("usage: meter-reset POOL BY WHY...")
+    if args[0] not in POOL_ORDER:
+        raise ValueError("meter-reset: unknown pool %r; the pools are %s"
+                         % (args[0], ", ".join(POOL_ORDER)))
     path = env.path(METER_RESETS)
     events = load_json(path, [])
     if not isinstance(events, list):
@@ -892,9 +904,9 @@ def week_reading_ok(budget, reading, env, pool="Claude week",
                     reset_times=None):
     """Refuses large falls; notes accepted small falls from the window peak.
     The peak counts only readings since the pool's last recorded reset
-    (`reset_times`; None reads them)."""
+    (`reset_times`; None reads them, and an unreadable record is none)."""
     if reset_times is None:
-        reset_times = recorded_resets(env, pool)
+        reset_times = recorded_resets(env, pool) or []
     now = env.current_time()
     window = week_window(now, reading["resets"])
     since = last_reset(reset_times, reading["resets"], window, now)
@@ -1147,6 +1159,13 @@ def quota(env):
 
     existing = load_json(env.path("quota.json"), [])
     by_pool = {r["pool"]: r for r in existing if "pool" in r}
+    kept_week = by_pool.get("Claude week")
+    if kept_week is not None and "read_at" not in kept_week:
+        # Written before rows said when they were read: the file's time
+        # is, until this run rewrites it.
+        kept_week["read_at"] = datetime.datetime.fromtimestamp(
+            os.path.getmtime(env.path("quota.json")), datetime.timezone.utc
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     # Loaded before the quota.json write: a refused week reading must leave
     # the previous week row in quota.json, so the check needs the history.
@@ -1154,18 +1173,24 @@ def quota(env):
     refused = False
     claude_parsed = False
     if claude_out is not None:
+        # None (unreadable) excuses no fall, and skips the cleanup: without
+        # the record a row after a reset looks like a regression.
+        reset_times = recorded_resets(env, "Claude week")
         try:
             rows = parse_claude_usage(claude_out, env)
             drop_unreported(by_pool, CLAUDE_WINDOWS, rows)
             for r in rows:
                 if r["pool"] == "Claude week":
-                    reset_times = recorded_resets(env, r["pool"])
-                    budget = drop_regressions(budget, r["resets"], env,
-                                              reset_times)
+                    if reset_times is not None:
+                        budget = drop_regressions(budget, r["resets"], env,
+                                                  reset_times)
                     if not week_reading_ok(budget, r, env,
-                                           reset_times=reset_times):
+                                           reset_times=reset_times or []):
                         refused = True
                         continue
+                    # The pools date the row by this, not by quota.json's
+                    # modification time, which a kept row also gets.
+                    r["read_at"] = env.current_time()
                 by_pool[r["pool"]] = r
                 if r["pool"] == "Claude week":
                     claude_parsed = True
@@ -1259,7 +1284,9 @@ def quota(env):
         idx = 0
         while idx < len(budget) and budget[idx].get("when", "") <= when:
             idx += 1
-        if not refused:
+        # Only this run's reading: a kept row is not one, and dated now it
+        # would undo a recorded reset (Hamming 605).
+        if claude_parsed:
             budget.insert(idx, {
                 "when": when,
                 "label": label,

@@ -1,0 +1,96 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=streamed --nocache_test_results //tools/agents:dashboard_lanes_test //tools/agents:dashboard_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-27
+exit: 3
+date: 2026-11-17T22:11:57Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+....................................................................................................................................................................................................................................F....E............F.....F.........F.................E................................
+======================================================================
+ERROR: test_a_kept_row_without_a_read_time_takes_the_files_old_one (__main__.QuotaCommandTest.test_a_kept_row_without_a_read_time_takes_the_files_old_one)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/3509/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2692, in test_a_kept_row_without_a_read_time_takes_the_files_old_one
+    self.assertEqual(self.week_row()["read_at"], "2026-10-17T09:00:00Z")
+                     ~~~~~~~~~~~~~~~^^^^^^^^^^^
+KeyError: 'read_at'
+
+======================================================================
+ERROR: test_the_week_row_says_when_it_was_read (__main__.QuotaCommandTest.test_the_week_row_says_when_it_was_read)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/3509/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2675, in test_the_week_row_says_when_it_was_read
+    self.assertEqual(self.week_row()["read_at"], "2026-10-17T15:00:00Z")
+                     ~~~~~~~~~~~~~~~^^^^^^^^^^^
+KeyError: 'read_at'
+
+======================================================================
+FAIL: test_a_failed_read_after_a_reset_adds_no_budget_row (__main__.QuotaCommandTest.test_a_failed_read_after_a_reset_adds_no_budget_row)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/3509/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2660, in test_a_failed_read_after_a_reset_adds_no_budget_row
+    self.assertEqual([r["actual"] for r in budget], [99])
+AssertionError: Lists differ: [99, 99] != [99]
+
+First list contains 1 additional elements.
+First extra element 1:
+99
+
+- [99, 99]
++ [99]
+
+======================================================================
+FAIL: test_an_unreadable_record_keeps_the_rows_after_a_reset (__main__.QuotaCommandTest.test_an_unreadable_record_keeps_the_rows_after_a_reset)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/3509/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2721, in test_an_unreadable_record_keeps_the_rows_after_a_reset
+    self.assertEqual([r["actual"] for r in budget], [80, 30])
+AssertionError: Lists differ: [80] != [80, 30]
+
+Second list contains 1 additional elements.
+First extra element 1:
+30
+
+- [80]
++ [80, 30]
+
+======================================================================
+FAIL: test_each_unusable_reset_entry_is_named (__main__.QuotaCommandTest.test_each_unusable_reset_entry_is_named)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/3509/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2740, in test_each_unusable_reset_entry_is_named
+    self.assertIn("meter_resets.json entry %d" % index, err)
+AssertionError: 'meter_resets.json entry 0' not found in ''
+
+======================================================================
+FAIL: test_meter_reset_refuses_a_pool_it_does_not_know (__main__.QuotaCommandTest.test_meter_reset_refuses_a_pool_it_does_not_know)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/3509/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2701, in test_meter_reset_refuses_a_pool_it_does_not_know
+    self.assertFalse(os.path.exists(self.env.path("meter_resets.json")))
+AssertionError: True is not false
+
+----------------------------------------------------------------------
+Ran 313 tests in 13.663s
+
+FAILED (failures=4, errors=2)
+FAIL: //tools/agents:dashboard_lanes_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_test/test.log)
+....................................................F..............................................................................................................................................................................................................................................................................................................................................................................................................................................
+======================================================================
+FAIL: test_a_quota_row_is_dated_by_its_own_read_time (__main__.CollectPoolsTest.test_a_quota_row_is_dated_by_its_own_read_time)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/3511/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 676, in test_a_quota_row_is_dated_by_its_own_read_time
+    self.assertEqual(pool["used_pct"], 4)
+AssertionError: 99 != 4
+
+----------------------------------------------------------------------
+Ran 483 tests in 4.313s
+
+FAILED (failures=1)
+FAIL: //tools/agents:dashboard_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_test/test.log)
+//tools/agents:dashboard_lanes_test                                      FAILED in 14.4s
+  /home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_test/test.log
+//tools/agents:dashboard_test                                            FAILED in 5.4s
+  /home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_test/test.log
+
+Executed 2 out of 2 tests: 2 fail locally.
