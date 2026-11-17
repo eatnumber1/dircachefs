@@ -862,7 +862,12 @@ def meter_reset(env, args):
         raise ValueError("meter-reset: unknown pool %r; the pools are %s"
                          % (args[0], ", ".join(POOL_ORDER)))
     path = env.path(METER_RESETS)
-    events = load_json(path, [])
+    # Not written over: that would lose the entries it holds.
+    try:
+        events = load_json(path, [])
+    except ValueError as e:
+        raise ValueError("%s is unreadable, repair it by hand: %s"
+                         % (path, e)) from e
     if not isinstance(events, list):
         raise ValueError("%s is not a list" % path)
     event = {"pool": args[0], "at": env.current_time(), "by": args[1],

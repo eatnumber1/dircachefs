@@ -1,0 +1,24 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=streamed --nocache_test_results //tools/agents:dashboard_lanes_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-27
+exit: 3
+date: 2026-11-17T23:03:31Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+.....................................................................................................................................................................................................................................................................F....................................................
+======================================================================
+FAIL: test_meter_reset_keeps_a_record_it_cannot_read (__main__.QuotaCommandTest.test_meter_reset_keeps_a_record_it_cannot_read)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/3715/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2718, in test_meter_reset_keeps_a_record_it_cannot_read
+    self.assertIn(path, err.getvalue())
+AssertionError: '/tmp/tmpdr51ruic/dash/meter_resets.json' not found in "dashboard_lanes: meter-reset: JSONDecodeError('Expecting property name enclosed in double quotes: line 1 column 2 (char 1)')\n"
+
+----------------------------------------------------------------------
+Ran 314 tests in 7.093s
+
+FAILED (failures=1)
+FAIL: //tools/agents:dashboard_lanes_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_test/test.log)
+//tools/agents:dashboard_lanes_test                                      FAILED in 7.8s
+  /home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
