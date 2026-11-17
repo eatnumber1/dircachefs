@@ -11,7 +11,7 @@ title: How to cite the kernel
 index: style
 index_order: 820
 index_with: comments-explain-why
-index_note: (russ, 2026-10-17 and 2026-11-16)
+index_note: (russ, 2026-10-17; 2026-11-16, relayed by Brooks)
 ---
 
 **A kernel citation gives the path in the kernel tree, never a line
