@@ -2058,6 +2058,60 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
+# ---- The access-time matrix's results ---------------------------------------
+
+# Writes formal/atime_results.bzl from a survey's logs (formal/atime_matrix.bzl
+# says how to run one): `bazel run //tools:atime_results -- "$PWD"/LOG... >
+# formal/atime_results.bzl`.
+cc_library(
+    name = "atime_survey",
+    srcs = ["atime_survey.cc"],
+    hdrs = ["atime_survey.h"],
+    deps = [
+        "//dcfs:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "atime_results",
+    srcs = ["atime_survey_main.cc"],
+    deps = [
+        ":atime_survey",
+        "//dcfs:status",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "@absl//absl/flags:parse",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# On the host: the reader and writer of text need neither root nor the kernel
+# (docs/rules/style/tests-in-qemu.md), and the survey they read is the host's.
+cc_test(
+    name = "atime_survey_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["atime_survey_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":atime_survey",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 style_findings_here()
 
 # ---- Step 25.32: Abseil Tip of the Week citations -----------------------

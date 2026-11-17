@@ -2506,6 +2506,14 @@ atimes (held fds were 1 everywhere). `atime_<design>_<cell>_test` checks
 that TLC prints exactly the violations, counters and distinct states that
 `atime_results.bzl` records (360 runs, 832 to 858,009 distinct states).
 
+`//tools:atime_results` writes `atime_results.bzl` from a survey's logs:
+set `survey = True` in `BUILD.bazel`'s `atime_matrix` call, run its tests
+with their output shown, pass the logs to the tool and set `survey` back
+(`atime_matrix.bzl`'s docstring has the commands). Its test,
+`//tools:atime_survey_test`, runs on the host: it reads and writes text
+and needs neither root nor the kernel
+([tests-in-qemu](../docs/rules/style/tests-in-qemu.md)).
+
 **Per cell.** A design's results and counters agree in every cell of
 one column, so the 15 cells fold into three: noatime (on each filesystem),
 and relatime or strictatime, with or without lazytime, on ext4 and on xfs

@@ -9,6 +9,18 @@ counter's maximum and the distinct states. The test checks the properties
 expected to hold as invariants, each maximum as a bound, and every printed
 line through expect_output, so a change in any result fails it. A pair with
 no recorded result fails the build: none is dropped.
+
+To regenerate atime_results.bzl after a change to the model: set survey =
+True in formal/BUILD.bazel's atime_matrix call (each run then only records
+its properties, with the model's saturation as its bounds); run the tests
+that `bazel query 'tests(attr(generator_function, "^atime_matrix$",
+//formal:all))'` lists with --test_output=all into log files (a
+configuration that filters INFO events, as --config=agent does, hides the
+output: add --ui_event_filters=+info); write the file with `bazel run
+//tools:atime_results -- "$PWD"/LOG... > formal/atime_results.bzl`; and set
+survey back. //tools:atime_survey_test tests the reader and writer on the
+host: they read and write text and need neither root nor the kernel
+(docs/rules/style/tests-in-qemu.md).
 """
 
 load("//third_party/tlaplus:tlc.bzl", "tlc_test")
