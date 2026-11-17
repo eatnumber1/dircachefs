@@ -7,6 +7,7 @@
 // --test_output=all) and writes formal/atime_results.bzl from it.
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -33,9 +34,11 @@ inline constexpr std::array kProperties = {
 inline constexpr std::array kCounters = {
     std::string_view("fsyncs"), std::string_view("spins"),
     std::string_view("waits"), std::string_view("held")};
-// The lengths of atime_matrix.bzl's lists.
-static_assert(kProperties.size() == 8);
-static_assert(kCounters.size() == 4);
+// The lengths of atime_matrix.bzl's PROPERTIES and COUNTERS.
+inline constexpr size_t kPropertyCount = 8;
+inline constexpr size_t kCounterCount = 4;
+static_assert(kProperties.size() == kPropertyCount);
+static_assert(kCounters.size() == kCounterCount);
 
 // What TLC printed for one run.
 struct RunResult {
