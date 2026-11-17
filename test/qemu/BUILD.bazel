@@ -3301,6 +3301,35 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
+# Self-check of the SQLite root file system image
+# (docs/plan/notes/sqlite-testfixture-design-2026-10-31.md, "The production
+# path, end to end"): host-side because it reads the ext4 image file with
+# Alpine's unprivileged `debugfs -R` and needs neither root nor a kernel.
+# size = "small", timeout = "short": its eight tests ran in 0.636 s (the
+# unittest runner's own report, 2026-11-17); the image is built by
+# :sqlite_rootfs, not by the test.
+py_test(
+    name = "sqlite_rootfs_test",
+    size = "small",
+    timeout = "short",
+    srcs = [
+        "scripts/mkxfstests_rootfs.py",
+        "sqlite_rootfs_test.py",
+    ],
+    args = [
+        "$(location :sqlite_rootfs)",
+        "$(location @alpine_fstools//:debugfs)",
+    ],
+    data = [
+        ":sqlite_rootfs",
+        "@alpine_fstools//:debugfs",
+        "@alpine_fstools//:root",
+    ],
+    imports = ["."],
+    main = "sqlite_rootfs_test.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
 # ---- Guest tests in C++ ----------------------------------------------------
 #
 # New guest tests are C++ (qemu_cc_test with dcfs = True and the helpers of
