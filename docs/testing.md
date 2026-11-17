@@ -76,16 +76,15 @@ cannot be honoured fails with `ESTALE`.
 
 The specification is, in the project's words, "behave like the backing, only
 faster" (`docs/design.md`, "Behave like the backing, only faster"; `AGENTS.md`).
-For each operation: with dcfs out of the loop, what does the backing filesystem
-do, over time? dcfs does that, with the same results (errnos, attributes, inode
-numbers), the same incremental shape (a listing streams pages), the same
-interruptibility, and no stronger or weaker guarantees. This gives the testing a
-concrete oracle: the backing filesystem itself, run without dcfs. Where a claim
-about the backing, the kernel or POSIX is made, it cites its source (a man page,
-POSIX text, or the kernel, cited as
-[how to cite the kernel](/docs/rules/style/kernel-citation-form.md) sets out),
-and where it can be measured a native differential test backs it
-(`AGENTS.md`).
+For each operation: with dcfs out of the loop, what does the backing
+filesystem do, over time? dcfs does that, with the same results (errnos,
+attributes, inode numbers), the same incremental shape (a listing streams
+pages), the same interruptibility, and no stronger or weaker guarantees. This
+gives the testing a concrete oracle: the backing filesystem itself, run
+without dcfs. Where a claim about the backing, the kernel or POSIX is made, it
+cites its source (a man page, POSIX text, or the kernel, cited as [how to cite
+the kernel](/docs/rules/style/kernel-citation-form.md) sets out), and where it
+can be measured a native differential test backs it (`AGENTS.md`).
 
 ### Assumptions the tests do not question
 
