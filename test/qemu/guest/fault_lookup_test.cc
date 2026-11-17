@@ -51,10 +51,24 @@ constexpr std::string_view kSrc = "/src";
 constexpr std::string_view kMnt = "/mnt";
 constexpr std::string_view kKnown = "/d1/known";
 constexpr std::string_view kKnownContents = "known\n";
-// Files made before the one the cold lookup needs, so that its inode lies in
-// metadata dcfs's start has not read: on btrfs a small tree is one leaf,
-// which a mount reads whole.
-constexpr int kPaddingFiles = 6000;
+// Files made on each side of the one the cold lookup needs, so that its inode
+// lies in metadata neither the mount nor dcfs's start reads. btrfs keys its
+// tree by inode number, given in creation order, and the mount searches for
+// the highest number, reading the last leaf
+// (fs/btrfs/disk-io.c:4892, mainline v6.12, btrfs_init_root_free_objectid):
+// a file made last would be in memory from the mount on. And before mainline
+// v6.16 (3649833a58b6) drop_caches frees no btrfs metadata: the reference the
+// extent buffer's folio allocation took is never put
+// (fs/btrfs/extent_io.c:2992, alloc_extent_buffer), so the reference count
+// check refuses the folio (mm/truncate.c:271, mapping_evict_folio).
+// The padding directories are made first: the listing of the served root
+// below reads the root's children, and a directory made after the file would
+// have its inode next to the file's (measured: with pad2 made after the file,
+// the backing's own stat answered).
+// chosen: 3000 on each side, the shell's 6000 split in two; measured on
+// Alpine's 6.12.117 btrfs only (with the 6000 first and the file last, its
+// own stat answered with every read failing; with this it fails).
+constexpr int kPaddingFilesPerSide = 3000;
 
 absl::Status MountBacking(const FaultDisk &disk) {
   Mkdir(kSrc).IgnoreError();  // the guest may have it
@@ -62,7 +76,6 @@ absl::Status MountBacking(const FaultDisk &disk) {
 }
 
 absl::Status MakePadding(std::string_view dir, int files) {
-  RETURN_IF_ERROR(Mkdir(dir));
   for (int i = 0; i < files; ++i) {
     RETURN_IF_ERROR(WriteFile(absl::StrCat(dir, "/", i)));
   }
@@ -99,9 +112,14 @@ class FaultLookupTest : public ::testing::Test {
 TEST_F(FaultLookupTest, AReadErrorOfAColdLookupGoesBackAndIsNotRecorded) {
   const std::string backing_known = absl::StrCat(kSrc, kKnown);
   const std::string served_known = absl::StrCat(kMnt, kKnown);
-  ASSERT_THAT(Mkdir(absl::StrCat(kSrc, "/d1")), IsOk());
-  ASSERT_THAT(MakePadding(absl::StrCat(kSrc, "/pad"), kPaddingFiles), IsOk());
+  for (std::string_view dir : {"/d1", "/pad", "/pad2"}) {
+    ASSERT_THAT(Mkdir(absl::StrCat(kSrc, dir)), IsOk());
+  }
+  ASSERT_THAT(MakePadding(absl::StrCat(kSrc, "/pad"), kPaddingFilesPerSide),
+              IsOk());
   ASSERT_THAT(WriteFile(backing_known, kKnownContents), IsOk());
+  ASSERT_THAT(MakePadding(absl::StrCat(kSrc, "/pad2"), kPaddingFilesPerSide),
+              IsOk());
   syscalls::sync();
   // Mounted afresh, so that the backing filesystem's own caches hold nothing
   // of what the cold lookup below must read from the disk.
