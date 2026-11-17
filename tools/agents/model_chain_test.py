@@ -2673,7 +2673,7 @@ class CatalogueTest(unittest.TestCase):
             f.write(b"pa/x\t\xff\n")
         code, out, err = self.catalogue("--exclusions", excl)
         self.assertEqual((code, out), (2, ""))
-        self.assertIn("cannot read", err)
+        self.assertIn(f"cannot read {excl}", err)
 
     def test_unreadable_pools_are_noted_and_the_pool_falls_back(self):
         self.pools = os.path.join(self.dir, "no-such-pools.toml")
