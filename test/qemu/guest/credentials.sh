@@ -24,7 +24,7 @@
 # daemon itself is back to root afterwards (its own creates are owned by
 # root, and its /proc status shows fsuid/fsgid 0 and its original groups).
 # The setid bits a chown leaves, with and without CAP_FSETID or a held file,
-# are the write-family operations' checks in guest/setid_diff.cc.
+# are the chown family's checks in guest/setid_diff.cc.
 #
 # dcfs always mounts with allow_other (step 15.8), so users other than root
 # can reach it, and with default_permissions.
