@@ -1515,7 +1515,8 @@ caches, the kernel's writeback of a dirty inode or page, the backing's
 journal commit while something is dirty, dcfs's sync point steps (an fsync,
 a syncfs) and recovery's re-reads. The cache database's I/O is on the SSD
 and never counts. The kernel's writeback is the event 25.28f's model calls
-KernelWriteback; the two merge when both land.
+KernelWriteback; `spinup.tla` calls its own step `KWriteback` and assumes
+25.28f's clock off (formal/README.md, "Spin-ups").
 
 The four questions:
 
@@ -1552,6 +1553,14 @@ Follow-ups the model drives:
   of its own, test first.
 - The atime design (unknown on read, or the mark as today), once russ
   chooses: `docs/design.md`, "Access times", the code and the model.
+- One writeback step: merge `spinup.tla`'s `KWriteback` with
+  `dcfs_sync.tla`'s `KernelWriteback`. Not merged when 25.28g rebased onto
+  25.28f, since the two tests differ: `KWriteback` runs whenever the
+  kernel holds anything dirty (`kdirty`, with no guard on `running`) and
+  only counts a spin-up; `KernelWriteback` runs only for F's young write
+  or setattr (`fm.young`) and only when `running = None`, and makes F's
+  attributes durable (`ForceKinds`). One step needs the two reconciled
+  and every spin-up and sync count rerun.
 
 What the model found (formal/README.md, "Spin-ups"), each a follow-up of
 its own, test first, with the witness that shows it today:
