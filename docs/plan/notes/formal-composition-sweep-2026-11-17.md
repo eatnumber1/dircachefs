@@ -437,8 +437,8 @@ one land; not examined for several.
 
 **Cost.** `gate_order` is two units and three claims; making `Land` a set
 of two is a constant change plus a quantifier (inferred: small). No product
-with `land_lock` (68,846 distinct states in this lane's last log, of
-2026-11-06) is needed: `land_lock` supplies "at most N lands in presubmit
+with `land_lock` (68,846 distinct states; `gate_order_test` 165; both
+measured below) is needed: `land_lock` supplies "at most N lands in presubmit
 at once" as the environment.
 
 **Verdict: interface check**: extend `gate_order` to a set of lands and
@@ -584,9 +584,14 @@ test` on this tree, which Bazel answered from cache (the logs are of
 1,177; `admission_reservation_release_paused_test` 115;
 `admission_quota_planning_test` 159; `admission_test` 108;
 `admission_reservation_ledger_test` 146; `admission_meter_coverage_test`
-1,600; `durability_test` 764; `foreman_inbox_test` 38,261 (63 s). Older
-logs in the lane, of earlier trees and so only indicative: `land_lock_test`
-68,846 (2026-11-06), `gate_test` 775,712 (2026-11-01), `foreman_test`
+1,600; `durability_test` 764; `foreman_inbox_test` 38,261 (63 s);
+`admission_chain_reference_test` 22,829 (21 s);
+`admission_quota_reference_test` 23; `admission_dependency_reference_test`
+9; `admission_service_test` 17; `admission_pool_service_test` 8;
+`admission_pick_loss_test` 11; `gate_order_test` 165; `land_lock_test`
+68,846 (14 s); `allocator_test` 432; `liveness_scan_test` 10,631. Older
+logs in the lane, of earlier trees and so only indicative: `gate_test`
+775,712 (2026-11-01), `foreman_test`
 202,008 (2026-11-03), `small_test` 1,942,244 (2026-11-04). The refusal
 counts in the drain logs are my counts of their lines.
 
