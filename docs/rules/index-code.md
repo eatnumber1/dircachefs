@@ -20,9 +20,11 @@ indexes to read for which task.
   2026-10-17: "When there's ambiguity, you should be choosing the most _useful_
   result."). [design](/docs/rules/design/most-useful-result.md)
 - An error is worse for a caller than a cache miss: what dcfs cannot cache it
-  serves uncached, with a warning (russ, 2026-11-17: "errors are more harmful to
-  callers than non-caching.").
-  [design](/docs/rules/design/error-worse-than-miss.md)
+  serves uncached, with a warning; it fails a request only where the backing
+  failed it or where success would let the cache later serve something wrong
+  (russ, 2026-11-17: "errors are more harmful to callers than non-caching."; and
+  on FSYNC: "failing an fsync if dcfs's cache fails to become durable is the
+  correct choice."). [design](/docs/rules/design/error-worse-than-miss.md)
 - Bounded memory: a request's working memory is O(1) in the size of what it
   touches. [design](/docs/rules/design/bounded-memory.md)
 - Root is required; there are no unprivileged fallbacks.
