@@ -17,6 +17,9 @@
 #include <fcntl.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 #include <sys/stat.h>
+// include-cleaner looks for RENAME_WHITEOUT in <stdio.h>, not <cstdio>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
+#include <stdio.h>
 
 #include <cerrno>
 #include <cstddef>
@@ -62,10 +65,11 @@ constexpr std::string_view kMnt = "/mnt";
 // The test's disk is vdb (BUILD.bazel).
 constexpr std::string_view kDevice = "vdb";
 
-// renameat2(2) flags (linux/fcntl.h), spelled out so a case reads as the man
+// renameat2(2) flags (linux/fs.h), spelled out so a case reads as the man
 // page does.
 constexpr unsigned int kNoreplace = 1U << 0;
 constexpr unsigned int kExchange = 1U << 1;
+constexpr unsigned int kWhiteout = RENAME_WHITEOUT;
 
 // NAME_MAX of the three backing filesystems (limits.h); ENAMETOOLONG is the
 // answer for one byte more.
@@ -223,6 +227,41 @@ std::vector<Case> Cases() {
        .old_path = "a",
        .new_path = "b",
        .flags = kNoreplace},
+      // F321: RENAME_WHITEOUT leaves a whiteout (a character device 0/0) at
+      // the old name; the new name's old object, if any, is replaced.
+      {.name = "whiteout_free",
+       .fixture = {File("a")},
+       .old_path = "a",
+       .new_path = "b",
+       .flags = kWhiteout},
+      {.name = "whiteout_replace",
+       .fixture = {File("a"), File("longer")},
+       .old_path = "a",
+       .new_path = "longer",
+       .flags = kWhiteout},
+      {.name = "whiteout_dir_across",
+       .fixture = {Dir("p"), Dir("q"), Dir("p/d"), File("p/d/child")},
+       .old_path = "p/d",
+       .new_path = "q/d",
+       .flags = kWhiteout,
+       .extra_names = {"q/d/..", "q/d/child"}},
+      {.name = "whiteout_noreplace_free",
+       .fixture = {File("a")},
+       .old_path = "a",
+       .new_path = "b",
+       .flags = kWhiteout | kNoreplace},
+      {.name = "EEXIST_whiteout_noreplace",
+       .fixture = {File("a"), File("b")},
+       .old_path = "a",
+       .new_path = "b",
+       .flags = kWhiteout | kNoreplace,
+       .errnos = {"EEXIST"}},
+      {.name = "EINVAL_whiteout_exchange",
+       .fixture = {File("a"), File("b")},
+       .old_path = "a",
+       .new_path = "b",
+       .flags = kWhiteout | kExchange,
+       .errnos = {"EINVAL"}},
       // Hard links: compare the identity and link-count relations directly
       // with the native twin, including the surviving link.
       {.name = "same_inode",
@@ -585,15 +624,6 @@ TEST(RenameDiffCounterTest, SeesAReadOfTheBackingDevice) {
   ASSERT_OK_AND_ASSIGN(uint64_t reads_after, CostCgroupReadRequests(kDevice));
   EXPECT_GT(reads_after, reads_before)
       << "the cost cgroup's counter did not see a read of the disk";
-}
-
-// RENAME_WHITEOUT is a bug (russ, 2026-10-31, on Q2 of the P6 rename design;
-// tracked in docs/plan/followups.tsv row F321, slice W): dcfs replies EINVAL
-// (dcfs/dir_cache_fs.cc, the flag check at the start of Rename) where the
-// backing succeeds with CAP_MKNOD. The case is skipped until slice W lands.
-TEST(RenameDiffOpenDivergenceTest, Whiteout) {
-  GTEST_SKIP() << "F321: dcfs answers RENAME_WHITEOUT with EINVAL, the backing "
-                  "renames";
 }
 
 class RenameDiffEnvironment : public ::testing::Environment {
