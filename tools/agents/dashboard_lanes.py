@@ -796,13 +796,70 @@ def row_window(row, resets):
         return None
 
 
-def window_peak(budget, resets, window):
-    """The highest actual in `window`; None if there is none."""
+def window_peak(budget, resets, window, since=None):
+    """The highest actual in `window`, at or after `since` when given (the
+    last recorded reset); None if there is none."""
     peaks = [
         r["actual"] for r in budget
         if r.get("actual") is not None and row_window(r, resets) == window
+        and (since is None or parse_iso_datetime(r["when"]) >= since)
     ]
     return max(peaks, default=None)
+
+
+# The recorded resets of a meter (F1057): a reset token zeroes a week
+# without moving its reset time, so only a record says a fall is real.
+# A list of {pool, at, by, why}, written by `meter-reset`.
+METER_RESETS = "meter_resets.json"
+
+
+def recorded_resets(env, pool):
+    """The times a reset of `pool` was recorded. An unreadable record is
+    said on stderr and excuses no fall."""
+    path = env.path(METER_RESETS)
+    try:
+        events = load_json(path, [])
+        if not isinstance(events, list):
+            raise ValueError("not a list")
+    except (OSError, ValueError) as e:
+        env.stderr.write("dashboard_lanes: unreadable %s (%r): no recorded "
+                         "reset excuses a fall\n" % (path, e))
+        return []
+    times = []
+    for event in events:
+        if not isinstance(event, dict) or event.get("pool") != pool:
+            continue
+        try:
+            at = parse_iso_datetime(event["at"])
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+        if at.tzinfo is not None:
+            times.append(at)
+    return times
+
+
+def last_reset(reset_times, resets, window, before):
+    """The last recorded reset in `window` at or before `before`, or None."""
+    found = [at for at in reset_times
+             if at <= parse_iso_datetime(before)
+             and week_window(at.isoformat(), resets) == window]
+    return max(found, default=None)
+
+
+def meter_reset(env, args):
+    """Records that a pool's meter was reset now, by whom and why: for a
+    reset the meter's reset time does not show (a reset token, F1057)."""
+    if len(args) < 3:
+        raise ValueError("usage: meter-reset POOL BY WHY...")
+    path = env.path(METER_RESETS)
+    events = load_json(path, [])
+    if not isinstance(events, list):
+        raise ValueError("%s is not a list" % path)
+    event = {"pool": args[0], "at": env.current_time(), "by": args[1],
+             "why": " ".join(args[2:])}
+    events.append(event)
+    write_atomic(path, json.dumps(events, indent=1) + "\n")
+    return "recorded a reset of %s at %s\n" % (event["pool"], event["at"])
 
 
 # Russ saw 1-point agy falls on 2026-10-24 (56 -> 55, 63 -> 62) and
@@ -810,14 +867,16 @@ def window_peak(budget, resets, window):
 WEEK_FALL_TOLERANCE = 2
 
 
-def drop_regressions(budget, resets, env):
-    """Drops falls beyond the tolerance in the same weekly window."""
+def drop_regressions(budget, resets, env, reset_times=()):
+    """Drops falls beyond the tolerance in the same weekly window, measured
+    from the last recorded reset before each row."""
     kept = []
     for row in budget:
         actual = row.get("actual")
         window = row_window(row, resets)
         if actual is not None and window is not None:
-            peak = window_peak(kept, resets, window)
+            since = last_reset(reset_times, resets, window, row["when"])
+            peak = window_peak(kept, resets, window, since)
             if peak is not None and peak - actual > WEEK_FALL_TOLERANCE:
                 env.stderr.write(
                     "dashboard_lanes: dropped Claude week %d%% at %s: "
@@ -829,10 +888,17 @@ def drop_regressions(budget, resets, env):
     return kept
 
 
-def week_reading_ok(budget, reading, env, pool="Claude week"):
-    """Refuses large falls; notes accepted small falls from the window peak."""
-    window = week_window(env.current_time(), reading["resets"])
-    peak = window_peak(budget, reading["resets"], window)
+def week_reading_ok(budget, reading, env, pool="Claude week",
+                    reset_times=None):
+    """Refuses large falls; notes accepted small falls from the window peak.
+    The peak counts only readings since the pool's last recorded reset
+    (`reset_times`; None reads them)."""
+    if reset_times is None:
+        reset_times = recorded_resets(env, pool)
+    now = env.current_time()
+    window = week_window(now, reading["resets"])
+    since = last_reset(reset_times, reading["resets"], window, now)
+    peak = window_peak(budget, reading["resets"], window, since)
     if peak is None or reading["used_pct"] >= peak:
         return True
     fall = peak - reading["used_pct"]
@@ -1093,8 +1159,11 @@ def quota(env):
             drop_unreported(by_pool, CLAUDE_WINDOWS, rows)
             for r in rows:
                 if r["pool"] == "Claude week":
-                    budget = drop_regressions(budget, r["resets"], env)
-                    if not week_reading_ok(budget, r, env):
+                    reset_times = recorded_resets(env, r["pool"])
+                    budget = drop_regressions(budget, r["resets"], env,
+                                              reset_times)
+                    if not week_reading_ok(budget, r, env,
+                                           reset_times=reset_times):
                         refused = True
                         continue
                 by_pool[r["pool"]] = r
@@ -2941,6 +3010,8 @@ def main(argv, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
             with lock(env):
                 if argv[0] == "ledger":
                     stdout.write(ledger(env, argv[1:]))
+                elif argv[0] == "meter-reset":
+                    stdout.write(meter_reset(env, argv[1:]))
                 elif argv[0] == "lane-state":
                     stdout.write(lane_state(env, argv[1:]))
                 elif argv[0] == "clerk-queue":

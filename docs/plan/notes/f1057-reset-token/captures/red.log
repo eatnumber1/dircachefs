@@ -1,0 +1,82 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=streamed --nocache_test_results //tools/agents:dashboard_lanes_test //tools/agents:dashboard_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-27
+exit: 3
+date: 2026-11-17T19:53:13Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+..........................................................................................................................................................................................................................................F..........F...........F......F..........................................
+======================================================================
+FAIL: test_a_recorded_reset_lets_a_lower_reading_in (__main__.QuotaCommandTest.test_a_recorded_reset_lets_a_lower_reading_in)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/721/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2587, in test_a_recorded_reset_lets_a_lower_reading_in
+    self.assertEqual([r["actual"] for r in budget], [80, 57])
+AssertionError: Lists differ: [80] != [80, 57]
+
+Second list contains 1 additional elements.
+First extra element 1:
+57
+
+- [80]
++ [80, 57]
+
+======================================================================
+FAIL: test_an_unreadable_reset_record_excuses_nothing (__main__.QuotaCommandTest.test_an_unreadable_reset_record_excuses_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/721/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2628, in test_an_unreadable_reset_record_excuses_nothing
+    self.assertIn("meter_resets.json", err)
+AssertionError: 'meter_resets.json' not found in 'dashboard_lanes: refused Claude week 57%: lower than 80% already recorded before its reset at 2026-10-23T08:00:00Z\n'
+
+======================================================================
+FAIL: test_meter_reset_records_who_and_why_at_now (__main__.QuotaCommandTest.test_meter_reset_records_who_and_why_at_now)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/721/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2636, in test_meter_reset_records_who_and_why_at_now
+    self.assertEqual(err.getvalue(), "")
+AssertionError: "dashboard_lanes: meter-reset: KeyError('meter-reset')\n" != ''
+- dashboard_lanes: meter-reset: KeyError('meter-reset')
+
+
+======================================================================
+FAIL: test_rows_after_a_recorded_reset_are_not_regressions (__main__.QuotaCommandTest.test_rows_after_a_recorded_reset_are_not_regressions)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/721/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2615, in test_rows_after_a_recorded_reset_are_not_regressions
+    self.assertEqual([r["actual"] for r in budget], [80, 30, 57])
+AssertionError: Lists differ: [80, 30] != [80, 30, 57]
+
+Second list contains 1 additional elements.
+First extra element 2:
+57
+
+- [80, 30]
++ [80, 30, 57]
+?        ++++
+
+
+----------------------------------------------------------------------
+Ran 307 tests in 14.506s
+
+FAILED (failures=4)
+FAIL: //tools/agents:dashboard_lanes_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_test/test.log)
+.......................................................F.........................................................................................................................................................................................................................................................................................................................................................................................................................................
+======================================================================
+FAIL: test_a_recorded_reset_lets_the_pools_take_a_lower_reading (__main__.CollectPoolsTest.test_a_recorded_reset_lets_the_pools_take_a_lower_reading)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/sandbox/linux-sandbox/723/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 926, in test_a_recorded_reset_lets_the_pools_take_a_lower_reading
+    self.assertEqual(got["used_pct"], 0)
+AssertionError: 99 != 0
+
+----------------------------------------------------------------------
+Ran 481 tests in 4.625s
+
+FAILED (failures=1)
+FAIL: //tools/agents:dashboard_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_test/test.log)
+//tools/agents:dashboard_lanes_test                                      FAILED in 15.3s
+  /home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_test/test.log
+//tools/agents:dashboard_test                                            FAILED in 5.9s
+  /home/russ/.cache/bazel/_bazel_russ/5e0815baf351b3f9e1f462bb7f5dc609/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_test/test.log
+
+Executed 2 out of 2 tests: 2 fail locally.

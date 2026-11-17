@@ -299,6 +299,13 @@ Subcommands (all read the hook JSON from stdin, all exit 0):
   `clerk_queue.dispatched`. An empty queue prints nothing and changes nothing.
   The orchestrator pastes the brief into one `dcfs-mechanical` dispatch
   (effort low).
+- `meter-reset POOL BY WHY...`: records that POOL's meter was reset now,
+  by BY, for WHY, in `meter_resets.json` (F1057). A reset token zeroes a
+  week without moving its reset time, so the week check refuses the fall
+  as a misread; after a recorded reset it measures the fall only from the
+  readings since, on the quota.json path and the pools path alike. An
+  unreadable record excuses nothing and is named on stderr. Main or russ
+  runs it when a token is used.
 - `f-number allocate TEXT...`: takes the next free F number and prints it
   (`F<n>`). In use are the row ids of `docs/plan/followups/` on main (its
   file names, listed with `git ls-tree` in `DCFS_MAIN_REPO`), the `F<n>`
