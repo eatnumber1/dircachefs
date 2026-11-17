@@ -1,0 +1,9 @@
+command: grep -E 'distinct states found|^Finished in' bazel-testlogs/formal/foreman_inbox_test/test.log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-26
+exit: 0
+date: 2026-11-17T07:49:10-08:00
+---
+Progress(15) at 2026-11-17 15:48:01: 1,073 states generated (1,073 s/min), 563 distinct states found (563 ds/min), 177 states left on queue.
+Progress(56) at 2026-11-17 15:48:43: 97,344 states generated, 38,261 distinct states found, 0 states left on queue.
+97344 states generated, 38261 distinct states found, 0 states left on queue.
+Finished in 50s at (2026-11-17 15:48:46)

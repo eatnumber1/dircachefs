@@ -1,0 +1,8 @@
+command: grep -E 'distinct states found|^Finished in' bazel-testlogs/formal/admission_reservation_release_test/test.log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-26
+exit: 0
+date: 2026-11-17T07:49:10-08:00
+---
+Progress(22) at 2026-11-17 15:47:59: 3,909 states generated, 1,177 distinct states found, 0 states left on queue.
+3909 states generated, 1177 distinct states found, 0 states left on queue.
+Finished in 03s at (2026-11-17 15:47:59)

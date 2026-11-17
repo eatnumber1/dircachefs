@@ -25,7 +25,8 @@ How to read the evidence. Repository claims cite `path:symbol`. "Read" means
 I read the cited text; "inferred" marks a conclusion I drew and did not
 check by running anything. Machine-local files (the coordinators' drain logs
 under `~/.cache/dcfs/`, the local `~/.config/dcfs/pools.toml`) are not
-tracked; I quote them where I use them, read 2026-11-17.
+tracked; I cite them by path, with their figures in prose, where I use
+them, read 2026-11-17.
 
 ## Summary
 
@@ -298,9 +299,9 @@ much headroom does not carry to the real one (read: `Counted` in
 `admission_reservation_release.tla`, `Held` in
 `admission_quota_planning.tla`).
 
-**Cost.** Small. From this lane's test logs (cached results of the current
-tree's inputs; "Measured" below): `admission_reservation_release_test`
-1,177 distinct states, its `_paused` cell 115, `admission_quota_planning_test`
+**Cost.** Small. `admission_reservation_release_test` has 1,177 distinct
+states in 3 s (captured, "Measured and inferred" below); from a local run,
+not committed: its `_paused` cell 115, `admission_quota_planning_test`
 159, `admission_test` 108, `admission_reservation_ledger_test` 146,
 `admission_meter_coverage_test` 1,600, each in seconds. A product of all of
 them would be pointless; the proposal is one new module over
@@ -315,12 +316,11 @@ thousands to tens of thousands of states).
 
 Properties to check there: (a) a quota-control coordinator's turn that fits
 the physical meter is admitted (F1030's intent); (b) an exemption is
-monotone: the exempt path admits every turn the ordinary path admits (fails
-outside the ramp when `pool_target` > `OUTAGE_CEILING`; it is also a pure
-predicate, so a
-unit test of `admit` over the targets is a cheaper first check); (c)
-`FitTurnAdmitted` with every term present; (d) `CeilingSafe` against the
-physical cap.
+monotone: the exempt path admits every turn the ordinary path admits
+(fails outside the ramp when `pool_target` > `OUTAGE_CEILING`; it is also
+a pure predicate, so a unit test of `admit` over the targets is a cheaper
+first check); (c) `FitTurnAdmitted` with every term present; (d)
+`CeilingSafe` against the physical cap.
 
 **Verdict: combine.** Owner: Erlang (admission and the planner, F1030's
 owner). It is the model-first step F1030 asks for.
@@ -364,7 +364,7 @@ stronger than what admission guarantees. Their liveness properties are
 conditional on an unstated premise.
 
 **Cost and alternative.** No product of `foreman_inbox` (38,261 distinct
-states without crashes, about a minute, measured below; 176,910 with one
+states without crashes in 50 s, captured below; 176,910 with one
 crash, `formal/README-foreman-inbox.md`) with admission is needed. State
 the contract instead: admission guarantees, for the turns of a named class
 (F1030's quota-control duties), "a waiting turn that fits the physical
@@ -454,8 +454,8 @@ not checked).
 
 **Cost.** The base is `MC_interrupt_borndirty.cfg`, which has the
 born-dirty requests and interrupts and no crash: 14,114 distinct states
-(`formal/README.md:configurations`, and this lane's log of
-`interrupt_borndirty_test` of 2026-11-04, 10 s). The "about four" of that
+(`formal/README.md:configurations`, and `interrupt_borndirty_test` in
+9 s on this tree, captured below). The "about four" of that
 README section is what step 22.5's arrival (`InterruptArrives`, at any step
 of a request in flight) added to the interrupt configurations, not the
 cost of interrupts in general. A crash multiplies the states by an amount
@@ -492,9 +492,10 @@ one land; not examined for several.
 
 **Cost.** `gate_order` is two units and three claims; making `Land` a set
 of two is a constant change plus a quantifier (inferred: small). No product
-with `land_lock` (68,846 distinct states; `gate_order_test` 165; both
-measured below) is needed: `land_lock` supplies "at most N lands in presubmit
-at once" as the environment.
+with `land_lock` (68,846 distinct states in 16 s, captured below;
+`gate_order_test` 165, from a local run, not committed) is needed:
+`land_lock` supplies "at most N lands in presubmit at once" as the
+environment.
 
 **Verdict: interface check**: extend `gate_order` to a set of lands and
 decide, with the result, whether a bound on non-land waits is wanted.
@@ -633,24 +634,51 @@ check it.
 
 ## Measured and inferred
 
-Measured: TLC distinct-state counts from this lane's `bazel-testlogs`,
-for the tests I ran through
-`python3 -I tools/agents/bazel_gate.py bazel test` on this tree, which
-Bazel answered from cache (the logs are of 2026-11-16 21:36 to 21:52, same
-inputs): `admission_reservation_release_test`
-1,177; `admission_reservation_release_paused_test` 115;
+Measured, with captures: the four cells whose counts the cost paragraphs
+lean on, run again on this tree with `--nocache_test_results`. Bazel ran
+all four (none cached):
+
+```capture=docs/plan/notes/formal-composition-sweep-2026-11-17/captures/tlc-counts.log
+Executed 4 out of 4 tests: 4 tests pass.
+```
+
+and their test logs give the counts and times:
+
+```capture=docs/plan/notes/formal-composition-sweep-2026-11-17/captures/admission_reservation_release_test.log
+3909 states generated, 1177 distinct states found, 0 states left on queue.
+Finished in 03s at (2026-11-17 15:47:59)
+```
+
+```capture=docs/plan/notes/formal-composition-sweep-2026-11-17/captures/foreman_inbox_test.log
+97344 states generated, 38261 distinct states found, 0 states left on queue.
+Finished in 50s at (2026-11-17 15:48:46)
+```
+
+```capture=docs/plan/notes/formal-composition-sweep-2026-11-17/captures/land_lock_test.log
+132368 states generated, 68846 distinct states found, 0 states left on queue.
+Finished in 16s at (2026-11-17 15:48:17)
+```
+
+```capture=docs/plan/notes/formal-composition-sweep-2026-11-17/captures/interrupt_borndirty_test.log
+37774 states generated, 14114 distinct states found, 0 states left on queue.
+Finished in 09s at (2026-11-17 15:48:27)
+```
+
+Measured, from a local run, not committed: the other counts, from this
+lane's `bazel-testlogs` for tests I ran through the gate on this tree,
+which Bazel answered from cache (logs of 2026-11-16 21:36 to 21:52, same
+inputs): `admission_reservation_release_paused_test` 115;
 `admission_quota_planning_test` 159; `admission_test` 108;
 `admission_reservation_ledger_test` 146; `admission_meter_coverage_test`
-1,600; `durability_test` 764; `foreman_inbox_test` 38,261 (63 s);
-`admission_chain_reference_test` 22,829 (21 s);
-`admission_quota_reference_test` 23; `admission_dependency_reference_test`
-9; `admission_service_test` 17; `admission_pool_service_test` 8;
-`admission_pick_loss_test` 11; `gate_order_test` 165; `land_lock_test`
-68,846 (14 s); `allocator_test` 432; `liveness_scan_test` 10,631. Older
-logs in the lane, of earlier trees and so only indicative: `gate_test`
-775,712 (2026-11-01), `foreman_test`
-202,008 (2026-11-03), `small_test` 1,942,244 (2026-11-04). The refusal
-counts in the drain logs are my counts of their lines.
+1,600; `durability_test` 764; `admission_chain_reference_test` 22,829
+(21 s); `admission_quota_reference_test` 23;
+`admission_dependency_reference_test` 9; `admission_service_test` 17;
+`admission_pool_service_test` 8; `admission_pick_loss_test` 11;
+`gate_order_test` 165; `allocator_test` 432; `liveness_scan_test` 10,631.
+Older logs in the lane, of earlier trees and so only indicative, also not
+committed: `gate_test` 775,712 (2026-11-01), `foreman_test` 202,008
+(2026-11-03), `small_test` 1,942,244 (2026-11-04). The refusal counts in
+the drain logs are my counts of their lines.
 
 Read, not run: every cited symbol and README section; the code paths of
 `admission.py`, `foreman_session.py`, `liveness_scan.py`,

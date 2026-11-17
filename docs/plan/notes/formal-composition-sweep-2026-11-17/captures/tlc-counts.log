@@ -1,0 +1,8 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //formal:admission_reservation_release_test //formal:foreman_inbox_test //formal:land_lock_test //formal:interrupt_borndirty_test --nocache_test_results --test_output=all
+cwd: /home/russ/Sources/dircachefs/lanes/lane-26
+exit: 0
+date: 2026-11-17T07:48:46-08:00
+---
+
+Executed 4 out of 4 tests: 4 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

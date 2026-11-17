@@ -1,0 +1,9 @@
+command: grep -E 'distinct states found|^Finished in' bazel-testlogs/formal/land_lock_test/test.log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-26
+exit: 0
+date: 2026-11-17T07:49:10-08:00
+---
+Progress(13) at 2026-11-17 15:48:05: 14,887 states generated (14,887 s/min), 6,690 distinct states found (6,690 ds/min), 2,480 states left on queue.
+Progress(27) at 2026-11-17 15:48:16: 132,368 states generated, 68,846 distinct states found, 0 states left on queue.
+132368 states generated, 68846 distinct states found, 0 states left on queue.
+Finished in 16s at (2026-11-17 15:48:17)

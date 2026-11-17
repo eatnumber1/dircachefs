@@ -1,0 +1,8 @@
+command: grep -E 'distinct states found|^Finished in' bazel-testlogs/formal/interrupt_borndirty_test/test.log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-26
+exit: 0
+date: 2026-11-17T07:49:10-08:00
+---
+Progress(15) at 2026-11-17 15:48:22: 10,390 states generated (10,390 s/min), 4,644 distinct states found (4,644 ds/min), 1,088 states left on queue.
+37774 states generated, 14114 distinct states found, 0 states left on queue.
+Finished in 09s at (2026-11-17 15:48:27)
