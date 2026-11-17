@@ -2758,6 +2758,5 @@ class ShippedExclusionsTest(unittest.TestCase):
         self.assertTrue(all(reason.strip() for reason in excluded.values()))
 
 
-
 if __name__ == "__main__":
     unittest.main()
