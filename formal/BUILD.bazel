@@ -1711,7 +1711,7 @@ CRASH_LIMITATIONS = {
 ]
 
 # What a syncfs that succeeds and persists nothing leaves to the caller
-# (limitations/idle_journal_abort.tla, D3): an ext4 journal that aborted while
+# (limitations/idle_journal_abort.tla): an ext4 journal that aborted while
 # idle, which the sync point cannot see.
 tlc_test(
     name = "limitation_idle_journal_abort_test",

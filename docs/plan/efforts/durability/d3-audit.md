@@ -78,8 +78,9 @@ nothing (`SyncBarrier <- AbortedSyncfs`). TLC finds `CrashSafe` violated with a
 counterexample nine states long (a host TLC run, 2026-11-16; the configuration
 explores 137 states in all): create f, a sync point, then a power loss that
 keeps the cleared dirty set and loses the create. It is a limitation, not a
-known bug: the sync point has no signal to act on, which is what the guest run
-checks.
+known bug: by reading, the sync point has no signal to act on (whether
+`sync_blockdev`, the writeback error or the root's fsync reports the abort is
+item 2 below).
 
 ## What a guest run has to settle
 

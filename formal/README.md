@@ -742,7 +742,8 @@ with them is dirty, and recovery forgets D. `CrashSafe` holds under every
 regime and either value of the switch (`MC_crash_ext4.cfg`,
 `MC_crash_metaprefix.cfg`), and no regime exposes a reply or a cleared
 dirty row that depends on an ordering the backing filesystem does not
-promise. It does depend on the barrier being `syncfs`:
+promise. It does depend on the barrier being `syncfs`, and on that `syncfs`
+persisting (`limitations/idle_journal_abort`):
 `known_bugs/sync_by_file_fsync` clears the dirty set after a file's fsync
 alone, under `"ext4"`, and violates `CrashSafe` (the create of the file
 may still be lost while the database, no longer dirty, records it). Under
@@ -925,7 +926,9 @@ dcfs besides. One that does not is a [limitation](#known-bugs-the-models-own-tes
 non-guarantee (`no_stronger/`, step 25.28b; [Changing the
 model](#changing-the-model)) when the outcome is one the regime allows
 after an fsync: dcfs is no stronger than the backing filesystem there.
-Either test expects the counterexample.
+Either test expects the counterexample. The last row is not a litmus test:
+it is dcfs's own sync point over a `syncfs` that persists nothing
+(`limitations/idle_journal_abort.tla`, `CrashSafe`).
 
 | Test | Program | Surprising outcome | Regime | Barrier | Expected |
 |---|---|---|---|---|---|
@@ -939,7 +942,7 @@ Either test expects the counterexample.
 | `MC_litmus_fsync_dir_ext4`, `_metaprefix` | create f, write f, FSYNCDIR (step 11.2's directory fsync) | the fsync returned and f is absent | ext4, metaprefix, switch FALSE | D's fsync | holds: D's updates are ordered before D's fsync |
 | `no_stronger/ext4_fsync_dir_loses_data`, `metaprefix_fsync_dir_loses_data` | same | the fsync returned and f is there, empty | ext4, metaprefix, switch FALSE | D's fsync | `LitmusOK` violated |
 | `MC_litmus_fsync_dir_files_ext4` | same | the fsync returned and f is absent or empty | ext4, switch TRUE | D's fsync | holds |
-| `limitations/idle_journal_abort` (`limitation_idle_journal_abort_test`, small; 137 states) | create f; a sync point; power loss | the sync point's `syncfs` returned and cleared the dirty set, yet the create is lost | ext4 | a `syncfs` that persists nothing (`SyncBarrier <- AbortedSyncfs`) | `CrashSafe` violated: the case is an ext4 whose journal aborted while idle and no journal handle started since. In Linux v6.18, a journal's own abort sets no emergency state until the next handle starts (`ext4_journal_check_start`), and `ext4_sync_fs` looks at that state; taking every `syncfs` so over-approximates, soundly for a limitation. By reading, the sync point has no signal to act on; whether `sync_blockdev`, the writeback error or the root's fsync reports the abort is open (d3-audit.md, item 2) |
+| `limitations/idle_journal_abort` (`limitation_idle_journal_abort_test`, small; 137 states, host TLC, 2026-11-16) | create f; a sync point; power loss | the sync point's `syncfs` returned and cleared the dirty set, yet the create is lost | ext4 | a `syncfs` that persists nothing (`SyncBarrier <- AbortedSyncfs`) | `CrashSafe` violated: the case is an ext4 whose journal aborted while idle and no journal handle started since. In Linux v6.18, a journal's own abort sets no emergency state until the next handle starts (`ext4_journal_check_start`), and `ext4_sync_fs` looks at that state; taking every `syncfs` so over-approximates, soundly for a limitation. By reading, the sync point has no signal to act on; whether `sync_blockdev`, the writeback error or the root's fsync reports the abort is open (d3-audit.md, item 2) |
 
 So through dcfs: an fsync (of a file or of a directory) gives the caller
 exactly what the backing filesystem's own fsync gives (step 25.28b: dcfs
