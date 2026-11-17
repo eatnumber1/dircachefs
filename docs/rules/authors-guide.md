@@ -33,6 +33,8 @@ text on one page is [docs/style.md](/docs/style.md).
 - [FUSE op keeps backing
   contract](/docs/rules/design/fuse-op-keeps-backing-contract.md)
 - [Most useful result](/docs/rules/design/most-useful-result.md)
+- [An error is worse than a cache
+  miss](/docs/rules/design/error-worse-than-miss.md)
 
 ## Bounded memory
 

@@ -245,6 +245,16 @@ it can be measured (`docs/style.md` 1.12).
   entries added or removed during the listing may or may not appear, as on
   the backing.) A read interrupted after some bytes returns them. The same
   test applies to any choice the backing's contract leaves open.
+- **An error is worse for a caller than a cache miss.** When dcfs cannot
+  cache what the backing filesystem reported (a value it cannot store, or a
+  refresh it cannot record), it serves the backing's answer uncached: it
+  commits nothing, gives an attribute timeout of 0 and logs a warning. It
+  fails a request only where the backing failed it, or where dcfs has no
+  correct answer to give. russ, 2026-11-17, ruling on one such case: "Log a
+  warning and return the raw value uncached", and then: "I'd like to
+  generalize that ruling I just made into something that can get added to
+  our philosophy rules. The reason I ruled that way is because errors are
+  more harmful to callers than non-caching."
 
 ### Bounded memory
 
