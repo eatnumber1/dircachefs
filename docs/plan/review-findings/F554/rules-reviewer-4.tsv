@@ -1,0 +1,1 @@
+2026-11-17	F554	4	rules-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/process/rules-review.md	docs/rules/style/cite-by-symbol.md	item 2 sat under Main's 2026-11-01 decision but carried two later clauses (a kernel citation has no line; QEMU vX.Y after a QEMU line citation); labelled as later additions with their sources	no	fixed e94112f9a
