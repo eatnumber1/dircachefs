@@ -179,7 +179,7 @@ def deliver(kind, target, message, run, send_timeout=SEND_TIMEOUT):
         rc, out = run(
             ["claude", "-p", "--model", "haiku",
              "--allowedTools=ListAgents,SendMessage"],
-            claude_prompt(target, message), send_timeout)
+            claude_prompt(target, message), timeout=send_timeout)
         if rc == 0 and SENT in out.splitlines():
             return None
         return (f"claude-code send to {target!r} gave no {SENT} "
