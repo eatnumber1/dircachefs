@@ -329,18 +329,21 @@ RecoverForgetting(d, forget) ==
 
 \* The dirty set itself stays until a sync point (step 12.6b): the crashed
 \* run's backing changes may not be durable yet, and the start still has to
-\* probe its rows.
-Recover ==
+\* probe its rows. (RecoverWith(More) also applies More to what it
+\* commits: spinup.tla's other recovery, which forgets every access time
+\* after an unclean shutdown.)
+RecoverWith(More(_)) ==
     /\ mode = "recover"
     /\ \E forget \in SUBSET PresentNames(RecoverDirty(dbCur)) :
-         Commit([RecoverForgetting(dbCur, forget)
-                    EXCEPT !.dirty = dbCur.dirty, !.fDirty = dbCur.fDirty,
-                           !.fWritten = dbCur.fWritten,
-                           !.edirty = dbCur.edirty],
+         Commit(More([RecoverForgetting(dbCur, forget)
+                         EXCEPT !.dirty = dbCur.dirty, !.fDirty = dbCur.fDirty,
+                                !.fWritten = dbCur.fWritten,
+                                !.edirty = dbCur.edirty]),
                 FALSE)
     /\ mode' = "start"
     /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge, fm, running,
                    ps, servedWrong, stamp, muts, crashes>>
+Recover == RecoverWith(LAMBDA d : d)
 
 \* StartRun's last transaction, kSync: clean_shutdown = 0 (and the boot id).
 \* Then backing::Startup's probe (ProbesDone).
@@ -457,21 +460,26 @@ StopFlag ==
 -----------------------------------------------------------------------------
 (* The specification. *)
 
-Init ==
+\* A new database: nothing cached (F's row, if F exists, with nothing
+\* known of it). (An operator of the backing filesystem's first state b, so
+\* that spinup.tla's InitWith can start from a cache filled from it.)
+NewDB(b) ==
+    [dent |-> [n \in Names |-> NoRow], complete |-> FALSE,
+     epoch |-> 0, attrValid |-> FALSE, attr |-> 0, dirty |-> FALSE,
+     clean |-> FALSE, fRow |-> FInitExists, fDent |-> "unknown",
+     fValid |-> FALSE, fAttr |-> 0, fDirty |-> "no",
+     fWritten |-> FALSE,
+     eattrValid |-> FALSE, eattr |-> 0, edirty |-> FALSE]
+
+\* The first state, with the database DB(b) for the backing filesystem's b.
+InitWith(DB(_)) ==
     /\ \E present \in InitPresent :
          bCur = [names |-> [n \in Names |-> IF n \in present THEN InitObj(n)
                                             ELSE NoObj],
                  ver |-> 0, ever |-> 0, f |-> 0, fs |-> 0, fn |-> FInitExists,
                  fw |-> 0, data |-> InitData]
     /\ bSeq = <<bCur>>
-    \* A new database: nothing cached (F's row, if F exists, with nothing
-    \* known of it).
-    /\ dbCur = [dent |-> [n \in Names |-> NoRow], complete |-> FALSE,
-                epoch |-> 0, attrValid |-> FALSE, attr |-> 0, dirty |-> FALSE,
-                clean |-> FALSE, fRow |-> FInitExists, fDent |-> "unknown",
-                fValid |-> FALSE, fAttr |-> 0, fDirty |-> "no",
-                fWritten |-> FALSE,
-                eattrValid |-> FALSE, eattr |-> 0, edirty |-> FALSE]
+    /\ dbCur = DB(bCur)
     /\ dbOpts = {dbCur}
     /\ mode = "up"
     /\ seq = 0 /\ inflight = 0 /\ eseq = 0 /\ durableD = FALSE
@@ -481,6 +489,8 @@ Init ==
     /\ fm = NoF
     /\ stamp = NumNames + 1 /\ muts = 0 /\ crashes = 0
     /\ ge = NoE
+
+Init == InitWith(NewDB)
 
 \* A crash while serving, during startup recovery (Restart's steps up to
 \* StartRun), or during a clean shutdown: Crash, split only so that TLC's

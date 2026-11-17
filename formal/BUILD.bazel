@@ -1532,6 +1532,73 @@ ATIME_LIMITATIONS = {
     for limitation, violation in ATIME_LIMITATIONS.items()
 ]
 
+# Step 25.28g: the backing disk's spin-ups (spinup.tla; README.md,
+# "Spin-ups").
+SPINUP = MODEL + ["spinup.tla"]
+
+# What holds: each configuration's property (MC_spinup_<name>.cfg).
+[
+    tlc_test(
+        name = "spinup_%s_test" % config,
+        resources = tlc_class("spinup_%s_test" % config),
+        size = "small",
+        timeout = "moderate",
+        config = "MC_spinup_%s.cfg" % config,
+        spec = "spinup.tla",
+        srcs = MODEL,
+    )
+    for config in [
+        "meta",  # 3a: cached metadata requests under noatime
+        "dir",  # 3c: one spin-up per directory under noatime
+        "recovery",  # 3d: the reads after a power loss
+    ]
+]
+
+# What the spin-ups are not (limitations/spinup_limits.tla).
+SPINUP_LIMITATIONS = {
+    "spinup_strictatime_writeback": "Invariant NoWritebackSpinup is violated",
+    "spinup_relatime_writeback": "Invariant NoWritebackSpinup is violated",
+    "spinup_noatime_open_sync": "Invariant NoBarrierSpinup is violated",
+    "spinup_shutdown": "Invariant NoBarrierSpinup is violated",
+    "spinup_dir_relatime": "Invariant DirSpinOnce is violated",
+}
+
+[
+    tlc_test(
+        name = "limitation_%s_test" % limitation,
+        resources = tlc_class("limitation_%s_test" % limitation),
+        size = "small",
+        timeout = "short",
+        config = "limitations/%s.cfg" % limitation,
+        expect_violation = violation,
+        spec = "limitations/spinup_limits.tla",
+        srcs = SPINUP,
+    )
+    for limitation, violation in SPINUP_LIMITATIONS.items()
+]
+
+# Not the code: what the spin-up properties catch.
+SPINUP_KNOWN_BUGS = {
+    "spinup_getattr_reads_backing": "Invariant NoSpinup is violated",
+    "spinup_sync_without_due": "Invariant NoSpinup is violated",
+    "spinup_readdir_repopulates": "Invariant DirSpinOnce is violated",
+    "spinup_recover_forgets_clean": "Invariant RecoverySpinBound is violated",
+}
+
+[
+    tlc_test(
+        name = "known_bug_%s_test" % bug,
+        resources = tlc_class("known_bug_%s_test" % bug),
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/%s.cfg" % bug,
+        expect_violation = violation,
+        spec = "known_bugs/%s.tla" % bug,
+        srcs = SPINUP,
+    )
+    for bug, violation in SPINUP_KNOWN_BUGS.items()
+]
+
 # Step 23.8: a record of an open file's attributes by a refresh that does not
 # touch its guard. Its counterexample needs three slots (a sync point, a
 # getattr's refresh and an open in flight together) and a crash: 634,354

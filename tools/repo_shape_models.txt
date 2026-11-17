@@ -138,6 +138,11 @@ dcfs_durability | dcfs | formal/durability.tla | -
 gap: dcfs_durability | formal/durability.tla models the cache's durability lag with a discrete clock and has no *Trace.tla; checked by TLC against the bug variants and the limitation configurations
 dcfs_instance | dcfs | formal/instance.tla | -
 gap: dcfs_instance | formal/instance.tla models daemon shutdown, start and the umount helper and has no *Trace.tla; checked by TLC against the bug and candidate variants
+# The backing disk's spin-ups (step 25.28g): formal/spinup.tla EXTENDS MC and
+# adds the device, the kernel's page cache and its writeback, actions that no
+# code of dcfs/ performs or traces (they are the kernel's and the drive's).
+dcfs_spinup | dcfs | formal/spinup.tla | -
+gap: dcfs_spinup | formal/spinup.tla adds the device's idle timeout, the kernel's evictions, writeback and page-cache reads, which happen in the kernel and the drive and which dcfs emits no event for, so no *Trace.tla can replay them; checked by TLC against four known bugs and five limitation witnesses
 
 # The flight recorder's capture channel (the guest reader, the console, the host
 # file and the host's end of the guest). formal/flight_recorder.tla is the first

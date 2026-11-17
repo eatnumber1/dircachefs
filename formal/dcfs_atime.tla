@@ -79,9 +79,12 @@ FReply(p, r) == Reply(p, r, Rep(IF r.eff = None THEN "ok" ELSE r.eff, {}))
 \* (GuardTouch::kNone: a sync point keeps an open file's row anyway). The
 \* reopen by handle is no step of its own here (nothing reads its result).
 \* OpenMark is that mark; known_bugs/atime_open_not_dirty overrides it.
-OpenMark ==
+\* (OpenMarkCode, HeldFillMarkCode and FillFCode are the code's, apart so
+\* that spinup.tla can choose between them and another design.)
+OpenMarkCode ==
     /\ Commit([dbCur EXCEPT !.fDirty = AtimeDirty(dbCur)], FALSE)
     /\ fm' = [fm EXCEPT !.opens = @ + 1, !.held = @ + 1]
+OpenMark == OpenMarkCode
 FOpen(p, r) ==
     /\ IF fm.held = 0
        THEN OpenMark
@@ -105,11 +108,12 @@ FRead ==
 \* must not record what it read before the reads seen here). `held` is
 \* what the step does to fm.held (a release ends a hold). HeldFillMark is
 \* the record; known_bugs/atime_held_fill_not_dirty overrides it.
-HeldFillMark(r, ok) ==
+HeldFillMarkCode(r, ok) ==
     /\ Commit([dbCur EXCEPT !.fValid = ok,
                             !.fAttr = IF ok THEN r.rdVer ELSE 0,
                             !.fDirty = AtimeDirty(dbCur)], FALSE)
     /\ fm' = [fm EXCEPT !.held = @ - r.frel, !.seq = @ + 1, !.lost = FALSE]
+HeldFillMark(r, ok) == HeldFillMarkCode(r, ok)
 HeldFill(r) ==
     IF dbCur.fValid /\ dbCur.fAttr = r.rdVer
     THEN UnchangedDB /\ fm' = [fm EXCEPT !.held = @ - r.frel]
@@ -118,7 +122,7 @@ HeldFill(r) ==
 \* backing::FillAttrs of F (a refresh by handle): if CanFill(F), the
 \* attributes; if F is held then (Context::open_files), also the row dirty,
 \* atime only, and F's guard advanced (cache::UpdateAttr's MarkIfOpen).
-FillF(r) ==
+FillFCode(r) ==
     IF CanFillF(r.fsnap)
     THEN /\ Commit([dbCur EXCEPT !.fValid = TRUE, !.fAttr = r.rdVer,
                                  !.fDirty = IF fm.held > 0
@@ -127,6 +131,7 @@ FillF(r) ==
          /\ fm' = [fm EXCEPT !.seq = IF fm.held > 0 THEN @ + 1 ELSE @,
                              !.lost = FALSE]
     ELSE UnchangedDB /\ UNCHANGED fm
+FillF(r) == FillFCode(r)
 
 \* A statx of F (the label says for which step): the stamp, and F's
 \* snapshot (taken in the same step: see the abstractions).

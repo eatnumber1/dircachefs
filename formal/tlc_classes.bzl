@@ -149,6 +149,10 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_reval_recheck_if_changed_test": "small",  # 23,551
     "known_bug_reval_write_fd_last_writer_test": "small",  # 46,077
     "known_bug_reval_write_fd_never_dropped_test": "small",  # 4,352
+    "known_bug_spinup_getattr_reads_backing_test": "small",  # 5
+    "known_bug_spinup_readdir_repopulates_test": "small",  # 163
+    "known_bug_spinup_recover_forgets_clean_test": "small",  # 253
+    "known_bug_spinup_sync_without_due_test": "small",  # 3
     "known_bug_sync_aged_clears_young_test": "small",  # 1,259
     "known_bug_sync_clears_before_return_test": "small",  # 106
     "known_bug_sync_born_row_on_file_fsync_dir_failed_test": "small",  # 100
@@ -185,6 +189,11 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "limitation_out_of_band_casefold_test": "small",  # 3,635
     "limitation_out_of_band_mode_test": "small",  # 7,373
     "limitation_out_of_band_stale_test": "small",  # 22,303
+    "limitation_spinup_dir_relatime_test": "small",  # 19
+    "limitation_spinup_noatime_open_sync_test": "small",  # 14
+    "limitation_spinup_relatime_writeback_test": "small",  # 20
+    "limitation_spinup_shutdown_test": "small",  # 5
+    "limitation_spinup_strictatime_writeback_test": "small",  # 20
     "litmus_create_seq_test": "small",  # 1,782
     "litmus_fsync_dir_ext4_test": "small",  # 1,073
     "litmus_fsync_dir_files_ext4_test": "small",  # 1,037
@@ -235,6 +244,9 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "premise_tristate_absent_from_complete_test": "small",  # 945
     "premise_tristate_e_test": "small",  # 7,320
     "premise_writes_use_a_writable_fd_test": "small",  # 4,358
+    "spinup_dir_test": "small",  # 70
+    "spinup_meta_test": "small",  # 2
+    "spinup_recovery_test": "small",  # 24,855
     "sync_btrfs_c_aged_atime_test": "small",  # 32,684
     "sync_btrfs_c_aged_atime_window_test": "small",  # 460
     "sync_btrfs_c_aged_free_test": "small",  # 9,411
