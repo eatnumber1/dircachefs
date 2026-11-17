@@ -1992,6 +1992,8 @@ class CommentRulesTest(unittest.TestCase):
             "docs/plan/audits/a.md": "fs/ext4/namei.c:12\n",
             "docs/plan/review-fixes.md": "fs/ext4/namei.c:12\n",
             "docs/plan/notes/x-report.md": "fs/ext4/namei.c:12\n",
+            "docs/plan/notes/x-audit.md": "fs/ext4/namei.c:12\n",
+            "docs/plan/notes/p/runs/r1.md": "fs/ext4/namei.c:12\n",
             "docs/plan/notes/p/26.46-review-opus.md": "fs/ext4/namei.c:12\n",
         }))
 
