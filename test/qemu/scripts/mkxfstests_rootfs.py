@@ -44,6 +44,13 @@ usage: mkxfstests_rootfs.py --out IMAGE --size 512M --mke2fs PROG
            --mke2fs-conf FILE --busybox FILE --strerror FILE
            --alpine FILE... --xfstests FILE... --helpers FILE...
            [--list FILE...]
+
+A second mode, `--image sqlite`, assembles the SQLite guest's root file system
+instead (see "The SQLite image" below); the default is `--image xfstests`:
+
+usage: mkxfstests_rootfs.py --image sqlite --out IMAGE --size SIZE
+           --mke2fs PROG --mke2fs-conf FILE --busybox FILE
+           --testfixture FILE --tcl-library FILE... --tests FILE...
 """
 
 import argparse
@@ -200,18 +207,25 @@ def stage_xfstests(root, files, helpers):
                 os.chmod(os.path.join(directory, name), 0o755)
 
 
-def stage_etc(root):
+def stage_etc(root, hostname, users):
+    """Writes root/etc: passwd and group, hostname, hosts and mtab.
+
+    Args:
+      root: the directory the image is built from.
+      hostname: the guest's host name.
+      users: (name, uid, gid, home) of each user and group; root is first.
+    """
     etc = os.path.join(root, 'etc')
     os.makedirs(etc, exist_ok=True)
     with open(os.path.join(etc, 'passwd'), 'w') as f:
-        for name, uid, gid, home in PASSWD:
+        for name, uid, gid, home in users:
             f.write('%s:x:%d:%d::%s:/bin/sh\n' % (name, uid, gid, home))
     with open(os.path.join(etc, 'group'), 'w') as f:
-        for name, _, gid, _ in PASSWD:
+        for name, _, gid, _ in users:
             f.write('%s:x:%d:\n' % ('wheel' if name == 'root' else name, gid))
         f.write('root:x:0:\n')
     with open(os.path.join(etc, 'hostname'), 'w') as f:
-        f.write('dcfs-xfstests\n')
+        f.write(hostname + '\n')
     with open(os.path.join(etc, 'hosts'), 'w') as f:
         f.write('127.0.0.1 localhost\n::1 localhost\n')
     _symlink(root, 'etc/mtab', '/proc/self/mounts')
@@ -378,38 +392,66 @@ def stage_lists(root, files):
         _put(root, 'xfstests/dcfs/' + os.path.basename(path), path, 0o644)
 
 
-def build(args):
+def _write_image(work, root, args, mount_points, label, uuid, hash_seed):
+    """Makes the mount points, fixes the modes and has mke2fs write the image.
+
+    Args:
+      work: a scratch directory that holds the image until it is copied.
+      root: the staged directory the image is built from.
+      args: the parsed command line (--size, --mke2fs, --mke2fs-conf, --out).
+      mount_points: the directories to create under root.
+      label: the ext4 label.
+      uuid: the file system's UUID.
+      hash_seed: the directory hash seed, a UUID.
+
+    Raises:
+      subprocess.CalledProcessError: mke2fs failed.
+      OSError: a file cannot be read or written.
+    """
+    # The clock, UUID, hash seed and label are fixed so that the same inputs
+    # give the same image bytes. SOURCE_DATE_EPOCH is the reproducible-builds
+    # convention for a build's timestamp
+    # (https://reproducible-builds.org/specs/source-date-epoch/);
+    # E2FSPROGS_FAKE_TIME is e2fsprogs' own clock override, used the same way
+    # in `build` of third_party/debian/scripts/mkrootfs.py (its behaviour is
+    # from that use, not from a man page: mke2fs(8) documents neither variable).
+    # MKE2FS_CONFIG names the config file (mke2fs(8), "ENVIRONMENT").
     env = dict(os.environ, MKE2FS_CONFIG=os.path.abspath(args.mke2fs_conf),
                SOURCE_DATE_EPOCH='1791275242',
                E2FSPROGS_FAKE_TIME='1791275242')
+    for rel in mount_points:
+        os.makedirs(os.path.join(root, rel), exist_ok=True)
+    for directory, dirs, _ in os.walk(root):
+        for d in dirs:
+            full = os.path.join(directory, d)
+            if not os.path.islink(full):
+                os.chmod(full, 0o755)
+    os.chmod(os.path.join(root, 'tmp'), 0o1777)
+    image = os.path.join(work, 'rootfs.ext4')
+    with open(image, 'wb') as f:
+        f.truncate(_size(args.size))
+    subprocess.run([
+        args.mke2fs, '-q', '-t', 'ext4', '-L', label, '-U', uuid, '-E',
+        'hash_seed=%s,root_owner=0:0' % hash_seed, '-O', '^has_journal', '-d',
+        root, '-F', image
+    ], env=env, check=True)
+    _sparse_copy(image, args.out)
+
+
+def build(args):
     with tempfile.TemporaryDirectory() as work:
         root = os.path.join(work, 'root')
         os.mkdir(root)
         stage_alpine(root, args.alpine)
         stage_busybox(root, args.busybox)
         stage_xfstests(root, args.xfstests, args.helpers)
-        stage_etc(root)
+        stage_etc(root, 'dcfs-xfstests', PASSWD)
         stage_lists(root, args.list)
         stage_wrappers(root)
         stage_strerror(root, args.strerror)
-        for rel in MOUNT_POINTS:
-            os.makedirs(os.path.join(root, rel), exist_ok=True)
-        for directory, dirs, _ in os.walk(root):
-            for d in dirs:
-                full = os.path.join(directory, d)
-                if not os.path.islink(full):
-                    os.chmod(full, 0o755)
-        os.chmod(os.path.join(root, 'tmp'), 0o1777)
-        image = os.path.join(work, 'rootfs.ext4')
-        with open(image, 'wb') as f:
-            f.truncate(_size(args.size))
-        subprocess.run([
-            args.mke2fs, '-q', '-t', 'ext4', '-L', 'dcfs-xfstests', '-U',
-            '6dcf5000-0000-4000-8000-000000000003', '-E',
-            'hash_seed=6dcf5000-0000-4000-8000-000000000004,root_owner=0:0',
-            '-O', '^has_journal', '-d', root, '-F', image
-        ], env=env, check=True)
-        _sparse_copy(image, args.out)
+        _write_image(work, root, args, MOUNT_POINTS, 'dcfs-xfstests',
+                     '6dcf5000-0000-4000-8000-000000000003',
+                     '6dcf5000-0000-4000-8000-000000000004')
 
 
 def _sparse_copy(source, dest):
@@ -439,21 +481,132 @@ def _size(text):
     return int(text)
 
 
+# ---- The SQLite image ------------------------------------------------------
+#
+# See docs/plan/notes/sqlite-testfixture-design-2026-10-31.md, "The production
+# path, end to end". The guest mounts the image as its root and runs SQLite's
+# Tcl test scripts with `/sqlite/testfixture` natively and through dcfs while
+# the working directory is the scratch directory under test. What is staged
+# is in build_sqlite, the stage_* helpers it calls, and SQLITE_MOUNT_POINTS.
+#
+# No mount or umount wrapper: testfixture never mounts, and the guest test
+# mounts and unmounts dcfs itself. The busybox umount of this image ignores -c
+# and never runs umount.fuse.dcfs, so the xfstests wrapper would not wait for
+# the daemon here.
+
+# Every input path of an http_archive's file contains the repository's
+# canonical name, here `+http_archive+NAME` for the MODULE.bazel
+# `http_archive(name = "NAME")`; the text after the mark is the file's path
+# inside the archive. Bazel's docs (https://bazel.build/external/module,
+# "Repository names and strict deps") define canonical names but say their
+# format is not an API; this one is what the paths show under the Bazel 9.2.0
+# of this repository, so a Bazel upgrade that changes it makes _after() raise
+# RootfsError here.
+TCL_LIBRARY_MARK = '+http_archive+tcl/library/'
+SQLITE_MARK = '+http_archive+sqlite_src/'
+SQLITE_TEST_EXTS = ('.test', '.tcl', '.db', '.sql', '.in')
+
+# Root only: the SQLite tests need no other user.
+SQLITE_PASSWD = [('root', 0, 0, '/root')]
+
+SQLITE_MOUNT_POINTS = [
+    'proc', 'sys', 'dev', 'tmp', 'mnt/test', 'mnt/scratch', 'cache', 'root'
+]
+
+
+def stage_tcl_library(root, files):
+    """Stages Tcl's script library at root/usr/lib/tcl8.6.
+
+    That is the default library path compiled into @tcl//:tcl (-DTCL_LIBRARY
+    and -DCFG_RUNTIME_SCRDIR in third_party/tcl/BUILD.tcl); the two must
+    agree.
+
+    Args:
+      root: the directory the image is built from.
+      files: the paths of @tcl//:library.
+
+    Raises:
+      RootfsError: a path has no TCL_LIBRARY_MARK.
+    """
+    for path in files:
+        rel = _after(path, TCL_LIBRARY_MARK)
+        _put(root, 'usr/lib/tcl8.6/' + rel, path, 0o644)
+
+
+def stage_sqlite_tests(root, files):
+    """Stages SQLite's test/*.{test,tcl,db,sql,in} at root/sqlite/test.
+
+    Args:
+      root: the directory the image is built from.
+      files: the paths of @sqlite_src//:test_files.
+
+    Raises:
+      RootfsError: a path has no SQLITE_MARK, or no file was staged.
+    """
+    staged = 0
+    for path in files:
+        rel = _after(path, SQLITE_MARK)
+        if (os.path.dirname(rel) == 'test'
+                and os.path.splitext(rel)[1] in SQLITE_TEST_EXTS):
+            _put(root, 'sqlite/' + rel, path, 0o644)
+            staged += 1
+    if staged == 0:
+        raise RootfsError('no SQLite test files staged')
+
+
+def build_sqlite(args):
+    """Stages the SQLite image's contents and has mke2fs write the ext4 image.
+
+    Args:
+      args: the parsed command line (see the module docstring).
+
+    Raises:
+      RootfsError: an input path does not name its archive, or no test file
+        was staged.
+      subprocess.CalledProcessError: mke2fs failed.
+      OSError: a file cannot be read or written.
+    """
+    with tempfile.TemporaryDirectory() as work:
+        root = os.path.join(work, 'root')
+        os.mkdir(root)
+        stage_busybox(root, args.busybox)
+        _put(root, 'sqlite/testfixture', args.testfixture, 0o755)
+        stage_tcl_library(root, args.tcl_library)
+        stage_sqlite_tests(root, args.tests)
+        stage_etc(root, 'dcfs-sqlite', SQLITE_PASSWD)
+        _write_image(work, root, args, SQLITE_MOUNT_POINTS, 'dcfs-sqlite',
+                     '6dcf5000-0000-4000-8000-000000000005',
+                     '6dcf5000-0000-4000-8000-000000000006')
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    parser.add_argument('--image', choices=['xfstests', 'sqlite'],
+                        default='xfstests')
     parser.add_argument('--out', required=True)
     parser.add_argument('--size', required=True)
     parser.add_argument('--mke2fs', required=True)
     parser.add_argument('--mke2fs-conf', required=True)
     parser.add_argument('--busybox', required=True)
-    parser.add_argument('--strerror', required=True)
-    parser.add_argument('--alpine', nargs='+', required=True)
-    parser.add_argument('--xfstests', nargs='+', required=True)
-    parser.add_argument('--helpers', nargs='+', required=True)
+    parser.add_argument('--strerror')
+    parser.add_argument('--alpine', nargs='+')
+    parser.add_argument('--xfstests', nargs='+')
+    parser.add_argument('--helpers', nargs='+')
     parser.add_argument('--list', nargs='*', default=[])
+    parser.add_argument('--testfixture')
+    parser.add_argument('--tcl-library', nargs='+')
+    parser.add_argument('--tests', nargs='+')
     args = parser.parse_args(argv)
+    needed = {
+        'xfstests': ['strerror', 'alpine', 'xfstests', 'helpers'],
+        'sqlite': ['testfixture', 'tcl_library', 'tests'],
+    }[args.image]
+    for name in needed:
+        if getattr(args, name) is None:
+            parser.error('--image %s requires --%s' %
+                         (args.image, name.replace('_', '-')))
     try:
-        build(args)
+        (build_sqlite if args.image == 'sqlite' else build)(args)
     except (RootfsError, subprocess.CalledProcessError, OSError) as e:
         print('mkxfstests_rootfs.py: %s' % e, file=sys.stderr)
         return 1

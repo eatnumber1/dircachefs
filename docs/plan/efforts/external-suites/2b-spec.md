@@ -7,8 +7,9 @@ unmerged (an ancestor of main, checked 2026-11-07), so 2b starts here.
 ## Split
 
 - **2b-i, rootfs.** A genrule `//test/qemu:sqlite_rootfs` and a
-  `mksqlite_rootfs.py` beside `mkxfstests_rootfs.py`: `testfixture`, Tcl's
-  `library/`, the busybox, the dcfs `mount` wrapper, `test/*.test`,
+  `--image sqlite` mode of `mkxfstests_rootfs.py` (Python is frozen, so no
+  new tool): `testfixture`, Tcl's `library/`, the busybox (no mount
+  wrapper: the guest test mounts dcfs itself), `test/*.test`,
   `test/*.tcl` and the data files the tests open from `@sqlite_src`. Test
   first: a host-side test that lists the image and fails when `init.tcl`, the
   fixture or a named test file is absent.
@@ -24,6 +25,11 @@ unmerged (an ancestor of main, checked 2026-11-07), so 2b starts here.
   Its red case, shown before the dcfs run exists: the guest runs the native
   files, produces no dcfs result, and the test fails with `kNoAnswer`. A
   guest test that passes without a dcfs result is wrong.
+- **Not staged yet (2c's).** `@sqlite_src//:test_files` and
+  `stage_sqlite_tests` stage only `test/*`, but `permutations.test` and other
+  files source `ext/*/test` (fts5, rtree, session): both must take those
+  directories before any file that sources them runs, which is 2c's group
+  list; 2b-ii's files are all under `test/`.
 
 ## Rules for the author
 

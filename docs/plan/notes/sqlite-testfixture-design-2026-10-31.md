@@ -89,9 +89,11 @@ backing differences) rather than inventing a harness.
    (`mkxfstests_rootfs.py`): `testfixture`, Tcl's `library/` (`init.tcl` etc.,
    which Tcl needs at run time), `test/*.test`, `test/*.tcl`, the test data the
    tests open (`test/*.db`, `test/*.sql`, `test/*.in` as they appear in the
-   tree), busybox, and the dcfs `mount` wrapper of the xfstests image. The
-   scripts live in the rootfs, not in the test directory, so the working
-   directory on dcfs holds only what the tests create.
+   tree), and busybox; no mount wrapper (`testfixture` never mounts, and the
+   guest test mounts and unmounts dcfs itself; the image's busybox `umount`
+   ignores `-c`, so the xfstests umount wrapper would not wait for the
+   daemon). The scripts live in the rootfs, not in the test directory, so the
+   working directory on dcfs holds only what the tests create.
 5. **Guest test** (slice 2): C++, not shell
    (`docs/rules/style/cpp-over-shell.md`, which
    `repo_shape:shell_in_the_tree` now enforces over the whole tree, so a new

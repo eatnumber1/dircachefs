@@ -3301,11 +3301,45 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
+# The SQLite testfixture guest's root file system image (docs/plan/notes/
+# sqlite-testfixture-design-2026-10-31.md, "The production path, end to end"):
+# testfixture, Tcl's library/, SQLite's test files, busybox, /etc and the mount
+# points; no mount wrappers, the guest test mounts dcfs.
+#
+# --size 256M: the contents fill 29285 of 65536 4 KiB blocks (about 120 MB,
+# 45%), per `debugfs -R stats` (Block count minus Free blocks) on the image of
+# the pinned sources, 2026-11-17, so 256M leaves 55% free.
+genrule(
+    name = "sqlite_rootfs",
+    testonly = 1,
+    srcs = [
+        "@alpine_busybox//:root/bin/busybox.static",
+        "@sqlite_src//:test_files",
+        "@sqlite_src//:testfixture",
+        "@tcl//:library",
+    ],
+    outs = ["sqlite-rootfs.ext4"],
+    cmd = "$(location :mkxfstests_rootfs) --image sqlite --out $@ " +
+          "--size 256M " +
+          "--mke2fs $(location @alpine_fstools//:mke2fs) " +
+          "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf) " +
+          "--busybox $(location @alpine_busybox//:root/bin/busybox.static) " +
+          "--testfixture $(location @sqlite_src//:testfixture) " +
+          "--tcl-library $(locations @tcl//:library) " +
+          "--tests $(locations @sqlite_src//:test_files)",
+    tools = [
+        ":mkxfstests_rootfs",
+        "//third_party/e2fsprogs:mke2fs.conf",
+        "@alpine_fstools//:mke2fs",
+        "@alpine_fstools//:root",
+    ],
+)
+
 # Self-check of the SQLite root file system image
 # (docs/plan/notes/sqlite-testfixture-design-2026-10-31.md, "The production
 # path, end to end"): host-side because it reads the ext4 image file with
 # Alpine's unprivileged `debugfs -R` and needs neither root nor a kernel.
-# size = "small", timeout = "short": its eight tests ran in 0.636 s (the
+# size = "small", timeout = "short": its seven tests ran in 0.638 s (the
 # unittest runner's own report, 2026-11-17); the image is built by
 # :sqlite_rootfs, not by the test.
 py_test(
