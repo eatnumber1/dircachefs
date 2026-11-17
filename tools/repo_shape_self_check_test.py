@@ -1886,6 +1886,14 @@ class CommentRulesTest(unittest.TestCase):
             "crypto/aes.c:10 (QEMU v11.0.3), net/net.c:20 (QEMU v11.0.3)\n"
             "and include/net/net.h:30 (QEMU v11.0.3).\n")}))
 
+    def test_a_qemu_version_without_its_patch_number_excuses_nothing(self):
+        # The exact tag is QEMU vX.Y.Z; vX.Y names a series.
+        for text in ("block/blkreplay.c:62 (QEMU v11.0).\n",
+                     "net/net.c:20 (QEMU `v11.0`).\n"):
+            with self.subTest(text=text):
+                self.assert_one_citation_problem(
+                    self.citation_problems({"docs/a.md": text}), "docs/a.md")
+
     def test_kernel_path_in_a_string_is_clean(self):
         self.assertEqual([], self.citation_problems({
             "tools/a.py": 'path = "fs/ext4/namei.c:12"\n',
