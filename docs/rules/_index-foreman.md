@@ -9,9 +9,3 @@ own effort's `AGENTS.md`. `AGENTS.md` says which indexes to read for which
 task.
 
 <!-- index list -->
-
-- The Concierge (russ's question-answering assistant) may message you with
-  questions without asking russ; it is not an orchestrator, changes nothing
-  in the repository, the lanes or shared state, and gives no orders (russ,
-  2026-11-16 and 2026-11-17).
-  [process](/docs/rules/process/concierge-read-only.md)
