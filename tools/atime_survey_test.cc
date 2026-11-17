@@ -3,7 +3,9 @@
 // Bazel's --test_output=all text as a survey run prints it.
 #include "tools/atime_survey.h"
 
+#include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -24,6 +26,19 @@ using ::testing::Pair;
 
 constexpr std::string_view kDone =
     "Model checking completed. No error has been found.\n";
+// A reach line as Observe prints it.
+constexpr std::string_view kReachLine = R"(<<"reached", "applied", "0">>)";
+// chosen: the counts of a final states line one atime run printed.
+constexpr int64_t kGenerated = 628362;
+constexpr int64_t kDistinct = 116894;
+// chosen: two runs' counts for FormatResults, one small and one large.
+constexpr int64_t kSmallGenerated = 2000;
+constexpr int64_t kSmallDistinct = 832;
+constexpr int64_t kLargeGenerated = 30000;
+constexpr int64_t kLargeDistinct = 7144;
+// chosen: maxima above 2; 6 is the model's saturation (SatMax).
+constexpr int64_t kFsyncs = 4;
+constexpr int64_t kSaturated = 6;
 
 // One test's output as Bazel prints it, around TLC's lines.
 std::string Section(std::string_view label, std::string_view tlc) {
@@ -42,21 +57,19 @@ TEST(ParseRunsTest, ReadsWhatTheRunPrinted) {
                   "<<\"violated\", \"CrashSafe\">>\n",
                   "<<\"max\", \"spins\", 2>>\n", "<<\"max\", \"held\", 1>>\n",
                   "<<\"violated\", \"KernelFlagsKept\">>\n",
-                  "<<\"reached\", \"applied\", \"0\">>\n",
-                  "<<\"reached\", \"applied\", \"0\">>\n",
+                  kReachLine, "\n", kReachLine, "\n",
                   "Progress(13) at 2026-11-16 20:24:16: 173,001 states "
                   "generated (173,001 s/min), 37,516 distinct states found "
                   "(37,516 ds/min), 8,000 states left on queue.\n",
-                  kDone,
-                  "628362 states generated, 116894 distinct states found, "
-                  "0 states left on queue.\n")),
+                  kDone, kGenerated, " states generated, ", kDistinct,
+                  " distinct states found, 0 states left on queue.\n")),
       "//formal:atime_x_test PASSED in 3.1s\n")};
   RunResult want = {
       .violated = {"CrashSafe", "KernelFlagsKept"},
       .maxima = {0, 2, 0, 1},
-      .generated = 628362,
-      .distinct = 116894,
-      .reached = {"<<\"reached\", \"applied\", \"0\">>"},
+      .generated = kGenerated,
+      .distinct = kDistinct,
+      .reached = {std::string(kReachLine)},
   };
   EXPECT_THAT(ParseRuns(logs),
               IsOkAndHolds(ElementsAre(Pair("atime_x", want))));
@@ -162,12 +175,15 @@ TEST(ParseRunsTest, ATestNameWithoutTheSuffixIsAnError) {
 
 TEST(FormatResultsTest, WritesTheDocstringThenEachRunInNameOrder) {
   Results results = {
-      {"atime_b", {.maxima = {0, 0, 0, 1}, .generated = 2000, .distinct = 832}},
+      {"atime_b",
+       {.maxima = {0, 0, 0, 1},
+        .generated = kSmallGenerated,
+        .distinct = kSmallDistinct}},
       {"atime_a",
        {.violated = {"NoAtimeOnlySpinup", "KernelFlagsKept"},
-        .maxima = {4, 2, 2, 1},
-        .generated = 30000,
-        .distinct = 7144}},
+        .maxima = {kFsyncs, 2, 2, 1},
+        .generated = kLargeGenerated,
+        .distinct = kLargeDistinct}},
   };
   ASSERT_OK_AND_ASSIGN(std::string text, FormatResults(results));
   EXPECT_THAT(text, testing::StartsWith("# SPDX-License-Identifier: MIT\n"
@@ -193,10 +209,10 @@ TEST(FormatResultsTest, AViolatedListTooLongForItsLineTakesOneLineEach) {
       {"atime_a",
        {.violated = {"CleanNotBehind", "CrashSafe", "NoAtimeOnlySpinup",
                      "NoAtimeSpinupBeforeExpiry"},
-        .maxima = {6, 6, 2, 1},
+        .maxima = {kSaturated, kSaturated, 2, 1},
         .generated = 1,
         .distinct = 1,
-        .reached = {"<<\"reached\", \"applied\", \"0\">>"}}},
+        .reached = {std::string(kReachLine)}}},
   };
   ASSERT_OK_AND_ASSIGN(std::string text, FormatResults(results));
   EXPECT_THAT(text, testing::EndsWith(
