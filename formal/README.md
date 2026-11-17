@@ -939,6 +939,7 @@ Either test expects the counterexample.
 | `MC_litmus_fsync_dir_ext4`, `_metaprefix` | create f, write f, FSYNCDIR (step 11.2's directory fsync) | the fsync returned and f is absent | ext4, metaprefix, switch FALSE | D's fsync | holds: D's updates are ordered before D's fsync |
 | `no_stronger/ext4_fsync_dir_loses_data`, `metaprefix_fsync_dir_loses_data` | same | the fsync returned and f is there, empty | ext4, metaprefix, switch FALSE | D's fsync | `LitmusOK` violated |
 | `MC_litmus_fsync_dir_files_ext4` | same | the fsync returned and f is absent or empty | ext4, switch TRUE | D's fsync | holds |
+| `limitations/idle_journal_abort` (`limitation_idle_journal_abort_test`, small; 137 states) | create f; a sync point; power loss | the sync point's `syncfs` returned and cleared the dirty set, yet the create is lost | ext4 | a `syncfs` that persists nothing (`SyncBarrier <- AbortedSyncfs`) | `CrashSafe` violated: the case is an ext4 whose journal aborted while idle and no journal handle started since. In Linux v6.18, a journal's own abort sets no emergency state until the next handle starts (`ext4_journal_check_start`), and `ext4_sync_fs` looks at that state; taking every `syncfs` so over-approximates, soundly for a limitation. By reading, the sync point has no signal to act on; whether `sync_blockdev`, the writeback error or the root's fsync reports the abort is open (d3-audit.md, item 2) |
 
 So through dcfs: an fsync (of a file or of a directory) gives the caller
 exactly what the backing filesystem's own fsync gives (step 25.28b: dcfs
@@ -3714,7 +3715,6 @@ property violated:
 |---|---|---|
 | `limitations/durability_durable_point_fails.cfg` | `BoundIgnoringFailures`, the bound without its exception | a failed durable point leaves every commit losable until the next start |
 | `limitations/durability_idle.cfg` | `LostWithinInterval` (`oldest = None \/ oldest < Interval`), the bound at every moment | with no timer an idle daemon runs nothing: a commit, then time passing with no request |
-| `limitations/idle_journal_abort.cfg` | `CrashSafe`, violated (`limitation_idle_journal_abort_test`, small; 137 states, about 5 s on 2026-11-16, host Bazel sandbox, not a KVM guest) | a create and a sync point whose syncfs succeeds and persists nothing (`SyncBarrier <- AbortedSyncfs`: an ext4 whose journal aborted while idle and no handle started since, which `ext4_sync_fs` does not see); the dirty set is cleared, a power loss loses the create. The emergency read-only flag, which `ext4_sync_fs` would look at, is not set by a journal's own abort until the next journal handle starts (`ext4_journal_check_start`), so a `syncfs` with no handle since the abort is the case; taking every `syncfs` so is an over-approximation, sound for a limitation, and the sync point has no signal to act on |
 
 Known bugs, the code before this step and one change the properties must
 catch (`Bug*` constants, FALSE in the real configuration; small tests):

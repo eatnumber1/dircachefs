@@ -25,7 +25,9 @@ lines may differ; which stable release the guest runs is not read here.
   the journal: `ext4_handle_error` (`fs/ext4/super.c:689`) calls
   `jbd2_journal_abort` and sets `EXT4_FLAGS_EMERGENCY_RO` (not for
   errors=continue, but a forced error, `force_ro`, sets it whatever
-  `errors=` says: `continue_fs`, `fs/ext4/super.c:694`). A journal that jbd2
+  `errors=` says, except errors=panic, which panics first (a kernel crash,
+  the power-loss case): `continue_fs`, `fs/ext4/super.c:694`, and the panic
+  branch before `set_bit` in v6.18). A journal that jbd2
   aborts by itself (`jbd2_journal_abort`, `fs/jbd2/journal.c:2549`, from a
   commit's I/O error) does not pass through it at that moment.
 - It does at the next journal handle. `ext4_journal_check_start`
@@ -84,7 +86,8 @@ checks.
 1. How an idle ext4 journal is aborted from a guest with no shutdown flag and
    no handle started between the abort and the `syncfs` (any write, create or
    writeback that starts a handle makes `ext4_journal_check_start` set the
-   emergency read-only flag whatever `errors=` says). `FS_IOC_SHUTDOWN` sets
+   emergency read-only flag whatever `errors=` says, except errors=panic,
+   which panics: a kernel crash, the power-loss case). `FS_IOC_SHUTDOWN` sets
    the shutdown flag, which `SyncfsFailsOnStoppedSource`
    (`dcfs/kernel_release.h`) already covers, so it is not the case.
    Candidates to try: an I/O error on the journal's block (device-mapper
