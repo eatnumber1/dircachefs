@@ -16,6 +16,6 @@ Google C++ Style Guide, [Doing Work in Constructors][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Doing_Work_in_Constructors
 ```

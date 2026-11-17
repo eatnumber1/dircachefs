@@ -16,6 +16,6 @@ Google Shell Style Guide, [Case statement][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- shell#s5.5-case-statement
 ```

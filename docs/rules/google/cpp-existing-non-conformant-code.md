@@ -16,6 +16,6 @@ Google C++ Style Guide, [Existing Non-conformant Code][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Existing_Non-conformant_Code
 ```

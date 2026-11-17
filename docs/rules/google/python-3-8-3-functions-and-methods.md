@@ -16,6 +16,6 @@ Google Python Style Guide, [3.8.3 Functions and Methods][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- python#s3.8.3-functions-and-methods
 ```

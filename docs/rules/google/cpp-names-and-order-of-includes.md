@@ -16,6 +16,6 @@ Google C++ Style Guide, [Names and Order of Includes][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Names_and_Order_of_Includes
 ```

@@ -16,6 +16,6 @@ Google C++ Style Guide, [Braced Initializer List Format][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Braced_Initializer_List_Format
 ```

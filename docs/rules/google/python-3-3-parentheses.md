@@ -16,6 +16,6 @@ Google Python Style Guide, [3.3 Parentheses][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- python#s3.3-parentheses
 ```

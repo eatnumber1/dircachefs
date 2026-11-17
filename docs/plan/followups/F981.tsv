@@ -1,0 +1,1 @@
+F981	2026-11-16	backus	now	Check the Markdown form (`-` for every bullet, a language on every opening code fence) and the kernel citation form mechanically, since a model screen missed the seeded cases.	open

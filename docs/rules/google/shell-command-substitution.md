@@ -16,6 +16,6 @@ Google Shell Style Guide, [Command Substitution][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- shell#s6.2-command-substitution
 ```

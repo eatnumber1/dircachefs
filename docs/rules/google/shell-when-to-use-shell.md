@@ -16,6 +16,6 @@ Google Shell Style Guide, [When to use Shell][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- shell#s1.2-when-to-use-shell
 ```

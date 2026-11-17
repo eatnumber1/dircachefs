@@ -16,6 +16,6 @@ Google C++ Style Guide, [File Names][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#File_Names
 ```

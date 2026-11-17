@@ -16,6 +16,6 @@ Google C++ Style Guide, [Concepts and Constraints][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Concepts
 ```

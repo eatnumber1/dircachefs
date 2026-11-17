@@ -16,6 +16,6 @@ Google Python Style Guide, [2.17 Function and Method Decorators][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- python#s2.17-function-and-method-decorators
 ```

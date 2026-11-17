@@ -16,6 +16,6 @@ Google C++ Style Guide, [Declaration Order][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Declaration_Order
 ```

@@ -16,6 +16,6 @@ Google C++ Style Guide, [0 and nullptr/NULL][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#0_and_nullptr/NULL
 ```

@@ -16,6 +16,6 @@ Google Python Style Guide, [2.9 Generators][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- python#s2.9-generators
 ```

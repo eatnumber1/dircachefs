@@ -16,6 +16,6 @@ Google Shell Style Guide, [File Extensions][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- shell#s2.1-file-extensions
 ```

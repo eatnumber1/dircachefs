@@ -16,6 +16,6 @@ Google C++ Style Guide, [Designated Initializers][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Designated_initializers
 ```

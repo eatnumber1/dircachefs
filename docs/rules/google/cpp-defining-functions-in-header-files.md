@@ -16,6 +16,6 @@ Google C++ Style Guide, [Defining Functions in Header Files][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Defining_Functions_in_Header_Files
 ```

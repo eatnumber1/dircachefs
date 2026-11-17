@@ -16,6 +16,6 @@ Google C++ Style Guide, [Third-party Libraries][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Third_party_Libraries
 ```

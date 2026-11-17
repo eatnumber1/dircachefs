@@ -16,6 +16,6 @@ Google C++ Style Guide, [Write Short Functions][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Write_Short_Functions
 ```

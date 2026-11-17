@@ -16,6 +16,6 @@ Google C++ Style Guide, [Structs vs. Classes][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Structs_vs._Classes
 ```

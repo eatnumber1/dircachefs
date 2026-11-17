@@ -16,6 +16,6 @@ Google Shell Style Guide, [Wildcard Expansion of Filenames][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- shell#s6.5-wildcard-expansion-of-filenames
 ```

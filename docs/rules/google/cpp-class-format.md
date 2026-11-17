@@ -16,6 +16,6 @@ Google C++ Style Guide, [Class Format][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Class_Format
 ```

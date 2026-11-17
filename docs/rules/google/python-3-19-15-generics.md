@@ -16,6 +16,6 @@ Google Python Style Guide, [3.19.15 Generics][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- python#s3.19.15-generics
 ```

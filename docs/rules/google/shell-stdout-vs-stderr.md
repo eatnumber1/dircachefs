@@ -16,6 +16,6 @@ Google Shell Style Guide, [STDOUT vs STDERR][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- shell#s3.1-stdout-vs-stderr
 ```

@@ -16,6 +16,6 @@ Google Python Style Guide, [4 Parting Words][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- python#4-parting-words
 ```

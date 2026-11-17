@@ -16,6 +16,6 @@ Google C++ Style Guide, [Include What You Use][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Include_What_You_Use
 ```

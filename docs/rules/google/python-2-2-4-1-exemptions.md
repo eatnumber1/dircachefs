@@ -16,6 +16,6 @@ Google Python Style Guide, [2.2.4.1 Exemptions][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- python#imports-exemptions
 ```

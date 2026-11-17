@@ -16,6 +16,6 @@ Google C++ Style Guide, [Default Arguments][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Default_Arguments
 ```

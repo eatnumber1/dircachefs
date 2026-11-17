@@ -16,6 +16,6 @@ Google C++ Style Guide, [Template Parameter Names][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Template_Parameter_Names
 ```

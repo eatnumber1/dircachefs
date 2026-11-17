@@ -16,6 +16,6 @@ Google Shell Style Guide, [Variable Names][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- shell#s7.2-variable-names
 ```

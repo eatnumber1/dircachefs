@@ -16,6 +16,6 @@ Google C++ Style Guide, [Access Control][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Access_Control
 ```

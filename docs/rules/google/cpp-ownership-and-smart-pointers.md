@@ -16,6 +16,6 @@ Google C++ Style Guide, [Ownership and Smart Pointers][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Ownership_and_Smart_Pointers
 ```

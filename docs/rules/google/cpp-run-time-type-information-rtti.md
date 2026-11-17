@@ -16,6 +16,6 @@ Google C++ Style Guide, [Run-Time Type Information (RTTI)][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Run-Time_Type_Information__RTTI_
 ```

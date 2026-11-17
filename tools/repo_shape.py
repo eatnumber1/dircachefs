@@ -1790,6 +1790,8 @@ MAX_COLUMNS = 80
 # reason for a line to be long when the rest of the line fits.
 UNBREAKABLE_TOKEN = 20
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
+# An opening or closing fence line: the fence run, then the rest of the line.
+FENCE_OPEN_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
 LINK_DEFINITION_RE = re.compile(r"^\s*\[[^\]]+\]:\s")
 RULE_FILE_PATH = re.compile(r"docs/rules/[^/]+/")
 
@@ -1973,6 +1975,72 @@ def split_code_spans(root, tracked=None):
                           "split code span(s)",
                           "join each code span onto one line",
                           lambda path: "docs/rules/style/markdown-style.md")
+
+
+MARKDOWN_FORM_LIST = ("tools", "repo_shape_markdown_form.txt")
+MARKDOWN_FORM_RULE = "docs/rules/style/markdown-style.md"
+BULLET_RE = re.compile(r"^[\s>]*([-*+])(?:[ \t]+\S|[ \t]*$)")
+RULE_LINE_RE = re.compile(r"^[\s>]*([-*])([ \t]*\1){2,}\s*$")
+
+
+def markdown_form_problem_lines(text):
+    """The line numbers of the Markdown form problems of `text`: an opening
+    code fence with no info string, and each bullet line whose marker is not
+    `-`. A fence is closed by a line of the same character, at least as
+    long, with nothing after it; what a fence holds, a closing fence and a
+    fence inside a longer one are no opening fence. Emphasis, bold and a
+    horizontal rule (`* * *`) are no bullet; a bullet in a blockquote
+    counts. Known limits: BULLET_RE allows leading whitespace and `>`
+    and FENCE_OPEN_RE allows leading whitespace but not `>`. So a
+    bullet-looking line in an indented code block is flagged (a false
+    positive); an indented fence is read as an opening fence, counted if
+    it names no language, and hides the lines after it; a fence inside a
+    blockquote is not seen, and a bullet inside one is flagged."""
+    found = []
+    fence = None
+    for number, line in enumerate(text.splitlines(), 1):
+        match = FENCE_OPEN_RE.match(line)
+        if fence is not None:
+            if (match and match.group(1)[0] == fence[0] and
+                    len(match.group(1)) >= len(fence) and
+                    not match.group(2).strip()):
+                fence = None
+            continue
+        if match and not (match.group(1)[0] == "`" and
+                          "`" in match.group(2)):
+            fence = match.group(1)
+            if not match.group(2).strip():
+                found.append(number)
+            continue
+        bullet = BULLET_RE.match(line)
+        if (bullet and bullet.group(1) != "-" and
+                not RULE_LINE_RE.match(line)):
+            found.append(number)
+    return found
+
+
+def markdown_form(root, tracked=None):
+    """A tracked Markdown file (not a generated page or an unmodified
+    carried copy) uses `-` bullets and gives every opening code fence a
+    language (docs/rules/style/markdown-style.md). The known problems are
+    counted per file in tools/repo_shape_markdown_form.txt (a list that only
+    shrinks)."""
+    exempt = unmodified_copies(root)
+    actual = {}
+    for path in sorted(p for p in tracked_files(root, tracked)
+                       if p.endswith(".md") and p not in exempt and
+                       os.path.isfile(os.path.join(root, p))):
+        if is_generated_page(root, path):
+            continue
+        count = len(markdown_form_problem_lines(read_bytes_text(root, path)))
+        if count:
+            actual[path] = count
+    return compare_counts(
+        actual, known_counts(root, MARKDOWN_FORM_LIST),
+        "tools/repo_shape_markdown_form.txt", "Markdown form problem(s)",
+        "use `-` for a bullet and name the language "
+        "of each opening code fence (`text` for output)",
+        lambda path: MARKDOWN_FORM_RULE, root)
 
 
 NON_ASCII_LIST = ("tools", "repo_shape_non_ascii.txt")
@@ -4642,7 +4710,6 @@ def model_ids(root, tracked=None):
 EVIDENCE_CAPTURES_RULE = "docs/rules/process/evidence-from-captures.md"
 CAPTURE_HEADER_KEYS = ("command", "cwd", "exit", "date")
 CAPTURE_HEADER_FIELD_RE = re.compile(r"^([a-z]+): (.*)$")
-CAPTURE_FENCE_OPEN_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
 CAPTURE_INFO_RE = re.compile(r"^capture=(\S+)$")
 # A command that runs Bazel tests (`bazel test`, `bazel coverage`, through the
 # gate or by path), whose per-target lines say whether each test ran or was
@@ -4692,7 +4759,7 @@ def capture_blocks(lines):
     for lineno, line in enumerate(lines, 1):
         stripped = line.rstrip("\r")
         if fence is None:
-            m = CAPTURE_FENCE_OPEN_RE.match(stripped)
+            m = FENCE_OPEN_RE.match(stripped)
             if not m:
                 continue
             fence = m.group(1)
@@ -5078,7 +5145,7 @@ CHECKS = (
     no_test_only_comments, no_testonly_friends, rule_index,
     rule_anchor_links, agent_file_attributions, skill_links,
     agent_rule_indexes, spdx_licenses, long_lines, split_code_spans,
-    scan_covers_cxx, approved_binaries, carried_copies,
+    markdown_form, scan_covers_cxx, approved_binaries, carried_copies,
     step_numbers_in_comments, long_comment_blocks, first_person_in_docs,
     ascii_only, kernel_citation_form, explicit_test_tier, repo_line_citations,
     rule_front_matter, rule_mechanized, rule_in_no_index, rule_indexes_stale,

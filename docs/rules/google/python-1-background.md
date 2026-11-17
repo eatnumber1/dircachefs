@@ -16,6 +16,6 @@ Google Python Style Guide, [1 Background][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- python#s1-background
 ```

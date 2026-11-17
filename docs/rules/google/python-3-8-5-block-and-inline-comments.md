@@ -16,6 +16,6 @@ Google Python Style Guide, [3.8.5 Block and Inline Comments][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- python#s3.8.5-block-and-inline-comments
 ```

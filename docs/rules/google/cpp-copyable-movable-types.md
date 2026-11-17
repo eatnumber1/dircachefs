@@ -16,6 +16,6 @@ Google C++ Style Guide, [Copyable and Movable Types][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Copyable_Movable_Types
 ```

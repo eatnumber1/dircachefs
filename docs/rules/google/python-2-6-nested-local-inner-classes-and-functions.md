@@ -17,6 +17,6 @@ Functions][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- python#s2.6-nested
 ```

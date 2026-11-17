@@ -16,6 +16,6 @@ Google C++ Style Guide, [Coroutines][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#coroutines
 ```

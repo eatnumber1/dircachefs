@@ -1,0 +1,53 @@
+# Markdown files with a bullet that is not `-` or an opening code
+# fence with no language (docs/rules/style/markdown-style.md;
+# markdown_form in tools/repo_shape.py): the list only shrinks.
+# FORMAT: path count
+README.md 12
+docs/conformance.md 2
+docs/contributing.md 2
+docs/plan/audits/crash.md 59
+docs/plan/audits/style.md 1
+docs/plan/history.md 1
+docs/plan/log.md 3
+docs/plan/notes/25.89-survey-2026-10-22.md 2
+docs/plan/notes/25.90-survey-2026-10-22.md 1
+docs/plan/notes/26.46-round2-map-2026-10-22.md 2
+docs/plan/notes/agy-long-sessions.md 2
+docs/plan/notes/btime-design-2026-11-02.md 11
+docs/plan/notes/coverage-determinism-2026-10-08.md 1
+docs/plan/notes/coverage-fork-artifacts-2026-10-09.md 1
+docs/plan/notes/dashboard-design-2026-10-23.md 1
+docs/plan/notes/f304-sizing-2026-10-31.md 2
+docs/plan/notes/foreman-session-design-2026-11-01.md 2
+docs/plan/notes/guard-parity-design-2026-11-01.md 15
+docs/plan/notes/guard-parity-research-2026-11-01.md 84
+docs/plan/notes/kernel-bugs-2026-10-09.md 3
+docs/plan/notes/kimi-deepseek-capacity-2026-11-04.md 1
+docs/plan/notes/land-lock-evidence-2026-11-07.md 5
+docs/plan/notes/lane-acceptance-2026-10-28.md 5
+docs/plan/notes/lane-sandbox-2026-10-27.md 1
+docs/plan/notes/large-tier-pass-at-main-2026-11-04.md 1
+docs/plan/notes/llvm-from-source-2026-10-24.md 1
+docs/plan/notes/p6-s1-evidence-2026-11-01.md 11
+docs/plan/notes/perf-spike-2026-10-24.md 3
+docs/plan/notes/rootfs-design-2026-10-28.md 1
+docs/plan/notes/slowness-17.3.md 1
+docs/plan/notes/time-analysis-2026-10-18.md 39
+docs/plan/notes/tlc-speedup-research-2026-10-30.md 56
+docs/plan/notes/trial-runbook-2026-10-11.md 26
+docs/plan/notes/trust-probes-2026-11-07.md 6
+docs/plan/phases/07-toolchain-coverage-warnings-ubsan.md 1
+docs/plan/phases/15-mount-dcfs-wrapper.md 2
+docs/plan/phases/24-alpine-series-pins.md 1
+docs/plan/phases/25-style-convergence.md 2
+docs/plan/phases/26-bumpers.md 1
+docs/rules/design/_sections.md 1
+docs/rules/design/write-through-phases.md 1
+docs/rules/style/status-messages.md 1
+docs/rules/style/statusbuilder.md 1
+formal/README.md 6
+test/qemu/README.md 9
+third_party/act/README.md 2
+tools/agents/README.md 29
+tools/mutation/README.md 6
+tools/sbom/README.md 3

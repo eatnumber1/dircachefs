@@ -16,6 +16,6 @@ Google Python Style Guide, [3.17 Main][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- python#main
 ```

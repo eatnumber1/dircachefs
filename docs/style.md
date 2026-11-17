@@ -2503,6 +2503,14 @@ protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
   column limit here (Church, the rules foreman, 2026-11-06, answering Backus's
   question; `tools/repo_shape.py`'s `long_lines` already checks only Markdown,
   Python, shell and Bazel files, each against its own rule).
+
+  `markdown_form` in `tools/repo_shape.py` checks `-` for every bullet and a
+  language on every opening code fence, in each Markdown file that is no
+  generated page and no unmodified carried copy, and `long_lines` checks the
+  80-column wrap; each counts its known cases per file
+  (`tools/repo_shape_markdown_form.txt`, `tools/repo_shape_long_lines.txt`),
+  and the lists only shrink. ATX headings, one H1 and trailing whitespace stay
+  with the reviewer.
 - **Commit subject**: `N.M: area: what changed` for a plan step (`23.4:
   copy_file_range, the ioctl allowlist and O_TMPFILE`), and
   `FNNN: area: what changed` for a change that a row of

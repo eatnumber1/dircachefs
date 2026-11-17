@@ -16,6 +16,6 @@ Google C++ Style Guide, [Looping and Branching Statements][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Formatting_Looping_Branching
 ```

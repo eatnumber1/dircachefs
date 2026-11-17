@@ -16,6 +16,6 @@ Google C++ Style Guide, [Implicit Conversions][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Implicit_Conversions
 ```

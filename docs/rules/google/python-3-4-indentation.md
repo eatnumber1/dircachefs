@@ -16,6 +16,6 @@ Google Python Style Guide, [3.4 Indentation][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- python#s3.4-indentation
 ```

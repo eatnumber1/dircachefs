@@ -88,7 +88,7 @@ def stub_text(guide, section, order, audience, strength):
         width=rules_gen.WIDTH, break_long_words=False,
         break_on_hyphens=False))
     return (front + sentence + "\n\n[guide]: %s%s#%s\n\n"
-            "Read the pinned copy with:\n\n```\n%s%s\n```\n" %
+            "Read the pinned copy with:\n\n```bash\n%s%s\n```\n" %
             (pinned_guides.LIVE_URL, page, section.anchor, COMMAND, source))
 
 

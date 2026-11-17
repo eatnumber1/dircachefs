@@ -767,14 +767,13 @@ weight the review of risky code. The dead-code category (5) is why a
 - **Comments are governed by style 1.9:** self-explanatory code first;
   document timeless invariants, footguns and deliberate omissions; no
   docstring that restates the function's name; length limits. Review only.
-- **Not enforced:** the Markdown style (fenced-block languages, 80-column
-  wrap). Appendix A of the guide counts 37 bare fences and 21 over-long prose
-  lines as of 2026-10-07; those numbers are stale (the fact-check of this
-  document found about 207 over-long lines now), and the current counts were
-  not taken here. No Markdown lint target exists: querying the
-  test targets for `doc`, `markdown` or `link` finds only unrelated names
-  (`warning_flags_link_test`, `*unlink*` formal tests, the `abseil_tips`
-  index tests).
+- **Markdown style is checked in part.** `markdown_form` in
+  `tools/repo_shape.py` checks `-` for every bullet and a language on every
+  opening code fence, and `long_lines` the 80-column wrap; each counts its
+  known cases per file (`tools/repo_shape_markdown_form.txt`,
+  `tools/repo_shape_long_lines.txt`) and fails on new problems and on
+  stale entries. **Not enforced:** ATX headings, one H1 per file and no
+  trailing whitespace; review only.
 
 ## 13. Coverage and mutation, as a maintainability matter
 

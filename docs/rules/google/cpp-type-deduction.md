@@ -16,6 +16,6 @@ Google C++ Style Guide, [Type Deduction (including auto)][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Type_deduction
 ```

@@ -16,6 +16,6 @@ Google Shell Style Guide, [Variable expansion][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- shell#s5.6-variable-expansion
 ```

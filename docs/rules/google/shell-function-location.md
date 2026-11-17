@@ -16,6 +16,6 @@ Google Shell Style Guide, [Function Location][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- shell#s7.6-function-location
 ```

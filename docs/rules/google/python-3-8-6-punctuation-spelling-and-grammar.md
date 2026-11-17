@@ -16,6 +16,6 @@ Google Python Style Guide, [3.8.6 Punctuation, Spelling, and Grammar][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- python#s3.8.6-punctuation-spelling-and-grammar
 ```

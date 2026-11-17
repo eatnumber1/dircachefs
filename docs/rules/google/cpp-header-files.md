@@ -16,6 +16,6 @@ Google C++ Style Guide, [Header Files][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Header_Files
 ```

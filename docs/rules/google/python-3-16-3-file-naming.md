@@ -16,6 +16,6 @@ Google Python Style Guide, [3.16.3 File Naming][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- python#s3.16.3-file-naming
 ```

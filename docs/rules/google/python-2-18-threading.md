@@ -16,6 +16,6 @@ Google Python Style Guide, [2.18 Threading][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- python#s2.18-threading
 ```

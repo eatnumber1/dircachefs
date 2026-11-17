@@ -16,6 +16,6 @@ Google C++ Style Guide, [Pointer and Reference Expressions and Types][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Pointer_and_Reference_Expressions
 ```

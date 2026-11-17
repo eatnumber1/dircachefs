@@ -16,6 +16,6 @@ Google Python Style Guide, [2.12 Default Argument Values][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- python#s2.12-default-argument-values
 ```

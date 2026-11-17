@@ -16,6 +16,6 @@ Google C++ Style Guide, [Spaces vs. Tabs][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Spaces_vs._Tabs
 ```

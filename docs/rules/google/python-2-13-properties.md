@@ -16,6 +16,6 @@ Google Python Style Guide, [2.13 Properties][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- python#s2.13-properties
 ```

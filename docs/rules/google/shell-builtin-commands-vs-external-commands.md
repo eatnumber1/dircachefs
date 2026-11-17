@@ -16,6 +16,6 @@ Google Shell Style Guide, [Builtin Commands vs. External Commands][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- shell#s8.2-builtin-commands-vs-external-commands
 ```

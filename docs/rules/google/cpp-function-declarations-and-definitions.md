@@ -16,6 +16,6 @@ Google C++ Style Guide, [Function Declarations and Definitions][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Function_Declarations_and_Definitions
 ```

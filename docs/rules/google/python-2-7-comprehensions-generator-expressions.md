@@ -16,6 +16,6 @@ Google Python Style Guide, [2.7 Comprehensions & Generator Expressions][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- python#s2.7-comprehensions
 ```

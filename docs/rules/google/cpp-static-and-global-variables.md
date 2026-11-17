@@ -16,6 +16,6 @@ Google C++ Style Guide, [Static and Global Variables][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Static_and_Global_Variables
 ```

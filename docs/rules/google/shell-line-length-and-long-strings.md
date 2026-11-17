@@ -16,6 +16,6 @@ Google Shell Style Guide, [Line Length and Long Strings][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- shell#s5.2-line-length-and-long-strings
 ```

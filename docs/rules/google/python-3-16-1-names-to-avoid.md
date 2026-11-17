@@ -16,6 +16,6 @@ Google Python Style Guide, [3.16.1 Names to Avoid][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- python#s3.16.1-names-to-avoid
 ```

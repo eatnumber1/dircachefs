@@ -16,6 +16,6 @@ Google Python Style Guide, [3.10.1 Logging][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- python#s3.10.1-logging
 ```

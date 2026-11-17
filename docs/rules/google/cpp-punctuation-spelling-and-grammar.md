@@ -16,6 +16,6 @@ Google C++ Style Guide, [Punctuation, Spelling, and Grammar][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Punctuation_Spelling_and_Grammar
 ```

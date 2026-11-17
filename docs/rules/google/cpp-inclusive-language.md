@@ -16,6 +16,6 @@ Google C++ Style Guide, [Inclusive Language][guide].
 
 Read the pinned copy with:
 
-```
+```bash
 bazel run //tools:google_section -- cpp#Inclusive_Language
 ```
