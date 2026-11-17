@@ -231,8 +231,9 @@ both refusals the meter alone (85.0, 86.0) is already past the line (56.9,
 starvation is the unmodelled pace term together with the consumers'
 premise of 2.2, not several terms composing.
 
-*The holds and the ceiling: where terms do compose.* Main raised the local
-Claude week target from 100 to 115. Its comment in
+*The holds and the ceiling: where terms do compose.* Main (2026-11-17,
+about 02:4x PST, per the comment below) raised the local Claude week
+target from 100 to 115. Its comment in
 `~/.config/dcfs/pools.toml` (local, untracked) gives the reason: at a
 target of 100 the reservations of finished turns, held until the meter
 covers them (F983), counted 86% used plus about 14 reserved, 99.98, and
@@ -300,11 +301,12 @@ much headroom does not carry to the real one (read: `Counted` in
 `admission_quota_planning.tla`).
 
 **Cost.** Small. `admission_reservation_release_test` has 1,177 distinct
-states in 2 s (2026-11-17, lane-26, KVM; captured, "Measured and
-inferred" below); from a local run, not committed: its `_paused` cell
-115, `admission_quota_planning_test` 159, `admission_test` 108,
-`admission_reservation_ledger_test` 146, `admission_meter_coverage_test`
-1,600, each in seconds. A product of all of
+states in 5 s (2026-11-17, lane-26, host, 1 TLC worker; captured,
+"Measured and inferred" below). Its `_paused` cell,
+`admission_quota_planning_test`, `admission_test`,
+`admission_reservation_ledger_test` and `admission_meter_coverage_test`
+are small; `bazel test //formal:<target>` prints each one's size. A
+product of all of
 them would be pointless; the proposal is one new module over
 `admission_reservation_release`'s coordinators, turns, holds and lag, with
 the predicate of `reserved_decision` written once: the meter, held charges,
@@ -348,7 +350,8 @@ coordinator run, and admission promises nothing of the kind:
   admission, a stated reason the sweep retries, however old its unread",
   F983), so a coordinator deferred for ever is never reported.
 
-Admission's side: Main 370's ruling, quoted in
+Admission's side: Main 370's ruling (Main, relaying russ's goals of
+2026-11-14; `docs/plan/followups/F941.tsv`), quoted in
 `formal/README-admission-service.md`, is that "unrelated lower-priority
 work may wait indefinitely under a pool filled by preferred work", and no
 admission model has a liveness property for an arbitrary coordinator turn;
@@ -365,7 +368,8 @@ stronger than what admission guarantees. Their liveness properties are
 conditional on an unstated premise.
 
 **Cost and alternative.** No product of `foreman_inbox` (38,261 distinct
-states without crashes in 43 s, 2026-11-17, lane-26, KVM, captured
+states without crashes in 63 s, 2026-11-17, lane-26, host, 1 TLC worker,
+captured
 below; 176,910 with one
 crash, `formal/README-foreman-inbox.md`) with admission is needed. State
 the contract instead: admission guarantees, for the turns of a named class
@@ -396,8 +400,9 @@ held room exists for `formal/admission_quota_planning.tla:PreferredFunded`
 workers, or the room planning held for B; when B's block ends, it no longer
 fits. Both models prove their property with no outage work in them.
 
-**Sound?** The exemption is russ's ruling (F998, "Should outages be
-quota-burn-rate-exempt? If so, then that should be in the tooling."), so
+**Sound?** The exemption is russ's ruling (russ, 2026-11-16, in F998:
+"Should outages be quota-burn-rate-exempt? If so, then that should be in
+the tooling."), so
 the violation is by design; but no model states the weakened properties, and
 F1030's replacement must ("State the bound that keeps exempt spend finite
 ... and check it in the model").
@@ -457,7 +462,8 @@ not checked).
 **Cost.** The base is `MC_interrupt_borndirty.cfg`, which has the
 born-dirty requests and interrupts and no crash: 14,114 distinct states
 (`formal/README.md:configurations`, and `interrupt_borndirty_test` in
-7 s on this tree, 2026-11-17, lane-26, KVM, captured below). The "about
+22 s on this tree, 2026-11-17, lane-26, host, 1 TLC worker, captured
+below). The "about
 four" of that
 README section is what step 22.5's arrival (`InterruptArrives`, at any step
 of a request in flight) added to the interrupt configurations, not the
@@ -495,9 +501,9 @@ one land; not examined for several.
 
 **Cost.** `gate_order` is two units and three claims; making `Land` a set
 of two is a constant change plus a quantifier (inferred: small). No product
-with `land_lock` (68,846 distinct states in 16 s, 2026-11-17, lane-26,
-KVM, captured below;
-`gate_order_test` 165, from a local run, not committed) is needed:
+with `land_lock` (68,846 distinct states in 40 s, 2026-11-17, lane-26,
+host, 1 TLC worker, captured below; `gate_order_test` is small) is
+needed:
 `land_lock` supplies "at most N lands in presubmit at once" as the
 environment.
 
@@ -638,68 +644,66 @@ check it.
 
 ## Measured and inferred
 
-Measured, with captures: the four cells whose counts the cost paragraphs
-lean on, run again on this tree on 2026-11-17 in lane-26, through the
-Bazel gate on russ's machine with KVM, with `--nocache_test_results`
-and `--test_summary=short`. One scripted run, made with `tee` through `bash -c`,
-captured Bazel's whole output and then each target's `test.log` (a `cat`
-of it, untrimmed); the counts and times below are read from those logs.
-Bazel ran all four, none cached:
+Measured, with a capture: the four cells whose counts the cost paragraphs
+lean on, run again on this tree on 2026-11-17 in lane-26, on the host
+under Bazel's linux-sandbox with 1 TLC worker. The capture is the stdout
+and stderr of one pipeline, `tee`d through `bash -c` with `pipefail`;
+its header names the pipeline. `--ui_event_filters=+info` is in it
+because the repository's `.bazelrc` filters out Bazel's INFO events, and
+`--test_output=all` prints each test's log as one. The counts and times
+below are TLC's own lines in that capture. Bazel ran all four, none
+cached:
 
 ```capture=docs/plan/notes/formal-composition-sweep-2026-11-17/captures/tlc-counts.log
-//formal:admission_reservation_release_test                              PASSED in 2.8s
-//formal:foreman_inbox_test                                              PASSED in 44.5s
-//formal:interrupt_borndirty_test                                        PASSED in 8.3s
-//formal:land_lock_test                                                  PASSED in 17.5s
+//formal:admission_reservation_release_test                              PASSED in 6.6s
+//formal:foreman_inbox_test                                              PASSED in 63.9s
+//formal:interrupt_borndirty_test                                        PASSED in 23.8s
+//formal:land_lock_test                                                  PASSED in 41.1s
 
 Executed 4 out of 4 tests: 4 tests pass.
 ```
 
-and TLC's own lines in each test log give the counts and times:
+`admission_reservation_release_test`:
 
-```capture=docs/plan/notes/formal-composition-sweep-2026-11-17/captures/admission_reservation_release_test.log
+```capture=docs/plan/notes/formal-composition-sweep-2026-11-17/captures/tlc-counts.log
 3909 states generated, 1177 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 22.
 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 4 and the 95th percentile is 3).
-Finished in 02s at (2026-11-17 16:57:19)
+Finished in 05s at (2026-11-17 17:46:23)
 ```
 
-```capture=docs/plan/notes/formal-composition-sweep-2026-11-17/captures/foreman_inbox_test.log
-97344 states generated, 38261 distinct states found, 0 states left on queue.
-The depth of the complete state graph search is 56.
-The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 4 and the 95th percentile is 2).
-Finished in 43s at (2026-11-17 16:57:35)
-```
+`interrupt_borndirty_test`:
 
-```capture=docs/plan/notes/formal-composition-sweep-2026-11-17/captures/land_lock_test.log
-132368 states generated, 68846 distinct states found, 0 states left on queue.
-The depth of the complete state graph search is 27.
-The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 7 and the 95th percentile is 3).
-Finished in 16s at (2026-11-17 16:57:08)
-```
-
-```capture=docs/plan/notes/formal-composition-sweep-2026-11-17/captures/interrupt_borndirty_test.log
+```capture=docs/plan/notes/formal-composition-sweep-2026-11-17/captures/tlc-counts.log
 37774 states generated, 14114 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 33.
 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 8 and the 95th percentile is 4).
-Finished in 07s at (2026-11-17 16:57:16)
+Finished in 22s at (2026-11-17 17:46:47)
 ```
 
-Measured, from a local run, not committed: the other counts, from this
-lane's `bazel-testlogs` for tests I ran through the gate on this tree,
-which Bazel answered from cache (logs of 2026-11-16 21:36 to 21:52, same
-inputs): `admission_reservation_release_paused_test` 115;
-`admission_quota_planning_test` 159; `admission_test` 108;
-`admission_reservation_ledger_test` 146; `admission_meter_coverage_test`
-1,600; `durability_test` 764; `admission_chain_reference_test` 22,829
-(21 s, 2026-11-16, lane-26, KVM); `admission_quota_reference_test` 23;
-`admission_dependency_reference_test` 9; `admission_service_test` 17;
-`admission_pool_service_test` 8; `admission_pick_loss_test` 11;
-`gate_order_test` 165; `allocator_test` 432; `liveness_scan_test` 10,631.
-Older logs in the lane, of earlier trees and so only indicative, also not
-committed: `gate_test` 775,712 (2026-11-01), `foreman_test` 202,008
-(2026-11-03), `small_test` 1,942,244 (2026-11-04). The refusal counts in
-the drain logs are my counts of their lines.
+`land_lock_test`:
+
+```capture=docs/plan/notes/formal-composition-sweep-2026-11-17/captures/tlc-counts.log
+132368 states generated, 68846 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 27.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 7 and the 95th percentile is 3).
+Finished in 40s at (2026-11-17 17:46:57)
+```
+
+`foreman_inbox_test`:
+
+```capture=docs/plan/notes/formal-composition-sweep-2026-11-17/captures/tlc-counts.log
+97344 states generated, 38261 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 56.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 4 and the 95th percentile is 2).
+Finished in 01min 03s at (2026-11-17 17:47:51)
+```
+
+TLC's times depend on the host's load; its counts do not. No other TLC
+count is
+quoted: the other cells are small, and their sizes are what
+`bazel test //formal:<target>` prints. The refusal counts in the drain
+logs are my counts of their lines.
 
 Read, not run: every cited symbol and README section; the code paths of
 `admission.py`, `foreman_session.py`, `liveness_scan.py`,
