@@ -2376,7 +2376,7 @@ later, spins the disk up after only metadata was asked for.
 Every protocol step's backing syscall reads what `SlotReads` says (a miss
 of `kc` is I/O); the periodic sync point's `syncfs`, the shutdown's and
 an fsync are barriers, which ext4 sends to the disk even when nothing is
-dirty (ext4's `ext4_sync_fs`, Linux 6.18). The device's own
+dirty (ext4's `ext4_sync_fs`, Linux v6.18). The device's own
 steps are `IdleTimeout`, `Evict` (not F's inode while dcfs holds F),
 `KernelWriteback` (the flusher, the dirtytime expiry and the journal's
 commit; step 25.28f's model has the same event, to merge), `KRead` (the
@@ -2390,7 +2390,7 @@ disk's. A power loss reboots the machine: the kernel's caches are empty
 and the disk is idle.
 
 Whether a read stamps an access time is the kernel's `atime_needs_update`'s
-(with `relatime_need_update`, Linux 6.18). A request dcfs serves from its
+(with `relatime_need_update`, Linux v6.18). A request dcfs serves from its
 cache makes no backing syscall, so it stamps nothing on the backing (a
 readlink stamps only the cache's own access time). The backing's stamps
 come from the population (`iterate_dir` calls `file_accessed`; a
@@ -2446,17 +2446,17 @@ options?"), and records what TLC finds. It chooses no design (russ: "I'm
 interested in what TLC says about this option. I'm not endorsing it yet
 though."). It abstracts the protocol to one object X's row, X's inode in
 the kernel and the disk; its header has the kernel's behaviour it models,
-by symbol (Linux 6.18). Every run is two accesses, one mutation and one
+by symbol (Linux v6.18). Every run is two accesses, one mutation and one
 power loss.
 
-Beyond the header's pins: dcfs's own `O_NOATIME` on the file it
-registers for passthrough does not reach the backing file
-(`fuse_backing_open` keeps only the file and its credentials); an fstat
-of a held file reads nothing (`generic_fillattr`); the dirtytime expiry
-is `dirtytime_expire_interval`, 12 hours; `utimensat` sets ctime and
-dirties the inode fully, lazytime or not (`ext4_setattr`,
-`xfs_setattr_nonsize`, `btrfs_setattr`), so the next syncfs writes it;
-reaching an inode by handle reads the disk unless it is cached
+Beyond the header's pins, in Linux v6.18 too: dcfs's own `O_NOATIME`
+on the file it registers for passthrough does not reach the backing
+file (`fuse_backing_open` keeps only the file and its credentials); an
+fstat of a held file reads nothing (`generic_fillattr`); the dirtytime
+expiry is `dirtytime_expire_interval`, 12 hours; `utimensat` sets
+ctime and dirties the inode fully, lazytime or not (`ext4_setattr`,
+`xfs_setattr_nonsize`, `btrfs_setattr`), so the next syncfs writes
+it; reaching an inode by handle reads the disk unless it is cached
 (`__ext4_iget`'s `iget_locked`, `xfs_iget`, `btrfs_iget_locked`).
 Nothing tells dcfs when an inode was written back: statx reports no
 writeback state (`cp_statx`), and only fsync and syncfs force it. So
