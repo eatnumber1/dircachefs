@@ -2702,6 +2702,21 @@ class QuotaCommandTest(Fixture):
         self.assertIn("claude week", err.getvalue())
         self.assertIn("Claude week", err.getvalue())
 
+    def test_meter_reset_keeps_a_record_it_cannot_read(self):
+        # Writing over it would lose its entries; the error says which
+        # file to repair.
+        os.makedirs(self.dash, exist_ok=True)
+        path = self.env.path("meter_resets.json")
+        self.write(path, "{not json")
+        err = io.StringIO()
+        dashboard_lanes.main(
+            ["meter-reset", "Claude week", "russ", "token"],
+            stdin=io.StringIO(""), stdout=io.StringIO(), stderr=err,
+            env=self.env)
+        with open(path, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "{not json")
+        self.assertIn(path, err.getvalue())
+
     def test_an_unreadable_record_keeps_the_rows_after_a_reset(self):
         # Without the record a post-reset row looks like a regression; it
         # must not be deleted for good (F1057).
