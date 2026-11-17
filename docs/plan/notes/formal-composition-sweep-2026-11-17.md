@@ -302,8 +302,9 @@ much headroom does not carry to the real one (read: `Counted` in
 **Cost.** Small. `admission_reservation_release_test` has 1,177 distinct
 states in 2 s (2026-11-17, lane-26, KVM; captured, "Measured and
 inferred" below); from a local run, not committed: its `_paused` cell
-115, `admission_quota_planning_test` 159, `admission_test` 108, `admission_reservation_ledger_test` 146,
-`admission_meter_coverage_test` 1,600, each in seconds. A product of all of
+115, `admission_quota_planning_test` 159, `admission_test` 108,
+`admission_reservation_ledger_test` 146, `admission_meter_coverage_test`
+1,600, each in seconds. A product of all of
 them would be pointless; the proposal is one new module over
 `admission_reservation_release`'s coordinators, turns, holds and lag, with
 the predicate of `reserved_decision` written once: the meter, held charges,
