@@ -37,3 +37,5 @@ which indexes to read for which task.
 - FSYNC and FSYNCDIR are a file's sync points and run no syncfs; the periodic
   sync point runs syncfs (russ, 2026-10-18).
   [design](/docs/rules/design/sync-points.md)
+- A dirty row never makes dcfs force a write sooner than the kernel would do it
+  itself (russ, 2026-11-17). [design](/docs/rules/design/dirty-row-no-sooner.md)

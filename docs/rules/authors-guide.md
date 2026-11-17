@@ -72,6 +72,8 @@ text on one page is [docs/style.md](/docs/style.md).
 ## Sync points
 
 - [Sync points](/docs/rules/design/sync-points.md)
+- [A dirty row forces no write sooner than the kernel
+  would](/docs/rules/design/dirty-row-no-sooner.md)
 
 ## Today
 
