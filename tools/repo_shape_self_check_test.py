@@ -1864,10 +1864,27 @@ class CommentRulesTest(unittest.TestCase):
         for text in ("fs/ext4/namei.c:12 and block/blkreplay.c:54 "
                      "(QEMU v11.0.3).\n",
                      "fs/ext4/namei.c:12, then\n"
-                     "block/blkreplay.c:54 (QEMU v11.0.3).\n"):
+                     "block/blkreplay.c:54 (QEMU v11.0.3).\n",
+                     # A QEMU path no kernel has ends the reach as well.
+                     "fs/fuse/virtio_fs.c:120 and "
+                     "hw/virtio/vhost-user-fs.c:50 (QEMU v11.0.3).\n",
+                     "fs/fuse/virtio_fs.c:120 and\n"
+                     "hw/virtio/vhost-user-fs.c:50 (QEMU v11.0.3).\n"):
             with self.subTest(text=text):
                 self.assert_one_citation_problem(
                     self.citation_problems({"docs/a.md": text}), "docs/a.md")
+
+    def test_a_qemu_version_excuses_only_a_path_qemu_also_has(self):
+        # QEMU's tree has block/, net/, crypto/ and include/net/; a kernel
+        # path it does not have is the kernel's, whatever version follows.
+        for text in ("fs/fuse/virtio_fs.c:120 (QEMU v11.0.3).\n",
+                     "mm/filemap.c:12 (QEMU v11.0.3).\n"):
+            with self.subTest(text=text):
+                self.assert_one_citation_problem(
+                    self.citation_problems({"docs/a.md": text}), "docs/a.md")
+        self.assertEqual([], self.citation_problems({"docs/a.md": (
+            "crypto/aes.c:10 (QEMU v11.0.3), net/net.c:20 (QEMU v11.0.3)\n"
+            "and include/net/net.h:30 (QEMU v11.0.3).\n")}))
 
     def test_kernel_path_in_a_string_is_clean(self):
         self.assertEqual([], self.citation_problems({
@@ -4287,7 +4304,7 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
             "(the list tools/repo_shape_kernel_citations.txt does not grow); "
             "fix: cite path:symbol and the kernel version (Linux vX.Y.Z), "
             "no line; never a host path; a QEMU line citation is followed "
-            "by its version, written QEMU vX.Y; "
+            "by its version, written QEMU vX.Y.Z; "
             "see docs/rules/style/kernel-citation-form.md"]),
                          (code, out.splitlines()))
 
