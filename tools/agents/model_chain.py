@@ -39,6 +39,9 @@ The cost figures `pick` weighs are the dashboard's, cached in its state.json
 entry's loss is unknown, and the entries rank by the rest of pick_cost's order.
 A role without `tiers` is decided by its order and does not read them.
 
+`catalogue` lists the models the connected providers offer that no chain entry
+and no screen record names; see tools/agents/README.md.
+
 Exit codes: 0 done, 2 usage or configuration error, 3 `pick` found the whole
 chain exhausted, 4 `from-error` marked nothing.
 """
@@ -46,11 +49,13 @@ chain exhausted, 4 `from-error` marked nothing.
 import argparse
 import collections
 import datetime
+import glob
 import io
 import json
 import math
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import tomllib
@@ -1357,6 +1362,217 @@ def cmd_from_error(
     return EXIT_OK
 
 
+# The catalogue sources: each is a command whose stdout lists model
+# ids, run read-only through one runner so a test never runs them.
+# `opencode models` prints one `provider/model` per line for every provider
+# opencode has connected. `agy models` (read from `agy help`: "models  List
+# available models") prints `ID<TAB>Display name` after a "Fetching available
+# models..." line; the route `agy` is the provider. The claude CLI has no
+# model listing, so Claude's models are the chains file's `max/` entries and
+# the aliases foreman accepts, and no paid API is called.
+OPENCODE_MODELS = ("opencode", "models")
+AGY_MODELS = ("agy", "models")
+CLAUDE_ALIASES = ("haiku", "sonnet", "opus")
+# Only the free tier of OpenRouter may be used (russ, 2026-10-24: prepaid
+# credit, only cheap models; chains seed), so a paid id there is no seat.
+OPENROUTER_FREE = ("openrouter", ":free")
+# Speed tiers of one model; `#effort` is the entry's variant.
+SPEED_SUFFIXES = ("-ultrafast", "-flex", "-fast")
+EXCLUSIONS_NAME = "dcfs-model-catalogue-exclusions.tsv"
+DEFAULT_RUNS = os.path.join(".cache", "dcfs", "foreman-13", "runs")
+# A `provider/model` in a score table cell; the first character after the
+# slash and the letter before it keep a score such as 4/5 from matching.
+TABLE_ID = re.compile(
+    r"(?<![\w/.@-])[A-Za-z][A-Za-z0-9_.-]*/[A-Za-z0-9@][^\s|`,;()]*")
+RUN_LOG_ID = re.compile(
+    r"identity: (\S+)|--(?:entry|model)[ =](\S+)|\bhold (\S+) until")
+
+
+def run_command(argv):
+    """The default catalogue runner: (exit code, stdout) of `argv`; 127 when
+    the program is missing."""
+    try:
+        done = subprocess.run(
+            list(argv), stdin=subprocess.DEVNULL, capture_output=True,
+            text=True, check=False)
+    except OSError:
+        return 127, ""
+    return done.returncode, done.stdout
+
+
+def canonical(model):
+    """`model` without its `#effort` and one speed suffix: the same model."""
+    model = model.split("#", 1)[0]
+    for suffix in SPEED_SUFFIXES:
+        if model.endswith(suffix):
+            return model[:-len(suffix)]
+    return model
+
+
+def known_forms(model):
+    """The spellings a screen of `model` covers: with the provider prefix
+    and without it (a model screened on another route is the same model)."""
+    model = canonical(model)
+    forms = {model}
+    if "/" in model:
+        forms.add(model.split("/", 1)[1])
+    return forms
+
+
+def catalogue_entries(runner, claude_in_use):
+    """([(provider, model)], [unreadable sources]) of every source. The
+    Claude aliases count only when the chains file uses the `max` route:
+    the claude CLI cannot say whether it is connected."""
+    found, unreadable = set(), []
+    code, text = runner(OPENCODE_MODELS)
+    if code != 0:
+        unreadable.append(f"{' '.join(OPENCODE_MODELS)} (exit {code})")
+    else:
+        for line in text.splitlines():
+            provider, _, model = line.strip().partition("/")
+            if not provider or not model or " " in line.strip():
+                continue
+            if provider == OPENROUTER_FREE[0] and not model.endswith(
+                    OPENROUTER_FREE[1]):
+                continue
+            found.add((provider, model))
+    code, text = runner(AGY_MODELS)
+    if code != 0:
+        unreadable.append(f"{' '.join(AGY_MODELS)} (exit {code})")
+    else:
+        # Only the lines with a tab are models; the banner has none.
+        for line in text.splitlines():
+            if "\t" in line:
+                found.add((AGY_ROUTE, line.split("\t", 1)[0].strip()))
+    if claude_in_use:
+        found.update((MAX_ROUTE, alias) for alias in CLAUDE_ALIASES)
+    return sorted(found), unreadable
+
+
+def screen_record_models(runs, notes):
+    """The model ids that run.log files under `runs` (identity lines and
+    entry arguments) and score tables in `notes` name. A missing directory
+    names none."""
+    names = []
+    for root, _, files in os.walk(runs):
+        if "run.log" in files:
+            with open(os.path.join(root, "run.log"), encoding="utf-8",
+                      errors="replace") as f:
+                for line in f:
+                    for match in RUN_LOG_ID.finditer(line):
+                        names.append(next(g for g in match.groups() if g))
+    tables = (glob.glob(os.path.join(notes, "model-trial-*", "*.md"))
+              + glob.glob(os.path.join(notes, "*screen*.md")))
+    for path in tables:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if line.lstrip().startswith("|"):
+                    names.extend(TABLE_ID.findall(line))
+    return names
+
+
+def read_exclusions(paths):
+    """{provider/model: reason} of the TSV files (`#` lines are comments).
+    A file that is not there is no exclusions."""
+    excluded = {}
+    for path in paths:
+        try:
+            with open(path, encoding="utf-8") as f:
+                lines = f.read().splitlines()
+        except FileNotFoundError:
+            continue
+        for number, line in enumerate(lines, 1):
+            if not line.strip() or line.startswith("#"):
+                continue
+            model, tab, reason = line.partition("\t")
+            if not tab or not reason.strip():
+                raise ChainError(
+                    f"{path}:{number}: want MODEL<TAB>REASON, got {line!r}")
+            excluded[model.strip()] = reason.strip()
+    return excluded
+
+
+def read_pools(environ, err):
+    """The pools of pools.toml (admission.read_pools), [] with a note on
+    `err` when they cannot be read: the pool column then says what the
+    chains file does."""
+    # admission imports this module, so it is imported when asked; read_pools
+    # turns an unreadable or malformed file into an InputError.
+    import admission
+    home = environ.get("HOME", "/")
+    try:
+        return admission.read_pools(environ.get("DCFS_POOLS") or (
+            os.path.join(home, ".config", "dcfs", "pools.toml")))
+    except admission.InputError as e:
+        err.write(f"pools unreadable: {e}\n")
+        return []
+
+
+def pool_names(chains, pools, provider, model):
+    """The pools that draw `provider/model` (admission.pools_of), else the
+    kind the chains file gives the provider (a route is a subscription),
+    else "unknown"."""
+    if pools:
+        import admission
+        names = sorted(pool["name"] for pool in admission.pools_of(
+            f"{provider}/{model}", pools) if "name" in pool)
+        if names:
+            return " + ".join(names)
+    if provider in ROUTES or provider in chains.providers:
+        return provider_kind(chains, provider)
+    return "unknown"
+
+
+def cmd_catalogue(args, chains, chains_file, environ, out, err, runner):
+    home = environ.get("HOME", "/")
+    runs = args.runs or os.path.join(home, DEFAULT_RUNS)
+    notes = args.notes or os.path.join(
+        environ.get("BUILD_WORKSPACE_DIRECTORY") or os.getcwd(),
+        "docs", "plan", "notes")
+    seed = config_seed(EXCLUSIONS_NAME)
+    beside = os.path.join(os.path.dirname(os.path.abspath(chains_file)),
+                          EXCLUSIONS_NAME)
+    try:
+        if args.exclusions:
+            with open(args.exclusions, encoding="utf-8"):
+                pass
+        excluded = read_exclusions([seed, args.exclusions or beside])
+        names = [m for role in chains.roles.values()
+                 for m in role.models + role.non_deciding]
+        names += screen_record_models(runs, notes)
+    except OSError as e:
+        raise ChainError(f"cannot read: {e}") from e
+    known = set()
+    for name in names:
+        known |= known_forms(name)
+    claude_known = [n.split("/", 1)[-1] for n in known]
+    entries, unreadable = catalogue_entries(
+        runner, any(provider_of(n) == MAX_ROUTE for n in names))
+    unscreened, shown = [], []
+    for provider, model in entries:
+        full = f"{provider}/{model}"
+        if known & known_forms(full) or (
+                provider == MAX_ROUTE and any(
+                    n.startswith("claude-") and model in n.split("-")
+                    for n in claude_known)):
+            continue
+        if full in excluded:
+            shown.append((full, excluded[full]))
+        else:
+            unscreened.append((provider, model))
+    for source in unreadable:
+        out.write(f"unreadable: {source}\n")
+    pools = read_pools(environ, err) if unscreened else []
+    for provider, model in unscreened:
+        out.write(f"{provider}\t{model}\t"
+                  f"{pool_names(chains, pools, provider, model)}\n")
+    out.write(f"unscreened: {len(unscreened)}\n")
+    if args.show_excluded:
+        for full, reason in shown:
+            out.write(f"excluded\t{full}\t{reason}\n")
+    return EXIT_OK
+
+
 def build_parser():
     parser = argparse.ArgumentParser(description="Model chains for dcfs roles")
     parser.add_argument("--chains", help="chain file (default: see README)")
@@ -1407,6 +1623,27 @@ def build_parser():
         help="also print --review-backend and --review-model of the "
         "reviewer `pick ROLE` chooses",
     )
+    catalogue = sub.add_parser(
+        "catalogue",
+        help="list the models a provider offers that no chain or screen "
+        "record names",
+    )
+    catalogue.add_argument(
+        "--runs",
+        help="a foreman runs directory whose run.log files are screen "
+        "records (default: ~/.cache/dcfs/foreman-13/runs)")
+    catalogue.add_argument(
+        "--notes",
+        help="the notes directory whose score tables are screen records "
+        "(default: docs/plan/notes of the workspace)")
+    catalogue.add_argument(
+        "--exclusions",
+        help=f"the exclusion TSV (default: {EXCLUSIONS_NAME} beside the "
+        "chains file, after the checked-in seed)")
+    catalogue.add_argument(
+        "--show-excluded", action="store_true",
+        help="also print the listed models that are on the exclusion list, "
+        "with their reasons")
     from_error = sub.add_parser(
         "from-error", help="classify an error message, optionally mark"
     )
@@ -1422,7 +1659,8 @@ def build_parser():
 
 def main(
     argv, stdout=None, stderr=None, clock=None, environ=None, go_meter=None,
-    codex_meter=None, cloudflare_meter=None, admission_view=None
+    codex_meter=None, cloudflare_meter=None, admission_view=None,
+    catalogue_runner=None
 ):
     """Runs the tool; returns the exit code.
 
@@ -1433,7 +1671,8 @@ def main(
     returns a cloudflare_meter.Status or raises CloudflareMeterError; by
     default it reads the Workers AI meter with the config under $HOME.
     `admission_view` is the admission view cmd_pick asks; by default
-    default_admission_view.
+    default_admission_view. `catalogue_runner` runs the catalogue's source
+    commands, argv to (exit code, stdout); by default run_command.
     """
     out = stdout or sys.stdout
     err = stderr or sys.stderr
@@ -1462,7 +1701,11 @@ def main(
             return cmd_clear(args, avail, out)
         if args.command == "exhausted":
             return cmd_exhausted(args, avail, now, out, err)
-        chains = load_chains(chains_path(args.chains, environ), environ)
+        chains_file = chains_path(args.chains, environ)
+        chains = load_chains(chains_file, environ)
+        if args.command == "catalogue":
+            return cmd_catalogue(args, chains, chains_file, environ, out,
+                                 err, catalogue_runner or run_command)
         gates = (GoGate(go_meter, err), CodexGate(codex_read, err))
         cost_path = dashboard_state_path(args.dashboard_state, environ)
         view = admission_view or default_admission_view(environ, now)
