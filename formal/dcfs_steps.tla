@@ -169,6 +169,7 @@ ResolveCommit(p)   == RNCommit(p) /\ F
 PopulateRead(p)    == PDRead(p) /\ F
 PopulateCommit(p)  == PDCommit(p) /\ F
 ReaddirStep(p)     == RD(p) /\ F
+ReaddirWait(p)     == RDRetry(p) /\ F
 ReaddirplusStat(p) == Stat(p, "RDP_stat", "RDP_fill") /\ F
 ReaddirplusFill(p) == RDPFill(p) /\ F
 GetattrStat(p)     == Stat(p, "GA_stat", "GA_fill") /\ F
@@ -509,7 +510,8 @@ CrashStopping == mode \in StopModes /\ Crash
 RequestStep(p) ==
     \/ LookupStep(p) \/ ResolveProbe(p) \/ ResolveCommit(p)
     \/ PopulateRead(p) \/ PopulateCommit(p)
-    \/ ReaddirStep(p) \/ ReaddirplusStat(p) \/ ReaddirplusFill(p)
+    \/ ReaddirStep(p) \/ ReaddirWait(p)
+    \/ ReaddirplusStat(p) \/ ReaddirplusFill(p)
     \/ GetattrStat(p) \/ GetattrFill(p)
     \/ CreateSyscall(p) \/ CreateProbe(p) \/ CreatePhase3(p)
     \/ CreateStat(p) \/ CreateFill(p) \/ CreateFailed(p)

@@ -6,16 +6,28 @@ EXTENDS dcfs_base
 (***************************************************************************)
 
 \* A request that cannot go on replies EAGAIN, and is done: what a readdir
-\* does when its listing cannot be recorded (ListingRefusal), and what an
-\* unlink's or a rename's phase 1 did before P6-S1 (known_bugs/
-\* rename_reply_eagain and unlink_reply_eagain: Phase1Refusal <-
-\* ReplyEagain). docs/design.md forbids it: "waiting or ... retrying
-\* without bound" (ReaddirNeverRefused, RenameNeverRefused,
-\* UnlinkNeverRefused).
+\* whose listing cannot be recorded did before F818, and what an unlink's
+\* or a rename's phase 1 did before P6-S1 (known_bugs/readdir_reply_eagain:
+\* ListingRefusal <- ReplyEagain; rename_reply_eagain and
+\* unlink_reply_eagain: Phase1Refusal <- ReplyEagain). docs/design.md
+\* forbids it: "waiting or ... retrying without bound"
+\* (ReaddirNeverRefused, RenameNeverRefused, UnlinkNeverRefused).
 ReplyEagain(p, r, wait) == Reply(p, r, Rep("EAGAIN", {}))
+\* What a request that cannot go on yet does instead: it writes nothing,
+\* waits at `wait` (RD_wait, U_wait, R_wait) and starts again once what
+\* kept it from going on has ended, without bound. The wait gives up the
+\* daemon's one thread (`running`), else the change it waits for could
+\* never end.
+WaitToRetry(p, r, wait) ==
+    /\ ps' = [ps EXCEPT ![p] = [r EXCEPT !.pc = wait]]
+    /\ running' = None
 \* What a readdir whose listing is still not listable after its one
-\* population does: EAGAIN (DirCacheFS::ListCached).
-ListingRefusal(p, r, wait) == ReplyEagain(p, r, wait)
+\* population does (followups row F818): it waits (RD_wait) until no
+\* mutation of D is in flight, then checks and populates again (RDRetry).
+\* The code replies EAGAIN (DirCacheFS::ListCached, TODO(coroutines)):
+\* known_bugs/readdir_reply_eagain and Trace.cfg override this with
+\* ReplyEagain.
+ListingRefusal(p, r, wait) == WaitToRetry(p, r, wait)
 
 \* ListCached: if the listing can be served (IsDirComplete), it is taken
 \* from the cache (ListDir: the present rows) at once, before any syscall,
@@ -48,6 +60,15 @@ RDFromCode(p, r) ==
 RDFrom(p, r) == RDFromCode(p, r)
 
 RD(p) == At(p, "RD") /\ RDFrom(p, ps[p])
+
+\* The end of a readdir's wait: once no mutation of D is in flight (one
+\* in flight is what keeps a population from recording the listing:
+\* CanFill), check again, with its one population to spend again.
+RDRetry(p) ==
+    /\ At(p, "RD_wait") /\ inflight = 0
+    /\ Then(p, [ps[p] EXCEPT !.pc = "RD", !.attempts = 0])
+    /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
+    /\ UNCHANGED <<servedWrong, stamp>>
 
 \* Readdirplus: FillAttrs(D), and the reply (the listing taken before the
 \* refresh). BugReaddirplusUnlocked: ListDir now, without checking

@@ -122,16 +122,12 @@ A3(p) ==
 \* Without the lock, where Phase1Verifies fails, Phase1Refusal: the request
 \* writes nothing, waits at `wait` (U_wait, R_wait) until no change of D's
 \* entries is in flight, and resolves again (Retry), without bound
-\* (docs/design.md, "waiting or ... retrying without bound"). The code has
-\* no such path, relying on the lock: it is what a multi-threaded dcfs must
-\* implement, by a retry or a wait that blocks the overlapping change. The
-\* wait gives up the daemon's one thread (`running`), else the change it
-\* waits for could never end. known_bugs/rename_reply_eagain and
+\* (docs/design.md, "waiting or ... retrying without bound"; WaitToRetry,
+\* dcfs_ns_reads.tla). The code has no such path, relying on the lock: it
+\* is what a multi-threaded dcfs must implement, by a retry or a wait that
+\* blocks the overlapping change. known_bugs/rename_reply_eagain and
 \* unlink_reply_eagain override it with ReplyEagain (dcfs_ns_reads.tla),
 \* the model before P6-S1: EAGAIN, which docs/design.md forbids.
-WaitToRetry(p, r, wait) ==
-    /\ ps' = [ps EXCEPT ![p] = [r EXCEPT !.pc = wait]]
-    /\ running' = None
 Phase1Refusal(p, r, wait) == WaitToRetry(p, r, wait)
 \* The snapshot of D's entries a request takes when it resolves again.
 \* known_bugs/rename_no_retry_progress overrides it with

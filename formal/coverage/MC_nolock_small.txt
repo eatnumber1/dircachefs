@@ -6,14 +6,19 @@
 # Regenerated for P6-S1 (2026-10-31): an unlink or rename whose phase 1
 # does not verify now waits and resolves again (UnlinkWait, RenameWait)
 # instead of replying EAGAIN, which changes every count.
+# Regenerated for F818 (2026-11-17: 240,744 distinct states, 4 min 12 s
+# with -coverage at load 15): a readdir whose listing cannot be recorded
+# now waits and checks again (ReaddirWait) instead of replying EAGAIN.
 #
 # Taken by no step here, and why:
 #  - AttrChange*, Getattr*, Readdirplus*, SyncClearDirty: their requests
 #    (attrchange, getattr, readdirplus, sync) are not in
 #    NolockGuardRequests (MC_small and MC_nolock take them).
 #  - CrashRecovering, CrashServing, CrashStopping: MaxCrashes = 0.
-#  - AtimeExpiry, FRead, File*, WriteSyscall, WriteReply: F's requests are
-#    not in this configuration.
+#  - AtimeExpiry, FRead, File*, KernelWriteback, WriteSyscall, WriteReply:
+#    F's requests are not in this configuration.
+#  - RenameStatE, RenameFillE: one directory here (MC_rename2*.cfg have
+#    E).
 #  - FsyncReply: the fsync requests (fsync, fsyncdir) are not in this
 #    configuration (the litmus configurations take them).
 #  - Interrupt, InterruptArrives: Interrupts = FALSE.
@@ -23,23 +28,23 @@
 #  - RenameFailed, RenameFailed2, UnlinkFailed: dead in every
 #    configuration (README.md, "Changing the model"), but for the first
 #    two the rename ones (coverage/MC_rename_nolock.txt).
-Arrive 138012
+Arrive 142506
 AtimeExpiry 0
 AttrChangeFill 0
 AttrChangePhase3 0
 AttrChangeStat 0
 AttrChangeSyscall 0
 BeginShutdown 1142
-CacheDurable 164934
+CacheDurable 174216
 CrashRecovering 0
 CrashServing 0
 CrashStopping 0
-CreateFailed 5164
-CreateFill 9028
-CreatePhase3 5720
-CreateProbe 5680
-CreateStat 8372
-CreateSyscall 8272
+CreateFailed 5508
+CreateFill 9428
+CreatePhase3 6180
+CreateProbe 6136
+CreateStat 8772
+CreateSyscall 8812
 FRead 0
 FileCreateFailed 0
 FileCreateMark 0
@@ -64,27 +69,31 @@ GetattrStat 0
 Init 4
 Interrupt 0
 InterruptArrives 0
-LookupStep 11552
-PopulateCommit 71510
-PopulateRead 34842
+KernelWriteback 0
+LookupStep 11892
+PopulateCommit 72322
+PopulateRead 35654
 ProbesDone 246
 Prune 0
-ReaddirStep 20048
+ReaddirStep 26816
+ReaddirWait 6502
 ReaddirplusFill 0
 ReaddirplusStat 0
 Recover 407
 RenameFailed 0
 RenameFailed2 0
-RenameFill 6376
-RenamePhase1 5252
-RenamePhase3 3972
+RenameFill 6600
+RenameFillE 0
+RenamePhase1 5316
+RenamePhase3 4196
 RenamePhase3Failed 0
-RenameResolveDst 8668
-RenameStat 5992
-RenameSyscall 2440
+RenameResolveDst 8828
+RenameStat 6216
+RenameStatE 0
+RenameSyscall 2560
 RenameWait 1712
-ResolveCommit 60892
-ResolveProbe 34860
+ResolveCommit 61640
+ResolveProbe 35608
 Restart 246
 StartRun 407
 StopCkpt 1036
@@ -93,11 +102,11 @@ StopFlag 513
 StopSync 1142
 SyncClearDirty 0
 UnlinkFailed 0
-UnlinkFill 7808
-UnlinkPhase1 8644
-UnlinkPhase3 5288
-UnlinkStat 7408
-UnlinkSyscall 3540
+UnlinkFill 8224
+UnlinkPhase1 8804
+UnlinkPhase3 5704
+UnlinkStat 7824
+UnlinkSyscall 3760
 UnlinkWait 1344
 WriteReply 0
 WriteSyscall 0
