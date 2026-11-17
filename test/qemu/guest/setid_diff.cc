@@ -601,14 +601,19 @@ constexpr PortedCase kPorted[] = {
      SetupKind::kPlain, std::nullopt, "sgid2b-setuid-root-capwrite"},
     {CallerKind::kOther, OpKind::kWrite, 04666, HeldKind::kNone, true,
      SetupKind::kPlain, std::nullopt, "sgid2b-setuid-other-capwrite"},
-    // credentials.sh's capability block: a write removes security.capability
-    // from anyone's file, checked for a non-owner's write of a plain 0666 one
-    // and root's of the same; its setuid row is the capwrite cell above, an
-    // alias below.
+    // credentials.sh's capability block, before the port: a write removes
+    // security.capability from anyone's file, checked for a non-owner's write
+    // of a plain 0666 one, root's of the same and root's of a 04666 one. The
+    // block wrote each file once more after its final chmod and then set the
+    // capability, so these cells do (kWriteBeforeCapability): that write
+    // leaves S_NOSEC on the inode, and setting the capability must clear it
+    // for the caller's write to remove the capability.
     {CallerKind::kOther, OpKind::kWrite, kNoSetidMode, HeldKind::kNone, true,
-     SetupKind::kPlain, std::nullopt, "cap-other-write"},
+     SetupKind::kWriteBeforeCapability, std::nullopt, "cap-other-write"},
     {CallerKind::kRoot, OpKind::kWrite, kNoSetidMode, HeldKind::kNone, true,
-     SetupKind::kPlain, std::nullopt, "cap-root-write"},
+     SetupKind::kWriteBeforeCapability, std::nullopt, "cap-root-write"},
+    {CallerKind::kRoot, OpKind::kWrite, 04666, HeldKind::kNone, true,
+     SetupKind::kWriteBeforeCapability, std::nullopt, "cap-root-setuid-write"},
     {CallerKind::kNoFsetid, OpKind::kWrite, 04666, HeldKind::kNone, true,
      SetupKind::kPlain, std::nullopt, "sgid2b-setuid-nofsetid-capwrite"},
     {CallerKind::kUserNs, OpKind::kWrite, 04666, HeldKind::kNone, true,
@@ -619,11 +624,10 @@ constexpr PortedCase kPorted[] = {
      SetupKind::kChmodWhileHeld, std::nullopt, "sgid2b-suid-member-chmodheld"},
 };
 
-// The checks of credentials.sh's setgid and capability blocks that a product
-// cell subsumes, by every axis (and the file's owner): bob's mutation (write,
-// fallocate, punch, zero, copy_file_range or truncate) of his own 02666 file,
-// and alice's, whose results the same cell's comparison answers, and the
-// capability block's setuid write, which its capwrite cell answers.
+// The checks of credentials.sh's setgid block that a product cell subsumes,
+// by every axis (and the file's owner): bob's mutation (write, fallocate,
+// punch, zero, copy_file_range or truncate) of his own 02666 file, and
+// alice's, whose results the same cell's comparison answers.
 struct AliasedCase {
   constexpr AliasedCase(CallerKind caller_in, OpKind op_in, mode_t mode_in,
                         HeldKind held_in, bool file_capability_in,
@@ -682,12 +686,6 @@ constexpr AliasedCase kAliased[] = {
     // native one is left, setgid kept.
     {CallerKind::kMember, OpKind::kWrite, 02666, HeldKind::kNone, false,
      SetupKind::kPlain, kBobUid, "sgid-group-member-keeps", "", ""},
-    // credentials.sh's capability block wrote root's 04666 file with a
-    // capability once and then wrote it: the same cell the capwrite row pins,
-    // under its own name (and its cold one after the caches dropped).
-    {CallerKind::kRoot, OpKind::kWrite, 04666, HeldKind::kNone, true,
-     SetupKind::kPlain, std::nullopt, "cap-root-setuid-write", "",
-     "cap-root-setuid-write-cold-cache"},
 };
 
 // The check name of a case the registry derives: the mode, the caller, the
@@ -712,6 +710,9 @@ std::string DerivedBase(CallerKind caller, OpKind op, mode_t mode,
   }
   if (setup == SetupKind::kChmodWhileHeld) {
     absl::StrAppend(&name, "-chmodheld");
+  }
+  if (setup == SetupKind::kWriteBeforeCapability) {
+    absl::StrAppend(&name, "-writecap");
   }
   return name;
 }
@@ -1037,7 +1038,8 @@ void Report(const std::vector<std::string> &names, const Answers &answers) {
 
 // Runs the case's operation on one side, as its caller, with the root steps
 // its axes ask for done first, in this order: the kChmodWhileHeld setup (the
-// writable hold, then the chmod), the capability, then the hold the
+// writable hold, then the chmod), the kWriteBeforeCapability write, the
+// capability, then the hold the
 // operation runs beside. The steps are the parent's (root's), the caller's
 // operation the child's.
 absl::StatusOr<std::string> RunOpOnSide(const CaseSpec &c, const Sides &sides) {
@@ -1047,6 +1049,11 @@ absl::StatusOr<std::string> RunOpOnSide(const CaseSpec &c, const Sides &sides) {
                      syscalls::open(sides.op_path, O_WRONLY | O_APPEND));
     hold = std::move(fd);
     RETURN_IF_ERROR(syscalls::chmod(sides.op_path, c.mode));
+  }
+  if (c.setup == SetupKind::kWriteBeforeCapability) {
+    ASSIGN_OR_RETURN(FileDescriptor fd,
+                     syscalls::open(sides.op_path, O_WRONLY | O_APPEND));
+    RETURN_IF_ERROR(backing::Write(fd, "x\n", 2).status());
   }
   if (c.file_capability) {
     RETURN_IF_ERROR(SetFileCapability(sides.op_path));

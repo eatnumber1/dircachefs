@@ -13,7 +13,8 @@ namespace {
 // (the sides' answers, and no other case's), so a changed divergence fails
 // as well as a vanished one. What the rows describe is docs/design.md,
 // "Caller credentials", "Setuid and setgid on writes"; none is an approval
-// of a price: each waits for the orchestrator's row id.
+// of a price: each is a finding under its row id (F1045 to F1048,
+// docs/plan/followups/).
 constexpr Divergence kChownDivergences[] = {
     {.pattern = "4666-root-chown-cap-heldwrite-chmodheld*",
      .native = "ok 0:2000 666 -",
@@ -43,8 +44,9 @@ constexpr Divergence kChownDivergences[] = {
      .dcfs = "ok 0:2000 2776 -",
      .reason = "another CAP_FSETID holder's chown(path, -1, -1) of a held "
                "file with security.capability is a REMOVEXATTR and an "
-               "empty SETATTR, as that holder's write; the unsafe "
-               "direction",
+               "empty SETATTR, as that holder's write: the chown, which "
+               "the native file system refuses with EPERM, succeeds, and "
+               "the capability, which it keeps, is removed",
      .approval = "finding, F1045"},
     {.pattern = "4666-fsetid-chown-cap-heldwrite*",
      .native = "EPERM 0:2000 4666 "
@@ -52,8 +54,9 @@ constexpr Divergence kChownDivergences[] = {
      .dcfs = "ok 0:2000 4666 -",
      .reason = "another CAP_FSETID holder's chown(path, -1, -1) of a held "
                "file with security.capability is a REMOVEXATTR and an "
-               "empty SETATTR, as that holder's write; the unsafe "
-               "direction",
+               "empty SETATTR, as that holder's write: the chown, which "
+               "the native file system refuses with EPERM, succeeds, and "
+               "the capability, which it keeps, is removed",
      .approval = "finding, F1045"},
     {.pattern = "6666-fsetid-chown-cap-heldwrite*",
      .native = "EPERM 0:2000 6666 "
@@ -61,8 +64,9 @@ constexpr Divergence kChownDivergences[] = {
      .dcfs = "ok 0:2000 6666 -",
      .reason = "another CAP_FSETID holder's chown(path, -1, -1) of a held "
                "file with security.capability is a REMOVEXATTR and an "
-               "empty SETATTR, as that holder's write; the unsafe "
-               "direction",
+               "empty SETATTR, as that holder's write: the chown, which "
+               "the native file system refuses with EPERM, succeeds, and "
+               "the capability, which it keeps, is removed",
      .approval = "finding, F1045"},
     {.pattern = "6776-fsetid-chown-cap-heldwrite*",
      .native = "EPERM 0:2000 6776 "
@@ -70,8 +74,9 @@ constexpr Divergence kChownDivergences[] = {
      .dcfs = "ok 0:2000 6776 -",
      .reason = "another CAP_FSETID holder's chown(path, -1, -1) of a held "
                "file with security.capability is a REMOVEXATTR and an "
-               "empty SETATTR, as that holder's write; the unsafe "
-               "direction",
+               "empty SETATTR, as that holder's write: the chown, which "
+               "the native file system refuses with EPERM, succeeds, and "
+               "the capability, which it keeps, is removed",
      .approval = "finding, F1045"},
     {.pattern = "sgid2b-setuid-root-capchownheld*",
      .native = "ok 0:2000 666 -",
@@ -205,8 +210,10 @@ constexpr Divergence kChownDivergences[] = {
      .native = "ok 0:2000 2666 -",
      .dcfs = "EPERM 0:2000 2666 -",
      .reason = "the chown decides setgid as if the caller lacked "
-               "CAP_FSETID unless it is root; the holder loses setgid of a "
-               "file whose group it is not in",
+               "CAP_FSETID unless it is root: dcfs refuses it with EPERM "
+               "and changes nothing, where the native file system "
+               "succeeds (the file is root's, the chown another's "
+               "chown(path, -1, -1))",
      .approval = "finding, F1048"},
     {.pattern = "2776-*-chown-heldwrite*",
      .native = "EPERM 0:2000 2776 -",
@@ -244,7 +251,9 @@ constexpr Divergence kChownDivergences[] = {
      .native = "EPERM 0:2000 2666 "
                "security.capability=0000000200200000000000000000000000000000",
      .dcfs = "EPERM 0:2000 2666 -",
-     .reason = "fuse_setattr drops the setuid mode change before "
+     .reason = "fuse_setattr drops the setuid or setgid removal's mode "
+               "change (ATTR_KILL_SUID or ATTR_KILL_SGID, which "
+               "notify_change turns into ATTR_MODE) before "
                "setattr_prepare's owner check, so the REMOVEXATTR comes "
                "before the EPERM",
      .approval = "finding, F1046"},
@@ -266,8 +275,10 @@ constexpr Divergence kChownDivergences[] = {
      .native = "ok 0:2000 2666 -",
      .dcfs = "EPERM 0:2000 2666 -",
      .reason = "the chown decides setgid as if the caller lacked "
-               "CAP_FSETID unless it is root; the holder loses setgid of a "
-               "file whose group it is not in",
+               "CAP_FSETID unless it is root: dcfs refuses it with EPERM "
+               "and changes nothing, where the native file system "
+               "succeeds (the file is root's, the chown another's "
+               "chown(path, -1, -1))",
      .approval = "finding, F1048"},
     {.pattern = "2666-userns-chown*",
      .native = "ok 0:2000 666 -",
@@ -289,7 +300,9 @@ constexpr Divergence kChownDivergences[] = {
      .native = "EPERM 0:2000 2776 "
                "security.capability=0000000200200000000000000000000000000000",
      .dcfs = "EPERM 0:2000 2776 -",
-     .reason = "fuse_setattr drops the setuid mode change before "
+     .reason = "fuse_setattr drops the setuid or setgid removal's mode "
+               "change (ATTR_KILL_SUID or ATTR_KILL_SGID, which "
+               "notify_change turns into ATTR_MODE) before "
                "setattr_prepare's owner check, so the REMOVEXATTR comes "
                "before the EPERM",
      .approval = "finding, F1046"},
@@ -297,7 +310,9 @@ constexpr Divergence kChownDivergences[] = {
      .native = "EPERM 0:2000 4666 "
                "security.capability=0000000200200000000000000000000000000000",
      .dcfs = "EPERM 0:2000 4666 -",
-     .reason = "fuse_setattr drops the setuid mode change before "
+     .reason = "fuse_setattr drops the setuid or setgid removal's mode "
+               "change (ATTR_KILL_SUID or ATTR_KILL_SGID, which "
+               "notify_change turns into ATTR_MODE) before "
                "setattr_prepare's owner check, so the REMOVEXATTR comes "
                "before the EPERM",
      .approval = "finding, F1046"},
@@ -305,7 +320,9 @@ constexpr Divergence kChownDivergences[] = {
      .native = "EPERM 0:2000 6666 "
                "security.capability=0000000200200000000000000000000000000000",
      .dcfs = "EPERM 0:2000 6666 -",
-     .reason = "fuse_setattr drops the setuid mode change before "
+     .reason = "fuse_setattr drops the setuid or setgid removal's mode "
+               "change (ATTR_KILL_SUID or ATTR_KILL_SGID, which "
+               "notify_change turns into ATTR_MODE) before "
                "setattr_prepare's owner check, so the REMOVEXATTR comes "
                "before the EPERM",
      .approval = "finding, F1046"},
@@ -313,7 +330,9 @@ constexpr Divergence kChownDivergences[] = {
      .native = "EPERM 0:2000 6776 "
                "security.capability=0000000200200000000000000000000000000000",
      .dcfs = "EPERM 0:2000 6776 -",
-     .reason = "fuse_setattr drops the setuid mode change before "
+     .reason = "fuse_setattr drops the setuid or setgid removal's mode "
+               "change (ATTR_KILL_SUID or ATTR_KILL_SGID, which "
+               "notify_change turns into ATTR_MODE) before "
                "setattr_prepare's owner check, so the REMOVEXATTR comes "
                "before the EPERM",
      .approval = "finding, F1046"},

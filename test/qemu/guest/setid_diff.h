@@ -106,6 +106,13 @@ enum class SetupKind {
   // the file had no setid bits. A kChmodWhileHeld case's hold is this one,
   // so its held is always kWrite.
   kChmodWhileHeld,
+  // Root writes the file after its mode is set and before security.capability
+  // is: that write finds nothing to remove and a killpriv_v2 FUSE client
+  // marks the inode S_NOSEC (fs/fuse/inode.c:1367, process_init_reply, Linux
+  // v7.3-rc7), so setting the capability must clear it for the next write to
+  // remove it. A reply with attributes clears S_NOSEC (fs/fuse/inode.c:301,
+  // fuse_change_attributes_common), so only these cells reach the flag set.
+  kWriteBeforeCapability,
 };
 
 // Whether the case runs on a file the cache holds as the setup left it
