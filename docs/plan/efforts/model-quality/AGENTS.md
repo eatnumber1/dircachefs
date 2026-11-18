@@ -42,3 +42,8 @@ verdicts.
 - [MiniMax screens](/docs/plan/notes/minimax-screens-2026-11-04.md)
 - [Deciding-reviewer shadow](/docs/plan/notes/deciding-reviewer-shadow-2026-10-26.md)
 - [Model selection](/docs/plan/notes/model-selection-2026-11-01.md)
+
+## Worker briefs
+
+- [Template](worker-brief.md): what every write-job brief of this effort
+  carries.
