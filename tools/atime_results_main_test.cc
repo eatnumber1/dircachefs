@@ -89,9 +89,8 @@ TEST(AtimeResultsMainTest, ASurveysLogPrintsTheFileExitZero) {
   ASSERT_THAT(WriteFile(kLog, kSurveyLog), IsOk());
   ASSERT_OK_AND_ASSIGN(CommandResult result, Tool({kLog}));
   EXPECT_EQ(result.exit_code, 0) << result.output;
-  EXPECT_THAT(result.output,
-              StartsWith("# SPDX-License-Identifier: "
-                         "PolyForm-Noncommercial-1.0.0\n"));
+  EXPECT_THAT(result.output, StartsWith("# SPDX-License-Identifier: "
+                                        "PolyForm-Noncommercial-1.0.0\n"));
   EXPECT_THAT(result.output,
               EndsWith("ATIME_RESULTS = {\n"
                        "    \"atime_x\": ([\"CrashSafe\"], (0, 2, 0, 0), "
