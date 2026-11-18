@@ -1977,16 +1977,16 @@ delta's hunks, nor within the three context lines ("disjoint hunks"), for
 every path alike. A change of main within the context window, or a mode
 change on either side, is a small delta read, not a carry. The carry also
 needs the merge of main's change into the reviewed commit to be the branch's
-tree (`git merge-tree`). A ledger row edit is part of the delta: rows added
-commute, a changed row needs its neighbours alone. Not carried: a delta that
-differs, a source that does not pass, a role whose last round on any tree of
-the delta did not pass (the rounds of a role on a tree are ordered by their
+tree (`git merge-tree`). A row edit of any file is part of the delta like any
+other line: a changed row needs its neighbours alone. Not carried: a delta
+that differs, a source that does not pass, a role whose last round on any tree
+of the delta did not pass (the rounds of a role on a tree are ordered by their
 round number, never by a date), a record that cannot be read as one, and a
-record without a `delta_id` (those written before F738). `show` prints the
-row the carry used, so a wrong row is visible, and judge's refusal ends with
-the reasons the carries were refused. So far `judge` and `show` use this
-rule; land's regate (the re-check land does itself) still carries by
-patch-id until slice 2 moves it onto the same rule.
+record without a `delta_id` (those written before F738). `show` prints the row
+the carry used, so a wrong row is visible, and judge's refusal ends with the
+reasons the carries were refused. So far `judge` and `show` use this rule;
+land's regate (the re-check land does itself) still carries by patch-id until
+F738's slice 2 moves it onto the same rule.
 
 A commit after the review makes a new tree, which has no record: the verdict is
 void, as the pre-merge record is. A rebase onto a moved main makes a new tree
@@ -1996,26 +1996,16 @@ NEW's, each marked `rebased_from: OLD`, when OLD's tree may merge and the change
 of NEW over its merge base with `--main` is the change of OLD over its own, as
 `git patch-id --verbatim` of the two diffs says (git-patch-id(1): the ID of a
 patch, with line numbers ignored and no whitespace stripped, since indentation
-is code in Python, YAML and Makefiles). A ledger, `LEDGERS` (its one entry is
-still `docs/plan/review-findings.tsv`, a file F854 removed: the next slice drops
-the entry), is left out of the patch-id because a rebase onto a moved main
-changes the context lines of the rows a branch adds to it (F573). The follow-ups
-(F853) and the review findings (F854) are no ledger now: one file per row or
-review, so what a branch adds is a new file, whose patch-id no move of main
-changes, and the next slice retires this comparison. A ledger is compared as
-rows, as bytes split on newlines: the same rows added in the same order (their
-position is ignored), and no row removed or changed on either side, else the
-carry is refused. A step that closes a row (edits its status) is therefore never
-carried, and neither is a ledger diff with a mode change, a new or deleted file
-or a missing-newline marker (a ledger with NUL bytes is compared as bytes, like
-any other). A branch that only adds rows has no patch-id and is carried on its
-rows alone; a patch-id git cannot give is no answer. A rebase that had to change
-the patch outside the ledgers (a conflict resolved, a line re-indented) is
-refused, and the new tree needs a review. Every carried record is checked
-against NEW's records before any is written, so a carry refused at one record
-(NEW holds its role and round with another verdict) writes none. land and
-merge_lane check the patch and OLD's verdicts again when they judge, in the
-lane, which keeps OLD after the rebase.
+is code in Python, YAML and Makefiles). A file the branch deletes is part of the
+patch like any other. The follow-ups (F853) and the review findings (F854) are
+one file per row or review, so what a branch adds is a new file, whose patch-id
+no move of main changes. A patch-id git cannot give is no answer, and an empty
+change has nothing to carry. A rebase that had to change the patch (a conflict
+resolved, a line re-indented) is refused, and the new tree needs a review. Every
+carried record is checked against NEW's records before any is written, so a
+carry refused at one record (NEW holds its role and round with another verdict)
+writes none. land and merge_lane check the patch and OLD's verdicts again when
+they judge, in the lane, which keeps OLD after the rebase.
 
 **Who records, and why a tool.** The foreman (or the orchestrator) that ran
 the round, right after the reviewer's report, with the commit id the review

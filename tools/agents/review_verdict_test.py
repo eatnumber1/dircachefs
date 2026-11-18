@@ -1048,71 +1048,27 @@ def premerge_no_answer():
     return review_verdict.premerge.NO_ANSWER
 
 
-LEDGER = "docs/plan/review-findings.tsv"
+TEST_FILE = "docs/rows.tsv"
 
 
-class LedgerRebasedTest(Repo):
-    """A rebase onto a moved main changes the context lines of the rows a
-    branch adds to an append-only ledger, which the patch-id keeps: the
-    ledger is compared as rows added instead (F573), the rest by patch-id."""
+class DeletedLedgerRebasedTest(Repo):
+    """The single review-findings file F854 removed: a branch that deletes
+    it is a rebase like any other when its patch is unchanged (F1002)."""
 
-    def ledger(self, rows):
-        write(os.path.join(self.repo, LEDGER),
-              "".join("%s\n" % row for row in rows))
-
-    def setUp(self):
-        super().setUp()
+    def test_a_deleted_old_ledger_carries_under_an_unchanged_patch(self):
         git(self.repo, "checkout", "-q", "main")
-        self.rows = ["r%d" % n for n in range(1, 9)]
-        self.ledger(self.rows)
-        git(self.repo, "add", "-A")
-        git(self.repo, "commit", "-q", "-m", "1.3: ledger")
-        git(self.repo, "checkout", "-q", "step")
-        git(self.repo, "rebase", "-q", "main")
-        # The branch inserts its row after r4 (and changes a code file).
-        self.ledger(self.rows[:4] + ["new"] + self.rows[4:])
-        write(os.path.join(self.repo, "file"), "3\n")
-        git(self.repo, "commit", "-q", "-a", "-m", "1.4: a row")
-        self.tip = git(self.repo, "rev-parse", "HEAD")
-        self.recorded(commit_id=self.tip)
-        self.style(commit_id=self.tip)
-        # Main inserts a row after r6: two lines from the branch's hunk, so
-        # the rebase is clean and the row's context lines change.
-        git(self.repo, "checkout", "-q", "main")
-        self.ledger(self.rows[:6] + ["main"] + self.rows[6:])
-        git(self.repo, "commit", "-q", "-a", "-m", "1.5: main row")
-        git(self.repo, "checkout", "-q", "step")
-        git(self.repo, "rebase", "-q", "main")
-        self.rebased = git(self.repo, "rev-parse", "HEAD")
-
-    def carry(self, new=None):
-        return self.run_main(
-            ["record", "--repo", self.repo, "--main", "main",
-             "--commit", new or self.rebased, "--rebased-from", self.tip])
-
-    def amended(self, rows):
-        self.ledger(rows)
-        git(self.repo, "commit", "-q", "-a", "--amend", "--no-edit")
-        return git(self.repo, "rev-parse", "HEAD")
-
-    def current(self):
-        return (self.rows[:4] + ["new"] + self.rows[4:6] + ["main"]
-                + self.rows[6:])
-
-    def test_a_ledger_context_change_carries_the_verdicts(self):
-        code, _, err = self.carry()
-
-        self.assertEqual((code, err), (0, ""))
-        self.assertIsNone(self.judge(self.rebased)[0])
-
-    def test_a_branch_that_only_adds_a_row_carries_too(self):
-        # Nothing outside the ledger, so no patch-id.
-        git(self.repo, "checkout", "-q", "-b", "rowonly", "main~1")
-        self.ledger(self.rows[:4] + ["only"] + self.rows[4:])
-        git(self.repo, "commit", "-q", "-a", "-m", "1.6: a row only")
+        commit(self.repo, "1.3: the old ledger",
+               name="docs/plan/review-findings.tsv", text="row\n")
+        git(self.repo, "checkout", "-q", "-b", "gone")
+        git(self.repo, "rm", "-q", "docs/plan/review-findings.tsv")
+        write(os.path.join(self.repo, "file"), "gone\n")
+        git(self.repo, "commit", "-q", "-a", "-m", "1.4: delete it")
         old = git(self.repo, "rev-parse", "HEAD")
         self.recorded(commit_id=old)
         self.style(commit_id=old)
+        git(self.repo, "checkout", "-q", "main")
+        commit(self.repo, "1.5: main moves", name="other", text="o\n")
+        git(self.repo, "checkout", "-q", "gone")
         git(self.repo, "rebase", "-q", "main")
         new = git(self.repo, "rev-parse", "HEAD")
 
@@ -1122,204 +1078,6 @@ class LedgerRebasedTest(Repo):
 
         self.assertEqual((code, err), (0, ""))
         self.assertIsNone(self.judge(new)[0])
-
-    def test_a_changed_ledger_row_is_refused(self):
-        rows = self.current()
-        rows[2] = "r3 edited"
-        changed = self.amended(rows)
-
-        code, _, err = self.carry(new=changed)
-
-        self.assertEqual(code, 1)
-        self.assertIn("removed or changed", err)
-
-    def test_a_removed_ledger_row_is_refused(self):
-        rows = self.current()
-        rows.remove("r2")
-        removed = self.amended(rows)
-
-        code, _, err = self.carry(new=removed)
-
-        self.assertEqual(code, 1)
-        self.assertIn("removed or changed", err)
-
-    def test_an_added_ledger_row_is_refused(self):
-        rows = self.current() + ["extra"]
-        added = self.amended(rows)
-
-        code, _, err = self.carry(new=added)
-
-        self.assertEqual(code, 1)
-        self.assertIn("are not those of", err)
-
-    def side(self, old_bytes, new_bytes, path=LEDGER, mode=None):
-        """A branch off main~1 that commits `old_bytes` as the ledger `path`
-        (verdicts recorded for it) and then, amended, `new_bytes`: (old,
-        new), a carry that needs no rebase."""
-        git(self.repo, "checkout", "-q", "-b", "side%d" % len(old_bytes),
-            "main~1")
-        full = os.path.join(self.repo, path)
-        os.makedirs(os.path.dirname(full), exist_ok=True)
-        with open(full, "wb") as f:
-            f.write(old_bytes)
-        git(self.repo, "add", "-A")
-        git(self.repo, "commit", "-q", "-m", "1.6: side")
-        old = git(self.repo, "rev-parse", "HEAD")
-        self.recorded(commit_id=old)
-        self.style(commit_id=old)
-        with open(full, "wb") as f:
-            f.write(new_bytes)
-        if mode is not None:
-            os.chmod(full, mode)
-        git(self.repo, "add", "-A")
-        git(self.repo, "commit", "-q", "--amend", "--no-edit")
-        return old, git(self.repo, "rev-parse", "HEAD")
-
-    def base_bytes(self, extra=(), drop=()):
-        rows = [row for row in self.rows if row not in drop]
-        return ("".join("%s\n" % row for row in rows)).encode() + b"".join(
-            extra)
-
-    def carry_side(self, old, new):
-        return self.run_main(
-            ["record", "--repo", self.repo, "--main", "main",
-             "--commit", new, "--rebased-from", old])
-
-    def test_a_ledger_with_a_nul_is_compared_as_bytes(self):
-        old, new = self.side(self.base_bytes([b"a\0x\n"]),
-                             self.base_bytes([b"a\0y\n"]))
-
-        code, _, err = self.carry_side(old, new)
-
-        self.assertEqual(code, 1)
-        self.assertIn("are not those of", err)
-
-    def test_rows_that_differ_only_after_a_unicode_line_break_differ(self):
-        old, new = self.side(
-            self.base_bytes(["abc\u2028X\n".encode()]),
-            self.base_bytes(["abc\u2028Y\n".encode()]))
-
-        code, _, err = self.carry_side(old, new)
-
-        self.assertEqual(code, 1)
-        self.assertIn("are not those of", err)
-
-    def test_a_row_that_gains_a_carriage_return_differs(self):
-        old, new = self.side(self.base_bytes([b"x\n"]),
-                             self.base_bytes([b"x\r\n"]))
-
-        code, _, err = self.carry_side(old, new)
-
-        self.assertEqual(code, 1)
-        self.assertIn("are not those of", err)
-
-    def test_an_added_row_that_starts_with_plus_signs_is_counted(self):
-        old, new = self.side(self.base_bytes([b"++x\n", b"ok\n"]),
-                             self.base_bytes([b"ok\n"]))
-
-        code, _, err = self.carry_side(old, new)
-
-        self.assertEqual(code, 1)
-        self.assertIn("are not those of", err)
-
-    def test_a_removed_row_that_starts_with_minus_signs_is_counted(self):
-        # --x in the base is a row; removing it leaves the added rows equal.
-        git(self.repo, "checkout", "-q", "main")
-        self.ledger(["--x"] + self.current())
-        git(self.repo, "commit", "-q", "-a", "-m", "1.7: a --x row")
-        old, new = self.side_removing_first_row()
-
-        code, _, err = self.carry_side(old, new)
-
-        self.assertEqual(code, 1)
-        self.assertIn("removed or changed", err)
-
-    def side_removing_first_row(self):
-        git(self.repo, "checkout", "-q", "-b", "minus", "main")
-        rows = ["--x"] + self.current()
-        self.ledger(rows + ["added"])
-        git(self.repo, "commit", "-q", "-a", "-m", "1.8: adds")
-        old = git(self.repo, "rev-parse", "HEAD")
-        self.recorded(commit_id=old)
-        self.style(commit_id=old)
-        self.ledger(rows[1:] + ["added"])
-        git(self.repo, "commit", "-q", "-a", "--amend", "--no-edit")
-        return old, git(self.repo, "rev-parse", "HEAD")
-
-    def test_a_ledger_mode_change_is_refused(self):
-        old, new = self.side(self.base_bytes([b"x\n"]),
-                             self.base_bytes([b"x\n"]), mode=0o755)
-
-        code, _, err = self.carry_side(old, new)
-
-        self.assertEqual(code, 1)
-        self.assertIn("old mode", err)
-
-    def test_a_failing_patch_id_is_no_answer_whatever_the_ledger_says(self):
-        real = review_verdict.git_bytes
-
-        def failing(repo, *args, **kwargs):
-            if args and args[0] == "patch-id":
-                return 1, b""
-            return real(repo, *args, **kwargs)
-
-        with mock.patch.object(review_verdict, "git_bytes", failing):
-            code, _, err = self.carry()
-
-        self.assertEqual(code, 1)
-        self.assertIn("no answer", err)
-
-    def moved_row(self, at):
-        rows = list(self.rows)
-        rows.insert(at, "row")
-        return ("".join("%s\n" % row for row in rows)).encode()
-
-    def test_the_review_findings_ledger_is_compared_as_rows_too(self):
-        path = "docs/plan/review-findings.tsv"
-        # The same row at another place carries (row position is ignored).
-        old, new = self.side(self.moved_row(2), self.moved_row(5), path=path)
-        code, _, err = self.carry_side(old, new)
-        self.assertEqual((code, err), (0, ""))
-        old2, new2 = self.side(self.base_bytes([b"row\n", b"two\n"]),
-                               self.base_bytes([b"row\n", b"TWO\n"]),
-                               path=path)
-
-        code, _, err = self.carry_side(old2, new2)
-
-        self.assertEqual(code, 1)
-        self.assertIn("are not those of", err)
-
-    def test_the_same_rows_plus_code_are_refused(self):
-        old, new = self.side(self.base_bytes([b"row\n"]),
-                             self.base_bytes([b"row\n"]))
-        write(os.path.join(self.repo, "code"), "x\n")
-        git(self.repo, "add", "-A")
-        git(self.repo, "commit", "-q", "--amend", "--no-edit")
-        plus = git(self.repo, "rev-parse", "HEAD")
-
-        code, _, err = self.carry_side(old, plus)
-
-        self.assertEqual(code, 1)
-        self.assertIn("git patch-id --verbatim", err)
-
-    def test_a_row_removed_on_the_old_side_is_refused(self):
-        old, new = self.side(self.base_bytes([b"row\n"], drop=["r2"]),
-                             self.base_bytes([b"row\n"]))
-
-        code, _, err = self.carry_side(old, new)
-
-        self.assertEqual(code, 1)
-        self.assertIn("removed or changed", err)
-
-    def test_another_patch_beside_the_ledger_is_refused(self):
-        write(os.path.join(self.repo, "file"), "changed\n")
-        git(self.repo, "commit", "-q", "-a", "--amend", "--no-edit")
-        changed = git(self.repo, "rev-parse", "HEAD")
-
-        code, _, err = self.carry(new=changed)
-
-        self.assertEqual(code, 1)
-        self.assertIn("git patch-id --verbatim", err)
 
 
 class RebasedTest(Repo):
@@ -1366,6 +1124,31 @@ class RebasedTest(Repo):
         self.assertIn("git patch-id --verbatim", err)
         self.assertFalse(os.path.exists(os.path.join(
             self.dashboard, "review", self.tree_of(changed))))
+
+    def test_a_failing_patch_id_is_no_answer(self):
+        real = review_verdict.git_bytes
+
+        def failing(repo, *args, **kwargs):
+            if args and args[0] == "patch-id":
+                return 1, b""
+            return real(repo, *args, **kwargs)
+
+        with mock.patch.object(review_verdict, "git_bytes", failing):
+            code, _, err = self.carry()
+
+        self.assertEqual(code, 1)
+        self.assertIn("no answer", err)
+        self.assertFalse(os.path.exists(os.path.join(
+            self.dashboard, "review", self.tree_of(self.rebased))))
+
+    def test_an_old_commit_that_main_already_has_is_refused_as_empty(self):
+        # OLD is an ancestor of main: its change over the merge base is
+        # empty, and there is nothing to carry.
+        code, _, err = self.carry(new=git(self.repo, "rev-parse", "main"),
+                                  old=git(self.repo, "rev-parse", "main~1"))
+
+        self.assertEqual(code, 1)
+        self.assertIn("is empty", err)
 
     def test_a_patch_changed_only_in_whitespace_is_refused(self):
         # Indentation is code in Python, YAML and Makefiles: no reviewer read
@@ -1621,40 +1404,40 @@ class MechanicalCarryTest(Repo):
 
     ROWS = ["F%d\t2026-11-08\tx\ty\tz\topen\n" % n for n in range(1, 21)]
 
-    def ledger_edit(self, rows, name=LEDGER):
-        return commit(self.repo, "1.4: ledger", name=name,
+    def rows_edit(self, rows, name=TEST_FILE):
+        return commit(self.repo, "1.4: rows", name=name,
                       text="".join(rows))
 
-    def ledger_branch(self):
-        """main has the ledger; `work` (reviewed) edits the row of F3."""
+    def rows_branch(self):
+        """main has the rows file; `work` (reviewed) edits the row of F3."""
         git(self.repo, "checkout", "-q", "main")
-        self.ledger_edit(self.ROWS)
+        self.rows_edit(self.ROWS)
         git(self.repo, "checkout", "-q", "-B", "work")
         rows = list(self.ROWS)
         rows[2] = rows[2].replace("open", "done: it landed")
-        self.reviewed = self.ledger_edit(rows)
+        self.reviewed = self.rows_edit(rows)
         self.old_tree = self.tree_of(self.reviewed)
 
-    def test_a_ledger_row_edit_is_carried_past_main_adding_rows(self):
-        # Main, msg 629 (F738): a branch that edits a ledger row lost a full
+    def test_a_row_edit_is_carried_past_main_adding_rows(self):
+        # Main, msg 629 (F738): a branch that edits a row lost a full
         # Opus and Argon round each time main moved. The edit is part of
         # the delta like any other line.
-        self.ledger_branch()
+        self.rows_branch()
         git(self.repo, "checkout", "-q", "main")
-        self.ledger_edit(self.ROWS + ["F21\t2026-11-08\tx\ty\tz\topen\n"])
+        self.rows_edit(self.ROWS + ["F21\t2026-11-08\tx\ty\tz\topen\n"])
         git(self.repo, "checkout", "-q", "work")
 
         self.assertIsNone(self.carried()[0])
         self.assertEqual(review_verdict.mechanical_carry(
             self.repo, self.dashboard, "HEAD", "main")[0], "disjoint hunks")
 
-    def test_a_ledger_row_edit_is_not_carried_past_an_edit_of_a_neighbour(
+    def test_a_row_edit_is_not_carried_past_an_edit_of_a_neighbour(
             self):
-        self.ledger_branch()
+        self.rows_branch()
         git(self.repo, "checkout", "-q", "main")
         rows = list(self.ROWS)
         rows[4] = rows[4].replace("open", "done")
-        self.ledger_edit(rows)
+        self.rows_edit(rows)
         git(self.repo, "checkout", "-q", "work")
 
         problem, _ = self.carried()
@@ -1683,31 +1466,13 @@ class MechanicalCarryTest(Repo):
         # No merge driver (F853 deleted the union one): main's row is
         # outside the branch's hunk's context window, so the two commute.
         git(self.repo, "checkout", "-q", "main")
-        self.ledger_edit(self.ROWS)
+        self.rows_edit(self.ROWS)
         git(self.repo, "checkout", "-q", "-B", "work")
-        self.reviewed = self.ledger_edit(
+        self.reviewed = self.rows_edit(
             self.ROWS + ["F22\t2026-11-08\tx\ty\tz\topen\n"])
         self.old_tree = self.tree_of(self.reviewed)
         git(self.repo, "checkout", "-q", "main")
-        self.ledger_edit(["F21\t2026-11-08\tx\ty\tz\topen\n"] + self.ROWS)
-        git(self.repo, "checkout", "-q", "work")
-
-        self.assertIsNone(self.carried()[0])
-
-    def test_a_row_added_is_carried_past_main_editing_a_row_near_it(self):
-        # Main closes the row two above the branch's added row, inside the
-        # added hunk's context window: rows added to a ledger commute with
-        # it anyway, so the carry holds (the pure-add skip in independence).
-        git(self.repo, "checkout", "-q", "main")
-        self.ledger_edit(self.ROWS)
-        git(self.repo, "checkout", "-q", "-B", "work")
-        self.reviewed = self.ledger_edit(
-            self.ROWS + ["F22\t2026-11-08\tx\ty\tz\topen\n"])
-        self.old_tree = self.tree_of(self.reviewed)
-        git(self.repo, "checkout", "-q", "main")
-        rows = list(self.ROWS)
-        rows[-2] = rows[-2].replace("open", "done")
-        self.ledger_edit(rows)
+        self.rows_edit(["F21\t2026-11-08\tx\ty\tz\topen\n"] + self.ROWS)
         git(self.repo, "checkout", "-q", "work")
 
         self.assertIsNone(self.carried()[0])

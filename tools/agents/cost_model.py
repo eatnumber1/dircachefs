@@ -121,8 +121,15 @@ def read_inputs(env, root, findings=True):
         ledger = read_tsv(env.ledger_path(), base.parse_ledger, notes)
     except OSError as e:
         raise base.ledger_error(e, env.ledger_path()) from None
-    found = parse_text(review_findings.ledger_text(root), base.parse_findings,
-                       notes) if findings else []
+    found = []
+    if findings:
+        try:
+            text = review_findings.ledger_text(root)
+        except FileNotFoundError:
+            notes.append("review findings: no %s directory, so no outcomes"
+                         % review_findings.REVIEWS_DIR)
+        else:
+            found = parse_text(text, base.parse_findings, notes)
     runs = cost_data.load_runs(env.foreman_runs, notes)
     return ledger, found, runs, read_readings(env, notes), notes
 

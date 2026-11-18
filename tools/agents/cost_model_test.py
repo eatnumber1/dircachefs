@@ -463,6 +463,15 @@ class CommandTest(unittest.TestCase):
                                stdout=out, stderr=err, environ=self.environ)
         return code, out.getvalue(), err.getvalue()
 
+    def test_a_checkout_without_reviews_costs_with_no_findings(self):
+        shutil.rmtree(os.path.join(
+            self.root, "docs", "plan", "review-findings"))
+
+        code, out, err = self.run_main("--json", "--since", "2026-10-10")
+
+        self.assertEqual(code, 0, err)
+        self.assertIn("review findings", " ".join(json.loads(out)["notes"]))
+
     def test_the_command_reads_the_ledger_the_runs_and_the_meters(self):
         code, out, err = self.run_main("--json", "--since", "2026-10-10")
         self.assertEqual((code, err), (0, ""))
