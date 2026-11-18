@@ -365,6 +365,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   budget by them; urgency changes the priorities, not the admission; Main's own
   dispatches on a budgeted pool are weighed against that budget too (russ,
   2026-11-05). [process](/docs/rules/process/priorities-not-starts.md)
+- A screen owner changes a screen or review prompt without asking when the
+  change keeps its meaning, and proposes with evidence one that changes what is
+  asked; every prompt is versioned and every run records its version (russ,
+  2026-11-18). [process](/docs/rules/process/prompt-changes.md)
 - Model chains: fall back to the same tier or higher, never silently down. The
   orchestrator's proposal, 2026-10-21, which russ accepted when he asked for the
   tool ("with fallback logic in case we run out of credits?").
