@@ -20,7 +20,7 @@ Pacific): "I want all settings to come to me to approve. I want dcfs to be as
 can."
 
 (Church's reading of Brooks's message 587, 2026-11-17, with the rules seat's
-message 640, not russ's words:)
+messages from 640 on, not russ's words:)
 - A setting is one that a shipped dcfs binary (built from a target under `dcfs/`
   that is not `testonly`, with the libraries its Bazel target depends on, Abseil
   and libfuse among them; the C library and the toolchain's runtime are not
@@ -28,12 +28,14 @@ message 640, not russ's words:)
   itself (one with the `dcfs.` prefix, or a libfuse option passed with
   `dcfs.fuse_opt`), an environment variable or a file, that a user or an
   administrator can set or change to alter what dcfs does. A mount option
-  `mount.dcfs` passes on verbatim to the backing mount is the backing's and not
-  a setting; nor is state dcfs observes in the kernel or the backing, such as
-  the backing mount's atime flags it reads with statvfs, nor a knob of the
-  tests, the harness, `bench/` or `tools/`. Before you add a setting or change
-  what one does, ask russ, with what it decides and why dcfs cannot decide it
-  from the backing, the kernel or its own state.
+  without the `dcfs.` prefix is not a setting: dcfs makes no backing mount, so
+  `mount.dcfs` refuses such an option, or ignores it (mount(8)'s own, such as
+  `nofail` and `x-*`, and any on a remount); `remount` itself is mount(8)'s
+  request, not a setting. Nor is state dcfs observes in the kernel or the
+  backing, such as the backing mount's atime flags it reads with statvfs, nor a
+  knob of the tests, the harness, `bench/` or `tools/`. Before you add a setting
+  or change what one does, ask russ, with what it decides and why dcfs cannot
+  decide it from the backing, the kernel or its own state.
 - Abseil's flags are approved as groups (russ, 2026-11-14: "All the debugging
   and logging flags can stay, and anything else from Abseil."). Which settings
   count, and russ's answer for each of today's, are recorded in plan step 26.48
