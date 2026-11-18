@@ -415,6 +415,20 @@ class RulesRunTest(Fixture):
             f"{rules}\n")
         self.assertIn(f"rules\t{rules}\n", record)
 
+    def test_an_older_pending_record_still_finishes(self):
+        # A chain's state file keeps the pending record an older driver
+        # wrote, which has no "rules" key.
+        out = os.path.join(self.runs, "t1", "k01")
+        write(os.path.join(out, "worker.out"), "none\n")
+        pending = {"unit": "k01", "out": out,
+                   "tree": os.path.join(self.root, "tree"),
+                   "prompt": os.path.join(out, "prompt.md"),
+                   "base": self.base, "tip": self.tip, "patch": "",
+                   "snapshot": self.tip, "ledger": "truncated"}
+        self.assertIsNone(screen_driver._finish(pending, True,
+                                                lambda line: None))
+        self.assertIn("rules\t\n", read(os.path.join(out, "snapshot.txt")))
+
     def test_a_corpus_without_the_column_runs_as_before(self):
         record = self.run_with_corpus(
             "id\tlabel\tkey\tbase\ttip\tpatch\tsource\n"
