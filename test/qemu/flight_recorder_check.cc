@@ -274,6 +274,7 @@ absl::Status CheckMarkers(std::string_view bytes, int cpus, int per_cpu) {
     }
     seen[marker_cpu].push_back(seq);
   }
+
   // Only the CPUs asked for are judged: a marker naming a CPU >= cpus that
   // arrives on that CPU is not a failure here (a guest has no such CPU).
   for (int cpu = 0; cpu < cpus; ++cpu) {

@@ -73,6 +73,7 @@ using ::testing::Eq;
 using ::testing::Gt;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::UnorderedElementsAreArray;
 
 // The guest runs with cpus = 2 (the target in test/qemu/BUILD.bazel).
 constexpr int kCpus = 2;
@@ -511,13 +512,21 @@ TEST(FlightReaderTest, StatsRecordCarriesTheEntriesLeftInTheRing) {
   ASSERT_TRUE(stream.stats.has_value());
   std::string stats_text = stream.stats.value_or("");
   // One line per CPU: a pattern over the whole text would match across lines.
-  int lines_with_entries = 0;
+  // Each line names its own CPU: a writer that printed one CPU's line twice,
+  // or labelled the lines cpu0 and cpu7, would still have kCpus lines with
+  // entries.
+  std::vector<std::string> cpu_names;
   for (std::string_view line :
        absl::StrSplit(stats_text, '\n', absl::SkipEmpty())) {
     EXPECT_THAT(std::string(line), ContainsRegex(" entries=[1-9]")) << line;
-    ++lines_with_entries;
+    cpu_names.emplace_back(line.substr(0, line.find(' ')));
   }
-  EXPECT_EQ(lines_with_entries, kCpus);
+  std::vector<std::string> want_names;
+  want_names.reserve(kCpus);
+  for (int cpu = 0; cpu < kCpus; ++cpu) {
+    want_names.push_back(absl::StrCat("cpu", cpu));
+  }
+  EXPECT_THAT(cpu_names, UnorderedElementsAreArray(want_names));
 }
 
 }  // namespace
