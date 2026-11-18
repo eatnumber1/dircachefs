@@ -1859,7 +1859,7 @@ class CommentRulesTest(unittest.TestCase):
 
     def test_a_kernel_line_citation_before_a_qemu_one_is_reported(self):
         # The QEMU version names the citation it follows, not a kernel one
-        # before that, on its line or the line above.
+        # before that; it stands on the citation's line or the next line.
         for text in ("fs/ext4/namei.c:12 and block/blkreplay.c:54 "
                      "(QEMU v11.0.3).\n",
                      "fs/ext4/namei.c:12, then\n"

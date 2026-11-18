@@ -2370,11 +2370,11 @@ def count_citation_problems(path, text):
 
 def kernel_citation_form(root, tracked=None):
     """Kernel citations in prose, comments and docstrings: see
-    docs/rules/style/kernel-citation-form.md. The symbol and version are
-    not checked; the lines counted in tools/repo_shape_kernel_citations.txt
-    (a list that only shrinks) are. The bytes are read, so a file that is
-    not UTF-8 is read too. A file that starts with the marker of a
-    generated page is skipped: its rule files are read instead."""
+    docs/rules/style/kernel-citation-form.md. The symbol and version are not
+    checked, and the lines counted in tools/repo_shape_kernel_citations.txt (a
+    list that only shrinks) are not reported. The bytes are read, so a file that
+    is not UTF-8 is read too. A file that starts with the marker of a generated
+    page is skipped: its rule files are read instead."""
     actual = {}
     for path in citation_files(root, tracked):
         with open(os.path.join(root, path), "rb") as f:
