@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/cleanup/cleanup.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -276,16 +277,22 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
     EXPECT_EQ(put, 4096u);
     ASSERT_OK_AND_ASSIGN(
         auto n, dcfs::backing::Pread(fd, scratch.data(), scratch.size(), 0));
-    ASSERT_EQ(n, scratch.size());
+    EXPECT_EQ(n, scratch.size());
     ASSERT_OK_AND_ASSIGN(
         auto w, dcfs::backing::Pwrite(fd, page.data(), page.size(), 0));
-    ASSERT_EQ(w, page.size());
-    ASSERT_THAT(dcfs::backing::Fsync(fd), IsOk());
+    EXPECT_EQ(w, page.size());
+    EXPECT_THAT(dcfs::backing::Fsync(fd), IsOk());
   };
-  auto window = [&](bool read, std::string &report) {
-    ASSERT_THAT(dcfs::testonly::RunCommand(
+  // The meter is never left armed: `finish` runs when `window` returns, an
+  // ASSERT_ inside it or not, so the next window's start is not refused as
+  // a duplicate (DuplicateAndStaleStartsFail above).
+  auto window = [&](bool read) {
+    EXPECT_THAT(dcfs::testonly::RunCommand(
                     {kHelper, "start", device, absl::StrCat(cgroup_st.st_ino)}),
                 IsOk());
+    auto finish = absl::Cleanup([] {
+      EXPECT_THAT(dcfs::testonly::RunCommand({kHelper, "finish"}), IsOk());
+    });
     ASSERT_OK_AND_ASSIGN(auto fd,
                          dcfs::backing::Openat(dcfs::DirFd::Cwd(), target,
                                                read ? O_RDONLY : O_WRONLY));
@@ -294,12 +301,12 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
         ASSERT_OK_AND_ASSIGN(
             auto n, dcfs::backing::Pread(fd, scratch.data(), page.size(),
                                          i * page.size()));
-        ASSERT_EQ(n, page.size());
+        EXPECT_EQ(n, page.size());
       } else {
         ASSERT_OK_AND_ASSIGN(auto n,
                              dcfs::backing::Pwrite(fd, page.data(), page.size(),
                                                    i * page.size()));
-        ASSERT_EQ(n, page.size());
+        EXPECT_EQ(n, page.size());
       }
     }
     if (read) {
@@ -309,26 +316,29 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
       ASSERT_OK_AND_ASSIGN(auto n,
                            dcfs::backing::Pread(fd, scratch.data(), page.size(),
                                                 7 * page.size() + 2048));
-      ASSERT_EQ(n, 2048);
+      EXPECT_EQ(n, 2048);
     } else {
       // A read on the O_WRONLY fd fails with EBADF. The meter still counts the
       // returned call: count + 1 with zero bytes (vfs_add's max(ret, 0)), so a
       // failed read is a read that moved nothing, not a read that is skipped.
-      ASSERT_EQ(
+      EXPECT_EQ(
           dcfs::StatusToErrno(
               dcfs::syscalls::read(fd, scratch.data(), page.size()).status()),
           EBADF);
     }
     ballast_mix();
-    ASSERT_THAT(dcfs::testonly::RunCommand({kHelper, "finish"}), IsOk());
-    ASSERT_OK_AND_ASSIGN(
-        report, dcfs::testonly::ReadFileToString("/tmp/cost-file-vfs"));
   };
   std::string warm, cold, wrote;
-  window(true, warm);
+  window(true);
+  ASSERT_OK_AND_ASSIGN(
+      warm, dcfs::testonly::ReadFileToString("/tmp/cost-file-vfs"));
   WriteControl("/proc/sys/vm/drop_caches", "3");
-  window(true, cold);
-  window(false, wrote);
+  window(true);
+  ASSERT_OK_AND_ASSIGN(
+      cold, dcfs::testonly::ReadFileToString("/tmp/cost-file-vfs"));
+  window(false);
+  ASSERT_OK_AND_ASSIGN(
+      wrote, dcfs::testonly::ReadFileToString("/tmp/cost-file-vfs"));
   // The ballast issues the same readv+pread (8192 bytes, 2 reads) and
   // writev+pwrite (8192 bytes, 2 writes) in every window, so its per-file rows
   // are identical across all three. They are the readv/writev probes' canary:
@@ -355,10 +365,8 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
   auto header_at_least = [&](const std::string &report, int reads,
                              int read_bytes, int writes, int write_bytes) {
     int r = 0, rb = 0, w = 0, wb = 0;
-    bool found = false;
     for (const std::string_view line : absl::StrSplit(report, '\n')) {
       if (!absl::StartsWith(line, "vfs_reads=")) continue;
-      found = true;
       for (const std::string_view kv : absl::StrSplit(line, ' ')) {
         size_t eq = kv.find('=');
         if (eq == std::string_view::npos) continue;
@@ -375,7 +383,7 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
           wb = n;
       }
     }
-    EXPECT_TRUE(found) << report;
+    EXPECT_THAT(report, HasSubstr("vfs_reads=")) << report;
     EXPECT_GE(r, reads) << report;
     EXPECT_GE(rb, read_bytes) << report;
     EXPECT_GE(w, writes) << report;
