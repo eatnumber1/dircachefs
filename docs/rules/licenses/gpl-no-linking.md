@@ -62,21 +62,21 @@ later."). That LGPL linked into a static build is a violation is russ's
 earlier ruling (russ, 2026-11-02, row F437: "Let's add a test that fails if
 any LGPL library gets linked in a static build."). What follows is a reading
 of the 2026-11-18 words, not russ's words (the first clause follows F1073's
-brief, "a new one must be added"; the rest is the author's reading): a new
-link of GPL or LGPL code is admitted by a row, AGPL (which the ruling does not
-name) still fails, and the list is meant to shrink as the rows' work lands.
-Until the violations are removed, GPL and LGPL code linked statically into a
-shipped binary is a violation that is listed, not failed. `.bazelrc` sets
+brief, "a new one must be added"; the rest is Church's reading, 2026-11-18): a
+new link of GPL or LGPL code is admitted by a row, AGPL (which the ruling does
+not name) still fails, and the list is meant to shrink as the rows' work lands.
+Until then (russ: "for now"), GPL and LGPL code linked statically into a shipped
+binary is a violation that is listed, not failed. `.bazelrc` sets
 `--dynamic_mode=off`, so every Bazel `cc_library` a shipped binary reaches is
-linked statically, and each declared LGPL id (libfuse `lib/`, libnuma) or GPL
-id (not AGPL, and not the kernel UAPI id) in the walk of that binary is a
+linked statically, and each declared LGPL id (libfuse `lib/`, libnuma) or GPL id
+(not AGPL, and not the kernel UAPI id) in the walk of that binary is a
 violation. The ledger is `tools/licenses_violations.txt`, one row per (binary,
 library, licence) with the reason and the F number of the row that removes it,
-and `//tools:gpl_link_test` keeps it current both ways: a violation with no
-row fails ("add it to the ledger"), and a row whose violation no longer occurs
-fails ("remove it"). A row is removed when its violation is (the test fails a
-stale row). Each binary is walked on its own (`link_inputs_*` genqueries, one
-per `SHIPPED_BINARIES` entry), because a row names the binary. LGPL linked
+and `//tools:gpl_link_test` keeps it current both ways: a violation with no row
+fails ("add it to the ledger"), and a row whose violation no longer occurs fails
+("remove it"). A row is removed when its violation is (the test fails a stale
+row). Each binary is walked on its own (`link_inputs_*` genqueries, one per
+`SHIPPED_BINARIES` entry), because a row names the binary. LGPL linked
 dynamically is not a violation and is not listed (`main` uses the host's glibc
 dynamically).
 
