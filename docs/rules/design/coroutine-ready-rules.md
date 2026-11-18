@@ -87,7 +87,24 @@ incomplete directory once and replies `EAGAIN` when a concurrent request
 kept that population from being recorded (nothing can today), where it
 must instead wait until no mutation of the directory is in flight and
 populate again, the wait an interruption point (`getdents(2)` has no
-`EAGAIN`; `formal/`, `ReaddirNeverRefused`, F818), and
+`EAGAIN`; `formal/`, `ReaddirNeverRefused`, F818). From that wait until
+it has recorded its listing or replied, the listing holds new mutations
+of the directory back (foreman Brooks's ruling, option (a)): each waits,
+also an interruption point, until that one listing has recorded, while
+those already in flight end (`formal/`, `M_blocked`, `MutationReplies`).
+So a mutation of the directory may wait for a listing's population, a
+latency the backing directory would not impose; without the hold, a
+mutation starting during each population starves the listing
+(`formal/limitations/readdir_retry_defeated`). Option (b), a ticket per
+waiting listing that every mutation arriving later waits for, was not
+chosen: the ruling took it for the same guarantee with more state. The
+model finds that (a) does not give that guarantee yet: a mutation
+waiting for another listing, released by that listing's record, can
+still start during the first one's population, so with a stream of
+listings and mutations that listing waits again, and from four requests
+a mutation waiting for it too
+(`formal/limitations/listing_hold_defeated`, `blocker_hold_defeated`;
+F818, open). Also marked,
 `Rename` and `RemoveChild` retry their resolve when phase 1 finds it
 stale, where a coroutine would wait for the mutation instead. The
 retries are not real retries yet: when the resolve is a cache hit,

@@ -335,6 +335,11 @@ NoF == [opens |-> 0, held |-> 0, seq |-> 0, inflight |-> 0,
 \* `ddirty`, whether D's row was in BeginSync's snapshot of the dirty set,
 \* and `fwritten`, whether F's row had a write in it; an fset's `wr`,
 \* whether it is a write (or a setattr).
+\*
+\* F818: a listing's `hold`, whether its wait keeps new mutations of D
+\* from starting until it has recorded (ListingRefusal); a mutation's
+\* `by`, while it waits for that (M_blocked), the slot of the listing it
+\* waits for, None once that listing has recorded or replied.
 IdleProc == [pc |-> "idle", kind |-> None, n |-> None, m |-> None,
              locked |-> FALSE, lk |-> None, cont |-> None, res |-> NoRes,
              snap |-> 0, esnap |-> 0, rdObj |-> NoObj,
@@ -346,7 +351,7 @@ IdleProc == [pc |-> "idle", kind |-> None, n |-> None, m |-> None,
              fdirty |-> FALSE, rdLink |-> FALSE, intr |-> FALSE,
              nsys |-> 0, emseq |-> 0, snapE |-> 0, steps |-> {},
              fail |-> {}, fyoung |-> FALSE, ddirty |-> FALSE,
-             fwritten |-> FALSE, wr |-> FALSE]
+             fwritten |-> FALSE, wr |-> FALSE, hold |-> FALSE, by |-> None]
 
 TypeOK ==
     /\ bCur \in BStates /\ bSeq \in Seq(BStates) /\ bSeq # <<>>
@@ -360,6 +365,8 @@ TypeOK ==
     /\ \A p \in Procs : /\ ps[p].eff \in Errnos \cup {None}
                        /\ ps[p].rep.e \in Errnos \cup {None}
                        /\ ps[p].intr \in BOOLEAN /\ ps[p].nsys \in Nat
+                       /\ ps[p].hold \in BOOLEAN
+                       /\ ps[p].by \in Procs \cup {None}
     /\ servedWrong \in BOOLEAN
     /\ fm \in [opens : Nat, held : Nat, seq : Nat, inflight : Nat,
               durable : BOOLEAN, lost : BOOLEAN, expired : BOOLEAN,
@@ -726,10 +733,13 @@ Free(p) == running \in {None, p}
 \* builds its first entry whatever comes, as the kernel's getdents does.
 \* And a listing's wait for a mutation of D to end (RD_wait, F818), which
 \* the code does not have yet (it replies EAGAIN): a wait behind a hung
-\* mutation could not be cancelled otherwise (MC_interrupt_hung.cfg).
-InterruptPcs == {"RN_probe", "PD_read", "PD_commit", "RD_wait", "C_sys",
-                 "U_sys", "R_sys", "A_sys", "GA_stat", "FC_sys", "FS_sys",
-                 "W_sys", "FG_stat", "FG_rstat"}
+\* mutation could not be cancelled otherwise (MC_interrupt_hung.cfg). And
+\* a mutation's wait for such a listing to record (M_blocked; foreman
+\* Brooks's ruling, option (a)), before its phase 1: interrupted there it
+\* replies EINTR with nothing done (MC_interrupt_blocked.cfg).
+InterruptPcs == {"RN_probe", "PD_read", "PD_commit", "RD_wait", "M_blocked",
+                 "C_sys", "U_sys", "R_sys", "A_sys", "GA_stat", "FC_sys",
+                 "FS_sys", "W_sys", "FG_stat", "FG_rstat"}
 \* Whether the interruption points see request r's interrupt: once it has
 \* arrived (Interrupts::Interrupted). known_bugs/interrupt_ignored
 \* overrides it.
@@ -754,10 +764,19 @@ ForgetReply(old, r, v) == IdleProc
 RecordEintr(old, r, v) ==
     IF v.e = "EINTR" THEN [IdleProc EXCEPT !.rep = Rep("EINTR", {})]
     ELSE IdleProc
+\* F818: the slots f after slot p's step, where a listing in p that kept
+\* new mutations of D from starting (`hold`) has stopped: having recorded
+\* its listing, or replying. Every mutation that waits for it (M_blocked,
+\* `by`) may start; one that waits for another listing still waits.
+Unblock(f, p) ==
+    [q \in Procs |-> IF f[q].pc = "M_blocked" /\ f[q].by = p
+                     THEN [f[q] EXCEPT !.by = None] ELSE f[q]]
+Released(p, f) == IF ps[p].hold /\ ~f[p].hold THEN Unblock(f, p) ELSE f
+
 \* Request r (slot p's state, or the request arriving in it) replies v and
 \* is done (releasing the kernel's lock if held).
 Reply(p, r, v) ==
-    /\ ps' = [ps EXCEPT ![p] = RecordReply(ps[p], r, v)]
+    /\ ps' = Released(p, [ps EXCEPT ![p] = RecordReply(ps[p], r, v)])
     /\ running' = None
 
 \* What a failed mutation replies, after re-resolving its names: the error
@@ -774,9 +793,9 @@ ReplyAt(r) == IF r.kind = "lookup" THEN Rep("ok", {r.res}) ELSE FailedReply(r)
 \* More code follows directly (or the reply, if r.pc = "Reply").
 Then(p, r) ==
     IF r.pc = "Reply" THEN Reply(p, r, ReplyAt(r))
-    ELSE ps' = [ps EXCEPT ![p] = r] /\ running' = p
+    ELSE ps' = Released(p, [ps EXCEPT ![p] = r]) /\ running' = p
 \* A syscall follows.
-Syscall(p, r) == ps' = [ps EXCEPT ![p] = r] /\ running' = None
+Syscall(p, r) == ps' = Released(p, [ps EXCEPT ![p] = r]) /\ running' = None
 \* The slot after a backing syscall step: one more since its interrupt
 \* arrived, if it has (InterruptBound counts them). Every step that is a
 \* backing syscall of the slot's goes through AfterSyscall or MutSyscall;
@@ -915,10 +934,11 @@ UnknownAsNegative(n, l) ==
 \* link every listed child, prune every other row (PruneDentriesNotIn) and
 \* mark D complete, in one transaction. Then LookupOrPopulate answers from
 \* the cache if the listing was recorded, else from the listing itself;
-\* readdir (ListCached) checks again or retries. Its interruption point
-\* stands for the code's checks between the population's probe batches
-\* only: the code's other ones, before its first read and each getdents64,
-\* are PD_read's.
+\* readdir (ListCached) checks again or retries; a listing that has
+\* recorded keeps no mutation of D waiting any more (`hold`). Its
+\* interruption point stands for the code's checks between the
+\* population's probe batches only: the code's other ones, before its
+\* first read and each getdents64, are PD_read's.
 PDCommit(p) ==
     /\ At(p, "PD_commit")
     /\ LET r == ps[p]
@@ -936,7 +956,8 @@ PDCommit(p) ==
                            !.rdList = [x \in Names |-> NoObj]]
        IN /\ IF ok THEN Commit(new, FALSE) ELSE UnchangedDB
           /\ IF r.kind \in {"readdir", "readdirplus"}
-             THEN NoServe /\ Then(p, [r2 EXCEPT !.pc = "RD"])
+             THEN NoServe /\ Then(p, [r2 EXCEPT !.pc = "RD",
+                                                 !.hold = r.hold /\ ~ok])
              ELSE IF ok
              THEN /\ Serve(cached)
                   /\ Then(p, [r2 EXCEPT !.pc = r.cont, !.res = cached,

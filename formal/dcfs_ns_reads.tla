@@ -26,15 +26,30 @@ ReplyEagain(p, r, wait) == Reply(p, r, Rep("EAGAIN", {}))
 WaitToRetry(p, r, wait) ==
     /\ ps' = [ps EXCEPT ![p] = [r EXCEPT !.pc = wait]]
     /\ running' = None
+\* Whether a listing's wait holds new mutations of D back. Not the design
+\* with NoListingHold: the wait F818 had before the ruling, which
+\* limitations/readdir_retry_defeated keeps (ListingWaitHolds <-
+\* NoListingHold).
+ListingWaitHolds == TRUE
+NoListingHold == FALSE
+
 \* What a readdir whose listing is still not listable after its one
 \* population does (followups row F818): it waits (RD_wait) until no
 \* mutation of D is in flight, then checks and populates again (RDRetry).
 \* The wait is an interruption point (InterruptPcs): interrupted there,
 \* the readdir replies EINTR, having listed nothing.
+\* From the wait on, until it has recorded its listing or replied, it
+\* keeps new mutations of D from starting (`hold`; foreman Brooks's
+\* ruling, option (a)): each waits (M_blocked, dcfs_phase1.tla) until
+\* that listing has, while those already in flight end, so the population
+\* after the wait records (limitations/readdir_retry_defeated: without the
+\* hold, a mutation starting during each population could starve the
+\* listing).
 \* The code replies EAGAIN (DirCacheFS::ListCached, TODO(coroutines)):
 \* known_bugs/readdir_reply_eagain and Trace.cfg override this with
 \* ReplyEagain.
-ListingRefusal(p, r, wait) == WaitToRetry(p, r, wait)
+ListingRefusal(p, r, wait) ==
+    WaitToRetry(p, [r EXCEPT !.hold = ListingWaitHolds], wait)
 
 \* ListCached: if the listing can be served (IsDirComplete), it is taken
 \* from the cache (ListDir: the present rows) at once, before any syscall,
@@ -42,7 +57,9 @@ ListingRefusal(p, r, wait) == WaitToRetry(p, r, wait)
 \* root needs none); Readdirplus replies "." with EntryFor(D), which
 \* refreshes D's attributes (BeginFill, then syscalls) if they are unknown.
 \* Otherwise populate once (`attempts` 1) and check again; still not
-\* listable, ListingRefusal. BugReaddirplusUnlocked: Readdirplus lists only
+\* listable, ListingRefusal. A listing served stops holding mutations of
+\* D back (`hold`): a readdirplus's refresh of "." comes after it has
+\* listed. BugReaddirplusUnlocked: Readdirplus lists only
 \* after "."'s refresh, without checking again (finding
 \* readdirplus_unlocked).
 RDFromCode(p, r) ==
@@ -55,7 +72,8 @@ RDFromCode(p, r) ==
             ELSE /\ IF BugReaddirplusUnlocked THEN NoServe ELSE Serve(list)
                  /\ Syscall(p, [r EXCEPT !.pc = "RDP_stat", !.snap = seq,
                                          !.res = IF BugReaddirplusUnlocked
-                                                 THEN NoRes ELSE list])
+                                                 THEN NoRes ELSE list,
+                                         !.hold = FALSE])
        ELSE /\ NoServe
             /\ IF r.attempts = 0
                THEN Syscall(p, [r EXCEPT !.pc = "PD_read", !.attempts = 1])

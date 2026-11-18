@@ -7,7 +7,8 @@
 (* slot is ever at it with its interrupt arrived;                          *)
 (* interrupt_reach_<pc>_test checks it on a configuration whose requests   *)
 (* reach that pc (D's on MC_interrupt_liveness.cfg, a listing's wait on    *)
-(* MC_interrupt_hung.cfg, F's on MC_interrupt_files.cfg and                *)
+(* MC_interrupt_hung.cfg, a mutation's wait for a listing on               *)
+(* MC_interrupt_blocked.cfg, F's on MC_interrupt_files.cfg and             *)
 (* MC_interrupt_borndirty.cfg) and expects its violation.                  *)
 (***************************************************************************)
 EXTENDS MC
@@ -18,6 +19,7 @@ NeverInterruptedAt_RN_probe == NeverInterruptedAt("RN_probe")
 NeverInterruptedAt_PD_read == NeverInterruptedAt("PD_read")
 NeverInterruptedAt_PD_commit == NeverInterruptedAt("PD_commit")
 NeverInterruptedAt_RD_wait == NeverInterruptedAt("RD_wait")
+NeverInterruptedAt_M_blocked == NeverInterruptedAt("M_blocked")
 NeverInterruptedAt_C_sys == NeverInterruptedAt("C_sys")
 NeverInterruptedAt_U_sys == NeverInterruptedAt("U_sys")
 NeverInterruptedAt_R_sys == NeverInterruptedAt("R_sys")
@@ -32,6 +34,7 @@ NeverInterruptedAt_FG_rstat == NeverInterruptedAt("FG_rstat")
 \* Every pc above is one of InterruptPcs, and the other way round: a new
 \* interruption point needs its reachability test too.
 ASSUME InterruptPcs = {"RN_probe", "PD_read", "PD_commit", "RD_wait",
-                       "C_sys", "U_sys", "R_sys", "A_sys", "GA_stat",
+                       "M_blocked", "C_sys", "U_sys", "R_sys", "A_sys",
+                       "GA_stat",
                        "FC_sys", "FS_sys", "W_sys", "FG_stat", "FG_rstat"}
 =============================================================================

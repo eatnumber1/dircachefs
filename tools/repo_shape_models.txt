@@ -145,7 +145,9 @@ gap: dashboard_lanes_allocator | formal/allocator.tla has no *Trace.tla: a Pytho
 # A readdir whose listing cannot be recorded waits and starts again in the
 # model (RD_wait, followups row F818) ahead of the code, which still replies
 # EAGAIN (DirCacheFS::ListCached): Trace.cfg overrides ListingRefusal with
-# ReplyEagain until the code step that makes it wait.
+# ReplyEagain until the code step that makes it wait. So no listing holds
+# mutations of D back there, and no mutation waits for one (M_blocked,
+# foreman Brooks's ruling, option (a)), which the code does not do yet.
 dcfs_protocol | dcfs | formal/dcfs.tla | formal/Trace.tla
 dcfs_revalidation | dcfs | formal/reval.tla | formal/RevalTrace.tla
 dcfs_lifetime | dcfs | formal/lifetime.tla | formal/LifetimeTrace.tla

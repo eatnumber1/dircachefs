@@ -521,9 +521,10 @@ WritebackTwiceUnreached ==
     [][~(KernelWriteback /\ fm.clk = "kw")]_vars
 
 \* An unlink's or rename's phase 1 does not verify: it writes nothing and
-\* waits to resolve again (Phase1Refusal), or replies EAGAIN (ReplyEagain).
+\* waits to resolve again (Phase1Refusal), or replies EAGAIN (ReplyEagain);
+\* on its way or after a wait for a listing (M_blocked).
 Refused(p) ==
-    /\ Serving /\ ps[p].pc \in {"U1", "R1"}
+    /\ Serving /\ ps[p].pc \in {"U1", "R1", "M_blocked"}
     /\ \/ ps'[p].pc \in {"U_wait", "R_wait"}
        \/ ps'[p].pc = "idle" /\ ps'[p].rep.e = "EAGAIN"
 
@@ -641,11 +642,48 @@ RenameReplies ==
 
 \* Every readdir and readdirplus that arrives replies (F818, under
 \* FairSpec): its wait (RD_wait) ends. MaxMutations bounds the mutations
-\* that can make it wait; an endless stream of them can starve it
-\* (limitations/readdir_retry_defeated).
+\* that can make it wait. Without the wait's hold on new mutations of D
+\* (foreman Brooks's ruling, option (a)), an endless stream of them can
+\* starve it (limitations/readdir_retry_defeated); with the hold, an
+\* endless stream of listings and mutations still can, from three slots
+\* (limitations/listing_hold_defeated.cfg).
 ReaddirReplies ==
     \A p \in Procs :
         ps[p].kind \in {"readdir", "readdirplus"} ~> ps[p].pc = "idle"
+
+\* Every mutation of D that arrives replies (F818, under FairSpec), with a
+\* stream of listings that is not bounded: a wait for a listing that
+\* holds mutations back (M_blocked) ends once that listing has recorded,
+\* and the mutation starts (MutationStart). MaxMutations bounds the
+\* mutations, not the listings. Checked with two slots
+\* (MC_readdir_liveness.cfg); from four, an endless stream of listings
+\* and mutations can keep the listing it waits for waiting
+\* (limitations/blocker_hold_defeated.cfg).
+DMutationKinds == EntriesKinds \cup {"attrchange", "drename"}
+MutationReplies ==
+    \A p \in Procs : ps[p].kind \in DMutationKinds ~> ps[p].pc = "idle"
+
+\* The ruling's option (a) as modelled (F818). A listing begins to hold
+\* mutations of D back only as it waits (RD_wait), which it does only
+\* once its listing could not be recorded: one that finds no mutation in
+\* flight records and holds nothing back.
+HoldBeginsOnlyAtAWait ==
+    [][\A p \in Procs :
+         (~ps[p].hold /\ ps'[p].hold) => ps'[p].pc = "RD_wait"]_vars
+\* A mutation waits (M_blocked) only for a listing that holds; once that
+\* listing stops (`by` None), nothing but its own steps keeps it waiting.
+WaitsOnlyForAHold ==
+    \A p \in Procs :
+        (ps[p].pc = "M_blocked" /\ ps[p].by # None) => ps[ps[p].by].hold
+
+\* Reach witnesses of the wait for a listing (each expected to be
+\* violated, the trace being the witness): a mutation starts after its
+\* wait (MC_readdir_liveness.cfg's bounds); and one starts while another
+\* listing still holds, having waited for one listing only
+\* (MC_listing_hold_reach.cfg, three slots).
+BlockedStartUnreached == [][\A p \in Procs : ~BlockedStart(p)]_vars
+StartPastAHoldUnreached ==
+    [][\A p \in Procs : ~(BlockedStart(p) /\ Holding # {})]_vars
 
 \* Recovery always terminates: the daemon always gets back to serving.
 RecoveryTerminates == (mode # "up") ~> (mode = "up")

@@ -225,6 +225,20 @@ FileCreateFailed(p) == FCFail(p) /\ F
 FileCreatePhase3Failed(p) == FCRecFailed(p) /\ F
 FileLookupCommit(p) == FLCommit(p) /\ F
 
+\* F818: a mutation of D that waited for a listing (M_blocked,
+\* BlockBehindListing) once that listing has recorded or replied: its
+\* phase 1, as on its way there (an unlink's and a rename's verified
+\* again), without waiting for another listing that holds by now.
+BlockedStart(p) ==
+    /\ At(p, "M_blocked") /\ ps[p].by = None
+    /\ LET r == ps[p] IN
+       CASE r.kind \in {"create", "linkcreate"} -> C1From(p, r)
+         [] r.kind \in {"attrchange", "drename"} -> A1From(p, r)
+         [] r.kind = "unlink" -> U1From(p, r)
+         [] r.kind = "rename" -> R1From(p, r)
+         [] r.kind = "fcreate" -> FCreateFrom(p, r)
+MutationStart(p) == BlockedStart(p) /\ F
+
 -----------------------------------------------------------------------------
 (* Crashes, startup recovery (backing::StartRun) and clean shutdown        *)
 (* (backing::FinishRun).                                                   *)
@@ -535,6 +549,7 @@ RequestStep(p) ==
     \/ FileCreateSyscall(p) \/ FileCreateProbe(p) \/ FileCreatePhase3(p)
     \/ FileCreateMark(p) \/ FileCreateFailed(p) \/ FileLookupCommit(p)
     \/ FileCreatePhase3Failed(p)
+    \/ MutationStart(p)
 
 Next ==
     \/ \E p \in Procs : Arrive(p) \/ RequestStep(p) \/ InterruptArrives(p)

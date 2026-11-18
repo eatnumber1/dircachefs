@@ -132,7 +132,9 @@ or `READDIRPLUS` builds its first entry whatever comes, honours an
 interruption point only once it has one, and stopped there replies the
 entries it has, which the next call continues from their last offset.
 (Its population comes before, and is interruptible: `EINTR`; so is its
-wait for a mutation of the directory to end, `formal/`, F818.)
+wait for a mutation of the directory to end, and a mutation's wait for
+such a listing to record, which replies `EINTR` having done nothing,
+`formal/`, F818.)
 
 **One rule for what follows a model request.** After the model's request
 has replied, the code may still read the backing filesystem for other

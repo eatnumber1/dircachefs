@@ -513,7 +513,10 @@ tlc_test(
 )
 
 # F818: every readdir replies (ReaddirReplies) in bounded mutations; the
-# limitation below shows a stream of them can defeat every retry.
+# limitation below shows a stream of them can defeat every retry without
+# the wait's hold. With it (foreman Brooks's ruling, option (a)), every
+# mutation of D replies too (MutationReplies): 13,693 distinct states,
+# depth 36, 41 s at load 9 (2026-11-18).
 tlc_test(
     name = "readdir_liveness_test",
     resources = "small",
@@ -538,7 +541,8 @@ tlc_test(
 )
 
 # F818: a readdir's retry can be defeated by the next mutation of D
-# (limitations/readdir_retry_defeated.tla).
+# (limitations/readdir_retry_defeated.tla), with the wait as it was before
+# option (a) (the cfg overrides ListingWaitHolds).
 tlc_test(
     name = "limitation_readdir_retry_defeated_test",
     resources = "small",
@@ -546,6 +550,70 @@ tlc_test(
     timeout = "short",
     config = "limitations/readdir_retry_defeated.cfg",
     expect_violation = "Invariant ReaddirWaitsOnce is violated",
+    spec = "limitations/readdir_retry_defeated.tla",
+    srcs = MODEL,
+)
+
+# F818, option (a): reach witnesses of a mutation's wait for a listing
+# (BlockedStartUnreached: 4,053 states, depth 15, 5 s;
+# StartPastAHoldUnreached, three slots: 52,383 states, depth 19, 25 s;
+# 2026-11-18).
+tlc_test(
+    name = "blocked_start_reach_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_blocked_start_reach.cfg",
+    expect_violation = "Action property BlockedStartUnreached is violated",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+tlc_test(
+    name = "listing_hold_reach_test",
+    resources = "small",
+    size = "medium",
+    timeout = "moderate",
+    config = "MC_listing_hold_reach.cfg",
+    expect_violation = "Action property StartPastAHoldUnreached is violated",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+# F818, option (a): limitation_readdir_retry_defeated_test's bounds with
+# the hold no longer defeat a listing's retry (ReaddirWaitsOnce holds).
+tlc_test(
+    name = "readdir_waits_once_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_readdir_waits_once.cfg",
+    spec = "limitations/readdir_retry_defeated.tla",
+    srcs = MODEL,
+)
+
+# F818, option (a)'s limits: with three slots a listing still waits twice
+# (108,632 states, depth 24); with four a mutation waits for a listing
+# that waits twice (835,756 states, depth 25, 4 min 19 s under SlotRoles;
+# 2026-11-18). Each repeats: limitations/readdir_retry_defeated.tla.
+tlc_test(
+    name = "limitation_listing_hold_defeated_test",
+    resources = "small",
+    size = "medium",
+    timeout = "moderate",
+    config = "limitations/listing_hold_defeated.cfg",
+    expect_violation = "Invariant ReaddirWaitsOnce is violated",
+    spec = "limitations/readdir_retry_defeated.tla",
+    srcs = MODEL,
+)
+
+tlc_test(
+    name = "limitation_blocker_hold_defeated_test",
+    resources = "small",
+    size = "medium",
+    timeout = "long",
+    config = "limitations/blocker_hold_defeated.cfg",
+    expect_violation = "Invariant BlockerWaitsOnce is violated",
     spec = "limitations/readdir_retry_defeated.tla",
     srcs = MODEL,
 )
@@ -696,6 +764,19 @@ tlc_test(
     srcs = DCFS_MODULES,
 )
 
+# F818, option (a): a mutation of D that waits for a listing (M_blocked),
+# which waits behind a create hung in its syscall (HungSpec), still
+# replies EINTR once interrupted. Three slots.
+tlc_test(
+    name = "interrupt_blocked_test",
+    resources = "small",
+    size = "medium",
+    timeout = "long",
+    config = "MC_interrupt_blocked.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
 # F818: a readdir that waits (RD_wait) behind a mutation hung in its
 # syscall (HungSpec) still replies EINTR once interrupted.
 tlc_test(
@@ -766,6 +847,7 @@ INTERRUPT_REACH = {
     "PD_read": "MC_interrupt_liveness.cfg",
     "PD_commit": "MC_interrupt_liveness.cfg",
     "RD_wait": "MC_interrupt_hung.cfg",
+    "M_blocked": "MC_interrupt_blocked.cfg",
     "C_sys": "MC_interrupt_liveness.cfg",
     "U_sys": "MC_interrupt_liveness.cfg",
     "R_sys": "MC_interrupt_liveness.cfg",

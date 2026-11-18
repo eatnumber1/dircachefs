@@ -73,6 +73,9 @@ PlainRenameOnly == {"none"}
 \* MC_interrupt_hung.cfg and MC_readdir_liveness.cfg (F818): the listings
 \* that wait (RD_wait) for a mutation of D, and the create that makes them.
 ReaddirWaitRequests == {"readdir", "readdirplus", "create"}
+\* The configurations of the hold's limits (F818, option (a): three and
+\* four slots): listings and creates.
+ListingHoldRequests == {"readdir", "create"}
 
 (***************************************************************************)
 (* View: what TLC uses to tell states apart (the VIEW in a .cfg). Two      *)
