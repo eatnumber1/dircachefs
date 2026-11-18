@@ -156,6 +156,11 @@ class GplLinkSelfCheckTest(unittest.TestCase):
                 gpl_link.classify(spdx), ("allowed", "forbidden"),
                 "%s must be allowed or forbidden on purpose" % spdx)
 
+    def test_our_own_code_is_declared_polyform_and_allowed(self):
+        ours = "PolyForm-Noncommercial-1.0.0"
+        self.assertEqual(ours, self.decl["@@//"])
+        self.assertEqual("allowed", gpl_link.classify(ours))
+
     def test_the_tree_walk_finds_the_shipped_binaries(self):
         with tempfile.TemporaryDirectory() as root, \
                 tempfile.TemporaryDirectory() as outside:

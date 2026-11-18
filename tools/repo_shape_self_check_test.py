@@ -47,6 +47,9 @@ def checklist(items=8, link=CHECKLIST_RULE):
 # What an agent brief says so that checklist_briefs passes.
 CODER_CHECKLIST = "Run `docs/rules/checklist-coder.md` before you report.\n"
 
+# The header of a file of ours (docs/licenses.md).
+OURS = "PolyForm-Noncommercial-1.0.0"
+SPDX = "SPDX-License-Identifier: " + OURS
 MODELS_LIST = "tools/repo_shape_models.txt"
 MODELS_RULE = "docs/rules/process/formal-model-everything.md"
 GOOD_MODEL_ROW = ("widget | widget/main | formal/widget.tla | "
@@ -54,7 +57,7 @@ GOOD_MODEL_ROW = ("widget | widget/main | formal/widget.tla | "
 
 
 def tla(module, extends=None, body=""):
-    return ("\\* SPDX-License-Identifier: MIT\n---- MODULE %s ----\n%s%s"
+    return ("\\* " + SPDX + "\n---- MODULE %s ----\n%s%s"
             "====\n" % (module, "EXTENDS %s\n" % extends if extends else "",
                         body))
 
@@ -1054,7 +1057,7 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
     def test_comment_and_blank_lines_are_not_shell_code(self):
         self.assertEqual([], self.guest_lines({
             "test/qemu/guest/a.sh":
-                '# SPDX-License-Identifier: MIT\n\n'
+                '# ' + SPDX + '\n\n'
                 '. "$(dirname "$0")/helper.sh"\n\n'
                 '# why: the check is disabled\n'
                 'disabled kernel-bug "why" check\n'}))
@@ -1177,7 +1180,7 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
 
     def test_a_thin_new_guest_script_is_thin_glue(self):
         self.assertEqual([], self.thin_glue(
-            '#!/bin/sh\n# SPDX-License-Identifier: MIT\n'
+            '#!/bin/sh\n# ' + SPDX + '\n'
             '. "$(dirname "$0")/lib.sh"\nexec /bin/x "$@" >log 2>&1\n'))
 
     def test_a_listed_script_is_not_a_new_guest_script(self):
@@ -1413,7 +1416,9 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
         list) with the fixture licence tables."""
         write(self.root, "tools/licenses_allowed.txt",
               "# id | reason\n"
-              "MIT | ours\n"
+              "PolyForm-Noncommercial-1.0.0 | ours\n"
+              "MIT | copied permissive code, listed in "
+              "third_party_files.txt\n"
               "BSD-3-Clause | copied permissive code, listed in "
               "third_party_files.txt\n"
               "GPL-2.0-only | test-only patches to GPL code, listed with role "
@@ -1429,15 +1434,28 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
         self.assertEqual(1, len(problems), problems)
         self.assertIn("dcfs/x.cc: has no SPDX-License-Identifier", problems[0])
 
-    def test_spdx_mit_header_passes(self):
+    def test_spdx_polyform_header_passes_unlisted(self):
         self.assertEqual([], self.spdx_problems(
-            {"dcfs/x.cc": "// SPDX-License-Identifier: MIT\nint x;\n"}))
+            {"dcfs/x.cc": "// SPDX-License-Identifier: "
+                          "PolyForm-Noncommercial-1.0.0\nint x;\n"}))
+
+    def test_spdx_unlisted_mit_is_reported(self):
+        problems = self.spdx_problems(
+            {"dcfs/x.cc": "// SPDX-License-Identifier: MIT\nint x;\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("dcfs/x.cc: is MIT but is not listed", problems[0])
+
+    def test_spdx_listed_mit_passes(self):
+        self.assertEqual([], self.spdx_problems(
+            {"dcfs/m.cc": "// SPDX-License-Identifier: MIT\n"},
+            third_party=["dcfs/m.cc | MIT | shipped | copied from x\n"]))
 
     def test_spdx_header_is_on_line_two_after_a_shebang(self):
         problems = self.spdx_problems({
-            "tools/x.sh": "#!/bin/sh\n# SPDX-License-Identifier: MIT\n",
+            "tools/x.sh": "#!/bin/sh\n# SPDX-License-Identifier: "
+                          "PolyForm-Noncommercial-1.0.0\n",
             "tools/z.sh": "#!/bin/sh\n# no licence\n# SPDX-License-Identifier: "
-                          "MIT\n",
+                          "PolyForm-Noncommercial-1.0.0\n",
         })
         self.assertEqual(1, len(problems), problems)
         self.assertIn("tools/z.sh: has no SPDX-License-Identifier", problems[0])
@@ -2328,13 +2346,13 @@ class CommentRulesTest(unittest.TestCase):
 
     def test_a_shebang_and_an_spdx_line_do_not_count_toward_the_ten(self):
         self.assertEqual([], self.block_problems({
-            "tools/a.sh": "#!/bin/sh\n# SPDX-License-Identifier: MIT\n" +
+            "tools/a.sh": "#!/bin/sh\n# " + SPDX + "\n" +
                           "# c\n" * 9 + "set -eu\n",
-            "tools/a.py": "# SPDX-License-Identifier: MIT\n" + "# c\n" * 10 +
+            "tools/a.py": "# " + SPDX + "\n" + "# c\n" * 10 +
                           "X = 1\n",
         }))
         problems = self.block_problems({
-            "tools/b.sh": "#!/bin/sh\n# SPDX-License-Identifier: MIT\n" +
+            "tools/b.sh": "#!/bin/sh\n# " + SPDX + "\n" +
                           "# c\n" * 11 + "set -eu\n"})
         self.assertEqual(1, len(problems), problems)
 
@@ -4385,7 +4403,7 @@ class CliFixture:
         write(self.root, "tools/repo_shape_split_spans.txt", "# known\n")
         for name in NEW_LISTS:
             write(self.root, "tools/" + name, "# known\n")
-        write(self.root, "tools/licenses_allowed.txt", "MIT\n")
+        write(self.root, "tools/licenses_allowed.txt", OURS + "\n")
         write(self.root, "tools/third_party_files.txt", "# none\n")
         write(self.root, "tools/approved_binaries.txt", "# none\n")
         write(self.root, "tools/carried_copies.txt",
@@ -4396,7 +4414,7 @@ class CliFixture:
                 with open(os.path.join(self.root, path), "r+") as f:
                     text = f.read()
                     f.seek(0)
-                    f.write("# SPDX-License-Identifier: MIT\n" + text)
+                    f.write("# " + SPDX + "\n" + text)
 
     def files(self):
         for base, _, names in os.walk(self.root):
@@ -4449,7 +4467,7 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
         # waiting_loops is pending while the tree has sites it reports; when
         # it is registered this becomes "a new loop that sleeps fails".
         write(self.root, "tools/w.py",
-              "# SPDX-License-Identifier: MIT\nimport time\n\n"
+              "# " + SPDX + "\nimport time\n\n"
               "while True:\n    time.sleep(1)\n")
         self.assertEqual((0, ""), self.run_cli())
 
@@ -4506,7 +4524,7 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
 
     def test_a_new_step_number_in_a_comment_fails(self):
         write(self.root, "dcfs/a.cc",
-              "// SPDX-License-Identifier: MIT\n// Added for step 23.2.\n")
+              "// " + SPDX + "\n// Added for step 23.2.\n")
         code, out = self.run_cli()
         self.assertEqual((1, [
             "dcfs/a.cc: has 1 comment line(s) naming a plan step, 0 known "
@@ -4517,7 +4535,7 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
 
     def test_a_new_non_ascii_character_fails(self):
         write(self.root, "dcfs/a.cc",
-              "// SPDX-License-Identifier: MIT\n// An em\u2014dash.\n")
+              "// " + SPDX + "\n// An em\u2014dash.\n")
         code, out = self.run_cli()
         self.assertEqual((1, [
             "dcfs/a.cc: has 1 line(s) with a non-ASCII character, 0 known "
@@ -4528,7 +4546,7 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
 
     def test_a_new_kernel_citation_by_line_fails(self):
         write(self.root, "dcfs/a.cc",
-              "// SPDX-License-Identifier: MIT\n// fs/ext4/namei.c:1768\n")
+              "// " + SPDX + "\n// fs/ext4/namei.c:1768\n")
         code, out = self.run_cli()
         self.assertEqual((1, [
             "dcfs/a.cc: has 1 line(s) with a kernel citation by line or a "
@@ -4542,7 +4560,7 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
 
     def test_a_new_test_without_a_timeout_fails(self):
         write(self.root, "tools/BUILD.bazel",
-              "# SPDX-License-Identifier: MIT\n"
+              "# " + SPDX + "\n"
               'sh_test(name = "a", size = "small")\n')
         code, out = self.run_cli()
         self.assertEqual((1, [
@@ -4565,7 +4583,7 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
 
     def test_a_new_line_citation_fails(self):
         write(self.root, "dcfs/a.cc",
-              "// SPDX-License-Identifier: MIT\n// See dcfs/a.cc:2\n")
+              "// " + SPDX + "\n// See dcfs/a.cc:2\n")
         code, out = self.run_cli()
         self.assertEqual((1, [
             "dcfs/a.cc: has 1 line(s) citing a line of a file of this "
@@ -4576,7 +4594,7 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
                          (code, out.splitlines()))
 
     def test_a_new_long_comment_block_fails(self):
-        write(self.root, "dcfs/a.cc", "// SPDX-License-Identifier: MIT\n\n" +
+        write(self.root, "dcfs/a.cc", "// " + SPDX + "\n\n" +
               "// c\n" * 11 + "int x;\n")
         code, out = self.run_cli()
         self.assertEqual((1, [
@@ -4663,7 +4681,7 @@ def with_header(path, text):
     comment = "//" if path.endswith((".cc", ".h")) else "#"
     lines = text.splitlines(keepends=True)
     at = 1 if lines and lines[0].startswith("#!") else 0
-    return "".join(lines[:at] + [comment + " SPDX-License-Identifier: MIT\n"] +
+    return "".join(lines[:at] + [comment + " " + SPDX + "\n"] +
                    lines[at:])
 
 
@@ -6107,7 +6125,8 @@ class CarriedCopiesTest(unittest.TestCase):
         self.assertIn("tools/carried_copies.txt: is missing", problems[0])
 
     def spdx_problems(self, rows, files):
-        write(self.root, "tools/licenses_allowed.txt", "MIT | ours\n")
+        write(self.root, "tools/licenses_allowed.txt",
+              "PolyForm-Noncommercial-1.0.0 | ours\n")
         write(self.root, "tools/third_party_files.txt", "# none\n")
         write(self.root, "tools/carried_copies.txt",
               "".join(row + "\n" for row in rows))
@@ -6333,7 +6352,7 @@ class ErrorMessageTest(unittest.TestCase):
             with self.subTest(check=name), \
                     tempfile.TemporaryDirectory() as root:
                 good_tree(root)
-                write(root, "tools/licenses_allowed.txt", "MIT\n")
+                write(root, "tools/licenses_allowed.txt", OURS + "\n")
                 write(root, "tools/third_party_files.txt", "# known\n")
                 write(root, "tools/repo_shape_long_lines.txt", "# known\n")
                 write(root, "tools/repo_shape_split_spans.txt", "# known\n")
