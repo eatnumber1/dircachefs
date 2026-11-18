@@ -4,7 +4,8 @@
 # guest/cost_lib.sh) with no tolerance: a count above its budget fails, naming
 # both numbers. The one exception is an
 # interim headroom on the disk-request counts (COST_DISK_COUNT_HEADROOM_KINDS in
-# guest/strace_lib.sh, which says why); 26.41 (6) removes it. KIND is one of
+# guest/strace_lib.sh, which says why), to be removed once the VFS-meter
+# budgets land. KIND is one of
 #
 #   reads writes sectors_read sectors_written flushes
 #       the disks of the test (the virtio and SCSI disks, or the loop devices that are the
@@ -24,7 +25,7 @@
 #       (gone with the process) cannot give; its syscr and syscw are not counted
 #       (strace_op's counts of the daemon's syscalls are the budgets for those).
 #   dcfs_vfs_reads dcfs_vfs_read_bytes dcfs_vfs_writes dcfs_vfs_write_bytes
-#       reported, not yet budgeted (26.41 (6)): the read and write calls the
+#       reported, not yet budgeted: the read and write calls the
 #       cgroup's processes issued and the bytes those calls returned, counted by
 #       the VFS meter (test/qemu/cost_bpf.c) at the return of vfs_read,
 #       vfs_write and their vectored twins; a short read is its actual bytes, a

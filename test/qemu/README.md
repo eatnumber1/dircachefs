@@ -1564,7 +1564,7 @@ transfer an old name. Ext4 data bios identify their inode through `bi_private`
 when their completion function is `ext4_end_bio`; shared filesystem metadata
 and already-accounted split bios are never subtracted.
 
-The helper's VFS meter (26.41 (6)) adds four keys to the `COST` line,
+The helper's VFS meter adds four keys to the `COST` line,
 reported, not yet budgeted: `dcfs_vfs_reads`, `dcfs_vfs_read_bytes`,
 `dcfs_vfs_writes` and `dcfs_vfs_write_bytes`, the read and write calls the
 cgroup's processes issued and the bytes those calls returned. It counts at
