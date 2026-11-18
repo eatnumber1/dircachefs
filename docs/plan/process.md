@@ -2202,25 +2202,24 @@ its observability merged.
   the admission. Main's own dispatches on a budgeted pool are weighed against
   that budget the same way, and a new coordinator or a model upgrade is weighed
   against it before Main proposes it.
-- **Screen and review prompts: a change that keeps the meaning is the screen
+- **A screen's prompts: a change that keeps the meaning is the screen
   owner's; one that changes what is asked is proposed** (russ, 2026-11-18,
-  relayed by Main: "in the future if it looks like changing the prompt will
-  improve recall, they should feel free to propose it, or make non-semantic
-  changes (such as breaking up a prompt into two) without my approval.").
-  Main's reading, not russ's words:
+  relayed by Main to Knuth, on the style screen's prompt after reviewers
+  filed rule breaks as remarks: "in the future if it looks like changing the
+  prompt will improve recall, they should feel free to propose it, or make
+  non-semantic changes (such as breaking up a prompt into two) without my
+  approval."). Main's reading, not russ's words:
 
   - A non-semantic change (restructuring, splitting a prompt in two,
     reordering, wording that keeps the meaning) the screen owner makes
     without asking.
   - A change that alters what the reviewer is asked the screen owner
-    proposes to Main, with the evidence that it should raise recall.
-  - Either way the prompt is versioned (a new version beside the old one,
-    never an edit in place) and every run records the version it ran on, so
-    results stay comparable across versions.
+    proposes, through Main, for russ's approval, with the reason it looks
+    likely to raise recall; it lands once he approves.
 
-  It binds Knuth and any later screen owner. F1088 is the first use: the
-  strict style prompt (style-1 `narrow-f1088`) beside the F903 prompt
-  (`narrow-f903`), each run's version recorded by its `--narrow-map`.
+  Recommended (Main's addition, 2026-11-18, not in russ's words; guidance
+  until russ approves it): keep the old prompt beside a new version rather
+  than editing it in place, and record in each run the version it ran on.
 - Recommended, not a rule (russ, 2026-10-18: "The fresh-agent rule can get
   adopted as a soft recommendation, not a rule. You should be allowed to make
   judgement calls on a case-by-case basis."): prefer a fresh agent with a full
