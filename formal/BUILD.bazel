@@ -726,6 +726,7 @@ INTERRUPT_REACH = {
     "RN_probe": "MC_interrupt_liveness.cfg",
     "PD_read": "MC_interrupt_liveness.cfg",
     "PD_commit": "MC_interrupt_liveness.cfg",
+    "RD_wait": "MC_interrupt_hung.cfg",
     "C_sys": "MC_interrupt_liveness.cfg",
     "U_sys": "MC_interrupt_liveness.cfg",
     "R_sys": "MC_interrupt_liveness.cfg",

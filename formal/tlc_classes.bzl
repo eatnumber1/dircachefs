@@ -44,6 +44,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "interrupt_reach_GA_stat_test": "small",  # 274
     "interrupt_reach_PD_commit_test": "small",  # 215
     "interrupt_reach_PD_read_test": "small",  # 90
+    "interrupt_reach_RD_wait_test": "small",  # 859
     "interrupt_reach_RN_probe_test": "small",  # 2,933
     "interrupt_reach_R_sys_test": "small",  # 3,926
     "interrupt_reach_U_sys_test": "small",  # 1,475

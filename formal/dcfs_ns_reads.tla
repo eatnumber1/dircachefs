@@ -24,6 +24,8 @@ WaitToRetry(p, r, wait) ==
 \* What a readdir whose listing is still not listable after its one
 \* population does (followups row F818): it waits (RD_wait) until no
 \* mutation of D is in flight, then checks and populates again (RDRetry).
+\* The wait is an interruption point (InterruptPcs): interrupted there,
+\* the readdir replies EINTR, having listed nothing.
 \* The code replies EAGAIN (DirCacheFS::ListCached, TODO(coroutines)):
 \* known_bugs/readdir_reply_eagain and Trace.cfg override this with
 \* ReplyEagain.

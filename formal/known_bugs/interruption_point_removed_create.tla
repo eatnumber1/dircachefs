@@ -19,7 +19,7 @@ EXTENDS MC
 \* dcfs.tla's InterruptPcs without the create's syscall (C_sys). (Written
 \* out: an override cannot refer to what it overrides.)
 InterruptPcsWithoutCreate ==
-    {"RN_probe", "PD_read", "PD_commit", "U_sys", "R_sys",
+    {"RN_probe", "PD_read", "PD_commit", "RD_wait", "U_sys", "R_sys",
      "A_sys", "GA_stat", "FC_sys", "FS_sys", "W_sys",
      "FG_stat", "FG_rstat"}
 =============================================================================

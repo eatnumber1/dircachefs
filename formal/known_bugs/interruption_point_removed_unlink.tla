@@ -19,7 +19,7 @@ EXTENDS MC
 \* dcfs.tla's InterruptPcs without the unlink's syscall (U_sys). (Written
 \* out: an override cannot refer to what it overrides.)
 InterruptPcsWithoutUnlink ==
-    {"RN_probe", "PD_read", "PD_commit", "C_sys", "R_sys",
+    {"RN_probe", "PD_read", "PD_commit", "RD_wait", "C_sys", "R_sys",
      "A_sys", "GA_stat", "FC_sys", "FS_sys", "W_sys",
      "FG_stat", "FG_rstat"}
 =============================================================================

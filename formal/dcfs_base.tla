@@ -724,9 +724,12 @@ Free(p) == running \in {None, p}
 \* create's, setattr's and write's syscall, its getattr's held fill or
 \* refresh. Not a readdirplus's refresh of "." (RDP_stat): a listing
 \* builds its first entry whatever comes, as the kernel's getdents does.
-InterruptPcs == {"RN_probe", "PD_read", "PD_commit", "C_sys", "U_sys", "R_sys",
-                 "A_sys", "GA_stat", "FC_sys", "FS_sys", "W_sys", "FG_stat",
-                 "FG_rstat"}
+\* And a listing's wait for a mutation of D to end (RD_wait, F818), which
+\* the code does not have yet (it replies EAGAIN): a wait behind a hung
+\* mutation could not be cancelled otherwise (MC_interrupt_hung.cfg).
+InterruptPcs == {"RN_probe", "PD_read", "PD_commit", "RD_wait", "C_sys",
+                 "U_sys", "R_sys", "A_sys", "GA_stat", "FC_sys", "FS_sys",
+                 "W_sys", "FG_stat", "FG_rstat"}
 \* Whether the interruption points see request r's interrupt: once it has
 \* arrived (Interrupts::Interrupted). known_bugs/interrupt_ignored
 \* overrides it.
