@@ -42,7 +42,7 @@ Prune ==
     /\ muts' = muts + 1
     /\ seq' = seq + 1 /\ fm' = [fm EXCEPT !.seq = @ + 1]
     /\ ge' = IF ENames = {} THEN ge ELSE [ge EXCEPT !.seq = @ + 1]
-    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, inflight, eseq,
+    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, inflight, eseq, nseq,
                    durableD, running, ps, servedWrong, stamp, crashes>>
 
 \* Time passes: F's atime-only row reaches the dirtytime expiry.
@@ -50,7 +50,7 @@ AtimeExpiry ==
     /\ mode = "up" /\ running = None
     /\ dbCur.fDirty = "atime" /\ ~fm.expired
     /\ fm' = [fm EXCEPT !.expired = TRUE]
-    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, eseq,
+    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, eseq, nseq,
                    durableD, ge, running, ps, servedWrong, stamp, muts,
                    crashes>>
 
@@ -66,7 +66,7 @@ ServeF(v) ==
     servedWrong' = (servedWrong \/ v > bCur.f \/ v < bCur.fs \/ ~bCur.fn
                                 \/ (v # bCur.f /\ ~fm.lost))
 
-UnchangedD == UNCHANGED <<seq, inflight, eseq, durableD, ge>>
+UnchangedD == UNCHANGED <<seq, inflight, eseq, nseq, durableD, ge>>
 
 \* An F request (slot state r) replies. Its answer (F's attributes) is not
 \* one of the reply ghost's (ReplyObservable checks D's); ServeF and
@@ -98,8 +98,8 @@ FRead ==
     /\ mode = "up" /\ running = None /\ fm.opens > 0 /\ muts < MaxMutations
     /\ BWrite([bCur EXCEPT !.f = stamp])
     /\ stamp' = stamp + 1 /\ muts' = muts + 1
-    /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, durableD, ge, fm,
-                   running, ps, servedWrong, fm, crashes>>
+    /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, nseq, durableD, ge,
+                   fm, running, ps, servedWrong, fm, crashes>>
 
 \* backing::FillHeldAttrs, given what its statx read (r.rdVer, its snapshot
 \* r.fsnap): nothing if the row has exactly that; else, in one transaction,

@@ -76,6 +76,15 @@ ReaddirWaitRequests == {"readdir", "readdirplus", "create"}
 \* The configurations of the hold's limits (F818, option (a): three and
 \* four slots): listings and creates.
 ListingHoldRequests == {"readdir", "create"}
+\* The merge's configurations (F818, ListingMerges): listings, and the
+\* creates and unlinks whose records meet theirs; with renames, the
+\* mutation that names two names.
+MergeRequests == {"readdir", "create", "unlink"}
+MergeRenameRequests == {"readdir", "readdirplus", "create", "unlink",
+                        "rename"}
+\* No name present when the run begins (the merge's reach witness: a
+\* listing that reads a name present read it after a create's syscall).
+NoNameInitially == {{}}
 
 (***************************************************************************)
 (* View: what TLC uses to tell states apart (the VIEW in a .cfg). Two      *)
@@ -188,7 +197,7 @@ NoCacheDurable == FALSE
 View == <<bCur, bSeq,
           IF mode \in {"down", "recover"} THEN CrashImage(dbCur) ELSE dbCur,
           {CrashImage(s) : s \in dbOpts},
-          mode, seq, inflight, eseq, durableD, running,
+          mode, seq, inflight, eseq, nseq, durableD, running,
           [q \in Procs |-> IdleView(FSnapView(ps[q]))], servedWrong,
           [fm EXCEPT !.seq = 0], stamp, muts, crashes, ge>>
 =============================================================================

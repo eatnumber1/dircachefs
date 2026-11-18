@@ -246,6 +246,7 @@ MutationStart(p) == BlockedStart(p) /\ F
 \* The daemon's memory is gone: no request, no guard, no durable-set entry.
 ResetMemory ==
     /\ seq' = 0 /\ inflight' = 0 /\ eseq' = 0 /\ durableD' = FALSE
+    /\ nseq' = [x \in Names |-> 0]
     /\ ge' = NoE
     /\ running' = None
     /\ ps' = [p \in Procs |-> IdleProc]
@@ -291,8 +292,9 @@ Crash ==
 \* succeeds once the umount helper has returned).
 Restart ==
     /\ mode = "down" /\ mode' = "recover"
-    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, seq, inflight, eseq, durableD, ge,
-                   fm, running, ps, servedWrong, stamp, muts, crashes>>
+    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, seq, inflight, eseq, nseq,
+                   durableD, ge, fm, running, ps, servedWrong, stamp, muts,
+                   crashes>>
 
 \* cache::RecoverDirty, one transaction at normal durability: for a dirty
 \* D, forget every dentry of it and mark its listing incomplete (epoch
@@ -361,8 +363,8 @@ Recover ==
                                        !.edirty = dbCur.edirty]),
                 FALSE)
     /\ mode' = "start"
-    /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge, fm, running,
-                   ps, servedWrong, stamp, muts, crashes>>
+    /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, nseq, durableD, ge, fm,
+                   running, ps, servedWrong, stamp, muts, crashes>>
 
 \* StartRun's last transaction, kSync: clean_shutdown = 0 (and the boot id).
 \* Then backing::Startup's probe (ProbesDone).
@@ -370,8 +372,8 @@ StartRun ==
     /\ mode = "start"
     /\ Commit([dbCur EXCEPT !.clean = FALSE], TRUE)
     /\ mode' = "probe"
-    /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge, fm, running,
-                   ps, servedWrong, stamp, muts, crashes>>
+    /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, nseq, durableD, ge, fm,
+                   running, ps, servedWrong, stamp, muts, crashes>>
 
 \* Not the code (known_bugs/recover_clears_dirty_first, and trace
 \* validation's variant of it): RecoverDirty split into two transactions,
@@ -384,18 +386,19 @@ RecoverClearsDirtyFirst ==
     \/ /\ mode = "recover" /\ dbCur.dirty
        /\ Commit([dbCur EXCEPT !.dirty = FALSE], FALSE)
        /\ mode' = "recover2"
-       /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge, fm,
+       /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, nseq, durableD, ge, fm,
                       running, ps, servedWrong, stamp, muts, crashes>>
     \/ /\ mode = "recover" /\ ~dbCur.dirty
        /\ mode' = "start"
-       /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, seq, inflight, eseq, durableD,
-                      ge, fm, running, ps, servedWrong, stamp, muts, crashes>>
+       /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, seq, inflight, eseq, nseq,
+                      durableD, ge, fm, running, ps, servedWrong, stamp, muts,
+                      crashes>>
     \/ /\ mode = "recover2"
        /\ LET d == [dbCur EXCEPT !.dirty = TRUE] IN
             \E forget \in SUBSET PresentNames(RecoverDirty(d)) :
               Commit(RecoverForgetting(d, forget), FALSE)
        /\ mode' = "start"
-       /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge, fm,
+       /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, nseq, durableD, ge, fm,
                       running, ps, servedWrong, stamp, muts, crashes>>
 
 \* backing::Startup, after InitRoot: the probe of the recovered rows
@@ -417,7 +420,7 @@ ProbesDone ==
                                  !.fDent = IF @ = "present" THEN "unknown"
                                            ELSE @], FALSE)
        ELSE UnchangedDB
-    /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge, fm,
+    /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, nseq, durableD, ge, fm,
                    running, ps, servedWrong, stamp, muts, crashes>>
 
 \* Not the code (known_bugs/recovery_clears_dirty): the start takes the
@@ -428,8 +431,8 @@ ProbesDoneClearing ==
     /\ mode = "probe"
     /\ Commit([dbCur EXCEPT !.dirty = FALSE], FALSE)
     /\ mode' = "up"
-    /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge, fm, running,
-                   ps, servedWrong, stamp, muts, crashes>>
+    /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, nseq, durableD, ge, fm,
+                   running, ps, servedWrong, stamp, muts, crashes>>
 
 \* Unmount: the session loop has stopped, no request is in flight. (With F
 \* still open, DirCacheFS::Destroy makes a last held fill of it and stops
@@ -440,14 +443,15 @@ BeginShutdown ==
     /\ mode = "up" /\ \A p \in Procs : ps[p].pc = "idle"
     /\ fm.held = 0
     /\ mode' = "stop_sync"
-    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, seq, inflight, eseq, durableD, ge,
-                   fm, running, ps, servedWrong, stamp, muts, crashes>>
+    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, seq, inflight, eseq, nseq,
+                   durableD, ge, fm, running, ps, servedWrong, stamp, muts,
+                   crashes>>
 
 \* FinishRun: a sync point (syncfs, then ClearDirty) ...
 StopSync ==
     /\ mode = "stop_sync" /\ bSeq' = Syncfs /\ mode' = "stop_clear"
-    /\ UNCHANGED <<bCur, dbCur, dbOpts, seq, inflight, eseq, durableD, ge, fm,
-                   running, ps, servedWrong, stamp, muts, crashes>>
+    /\ UNCHANGED <<bCur, dbCur, dbOpts, seq, inflight, eseq, nseq, durableD, ge,
+                   fm, running, ps, servedWrong, stamp, muts, crashes>>
 
 StopClear ==
     /\ mode = "stop_clear"
@@ -457,14 +461,14 @@ StopClear ==
     /\ durableD' = FALSE /\ mode' = "stop_ckpt"
     /\ fm' = [fm EXCEPT !.durable = FALSE]
     /\ ge' = [ge EXCEPT !.durable = FALSE]
-    /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, running, ps, servedWrong,
-                   stamp, muts, crashes>>
+    /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, nseq, running, ps,
+                   servedWrong, stamp, muts, crashes>>
 
 \* ... a TRUNCATE checkpoint (everything committed is now durable) ...
 StopCkpt ==
     /\ mode = "stop_ckpt" /\ dbOpts' = {dbCur} /\ mode' = "stop_flag"
-    /\ UNCHANGED <<bCur, bSeq, dbCur, seq, inflight, eseq, durableD, ge, fm,
-                   running, ps, servedWrong, stamp, muts, crashes>>
+    /\ UNCHANGED <<bCur, bSeq, dbCur, seq, inflight, eseq, nseq, durableD, ge,
+                   fm, running, ps, servedWrong, stamp, muts, crashes>>
 
 \* ... and clean_shutdown = 1, kSync (the dirty set is empty: no writable
 \* opens are modelled). The process exits.
@@ -502,6 +506,7 @@ InitWith(DB(_)) ==
     /\ dbOpts = {dbCur}
     /\ mode = "up"
     /\ seq = 0 /\ inflight = 0 /\ eseq = 0 /\ durableD = FALSE
+    /\ nseq = [x \in Names |-> 0]
     /\ running = None
     /\ ps = [p \in Procs |-> IdleProc]
     /\ servedWrong = FALSE

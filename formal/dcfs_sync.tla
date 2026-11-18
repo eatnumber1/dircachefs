@@ -218,8 +218,9 @@ KernelWriteback ==
     /\ WritebackClock /\ fm.young /\ running = None
     /\ bSeq' = ForceKinds(FALSE, FALSE, TRUE, {})
     /\ fm' = Clocked([fm EXCEPT !.young = FALSE], "kw")
-    /\ UNCHANGED <<bCur, dbCur, dbOpts, mode, seq, inflight, eseq, durableD,
-                   ge, running, ps, servedWrong, stamp, muts, crashes>>
+    /\ UNCHANGED <<bCur, dbCur, dbOpts, mode, seq, inflight, eseq, nseq,
+                   durableD, ge, running, ps, servedWrong, stamp, muts,
+                   crashes>>
 
 \* The backing steps a sync point of kind `kind` takes, with the choice
 \* `c` for F.
@@ -305,7 +306,7 @@ S1From(p, r) ==
              THEN Clocked(fm, IF fm.young THEN "ypoint" ELSE "point")
              ELSE fm
     /\ UNCHANGED bCur /\ UnchangedDB
-    /\ UNCHANGED <<seq, inflight, eseq, durableD, ge>>
+    /\ UNCHANGED <<seq, inflight, eseq, nseq, durableD, ge>>
     /\ UNCHANGED <<servedWrong, stamp>>
 
 \* The steps that count: those that succeeded (a failed step keeps every
@@ -387,7 +388,8 @@ S2(p) ==
     /\ fm' = [fm EXCEPT !.durable = SyncKeepsDurable /\ @, !.expired = FALSE]
     /\ ge' = [ge EXCEPT !.durable = FALSE]
     /\ Reply(p, ps[p], Rep(IF ps[p].fail = {} THEN "ok" ELSE "EIO", {}))
-    /\ UnchangedBacking /\ UNCHANGED <<seq, inflight, eseq, servedWrong, stamp>>
+    /\ UnchangedBacking /\ UNCHANGED <<seq, inflight, eseq, nseq, servedWrong,
+                                       stamp>>
 
 \* The periodic sync point's durable point of the cache (step 25.28b,
 \* DirCacheFS::MakeCacheDurable: an fsync of its WAL): every commit so far
@@ -399,8 +401,8 @@ S2(p) ==
 CacheDurable ==
     /\ mode = "up" /\ running = None
     /\ dbOpts' = {dbCur}
-    /\ UNCHANGED <<bCur, bSeq, dbCur, mode, seq, inflight, eseq, durableD, ge,
-                   running, ps, servedWrong, fm, stamp, muts, crashes>>
+    /\ UNCHANGED <<bCur, bSeq, dbCur, mode, seq, inflight, eseq, nseq, durableD,
+                   ge, running, ps, servedWrong, fm, stamp, muts, crashes>>
 
 (***************************************************************************)
 (* The kernel's FSYNC of the file a name of D holds ("fsync") and its      *)

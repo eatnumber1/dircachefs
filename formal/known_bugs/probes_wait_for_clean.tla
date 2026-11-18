@@ -16,7 +16,7 @@ ProbesDoneWaits ==
     /\ mode = "probe"
     /\ IF ~dbCur.dirty /\ dbCur.fDirty = "no"
        THEN /\ mode' = "up"
-            /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, seq, inflight, eseq,
+            /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, seq, inflight, eseq, nseq,
                            durableD, fm, running, ps, servedWrong, stamp, muts,
                            crashes, ge>>
        ELSE UNCHANGED vars

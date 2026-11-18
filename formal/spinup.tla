@@ -254,8 +254,8 @@ KRead ==
        THEN /\ muts < MaxMutations
             /\ BWrite([bCur EXCEPT !.f = stamp])
             /\ stamp' = stamp + 1 /\ muts' = muts + 1
-            /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, durableD,
-                           ge, fm, running, ps, servedWrong, crashes>>
+            /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, nseq,
+                           durableD, ge, fm, running, ps, servedWrong, crashes>>
             /\ kdirty' = TRUE /\ fresh' = fresh \cup {"F"}
        ELSE UNCHANGED <<vars, kdirty, fresh>>
     /\ Spin({"Fd"}, FALSE, "content", FALSE)
@@ -290,7 +290,7 @@ CachedServe(p) ==
          ps' = [ps EXCEPT ![p] = RecordReply(ps[p], [kind |-> k],
                                     Rep(IF k = "access" THEN "EACCES"
                                         ELSE "ok", {}))]
-    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, eseq,
+    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, eseq, nseq,
                    durableD, running, servedWrong, fm, stamp, muts, crashes,
                    ge, devVars>>
 

@@ -50,7 +50,7 @@ CanArriveWhereItMatters(p) ==
 InterruptArrives(p) ==
     /\ CanArrive(p)
     /\ ps' = [ps EXCEPT ![p].intr = TRUE]
-    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, eseq,
+    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, eseq, nseq,
                    durableD, ge, running, servedWrong, fm, stamp, muts,
                    crashes>>
 

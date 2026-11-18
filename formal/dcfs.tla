@@ -685,6 +685,36 @@ BlockedStartUnreached == [][\A p \in Procs : ~BlockedStart(p)]_vars
 StartPastAHoldUnreached ==
     [][\A p \in Procs : ~(BlockedStart(p) /\ Holding # {})]_vars
 
+\* F818, the merge (ListingMerges, dcfs_base.tla), beside option (a).
+\* Nothing waits: no listing for a mutation of D (RD_wait), no mutation
+\* for a listing (M_blocked), whatever the bounds; a readdir's steps are
+\* its arrival, one population and its reply, each enabled whenever the
+\* daemon's thread is free.
+NothingWaits ==
+    \A p \in Procs : ps[p].pc \notin {"RD_wait", "M_blocked"}
+\* A population records its listing whenever D's epoch has not moved
+\* since its snapshot: no guard event of D refuses it (CanFill no longer
+\* does), only the names a mutation changed since are left out.
+ListingNeverRefused ==
+    [][\A p \in Procs :
+         (PopulateCommit(p) /\ dbCur.epoch = ps[p].esnap)
+           => dbCur'.complete]_vars
+\* The merge's reach witness (expected violated, the trace being the
+\* witness: MC_merge_reach.cfg): a population that read name x present
+\* records its listing after a create of x that was in flight at its
+\* snapshot (`rdBusy`; x absent when the run began, so the read came after
+\* the create's syscall) and an unlink of x that began after it (`nseq`)
+\* have both recorded and ended; the record leaves x absent, as the
+\* backing filesystem has it, and marks D complete. Recording what the
+\* listing read would bring x back (known_bugs/listing_merge_unguarded);
+\* ListingMayRecord skips it.
+ListingAfterCreateAndUnlinkUnreached ==
+    [][\A p \in Procs, x \in DNames :
+         ~(/\ PopulateCommit(p) /\ ps[p].rdList[x] # NoObj
+           /\ x \in ps[p].rdBusy /\ nseq[x] > ps[p].snap
+           /\ BusyNames = {} /\ bCur.names[x] = NoObj
+           /\ dbCur'.dent[x] = Absent /\ dbCur'.complete)]_vars
+
 \* Recovery always terminates: the daemon always gets back to serving.
 RecoveryTerminates == (mode # "up") ~> (mode = "up")
 

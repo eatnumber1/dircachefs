@@ -51,7 +51,7 @@ FCreateFrom(p, r) ==
                /\ durableD' = (durableD \/ sync)
                /\ seq' = seq + 1 /\ inflight' = inflight + 1
                /\ eseq' = eseq + 1
-               /\ UNCHANGED <<fm, ge>>
+               /\ UNCHANGED <<nseq, fm, ge>>
                /\ Syscall(p, InFlight(r, "FC_sys"))
        /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
 
@@ -97,13 +97,13 @@ FCRec(p) ==
           THEN /\ Commit(row, FALSE)
                /\ Then(p, [r EXCEPT !.pc = "FC_mark",
                                      !.fheld = BornHere(r)])
-               /\ UNCHANGED <<seq, inflight, eseq, durableD, ge, fm>>
+               /\ UNCHANGED <<seq, inflight, eseq, nseq, durableD, ge, fm>>
           ELSE /\ Commit([row EXCEPT !.fDirty = "mut"], FALSE)
                /\ seq' = seq + 1 /\ inflight' = inflight - 1
                /\ eseq' = eseq + 1
                /\ fm' = [fm EXCEPT !.durable = @ \/ (BornDurable
                                                      /\ BornHere(r))]
-               /\ UNCHANGED <<durableD, ge>>
+               /\ UNCHANGED <<nseq, durableD, ge>>
                /\ FReply(p, r)
     /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
 FCMark(p) ==
@@ -112,7 +112,7 @@ FCMark(p) ==
     /\ seq' = seq + 1 /\ inflight' = inflight - 1 /\ eseq' = eseq + 1
     \* (`fheld` carries BornHere from the first transaction.)
     /\ fm' = [fm EXCEPT !.durable = @ \/ (BornDurable /\ ps[p].fheld)]
-    /\ UNCHANGED <<durableD, ge>>
+    /\ UNCHANGED <<nseq, durableD, ge>>
     /\ FReply(p, ps[p])
     /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
 \* Phase 3 fails after the create's syscall (the review of step 23.11, path

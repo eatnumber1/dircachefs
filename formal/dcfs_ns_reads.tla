@@ -51,6 +51,18 @@ NoListingHold == FALSE
 ListingRefusal(p, r, wait) ==
     WaitToRetry(p, [r EXCEPT !.hold = ListingWaitHolds], wait)
 
+\* F818, the merge (ListingMerges, dcfs_base.tla): a readdir whose
+\* population left D not listable (a name it skipped is still unknown)
+\* replies the listing it read (`res`), neither waiting nor reading again:
+\* the backing filesystem's own answer during the request
+\* (ReplyObservable), where getdents64 is not atomic past one call either
+\* (PDRead). Readdirplus refreshes "." as after a listing from the cache.
+ReplyListingRead(p, r) ==
+    IF r.kind = "readdir" \/ dbCur.attrValid
+    THEN Reply(p, r, Rep("ok", IF r.kind = "readdir" THEN {r.res}
+                              ELSE {r.res, AttrRes(dbCur.attr)}))
+    ELSE Syscall(p, [r EXCEPT !.pc = "RDP_stat", !.snap = seq])
+
 \* ListCached: if the listing can be served (IsDirComplete), it is taken
 \* from the cache (ListDir: the present rows) at once, before any syscall,
 \* and that is the answer. Readdir then needs no syscall (ParentOf of the
@@ -77,6 +89,7 @@ RDFromCode(p, r) ==
        ELSE /\ NoServe
             /\ IF r.attempts = 0
                THEN Syscall(p, [r EXCEPT !.pc = "PD_read", !.attempts = 1])
+               ELSE IF ListingMerges THEN ReplyListingRead(p, r)
                ELSE ListingRefusal(p, r, "RD_wait")
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards /\ UNCHANGED stamp
 

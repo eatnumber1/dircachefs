@@ -40,6 +40,9 @@ MarkAbsentEarly(d, names, attrs) ==
 \* names names of D changes D's entries (`eseq`); one that names none (an
 \* attribute change, a rename of D itself) does not. BeginWith takes phase
 \* 1's writes as given: `new` is the cache after them.
+\* With the merge (ListingMerges), each name the mutation names takes the
+\* new value of `seq` as its stamp (`nseq`): a population whose snapshot
+\* is older records none of them (ListingMayRecord).
 \* P6-S7: a rename that names a name of E (cache::BeginRename of D and E)
 \* touches E too, and commits at normal durability only if E is durably
 \* dirty as well (Phase1Known: every id it marks is in
@@ -55,6 +58,10 @@ BeginWith(new, names) ==
        /\ seq' = seq + 1
        /\ inflight' = inflight + 1
        /\ eseq' = IF names # {} THEN eseq + 1 ELSE eseq
+       /\ nseq' = IF ListingMerges
+                  THEN [x \in Names |-> IF x \in names THEN seq + 1
+                                        ELSE nseq[x]]
+                  ELSE nseq
        /\ ge' = IF e THEN [seq |-> ge.seq + 1, inflight |-> ge.inflight + 1,
                            durable |-> ge.durable \/ sync]
                 ELSE ge
@@ -67,11 +74,11 @@ BeginMutation(names, attrs) ==
 EndMutation(entries) ==
     /\ seq' = seq + 1 /\ inflight' = inflight - 1
     /\ eseq' = IF entries THEN eseq + 1 ELSE eseq
-    /\ UNCHANGED <<durableD, ge, fm>>
+    /\ UNCHANGED <<nseq, durableD, ge, fm>>
 \* Mutation::End of F's own mutation (a setattr of F, FSetFrom: after its
 \* syscall, or at its interruption point).
 FEndMutation == /\ fm' = [fm EXCEPT !.seq = @ + 1, !.inflight = @ - 1]
-                /\ UNCHANGED <<seq, inflight, eseq, durableD, ge>>
+                /\ UNCHANGED <<seq, inflight, eseq, nseq, durableD, ge>>
 \* Mutation::End of request r's mutation, which may be in flight on E too
 \* (`emseq`, P6-S7): E is touched and released as D is.
 EndMutationOf(r, entries) ==
@@ -79,7 +86,7 @@ EndMutationOf(r, entries) ==
     /\ eseq' = IF entries THEN eseq + 1 ELSE eseq
     /\ ge' = IF r.emseq # 0
              THEN [ge EXCEPT !.seq = @ + 1, !.inflight = @ - 1] ELSE ge
-    /\ UNCHANGED <<durableD, fm>>
+    /\ UNCHANGED <<nseq, durableD, fm>>
 
 \* BugRestoreComplete: the old phase 3's "MarkDirComplete(parent, true) if it
 \* was complete before phase 1", applied to `d`.

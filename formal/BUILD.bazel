@@ -1288,6 +1288,14 @@ KNOWN_BUGS = {
     "rename_e_fill_unguarded": "Invariant CacheNeverWrong is violated",
     "rename_sync_clears_e": "Action property ClearOnlyAfterSync is violated",
     "rename_recover_keeps_e": "Invariant DotDotFollows is violated",
+    # F818, the merge (ListingMerges, russ's direction of 2026-11-18,
+    # beside option (a)): a population records its listing without
+    # waiting, name by name. Without its rule (ListingMayRecord), or
+    # with half of it, the listing records a name a mutation changed
+    # after the read.
+    "listing_merge_unguarded": "Invariant CacheNeverWrong is violated",
+    "listing_merge_unstamped": "Invariant CacheNeverWrong is violated",
+    "listing_merge_ignores_busy": "Invariant CacheNeverWrong is violated",
 }
 
 # Step 12.12a: R4's finding in MC_nolock_small's bounds (medium).

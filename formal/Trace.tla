@@ -249,6 +249,7 @@ TraceInit ==
     \* and empties Context::dirty.durable.
     /\ seq = (IF InSync THEN 1 ELSE 0)
     /\ inflight = 0 /\ eseq = 0 /\ durableD = HDB.durable /\ running = None
+    /\ nseq = [x \in Names |-> 0]
     /\ ge = NoE
     /\ ps = [p \in Procs |->
                IF InSync /\ p = Header.sync_p
@@ -333,8 +334,8 @@ GetattrWhole ==
     /\ IF inflight = 0
        THEN Commit([dbCur EXCEPT !.attrValid = TRUE, !.attr = bCur.ver], FALSE)
        ELSE UnchangedDB
-    /\ UNCHANGED <<bCur, bSeq, mode, seq, inflight, eseq, durableD, ge, fm,
-                   running, ps, servedWrong, stamp, muts, crashes>>
+    /\ UNCHANGED <<bCur, bSeq, mode, seq, inflight, eseq, nseq, durableD, ge,
+                   fm, running, ps, servedWrong, stamp, muts, crashes>>
 
 -----------------------------------------------------------------------------
 (* One action per kind of event (and model action it can be), named T_<the *)

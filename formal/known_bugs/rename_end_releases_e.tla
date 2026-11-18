@@ -13,5 +13,5 @@ EndReleasesE(r, entries) ==
     /\ seq' = seq + 1 /\ inflight' = inflight - 1
     /\ eseq' = IF entries THEN eseq + 1 ELSE eseq
     /\ ge' = [ge EXCEPT !.seq = @ + 1, !.inflight = @ - 1]
-    /\ UNCHANGED <<durableD, fm>>
+    /\ UNCHANGED <<nseq, durableD, fm>>
 =============================================================================

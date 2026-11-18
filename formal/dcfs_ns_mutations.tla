@@ -106,7 +106,8 @@ AttrChangeEnd == EndMutation(FALSE)
 \* Not the code: an attribute change that never Ends (8.2's mutation
 \* survivors: a deleted Mutation::End after copy_file_range, fallocate,
 \* setattr), its guard left raised.
-AttrChangeEndSkipped == UNCHANGED <<seq, inflight, eseq, durableD, ge, fm>>
+AttrChangeEndSkipped == UNCHANGED <<seq, inflight, eseq, nseq, durableD, ge,
+                                    fm>>
 
 \* Mutation::End, then the refresh (RefreshAttrs, RefreshAttrsFromFd): its
 \* fill snapshot, taken right after the End, then OpenNode and statx.

@@ -122,6 +122,9 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_lifetime_probe_list_in_memory_test": "small",  # 1,992
     "known_bug_lifetime_stub_nodeid_reused_test": "small",  # 7,329
     "known_bug_lifetime_tmpfile_row_survives_crash_test": "small",  # 624
+    "known_bug_listing_merge_ignores_busy_test": "small",  # 258
+    "known_bug_listing_merge_unguarded_test": "small",  # 244
+    "known_bug_listing_merge_unstamped_test": "small",  # 642
     "known_bug_phase1_reads_every_guard_event_test": "small",  # 1,163
     "known_bug_probe_error_as_absent_test": "small",  # 947
     "known_bug_readdir_reply_eagain_test": "small",  # 3,152
