@@ -562,4 +562,17 @@ Spec == Init /\ [][Next]_vars /\ Fairness
 RequestFairness == \A p \in Procs : WF_vars(RequestStep(p))
 FairSpec == Spec /\ RequestFairness
 
+\* F818: as FairSpec, but a mutation's backing syscall may never come (a
+\* slow disk, a hung network mount): each slot's own steps are weakly fair
+\* except that syscall step, while the mutation is in flight and holds no
+\* thread. An interruption point there still acts (Interrupt, its only
+\* step once the request is interrupted). A request that waits for that
+\* mutation to end replies after its interrupt only if its wait is an
+\* interruption point (MC_interrupt_hung.cfg).
+HungPcs == {"C_sys", "U_sys", "R_sys", "A_sys"}
+HungRequestFairness ==
+    \A p \in Procs :
+        WF_vars(RequestStep(p) /\ (ps[p].pc \notin HungPcs \/ Sees(ps[p])))
+HungSpec == Spec /\ HungRequestFairness
+
 =============================================================================

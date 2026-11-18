@@ -70,6 +70,9 @@ RenameSyncOnly == {"rename", "sync"}
 \* MC_rename2_nolock.cfg let TLC reach in the known bugs' timeout.
 RenameOnlyRequests == {"rename"}
 PlainRenameOnly == {"none"}
+\* MC_interrupt_hung.cfg and MC_readdir_liveness.cfg (F818): the listings
+\* that wait (RD_wait) for a mutation of D, and the create that makes them.
+ReaddirWaitRequests == {"readdir", "readdirplus", "create"}
 
 (***************************************************************************)
 (* View: what TLC uses to tell states apart (the VIEW in a .cfg). Two      *)

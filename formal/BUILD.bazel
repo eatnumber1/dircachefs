@@ -658,6 +658,17 @@ tlc_test(
     srcs = DCFS_MODULES,
 )
 
+# F818: a readdir that waits (RD_wait) behind a mutation hung in its
+# syscall (HungSpec) still replies EINTR once interrupted.
+tlc_test(
+    name = "interrupt_hung_test",
+    resources = "small",
+    size = "medium",
+    config = "MC_interrupt_hung.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
 # Since step 22.5: interrupt_muts2 1,755,235 distinct states (892,708
 # before the arrival; 3,908,815 with it anywhere), interrupt_nolock
 # 2,622,519 (1,036,982; 4,207,066); 18.9 and 33.7 min side by side at load
