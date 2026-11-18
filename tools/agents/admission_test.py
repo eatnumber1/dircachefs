@@ -224,6 +224,23 @@ class PaceTest(unittest.TestCase):
         self.assertFalse(decision.admitted)
         self.assertIn("pace line of 3.2%", decision.reason)
 
+    def test_a_window_whose_reset_keeps_moving_admits_one_job(self):
+        # Main 645, the Concierge's 644: an unused rolling window starts
+        # only on first use, so each reading of the ChatGPT Plus week
+        # (0.0%) has its reset at the read time plus a week, the share of
+        # the period gone stays 0 and so does the pace line. One job
+        # still fits, and its spend starts the window.
+        pool = weekly("ChatGPT Plus week")
+        history = []
+        for hours_ago in (3, 2, 1, 0):
+            reset_at = NOW + datetime.timedelta(hours=168 - hours_ago)
+            history.append(reading(pool["name"], hours_ago, 0.0,
+                                   reset_at.strftime("%Y-%m-%dT%H:%M:%SZ")))
+        decision = admission.admit(
+            pool, history, {"priority": 3, "cost_bound_points": 3.2}, [],
+            [], NOW)
+        self.assertTrue(decision.admitted, decision.reason)
+
     def test_a_week_behind_its_line_admits(self):
         self.assertTrue(self.admit(60.0).admitted)
 

@@ -1,0 +1,40 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=streamed --nocache_test_results //tools/agents:admission_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 3
+date: 2026-11-18T18:54:06Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+.....................................................................................................................F.F..F...............................................................
+======================================================================
+FAIL: test_a_second_job_at_the_start_waits_for_the_line (__main__.PaceTest.test_a_second_job_at_the_start_waits_for_the_line)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2541/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 225, in test_a_second_job_at_the_start_waits_for_the_line
+    self.assertIn("pace line of 3.2%", decision.reason)
+AssertionError: 'pace line of 3.2%' not found in 'Gemini week at 0.0% plus 3.20 reserved and 3.20 job points would be ahead of its pace line of 0.0% (the target by the share of its period gone; pace_week_pools is on): refused'
+
+======================================================================
+FAIL: test_a_window_whose_reset_keeps_moving_admits_one_job (__main__.PaceTest.test_a_window_whose_reset_keeps_moving_admits_one_job)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2541/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 242, in test_a_window_whose_reset_keeps_moving_admits_one_job
+    self.assertTrue(decision.admitted, decision.reason)
+AssertionError: False is not true : ChatGPT Plus week at 0.0% plus 0.00 reserved and 3.20 job points would be ahead of its pace line of 0.0% (the target by the share of its period gone; pace_week_pools is on): refused
+
+======================================================================
+FAIL: test_one_job_is_admitted_at_the_start_of_a_window (__main__.PaceTest.test_one_job_is_admitted_at_the_start_of_a_window)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2541/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 215, in test_one_job_is_admitted_at_the_start_of_a_window
+    self.assertTrue(self.admit(0.0, hours_left=168,
+AssertionError: False is not true
+
+----------------------------------------------------------------------
+Ran 186 tests in 4.622s
+
+FAILED (failures=3)
+FAIL: //tools/agents:admission_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log)
+//tools/agents:admission_test                                            FAILED in 6.5s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
