@@ -439,9 +439,10 @@ tlc_test(
 # Step 12.12a (the audit's G4): without the kernel's lock, small enough for
 # the medium tier (no crash), so that Mutation::Owns, the phase-1
 # verification and the fill guards of lookups and listings meeting a
-# mutation are checked before the large tier: 240,744 distinct states
-# with a readdir's wait (F818), 1 min 36 s with seventeen other tests
-# (2026-11-17; 212,726 on 2026-10-25; 350,330 while phase 1 retried).
+# mutation are checked before the large tier: 253,480 distinct states
+# with option (a)'s hold (F818), 1 min 30 s alone (2026-11-18; 240,744
+# with a readdir's wait alone on 2026-11-17; 212,726 on 2026-10-25;
+# 350,330 while phase 1 retried).
 tlc_test(
     name = "nolock_small_test",
     resources = "default",
@@ -468,9 +469,10 @@ tlc_test(
 # P6 S1: rename's atomicity (docs/plan/notes/
 # p6-rename-tests-design-2026-10-31.md, section 3.3). rename_nolock_test is
 # the main configuration (no kernel lock), rename_test today's locking with
-# a crash, rename_liveness_test RenameReplies. rename_nolock_test: 357,765
-# distinct states with a readdir's wait (F818), 2 min 30 s with seventeen
-# other tests (2026-11-17; 347,583, 88 s alone on 2026-10-31).
+# a crash, rename_liveness_test RenameReplies. rename_nolock_test: 368,013
+# distinct states with option (a)'s hold (F818), 2 min 19 s alone
+# (2026-11-18; 357,765 with a readdir's wait alone on 2026-11-17;
+# 347,583, 88 s alone on 2026-10-31).
 tlc_test(
     name = "rename_nolock_test",
     resources = "default",
