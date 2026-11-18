@@ -138,15 +138,18 @@ Each abstraction with what it costs in closure and the slice that closes it:
   chardev on open, so the design uses one file per boot (`flight-bootN.raw`).
   The cost: a harness that shared one path would lose boot 1's trace, and this
   model would not show it.
-- The host's keep or delete by the test's verdict: not modelled. A host that
-  deleted a timed-out run's file would go uncaught. S1's test covers it (a
-  timed-out test keeps its file).
+- Every run keeps its file. The cost: a harness that deleted, or skipped
+  checking, a cut or timed-out run's file would go uncaught here. S1.2f's
+  time-limit kill test checks that such a run keeps a checked file; a delete
+  rule, if S6 adds one, is modelled with it.
 - A hang during setup itself, and the host decision racing a file still being
   written (the host decides only after the guest is off or dead, which the
   model takes as the file being final).
 
 ## Trace validation
 
-None yet: no code emits the channel's events. S1 of the note builds the guest
-reader and the host's keep or delete step; its trace spec comes with it, and
-the gap line of `tools/repo_shape_models.txt` comes off then.
+None yet. The guest reader streams the channel's records and the host checks
+the kept file, but nothing decodes them into a trace this spec can read (S4
+builds the decoder's JSON). S1 of the note builds the guest reader, and every
+run keeps its file. The trace spec and the removal of the gap line of
+`tools/repo_shape_models.txt` are S4/S5's.

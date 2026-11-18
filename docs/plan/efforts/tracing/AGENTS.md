@@ -17,11 +17,11 @@ Marker for a load check: FLOYD-INDEX-LOADED.
 | S1.2d1 | The recorder's setup and stats records | merged (42246e35, review fold 626ac0e4) | F498 |
 | S1.2d2 | The recorder program (`flight_recorder start`/`stop`), its init wiring, the `uname` record and the host stream check | merged (e69edff1) | F498 |
 | S1.2e | The recorder's `flush` command, the kill test (a hung child's `sched_switch` in the file of a run ended by `--kill-on`) and the sched_switch filter fix | merged (96b4b671) | F498 |
-| S1.2f | The host keep step by verdict, the on/off verdict test, the time-limit kill test, the package-version record, and the flight-recorder trace spec with its `gap: flight_recorder` line in `tools/repo_shape_models.txt` coming off (the design note keeps these in S1.2) | queued | F498 |
+| S1.2f | In order: the package-version record in the run log, the time-limit kill test (an expected-cut verdict in `test/qemu/scripts/run-qemu.sh`), the on/off verdict test; design in `docs/plan/notes/s1-2f-design-2026-11-18.md`. The host keep step is dropped (every run keeps its file, S6 decides deletion) and the trace spec moved to S4/S5 (Main, 2026-11-18) | queued | F498 |
 | S2a | The request's `unique` published to the handlers and carried in `events::Request` | merged 839bed64 | F498 |
 | S2b | `unique` in the recorder's trace line and the real receive point marked | queued | F498 |
 | S3 | A non-fatal `trace_marker` sink; markers in order next to `fuse_request_send` | queued behind S2b | F498 |
-| S4 | The decoder's JSON and `KernelTrace.tla` with known-bug cells | queued (Opus: model work) | F498 |
+| S4 | The decoder's JSON and `KernelTrace.tla` with known-bug cells, and the flight-recorder trace spec (moved from S1.2; its `gap: flight_recorder` line comes off with it) | queued (Opus: model work) | F498 |
 | S5 | TLC checks the `KernelTrace.tla` input a validation run produces | queued behind S4 | F498 |
 | S6 | Overhead under KVM settles the event set and the buffer size | queued | F498 |
 | S7 | The recorder on in every guest | queued behind S6 | F498 |

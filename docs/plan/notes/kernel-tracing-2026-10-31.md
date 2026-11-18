@@ -107,8 +107,9 @@ v6.18 and v6.18.59), which is why a guest test checks tracepoints by name in
 tracefs, never by line.
 
 **Every guest log and dump records what ran** (in scope for S1). The host
-writes, next to the sha256 lines `test/qemu/scripts/run-qemu.sh:584-589` already
-log for the kernel and initramfs (and `:946` for QEMU's version), the resolved
+writes, next to the sha256 lines the `for artifact in` loop of
+`test/qemu/scripts/run-qemu.sh` already logs for the kernel and initramfs (and
+its `qemu binary:` echo for QEMU's version), the resolved
 package names and versions of the guest's kernel, QEMU and tools. The host
 writes it, not the guest: `resolved.json` is in the host's Bazel output base,
 and the guest's `uname -r` omits the apk's `-rN` revision. The guest also
@@ -255,7 +256,7 @@ out unless a later need names a capability they alone have.
 ## Should the repo build its own kernel to get more tracing?
 
 Today no: `//third_party/linux:vmlinuz` is the apk's boot image
-(`third_party/linux/BUILD.bazel:12`), `kernel_config_test.py`
+(`third_party/linux/BUILD.bazel`), `kernel_config_test.py`
 checks `required_options.txt` against the apk's config, and the from-source
 build (phase 3, about 690 s cold, host flex/bison/libelf/bc) is retired.
 
@@ -284,29 +285,30 @@ the same `unique` in each request's `fuse_in_header`. Two facts from the
 code and the library, both read:
 
 - `dcfs/session_loop.cc` receives each message itself
-  (`fuse_session_receive_buf`, `:69`, `:114`) and already parses the header
-  (`OpcodeOf`, `:30-35`, `struct fuse_in_header`). So `unique` is at hand
+  (`fuse_session_receive_buf`) and already parses the header
+  (`HeaderOf`, `struct fuse_in_header`). So `unique` is at hand
   in `SessionLoop::ServeNext`, without a libfuse accessor.
 - libfuse 3.18.2's public API has **no** `fuse_req_unique`:
   `include/fuse_lowlevel.h` at tag fuse-3.18.2 has no such function; `unique` is
   a private field (`lib/fuse_lowlevel.c:3540` `req->unique = in->unique`). The
   value must come from the raw header, in the loop, and travel to the request
-  frame. `events::Request` (`dcfs/protocol_events.h:235`) has no `unique` today.
+  frame. `events::Request` (`dcfs/protocol_events.h`) had no `unique` before
+  S2a, which added it.
 
-Design: the loop reads `unique` from the header and puts it in
-`events::Request`; the recorder's request frame (`TraceRecorder::RequestBegin`)
-carries it; and a new sink writes each protocol event to `trace_marker` as a
-`DCFS` line (the `unique`, the directory, the JSON), the same record
-`TraceRecorder::WriteLine` writes today (`DCFS-TRACE <trace> <dir> <json>`)
-under the limits in "The sink's errors are not fatal" (the longest events,
-listings, are bounded by the sink; an oversized record counts as a lost marker,
-"no answer", never a silent truncation). Joining on `unique` and `connection`
-gives one record per request: queued (kernel `fuse_request_send`), read (the
-receive point: `SessionLoop::Drain` reads ahead into `queued_`,
-`session_loop.cc:98-131`, so the sink marks the real `fuse_session_receive_buf`
-return, not the first protocol event), each protocol step with its nodeid and
-names, each backing syscall (`syscalls:*`), the reply (dcfs), completed
-(`fuse_request_end`, with `error`). It needs no kernel change.
+Design: the loop reads `unique` from the header and puts it in `events::Request`
+(this half has merged, S2a); the recorder's request frame
+(`TraceRecorder::RequestBegin`) carries it; and a new sink writes each protocol
+event to `trace_marker` as a `DCFS` line (the `unique`, the directory, the
+JSON), the same record `TraceRecorder::WriteLine` writes today
+(`DCFS-TRACE <trace> <dir> <json>`) under the limits in "The sink's errors are
+not fatal" (the longest events, listings, are bounded by the sink; an oversized
+record counts as a lost marker, "no answer", never a silent truncation). Joining
+on `unique` and `connection` gives one record per request: queued (kernel
+`fuse_request_send`), read (the receive point: `SessionLoop::Drain` reads ahead
+into `queued_`, `dcfs/session_loop.cc`, so the sink marks the real
+`fuse_session_receive_buf` return, not the first protocol event), each protocol
+step with its nodeid and names, each backing syscall (`syscalls:*`), the reply
+(dcfs), completed (`fuse_request_end`, with `error`). It needs no kernel change.
 
 Caveats, so the join is an equality and not a hope (read at v6.18.59,
 `fs/fuse/dev.c`):
@@ -316,8 +318,9 @@ Caveats, so the join is an equality and not a hope (read at v6.18.59,
   `fuse_get_unique_locked` (`:1327`, `:1358`) with no `trace_fuse_request_send`
   (that is called only from the two `fuse_request_assign_unique*` functions,
   `:386`, `:396`). dcfs has no protocol-event frame for them either
-  (`dcfs/fuse_ops.cc:124-125`: only the invariant checks' request frames name
-  them), so the join has nothing on either side for them.
+  (`Forget` and `ForgetMulti` in `dcfs/fuse_ops.cc`: only the invariant
+  checks' request frames name them), so the join has nothing on either side
+  for them.
 - A `FUSE_INTERRUPT` is sent with the target's `unique` OR'd with
   `FUSE_INT_REQ_BIT` (`:1277`), so it links to its target by
   masking one bit, and it too has no `fuse_request_send` event of its own.
@@ -327,7 +330,8 @@ Caveats, so the join is an equality and not a hope (read at v6.18.59,
 - `connection` is the FUSE superblock's anonymous `s_dev` (`fc->dev`; read at
   the v7.3 tree `inode.c`/`super.c` only, **unverified at v6.18.59**), not
   the `/dev/fuse` node, and anonymous device numbers can be reused. Fault
-  tests kill and restart dcfs (`fault_dcfs_lib.sh:86`, `:90`), each restart a
+  tests kill and restart dcfs (`fd_start` and `fd_crash` in
+  `test/qemu/guest/fault_dcfs_lib.sh`), each restart a
   new connection whose counter starts again, so "one mount per test" is false.
   The key is (`connection`, `epoch`, `unique`), the epoch starting at each
   `FUSE_INIT` send.
@@ -389,8 +393,8 @@ directory's projection), one step per dcfs event. Extension:
    its transaction, where "its transaction" is the jbd2 handle tid of dcfs's
    backing fsync, tied by pid; an fsync that starts no handle finds no
    transaction, and that is "no answer", never a pass). A4 and A5 overlap
-   `formal/durability.tla`, which has no trace spec
-   (`tools/repo_shape_models.txt:85-86`); the model step says whether
+   `formal/durability.tla`, which has no trace spec (the `dcfs_durability` row
+   of `tools/repo_shape_models.txt`); the model step says whether
    `KernelTrace.tla` is durability's trace spec. Each is checked by TLC against
    the trace as the others are.
 4. Known-bug cells: a trace with a dcfs frame no kernel send explains
@@ -426,15 +430,17 @@ What the harness does today decides the design (read at this commit, after
 the Opus deciding review of 2026-10-31):
 
 - The host ends a guest itself: `timeout` around QEMU
-  (`test/qemu/scripts/run-qemu.sh:1015`, the verdicts near `:1100`), and for a
-  power cut `kill -KILL` of QEMU (`:1040`, `:1059`). No guest-side watchdog
+  (`QEMU_TIMEOUT` in `test/qemu/scripts/run-qemu.sh`, and the verdicts after
+  it), and `kill -KILL` of QEMU when the `--kill-on` branch reads its marker
+  (a power cut's boot 1), and at the time limit from that branch's watchdog
+  subshell. No guest-side watchdog
   exists anywhere under `test/qemu/guest/`.
 - The guest's `TEST_UNDECLARED_OUTPUTS_DIR` is `/tmp/test_undeclared_outputs`
-  (`guest/init:451`), a tmpfs that dies with the guest. The host copies only
-  profraw out; the serial log is the only artifact path
+  (set in `test/qemu/guest/init`), a tmpfs that dies with the guest. The host
+  copies only profraw out; the serial log is the only artifact path
   (`test/qemu/README.md`, "The serial console log").
 - The verdict is not only the test's exit status: the host also greps the
-  whole serial log (`KERNEL_FAIL_RE`, `OOM_RE`, `run-qemu.sh:956-957`).
+  whole serial log (`KERNEL_FAIL_RE` and `OOM_RE` in `run-qemu.sh`).
 - QEMU passes no `-icount` or record/replay option, and the recorder and its
   checks run under KVM like every other guest test: TCG is the fallback for a
   host without `/dev/kvm`, and TCG with `-icount` is for a specific run that
@@ -450,17 +456,18 @@ the Opus deciding review of 2026-10-31):
 
 1. *Where.* A tracefs instance of its own (`instances/dcfs-flight`; the global
    buffer is used by cost attribution, `test/qemu/README.md` "tracing", and
-   `tools/nfs_stock_trace.cc:32-119` already shows the instance pattern).
-   `trace_clock=counter`, `buffer_percent=0` (so a poll or splice wakes on any
-   data and a hung run's events do not sit in the ring until half a buffer is
-   full: `trace.c:6609`, default 50 at `:10479`), the events below,
-   `tracing_on=1`, set after init's `insmod`s and before the test body. The
-   event set comes from the test's own module list (`/etc/dcfs-modules`,
-   `guest/init:128-132`), not a fixed list: an event of a module the test did
-   not load would make setup "partial" and so every such trace no answer, and
-   `partial` is defined against the derived set. The instance's `mkdir`
-   allocates the default 1408 KiB per CPU before `buffer_size_kb` can shrink it
-   (`trace.c:944-946`, `:10184`), a transient the memory budget must cover.
+   `tools/nfs_stock_trace.cc` (`EnsureTracefs`, `Arm`) already shows the
+   instance pattern). `trace_clock=counter`, `buffer_percent=0` (so a poll or
+   splice wakes on any data and a hung run's events do not sit in the ring until
+   half a buffer is full: `trace.c:6609`, default 50 at `:10479`), the events
+   below, `tracing_on=1`, set after init's `insmod`s and before the test body.
+   The event set comes from the test's own module list (`/etc/dcfs-modules`, the
+   `insmod` loop of `test/qemu/guest/init`), not a fixed list: an event of a
+   module the test did not load would make setup "partial" and so every such
+   trace no answer, and `partial` is defined against the derived set. The
+   instance's `mkdir` allocates the default 1408 KiB per CPU before
+   `buffer_size_kb` can shrink it (`trace.c:944-946`, `:10184`), a transient the
+   memory budget must cover.
 2. *How out.* A small C++ reader (`guest/trace_recorder`, a Bazel `cc_binary` in
    the initramfs; no shell) reads the instance's binary `trace_pipe_raw` and
    writes it to a **virtconsole** port, an hvc tty put in raw mode. A generic
@@ -477,26 +484,28 @@ the Opus deciding review of 2026-10-31):
    size first, because module and kprobe event type ids depend on the test's
    module set. A single write to a port is capped at 32 KiB (`:817`), so the
    reader handles short writes. `CONFIG_VIRTIO_CONSOLE=y` in the pinned kernel
-   (`third_party/linux/required_options.txt:72`). The host side of the port is a
-   `-chardev file` in `run-qemu.sh` writing to a file named by the run's
-   `--log-name` in `TEST_UNDECLARED_OUTPUTS_DIR`: a power-cut test is two QEMU
-   runs (`run-qemu.sh:89-95`), the scenarios of `fault_power_test` would
-   otherwise collide on one name, and QEMU's file chardev truncates on open
-   unless `append=on` (`chardev/char-file.c:71-76` in the QEMU tree; unverified
-   at the pinned QEMU). QEMU writes the file as data arrives, so it survives
-   `timeout` and `kill -KILL` (the host page cache outlives QEMU; unverified,
-   S1's second red test kills a guest). There is no supervisor, deadline or
-   in-guest dump.
+   (`CONFIG_VIRTIO_CONSOLE` in `third_party/linux/required_options.txt`). The
+   host side of the port is a `-chardev file` in `run-qemu.sh` writing to a file
+   named by the run's `--log-name` in `TEST_UNDECLARED_OUTPUTS_DIR`: a power-cut
+   test is two QEMU runs (the `--power-cut` usage in `run-qemu.sh`), the
+   scenarios of `fault_power_test` would otherwise collide on one name, and
+   QEMU's file chardev truncates on open unless `append=on`
+   (`file_chr_open` in QEMU's `chardev/char-file.c`, read in an upstream tree
+   at VERSION 11.1.50, not at the pinned v11.0.3). QEMU writes the file as
+   data arrives, so it survives `timeout` and `kill -KILL` (the host page
+   cache outlives QEMU; unverified, S1's second red test kills a guest). There
+   is no supervisor, deadline or in-guest dump.
 3. *When kept.* Every run keeps its file: R2 needs only failing runs to keep it,
    but a power-cut test's boot 1 ends "PASS (killed at the cut)" and the verdict
    that matters comes at boot 2, so deleting by a per-boot verdict would delete
-   the trace of the failure (`run-qemu.sh:341-350`). The size decides later
-   (S6): a delete rule is added only if the measurement shows it matters. The
-   reader's first record says whether its setup worked, and at a normal end it
-   sets `tracing_on=0`, does its last drain with `O_NONBLOCK` (a blocking read
-   of `trace_pipe_raw` never returns after `tracing_on=0`: `trace.c:8468-8479`),
-   and sends a last record with `per_cpu/*/stats`' counters (`dropped`,
-   `overrun`, `commit overrun`, and "read events":
+   the trace of the failure (`run-qemu.sh`: the `--power-cut` branch runs boot 1
+   with `--kill-on`, whose verdict is `PASS (killed at the cut)`). The size
+   decides later (S6): a delete rule is added only if the measurement shows it
+   matters. The reader's first record says whether its setup worked, and at a
+   normal end it sets `tracing_on=0`, does its last drain with `O_NONBLOCK` (a
+   blocking read of `trace_pipe_raw` never returns after `tracing_on=0`:
+   `trace.c:8468-8479`), and sends a last record with `per_cpu/*/stats`'
+   counters (`dropped`, `overrun`, `commit overrun`, and "read events":
    `Documentation/trace/ftrace.rst:774-790` at v6.18.59, `trace.c:8912`), so no
    event arrives after the count is taken. The host decides from what it
    received only, and only after the guest is off or dead: no setup record, a
@@ -504,11 +513,13 @@ the Opus deciding review of 2026-10-31):
    is no answer; and the number of events the host tool decoded for each CPU
    must equal that CPU's "read events", which also catches a console that lost
    data. At a normal end init waits for the reader to finish, which includes the
-   `tcdrain`, before it powers off (today's `sync; sleep 0.2; reboot -f`,
-   `test/qemu/guest/init:390-403`, does not wait, and its comment says the
-   console's last bytes get lost at that reboot; the model's
-   `reboot_without_wait` is that init). The init wait can hang if the host side
-   is not connected, so the host side is always connected. The instance runs
+   `tcdrain`, before it powers off (before S1.2d2, `finish` in
+   `test/qemu/guest/init` did not wait: `sync; sleep 0.2; reboot -f`, and its
+   comment says the console's last bytes get lost at that reboot; the model's
+   `reboot_without_wait` was that init; `finish` now runs
+   `flight_recorder stop` first and waits for the drain). The init wait can
+   hang if the host side is not connected, so the host side is always
+   connected. The instance runs
    with `overwrite=0`: the reader consumes the ring, and a full ring drops the
    newest event, which the counters show. Overwrite mode would lose the oldest
    page instead, a different model, and is not used.
@@ -550,7 +561,7 @@ start marker as the first record after `tracing_on=1`, carrying
 would otherwise wake itself).
 
 **dcfs's markers only exist in the traced binary.** `TraceRecorder` lives in
-`//dcfs:main_static_traced` (`dcfs/BUILD.bazel:2303-2305`: "Only
+`//dcfs:main_static_traced` (`dcfs/BUILD.bazel`: "Only
 //test/qemu's traced initramfs uses it"), so a plain guest has the kernel's
 events but no dcfs markers. Whether every guest should run the traced binary
 is a cost question for S1 (the recorder's work per event is a `write(2)`); the
@@ -558,8 +569,8 @@ default is: kernel events in every guest, dcfs markers in the guests that
 already run the traced binary.
 
 **The sink's errors are not fatal.** Today `TraceRecorder::WriteLine` ends in
-`CHECK_OK` and retries a short write (`trace_recorder.cc:458-468`). At v6.18.59
-`tracing_mark_write` (`kernel/trace/trace.c:7409`) caps a write at
+`CHECK_OK` and retries a short write (`dcfs/testonly/trace_recorder.cc`). At
+v6.18.59 `tracing_mark_write` (`kernel/trace/trace.c:7409`) caps a write at
 `TRACE_MARKER_MAX_SIZE` (4096, `:7164`) and `write_marker_to_buffer` cuts it
 again to `ring_buffer_max_event_size(buffer) - meta_size` (`:7189-7190`), so a
 write returns *fewer bytes than asked*, and returns `-EBADF` when the buffer is
@@ -577,19 +588,23 @@ count in the last marker, so a lost marker is no answer, not a hole.
   nothing to the console that matches `KERNEL_FAIL_RE` or `OOM_RE`; a kernel
   `WARN` caused by tracing (a full buffer, a refused write) would fail a
   test that would otherwise pass.
-- *Strace goldens and syscall budgets*: dcfs's marker writes appear as
-  syscalls (`strace_lib.sh:8-41` classifies unknown ones as "other",
-  `syscall_budgets.txt:6`), so a test that compares dcfs's syscalls sees them.
-  The sink is enabled only where the test's strace comparison excludes
-  `trace_marker`, or the comparison is taught to; S2 lists the tests.
+- *Strace goldens and syscall budgets*: dcfs's marker writes appear as syscalls
+  (`test/qemu/guest/strace_lib.sh` classifies unknown ones as "other",
+  `test/qemu/guest/syscall_budgets.txt`), so a test that compares dcfs's
+  syscalls sees them. The sink is enabled only where the test's strace
+  comparison excludes `trace_marker`, or the comparison is taught to; S2 lists
+  the tests.
 - *Cost attribution*: the reader runs outside the test's cost cgroup
-  (`guest/init:405-428`, `cost_lib.sh:25`), but tracepoint and kprobe work runs
-  in the context of the task that hits it, and the daemon and the test binary
-  are in the cgroup (`cost_lib.sh:10-13`), so tracing does count against the CPU
-  budgets: the on/off test compares CPU within the tolerance, not exactly.
-- *Memory*: guests have 192 or 256 MiB (`run-qemu.sh:896-899`), and the
-  per-CPU ring pages count against `require_no_reclaim` and the OOM regex; the
-  instance's `buffer_size_kb` is set small and measured.
+  (`COST_CGROUP` in `test/qemu/guest/init` and `cost_cpu_us` in
+  `test/qemu/guest/cost_lib.sh`), but tracepoint and kprobe work runs in the
+  context of the task that hits it, and the daemon and the test binary are in
+  the cgroup (`COST_EXEC`, `/tests/cost_exec.sh`, in `test/qemu/guest/init`),
+  so tracing does
+  count against the CPU budgets: the on/off test compares CPU within the
+  tolerance, not exactly.
+- *Memory*: guests have 192 or 256 MiB (the `MEM=` defaults in `run-qemu.sh`),
+  and the per-CPU ring pages count against `require_no_reclaim` and the OOM
+  regex; the instance's `buffer_size_kb` is set small and measured.
 - *Timing*: tracing shifts a nondeterministic test's schedule (below).
 - *Slots*: the channel is a virtio-mmio device, and the microvm has four usable
   slots; see "The channel and the four slots".
@@ -610,19 +625,19 @@ compared byte for byte).
 **The channel and the four slots.** The microvm has four usable virtio-mmio
 slots, and a fifth device fails the guest with `genirq: Flags mismatch irq 8`
 and a call trace that `KERNEL_FAIL_RE` matches (`test/qemu/README.md`, "SCSI
-disks"; `run-qemu.sh:715-722`). A virtio-serial device is one more slot, so
-the worst-case tests do not fit it: counted from the BUILD files (macros may
-hide more), `nfs_test` and `nfs_backing_test` use 4 slots in a plain build and
-about 32 tests use 3 and a fourth with the coverage disk, which `bazel coverage`
-adds. The choices, each to be measured and the first slice of S1 to pick:
-(a) move those tests' disks to SCSI (one slot for all of them) or drop the
-filler disk; (b) carry the coverage tar on a second port of the same
-virtio-serial device, which frees the coverage slot; (c) check QEMU's
-microvm `ioapic2` for more slots (not read); (d) a `qemu_test` refusal for a
-test that would need more than four slots. A second ISA UART is not an option:
-the repo measured the serial console at about 8 KB/s (`run-qemu.sh:790`,
-`README.md:741`), far below a `sched_switch` stream, so every trace would be
-no answer.
+disks"; the SCSI disks section of `run-qemu.sh`). A virtio-serial device is one
+more slot, so the worst-case tests do not fit it: counted from the BUILD files
+(macros may hide more), `nfs_test` and `nfs_backing_test` use 4 slots in a plain
+build and about 32 tests use 3 and a fourth with the coverage disk, which
+`bazel coverage` adds. The choices, each to be measured and the first slice of
+S1 to pick: (a) move those tests' disks to SCSI (one slot for all of them) or
+drop the filler disk; (b) carry the coverage tar on a second port of the same
+virtio-serial device, which frees the coverage slot; (c) check QEMU's microvm
+`ioapic2` for more slots (not read); (d) a `qemu_test` refusal for a test that
+would need more than four slots. A second ISA UART is not an option: the repo
+measured the serial console at about 8 KB/s (`test/qemu/README.md`,
+"Coverage"), far below a `sched_switch` stream, so every trace would be no
+answer.
 
 **Setup failure.** If the recorder cannot mount tracefs, make the instance,
 set `trace_clock` or enable an event, the test still runs and its verdict is
@@ -677,15 +692,18 @@ The path, first input to last output: the guest boots; init mounts tracefs and
 starts the reader after the `insmod`s (S1); the test runs; dcfs writes markers
 (S3, with `unique`: S2); the kernel's events join them; the reader streams the
 instance over the virtio-console to `flight-bootN.raw` on the host; the test
-ends, times out or is cut; the host keeps or deletes `flight-bootN.raw` by the
-verdict (S1); on a validation run the host tool turns it into the
-`KernelTrace.tla` input (S4) and TLC checks it (S5).
+ends, times out or is cut; the host keeps `flight-bootN.raw` (S1 keeps every
+run's file, S6 decides a delete rule: item 3, "When kept", of the capture
+channel in "Flight recorder design"); on a validation run the
+host tool turns it into the `KernelTrace.tla` input (S4) and TLC checks it
+(S5).
 
 - **S0** (this note, no code): merged, reviewed three times.
 - **S0b recorder model**: merged (`formal/flight_recorder.tla`, its README, the
   registry row with a gap line). The test's verdict never depending on the
   recorder, the sink's refused writes (S3) and the host's keeping of a
-  timed-out run's file are outside it; S1's tests cover the first and the last.
+  timed-out run's file are outside it; S1's tests cover the first, and S1.2f's
+  time-limit kill test covers the last.
 - **S1.0 guest probe**: merged (`//test/qemu:flight_probe_test`): tracefs,
   instance, counter clock, markers, stats names, fuse events, the `vfs_rename`
   kprobe.
@@ -711,18 +729,18 @@ verdict (S1); on a validation run the host tool turns it into the
   itself waited: the write is already synchronous on a console port,
   `virtio_console.c:636-638`, `hvc_console.c:480-490`); a control that printed
   the marker before the send failed the run, so the check is not vacuous. Moved
-  to S1.2 for (2): the time-limit kill (the watchdog, `run-qemu.sh:1045-1053`)
-  and two boots with different `--log-name`s keeping two files (the file name
-  then comes from `--log-name`, not the fixed `flight.raw`). Done: (3) *the
-  format*: a guest with at least 2 vCPUs writes known markers pinned to each
-  CPU over several sub-buffers with a partial last page, and the host decoder
-  returns exactly those payloads, merged in counter order, with each CPU's
-  decoded count equal to its "read events" and "dropped events" zero. Each test
-  reports the slot count it used; a refusal in `qemu_cc_test` for a spec over
-  four slots is part of S1.2 (option (d) above), and the first slice picks among
-  options (a) to (c). The init wait is S1.2's, not test (1)'s.
+  to S1.2 for (2): the time-limit kill (the `--kill-on` watchdog subshell of
+  `run-qemu.sh`) and two boots with different `--log-name`s keeping two files
+  (the file name then comes from `--log-name`, not the fixed `flight.raw`).
+  Done: (3) *the format*: a guest with at least 2 vCPUs writes known markers
+  pinned to each CPU over several sub-buffers with a partial last page, and the
+  host decoder returns exactly those payloads, merged in counter order, with
+  each CPU's decoded count equal to its "read events" and "dropped events" zero.
+  Each test reports the slot count it used; a refusal in `qemu_cc_test` for a
+  spec over four slots is part of S1.2 (option (d) above), and the first slice
+  picks among options (a) to (c). The init wait is S1.2's, not test (1)'s.
 - **S1.2 the reader and the wiring**: the guest reader, the init wait, the
-  host keep step, the package-version and `uname -r` record, and the decoder
+  package-version and `uname -r` record, and the decoder
   S1.1 needs (the decoder is S4's, built here as a library; S4 adds the JSON
   for `KernelTrace.tla`). Test first: a guest test whose child hangs, ended by
   `--kill-on` on a guest marker (a timeout is load-sensitive), must leave a file
@@ -730,20 +748,22 @@ verdict (S1); on a validation run the host tool turns it into the
   after it and the waiting task's last `sched_switch`; and an on/off test that
   runs a passing guest with the recorder on and off and compares the verdict
   lines, the failure matches, the I/O counts and the CPU within the tolerance.
-  The flight-recorder trace spec comes here, and the gap line comes off. The
-  time-limit kill and the two-boot file names, moved from S1.1's test (2),
+  There is no host keep step in S1.2: every run keeps its file and S6 decides a
+  delete rule (Main, 2026-11-18; "Flight recorder design", item 3, "When kept").
+  The flight-recorder trace spec moved to S4/S5, where its input, the decoder
+  JSON S4 builds, will exist (Main, 2026-11-18); the gap line stays until then.
+  The time-limit kill and the two-boot file names, moved from S1.1's test (2),
   come here too. S1.2d2 (the recorder program and its init wiring) is
   `test/qemu/guest/flight_recorder.cc`: `flight_recorder start` stands where
   init printed `boot: kernel ...` and `stop` where `finish()` ran `sync`, so
-  that `guest/init` keeps its shell-line count (the cap only shrinks);
-  `start` returns once the recorder's setup is done, `stop` waits on a pidfd
-  for the recorder, which has drained the port by then. Without a filter on
-  its own pid the recorder records its own context switches and never goes
-  idle (a 3.3 MB stream from a test that wrote 600 markers), so the
-  `sched_switch` filter excludes it. The command-line word
-  `dcfs_flight_recorder=off` (the channel tests, which use the port
-  themselves) or `=fail` (the test that the recorder does not change a
-  verdict) sets what it does.
+  that `guest/init` keeps its shell-line count (the cap only shrinks); `start`
+  returns once the recorder's setup is done, `stop` waits on a pidfd for the
+  recorder, which has drained the port by then. Without a filter on its own pid
+  the recorder records its own context switches and never goes idle (a 3.3 MB
+  stream from a test that wrote 600 markers), so the `sched_switch` filter
+  excludes it. The command-line word `dcfs_flight_recorder=off` (the channel
+  tests, which use the port themselves) or `=fail` (the test that the recorder
+  does not change a verdict) sets what it does.
 - **S2 `unique` in `events::Request`**, in two slices: S2a the slot and the
   events (merged), S2b the trace line and the real receive point. From
   `SessionLoop::ServeNext`'s header read, through the recorder's frame, and
@@ -752,7 +772,9 @@ verdict (S1); on a validation run the host tool turns it into the
 - **S3 `trace_marker` sink**: with the non-fatal write above; guest test: the
   markers appear in `counter` order next to `fuse_request_send`.
 - **S4 the decoder's JSON and `KernelTrace.tla`**, with its model and
-  known-bug cells first, then A2/A5's checks one row at a time.
+  known-bug cells first, then A2/A5's checks one row at a time. The
+  flight-recorder trace spec (moved here from S1.2, Main 2026-11-18) is built
+  with it, and `gap: flight_recorder` comes off with it.
 - **S5 TLC on the decoder's output**: TLC checks `KernelTrace.tla` against a
   decoded trace, after S4.
 - **S6 overhead**: the measurement settles the event set and the buffer size.

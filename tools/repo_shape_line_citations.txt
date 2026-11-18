@@ -46,7 +46,6 @@ docs/plan/notes/guard-parity-research-2026-11-01.md 116
 docs/plan/notes/harness-survey-2026-10-22.md 18
 docs/plan/notes/ir-embeddings-survey-2026-11-02.md 5
 docs/plan/notes/kernel-patches.md 1
-docs/plan/notes/kernel-tracing-2026-10-31.md 27
 docs/plan/notes/lane-containment-deploy-2026-10-31.md 5
 docs/plan/notes/lane-containment-model-2026-10-30.md 9
 docs/plan/notes/lane-rootfs-wiring-2026-10-28.md 5
