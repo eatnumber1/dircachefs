@@ -89,10 +89,10 @@ indexes to read for which task.
   2026-10-25). [design](/docs/rules/design/reuse-existing-paths.md)
 - Forward compatibility is a tiebreaker (russ, 2026-10-25).
   [design](/docs/rules/design/forward-compatibility-tiebreaker.md)
-- Every setting comes to russ for approval before it exists; dcfs decides from
-  what it can observe instead of asking the user (russ, 2026-11-14: "I want all
-  settings to come to me to approve. I want dcfs to be as "knbless" as possible.
-  In nearly all cases we can decide better than the user can.").
+- A setting exists only with russ's approval; otherwise dcfs decides from what
+  it can observe (russ, 2026-11-14: "I want all settings to come to me to
+  approve. I want dcfs to be as "knbless" as possible. In nearly all cases we
+  can decide better than the user can.").
   [design](/docs/rules/design/knobless.md)
 - Rely on library defaults and test the ones we rely on (russ, 2026-10-18).
   [style 1.13](/docs/rules/style/rely-on-defaults.md)

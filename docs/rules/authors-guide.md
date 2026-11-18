@@ -131,7 +131,7 @@ text on one page is [docs/style.md](/docs/style.md).
   rules](/docs/rules/design/reuse-existing-paths.md)
 - [Forward compatibility is a
   tiebreaker](/docs/rules/design/forward-compatibility-tiebreaker.md)
-- [dcfs is knobless](/docs/rules/design/knobless.md)
+- [dcfs is as knobless as possible](/docs/rules/design/knobless.md)
 
 ## Google C++ Style Guide
 

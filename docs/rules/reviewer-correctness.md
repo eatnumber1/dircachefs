@@ -103,7 +103,7 @@ the guide. A rule a check enforces is in
 
 ## General design guidance
 
-- [dcfs is knobless](/docs/rules/design/knobless.md)
+- [dcfs is as knobless as possible](/docs/rules/design/knobless.md)
 
 ## Google C++ Style Guide
 
