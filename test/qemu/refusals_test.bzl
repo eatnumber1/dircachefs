@@ -8,6 +8,7 @@ One skylib unit test per refusal, each asserting the exact message
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
 load(
     "//test/qemu:refusals.bzl",
+    "cpus_refusal",
     "device_refusal",
     "initramfs_refusal",
     "mem_refusal",
@@ -304,6 +305,23 @@ def _device_limit_impl(ctx):
     )
     return unittest.end(env)
 
+def _cpus_impl(ctx):
+    env = unittest.begin(ctx)
+    asserts.equals(env, None, cpus_refusal("qemu_cc_test", "c", 1))
+    asserts.equals(env, None, cpus_refusal("qemu_test", "q", 4))
+    for bad in [0, -1]:
+        asserts.equals(
+            env,
+            "qemu_cc_test(c): cpus must be a positive integer, got %d" % bad,
+            cpus_refusal("qemu_cc_test", "c", bad),
+        )
+    asserts.equals(
+        env,
+        "qemu_test(q): cpus must be a positive integer, got 0",
+        cpus_refusal("qemu_test", "q", 0),
+    )
+    return unittest.end(env)
+
 # unittest.make calls rule(), which only works at the top of a .bzl.
 _accepts_plain_call_test = unittest.make(_accepts_plain_call_impl)
 _accepts_ram_disk_call_test = unittest.make(_accepts_ram_disk_call_impl)
@@ -323,6 +341,7 @@ _mem_test = unittest.make(_mem_impl)
 _matrix_no_disks_test = unittest.make(_matrix_no_disks_impl)
 _matrix_tiers_test = unittest.make(_matrix_tiers_impl)
 _cc_test_tier_test = unittest.make(_cc_test_tier_impl)
+_cpus_test = unittest.make(_cpus_impl)
 _devices_test = unittest.make(_devices_impl)
 _device_limit_test = unittest.make(_device_limit_impl)
 
@@ -345,6 +364,7 @@ _TESTS = {
     "matrix_no_disks": _matrix_no_disks_test,
     "matrix_tiers": _matrix_tiers_test,
     "cc_test_tier": _cc_test_tier_test,
+    "cpus": _cpus_test,
     "devices": _devices_test,
     "device_limit": _device_limit_test,
 }

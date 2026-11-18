@@ -42,6 +42,7 @@ load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
 load(
     "//test/qemu:refusals.bzl",
+    "cpus_refusal",
     "device_refusal",
     "qemu_cc_test_refusal",
     "virtio_devices",
@@ -158,6 +159,9 @@ def qemu_cc_test(
             copts).
     """
     refusal = qemu_cc_test_refusal(name, size, timeout)
+    if refusal:
+        fail(refusal)
+    refusal = cpus_refusal("qemu_cc_test", name, cpus)
     if refusal:
         fail(refusal)
     refusal = device_refusal(

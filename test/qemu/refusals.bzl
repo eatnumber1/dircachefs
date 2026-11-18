@@ -81,6 +81,23 @@ def qemu_test_matrix_refusal(name, disks, size, other_size, timeout):
         return prefix + "size, other_size and timeout are required"
     return None
 
+def cpus_refusal(macro, name, cpus):
+    """Why macro(name, cpus = ...) refuses the vCPU count, or None.
+
+    The count becomes the `cpu:N` tag. qemu_test passes it to run-qemu.sh
+    as --cpus (QEMU's -smp) always, so there a count below 1 would reach
+    QEMU; qemu_cc_test passes --cpus only above 1 (cpus_args in
+    test/qemu/qemu_cc_test.bzl), so there it would reach the tag alone.
+    Neither macro accepts a count below 1 without this refusal.
+    """
+    if cpus < 1:
+        return "%s(%s): cpus must be a positive integer, got %d" % (
+            macro,
+            name,
+            cpus,
+        )
+    return None
+
 def qemu_cc_test_refusal(name, size, timeout):
     """Why qemu_cc_test(name, ...) refuses this call, or None."""
     if size == None or timeout == None:

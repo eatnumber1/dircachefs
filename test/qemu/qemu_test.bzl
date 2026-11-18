@@ -17,6 +17,7 @@ load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
 load(
     "//test/qemu:refusals.bzl",
+    "cpus_refusal",
     "device_refusal",
     "initramfs_refusal",
     "mem_refusal",
@@ -264,6 +265,9 @@ def qemu_test(
             before this parameter existed.
     """
     refusal = qemu_test_refusal(name, size, timeout, kernel_failure, systemd_image, rootfs, boots, power_cut, ram_disks, mem, disks)
+    if refusal:
+        fail(refusal)
+    refusal = cpus_refusal("qemu_test", name, cpus)
     if refusal:
         fail(refusal)
     refusal = device_refusal(
