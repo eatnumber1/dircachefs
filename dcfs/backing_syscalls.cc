@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "dcfs/backing_syscalls.h"
 
+// include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
+#include <bits/types/struct_iovec.h>
 #include <fcntl.h>
 #include <linux/stat.h>
 #include <sys/stat.h>
@@ -26,6 +28,12 @@ namespace dcfs::backing {
 absl::StatusOr<size_t> Read(const FileDescriptor &fd, void *buf, size_t count) {
   RETURN_IF_ERROR(BackingDoor());
   return syscalls::read(fd, buf, count);
+}
+
+absl::StatusOr<size_t> Readv(const FileDescriptor &fd, const struct iovec *iov,
+                             int iovcnt) {
+  RETURN_IF_ERROR(BackingDoor());
+  return syscalls::readv(fd, iov, iovcnt);
 }
 
 absl::StatusOr<FileDescriptor> Openat(DirFd dirfd, std::string_view pathname,
@@ -239,6 +247,12 @@ absl::StatusOr<size_t> Pread(const FileDescriptor &fd, void *buf, size_t count,
   return syscalls::pread(fd, buf, count, offset);
 }
 
+absl::StatusOr<size_t> Preadv(const FileDescriptor &fd, const struct iovec *iov,
+                              int iovcnt, off_t offset) {
+  RETURN_IF_ERROR(BackingDoor());
+  return syscalls::preadv(fd, iov, iovcnt, offset);
+}
+
 absl::StatusOr<size_t> CopyFileRange(const FileDescriptor &fd_in, off_t off_in,
                                      const FileDescriptor &fd_out,
                                      off_t off_out, size_t len,
@@ -253,10 +267,23 @@ absl::StatusOr<size_t> Pwrite(const FileDescriptor &fd, const void *buf,
   return syscalls::pwrite(fd, buf, count, offset);
 }
 
+absl::StatusOr<size_t> Pwritev(const FileDescriptor &fd,
+                               const struct iovec *iov, int iovcnt,
+                               off_t offset) {
+  RETURN_IF_ERROR(BackingDoor());
+  return syscalls::pwritev(fd, iov, iovcnt, offset);
+}
+
 absl::StatusOr<size_t> Write(const FileDescriptor &fd, const void *buf,
                              size_t count) {
   RETURN_IF_ERROR(BackingDoor());
   return syscalls::write(fd, buf, count);
+}
+
+absl::StatusOr<size_t> Writev(const FileDescriptor &fd, const struct iovec *iov,
+                              int iovcnt) {
+  RETURN_IF_ERROR(BackingDoor());
+  return syscalls::writev(fd, iov, iovcnt);
 }
 
 absl::Status Mount(const char *source, std::string_view target,

@@ -675,7 +675,7 @@ TEST_F(SyscallsTest, WritevAndReadvRoundTrip) {
       {.iov_base = first.data(), .iov_len = first.size()},
       {.iov_base = second.data(), .iov_len = second.size()}};
   ASSERT_OK_AND_ASSIGN(size_t written,
-                       syscalls::writev(file_, out.data(), out.size()));
+                       backing::Writev(file_, out.data(), out.size()));
   EXPECT_EQ(written, first.size() + second.size());
   ASSERT_OK_AND_ASSIGN(size_t at, backing::Lseek(file_, 0, SEEK_SET));
   EXPECT_EQ(at, 0);
@@ -684,7 +684,7 @@ TEST_F(SyscallsTest, WritevAndReadvRoundTrip) {
   absl::FixedArray<struct iovec> in = {
       {.iov_base = got.data(), .iov_len = first.size()},
       {.iov_base = got.data() + first.size(), .iov_len = second.size()}};
-  ASSERT_OK_AND_ASSIGN(size_t n, syscalls::readv(file_, in.data(), in.size()));
+  ASSERT_OK_AND_ASSIGN(size_t n, backing::Readv(file_, in.data(), in.size()));
   EXPECT_EQ(n, got.size());
   EXPECT_EQ(got, first + second);
 }
@@ -693,7 +693,7 @@ TEST_F(SyscallsTest, ReadvOnAWriteOnlyDescriptorIsAStatus) {
   ASSERT_OK_AND_ASSIGN(
       auto write_only,
       backing::Openat(tmpdir_, "write_only", O_WRONLY | O_CREAT, 0600));
-  EXPECT_EQ(StatusToErrno(syscalls::readv(write_only, nullptr, 0).status()),
+  EXPECT_EQ(StatusToErrno(backing::Readv(write_only, nullptr, 0).status()),
             EBADF);
 }
 

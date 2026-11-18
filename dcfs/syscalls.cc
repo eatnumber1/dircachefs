@@ -936,6 +936,16 @@ absl::StatusOr<size_t> pread(const FileDescriptor &fd, void *buf, size_t count,
   return nbytes;
 }
 
+absl::StatusOr<size_t> preadv(const FileDescriptor &fd, const struct iovec *iov,
+                              int iovcnt, off_t offset) {
+  ssize_t nbytes = ::preadv(FdAccess::Get(fd), iov, iovcnt, offset);
+  if (nbytes == -1) {
+    return ErrnoToStatus(errno,
+                         absl::StrCat("preadv(", FdAccess::Get(fd), ")"));
+  }
+  return static_cast<size_t>(nbytes);
+}
+
 absl::StatusOr<size_t> pwrite(const FileDescriptor &fd, const void *buf,
                               size_t count, off_t offset) {
   ssize_t nbytes = ::pwrite(FdAccess::Get(fd), buf, count, offset);
@@ -943,6 +953,17 @@ absl::StatusOr<size_t> pwrite(const FileDescriptor &fd, const void *buf,
     return ErrnoToStatus(errno, "pwrite");
   }
   return nbytes;
+}
+
+absl::StatusOr<size_t> pwritev(const FileDescriptor &fd,
+                               const struct iovec *iov, int iovcnt,
+                               off_t offset) {
+  ssize_t nbytes = ::pwritev(FdAccess::Get(fd), iov, iovcnt, offset);
+  if (nbytes == -1) {
+    return ErrnoToStatus(errno,
+                         absl::StrCat("pwritev(", FdAccess::Get(fd), ")"));
+  }
+  return static_cast<size_t>(nbytes);
 }
 
 absl::StatusOr<size_t> write(const FileDescriptor &fd, const void *buf,

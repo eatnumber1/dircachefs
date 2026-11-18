@@ -33,6 +33,10 @@ namespace dcfs::backing {
 
 absl::StatusOr<size_t> Read(const FileDescriptor &fd, void *buf, size_t count);
 
+// readv(2): the bytes read into `iovcnt` iovecs; 0 at the end.
+absl::StatusOr<size_t> Readv(const FileDescriptor &fd, const struct iovec *iov,
+                             int iovcnt);
+
 // O_CLOEXEC is unconditionally added.
 absl::StatusOr<FileDescriptor> Openat(DirFd dirfd, std::string_view pathname,
                                       int flags = 0, mode_t mode = 0);
@@ -120,6 +124,11 @@ absl::Status Fallocate(const FileDescriptor &fd, int mode, off_t offset,
                        off_t len);
 absl::StatusOr<size_t> Pread(const FileDescriptor &fd, void *buf, size_t count,
                              off_t offset);
+
+// preadv(2): the bytes read into `iovcnt` iovecs at `offset`; 0 at the end.
+absl::StatusOr<size_t> Preadv(const FileDescriptor &fd, const struct iovec *iov,
+                              int iovcnt, off_t offset);
+
 // copy_file_range(2) of up to `len` bytes from `fd_in` at `off_in` to
 // `fd_out` at `off_out` (neither file's offset moves); returns how many
 // bytes it copied (0 at the end of `fd_in`).
@@ -129,8 +138,18 @@ absl::StatusOr<size_t> CopyFileRange(const FileDescriptor &fd_in, off_t off_in,
                                      unsigned int flags);
 absl::StatusOr<size_t> Pwrite(const FileDescriptor &fd, const void *buf,
                               size_t count, off_t offset);
+
+// pwritev(2): the bytes written from `iovcnt` iovecs at `offset`.
+absl::StatusOr<size_t> Pwritev(const FileDescriptor &fd,
+                               const struct iovec *iov, int iovcnt,
+                               off_t offset);
+
 absl::StatusOr<size_t> Write(const FileDescriptor &fd, const void *buf,
                              size_t count);
+
+// writev(2): the bytes written from `iovcnt` iovecs.
+absl::StatusOr<size_t> Writev(const FileDescriptor &fd, const struct iovec *iov,
+                              int iovcnt);
 
 // mount(2) and umount2(2). Null `source`, `fstype` and `data` are allowed.
 absl::Status Mount(const char *source, std::string_view target,

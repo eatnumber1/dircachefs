@@ -376,6 +376,9 @@ absl::Status fallocate(const FileDescriptor &fd, int mode, off_t offset,
                        off_t len);
 absl::StatusOr<size_t> pread(const FileDescriptor &fd, void *buf, size_t count,
                              off_t offset);
+// preadv(2): the bytes read into `iovcnt` iovecs at `offset`; 0 at the end.
+absl::StatusOr<size_t> preadv(const FileDescriptor &fd, const struct iovec *iov,
+                              int iovcnt, off_t offset);
 // copy_file_range(2) of up to `len` bytes from `fd_in` at `off_in` to
 // `fd_out` at `off_out` (neither file's offset moves); returns how many
 // bytes it copied (0 at the end of `fd_in`).
@@ -386,6 +389,10 @@ absl::StatusOr<size_t> copy_file_range(const FileDescriptor &fd_in,
                                        unsigned int flags);
 absl::StatusOr<size_t> pwrite(const FileDescriptor &fd, const void *buf,
                               size_t count, off_t offset);
+// pwritev(2): the bytes written from `iovcnt` iovecs at `offset`.
+absl::StatusOr<size_t> pwritev(const FileDescriptor &fd,
+                               const struct iovec *iov, int iovcnt,
+                               off_t offset);
 absl::StatusOr<size_t> write(const FileDescriptor &fd, const void *buf,
                              size_t count);
 

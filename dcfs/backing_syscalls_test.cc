@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "dcfs/backing_syscalls.h"
 
+// include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
+#include <bits/types/struct_iovec.h>
 #include <fcntl.h>
 #include <linux/fs.h>
 #include <linux/stat.h>
@@ -71,6 +73,7 @@ std::vector<std::pair<std::string, absl::Status>> CallEveryBackingWrapper() {
   char buf[16] = {};
   uint8_t value[] = {1};
   struct timespec times[2] = {};
+  struct iovec iov = {.iov_base = buf, .iov_len = sizeof(buf)};
   absl::FixedArray<uint8_t> handle_buf(sizeof(file_handle) + MAX_HANDLE_SZ);
   auto *handle = reinterpret_cast<file_handle *>(handle_buf.data());
   handle->handle_bytes = MAX_HANDLE_SZ;
@@ -79,6 +82,7 @@ std::vector<std::pair<std::string, absl::Status>> CallEveryBackingWrapper() {
   return {
       {"Openat", backing::Openat(not_open, "x").status()},
       {"Read", backing::Read(not_open, buf, sizeof(buf)).status()},
+      {"Readv", backing::Readv(not_open, &iov, 1).status()},
       {"Fstatvfs", backing::Fstatvfs(not_open).status()},
       {"Fstat", backing::Fstat(not_open).status()},
       {"Fstatat", backing::Fstatat(not_open, "x").status()},
@@ -120,11 +124,14 @@ std::vector<std::pair<std::string, absl::Status>> CallEveryBackingWrapper() {
       {"Syncfs", backing::Syncfs(not_open)},
       {"Fallocate", backing::Fallocate(not_open, 0, 0, 1)},
       {"Pread", backing::Pread(not_open, buf, sizeof(buf), 0).status()},
+      {"Preadv", backing::Preadv(not_open, &iov, 1, 0).status()},
       {"CopyFileRange",
        backing::CopyFileRange(not_open, 0, not_open, 0, sizeof(buf), 0)
            .status()},
       {"Pwrite", backing::Pwrite(not_open, buf, sizeof(buf), 0).status()},
+      {"Pwritev", backing::Pwritev(not_open, &iov, 1, 0).status()},
       {"Write", backing::Write(not_open, buf, sizeof(buf)).status()},
+      {"Writev", backing::Writev(not_open, &iov, 1).status()},
       {"Mount", backing::Mount(nullptr, kNoPath, nullptr, 0, nullptr)},
       {"Umount2", backing::Umount2(kNoPath, 0)},
   };
