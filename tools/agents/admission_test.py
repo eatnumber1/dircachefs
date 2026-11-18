@@ -206,6 +206,24 @@ class PaceTest(unittest.TestCase):
         self.assertIn("pace line of 13.6%", decision.reason)
         self.assertIn("pace_week_pools is on", decision.reason)
 
+    def test_one_job_is_admitted_at_the_start_of_a_window(self):
+        # Main 630: the ChatGPT Plus week reset to 0.0% and Kleinrock's
+        # 3.20-point job was refused against a pace line of 0.0%, which
+        # passes 3.20 only after 3.2 * WEEK_HOURS / DEFAULT_TARGET hours.
+        # pace_refusal compares the draw with the larger of the pace line
+        # and the job's own bound, so one job fits at the reset.
+        self.assertTrue(self.admit(0.0, hours_left=168,
+                                   cost_bound_points=3.2).admitted)
+
+    def test_a_second_job_at_the_start_waits_for_the_line(self):
+        # Points held for another job count against the job's own bound
+        # as against the pace line: a second job at the reset waits for
+        # the pace line.
+        decision = self.admit(0.0, hours_left=168, cost_bound_points=3.2,
+                              reserved_points={"Gemini week": 3.2})
+        self.assertFalse(decision.admitted)
+        self.assertIn("pace line of 3.2%", decision.reason)
+
     def test_a_week_behind_its_line_admits(self):
         self.assertTrue(self.admit(60.0).admitted)
 
