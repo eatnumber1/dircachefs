@@ -28,4 +28,5 @@ the guide. A rule a check enforces is in
 - [Where things go](/docs/rules/style/where-things-go.md)
 - [Prose](/docs/rules/style/prose-style.md)
 - [Markdown style](/docs/rules/style/markdown-style.md)
+- [Commit subject](/docs/rules/style/commit-subject.md)
 - [Commit body](/docs/rules/style/commit-body.md)

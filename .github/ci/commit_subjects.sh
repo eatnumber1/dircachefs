@@ -7,6 +7,9 @@
 # `audits:`, `agents:`, `R<n>:`, `R<n>.<m>:` and `F<n>:`, the followups row
 # that owns a change outside a plan step (docs/style.md, "Commit subject").
 # Co-Authored-By lines are trailers, not subjects.
+# In a row `F<n>:` subject, `plan:`, `process:`, `notes:` and `agents:` must
+# precede the label (`plan: F1012: ...`); `F1012: plan: ...` is refused
+# (docs/style.md, "Commit subject"). Step labels are not covered.
 #
 # Also (docs/style.md 7, "Commit subject" and "Commit body"): a subject and
 # every body line are at most 72 columns, except a body line that is indented
@@ -33,6 +36,8 @@ set -euo pipefail
 readonly STEP='[0-9]+(\.[0-9]+[a-z]?)?([-/][0-9]+(\.[0-9]+[a-z]?)?)*( \([^)]*\))?'
 readonly PREFIX='(plan|style|process|warnings|notes|audits|agents|R[0-9]+(\.[0-9]+)?|F[0-9]+)'
 readonly PATTERN="^(${STEP}|${PREFIX}): ."
+readonly RESERVED_WORDS='(plan|process|notes|agents)'
+readonly RESERVED_PREFIX_PATTERN="^(F[0-9]+):[[:space:]]+${RESERVED_WORDS}:"
 readonly MAX_COLUMNS=72
 
 # Checks one commit: HASH, SUBJECT and BODY (the lines after the subject,
@@ -45,6 +50,12 @@ check_commit() {
       "or one of" \
       "plan:, style:, process:, warnings:, notes:, audits:, agents:," \
       "R<n>:, R<n>.<m>:, F<n>: -> ${subject}" >&2
+    bad=1
+  elif [[ "${subject}" =~ ${RESERVED_PREFIX_PATTERN} ]]; then
+    local label="${BASH_REMATCH[1]}"
+    local word="${BASH_REMATCH[2]}"
+    echo "commit ${hash}: reserved prefix word '${word}:' must precede" \
+      "'${label}:' (use '${word}: ${label}: ...') -> ${subject}" >&2
     bad=1
   fi
   if ((${#subject} > MAX_COLUMNS)); then

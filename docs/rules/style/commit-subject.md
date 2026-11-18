@@ -1,7 +1,7 @@
 ---
 id: rule-commit-subject
 kind: local
-mechanized: //tools:commit_subjects_test
+mechanized: none
 audience: [author, style-review, fact-check]
 strength: rule
 section: 7
@@ -30,3 +30,15 @@ question](/docs/rules/process/principle-settles-question.md): russ's
 2026-10-18 rule names the unit of work, and a row is that unit where no
 step is; Brooks, 2026-11-07, reported that row-owned changes to `dcfs/`
 had no form and borrowed `plan:`.)
+
+`//tools:commit_subjects_test` (`.github/ci/commit_subjects.sh`) checks
+that the subject starts with a listed step or row prefix (and not a
+finding label such as `N4:`), is at most 72 columns and, in a row `F<n>:`
+subject, does not name `plan:`, `process:`, `notes:` or `agents:` after
+the label. The rule's order applies to a row subject only; a
+step-labelled subject with a reserved word after the label is not
+checked. It does not check that there is no trailing period, that an
+area is present, the right word for the kind of edit, or which unit owns
+the change. The script's body checks are
+[the commit body's](/docs/rules/style/commit-body.md) clauses, not this
+rule's.
