@@ -31,16 +31,17 @@ Pending == {e \in Ev : evStatus[e] = "pending"}
 (* turns ("chain": every event).                                          *)
 Exempting(e) == evOutside[e] \/ Variant = "chain"
 (* The events the duty's next turn cites: every pending exempting one,    *)
-(* since a turn reads its whole inbox (foreman_session.batch).            *)
+(* since a turn reads its whole inbox                                     *)
+(* (tools/agents/foreman_session.py:batch).                               *)
 Claim == {e \in Pending : Exempting(e)}
 (* An exempt job passes the burn controls of the pools its duty           *)
 (* controls ("leak": of every pool it draws).                             *)
 Covered(p, ex) == ex /\ (p \in Controls \/ Variant = "leak")
 BurnPasses(S, ex) == \A p \in S : ~burn[p] \/ Covered(p, ex)
 (* Concurrency, the screen rule on a pool no chain draws                  *)
-(* (admission.screen_refusal: there every job is taken for a screen)      *)
-(* and the pool's own limit; "unlimited" and "unscreened" let an exempt   *)
-(* job past one of the first two.                                         *)
+(* (tools/agents/admission.py:screen_refusal: there every job is taken    *)
+(* for a screen) and the pool's own limit; "unlimited" and "unscreened"   *)
+(* let an exempt job past one of the first two.                           *)
 Physical(S, ex) ==
     \A p \in S :
         /\ running[p] < Limit \/ (ex /\ Variant = "unlimited")
@@ -82,9 +83,10 @@ Init == /\ burn = [p \in Pools |-> FALSE]
         /\ passed = {}
 
 (* The environment's events for the duty: a message from outside the      *)
-(* exempt turns, an idle-pool episode (deferred_launch.idle_pools, told   *)
-(* once per record and episode) or a meter crossing a line (once per      *)
-(* line and window: use only rises inside a window).                      *)
+(* exempt turns, an idle-pool episode                                     *)
+(* (tools/agents/deferred_launch.py:idle_pools, told once per record and  *)
+(* episode) or a meter crossing a line (once per line and window: use     *)
+(* only rises inside a window).                                           *)
 Produce ==
     /\ nEv < MaxEvents
     /\ nEv' = nEv + 1

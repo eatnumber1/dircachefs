@@ -1,15 +1,15 @@
 \* SPDX-License-Identifier: MIT
 ------------------------ MODULE admission_combined ------------------------
 (* F1030 and F1033 (Main 596, 623): admission's refusal terms as the one  *)
-(* predicate production decides a turn with (admission.py:                *)
-(* reserved_decision, admit, _headroom_decision), on one pool, over the   *)
-(* turns of admission_reservation_release. Each turn carries one claim:   *)
-(* none, deciding, duty (F1030) or outage (F998, F1001). An exempt claim  *)
-(* passes pacing, the ramped target, displacement and the chain holds,    *)
-(* and still meets concurrency, the screen rule and the pool's own limit, *)
-(* never below its target. Variant "f1030" is the design; each other      *)
-(* puts back one mistake. The terms, the bounds, the variants and the     *)
-(* results: docs/plan/notes/f1030-quota-duty.md, "Main 596".              *)
+(* predicate tools/agents/admission.py:reserved_decision decides a turn   *)
+(* with, on one pool, over the turns of admission_reservation_release.    *)
+(* Each turn carries one claim: none, deciding, duty (F1030) or outage    *)
+(* (F998, F1001). An exempt claim passes pacing, the ramped target,       *)
+(* displacement and the chain holds, and still meets concurrency, the     *)
+(* screen rule and the pool's own limit, never below its target. Variant  *)
+(* "f1030" is the design; each other puts back one mistake. The terms,    *)
+(* the bounds, the variants and the results:                              *)
+(* docs/plan/notes/f1030-quota-duty.md, "Main 596".                       *)
 EXTENDS admission_reservation_release, Integers
 CONSTANTS Duty, OutageRow, Cap, Target, PoolReserve, RampTarget, Ticks,
           RampTicks, PacingOn, Chained, Conc, MaxHold, OutageOpen, Variant
@@ -33,37 +33,41 @@ ASSUME /\ Duty \subseteq Coordinators /\ OutageRow \subseteq Coordinators
 Kinds == {"none", "deciding", "duty", "outage"}
 (* The claims a turn of c may carry: a duty claim only for a duty's       *)
 (* owner; an outage claim only while the outage's row is open, and only   *)
-(* for a turn launched for that row (admission.py: outage_row,            *)
-(* row_is_open; F1001). No turn carries a deciding claim, to keep the     *)
-(* cells small: it only lifts pacing, and ExemptMonotone and              *)
-(* DecidingLiftsPacingOnly check the deciding path as a predicate.        *)
+(* for a turn launched for that row (tools/agents/admission.py:outage_row *)
+(* and tools/agents/admission.py:row_is_open; F1001). No turn carries a   *)
+(* deciding claim, to keep the cells small: it only lifts pacing, and     *)
+(* ExemptMonotone and DecidingLiftsPacingOnly check the deciding path as  *)
+(* a predicate.                                                           *)
 Claims(c) == {"none"}
              \cup (IF c \in Duty THEN {"duty"} ELSE {})
              \cup (IF OutageOpen /\ (c \in OutageRow \/ Variant = "outage_leak")
                    THEN {"outage"} ELSE {})
 Exempt(k) == k = "outage" \/ (k = "duty" /\ Variant # "before")
 
-(* admission.py: pool_target. The reserve is whole at the window's start  *)
-(* and gone when the ramp starts (rounded down here); in the ramp, the    *)
-(* ramp target.                                                           *)
+(* tools/agents/admission.py:pool_target. The reserve is whole at the     *)
+(* window's start and gone when the ramp starts (rounded down here); in   *)
+(* the ramp, the ramp target.                                             *)
 InRamp == tick > Ticks - RampTicks
 PoolTarget ==
     IF InRamp THEN RampTarget
     ELSE Target - (PoolReserve * (Ticks - RampTicks - tick))
                   \div (Ticks - RampTicks)
-(* admission.py: pace_line, the target by the share of the window gone.   *)
+(* tools/agents/admission.py:pace_line, the target by the share of the    *)
+(* window gone.                                                           *)
 PaceLine == (Target * tick) \div Ticks
-(* pace_refusal paces only a chained pool, outside the ramp, while        *)
-(* pace_week_pools is on, and not a deciding turn (class 1).              *)
+(* tools/agents/admission.py:pace_refusal paces only a chained pool,      *)
+(* outside the ramp, while pace_week_pools is on, and not a deciding turn *)
+(* (class 1).                                                             *)
 Paced(k) == PacingOn /\ Chained /\ ~InRamp /\ k # "deciding"
 Running == {c \in Coordinators : phase[c] = "running"}
 ConcOK(ex) == Cardinality(Running) < Conc \/ (ex /\ Variant = "unlimited")
-(* screen_refusal: on a pool no chain draws every job is taken for a      *)
-(* screen, so any running job refuses.                                    *)
+(* tools/agents/admission.py:screen_refusal: on a pool no chain draws     *)
+(* every job is taken for a screen, so any running job refuses.           *)
 ScreenOK(ex) == Chained \/ Running = {} \/ (ex /\ Variant = "unscreened")
-(* scarcity_refusal: the room under the target beside the meter and the   *)
-(* held charges, and the preferred work that fits in it (a single item:   *)
-(* it is committed when it fits, else there is no witness).               *)
+(* tools/agents/admission_policy.py:scarcity_refusal: the room under the  *)
+(* target beside the meter and the held charges, and the preferred work   *)
+(* that fits in it (a single item: it is committed when it fits, else     *)
+(* there is no witness).                                                  *)
 Room == PoolTarget - Counted
 Committed == IF planned <= Room THEN planned ELSE 0
 ChainHeld == IF Variant = "unheld" THEN 0 ELSE chainHold
@@ -71,8 +75,10 @@ ChainHeld == IF Variant = "unheld" THEN 0 ELSE chainHold
 (* claim skip them, as if its exemption from pacing reached further.      *)
 Holds(k) == ~(k = "deciding" /\ Variant = "deciding_unheld")
 (* The ordinary path, for a claim k that is not exempt, in admit's and    *)
-(* reserved_decision's order: concurrency_refusal, screen_refusal,        *)
-(* budget_refusal, pace_refusal, priority_refusal, _headroom_decision.    *)
+(* tools/agents/admission.py:reserved_decision's order:                   *)
+(* concurrency_refusal, screen_refusal, budget_refusal, pace_refusal,     *)
+(* priority_refusal, _headroom_decision (all in                           *)
+(* tools/agents/admission.py).                                            *)
 OrdinaryOK(k) ==
     /\ ConcOK(FALSE) /\ ScreenOK(FALSE)
     /\ Counted + Cost <= PoolTarget
@@ -91,19 +97,22 @@ CInit == /\ Init
          /\ tick = 0 /\ claim = [c \in Coordinators |-> "none"]
          /\ chainHold = 0 /\ planned = 0
          /\ readSince = [c \in Coordinators |-> FALSE]
-(* A turn starts waiting with one claim (foreman_session.turn_claims).    *)
+(* A turn starts waiting with one claim                                   *)
+(* (tools/agents/foreman_session.py:turn_claims).                         *)
 CRequest(c) ==
     /\ Request(c)
     /\ \E k \in Claims(c) : claim' = [claim EXCEPT ![c] = k]
     /\ readSince' = [readSince EXCEPT ![c] = FALSE]
     /\ UNCHANGED <<tick, chainHold, planned>>
-(* reserved_decision: the base's reservation, under the whole predicate.  *)
+(* tools/agents/admission.py:reserved_decision: the base's reservation,   *)
+(* under the whole predicate.                                             *)
 Admit(c) ==
     /\ Reserve(c) /\ Allowed(c)
     /\ claim' = [claim EXCEPT ![c] = "none"]
     /\ UNCHANGED <<tick, chainHold, planned, readSince>>
 (* A reading: the base's release, and the deferred duty turns have seen   *)
-(* one (dashboard_lanes.sweep_deferred retries them after it).            *)
+(* one (tools/agents/dashboard_lanes.py:sweep_deferred retries them after *)
+(* it).                                                                   *)
 CRead ==
     /\ ReadMeter
     /\ readSince' = [c \in Coordinators |->
@@ -210,10 +219,11 @@ DecidingLiftsPacingOnly ==
 (* (1g) F1001: an outage claim reaches only a turn launched for its row.  *)
 OutageOnlyForItsRow ==
     \A c \in Coordinators : claim[c] = "outage" => c \in OutageRow
-(* (3) The holds. An admission takes held room when it leaves less than   *)
-(* a chain hold keeps for the chain's dependent jobs (_chain_holds), or   *)
-(* than the committed preferred work (scarcity_refusal's witness),        *)
-(* under the pool's target.                                               *)
+(* (3) The holds. An admission takes held room when it leaves less than a *)
+(* chain hold keeps for the chain's dependent jobs                        *)
+(* (tools/agents/admission.py:_chain_holds), or than the committed        *)
+(* preferred work (tools/agents/admission_policy.py:scarcity_refusal's    *)
+(* witness), under the pool's target.                                     *)
 TakesHeld ==
     \/ Counted + Cost + chainHold > PoolTarget
     \/ Committed > 0 /\ Counted + Cost + Committed > PoolTarget
@@ -224,9 +234,10 @@ TakesHeld ==
 HeldRoomTakenOnlyByExempt ==
     \A c \in Coordinators : CanAdmit(c) /\ TakesHeld => Exempt(claim[c])
 HeldRoomNeverTaken == \A c \in Coordinators : CanAdmit(c) => ~TakesHeld
-(* The ordinary path checks the chain holds (_headroom_decision) and      *)
-(* the preferred work (scarcity_refusal) each beside the meter and the    *)
-(* held charges, never together:                                          *)
+(* The ordinary path checks the chain holds                               *)
+(* (tools/agents/admission.py:_headroom_decision) and the preferred work  *)
+(* (tools/agents/admission_policy.py:scarcity_refusal) each beside the    *)
+(* meter and the held charges, never together:                            *)
 (* MC_admission_combined_witness_double.cfg.                              *)
 HoldsNeverDoubleBooked ==
     \A c \in Coordinators :

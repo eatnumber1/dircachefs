@@ -57,11 +57,13 @@ and nothing that happens by the clock can create one.
 2. **A turn of a duty passes the burn controls of the pools the duty
    controls, and only those**: pacing
    (`tools/agents/admission.py:pace_refusal`), the reserve-ramped ceiling
-   (`pool_target`, which `budget_refusal` and `_headroom_decision` apply),
-   displacement by planned work (`priority_refusal`, through
+   (`tools/agents/admission.py:pool_target`, which
+   `tools/agents/admission.py:budget_refusal` and
+   `tools/agents/admission.py:_headroom_decision` apply), displacement by
+   planned work (`tools/agents/admission.py:priority_refusal`, through
    `tools/agents/admission_policy.py:scarcity_refusal`) and the chain
-   holds (`_chain_holds`), all in `tools/agents/admission.py`. On a pool
-   the turn draws but the duty does not control, every control applies.
+   holds (`tools/agents/admission.py:_chain_holds`). On a pool the turn
+   draws but the duty does not control, every control applies.
    Still refusing, everywhere: the concurrency limit
    (`concurrency_refusal`), the screen rule (`screen_refusal`), the exempt
    ceiling, `max(the pool's own limit (100% of its meter), pool_target)`,
@@ -200,7 +202,10 @@ The run: this model's two cells and nine known bugs, with the combined
 model's nineteen targets (the next section), in one uncached run, all
 passing (each known bug and witness passes by finding its violation).
 With the lanes' quiet Bazel settings the run prints only its summary, so
-each test's log is captured beside it from `bazel-testlogs`.
+each test's log is captured beside it from `bazel-testlogs`. The
+header's date is the command's start; the run waited in
+`tools/agents/bazel_gate.py`'s queue behind other lanes' work, so the
+test logs carry later times.
 
 ```capture=docs/plan/notes/f1030-quota-duty/captures/bazel-run.log
 Executed 30 out of 30 tests: 30 tests pass.
@@ -365,8 +370,9 @@ limit, never below its target.
 
 The fairness is the release model's over the whole predicate: time
 passes, readings come, turns end and age, and a turn whose admission is
-enabled infinitely often is admitted (`dashboard_lanes.py:sweep_deferred`
-retries every deferred coordinator after every reading). There is no
+enabled infinitely often is admitted
+(`tools/agents/dashboard_lanes.py:sweep_deferred` retries every deferred
+coordinator after every reading). There is no
 fairness for the chain holds, the preferred work or new turns, so a hold
 may stay for ever.
 
@@ -729,7 +735,7 @@ the dashboard's test:
    event.
 8. `test_message_from_exempt_turn_is_not_an_event` (`tell`, the chain
    rule).
-9. `test_idle_event_stamps_its_episode` (`deferred_launch.idle_pools`):
+9. `test_idle_event_stamps_its_episode` (`tools/agents/deferred_launch.py:idle_pools`):
    one event id per record, pool and episode.
 10. `test_crossing_once_per_line_and_window` (the dashboard reading): a
     reading that dips under the line and crosses again in one window makes
