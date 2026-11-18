@@ -84,7 +84,9 @@ fd_start() {
   fd_log=$1
   shift
   # WALFRAMES: the WAL the daemon is about to recover, frame by frame (a
-  # frame is 4120 bytes after the 32-byte header), for the mixed runs.
+  # frame is 24 bytes of frame header plus a 4096-byte page, 4120 in all,
+  # after the WAL's 32-byte header; SQLite WAL format,
+  # sqlite.org/walformat.html), for the mixed runs.
   # Gated on the kernel command-line word dcfs_walframes=1 (run-qemu.sh
   # turns DCFS_WALFRAMES=1 into it), off by default: the stat(2) below
   # warms the WAL's metadata pages in the page cache, and the bio meter
