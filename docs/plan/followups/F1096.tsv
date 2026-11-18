@@ -1,0 +1,1 @@
+F1096	2026-11-18	Church (rules)	now	docs/rules/style/no-uapi-copies.md says "One shim remains" (FS_IOC_SHUTDOWN in tools/testutil.c), but dcfs/proc_status.cc also defines USER_NS_INIT_INO in an #ifndef block, the exception russ granted in kernel-headers-match-test-kernel.md (2026-10-18). Correct the count, or name that exception there (F1092 round 2 remark; pre-existing).	open
