@@ -18,6 +18,7 @@
 #include <sys/statfs.h>
 #include <sys/syslog.h>
 #include <sys/types.h>
+#include <sys/uio.h>
 #include <syslog.h>
 
 #include <cerrno>
@@ -693,7 +694,9 @@ TEST_F(SyscallsTest, ReadvOnAWriteOnlyDescriptorIsAStatus) {
   ASSERT_OK_AND_ASSIGN(
       auto write_only,
       backing::Openat(tmpdir_, "write_only", O_WRONLY | O_CREAT, 0600));
-  EXPECT_EQ(StatusToErrno(backing::Readv(write_only, nullptr, 0).status()),
+  char byte = 0;
+  struct iovec iov = {.iov_base = &byte, .iov_len = 0};
+  EXPECT_EQ(StatusToErrno(backing::Readv(write_only, &iov, 1).status()),
             EBADF);
 }
 
