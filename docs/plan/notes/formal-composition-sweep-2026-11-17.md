@@ -231,10 +231,11 @@ both refusals the meter alone (85.0, 86.0) is already past the line (56.9,
 starvation is the unmodelled pace term together with the consumers'
 premise of 2.2, not several terms composing.
 
-*The holds and the ceiling: where terms do compose.* Main (2026-11-17,
-about 02:4x PST, per the comment below) raised the local Claude week
-target from 100 to 115. Its comment in
-`~/.config/dcfs/pools.toml` (local, untracked) gives the reason: at a
+*The holds and the ceiling: where terms do compose.* Main (2026-11-17;
+the local file records no exact time) raised the local Claude week
+target from 100 to 115. Its comment in `~/.config/dcfs/pools.toml`
+(local, untracked; read 2026-11-17, and since removed with the target's
+return to 99) gave the reason: at a
 target of 100 the reservations of finished turns, held until the meter
 covers them (F983), counted 86% used plus about 14 reserved, 99.98, and
 refused every Claude job while the meter read 86%. That is the ceiling
@@ -633,7 +634,7 @@ check it.
 
 | Rank | Candidate | Risk | Cost | Verdict |
 |---|---|---|---|---|
-| 1 | 2.1 admission's terms together | observed, on three things: the local `pools.toml` note (the only source that names finished turns: their held charges refusing at the ceiling with the meter below it); the outage ceiling of 100 against the target of 115; and Erlang's refusals on 2026-11-16/17, about 18 h, at ceilings it passed only with the reserved points (`Ledger.reserved`: running turns' reservations and completed charges not yet released; the log does not split them). Erlang's earlier starvation, 2026-11-13 (F888), was the burn budget F941 removed | small model, seconds of TLC | combine |
+| 1 | 2.1 admission's terms together | observed, on three things: the local `pools.toml` note (the only source that names finished turns: their held charges refusing at the ceiling with the meter below it); the outage ceiling of 100 against the target of 115; and Erlang's refusals on 2026-11-16/17, about 18 h, at ceilings it passed only with the reserved points (`Ledger.reserved`: running turns' reservations and completed charges not yet released; the log does not split them). Erlang's earlier starvation, 2026-11-13 (F888), was the burn budget F941 removed | small model (inferred), seconds of TLC (inferred) | combine |
 | 2 | 2.2 admission to its consumers | observed: Lamport refused on pacing about 21 h on 2026-11-16/17, reported by nothing | inside 1, plus two model edits | assume-guarantee |
 | 3 | 2.3 exemption against holds | by design, unstated | inside 1 | combine (properties) |
 | 4 | 2.4 failed durable point | real but rare (cache disk error, then power loss) | planned (25.28d) | land 25.28d |
