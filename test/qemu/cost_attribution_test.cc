@@ -20,6 +20,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
 using ::testing::HasSubstr;
+using ::testing::IsEmpty;
 
 // BTF v1 u32 words, per docs.kernel.org/bpf/btf.html. Deliberately use
 // offsets unlike the guest kernel so a hard-coded layout cannot pass.
@@ -244,7 +245,7 @@ TEST(CostReportTest, FormatCostLineReadsWithoutInserting) {
             "flushes=5 dcfs_reads=0 dcfs_writes=0 dcfs_read_bytes=0 "
             "dcfs_write_bytes=0 dcfs_vfs_reads=? dcfs_vfs_read_bytes=? "
             "dcfs_vfs_writes=? dcfs_vfs_write_bytes=?");
-  EXPECT_TRUE(io.empty());
+  EXPECT_THAT(io, IsEmpty());
   EXPECT_EQ(FormatCostLine(7, {1, 2, 3, 4, 5}, io, 0,
                            VfsCounts{.reads = 3,
                                      .read_bytes = 12288,
@@ -254,7 +255,7 @@ TEST(CostReportTest, FormatCostLineReadsWithoutInserting) {
             "flushes=5 dcfs_reads=0 dcfs_writes=0 dcfs_read_bytes=0 "
             "dcfs_write_bytes=0 dcfs_vfs_reads=3 dcfs_vfs_read_bytes=12288 "
             "dcfs_vfs_writes=2 dcfs_vfs_write_bytes=8192");
-  EXPECT_TRUE(io.empty());
+  EXPECT_THAT(io, IsEmpty());
 }
 
 }  // namespace
