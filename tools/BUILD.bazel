@@ -386,7 +386,7 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# ---- F419: GPL is never linked into the shipped binaries ----------------
+# ---- F419: no AGPL, and no GPL beyond the ledger, in the shipped binaries ----
 
 # The declaration table of tools/gpl_link_test.py: every external repository
 # or target declares the licence of the code it carries (docs/licenses.md is

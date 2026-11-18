@@ -128,9 +128,9 @@ def linkage_kind(spdx):
 
 
 def library_of(label):
-    """The library a label belongs to: its repository (@@libfuse+), or the
-    package of a first-party label."""
-    return canonical(label).split("//", 1)[0] or "@@"
+    """The library a label belongs to: its repository (@@libfuse+), or @@ for
+    a first-party label."""
+    return canonical(label).split("//", 1)[0]
 
 
 def violations(binary, labels, decl, exempt):
@@ -165,7 +165,8 @@ def walk(labels, decl, exempt, ledgered=False):
                 continue
             if verdict == "forbidden":
                 problems.append(
-                    "%s: %s is linked: GPL and AGPL code is never linked "
+                    "%s: %s is linked: AGPL, and GPL the ledger does not "
+                    "list, is not linked "
                     "(docs/rules/licenses/gpl-no-linking.md)"
                     % (label, value))
             elif verdict == "unknown":
@@ -292,6 +293,11 @@ def parse_ledger(text):
     entries = []
     problems = []
     seen = set()
+
+    def key(fields):
+        # compare_ledger reads two spellings of a binary as one.
+        return (canonical(fields[0]), fields[1], fields[2])
+
     for number, line in enumerate(text.splitlines(), 1):
         if not line.strip() or line.startswith("#"):
             continue
@@ -317,12 +323,12 @@ def parse_ledger(text):
             problems.append(
                 "%s: %s is a sysroot input no label names, so its walk is "
                 "outside, not label" % (where, fields[1]))
-        elif tuple(fields[:3]) in seen:
+        elif key(fields) in seen:
             problems.append(
                 "%s: (binary, library, licence) %s is listed twice"
                 % (where, " | ".join(fields[:3])))
         else:
-            seen.add(tuple(fields[:3]))
+            seen.add(key(fields))
             entries.append(tuple(fields))
     return entries, problems
 
@@ -333,8 +339,8 @@ def compare_ledger(entries, found, static_binaries):
     violations over the shipped binaries; static_binaries are the shipped
     binaries linked fully statically (find_static_binaries), each of which
     carries glibc. A violation without a row fails (add it to the ledger);
-    a row without a violation fails (remove it): the list only shrinks
-    unless a violation is added on purpose."""
+    a row without a violation fails (remove it): the rows must match the
+    walk both ways."""
     expected = set(found)
     for binary in static_binaries:
         for library, spdx in OUTSIDE_LIBRARIES.items():

@@ -1,15 +1,20 @@
 # SPDX-License-Identifier: MIT
-"""GPL is never linked (docs/rules/licenses/gpl-no-linking.md, F419).
+"""No AGPL, and no GPL beyond the ledger, is linked
+(docs/rules/licenses/gpl-no-linking.md, F419).
 
 Walks the link inputs of every shipped binary (//tools:shipped_link_inputs:
 deps() of every cc_binary that is not testonly, a conservative superset of
 the link inputs) against tools/licenses.json: every label must declare a
-licence (the longest matching prefix wins) and no declared GPL or AGPL id
-may be linked (GPL-2.0 WITH Linux-syscall-note, the kernel UAPI headers, is
-the only allowed GPL id). The SHIPPED_BINARIES list of tools/BUILD.bazel is
-checked against a walk of the BUILD files (the cc_binary rules that are not
-testonly, found through MODULE.bazel's real path), so a new shipped binary
-is walked.
+licence (the longest matching prefix wins) and no declared AGPL id, and no
+GPL id the ledger does not list, may be linked (GPL-2.0 WITH
+Linux-syscall-note, the kernel UAPI headers, is the only allowed GPL id).
+The ledger walk reads each binary's own link inputs (one genquery per
+shipped binary), parse_ledger checks tools/licenses_violations.txt rows and
+compare_ledger checks them against the walk both ways: a violation with no
+row fails and so does a row with no violation. The SHIPPED_BINARIES list of
+tools/BUILD.bazel is checked against a walk of the BUILD files (the
+cc_binary rules that are not testonly, found through MODULE.bazel's real
+path), so a new shipped binary is walked.
 """
 
 import os
