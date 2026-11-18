@@ -77,9 +77,16 @@ called 14.3 "today" in 14.9 was wrong (fixed below).
   check); the new file's handle works. Per filesystem.
 - `stat -c %i` through the mount equals the nodeid seen in `fhtest handle`
   (nodeid = backing ino) and the backing `st_ino`.
-- Unit: handle decoders for each format, using real handles taken in the
-  guest on ext4, xfs (inode32 and inode64 mounts) and btrfs; generation for
-  symlinks and devices non-zero where the filesystem provides one.
+- Guest test: handle decoders for each format, run at test time on the handles
+  `name_to_handle_at(2)` returns on ext4, xfs (inode32 and inode64 mounts) and
+  btrfs, never on stored bytes: each handle has the `handle_type` dcfs defines
+  and a `handle_bytes` equal to its size in bytes (btrfs's `BTRFS_FID` sizes
+  count 32-bit words), and the decoded ino and generation equal the file's
+  `statx` `stx_ino` and the generation the filesystem reports for it
+  (`FS_IOC_GETVERSION` or xfs's bulkstat); generation for symlinks and devices
+  non-zero where the filesystem provides one. This is the test
+  `docs/rules/style/no-uapi-copies.md` asks of the kernel-internal values and
+  layouts it admits (row F1092).
 - Unit: `LOOKUP(".")` resolution without a cache row returns the backing
   generation; xfs path uses bulkstat; ext4/btrfs path uses generation 0.
 
