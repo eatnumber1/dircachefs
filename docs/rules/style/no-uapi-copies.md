@@ -24,10 +24,17 @@ not paste the definition (step 7.1d removed `dcfs/fsuuid_compat.h` and the
 sysroot's `<linux/fs.h>` (6.12) predates it; it goes when the pin is
 raised.
 
-A second exception is a value the kernel keeps to itself (Main's ruling,
-2026-11-18): a kernel-internal value that no package's headers ship, so that
-no pin can supply it, such as the `FILEID_*` handle types of the kernel's
-exportfs header and btrfs's `BTRFS_FID` sizes, may be defined once, cited
-where it is defined by kernel version and `path:symbol`, and checked by a
-guest test against the running kernel (`name_to_handle_at(2)` returns that
-type and size). A value a UAPI header ships is never such a value.
+Another exception, a lasting one, is a value the kernel keeps to itself
+(Main's ruling, 2026-11-18, row F1092, under `principle-settles-question.md`:
+the remedy above, raise the pin, cannot supply a value no pin ships). It is a
+value the kernel defines only outside its UAPI (in no header under
+`include/uapi/` of the tested kernel or a later one) and that no userspace
+library's -dev package installs (kernel build trees such as Debian's
+`linux-headers-*` do not count; xfslibs-dev's `<xfs/xfs_fs.h>` does, so use
+it), such as the `FILEID_*` handle types of the kernel's exportfs header and
+btrfs's `BTRFS_FID` sizes. Such a value may be defined once, cited where it is
+defined by kernel version and `path:symbol`, and checked by a guest test
+against the running kernel: `name_to_handle_at(2)` returns that `handle_type`
+and a `handle_bytes` equal to the size in bytes. A value no guest test can
+observe is not such a value. A value the UAPI headers of the tested kernel or
+a later one ship is never such a value: the first paragraph applies.
