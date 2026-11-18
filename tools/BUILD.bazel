@@ -475,7 +475,10 @@ _PER_BINARY_INPUTS = {
             "--noimplicit_deps",
             "--consistent_labels",
         ],
-        scope = _TEST_FIRST_TOOL_LINK_DEPS if b == "//tools:test_first_tool" else [b],
+        scope = (
+            _TEST_FIRST_TOOL_LINK_DEPS if b == "//tools:test_first_tool"
+            else [b]
+        ),
     )
     for b, expression in _LINK_INPUTS_EXPR.items()
 ]
