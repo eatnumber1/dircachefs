@@ -107,10 +107,11 @@ enum class SetupKind {
   // so its held is always kWrite.
   kChmodWhileHeld,
   // Root writes the file after its mode is set and before security.capability
-  // is. With killpriv_v2 the superblock is SB_NOSEC (fs/fuse/inode.c:1367) and
-  // a write that finds nothing to remove marks a file with no setuid or setgid
-  // bit S_NOSEC (fs/inode.c:2393, file_remove_privs_flags; include/linux/
-  // fs.h:3595, inode_has_no_xattr; Linux v7.3-rc7). Setting a security.*
+  // is. With killpriv_v2 the superblock is SB_NOSEC (fs/fuse/inode.c:1367,
+  // process_init_reply) and a write that finds nothing to remove marks a file
+  // with no setuid or setgid bit S_NOSEC (fs/inode.c:2393,
+  // file_remove_privs_flags; include/linux/fs.h:3595, inode_has_no_xattr;
+  // Linux v7.3-rc7). Setting a security.*
   // xattr clears it (fs/xattr.c:255, __vfs_setxattr_noperm), and the next
   // write must still remove the capability. Only a case with no setid bit
   // reaches the capability with the flag set.

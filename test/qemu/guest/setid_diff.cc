@@ -608,7 +608,8 @@ constexpr PortedCase kPorted[] = {
     // block wrote each file once more after its final chmod and then set the
     // capability, so these cells do (kWriteBeforeCapability). For the first
     // two that write leaves S_NOSEC on the inode, which setting the
-    // capability must clear; the 04666 file is never marked (is_sxid), and
+    // capability must clear; the 04666 file is never marked (the
+    // inode_has_no_xattr citation at SetupKind::kWriteBeforeCapability), and
     // takes the write because the block did.
     {CallerKind::kOther, OpKind::kWrite, kNoSetidMode, HeldKind::kNone, true,
      SetupKind::kWriteBeforeCapability, std::nullopt, "cap-other-write"},
