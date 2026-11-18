@@ -653,7 +653,9 @@ COMPUTED: 15736832 - 15708160 = 28672 = 7 x 4096, so the write byte count
 moves by whole pages; the write bio count spans 623 to 639 across the ten
 runs. The bio layer coalesces adjacent page writes, which moves the bio count
 but not the byte total; the byte move is the pages written back a different
-number of times (writeback timing). Neither is workload-moved.
+number of times (writeback timing, an inference from the byte totals
+alone; the loaded reproduction below does not support it). Neither is
+workload-moved.
 
 The proposed deciding count pins the read side exactly: dcfs_read_bytes =
 17936384 with the diagnostic in place, the read-request count 735, the
@@ -663,7 +665,11 @@ dcfs_writes, which move with coalescing. The pin sits below the read-byte
 ceiling that `test/qemu/guest/io_budgets.txt:fault_ace_mixed_test_ext4`
 records. This is a proposal only; it changes no budget, headroom or
 workload, and it complements the Proposed pin above, whose syscall-layer
-meter would attribute any future read move to a read type.
+meter would attribute any future read move to a read type. Superseded
+before it was adopted: the loaded runs below read the same total's
+neighbours 17940480 and 17928192 with the diagnostic and workload
+unchanged, so dcfs_read_bytes is not a pinnable count and the pin has to
+sit on the rows the loaded runs left stable.
 
 The run commit of each capture set: walframes-1 to walframes-4 ran in
 lane-20 on 2612ef59b (dirty) with --test_output=all; walframes-5 to
@@ -765,10 +771,13 @@ The disk-bio read rows (WAL and unattributed metadata) are load-sensitive
 and should be reported as diagnostic context, not pinned; the
 load-invariant signal to pin is the syscall-layer WAL read count, the
 database and WAL-index rows, and the 46 byte-identical WALFRAMES frame
-counts. This refines the "Proposed pin" above, which pinned the
-metadata-inclusive total dcfs_read_bytes = 17936384; the loaded runs show
-that total can be 17940480 or 17928192, so the pin must sit on the
-syscall-layer and file-attributed rows, not the bio-layer total.
+counts -- the syscall-layer per-file rows plus the database and -shm bio
+rows (db 159744/39, shm 69632/17 in all sixteen runs), not the WAL bio
+row, which lost one 8192-byte bio in loaded-2 run 4. The loaded
+subsection above is what showed the bio-layer total is not pinnable:
+it reads the metadata-inclusive dcfs_read_bytes = 17936384 as
+17940480 or 17928192, so the pin must sit on the syscall-layer and
+file-attributed rows, not the bio-layer total.
 
 **Capture commits.** loaded-1 ran on 3d775ce7b on a clean tree; loaded-2
 ran on 3d775ce7b with the tree dirty only by the untracked loaded-1.log.
