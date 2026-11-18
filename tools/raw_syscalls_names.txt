@@ -19,6 +19,8 @@ readv
 writev
 pread
 pwrite
+preadv
+pwritev
 stat
 fstat
 lstat
