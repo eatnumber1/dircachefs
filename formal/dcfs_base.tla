@@ -965,8 +965,8 @@ RNCommit(p) ==
 \* and phase A: getdents64 and a probe of every child (D's: no name of E).
 \* With the merge, the snapshot also takes the names of D a mutation is in
 \* flight on (`rdBusy`). The read is one step: getdents64 holds D's lock
-\* shared for one call only (Linux v6.18, fs/readdir.c:iterate_dir), so a
-\* listing of several calls may see a create or an unlink in D between
+\* shared for one call only (Linux v6.18, iterate_dir,
+\* fs/readdir.c:101), so a listing of several calls may see a create or an unlink in D between
 \* them, which POSIX leaves unspecified (readdir(3p): "If a file is
 \* removed from or added to the directory after the most recent call to
 \* opendir() or rewinddir(), whether a subsequent call to readdir()

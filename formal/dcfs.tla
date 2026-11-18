@@ -646,7 +646,10 @@ RenameReplies ==
 \* (foreman Brooks's ruling, option (a)), an endless stream of them can
 \* starve it (limitations/readdir_retry_defeated); with the hold, an
 \* endless stream of listings and mutations still can, from three slots
-\* (limitations/listing_hold_defeated.cfg).
+\* (limitations/listing_hold_defeated.cfg). Under the merge
+\* (ListingMerges) nothing waits (NothingWaits) and a readdir populates
+\* once, so no bound on the mutations is needed: it holds even beside a
+\* create whose syscall never comes (MC_merge_hung.cfg).
 ReaddirReplies ==
     \A p \in Procs :
         ps[p].kind \in {"readdir", "readdirplus"} ~> ps[p].pc = "idle"
@@ -658,7 +661,11 @@ ReaddirReplies ==
 \* mutations, not the listings. Checked with two slots
 \* (MC_readdir_liveness.cfg); from four, an endless stream of listings
 \* and mutations can keep the listing it waits for waiting
-\* (limitations/blocker_hold_defeated.cfg).
+\* (limitations/blocker_hold_defeated.cfg). Under the merge no mutation
+\* waits for a listing, but each population takes the daemon's thread,
+\* so a stream of listings can starve a mutation's phase 3 under weak
+\* fairness (limitations/merge_weak_fairness.cfg); it holds under
+\* StrongFairSpec (MC_merge_liveness*.cfg).
 DMutationKinds == EntriesKinds \cup {"attrchange", "drename"}
 MutationReplies ==
     \A p \in Procs : ps[p].kind \in DMutationKinds ~> ps[p].pc = "idle"

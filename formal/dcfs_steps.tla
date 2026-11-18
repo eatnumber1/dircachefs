@@ -601,4 +601,17 @@ HungRequestFairness ==
         SF_vars(RequestStep(p) /\ (ps[p].pc \notin HungPcs \/ Sees(ps[p])))
 HungSpec == Spec /\ HungRequestFairness
 
+\* F818, the merge's liveness (MC_merge_liveness*.cfg): every request step
+\* strongly fair, the syscalls included. A step waits for `running` only
+\* because the model runs each stretch of code between two syscalls as
+\* one step; in the daemon the stretches of different requests run side
+\* by side. With the merge no listing waits, so an endless stream of
+\* listings in one slot takes `running` once per listing (from its
+\* population's record to its reply), and a mutation's phase 3 in another
+\* slot is enabled only on and off: weak fairness lets TLC postpone it
+\* forever (limitations/merge_weak_fairness.cfg). Under option (a) the
+\* listing waited for that mutation instead, which FairSpec sufficed for.
+StrongRequestFairness == \A p \in Procs : SF_vars(RequestStep(p))
+StrongFairSpec == Spec /\ StrongRequestFairness
+
 =============================================================================

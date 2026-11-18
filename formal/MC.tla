@@ -82,6 +82,10 @@ ListingHoldRequests == {"readdir", "create"}
 MergeRequests == {"readdir", "create", "unlink"}
 MergeRenameRequests == {"readdir", "readdirplus", "create", "unlink",
                         "rename"}
+\* With sync points, for a crash (MC_merge_crash.cfg); with readdirplus,
+\* for liveness (MC_merge_liveness*.cfg, MC_merge_hung.cfg).
+MergeCrashRequests == {"readdir", "create", "unlink", "sync"}
+MergeLiveRequests == {"readdir", "readdirplus", "create", "unlink"}
 \* No name present when the run begins (the merge's reach witness: a
 \* listing that reads a name present read it after a create's syscall).
 NoNameInitially == {{}}

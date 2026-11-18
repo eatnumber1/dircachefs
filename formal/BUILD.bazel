@@ -618,6 +618,160 @@ tlc_test(
     srcs = MODEL,
 )
 
+# F818, the merge (ListingMerges; russ's direction of 2026-11-18, beside
+# option (a)'s cells above, which stay as the design it is compared
+# with): a population records its listing without waiting and without
+# holding a mutation back, name by name (ListingMayRecord), and a
+# readdir that still finds D not listable replies the listing it read.
+# Its known bugs (listing_merge_*) are in KNOWN_BUGS. Counts and times
+# of 2026-11-18, each run alone at load 8-15.
+# Every invariant in the smallest bounds: 6,700 states, depth 32, 9 s.
+tlc_test(
+    name = "merge_small_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_merge_small.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+# The reach witness: a listing records after a create and an unlink of
+# its name ran: 1,727 states, depth 14, at the violation, 6 s.
+tlc_test(
+    name = "merge_reach_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_merge_reach.cfg",
+    expect_violation = "Action property ListingAfterCreateAndUnlinkUnreached is violated",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+# NothingWaits and ListingNeverRefused bite: option (a) in the merge's
+# smallest bounds.
+tlc_test(
+    name = "premise_nothing_waits_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/premise_nothing_waits.cfg",
+    expect_violation = "Invariant NothingWaits is violated",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+tlc_test(
+    name = "premise_listing_never_refused_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/premise_listing_never_refused.cfg",
+    expect_violation = "Action property ListingNeverRefused is violated",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+# Two names, renames and readdirplus: 293,535 states, depth 40, 1 min 53 s.
+tlc_test(
+    name = "merge_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",
+    config = "MC_merge.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+# A crash and sync points: 77,188 states, depth 36, 32 s.
+tlc_test(
+    name = "merge_crash_test",
+    resources = "small",
+    size = "medium",
+    timeout = "moderate",
+    config = "MC_merge_crash.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+# Three slots: 161,620 states, depth 34, 1 min 15 s.
+tlc_test(
+    name = "merge_three_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",
+    config = "MC_merge_three.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+# ReaddirReplies and MutationReplies under StrongFairSpec: 41,803 states,
+# depth 35, 1 min 30 s (most of it the temporal check).
+tlc_test(
+    name = "merge_liveness_test",
+    resources = "small",
+    size = "medium",
+    timeout = "long",
+    config = "MC_merge_liveness.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+# Three mutations: 306,626 states, depth 46, 8 min 07 s; "eternal", as
+# interrupt_liveness_slots_test, since a load of 15 or more would take it
+# past the 900 s of "long". Four mutations passed 416,000 states at 11
+# min, still growing.
+tlc_test(
+    name = "merge_liveness_muts_test",
+    resources = "default",
+    size = "large",
+    timeout = "eternal",
+    config = "MC_merge_liveness_muts.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+# Three slots, two listings beside one mutation: 11,291 states, depth
+# 28, 43 s. With two mutations and readdirplus it passed 246,506 states,
+# growing, at the 900 s of "long".
+tlc_test(
+    name = "merge_liveness_large_test",
+    resources = "small",
+    size = "medium",
+    timeout = "moderate",
+    config = "MC_merge_liveness_large.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+# ReaddirReplies under HungSpec, a create's syscall that may never come
+# (premise_readdir_replies' bounds, which option (a) fails): 18,233
+# states, depth 35, 32 s.
+tlc_test(
+    name = "merge_hung_test",
+    resources = "small",
+    size = "medium",
+    timeout = "moderate",
+    config = "MC_merge_hung.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+# MutationReplies fails under weak fairness: a stream of readdirs takes
+# the daemon's thread once a cycle and an unlink's phase 3 starves:
+# 20,835 states, 1 min 09 s, at the violation.
+tlc_test(
+    name = "limitation_merge_weak_fairness_test",
+    resources = "small",
+    size = "medium",
+    timeout = "moderate",
+    config = "limitations/merge_weak_fairness.cfg",
+    expect_violation = "Temporal properties were violated",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
 # rename_fail_liveness_test: RenameReplies with creates, so that a rename's
 # renameat2 can fail with EEXIST (the mutation run, P6-S1): 121,215
 # distinct states, 44 s alone (2026-11-01).
