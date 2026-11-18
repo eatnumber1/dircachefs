@@ -23,6 +23,8 @@ ROOT = {}
 
 
 class GplLinkTest(unittest.TestCase):
+    # A failed ledger comparison lists every row to add or remove.
+    maxDiff = None
 
     def setUp(self):
         with open(ARGS["table"], encoding="utf-8") as f:

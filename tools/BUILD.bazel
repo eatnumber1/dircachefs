@@ -391,7 +391,10 @@ py_test(
 # The declaration table of tools/gpl_link_test.py: every external repository
 # or target declares the licence of the code it carries (docs/licenses.md is
 # what the ids are read as).
-exports_files(["licenses.json"])
+exports_files([
+    "licenses.json",
+    "licenses_violations.txt",
+])
 
 py_library(
     name = "gpl_link_lib",
@@ -445,11 +448,37 @@ _TEST_FIRST_TOOL_LINK_DEPS = [
     "@absl//absl/strings:str_format",
 ]
 
-_SHIPPED_LINK_INPUTS_EXPR = " + ".join([
-    " + ".join(["deps(%s)" % dep for dep in _TEST_FIRST_TOOL_LINK_DEPS])
+# BUILD files cannot define functions, so the per-binary expression is
+# the one comprehension below and the union is its join.
+_LINK_INPUTS_EXPR = {
+    b: " + ".join(["deps(%s)" % dep for dep in _TEST_FIRST_TOOL_LINK_DEPS])
     if b == "//tools:test_first_tool" else "deps(%s)" % b
     for b in SHIPPED_BINARIES
-])
+}
+
+_SHIPPED_LINK_INPUTS_EXPR = " + ".join(_LINK_INPUTS_EXPR.values())
+
+# The same walk, one genquery per shipped binary, so that the ledger of
+# static GPL and LGPL linking (licenses_violations.txt) says which binary
+# links which library.
+_PER_BINARY_INPUTS = {
+    b: "link_inputs_" + b.replace("//", "").replace("/", "_").replace(":", "_")
+    for b in SHIPPED_BINARIES
+}
+
+[
+    genquery(
+        name = _PER_BINARY_INPUTS[b],
+        expression = expression,
+        opts = [
+            "--output=label",
+            "--noimplicit_deps",
+            "--consistent_labels",
+        ],
+        scope = _TEST_FIRST_TOOL_LINK_DEPS if b == "//tools:test_first_tool" else [b],
+    )
+    for b, expression in _LINK_INPUTS_EXPR.items()
+]
 
 genquery(
     name = "shipped_link_inputs",
@@ -477,12 +506,17 @@ py_test(
         "labels=$(location //tools:shipped_link_inputs)",
         "build_binaries=" + ",".join(SHIPPED_BINARIES),
         "anchor=$(location //:MODULE.bazel)",
+        "ledger=$(location //tools:licenses_violations.txt)",
+    ] + [
+        "inputs=%s|$(location :%s)" % (b, name)
+        for b, name in _PER_BINARY_INPUTS.items()
     ],
     data = [
         "//tools:licenses.json",
+        "//tools:licenses_violations.txt",
         "//tools:shipped_link_inputs",
         "//:MODULE.bazel",
-    ],
+    ] + [":" + name for name in _PER_BINARY_INPUTS.values()],
     deps = [":gpl_link_lib"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     tags = ["external"],

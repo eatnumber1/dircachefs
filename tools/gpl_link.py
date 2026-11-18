@@ -10,6 +10,10 @@ names the target or file itself, not a longer name that begins with it
 that matches no prefix is undeclared and a failure. The allowed ids are the
 permissive licences plus LGPL-2.1 and the kernel UAPI id GPL-2.0 WITH
 Linux-syscall-note; every other GPL and AGPL id is forbidden in a link input.
+The ledger (tools/licenses_violations.txt) is the exception russ ruled on
+2026-11-18: GPL and LGPL code linked statically into a shipped binary is a
+violation that is listed, not failed; an unlisted one fails and a listed one
+that no longer occurs fails (violations, parse_ledger, compare_ledger).
 The shipped binaries are the
 cc_binary rules that are not testonly, found by a walk of the BUILD files
 (find_shipped_binaries); //tools:gpl_link_test checks them against the
@@ -108,11 +112,45 @@ def classify(spdx):
     return "unknown"
 
 
-def walk(labels, decl, exempt):
+def linkage_kind(spdx):
+    """'gpl' or 'lgpl' for an id whose static linking is a ledger entry
+    (russ, 2026-11-18: "GPL and LGPL static linking violations"), else
+    None. The kernel UAPI id is allowed, and AGPL is not named by the
+    ruling: it stays a failure."""
+    if spdx == "GPL-2.0 WITH Linux-syscall-note" or spdx.startswith("AGPL"):
+        return None
+    if spdx.startswith("LGPL"):
+        return "lgpl"
+    if spdx.startswith("GPL"):
+        return "gpl"
+    return None
+
+
+def library_of(label):
+    """The library a label belongs to: its repository (@@libfuse+), or the
+    package of a first-party label."""
+    return canonical(label).split("//", 1)[0] or "@@"
+
+
+def violations(binary, labels, decl, exempt):
+    """The set of (binary, library, spdx) of the GPL and LGPL code the link
+    inputs of one shipped binary carry. With --dynamic_mode=off (.bazelrc)
+    every cc_library of the walk is linked statically, so each is a
+    violation."""
+    found = set()
+    for label in set(labels):
+        status, value = resolve(label, decl, exempt)
+        if status == "declared" and linkage_kind(value):
+            found.add((canonical(binary), library_of(label), value))
+    return found
+
+
+def walk(labels, decl, exempt, ledgered=False):
     """The problem lines of a set of link-input labels: an empty list when
     clean. An undeclared label is a failure (declare it); a forbidden id is
-    a failure (the GPL-no-linking rule); an unknown id is a failure (allow
-    it or forbid it on purpose)."""
+    a failure (the GPL-no-linking rule) unless ledgered is set and the id is
+    one the ledger takes (GPL, not AGPL: violations finds those); an unknown
+    id is a failure (allow it or forbid it on purpose)."""
     problems = []
     for label in sorted(set(labels)):
         status, value = resolve(label, decl, exempt)
@@ -122,6 +160,8 @@ def walk(labels, decl, exempt):
                 "(declare it)" % label)
         elif status == "declared":
             verdict = classify(value)
+            if verdict == "forbidden" and ledgered and linkage_kind(value):
+                continue
             if verdict == "forbidden":
                 problems.append(
                     "%s: %s is linked: GPL and AGPL code is never linked "
@@ -140,16 +180,27 @@ def _cc_binary_rules(text):
     of its own `)` (buildifier's layout, which the buildozer gate keeps), so
     a name or a testonly in a comment or a string does not count; testonly
     is True when the body sets testonly to True or 1."""
+    return [(name, testonly) for name, testonly, _ in _cc_binary_bodies(text)]
+
+
+def _cc_binary_bodies(text):
+    """The (name, testonly, static) triples of _cc_binary_rules; static is
+    True when a line of the body asks for the fully_static_link feature or
+    the -static link option, which takes the sysroot's libc.a (the default
+    is a dynamic libc)."""
     rules = []
+    static = False
     name = None
     testonly = False
     in_rule = False
     for line in text.splitlines():
         if in_rule:
             if line == ")":
-                rules.append((name, testonly))
+                rules.append((name, testonly, static))
                 in_rule = False
                 continue
+            if '"fully_static_link"' in line or '"-static"' in line:
+                static = True
             match = re.match(r'\s+name = "([^"]+)",\s*$', line)
             if match:
                 name = match.group(1)
@@ -159,16 +210,11 @@ def _cc_binary_rules(text):
             in_rule = True
             name = None
             testonly = False
+            static = False
     return rules
 
 
-def find_shipped_binaries(root):
-    """The labels of the cc_binary rules that are not testonly, walking the
-    BUILD files of the tree (the shipped binaries, F419): //tools:gpl_link_test
-    checks them against the SHIPPED_BINARIES list of tools/BUILD.bazel, so a
-    new shipped binary is walked without an edit to the list going unnoticed.
-    bazel-* and dot directories are skipped, as Bazel's own package discovery
-    does (build outputs and non-packages, not source)."""
+def _shipped(root, want_static):
     shipped = []
     for dirpath, dirnames, names in os.walk(root):
         dirnames[:] = [
@@ -183,11 +229,29 @@ def find_shipped_binaries(root):
             package = os.path.relpath(dirpath, root).replace(os.sep, "/")
             if package == ".":
                 package = ""
-            for rule_name, testonly in _cc_binary_rules(text):
-                if not testonly:
+            for rule_name, testonly, static in _cc_binary_bodies(text):
+                if not testonly and (static or not want_static):
                     shipped.append(
                         canonical("//%s:%s" % (package, rule_name)))
     return sorted(shipped)
+
+
+def find_static_binaries(root):
+    """The shipped binaries that link fully statically (find_shipped_binaries
+    narrowed to a rule that asks for fully_static_link or -static): each
+    carries glibc's libc.a, a sysroot input no label names, so the ledger
+    rows of glibc are kept current from this list."""
+    return _shipped(root, True)
+
+
+def find_shipped_binaries(root):
+    """The labels of the cc_binary rules that are not testonly, walking the
+    BUILD files of the tree (the shipped binaries, F419): //tools:gpl_link_test
+    checks them against the SHIPPED_BINARIES list of tools/BUILD.bazel, so a
+    new shipped binary is walked without an edit to the list going unnoticed.
+    bazel-* and dot directories are skipped, as Bazel's own package discovery
+    does (build outputs and non-packages, not source)."""
+    return _shipped(root, False)
 
 
 def compare_binaries(build_labels, walked_labels):
@@ -207,4 +271,71 @@ def compare_binaries(build_labels, walked_labels):
         problems.append(
             "%s: in SHIPPED_BINARIES but no longer a cc_binary that is not "
             "testonly (remove it)" % label)
+    return "\n".join(problems)
+
+
+# The libraries the ledger lists although no label names them, each with
+# its id: sysroot inputs of a static link. glibc is the only one kept
+# current (compare_ledger), from the link mode of the binary's rule.
+OUTSIDE_LIBRARIES = {"glibc": "LGPL-2.1-or-later"}
+
+_LEDGER_WALKS = ("label", "outside")
+
+
+def parse_ledger(text):
+    """(entries, problems) of the ledger file (tools/licenses_violations.txt):
+    one row per line, `binary | library | licence | walk | closed by |
+    reason`; blank lines and # comments are skipped. walk is `label` (found
+    by the link-input walk) or `outside` (a sysroot input no label names).
+    closed by is the F number of the row that removes the violation."""
+    entries = []
+    problems = []
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        fields = [f.strip() for f in line.split(" | ")]
+        where = "ledger line %d" % number
+        if len(fields) != 6 or not all(fields):
+            problems.append(
+                "%s: want `binary | library | licence | walk | closed by | "
+                "reason`, got %r" % (where, line))
+        elif fields[3] not in _LEDGER_WALKS:
+            problems.append(
+                "%s: walk is %r, want label or outside" % (where, fields[3]))
+        elif not re.fullmatch(r"F[0-9]+", fields[4]):
+            problems.append(
+                "%s: closed by is %r, want the F number of an open row"
+                % (where, fields[4]))
+        elif fields[3] == "outside" and fields[1] not in OUTSIDE_LIBRARIES:
+            problems.append(
+                "%s: %r is outside the label walk and no check keeps it "
+                "current (only %s)"
+                % (where, fields[1], ", ".join(sorted(OUTSIDE_LIBRARIES))))
+        else:
+            entries.append(tuple(fields))
+    return entries, problems
+
+
+def compare_ledger(entries, found, static_binaries):
+    """The lines that say the ledger and the build disagree: an empty string
+    when they agree. found is the (binary, library, spdx) set of
+    violations over the shipped binaries; static_binaries are the shipped
+    binaries linked fully statically (find_static_binaries), each of which
+    carries glibc. A violation without a row fails (add it to the ledger);
+    a row without a violation fails (remove it): the list only shrinks
+    unless a violation is added on purpose."""
+    expected = set(found)
+    for binary in static_binaries:
+        for library, spdx in OUTSIDE_LIBRARIES.items():
+            expected.add((canonical(binary), library, spdx))
+    listed = {(canonical(entry[0]),) + entry[1:3] for entry in entries}
+    problems = []
+    for key in sorted(expected - listed):
+        problems.append(
+            "%s: %s (%s) is linked statically and is not in the ledger "
+            "tools/licenses_violations.txt (add it to the ledger)" % key)
+    for key in sorted(listed - expected):
+        problems.append(
+            "%s: %s (%s) is in the ledger tools/licenses_violations.txt "
+            "but no longer occurs (remove it)" % key)
     return "\n".join(problems)

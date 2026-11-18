@@ -1,0 +1,40 @@
+# The ledger of GPL and LGPL static-linking violations in the shipped
+# binaries (docs/rules/licenses/gpl-no-linking.md).
+#
+# russ, 2026-11-18: "Ignore GPL and LGPL static linking violations for now,
+# but keep a ledger of them. We will need to address them later."
+#
+# Kept current by //tools:gpl_link_test (tools/gpl_link.py, compare_ledger):
+# a violation with no row fails (add it to the ledger), and a row whose
+# violation no longer occurs fails (remove it). The list only shrinks, unless
+# a violation is added on purpose.
+#
+# FORMAT, one row per (binary, library, licence):
+#   binary | library | licence | walk | closed by | reason
+# binary: the shipped cc_binary (SHIPPED_BINARIES of tools/BUILD.bazel).
+# library: the repository of the label (@@libfuse+), or glibc.
+# licence: the SPDX id tools/licenses.json declares (glibc: the one
+#   docs/licenses.md reads).
+# walk: label (found by walking the binary's link inputs, with
+#   --dynamic_mode=off linking every cc_library statically) or outside
+#   (a sysroot input no label names).
+# closed by: an open row of docs/plan/followups/ whose work removes the row.
+# reason: one line, why it is a violation.
+#
+# glibc rows are `outside`: no Bazel label names the sysroot's libc.a, so the
+# label walk cannot see it. They are kept current from the link mode of the
+# binary's rule: every shipped cc_binary that asks for fully_static_link or
+# -static needs one (find_static_binaries). No other sysroot library is kept
+# current: a runtime or toolchain library with a GPL or LGPL id would not be
+# seen by either check.
+
+//dcfs:main | @@libfuse+ | LGPL-2.1-only | label | F437 | libfuse lib/ is linked statically (dynamic_mode=off); F437 owns the policy and the removal
+//dcfs:main | @@numactl+ | LGPL-2.1-only | label | F437 | libnuma (libfuse's dependency) is linked statically (dynamic_mode=off); F437 owns the policy and the removal
+//dcfs:main_static | @@libfuse+ | LGPL-2.1-only | label | F437 | libfuse lib/ is linked statically (dynamic_mode=off and a fully static link); F437 owns the policy and the removal
+//dcfs:main_static | @@numactl+ | LGPL-2.1-only | label | F437 | libnuma (libfuse's dependency) is linked statically (dynamic_mode=off and a fully static link); F437 owns the policy and the removal
+//dcfs:main_static | glibc | LGPL-2.1-or-later | outside | F438 | fully_static_link takes the sysroot's libc.a (glibc 2.41); F438 replaces the libc of the static build or russ decides
+//test/qemu:pressure_probe | glibc | LGPL-2.1-or-later | outside | F438 | fully_static_link takes the sysroot's libc.a (glibc 2.41); F438 settles the static libc
+//tools/agents:lane_sandbox_launcher_static | glibc | LGPL-2.1-or-later | outside | F438 | fully_static_link takes the sysroot's libc.a (glibc 2.41); F438 settles the static libc
+//tools/agents:spool_runner_main | glibc | LGPL-2.1-or-later | outside | F438 | fully_static_link takes the sysroot's libc.a (glibc 2.41); F438 settles the static libc
+//tools/kernel_bugs/btrfs_failed_inode_read:handle_helper | glibc | LGPL-2.1-or-later | outside | F438 | fully_static_link takes the sysroot's libc.a (glibc 2.41); F438 settles the static libc
+//tools/kernel_bugs/ext4_casefold_tune:casefold_helper | glibc | LGPL-2.1-or-later | outside | F438 | fully_static_link takes the sysroot's libc.a (glibc 2.41); F438 settles the static libc
