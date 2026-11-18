@@ -8,7 +8,8 @@ declared per target or per file. A prefix that ends in a name character
 names the target or file itself, not a longer name that begins with it
 (_prefix_matches), so a permissive prefix cannot mask a GPL file. A label
 that matches no prefix is undeclared and a failure. The allowed ids are the
-permissive licences plus LGPL-2.1 and the kernel UAPI id GPL-2.0 WITH
+permissive licences, the LGPL ids of ALLOWED (LGPL-2.0-only, LGPL-2.1-only
+and LGPL-2.1-or-later) and the kernel UAPI id GPL-2.0 WITH
 Linux-syscall-note; every other GPL and AGPL id is forbidden in a link input.
 The ledger (tools/licenses_violations.txt) is the exception russ ruled on
 2026-11-18: GPL and LGPL code linked statically into a shipped binary is a
@@ -290,6 +291,7 @@ def parse_ledger(text):
     closed by is the F number of the row that removes the violation."""
     entries = []
     problems = []
+    seen = set()
     for number, line in enumerate(text.splitlines(), 1):
         if not line.strip() or line.startswith("#"):
             continue
@@ -304,14 +306,23 @@ def parse_ledger(text):
                 "%s: walk is %r, want label or outside" % (where, fields[3]))
         elif not re.fullmatch(r"F[0-9]+", fields[4]):
             problems.append(
-                "%s: closed by is %r, want the F number of an open row"
-                % (where, fields[4]))
+                "%s: closed by is %r, want the F number of the row that "
+                "removes it" % (where, fields[4]))
         elif fields[3] == "outside" and fields[1] not in OUTSIDE_LIBRARIES:
             problems.append(
                 "%s: %r is outside the label walk and no check keeps it "
                 "current (only %s)"
                 % (where, fields[1], ", ".join(sorted(OUTSIDE_LIBRARIES))))
+        elif fields[3] == "label" and fields[1] in OUTSIDE_LIBRARIES:
+            problems.append(
+                "%s: %s is a sysroot input no label names, so its walk is "
+                "outside, not label" % (where, fields[1]))
+        elif tuple(fields[:3]) in seen:
+            problems.append(
+                "%s: (binary, library, licence) %s is listed twice"
+                % (where, " | ".join(fields[:3])))
         else:
+            seen.add(tuple(fields[:3]))
             entries.append(tuple(fields))
     return entries, problems
 
