@@ -7,7 +7,8 @@ deps() of every cc_binary that is not testonly, a conservative superset of
 the link inputs) against tools/licenses.json: every label must declare a
 licence (the longest matching prefix wins) and no declared AGPL id, and no
 GPL id the ledger does not list, may be linked (GPL-2.0 WITH
-Linux-syscall-note, the kernel UAPI headers, is the only allowed GPL id).
+Linux-syscall-note, the kernel UAPI headers, is the only GPL id that
+needs no ledger row).
 The ledger walk reads each binary's own link inputs (one genquery per
 shipped binary), parse_ledger checks tools/licenses_violations.txt rows and
 compare_ledger checks them against the walk both ways: a violation with no

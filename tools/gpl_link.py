@@ -29,8 +29,9 @@ import os
 import re
 
 # The ids the walk accepts in a link input. GPL-2.0 WITH Linux-syscall-note
-# is the kernel UAPI headers (docs/licenses.md): the only GPL id that is
-# allowed, because the syscall note is what makes including them fine.
+# is the kernel UAPI headers (docs/licenses.md): the only GPL id that
+# needs no ledger row, because the syscall note is what makes including
+# them fine.
 # blessing is public domain, as docs/licenses.md reads SQLite.
 # LGPL-2.0-only is libfuse's test/test_signals.c, whose header grants "GNU
 # LGPLv2" (docs/licenses.md): linkable like the rest of the LGPL set.
