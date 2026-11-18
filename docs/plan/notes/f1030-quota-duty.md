@@ -581,8 +581,10 @@ So the consumers' assumptions are, in turn:
   refusal's reason.
 
 Changing `foreman_inbox.tla` and `foreman.tla` to the stated premise is
-their stewards' work (F1033's 2.2 names the owners); this model is where
-the premise is checked.
+their stewards' work (F1033's note,
+`docs/plan/notes/formal-composition-sweep-2026-11-17.md`, section
+"Admission's guarantee to its consumers (assume-guarantee)", names the
+owners); this model is where the premise is checked.
 
 ### (3) What the outage path's dropped holds weaken
 
