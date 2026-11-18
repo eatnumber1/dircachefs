@@ -128,6 +128,21 @@ use it as design guidance rather than firm rules."
   `FS_IOC_SHUTDOWN` definition in `tools/testutil.c`, because the pinned
   sysroot's `<linux/fs.h>` (6.12) predates it; it goes when the pin is
   raised.
+
+  Another exception, a lasting one, is a value the kernel keeps to itself
+  (Main's ruling, 2026-11-18, row F1092, under `principle-settles-question.md`:
+  the remedy above, raise the pin, cannot supply a value no pin ships). It is a
+  value the kernel defines only outside its UAPI (in no header under
+  `include/uapi/` of the tested kernel or a later one) and that no userspace
+  library's -dev package installs (kernel build trees such as Debian's
+  `linux-headers-*` do not count; xfslibs-dev's `<xfs/xfs_fs.h>` does, so use
+  it), such as the `FILEID_*` handle types of the kernel's exportfs header and
+  btrfs's `BTRFS_FID` sizes. Such a value may be defined once, cited where it is
+  defined by kernel version and `path:symbol`, and checked by a guest test
+  against the running kernel: `name_to_handle_at(2)` returns that `handle_type`
+  and a `handle_bytes` equal to the size in bytes. A value no guest test can
+  observe is not such a value. A value the UAPI headers of the tested kernel or
+  a later one ship is never such a value: the first paragraph applies.
 - **Kernel headers match the tested kernel.** If our kernel headers are out of
   date, then we need to upgrade them. We should be using the kernel headers for
   the kernel version we test against. The toolchain sysroot's kernel UAPI
