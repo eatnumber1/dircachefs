@@ -504,11 +504,12 @@ def _finish(pending, started, log):
     """
     unit, out, tree = pending["unit"], pending["out"], pending["tree"]
     shutil.rmtree(tree, ignore_errors=True)
-    # Written only now: its patch line says whether the unit is seeded.
+    # Written only now: its patch line says whether the unit is seeded. A
+    # chain resumed from an older driver's state has no "rules" key.
     with open(os.path.join(out, "snapshot.txt"), "w", encoding="utf-8") as f:
         f.write(f"base\t{pending['base']}\ntip\t{pending['tip']}\n"
                 f"patch\t{pending['patch']}\n"
-                f"rules\t{pending['rules']}\n"
+                f"rules\t{pending.get('rules', '')}\n"
                 f"snapshot\t{pending['snapshot']}\n")
     if not started:
         kept = _set_aside(out, "launch-fail")
