@@ -40,7 +40,7 @@ The clerk is `dcfs-mechanical` at effort low
    ([`rule-merge-procedure`](/docs/rules/process/merge-procedure.md)).
 4. No tool leaves a row in the main checkout: the dispatch ledger is in the
    dashboard directory and review findings are committed on the step's
-   branch. A `docs/plan/review-findings.tsv` change in `git status` is a
+   branch. A change under `docs/plan/review-findings/` in `git status` is a
    stray; report it, do not commit it.
 5. Run `bazel test //tools:repo_shape_test`; it fails on a rule with no index
    entry, an index entry whose marker is gone, and a dead link in a skill.
