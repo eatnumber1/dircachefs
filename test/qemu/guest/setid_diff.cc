@@ -446,9 +446,10 @@ absl::Status SetFileCapability(std::string_view path) {
 }
 
 // The cells credentials.sh's case table pinned, by every axis of a case,
-// with the check name each logs; file_uid is nullopt except where a pinned
-// cell's file belongs to someone other than its caller's default. The table
-// now holds every operation the registry runs.
+// with the check name each logs (the shell's name stays: the plan and the
+// docs cite it, and a rename would lose the trail); file_uid is nullopt
+// except where a pinned cell's file belongs to someone other than its
+// caller's default. The table now holds every operation the registry runs.
 struct PortedCase {
   // A constructor, so the table below reads as one row per line of axes.
   constexpr PortedCase(CallerKind caller_in, OpKind op_in, mode_t mode_in,
@@ -605,9 +606,10 @@ constexpr PortedCase kPorted[] = {
     // security.capability from anyone's file, checked for a non-owner's write
     // of a plain 0666 one, root's of the same and root's of a 04666 one. The
     // block wrote each file once more after its final chmod and then set the
-    // capability, so these cells do (kWriteBeforeCapability): that write
-    // leaves S_NOSEC on the inode, and setting the capability must clear it
-    // for the caller's write to remove the capability.
+    // capability, so these cells do (kWriteBeforeCapability). For the first
+    // two that write leaves S_NOSEC on the inode, which setting the
+    // capability must clear; the 04666 file is never marked (is_sxid), and
+    // takes the write because the block did.
     {CallerKind::kOther, OpKind::kWrite, kNoSetidMode, HeldKind::kNone, true,
      SetupKind::kWriteBeforeCapability, std::nullopt, "cap-other-write"},
     {CallerKind::kRoot, OpKind::kWrite, kNoSetidMode, HeldKind::kNone, true,
@@ -1039,9 +1041,8 @@ void Report(const std::vector<std::string> &names, const Answers &answers) {
 // Runs the case's operation on one side, as its caller, with the root steps
 // its axes ask for done first, in this order: the kChmodWhileHeld setup (the
 // writable hold, then the chmod), the kWriteBeforeCapability write, the
-// capability, then the hold the
-// operation runs beside. The steps are the parent's (root's), the caller's
-// operation the child's.
+// capability, then the hold the operation runs beside. The steps are the
+// parent's (root's), the caller's operation the child's.
 absl::StatusOr<std::string> RunOpOnSide(const CaseSpec &c, const Sides &sides) {
   std::optional<FileDescriptor> hold;
   if (c.setup == SetupKind::kChmodWhileHeld) {

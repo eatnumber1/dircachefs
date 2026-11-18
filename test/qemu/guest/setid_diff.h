@@ -107,11 +107,13 @@ enum class SetupKind {
   // so its held is always kWrite.
   kChmodWhileHeld,
   // Root writes the file after its mode is set and before security.capability
-  // is: that write finds nothing to remove and a killpriv_v2 FUSE client
-  // marks the inode S_NOSEC (fs/fuse/inode.c:1367, process_init_reply, Linux
-  // v7.3-rc7), so setting the capability must clear it for the next write to
-  // remove it. A reply with attributes clears S_NOSEC (fs/fuse/inode.c:301,
-  // fuse_change_attributes_common), so only these cells reach the flag set.
+  // is. With killpriv_v2 the superblock is SB_NOSEC (fs/fuse/inode.c:1367) and
+  // a write that finds nothing to remove marks a file with no setuid or setgid
+  // bit S_NOSEC (fs/inode.c:2393, file_remove_privs_flags; include/linux/
+  // fs.h:3595, inode_has_no_xattr; Linux v7.3-rc7). Setting a security.*
+  // xattr clears it (fs/xattr.c:255, __vfs_setxattr_noperm), and the next
+  // write must still remove the capability. Only a case with no setid bit
+  // reaches the capability with the flag set.
   kWriteBeforeCapability,
 };
 
@@ -182,12 +184,12 @@ struct Divergence {
   std::string_view approval;
 };
 
-// The table's rows for the operations this build runs. They come from the
-// selector source, which carries the rows of its own operation alone: its
-// cases are the only names those patterns can match, so a build that runs
-// another operation would hold rows no case of its can exercise.
+// The selector source's rows, which carry the rows of its own operation
+// alone: its cases are the only names those patterns can match, so a build
+// that runs another operation would hold rows no case of its can exercise.
 std::span<const Divergence> OperationDivergences();
 
+// The table's rows for the operations this build runs.
 const std::vector<Divergence> &Divergences();
 
 // Whether `name` matches `pattern` (a glob with * and ?).
