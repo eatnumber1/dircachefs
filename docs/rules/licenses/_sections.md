@@ -376,8 +376,10 @@ libssl3, libtasn1-6, perl-base, perl-modules-5.36, perl). Their licences are
 
 ## What is redistributed
 
-- **The repository** is public (GitHub reports `isPrivate: false`, licence
-  MIT). It holds our files, the patches in `third_party/*/`, build overlays
+- **The repository** is private (russ, 2026-11-18, Main message 634: "The
+  repo was once public, a much earlier version. I'm not concerned. If someone
+  has that code, they have a license to it and that's ok. The repo has been
+  private for a while."). It holds our files, the patches in `third_party/*/`, build overlays
   and lock files; no third-party source. Its history holds removed patches
   to GPL and LGPL code (`third_party/libfuse/0001-attr-generation.patch`,
   `third_party/qemu/0001-add-dcfs-device-config.patch`, the ubdsrv patches of
