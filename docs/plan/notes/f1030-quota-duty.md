@@ -568,10 +568,13 @@ so far leaves no room for its envelope under the pool's limit; under
 fairness of time, readings, the end and aging of turns and the sweep's
 retries, and with no assumption about pacing, the ramp, planned work or
 the chain holds. Nothing else: the ordinary path's `FitTurnAdmitted`
-fails (`witness_ordinary`), since a chain hold or a target under the
-limit can refuse a turn that fits the spend for the rest of the window;
-and a reading that releases no charge (no completed turn's lag has
-passed) leaves even a duty's turn refused (`witness_one_reading`).
+fails (`witness_ordinary`,
+`formal/MC_admission_combined_witness_ordinary.cfg`), since a chain
+hold or a target under the limit can refuse a turn that fits the spend
+for the rest of the window; and a reading that releases no charge (no
+completed turn's lag has passed) leaves even a duty's turn refused
+(`witness_one_reading`,
+`formal/MC_admission_combined_witness_one_reading.cfg`).
 
 So the consumers' assumptions are, in turn:
 
@@ -612,7 +615,8 @@ The outage path drops the chain holds and displacement
 `tools/agents/admission.py:admit`'s outage branch skips
 `tools/agents/admission.py:priority_refusal`), and the design keeps that
 for every exempt claim. `HeldRoomTakenOnlyByExempt` holds: an ordinary
-turn never takes held room alone. `witness_held` shows an exempt turn
+turn never takes held room alone. `witness_held`
+(`formal/MC_admission_combined_witness_held.cfg`) shows an exempt turn
 does. So these guarantees hold except against exempt work:
 
 - `formal/admission_chain_reference.tla:ChainConservation` and
@@ -626,15 +630,16 @@ most one envelope per event from outside the exempt turns
 outage claim as it is, unbounded while the row is open (that model's
 `twice` variant).
 
-`witness_double` is a finding of the combination, not of F1030: the
-ordinary path fits the chain holds
-(`tools/agents/admission.py:_headroom_decision`) and the preferred work
-(`tools/agents/admission_policy.py:scarcity_refusal`, whose room is the
-ceiling less the meter and the held charges) each alone, never together,
-so an ordinary turn can be admitted into room the two keep between them.
-Whether that is a bug depends on whether the queued preferred work and a
-chain's dependent jobs can be the same jobs (then it is double counting,
-and harmless); I did not check. Finding for Erlang to file.
+`witness_double` (`formal/MC_admission_combined_witness_double.cfg`) is
+a finding of the combination, not of F1030: the ordinary path fits the
+chain holds (`tools/agents/admission.py:_headroom_decision`) and the
+preferred work (`tools/agents/admission_policy.py:scarcity_refusal`,
+whose room is the ceiling less the meter and the held charges) each
+alone, never together, so an ordinary turn can be admitted into room the
+two keep between them. Whether that is a bug depends on whether the
+queued preferred work and a chain's dependent jobs can be the same jobs
+(then it is double counting, and harmless); I did not check. Finding for
+Erlang to file.
 
 ## Main 589: one claim model for the four ways past the burn controls
 
@@ -659,9 +664,9 @@ Today four ad-hoc ways let work past the burn controls:
   skips pacing (`tools/agents/admission.py:pace_refusal`), not the
   ceiling. It also lifts a provider's `@non-deciding` mark
   (`tools/agents/admission.py:mark_refusal`), which is not a burn control.
-- **Hand moves between classes** (F888): the class orders the sweep, is a
-  fallback priority in the displacement witness, and gates the deciding
-  pace skip. Erlang is back in `class3` now
+- **Hand moves between classes** (F888): the class orders the sweep, is
+  a fallback priority in the displacement witness, and gates the
+  deciding pace skip. Erlang is back in class 3 now
   (`tools/agents/config/priority_classes.toml:class3`).
 - **The duty exemption** (this row).
 

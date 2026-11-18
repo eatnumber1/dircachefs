@@ -56,8 +56,9 @@ PoolTarget ==
 (* window gone.                                                           *)
 PaceLine == (Target * tick) \div Ticks
 (* tools/agents/admission.py:pace_refusal paces only a chained pool,      *)
-(* outside the ramp, while pace_week_pools is on, and not a deciding turn *)
-(* (class 1).                                                             *)
+(* outside the ramp, while                                                *)
+(* tools/agents/config/admission.toml:pace_week_pools is on, and not a    *)
+(* deciding turn (class 1).                                               *)
 Paced(k) == PacingOn /\ Chained /\ ~InRamp /\ k # "deciding"
 Running == {c \in Coordinators : phase[c] = "running"}
 ConcOK(ex) == Cardinality(Running) < Conc \/ (ex /\ Variant = "unlimited")
