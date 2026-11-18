@@ -1144,6 +1144,9 @@ SPDX_ID_RE = re.compile(r"SPDX-License-Identifier:\s*(\S+)")
 SPDX_ALLOWED_LIST = ("tools", "licenses_allowed.txt")
 THIRD_PARTY_LIST = ("tools", "third_party_files.txt")
 COPYLEFT = ("GPL-", "LGPL-")
+# The licence of the code russ owns (russ, 2026-11-18); every other id is
+# copied code, listed in tools/third_party_files.txt.
+OURS_SPDX = "PolyForm-Noncommercial-1.0.0"
 
 
 def spdx_wanted(path):
@@ -1224,9 +1227,10 @@ def unmodified_copies(root):
 
 def spdx_licenses(root, tracked=None):
     """Every file we wrote has an SPDX header whose licence is allowed, and
-    a licence other than MIT is listed in tools/third_party_files.txt with
-    the same licence; a GPL or LGPL one only with role test-only. The
-    unmodified copies of tools/carried_copies.txt carry their upstream's
+    a licence other than PolyForm-Noncommercial-1.0.0 (OURS_SPDX; MIT
+    included) is listed in tools/third_party_files.txt with the same
+    licence; a GPL or LGPL one only with role test-only. The unmodified
+    copies of tools/carried_copies.txt carry their upstream's
     header, if any, and are skipped. `tracked` is git's list (`git ls-files
     -co --exclude-standard`) unless given."""
     if tracked is None:
@@ -1259,7 +1263,7 @@ def spdx_licenses(root, tracked=None):
                 "the header",
                 SPDX_FILE))
             continue
-        if licence == "MIT":
+        if licence == OURS_SPDX:
             continue
         if path not in listed:
             problems.append(problem(

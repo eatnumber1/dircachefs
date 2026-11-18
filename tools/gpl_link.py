@@ -30,6 +30,7 @@ import re
 # LGPL-2.0-only is libfuse's test/test_signals.c, whose header grants "GNU
 # LGPLv2" (docs/licenses.md): linkable like the rest of the LGPL set.
 ALLOWED = frozenset((
+    "PolyForm-Noncommercial-1.0.0",
     "MIT",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",

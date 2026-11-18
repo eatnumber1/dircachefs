@@ -1,6 +1,7 @@
 # SPDX licence ids that a source file's header may name (docs/licenses.md,
 # step 7.8; tools/repo_shape.py, spdx_licenses). Format: id | reason.
-MIT | ours
+PolyForm-Noncommercial-1.0.0 | ours
+MIT | copied permissive code, listed in third_party_files.txt
 Apache-2.0 | copied permissive code, listed in third_party_files.txt
 BSD-2-Clause | copied permissive code, listed in third_party_files.txt
 BSD-3-Clause | copied permissive code, listed in third_party_files.txt
