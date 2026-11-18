@@ -56,28 +56,30 @@ and nothing that happens by the clock can create one.
 
 2. **A turn of a duty passes the burn controls of the pools the duty
    controls, and only those**: pacing
-   (`tools/agents/admission.py:pace_refusal`), the reserve-ramped ceiling
-   (`tools/agents/admission.py:pool_target`, which
+   (`tools/agents/admission.py:pace_refusal`), the reserve-ramped
+   ceiling (`tools/agents/admission.py:pool_target`, which
    `tools/agents/admission.py:budget_refusal` and
-   `tools/agents/admission.py:_headroom_decision` apply), displacement by
-   planned work (`tools/agents/admission.py:priority_refusal`, through
-   `tools/agents/admission_policy.py:scarcity_refusal`) and the chain
-   holds (`tools/agents/admission.py:_chain_holds`). On a pool the turn
-   draws but the duty does not control, every control applies.
+   `tools/agents/admission.py:_headroom_decision` apply), displacement
+   by planned work (`tools/agents/admission.py:priority_refusal`,
+   through `tools/agents/admission_policy.py:scarcity_refusal`) and the
+   chain holds (`tools/agents/admission.py:_chain_holds`). On a pool the
+   turn draws but the duty does not control, every control applies.
    Still refusing, everywhere: the concurrency limit
-   (`concurrency_refusal`), the screen rule (`screen_refusal`), the exempt
-   ceiling, `max(the pool's own limit (100% of its meter), pool_target)`,
-   the other jobs' reservations
-   (`reserved_decision`), marks, the API ledger and freshness. An
-   exemption only removes refusals; its ceiling is the pool's own limit,
-   never one below the ceiling the pool would apply without it.
+   (`tools/agents/admission.py:concurrency_refusal`), the screen rule
+   (`tools/agents/admission.py:screen_refusal`), the exempt ceiling,
+   the larger of the pool's own limit (100% of its meter) and
+   `tools/agents/admission.py:pool_target`, the other jobs'
+   reservations (`tools/agents/admission.py:reserved_decision`), marks,
+   the API ledger and freshness. An exemption only removes refusals; its ceiling
+   is the pool's own limit, never one below the ceiling the pool would
+   apply without it.
 
 3. **Only an event justifies an exemption.** Three kinds:
    - a message to the duty's owner, from outside the exempt turns: from
      Main, from russ, or from a turn that paid the burn controls;
    - the idle-pool event, which the deferred sweep already tells once per
      record and episode (`tools/agents/deferred_launch.py:idle_pools`,
-     its memory `IDLE_TOLD`);
+     its memory `tools/agents/deferred_launch.py:IDLE_TOLD`);
    - a meter crossing a line (a pace line, a ceiling, a reserve), once per
      pool, line and window. No producer exists yet: the dashboard's
      meter reading, the one approved timer
@@ -91,23 +93,24 @@ and nothing that happens by the clock can create one.
    other). A timer (a cron row, an agent's own wake, a periodic sweep)
    makes no event. `cron_install.py` already refuses a cron row that
    wakes a coordinator (`tools/agents/cron_install.py:COORDINATOR_WAKERS`,
-   `COORDINATOR_WAKER_SUBCOMMANDS`).
+   `tools/agents/cron_install.py:COORDINATOR_WAKER_SUBCOMMANDS`).
 
-4. **An event is consumed once, by the admission that cites it.** A claim
-   names the duty, the controls it may pass and the event's id: a
+4. **An event is consumed once, by the admission that cites it.** A
+   claim names the duty, the controls it may pass and the event's id: a
    message's inbox name (`tools/agents/foreman_session.py:queue`), an
    idle episode's (record, pool, episode), a crossing's (pool, line,
    reset). Admission records the id as consumed in the reservation
    ledger, under the same flock and in the same transaction as the
    reservation (`tools/agents/admission.py:_check` holds
-   `admission_reservations.transaction` for `reserved_decision`). A cited
-   id already consumed exempts nothing. A refusal consumes nothing, so the
-   deferred turn's next try (a new message, or the sweep's retry,
-   `tools/agents/dashboard_lanes.py:sweep_deferred`) is still exempt: the
-   sweep is a timer, but it only retries; it cannot add an exempt turn,
-   because the turn it retries cites the same event. A turn reads its
-   whole inbox (`tools/agents/foreman_session.py:batch`), so it consumes
-   every event waiting for it.
+   `admission_reservations.transaction` for
+   `tools/agents/admission.py:reserved_decision`). A cited id already
+   consumed exempts nothing. A refusal consumes nothing, so the deferred
+   turn's next try (a new message, or the sweep's retry,
+   `tools/agents/dashboard_lanes.py:sweep_deferred`) is still exempt:
+   the sweep is a timer, but it only retries; it cannot add an exempt
+   turn, because the turn it retries cites the same event. A turn reads
+   its whole inbox (`tools/agents/foreman_session.py:batch`), so it
+   consumes every event waiting for it.
 
 5. **A claim does not travel.** A turn's runs inherit its claims through
    `DCFS_WORK_CLAIMS` (`tools/agents/foreman_session.py:run_batch`;
@@ -339,29 +342,35 @@ spend is at most 4, so it is not listed: `ExemptWithinLimit` and
 
 One pool, the Claude week, whose limit is `Cap` (100%), and two
 coordinators with two turns each, an envelope of 2 and a spend of 1 (the
-release model's cell). Every turn carries one claim (Main 589's one claim
-model): `none`; `duty`, for the duty's owner `c1`; `outage`, while the
-row is open. The fourth kind, `deciding`, passes pacing only; no turn
-carries it, to keep each cell under the small class's 100,000 states
-(`third_party/tlaplus/tlc.bzl:TLC_CLASSES`), and `ExemptMonotone` checks
-its path as a predicate in every state. The ordinary path is
-`tools/agents/admission.py:admit` and `_headroom_decision` in order:
-`concurrency_refusal`, `screen_refusal`, `budget_refusal` against
-`pool_target`, `pace_refusal` against `pace_line`, `priority_refusal`
+release model's cell). Every turn carries one claim (Main 589's one
+claim model): `none`; `duty`, for the duty's owner `c1`; `outage`, while
+the row is open. The fourth kind, `deciding`, passes pacing only; no
+turn carries it, to keep each cell under the small class's 100,000
+states (`third_party/tlaplus/tlc.bzl:TLC_CLASSES`), and `ExemptMonotone`
+checks its path as a predicate in every state. The ordinary path is
+`tools/agents/admission.py:admit` and
+`tools/agents/admission.py:_headroom_decision` in order:
+`tools/agents/admission.py:concurrency_refusal`,
+`tools/agents/admission.py:screen_refusal`,
+`tools/agents/admission.py:budget_refusal` against
+`tools/agents/admission.py:pool_target`,
+`tools/agents/admission.py:pace_refusal` against
+`tools/agents/admission.py:pace_line`,
+`tools/agents/admission.py:priority_refusal`
 (`tools/agents/admission_policy.py:scarcity_refusal`, one preferred item
 that is committed when it fits the room) and the chain holds of
-`_chain_holds`. The exempt path (duty and outage, as the design makes
-them one) keeps concurrency, the screen rule and the meter plus the
-other turns' held charges, under `Max(Cap, PoolTarget)`: the pool's own
-limit, never below its target.
+`tools/agents/admission.py:_chain_holds`. The exempt path (duty and
+outage, as the design makes them one) keeps concurrency, the screen rule
+and the meter plus the other turns' held charges, under
+`Max(Cap, PoolTarget)`: the pool's own limit, never below its target.
 
 | Property | Says |
 |---|---|
 | `DutyAdmitted` | a duty's waiting turn with an event that fits the physical meter (a slot, no screen in the way, meter plus held charges plus its envelope under the limit) is not refused |
 | `ExemptMonotone` | in every reachable state, if the ordinary path (claim `none` or `deciding`) admits, the exempt path admits |
-| `ExemptCeilingNotBelowTarget` | the exempt ceiling is never below `pool_target`; true by the design's definition (`Max(Cap, PoolTarget)`), so it informs only because `outage100` breaks it |
+| `ExemptCeilingNotBelowTarget` | the exempt ceiling is never below `tools/agents/admission.py:pool_target`; true by the design's definition (`Max(Cap, PoolTarget)`), so it informs only because `outage100` breaks it |
 | `ExemptWithinLimit` | an admission enabled for an exempt claim stays under `Max(Cap, PoolTarget)`: the pool's own limit, or its target where that is higher |
-| `OrdinaryUnderTargetAndPace` | an admission enabled for an ordinary claim stays under `pool_target` and, where pacing applies to its claim, under the pace line |
+| `OrdinaryUnderTargetAndPace` | an admission enabled for an ordinary claim stays under `tools/agents/admission.py:pool_target` and, where pacing applies to its claim, under the pace line |
 | `DecidingLiftsPacingOnly` | wherever the ordinary path would admit a deciding claim, the target, the chain holds and the committed preferred work are met |
 | `OutageOnlyForItsRow` | an outage claim is carried only by a turn launched for its row (F1001; Main 629) |
 | `HeldRoomTakenOnlyByExempt` | no admission enabled for an ordinary claim takes room that a chain hold or planning's committed preferred work keeps (stated over the enabled admissions, since `Admit`'s guard is a state predicate) |
@@ -389,15 +398,15 @@ rule, no pacing). Each known bug puts one mistake back
 |---|---|---|
 | `before` | no duty exemption: admission as it is | `DutyAdmitted` |
 | `before_live` | the same, against the guarantee alone | `DutyEventuallyAdmitted` |
-| `outage100` | the exempt ceiling is `OUTAGE_CEILING` (100), under a target of 115 | `ExemptMonotone` |
+| `outage100` | the exempt ceiling is `tools/agents/admission.py:OUTAGE_CEILING` (100), under a target of 115 | `ExemptMonotone` |
 | `outage100_target` | the same, against the ceiling alone | `ExemptCeilingNotBelowTarget` |
 | `unheld` | the ordinary path skips the chain holds | `HeldRoomTakenOnlyByExempt` |
 | `unlimited` | the exemption passes concurrency | `ConcurrencySafe` |
 | `unscreened` | the exemption passes the screen rule | `ScreenSafe` |
 | `nolimit` | the exempt path drops its own ceiling | `ExemptWithinLimit` |
-| `unpaced` | the ordinary path skips `pace_refusal` | `OrdinaryUnderTargetAndPace` |
+| `unpaced` | the ordinary path skips `tools/agents/admission.py:pace_refusal` | `OrdinaryUnderTargetAndPace` |
 | `deciding_unheld` | a deciding claim skips the holds too | `DecidingLiftsPacingOnly` |
-| `unplanned` | the ordinary path skips `scarcity_refusal` | `HeldRoomTakenOnlyByExempt` |
+| `unplanned` | the ordinary path skips `tools/agents/admission_policy.py:scarcity_refusal` | `HeldRoomTakenOnlyByExempt` |
 | `outage_leak` | an outage claim reaches a turn not launched for its row | `OutageOnlyForItsRow` |
 
 Four witness cells (`MC_admission_combined_witness_*.cfg`) run the design
@@ -544,8 +553,9 @@ hold for the design and break for today's outage path under a target
 above the limit (`outage100`): with the Claude week's target at 115, an
 outage turn is refused where an ordinary turn of the same state would be
 admitted. That is the 100%-ceiling refusal of the incident in F1033's
-note, and why the design's ceiling is `Max(Cap, pool_target)`, not
-`OUTAGE_CEILING`.
+note, and why the design's ceiling is `Max(Cap, PoolTarget)`
+(`tools/agents/admission.py:pool_target`), not
+`tools/agents/admission.py:OUTAGE_CEILING`.
 
 ### (2) The contract with admission's consumers
 
@@ -596,10 +606,11 @@ owners); this model is where the premise is checked.
 
 The outage path drops the chain holds and displacement
 (`tools/agents/admission.py:_headroom_decision` empties `held`, and
-`admit`'s outage branch skips `priority_refusal`), and the design keeps
-that for every exempt claim. `HeldRoomTakenOnlyByExempt` holds: an
-ordinary turn never takes held room alone. `witness_held` shows an
-exempt turn does. So these guarantees hold except against exempt work:
+`tools/agents/admission.py:admit`'s outage branch skips
+`tools/agents/admission.py:priority_refusal`), and the design keeps that
+for every exempt claim. `HeldRoomTakenOnlyByExempt` holds: an ordinary
+turn never takes held room alone. `witness_held` shows an exempt turn
+does. So these guarantees hold except against exempt work:
 
 - `formal/admission_chain_reference.tla:ChainConservation` and
   `ReservationsFit`: a chain's reachable dependent jobs are funded;
@@ -613,13 +624,14 @@ outage claim as it is, unbounded while the row is open (that model's
 `twice` variant).
 
 `witness_double` is a finding of the combination, not of F1030: the
-ordinary path fits the chain holds (`_headroom_decision`) and the
-preferred work (`scarcity_refusal`, whose room is the ceiling less the
-meter and the held charges) each alone, never together, so an ordinary
-turn can be admitted into room the two keep between them. Whether that
-is a bug depends on whether the queued preferred work and a chain's
-dependent jobs can be the same jobs (then it is double counting, and
-harmless); I did not check. Finding for Erlang to file.
+ordinary path fits the chain holds
+(`tools/agents/admission.py:_headroom_decision`) and the preferred work
+(`tools/agents/admission_policy.py:scarcity_refusal`, whose room is the
+ceiling less the meter and the held charges) each alone, never together,
+so an ordinary turn can be admitted into room the two keep between them.
+Whether that is a bug depends on whether the queued preferred work and a
+chain's dependent jobs can be the same jobs (then it is double counting,
+and harmless); I did not check. Finding for Erlang to file.
 
 ## Main 589: one claim model for the four ways past the burn controls
 
@@ -628,19 +640,22 @@ Today four ad-hoc ways let work past the burn controls:
 - **The outage claim** (F998): a claim with `outage`
   (`tools/agents/admission_policy.py:claims`) makes
   `tools/agents/admission.py:outage_row` mark the job an outage's; the
-  outage branches of `admit` and `_headroom_decision` then drop pacing,
-  displacement and the chain holds and use the fixed `OUTAGE_CEILING` of
-  100. The claim is good while the row is open, on every pool, for every
-  turn and run that carries it, and it travels:
-  `tools/agents/foreman_session.py:turn_claims` takes it from any message,
-  not only a deciding one, and every run the turn starts (`run_batch`) and
-  every message it queues (`main`) inherits it. Its spend is bounded only
-  by the row's closing.
+  outage branches of `tools/agents/admission.py:admit` and
+  `tools/agents/admission.py:_headroom_decision` then drop pacing,
+  displacement and the chain holds and use the fixed
+  `tools/agents/admission.py:OUTAGE_CEILING` of 100. The claim is good
+  while the row is open, on every pool, for every turn and run that
+  carries it, and it travels:
+  `tools/agents/foreman_session.py:turn_claims` takes it from any
+  message, not only a deciding one, and every run the turn starts
+  (`tools/agents/foreman_session.py:run_batch`) and every message it
+  queues (`tools/agents/foreman_session.py:main`) inherits it. Its spend
+  is bounded only by the row's closing.
 - **`--deciding`** (`tools/agents/foreman_session.py:admission_refusal`,
   `tools/agents/tell.py:main`): a deciding turn of class 1 or of no class
   skips pacing (`tools/agents/admission.py:pace_refusal`), not the
   ceiling. It also lifts a provider's `@non-deciding` mark
-  (`mark_refusal`), which is not a burn control.
+  (`tools/agents/admission.py:mark_refusal`), which is not a burn control.
 - **Hand moves between classes** (F888): the class orders the sweep, is a
   fallback priority in the displacement witness, and gates the deciding
   pace skip. Erlang is back in `class3` now
@@ -651,12 +666,12 @@ Today four ad-hoc ways let work past the burn controls:
 controls it may pass (pace, ramp ceiling, displacement, chain holds),
 the pools it may pass them on, and the event that justifies it, which
 admission consumes once; its ceiling is the larger of the pool's own
-limit and `pool_target`, never below the target. A duty claim covers
-the pools its duty controls; an outage claim covers every pool, for the
-turns launched for its row (F1001); a deciding claim covers pacing
-only. The model checks the rules every kind shares: an event behind
-each exemption, consumed once, no timer, the controls named and no
-others, the physical limits kept.
+limit and `tools/agents/admission.py:pool_target`, never below the
+target. A duty claim covers the pools its duty controls; an outage claim
+covers every pool, for the turns launched for its row (F1001); a
+deciding claim covers pacing only. The model checks the rules every kind
+shares: an event behind each exemption, consumed once, no timer, the
+controls named and no others, the physical limits kept.
 
 **What F1030 replaces, and what is deleted when it lands:**
 
@@ -671,18 +686,23 @@ others, the physical limits kept.
   becomes a claim whose event is each message stamped `--outage`
   (`tools/agents/tell.py:main`), consumed by the turn that reads it, not
   inherited. Deleted: the outage branches of
-  `tools/agents/admission.py:admit` and `_headroom_decision`,
-  `OUTAGE_CEILING` (replaced by the larger of the pool's own limit and
-  `pool_target`: the pool's own limit alone is the 100% that
-  `OUTAGE_CEILING` is, and would put `outage100` back) and the outage
-  special case of `tools/agents/foreman_session.py:turn_claims`.
-  `outage_row` and `row_is_open` stay: an outage claim still needs its row
-  open.
+  `tools/agents/admission.py:admit` and
+  `tools/agents/admission.py:_headroom_decision`,
+  `tools/agents/admission.py:OUTAGE_CEILING` (replaced by the larger of
+  the pool's own limit and `tools/agents/admission.py:pool_target`: the
+  pool's own limit alone is the 100% that
+  `tools/agents/admission.py:OUTAGE_CEILING` is, and would put
+  `outage100` back) and the outage special case of
+  `tools/agents/foreman_session.py:turn_claims`.
+  `tools/agents/admission.py:outage_row` and
+  `tools/agents/admission.py:row_is_open` stay: an outage claim still
+  needs its row open.
 - `--deciding` is explained, not replaced: its pace skip is a claim of
   pacing only whose event is the deciding message. Pacing is off
-  (`tools/agents/config/admission.toml:pace_week_pools`) and F985 deletes
-  `pace_refusal` with that switch on 2026-12-15, so F1030 deletes nothing
-  of it; its mark lift is not a burn control and stays.
+  (`tools/agents/config/admission.toml:pace_week_pools`) and F985
+  deletes `tools/agents/admission.py:pace_refusal` with that switch on
+  2026-12-15, so F1030 deletes nothing of it; its mark lift is not a
+  burn control and stays.
 
 ## The production path
 
@@ -695,7 +715,8 @@ others, the physical limits kept.
    (`tools/agents/admission_policy.py:CLAIMS_ATTR`); a claim inherited from
    the sender's `DCFS_WORK_CLAIMS` loses its exemption fields.
 3. `tools/agents/foreman_session.py:turn_claims` gives the turn the duty
-   claims of its messages; `admission_refusal` passes them with
+   claims of its messages;
+   `tools/agents/foreman_session.py:admission_refusal` passes them with
    `--work-claims`.
 4. `admission.py check` reads the duty table, finds the claims whose
    event is not consumed and whose duty's owner is the turn's coordinator,
@@ -718,7 +739,8 @@ the dashboard's test:
    a turn drawing an uncontrolled pool over its line: refused there.
 3. `test_duty_turn_still_refused_by_concurrency_and_screen`: refused at
    the concurrency limit, by a running screen and at the exempt ceiling,
-   `max(the pool's own limit, pool_target)`. Beside it,
+   the larger of the pool's own limit and
+   `tools/agents/admission.py:pool_target`. Beside it,
    `test_duty_turn_admitted_between_100_and_a_target_of_115`: a duty turn
    on a pool at 105% of its meter under a target of 115 is admitted (the
    `outage100` known bug).
@@ -730,13 +752,14 @@ the dashboard's test:
    paced.
 6. `test_unreadable_duty_table_exempts_nothing`.
 7. `test_runs_and_sent_messages_inherit_no_exemption`
-   (`foreman_session`): a turn's `DCFS_WORK_CLAIMS` and the claims it
-   stamps on a queued message keep the priority and lose duty, outage and
-   event.
-8. `test_message_from_exempt_turn_is_not_an_event` (`tell`, the chain
-   rule).
-9. `test_idle_event_stamps_its_episode` (`tools/agents/deferred_launch.py:idle_pools`):
-   one event id per record, pool and episode.
+   (`tools/agents/foreman_session.py`): a turn's `DCFS_WORK_CLAIMS` and
+   the claims it stamps on a queued message keep the priority and lose
+   duty, outage and event.
+8. `test_message_from_exempt_turn_is_not_an_event`
+   (`tools/agents/tell.py`, the chain rule).
+9. `test_idle_event_stamps_its_episode`
+   (`tools/agents/deferred_launch.py:idle_pools`): one event id per
+   record, pool and episode.
 10. `test_crossing_once_per_line_and_window` (the dashboard reading): a
     reading that dips under the line and crosses again in one window makes
     no second event.
