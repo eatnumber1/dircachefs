@@ -273,9 +273,16 @@ class GplLinkSelfCheckTest(unittest.TestCase):
         for row in ("@@//a:b | @@r+ | LGPL-2.1-only | label | F437",
                     "@@//a:b | @@r+ | LGPL-2.1-only | label | soon | why",
                     "@@//a:b | @@r+ | LGPL-2.1-only | nowhere | F437 | why",
-                    "@@//a:b | libc | LGPL-2.1-only | outside | F437 | why"):
+                    "@@//a:b | libc | LGPL-2.1-only | outside | F437 | why",
+                    "@@//a:b | glibc | LGPL-2.1-or-later | label | F438 | "
+                    "why"):
             _, problems = gpl_link.parse_ledger(row + "\n")
             self.assertEqual(1, len(problems), row)
+        row = "@@//a:b | @@r+ | LGPL-2.1-only | label | F437 | why\n"
+        entries, problems = gpl_link.parse_ledger(row + row)
+        self.assertEqual(1, len(entries))
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("twice", problems[0])
 
     def test_the_tree_walk_finds_the_static_shipped_binaries(self):
         with tempfile.TemporaryDirectory() as root:
