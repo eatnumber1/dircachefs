@@ -704,20 +704,20 @@ The average outdegree of the complete state graph is 1 (minimum is 0, the maximu
 Finished in 01min 03s at (2026-11-17 17:47:51)
 ```
 
-TLC's timestamps (17:46 to 17:47) are UTC: the capture's header dates the
-run's start 2026-11-17T09:38:17-08:00 (PST), and TLC's first
-"Starting..." line reads 17:46:18, which is 09:46:18 PST, eight minutes
-later; read as PST it would be eight hours after the run began. TLC ran
-from 17:46:18 to 17:47:51 UTC, about 93 s, and Bazel's command reports
-"Elapsed time: 95.209s", which leaves about 2 s for the build. So the
-eight minutes came before Bazel's command started: the gate's wait
-(inferred). TLC's times depend on
-the host's load; its counts do not. No other count from a run is quoted
-here. The README counts the note uses are cited, not run here: 176,910
-(`formal/README-foreman-inbox.md`), `MC_small`'s 1,869,733 and
-`ident_power_oob`'s 1,562,849 (`formal/README.md`), and the README's own
-14,114 beside the run's in 2.5. The refusal counts in the drain logs are
-my counts of their lines.
+TLC's timestamps (17:46 to 17:47) are UTC. In
+`docs/plan/notes/formal-composition-sweep-2026-11-17/captures/tlc-counts.log`
+the header dates the run's start 2026-11-17 09:38:17 PST; TLC's first
+start is stamped 17:46:18 UTC, which is 09:46:18 PST, eight minutes
+later (read as PST it would be eight hours after the run began), and its
+last finish 17:47:51 UTC, about 93 s after its first start. Bazel's
+summary gives 95.209 s elapsed, which leaves about 2 s for the build. So
+the eight minutes came before Bazel's command started: the gate's wait
+(inferred). TLC's times depend on the host's load; its counts do not. No
+other count from a run is quoted here. The README counts the note uses
+are cited, not run here: 176,910 (`formal/README-foreman-inbox.md`),
+`MC_small`'s 1,869,733 and `ident_power_oob`'s 1,562,849
+(`formal/README.md`), and the README's own 14,114 beside the run's in
+2.5. The refusal counts in the drain logs are my counts of their lines.
 
 Read, not run: every cited symbol and README section; the code paths of
 `admission.py`, `foreman_session.py`, `liveness_scan.py`,
