@@ -1,0 +1,1 @@
+2026-11-18	F554	11	dcfs-style-reviewer/claude-haiku-5-5/default	nit	comment-accuracy	docs/rules/style/comments-are-facts.md	tools/repo_shape_self_check_test.py:1668	the comment put the QEMU version on its line or the line above; the rule and the code put it on the citation's line or the next line	no	fixed 513e4c1f0

@@ -1,0 +1,1 @@
+2026-11-18	F554	11	dcfs-reviewer/claude-opus-5-5/high	should	comment-accuracy	docs/rules/style/comments-are-facts.md	tools/repo_shape.py:2270	kernel_citation_form's docstring ended "(a list that only shrinks) are.", which reads as "are checked"; the check skips those lines, so it says they are not reported	no	fixed 513e4c1f0
