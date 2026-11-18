@@ -2269,10 +2269,9 @@ def citation_files(root, tracked):
 def citation_problem_line(line, after="", report=False):
     """Whether `line` holds a kernel path with a line number (or a range), or
     a path on a developer's machine cited into the kernel tree. A line
-    citation of a path QEMU's tree also has (QEMU_SHARED_RE) is QEMU's, and
-    allowed, when the first version after it, on its line or in `after`
-    (the next line) and before the next kernel path or line citation, is
-    written `QEMU vX.Y.Z`. A `report` (a review or a report,
+    citation of a path QEMU's tree also has is allowed under the condition
+    stated above QEMU_SHARED_RE; `after` is the next line, where its
+    version may stand. A `report` (a review or a report,
     KERNEL_LINE_EXEMPT) keeps its lines (docs/rules/style/cite-by-symbol.md
     item 3)."""
     if HOST_CITATION_RE.search(line):
@@ -2370,14 +2369,12 @@ def count_citation_problems(path, text):
 
 
 def kernel_citation_form(root, tracked=None):
-    """A kernel path in prose, a comment or a docstring is not followed by
-    a `:line`, and a developer's path into the kernel tree is no citation
-    (docs/rules/style/kernel-citation-form.md); the symbol and the kernel
-    version are not checked. The known lines are counted per file in
-    tools/repo_shape_kernel_citations.txt (a list that only shrinks). The
-    bytes are read, so a file that is not UTF-8 is read too. A file that
-    starts with the marker of a generated page is skipped: its rule files
-    are read instead."""
+    """Kernel citations in prose, comments and docstrings: see
+    docs/rules/style/kernel-citation-form.md. The symbol and version are
+    not checked; the lines counted in tools/repo_shape_kernel_citations.txt
+    (a list that only shrinks) are. The bytes are read, so a file that is
+    not UTF-8 is read too. A file that starts with the marker of a
+    generated page is skipped: its rule files are read instead."""
     actual = {}
     for path in citation_files(root, tracked):
         with open(os.path.join(root, path), "rb") as f:
