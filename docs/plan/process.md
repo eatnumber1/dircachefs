@@ -2601,6 +2601,12 @@ first.
     `pace_refusal`) refuses a job whose draw, the points held for other jobs
     plus the job's own bound, would put the pool ahead of that line. The
     refusal is one of capacity (exit 1), so foreman defers the launch.
+  - **One job at a window's start** (Main's ruling in Main 630, 2026-11-18:
+    "the line must admit at least one job at the start of a window, e.g.
+    never below one job's cost"; F1082): admission compares the draw with
+    the larger of that line and the job's own bound, so at the start of a
+    window, where the line and the reading are 0, one job fits and a second
+    waits for the line.
   - **What is not paced**: five-hour (`session`) and `daily` windows (Main
     458 asked about week pools; Main's reading), the bought Anthropic API credit
     ([non-perishable credits](/docs/rules/process/non-perishable-credits.md)),

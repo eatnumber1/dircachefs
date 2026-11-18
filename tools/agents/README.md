@@ -1809,6 +1809,9 @@ holds a record until a time and is set by no caller yet.
   a job whose draw, the points held for other jobs plus its bound, would put
   the pool ahead of its line, the target by the share of its period gone
   (`period_hours`, else `window_days`, else a week or 30 days by kind).
+  Admission compares the draw with the larger of that line and the job's
+  own bound, so at the start of a window, where the line and the reading
+  are 0, one job fits and a second waits for the line (F1082).
   Five-hour and daily windows, the last `ramp_hours` before a reset and a
   deciding review of class 1 or of no class are not paced, nor is a pool no
   entry of the chain file draws (`admission.chained_pools`; russ,

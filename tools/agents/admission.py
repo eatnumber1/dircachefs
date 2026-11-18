@@ -534,7 +534,10 @@ def pace_refusal(pool, history, job, now):
     the reset are not paced: the ceiling is the ramp's (russ, 2026-10-18:
     "ramp up spend on Thursday"). A pool no model_chains entry draws
     (`chained` False, set by `check` from chained_pools) is not paced until
-    one does (russ, 2026-11-15, Main 463). With no fresh reading
+    one does (russ, 2026-11-15, Main 463). The draw is compared with the
+    larger of that line and the job's own bound, so at the start of a
+    window, where the line and the reading are 0, one job fits and a
+    second waits for the line (F1082). With no fresh reading
     budget_refusal has refused already, so there is nothing to pace here."""
     if pool.get("kind") not in PACED_LINE_KINDS or API_PROVIDER in [
             name.lower() for name in pool.get("providers", ())]:
@@ -555,13 +558,14 @@ def pace_refusal(pool, history, job, now):
     hours = (parse_time(latest["resets"]) - now).total_seconds() / 3600.0
     if pool.get("ramp_hours") and hours <= pool["ramp_hours"]:
         return None
-    line = pace_line(pool, latest["resets"], now)
     reserved = job.get("reserved_points", {}).get(name, 0.0)
     bound = job.get("cost_bounds", {}).get(name, job.get("cost_bound_points"))
+    line = max(pace_line(pool, latest["resets"], now), bound or 0.0)
     if latest["used_pct"] + reserved + (bound or 0.0) > line:
         return ("%s at %.1f%% plus %.2f reserved and %.2f job points would "
                 "be ahead of its pace line of %.1f%% (the target by the "
-                "share of its period gone; pace_week_pools is on): refused"
+                "share of its period gone, at least the job's points; "
+                "pace_week_pools is on): refused"
                 % (name, latest["used_pct"], reserved, bound or 0.0, line))
     return None
 
