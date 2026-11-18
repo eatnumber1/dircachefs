@@ -1,28 +1,28 @@
 command: cat bazel-testlogs/formal/known_bug_admission_combined_outage100_test/test.log
 cwd: /home/russ/Sources/dircachefs/lanes/lane-13
 exit: 0
-date: 2026-11-18T08:26:29Z
+date: 2026-11-18T13:54:02Z
 ---
 exec ${PAGER:-/usr/bin/less} "$0" || exit 1
 Executing tests from //formal:known_bug_admission_combined_outage100_test
 -----------------------------------------------------------------------------
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 62 and seed -7657229335133714474 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/22/execroot/_main/_tmp/cd29a06596c59ed93cb4404f0f51b300/tlc/admission_combined.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/22/execroot/_main/_tmp/cd29a06596c59ed93cb4404f0f51b300/tlc/admission_reservation_release.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/22/execroot/_main/_tmp/cd29a06596c59ed93cb4404f0f51b300/tmp/Integers.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/22/execroot/_main/_tmp/cd29a06596c59ed93cb4404f0f51b300/tmp/Naturals.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/22/execroot/_main/_tmp/cd29a06596c59ed93cb4404f0f51b300/tmp/FiniteSets.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/22/execroot/_main/_tmp/cd29a06596c59ed93cb4404f0f51b300/tmp/Sequences.tla
+Running breadth-first search Model-Checking with fp 43 and seed 1755867743388813159 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/34/execroot/_main/_tmp/cd29a06596c59ed93cb4404f0f51b300/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/34/execroot/_main/_tmp/cd29a06596c59ed93cb4404f0f51b300/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/34/execroot/_main/_tmp/cd29a06596c59ed93cb4404f0f51b300/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/34/execroot/_main/_tmp/cd29a06596c59ed93cb4404f0f51b300/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/34/execroot/_main/_tmp/cd29a06596c59ed93cb4404f0f51b300/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/34/execroot/_main/_tmp/cd29a06596c59ed93cb4404f0f51b300/tmp/Sequences.tla
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
 Semantic processing of module admission_reservation_release
 Semantic processing of module Integers
 Semantic processing of module admission_combined
-Starting... (2026-11-18 08:23:22)
+Starting... (2026-11-18 13:53:31)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-11-18 08:23:23.
+Finished computing initial states: 1 distinct state generated at 2026-11-18 13:53:31.
 Error: Invariant ExemptMonotone is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -39,7 +39,7 @@ State 1: <Initial predicate>
 /\ held = {}
 /\ ended = {}
 
-State 2: <CRequest line 121, col 5 to line 124, col 45 of module admission_combined>
+State 2: <CRequest line 96, col 5 to line 99, col 45 of module admission_combined>
 /\ phase = (c1 :> "waiting" @@ c2 :> "idle")
 /\ done = (c1 :> 0 @@ c2 :> 0)
 /\ meter = 0
@@ -53,7 +53,7 @@ State 2: <CRequest line 121, col 5 to line 124, col 45 of module admission_combi
 /\ held = {}
 /\ ended = {}
 
-State 3: <Admit line 127, col 5 to line 129, col 56 of module admission_combined>
+State 3: <Admit line 102, col 5 to line 104, col 56 of module admission_combined>
 /\ phase = (c1 :> "running" @@ c2 :> "idle")
 /\ done = (c1 :> 1 @@ c2 :> 0)
 /\ meter = 0
@@ -67,7 +67,7 @@ State 3: <Admit line 127, col 5 to line 129, col 56 of module admission_combined
 /\ held = {<<c1, 1>>}
 /\ ended = {}
 
-State 4: <CRead line 133, col 5 to line 136, col 52 of module admission_combined>
+State 4: <CRead line 108, col 5 to line 111, col 52 of module admission_combined>
 /\ phase = (c1 :> "running" @@ c2 :> "idle")
 /\ done = (c1 :> 1 @@ c2 :> 0)
 /\ meter = 1
@@ -81,7 +81,7 @@ State 4: <CRead line 133, col 5 to line 136, col 52 of module admission_combined
 /\ held = {<<c1, 1>>}
 /\ ended = {}
 
-State 5: <CComplete line 149, col 17 to line 149, col 46 of module admission_combined>
+State 5: <CComplete line 124, col 17 to line 124, col 46 of module admission_combined>
 /\ phase = (c1 :> "idle" @@ c2 :> "idle")
 /\ done = (c1 :> 1 @@ c2 :> 0)
 /\ meter = 1
@@ -95,7 +95,7 @@ State 5: <CComplete line 149, col 17 to line 149, col 46 of module admission_com
 /\ held = {<<c1, 1>>}
 /\ ended = {<<c1, 1>>}
 
-State 6: <CRequest line 121, col 5 to line 124, col 45 of module admission_combined>
+State 6: <CRequest line 96, col 5 to line 99, col 45 of module admission_combined>
 /\ phase = (c1 :> "waiting" @@ c2 :> "idle")
 /\ done = (c1 :> 1 @@ c2 :> 0)
 /\ meter = 1
@@ -109,7 +109,7 @@ State 6: <CRequest line 121, col 5 to line 124, col 45 of module admission_combi
 /\ held = {<<c1, 1>>}
 /\ ended = {<<c1, 1>>}
 
-State 7: <Admit line 127, col 5 to line 129, col 56 of module admission_combined>
+State 7: <Admit line 102, col 5 to line 104, col 56 of module admission_combined>
 /\ phase = (c1 :> "running" @@ c2 :> "idle")
 /\ done = (c1 :> 2 @@ c2 :> 0)
 /\ meter = 1
@@ -123,9 +123,9 @@ State 7: <Admit line 127, col 5 to line 129, col 56 of module admission_combined
 /\ held = {<<c1, 1>>, <<c1, 2>>}
 /\ ended = {<<c1, 1>>}
 
-4663 states generated, 1002 distinct states found, 488 states left on queue.
+3658 states generated, 813 distinct states found, 399 states left on queue.
 The depth of the complete state graph search is 7.
-The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 9 and the 95th percentile is 5).
-Finished in 02s at (2026-11-18 08:23:24)
+The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 8 and the 95th percentile is 5).
+Finished in 01s at (2026-11-18 13:53:32)
 tlc_test: TLC exited with status 12
 tlc_test: PASS: found the expected violation: Invariant ExemptMonotone is violated

@@ -382,6 +382,14 @@ tlc_test(
         ("unheld", "Invariant HeldRoomTakenOnlyByExempt is violated"),
         ("unlimited", "Invariant ConcurrencySafe is violated"),
         ("unscreened", "Invariant ScreenSafe is violated"),
+        ("nolimit", "Invariant ExemptWithinLimit is violated"),
+        ("unpaced", "Invariant OrdinaryUnderTargetAndPace is violated"),
+        (
+            "deciding_unheld",
+            "Invariant DecidingLiftsPacingOnly is violated",
+        ),
+        ("unplanned", "Invariant HeldRoomTakenOnlyByExempt is violated"),
+        ("outage_leak", "Invariant OutageOnlyForItsRow is violated"),
     ]
 ]
 

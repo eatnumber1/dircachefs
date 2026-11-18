@@ -63,8 +63,9 @@ and nothing that happens by the clock can create one.
    holds (`_chain_holds`), all in `tools/agents/admission.py`. On a pool
    the turn draws but the duty does not control, every control applies.
    Still refusing, everywhere: the concurrency limit
-   (`concurrency_refusal`), the screen rule (`screen_refusal`), the pool's
-   own limit (100% of its meter), the other jobs' reservations
+   (`concurrency_refusal`), the screen rule (`screen_refusal`), the exempt
+   ceiling, `max(the pool's own limit (100% of its meter), pool_target)`,
+   the other jobs' reservations
    (`reserved_decision`), marks, the API ledger and freshness. An
    exemption only removes refusals; its ceiling is the pool's own limit,
    never one below the ceiling the pool would apply without it.
@@ -185,6 +186,11 @@ Each known bug puts one mistake back
 | `chain` | a message from an exempt turn exempts its addressee | `ExemptSpendBounded` |
 | `unlimited` | the exemption passes the concurrency limit | `ConcurrencySafe` |
 | `unscreened` | the exemption passes the screen rule | `ScreenSafe` |
+| `nolimit` | the exempt path drops its own ceiling | `ExemptWithinLimit` |
+| `unpaced` | the ordinary path skips `pace_refusal` | `OrdinaryUnderTargetAndPace` |
+| `deciding_unheld` | a deciding claim skips the holds too | `DecidingLiftsPacingOnly` |
+| `unplanned` | the ordinary path skips `scarcity_refusal` | `HeldRoomTakenOnlyByExempt` |
+| `outage_leak` | an outage claim reaches a turn not launched for its row | `OutageOnlyForItsRow` |
 
 `QuotaSafe` has no variant of its own: an exemption never touches the
 pool's own limit in the model, and the `unlimited` variant shows the shape
@@ -209,19 +215,19 @@ The design cell (the duty controls `pa` only) and the `_all` cell (it
 controls both; `EventServed` checked):
 
 ```capture=docs/plan/notes/f1030-quota-duty/captures/admission_quota_duty_test.log
-282604 states generated, 67484 distinct states found, 0 states left on queue.
+47066 states generated, 11444 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 17.
-The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 9 and the 95th percentile is 3).
-Finished in 07s at (2026-11-17 19:24:39)
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 7 and the 95th percentile is 3).
+Finished in 03s at (2026-11-18 14:05:35)
 tlc_test: TLC exited with status 0
 tlc_test: PASS: no error found
 ```
 
 ```capture=docs/plan/notes/f1030-quota-duty/captures/admission_quota_duty_all_test.log
-288059 states generated, 69172 distinct states found, 0 states left on queue.
+46211 states generated, 11500 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 17.
-The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 9 and the 95th percentile is 3).
-Finished in 30s at (2026-11-17 19:23:38)
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 7 and the 95th percentile is 3).
+Finished in 08s at (2026-11-18 14:05:33)
 tlc_test: TLC exited with status 0
 tlc_test: PASS: no error found
 ```
@@ -316,15 +322,18 @@ other's environment:
   turn, consumed by the turn's admission. Where an exempting claim comes
   from it leaves to the duty model.
 
-Extending the duty model instead would multiply its 67,484 states by a
+Extending the duty model instead would multiply its 11,444 states by a
 meter, the held charges and time, and still leave the release model's
 `FitTurnAdmitted` (the liveness property the consumers lean on) in
 another module. On the release model, `FitTurnAdmitted` is checked with
 every term present by naming it in a cell. The release model's own
-`Ceiling` becomes the highest ceiling any path applies
-(`Max(Cap, Max(Target, RampTarget))`, an `ASSUME`), so its `Reserve`
-guard never binds before the predicate does: each path compares the
-same `Counted + Cost` with a ceiling at most that.
+`Ceiling` is set above every path's (an `ASSUME`; 8 in the cells, over a
+limit of 6), so its `Reserve` guard never decides and each path's own
+ceiling is what a property checks (Hamming's f1030x round 1: with
+`Ceiling` equal to the exempt ceiling, a variant without that ceiling
+passed). The base's `CeilingSafe` cannot fail in these cells, since the
+spend is at most 4, so it is not listed: `ExemptWithinLimit` and
+`OrdinaryUnderTargetAndPace` check the ceilings.
 
 ### What the combined model checks
 
@@ -350,10 +359,13 @@ limit, never below its target.
 |---|---|
 | `DutyAdmitted` | a duty's waiting turn with an event that fits the physical meter (a slot, no screen in the way, meter plus held charges plus its envelope under the limit) is not refused |
 | `ExemptMonotone` | in every reachable state, if the ordinary path (claim `none` or `deciding`) admits, the exempt path admits |
-| `ExemptCeilingNotBelowTarget` | the exempt ceiling is never below `pool_target` |
+| `ExemptCeilingNotBelowTarget` | the exempt ceiling is never below `pool_target`; true by the design's definition (`Max(Cap, PoolTarget)`), so it informs only because `outage100` breaks it |
+| `ExemptWithinLimit` | an admission enabled for an exempt claim stays under `Max(Cap, PoolTarget)`: the pool's own limit, or its target where that is higher |
+| `OrdinaryUnderTargetAndPace` | an admission enabled for an ordinary claim stays under `pool_target` and, where pacing applies to its claim, under the pace line |
+| `DecidingLiftsPacingOnly` | wherever the ordinary path would admit a deciding claim, the target, the chain holds and the committed preferred work are met |
+| `OutageOnlyForItsRow` | an outage claim is carried only by a turn launched for its row (F1001; Main 629) |
 | `HeldRoomTakenOnlyByExempt` | no admission enabled for an ordinary claim takes room that a chain hold or planning's committed preferred work keeps (stated over the enabled admissions, since `Admit`'s guard is a state predicate) |
 | `DutyEventuallyAdmitted` | a duty's waiting turn with an event is admitted, or the spend so far leaves no room for its envelope under the limit |
-| `CeilingSafe` (the base's) | the spend admitted never passes the highest ceiling |
 | `ConcurrencySafe`, `ScreenSafe` | the physical limits still hold |
 
 The fairness is the release model's over the whole predicate: time
@@ -366,7 +378,8 @@ may stay for ever.
 The cells: `MC_admission_combined.cfg` (a target of 5 under a limit of
 6, a reserve gone at the ramp, pacing on, one slot),
 `MC_admission_combined_over.cfg` (a target of 7 over the limit of 6, as
-Main's 115 for the Claude week; two slots) and
+Main's 115 for the Claude week: 7/6 is about 117%, the nearest these
+integers come; two slots) and
 `MC_admission_combined_screen.cfg` (a pool no chain draws: the screen
 rule, no pacing). Each known bug puts one mistake back
 (`formal/known_bugs/admission_combined_*.cfg`):
@@ -380,6 +393,11 @@ rule, no pacing). Each known bug puts one mistake back
 | `unheld` | the ordinary path skips the chain holds | `HeldRoomTakenOnlyByExempt` |
 | `unlimited` | the exemption passes concurrency | `ConcurrencySafe` |
 | `unscreened` | the exemption passes the screen rule | `ScreenSafe` |
+| `nolimit` | the exempt path drops its own ceiling | `ExemptWithinLimit` |
+| `unpaced` | the ordinary path skips `pace_refusal` | `OrdinaryUnderTargetAndPace` |
+| `deciding_unheld` | a deciding claim skips the holds too | `DecidingLiftsPacingOnly` |
+| `unplanned` | the ordinary path skips `scarcity_refusal` | `HeldRoomTakenOnlyByExempt` |
+| `outage_leak` | an outage claim reaches a turn not launched for its row | `OutageOnlyForItsRow` |
 
 Four witness cells (`MC_admission_combined_witness_*.cfg`) run the design
 against a property it does not have, and pass by finding the
@@ -393,35 +411,35 @@ counterexample:
 | `double` | `HoldsNeverDoubleBooked` | an ordinary turn takes room the two holds keep together |
 
 Bounds: one pool, two coordinators, two turns each, three ticks, holds of
-0 or 2; each cell has 38,076 to 44,796 distinct states (below). The time
+0 or 2; each cell has 32,172 to 38,892 distinct states (below). The time
 is three readings of one window, so the model has no reset; a hold that
 outlasts the window is a hold for ever here, as in the release model.
 
 The run is the one above (the duty model's section). The three cells:
 
 ```capture=docs/plan/notes/f1030-quota-duty/captures/admission_combined_test.log
-289153 states generated, 38076 distinct states found, 0 states left on queue.
+239661 states generated, 32172 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 23.
-The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 9 and the 95th percentile is 3).
-Finished in 28s at (2026-11-18 08:22:28)
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 8 and the 95th percentile is 3).
+Finished in 23s at (2026-11-18 13:52:52)
 tlc_test: TLC exited with status 0
 tlc_test: PASS: no error found
 ```
 
 ```capture=docs/plan/notes/f1030-quota-duty/captures/admission_combined_over_test.log
-352669 states generated, 44796 distinct states found, 0 states left on queue.
+300217 states generated, 38892 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 23.
-The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 9 and the 95th percentile is 3).
-Finished in 35s at (2026-11-18 08:23:12)
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 8 and the 95th percentile is 3).
+Finished in 29s at (2026-11-18 13:53:29)
 tlc_test: TLC exited with status 0
 tlc_test: PASS: no error found
 ```
 
 ```capture=docs/plan/notes/f1030-quota-duty/captures/admission_combined_screen_test.log
-281579 states generated, 38076 distinct states found, 0 states left on queue.
+234931 states generated, 32172 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 23.
-The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 9 and the 95th percentile is 3).
-Finished in 23s at (2026-11-18 08:23:38)
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 8 and the 95th percentile is 3).
+Finished in 24s at (2026-11-18 13:52:53)
 tlc_test: TLC exited with status 0
 tlc_test: PASS: no error found
 ```
@@ -603,11 +621,13 @@ Today four ad-hoc ways let work past the burn controls:
 **They are one model.** Work carries a claim; the claim names the
 controls it may pass (pace, ramp ceiling, displacement, chain holds),
 the pools it may pass them on, and the event that justifies it, which
-admission consumes once; its ceiling is the pool's own limit. A duty
-claim covers the pools its duty controls; an outage claim covers every
-pool; a deciding claim covers pacing only. The model checks the rules
-every kind shares: an event behind each exemption, consumed once, no
-timer, the controls named and no others, the physical limits kept.
+admission consumes once; its ceiling is the larger of the pool's own
+limit and `pool_target`, never below the target. A duty claim covers
+the pools its duty controls; an outage claim covers every pool, for the
+turns launched for its row (F1001); a deciding claim covers pacing
+only. The model checks the rules every kind shares: an event behind
+each exemption, consumed once, no timer, the controls named and no
+others, the physical limits kept.
 
 **What F1030 replaces, and what is deleted when it lands:**
 
@@ -623,7 +643,9 @@ timer, the controls named and no others, the physical limits kept.
   (`tools/agents/tell.py:main`), consumed by the turn that reads it, not
   inherited. Deleted: the outage branches of
   `tools/agents/admission.py:admit` and `_headroom_decision`,
-  `OUTAGE_CEILING` (the pool's own limit replaces it) and the outage
+  `OUTAGE_CEILING` (replaced by `max(the pool's own limit, pool_target)`:
+the pool's own limit alone is the 100% that `OUTAGE_CEILING` is, and
+would put `outage100` back) and the outage
   special case of `tools/agents/foreman_session.py:turn_claims`.
   `outage_row` and `row_is_open` stay: an outage claim still needs its row
   open.
@@ -666,7 +688,11 @@ the dashboard's test:
 2. `test_duty_turn_paced_on_a_pool_it_does_not_control`: the same claim,
    a turn drawing an uncontrolled pool over its line: refused there.
 3. `test_duty_turn_still_refused_by_concurrency_and_screen`: refused at
-   the concurrency limit, by a running screen and at the pool's 100%.
+   the concurrency limit, by a running screen and at the exempt ceiling,
+   `max(the pool's own limit, pool_target)`. Beside it,
+   `test_duty_turn_admitted_between_100_and_a_target_of_115`: a duty turn
+   on a pool at 105% of its meter under a target of 115 is admitted (the
+   `outage100` known bug).
 4. `test_consumed_event_exempts_nothing`: two checks citing one event id;
    the second is paced. And a refused check consumes nothing: a retry is
    exempt.

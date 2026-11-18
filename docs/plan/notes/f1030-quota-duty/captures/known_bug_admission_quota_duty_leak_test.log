@@ -1,24 +1,24 @@
 command: cat bazel-testlogs/formal/known_bug_admission_quota_duty_leak_test/test.log
 cwd: /home/russ/Sources/dircachefs/lanes/lane-13
 exit: 0
-date: 2026-11-17T19:24:51Z
+date: 2026-11-18T14:05:50Z
 ---
 exec ${PAGER:-/usr/bin/less} "$0" || exit 1
 Executing tests from //formal:known_bug_admission_quota_duty_leak_test
 -----------------------------------------------------------------------------
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 33 and seed 8384070853419112342 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/134/execroot/_main/_tmp/b8025af264645b7f1998c6529fe4026d/tlc/admission_quota_duty.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/134/execroot/_main/_tmp/b8025af264645b7f1998c6529fe4026d/tmp/Naturals.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/134/execroot/_main/_tmp/b8025af264645b7f1998c6529fe4026d/tmp/FiniteSets.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/134/execroot/_main/_tmp/b8025af264645b7f1998c6529fe4026d/tmp/Sequences.tla
+Running breadth-first search Model-Checking with fp 83 and seed -4015947810278607052 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/40/execroot/_main/_tmp/b8025af264645b7f1998c6529fe4026d/tlc/admission_quota_duty.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/40/execroot/_main/_tmp/b8025af264645b7f1998c6529fe4026d/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/40/execroot/_main/_tmp/b8025af264645b7f1998c6529fe4026d/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/40/execroot/_main/_tmp/b8025af264645b7f1998c6529fe4026d/tmp/Sequences.tla
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
 Semantic processing of module admission_quota_duty
-Starting... (2026-11-17 19:23:54)
+Starting... (2026-11-18 14:05:20)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-11-17 19:23:55.
+Finished computing initial states: 1 distinct state generated at 2026-11-18 14:05:21.
 Error: Invariant ExemptOnlyControlled is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -34,7 +34,6 @@ State 1: <Initial predicate>
 /\ passed = {}
 /\ duty = "idle"
 /\ nKids = 0
-/\ evKind = <<"message", "message">>
 /\ used = [pa |-> 0, pb |-> 0]
 /\ uses = <<0, 0>>
 /\ nTimers = 0
@@ -44,7 +43,7 @@ State 1: <Initial predicate>
 /\ nEv = 0
 /\ uncited = 0
 
-State 2: <Produce line 114, col 5 to line 121, col 52 of module admission_quota_duty>
+State 2: <Produce line 89, col 5 to line 95, col 52 of module admission_quota_duty>
 /\ kidClaim = {}
 /\ exempted = 0
 /\ running = [pa |-> 0, pb |-> 0]
@@ -57,7 +56,6 @@ State 2: <Produce line 114, col 5 to line 121, col 52 of module admission_quota_
 /\ passed = {}
 /\ duty = "idle"
 /\ nKids = 0
-/\ evKind = <<"message", "message">>
 /\ used = [pa |-> 0, pb |-> 0]
 /\ uses = <<0, 0>>
 /\ nTimers = 0
@@ -67,7 +65,7 @@ State 2: <Produce line 114, col 5 to line 121, col 52 of module admission_quota_
 /\ nEv = 1
 /\ uncited = 0
 
-State 3: <Burn line 132, col 5 to line 136, col 27 of module admission_quota_duty>
+State 3: <Burn line 106, col 5 to line 110, col 27 of module admission_quota_duty>
 /\ kidClaim = {}
 /\ exempted = 0
 /\ running = [pa |-> 0, pb |-> 0]
@@ -80,7 +78,6 @@ State 3: <Burn line 132, col 5 to line 136, col 27 of module admission_quota_dut
 /\ passed = {}
 /\ duty = "idle"
 /\ nKids = 0
-/\ evKind = <<"message", "message">>
 /\ used = [pa |-> 0, pb |-> 0]
 /\ uses = <<0, 0>>
 /\ nTimers = 0
@@ -90,7 +87,7 @@ State 3: <Burn line 132, col 5 to line 136, col 27 of module admission_quota_dut
 /\ nEv = 1
 /\ uncited = 0
 
-State 4: <AdmitDuty line 143, col 8 to line 151, col 48 of module admission_quota_duty>
+State 4: <AdmitDuty line 117, col 8 to line 125, col 48 of module admission_quota_duty>
 /\ kidClaim = {}
 /\ exempted = 1
 /\ running = [pa |-> 1, pb |-> 1]
@@ -103,7 +100,6 @@ State 4: <AdmitDuty line 143, col 8 to line 151, col 48 of module admission_quot
 /\ passed = {"pb"}
 /\ duty = "running"
 /\ nKids = 0
-/\ evKind = <<"message", "message">>
 /\ used = [pa |-> 1, pb |-> 1]
 /\ uses = <<1, 0>>
 /\ nTimers = 0
@@ -113,9 +109,9 @@ State 4: <AdmitDuty line 143, col 8 to line 151, col 48 of module admission_quot
 /\ nEv = 1
 /\ uncited = 0
 
-241 states generated, 83 distinct states found, 66 states left on queue.
+141 states generated, 49 distinct states found, 36 states left on queue.
 The depth of the complete state graph search is 4.
-The average outdegree of the complete state graph is 5 (minimum is 0, the maximum 9 and the 95th percentile is 9).
-Finished in 02s at (2026-11-17 19:23:56)
+The average outdegree of the complete state graph is 4 (minimum is 0, the maximum 7 and the 95th percentile is 7).
+Finished in 03s at (2026-11-18 14:05:21)
 tlc_test: TLC exited with status 12
 tlc_test: PASS: found the expected violation: Invariant ExemptOnlyControlled is violated

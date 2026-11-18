@@ -1,28 +1,28 @@
 command: cat bazel-testlogs/formal/known_bug_admission_combined_unheld_test/test.log
 cwd: /home/russ/Sources/dircachefs/lanes/lane-13
 exit: 0
-date: 2026-11-18T08:26:29Z
+date: 2026-11-18T13:54:02Z
 ---
 exec ${PAGER:-/usr/bin/less} "$0" || exit 1
 Executing tests from //formal:known_bug_admission_combined_unheld_test
 -----------------------------------------------------------------------------
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 82 and seed 1021034162185302904 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/16/execroot/_main/_tmp/889e9bfd535f2b6b2b8050209e8b170e/tlc/admission_combined.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/16/execroot/_main/_tmp/889e9bfd535f2b6b2b8050209e8b170e/tlc/admission_reservation_release.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/16/execroot/_main/_tmp/889e9bfd535f2b6b2b8050209e8b170e/tmp/Integers.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/16/execroot/_main/_tmp/889e9bfd535f2b6b2b8050209e8b170e/tmp/Naturals.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/16/execroot/_main/_tmp/889e9bfd535f2b6b2b8050209e8b170e/tmp/FiniteSets.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/16/execroot/_main/_tmp/889e9bfd535f2b6b2b8050209e8b170e/tmp/Sequences.tla
+Running breadth-first search Model-Checking with fp 26 and seed 8981406096346505578 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/10/execroot/_main/_tmp/889e9bfd535f2b6b2b8050209e8b170e/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/10/execroot/_main/_tmp/889e9bfd535f2b6b2b8050209e8b170e/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/10/execroot/_main/_tmp/889e9bfd535f2b6b2b8050209e8b170e/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/10/execroot/_main/_tmp/889e9bfd535f2b6b2b8050209e8b170e/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/10/execroot/_main/_tmp/889e9bfd535f2b6b2b8050209e8b170e/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/10/execroot/_main/_tmp/889e9bfd535f2b6b2b8050209e8b170e/tmp/Sequences.tla
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
 Semantic processing of module admission_reservation_release
 Semantic processing of module Integers
 Semantic processing of module admission_combined
-Starting... (2026-11-18 08:23:14)
+Starting... (2026-11-18 13:52:20)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-11-18 08:23:15.
+Finished computing initial states: 1 distinct state generated at 2026-11-18 13:52:20.
 Error: Invariant HeldRoomTakenOnlyByExempt is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -39,7 +39,7 @@ State 1: <Initial predicate>
 /\ held = {}
 /\ ended = {}
 
-State 2: <Tick line 138, col 5 to line 140, col 50 of module admission_combined>
+State 2: <Tick line 113, col 5 to line 115, col 50 of module admission_combined>
 /\ phase = (c1 :> "idle" @@ c2 :> "idle")
 /\ done = (c1 :> 0 @@ c2 :> 0)
 /\ meter = 0
@@ -53,7 +53,7 @@ State 2: <Tick line 138, col 5 to line 140, col 50 of module admission_combined>
 /\ held = {}
 /\ ended = {}
 
-State 3: <Tick line 138, col 5 to line 140, col 50 of module admission_combined>
+State 3: <Tick line 113, col 5 to line 115, col 50 of module admission_combined>
 /\ phase = (c1 :> "idle" @@ c2 :> "idle")
 /\ done = (c1 :> 0 @@ c2 :> 0)
 /\ meter = 0
@@ -67,7 +67,7 @@ State 3: <Tick line 138, col 5 to line 140, col 50 of module admission_combined>
 /\ held = {}
 /\ ended = {}
 
-State 4: <SetHolds line 144, col 5 to line 148, col 30 of module admission_combined>
+State 4: <SetHolds line 119, col 5 to line 123, col 30 of module admission_combined>
 /\ phase = (c1 :> "idle" @@ c2 :> "idle")
 /\ done = (c1 :> 0 @@ c2 :> 0)
 /\ meter = 0
@@ -81,7 +81,7 @@ State 4: <SetHolds line 144, col 5 to line 148, col 30 of module admission_combi
 /\ held = {}
 /\ ended = {}
 
-State 5: <CRequest line 121, col 5 to line 124, col 45 of module admission_combined>
+State 5: <CRequest line 96, col 5 to line 99, col 45 of module admission_combined>
 /\ phase = (c1 :> "waiting" @@ c2 :> "idle")
 /\ done = (c1 :> 0 @@ c2 :> 0)
 /\ meter = 0
@@ -95,7 +95,7 @@ State 5: <CRequest line 121, col 5 to line 124, col 45 of module admission_combi
 /\ held = {}
 /\ ended = {}
 
-State 6: <Admit line 127, col 5 to line 129, col 56 of module admission_combined>
+State 6: <Admit line 102, col 5 to line 104, col 56 of module admission_combined>
 /\ phase = (c1 :> "running" @@ c2 :> "idle")
 /\ done = (c1 :> 1 @@ c2 :> 0)
 /\ meter = 0
@@ -109,7 +109,7 @@ State 6: <Admit line 127, col 5 to line 129, col 56 of module admission_combined
 /\ held = {<<c1, 1>>}
 /\ ended = {}
 
-State 7: <CComplete line 149, col 17 to line 149, col 46 of module admission_combined>
+State 7: <CComplete line 124, col 17 to line 124, col 46 of module admission_combined>
 /\ phase = (c1 :> "idle" @@ c2 :> "idle")
 /\ done = (c1 :> 1 @@ c2 :> 0)
 /\ meter = 0
@@ -123,7 +123,7 @@ State 7: <CComplete line 149, col 17 to line 149, col 46 of module admission_com
 /\ held = {<<c1, 1>>}
 /\ ended = {<<c1, 1>>}
 
-State 8: <CRequest line 121, col 5 to line 124, col 45 of module admission_combined>
+State 8: <CRequest line 96, col 5 to line 99, col 45 of module admission_combined>
 /\ phase = (c1 :> "waiting" @@ c2 :> "idle")
 /\ done = (c1 :> 1 @@ c2 :> 0)
 /\ meter = 0
@@ -137,9 +137,9 @@ State 8: <CRequest line 121, col 5 to line 124, col 45 of module admission_combi
 /\ held = {<<c1, 1>>}
 /\ ended = {<<c1, 1>>}
 
-5021 states generated, 1078 distinct states found, 521 states left on queue.
+3906 states generated, 861 distinct states found, 416 states left on queue.
 The depth of the complete state graph search is 8.
-The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 9 and the 95th percentile is 5).
-Finished in 03s at (2026-11-18 08:23:16)
+The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 8 and the 95th percentile is 5).
+Finished in 01s at (2026-11-18 13:52:21)
 tlc_test: TLC exited with status 12
 tlc_test: PASS: found the expected violation: Invariant HeldRoomTakenOnlyByExempt is violated

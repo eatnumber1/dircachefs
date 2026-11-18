@@ -1,26 +1,26 @@
 command: cat bazel-testlogs/formal/known_bug_admission_combined_outage100_target_test/test.log
 cwd: /home/russ/Sources/dircachefs/lanes/lane-13
 exit: 0
-date: 2026-11-18T08:26:29Z
+date: 2026-11-18T13:54:02Z
 ---
 exec ${PAGER:-/usr/bin/less} "$0" || exit 1
 Executing tests from //formal:known_bug_admission_combined_outage100_target_test
 -----------------------------------------------------------------------------
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 78 and seed -7060699518842941964 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/1/execroot/_main/_tmp/d10c33712517af727f5a9133edd5d6ee/tlc/admission_combined.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/1/execroot/_main/_tmp/d10c33712517af727f5a9133edd5d6ee/tlc/admission_reservation_release.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/1/execroot/_main/_tmp/d10c33712517af727f5a9133edd5d6ee/tmp/Integers.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/1/execroot/_main/_tmp/d10c33712517af727f5a9133edd5d6ee/tmp/Naturals.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/1/execroot/_main/_tmp/d10c33712517af727f5a9133edd5d6ee/tmp/FiniteSets.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/1/execroot/_main/_tmp/d10c33712517af727f5a9133edd5d6ee/tmp/Sequences.tla
+Running breadth-first search Model-Checking with fp 49 and seed -7185643752227411484 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/14/execroot/_main/_tmp/d10c33712517af727f5a9133edd5d6ee/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/14/execroot/_main/_tmp/d10c33712517af727f5a9133edd5d6ee/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/14/execroot/_main/_tmp/d10c33712517af727f5a9133edd5d6ee/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/14/execroot/_main/_tmp/d10c33712517af727f5a9133edd5d6ee/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/14/execroot/_main/_tmp/d10c33712517af727f5a9133edd5d6ee/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/14/execroot/_main/_tmp/d10c33712517af727f5a9133edd5d6ee/tmp/Sequences.tla
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
 Semantic processing of module admission_reservation_release
 Semantic processing of module Integers
 Semantic processing of module admission_combined
-Starting... (2026-11-18 08:22:30)
+Starting... (2026-11-18 13:52:24)
 Computing initial states...
 Error: Invariant ExemptCeilingNotBelowTarget is violated by the initial state:
 /\ phase = (c1 :> "idle" @@ c2 :> "idle")
@@ -36,6 +36,6 @@ Error: Invariant ExemptCeilingNotBelowTarget is violated by the initial state:
 /\ held = {}
 /\ ended = {}
 
-Finished in 01s at (2026-11-18 08:22:31)
+Finished in 01s at (2026-11-18 13:52:24)
 tlc_test: TLC exited with status 12
 tlc_test: PASS: found the expected violation: Invariant ExemptCeilingNotBelowTarget is violated
