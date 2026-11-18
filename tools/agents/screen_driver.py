@@ -142,10 +142,15 @@ def _tree_with_patch(repo, tip, patch, objects):
 def _with_rules(repo, target, rules, env):
     """TARGET's tree with docs/rules/ as it is at commit `rules`.
 
+    A patchless unit's temporary index is empty (_tree_with_patch loads it
+    only to apply a patch), so TARGET is read into it first; without that,
+    write-tree would hold docs/rules/ alone.
+
     Only the temporary index is edited: `git rm` would check its entries
     against the source checkout's HEAD and files, and fail for exactly
     the old TIPs whose rules differ from the checkout's.
     """
+    _git(repo, "read-tree", target, env=env)
     old = _git(repo, "ls-files", "-z", "--", "docs/rules", env=env)
     _git(repo, "update-index", "-z", "--force-remove", "--stdin", env=env,
          stdin=old)
