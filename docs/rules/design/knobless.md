@@ -10,28 +10,28 @@ layout: block
 title: dcfs is knobless
 index: code
 index_order: 307
-index_text: Every setting comes to russ for approval before it exists; dcfs decides from what it can observe instead of asking the user (russ, 2026-11-14: "I want dcfs to be as "knbless" as possible. In nearly all cases we can decide better than the user can.").
+index_text: Every setting comes to russ for approval before it exists; dcfs decides from what it can observe instead of asking the user (russ, 2026-11-14: "I want all settings to come to me to approve. I want dcfs to be as "knbless" as possible. In nearly all cases we can decide better than the user can.").
 ---
 
-**dcfs is knobless: a setting exists only with russ's approval, and
-otherwise dcfs decides from what it can observe.** russ, 2026-11-14 (US
-Pacific): "I want all settings to come to me to approve. I want dcfs to be
-as "knbless" as possible. In nearly all cases we can decide better than the
-user can."
+**dcfs is knobless: a setting exists only with russ's approval, and otherwise
+dcfs decides from what it can observe.** russ, 2026-11-14 (US Pacific): "I want
+all settings to come to me to approve. I want dcfs to be as "knbless" as
+possible. In nearly all cases we can decide better than the user can."
 
 (Church's reading of Brooks's message 587, 2026-11-17, not russ's words:)
-- A setting is anything a user or an administrator can change to alter
-  what dcfs does: a flag, a mount option, an environment variable or a
-  file dcfs reads for it. Before you add one, ask russ, with what it
-  decides and why dcfs cannot decide it from the backing, the kernel or
+- A setting is one that a shipped dcfs binary (code under `dcfs/` outside
+  `testonly` targets) defines and reads: a flag, a mount option, an environment
+  variable or a file it reads, that a user or an administrator can set or change
+  to alter what dcfs does. State dcfs observes in the kernel or the backing is
+  not a setting, nor is a knob of the tests, the test harness, `bench/` or
+  `tools/`. Before you add a setting or change what one does, ask russ, with
+  what it decides and why dcfs cannot decide it from the backing, the kernel or
   its own state.
-- Plan step 26.48a builds the ratchet: `tools/settings_allowlist.txt`
-  holds one line per approved setting, `NAME<TAB>russ, DATE: "quote"`,
-  the list only shrinks without a new approval, and
-  `//tools:settings_allowlist_test` fails on a setting missing from it.
-  Abseil's own flags (logging and debugging) are exempt as one group
-  (russ, 2026-11-14: "All the debugging and logging flags can stay, and
-  anything else from Abseil.").
-- Which of today's settings stay is russ's answer per setting, recorded
-  in plan step 26.48 and its source,
-  `docs/plan/notes/settings-inventory-2026-11-14.md`.
+- Abseil's flags are approved as groups (russ, 2026-11-14: "All the debugging
+  and logging flags can stay, and anything else from Abseil."). Which settings
+  count, and russ's answer for each of today's, are recorded in plan step 26.48
+  and its source, `docs/plan/notes/settings-inventory-2026-11-14.md`, neither
+  landed yet.
+- Plan step 26.48a, planned and not landed, is to build a check that fails on a
+  setting russ has not approved. Until it lands no check enforces this rule; the
+  review does.
