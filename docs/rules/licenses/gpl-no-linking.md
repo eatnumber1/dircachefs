@@ -10,14 +10,15 @@ layout: block
 title: No AGPL, and no GPL beyond the ledger, is linked
 index: style
 index_order: 585
-index_text: A shipped binary links no AGPL and no GPL that `tools/licenses_violations.txt` does not list (russ, 2026-11-01: "GPL code is fine as long as we don't link against it"); every external repo or target declares its licence in `tools/licenses.json` and `//tools:gpl_link_test` walks the link inputs; static GPL and LGPL linking is a violation, listed in the ledger for now (russ, 2026-11-18: "keep a ledger of them").
+index_text: A shipped binary links no AGPL and no GPL that `tools/licenses_violations.txt` does not list (russ, 2026-11-01: "GPL code is fine as long as we don't link against it"); every external repo or target declares its licence in `tools/licenses.json` and `//tools:gpl_link_test` walks the link inputs; static GPL and LGPL linking is a violation (LGPL: russ, 2026-11-02, "fails if any LGPL library gets linked in a static build"), listed in the ledger for now (russ, 2026-11-18: "keep a ledger of them").
 ---
 
-**GPL is not linked into a shipped binary** (russ, 2026-11-01: "GPL code
-is fine as long as we don't link against it. LGPL and MIT are fine. As long
-as the no-linking GPL rule holds, then we can use all of them. If you use
-GPL software, add a test that fails if our code links against it. Same goes
-for xfstests or any other GPL software we use.").
+**No AGPL, and no GPL that the ledger below does not list, is linked into a
+shipped binary** (russ, 2026-11-01: "GPL code is fine as long as we don't link
+against it. LGPL and MIT are fine. As long as the no-linking GPL rule holds,
+then we can use all of them. If you use GPL software, add a test that fails if
+our code links against it. Same goes for xfstests or any other GPL software we
+use.").
 
 `//tools:gpl_link_test` enforces it: it walks the link inputs of every
 shipped binary (the `cc_binary` rules that are not `testonly`, named in the
@@ -55,26 +56,27 @@ carries no linked code (build configuration, generated headers, a data
 dependency that is exec'd at runtime, not linked) goes in `exempt` with the
 reason.
 
-**The ledger** (russ, 2026-11-18: "Ignore GPL and LGPL static linking violations
-for now, but keep a ledger of them. We will need to address them later."). That
-LGPL linked into a static build is a violation is russ's earlier ruling
-(russ, 2026-11-02, row F437: "Let's add a test that fails if any LGPL library
-gets linked in a static build."). What follows is a reading of the 2026-11-18
-words, from the brief of F1073, not russ's words: a new link of GPL or LGPL code
-is admitted by a row, AGPL (which the ruling does not name) still fails, and the
-list is meant to shrink as the rows' work lands. Until the violations are
-removed, GPL and LGPL code linked statically into a shipped binary is a
-violation that is listed, not failed. `.bazelrc` sets `--dynamic_mode=off`, so
-every Bazel `cc_library` a shipped binary reaches is linked statically, and
-each declared LGPL id (libfuse `lib/`, libnuma) or GPL id (not AGPL, and not the
-kernel UAPI id) in the walk of that binary is a violation. The ledger is
-`tools/licenses_violations.txt`, one row per (binary, library, licence) with the
-reason and the F number of the row that removes it, and `//tools:gpl_link_test`
-keeps it current both ways: a violation with no row fails ("add it to the
-ledger"), and a row whose violation no longer occurs fails ("remove it"). A row
-is added only by a change that admits a violation on purpose, and removed when
-its violation is. Each binary is walked on its own (`link_inputs_*` genqueries,
-one per `SHIPPED_BINARIES` entry), because a row names the binary. LGPL linked
+**The ledger** (russ, 2026-11-18: "Ignore GPL and LGPL static linking
+violations for now, but keep a ledger of them. We will need to address them
+later."). That LGPL linked into a static build is a violation is russ's
+earlier ruling (russ, 2026-11-02, row F437: "Let's add a test that fails if
+any LGPL library gets linked in a static build."). What follows is a reading
+of the 2026-11-18 words, not russ's words (the first clause follows F1073's
+brief, "a new one must be added"; the rest is the author's reading): a new
+link of GPL or LGPL code is admitted by a row, AGPL (which the ruling does not
+name) still fails, and the list is meant to shrink as the rows' work lands.
+Until the violations are removed, GPL and LGPL code linked statically into a
+shipped binary is a violation that is listed, not failed. `.bazelrc` sets
+`--dynamic_mode=off`, so every Bazel `cc_library` a shipped binary reaches is
+linked statically, and each declared LGPL id (libfuse `lib/`, libnuma) or GPL
+id (not AGPL, and not the kernel UAPI id) in the walk of that binary is a
+violation. The ledger is `tools/licenses_violations.txt`, one row per (binary,
+library, licence) with the reason and the F number of the row that removes it,
+and `//tools:gpl_link_test` keeps it current both ways: a violation with no
+row fails ("add it to the ledger"), and a row whose violation no longer occurs
+fails ("remove it"). A row is removed when its violation is (the test fails a
+stale row). Each binary is walked on its own (`link_inputs_*` genqueries, one
+per `SHIPPED_BINARIES` entry), because a row names the binary. LGPL linked
 dynamically is not a violation and is not listed (`main` uses the host's glibc
 dynamically).
 

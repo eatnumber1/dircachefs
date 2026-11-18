@@ -15,13 +15,6 @@
 # closed by: the F number of the row of docs/plan/followups/ whose work
 #   removes the row.
 # reason: one line, why it is a violation.
-#
-# glibc rows are `outside`: no Bazel label names the sysroot's libc.a, so the
-# label walk cannot see it. They are kept current from the link mode of the
-# binary's rule: every shipped cc_binary that asks for fully_static_link or
-# -static needs one (find_static_binaries). No other sysroot library is kept
-# current: a runtime or toolchain library with a GPL or LGPL id would not be
-# seen by either check.
 
 //dcfs:main | @@libfuse+ | LGPL-2.1-only | label | F437 | libfuse lib/ is linked statically (dynamic_mode=off); F437 owns the policy and the removal
 //dcfs:main | @@numactl+ | LGPL-2.1-only | label | F437 | libnuma (libfuse's dependency) is linked statically (dynamic_mode=off); F437 owns the policy and the removal
