@@ -638,6 +638,14 @@ DotDotFollows ==
 RenameReplies ==
     \A p \in Procs : ps[p].kind = "rename" ~> ps[p].pc = "idle"
 
+\* Every readdir and readdirplus that arrives replies (F818, under
+\* FairSpec): its wait (RD_wait) ends. MaxMutations bounds the mutations
+\* that can make it wait; an endless stream of them can starve it
+\* (limitations/readdir_retry_defeated).
+ReaddirReplies ==
+    \A p \in Procs :
+        ps[p].kind \in {"readdir", "readdirplus"} ~> ps[p].pc = "idle"
+
 \* Recovery always terminates: the daemon always gets back to serving.
 RecoveryTerminates == (mode # "up") ~> (mode = "up")
 

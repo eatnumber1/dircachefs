@@ -512,6 +512,43 @@ tlc_test(
     srcs = DCFS_MODULES,
 )
 
+# F818: every readdir replies (ReaddirReplies) in bounded mutations; the
+# limitation below shows a stream of them can defeat every retry.
+tlc_test(
+    name = "readdir_liveness_test",
+    resources = "small",
+    size = "medium",
+    config = "MC_readdir_liveness.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+# F818: ReaddirReplies bites: a readdir waits behind a hung create
+# (HungSpec, no interrupt).
+tlc_test(
+    name = "premise_readdir_replies_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/premise_readdir_replies.cfg",
+    expect_violation = "Temporal properties were violated",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+# F818: a readdir's retry can be defeated by the next mutation of D
+# (limitations/readdir_retry_defeated.tla).
+tlc_test(
+    name = "limitation_readdir_retry_defeated_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "limitations/readdir_retry_defeated.cfg",
+    expect_violation = "Invariant ReaddirWaitsOnce is violated",
+    spec = "limitations/readdir_retry_defeated.tla",
+    srcs = MODEL,
+)
+
 # rename_fail_liveness_test: RenameReplies with creates, so that a rename's
 # renameat2 can fail with EEXIST (the mutation run, P6-S1): 121,215
 # distinct states, 44 s alone (2026-11-01).
