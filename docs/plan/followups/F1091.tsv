@@ -1,0 +1,1 @@
+F1091	2026-11-18	Church (rules)	F1064 lands	formal/atime_matrix.tla:32 restates the knobless rule and calls mount options observed state, while docs/rules/design/knobless.md's setting bullet makes a mount option a setting (F1064 rules seat, Hamming's message 648, remark R3). Replace the restatement with a pointer to knobless.md, in its own change after F1064 lands.	open
