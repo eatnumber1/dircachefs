@@ -17,6 +17,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "dcfs/status.h"
 
 namespace dcfs::cost {
@@ -281,29 +282,29 @@ void AddReadBio(Attribution &result, std::string_view file, uint64_t bytes,
 absl::StatusOr<Attribution> ReadCostLedger(std::string_view ledger) {
   Attribution result;
   std::vector<std::string_view> lines = absl::StrSplit(ledger, '\n');
-  if (lines.size() < 2 || !lines[0].starts_with("raw_bytes=") ||
-      !lines[1].starts_with("excluded_bytes="))
+  if (lines.size() < 2 || !absl::ConsumePrefix(&lines[0], "raw_bytes=") ||
+      !absl::ConsumePrefix(&lines[1], "excluded_bytes="))
     return InvalidArgumentErrorBuilder() << "invalid cost ledger";
-  ASSIGN_OR_RETURN(result.raw_bytes, Number(lines[0].substr(10)));
-  ASSIGN_OR_RETURN(result.excluded_bytes, Number(lines[1].substr(15)));
+  ASSIGN_OR_RETURN(result.raw_bytes, Number(lines[0]));
+  ASSIGN_OR_RETURN(result.excluded_bytes, Number(lines[1]));
   return result;
 }
 
 absl::StatusOr<VfsCounts> ReadVfsCounts(std::string_view vfs) {
   VfsCounts result;
   std::vector<std::string_view> lines = absl::StrSplit(vfs, '\n');
-  if (lines.empty() || lines[0].empty())
+  if (lines[0].empty())
     return InvalidArgumentErrorBuilder() << "invalid vfs meter";
   std::vector<std::string_view> fields = absl::StrSplit(lines[0], ' ');
-  if (fields.size() != 4 || !fields[0].starts_with("vfs_reads=") ||
-      !fields[1].starts_with("vfs_read_bytes=") ||
-      !fields[2].starts_with("vfs_writes=") ||
-      !fields[3].starts_with("vfs_write_bytes="))
+  if (fields.size() != 4 || !absl::ConsumePrefix(&fields[0], "vfs_reads=") ||
+      !absl::ConsumePrefix(&fields[1], "vfs_read_bytes=") ||
+      !absl::ConsumePrefix(&fields[2], "vfs_writes=") ||
+      !absl::ConsumePrefix(&fields[3], "vfs_write_bytes="))
     return InvalidArgumentErrorBuilder() << "invalid vfs meter";
-  ASSIGN_OR_RETURN(result.reads, Number(fields[0].substr(10)));
-  ASSIGN_OR_RETURN(result.read_bytes, Number(fields[1].substr(15)));
-  ASSIGN_OR_RETURN(result.writes, Number(fields[2].substr(11)));
-  ASSIGN_OR_RETURN(result.write_bytes, Number(fields[3].substr(16)));
+  ASSIGN_OR_RETURN(result.reads, Number(fields[0]));
+  ASSIGN_OR_RETURN(result.read_bytes, Number(fields[1]));
+  ASSIGN_OR_RETURN(result.writes, Number(fields[2]));
+  ASSIGN_OR_RETURN(result.write_bytes, Number(fields[3]));
   return result;
 }
 
