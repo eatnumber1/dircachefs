@@ -41,6 +41,25 @@ Match #3:
       |    ^~~~~~~~
 """
 
+# A thin_syscall_twin site outside OURS (test/qemu outside its guest): the
+# twin rule's trees are the matcher's own filter, so its finding is judged
+# there, while every other rule's is not.
+TWIN_OUTSIDE_OURS = """\
+Match #1:
+
+./test/qemu/cost_collection_test.cc:273:39:{273:39-273:60}: note: \
+"thin_syscall_twin" binds here
+  273 |    dcfs::syscalls::readv(fd, &in, 1);
+      |    ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Match #2:
+
+./test/qemu/cost_collection_test.cc:126:3:{126:3-126:30}: note: \
+"banned_std" binds here
+  126 |    std::function<void()> f;
+      |    ^~~~~~~~~~~~~~~~~~~~~~~
+"""
+
 
 MACRO_USAGE = "[cppcoreguidelines-macro-usage]"
 MACROS = "\n".join([
@@ -134,6 +153,16 @@ class ReadOutputsTest(unittest.TestCase):
         self.assertEqual({("dcfs/a.cc", 10, 20, "Backing::Open")}, functions)
         self.assertEqual(1, len(failures))
         self.assertIn("dcfs/a.h:9: clang-diagnostic-unused-variable", failures[0])
+
+    def test_a_thin_syscall_twin_site_outside_ours_is_judged(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "c.cc.query.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(TWIN_OUTSIDE_OURS)
+            findings, _, _ = style_checks.read_outputs([path])
+        self.assertEqual(
+            [("test/qemu/cost_collection_test.cc", 273, "thin_syscall_twin")],
+            [(f.file, f.line, f.rule) for f in findings])
 
 
 class AllowlistTest(unittest.TestCase):

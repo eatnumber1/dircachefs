@@ -289,7 +289,6 @@ qemu_cc_test(
     disks = [("vdb", "ext4", "32M")],
     deps = [
         "//dcfs:backing_syscalls",
-        "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
         "//dcfs/testonly:process",

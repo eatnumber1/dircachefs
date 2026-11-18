@@ -213,7 +213,12 @@ def read_outputs(paths):
             more = []
         else:
             found, more, bad = parse_query(text)
-        findings.update(f for f in found if OURS.match(f.file))
+        # thin_syscall_twin's trees are the matcher's own file filter
+        # (tools/style_matchers/thin_syscall_twin.query), test/qemu included:
+        # its sites are judged wherever the matcher matched them, not only
+        # where OURS reads.
+        findings.update(f for f in found
+                        if OURS.match(f.file) or f.rule == THIN_TWIN_RULE)
         functions.update(more)
         failures += ["%s: %s" % (path, line) for line in bad]
     failures += [
