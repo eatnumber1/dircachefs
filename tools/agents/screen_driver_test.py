@@ -219,6 +219,55 @@ class SnapshotTest(Fixture):
         self.assertEqual(self.objects(), before)
         self.assertEqual(git(self.repo, "count-objects", "-v"), count)
 
+    def commit_rules(self):
+        """A commit after TIP that adds the rules TIP predates."""
+        write(os.path.join(self.repo, "docs", "rules", "checklist.md"),
+              "the rules\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "F2: add the rules")
+        return git(self.repo, "rev-parse", "HEAD")
+
+    def test_rules_replace_docs_rules_in_the_tree_and_its_commit(self):
+        rules = self.commit_rules()
+        tree = os.path.join(self.root, "out", "tree")
+        screen_driver.snapshot(self.repo, self.base, self.tip, "", tree,
+                               "u1", rules=rules)
+        self.assertEqual(read(os.path.join(tree, "docs", "rules",
+                                           "checklist.md")), "the rules\n")
+        self.assertEqual(git(tree, "ls-tree", "-r", "--name-only", "HEAD",
+                             "--", "docs/rules"), "docs/rules/checklist.md")
+        self.assertEqual(git(tree, "status", "--porcelain"), "")
+
+    def test_rules_stay_out_of_the_diff_log_and_messages(self):
+        rules = self.commit_rules()
+        tree = os.path.join(self.root, "out", "tree")
+        screen_driver.snapshot(self.repo, self.base, self.tip, "", tree,
+                               "u1", rules=rules)
+        screen = os.path.join(tree, ".screen")
+        self.assertNotIn("docs/rules", read(os.path.join(screen,
+                                                         "diff-u1.patch")))
+        self.assertNotIn("add the rules",
+                         read(os.path.join(screen, "log-u1.txt")))
+        self.assertEqual(git(tree, "log", "-1", "--format=%B"),
+                         git(self.repo, "log", "-1", "--format=%B", self.tip))
+
+    def test_rules_and_a_patch_both_apply(self):
+        rules = self.commit_rules()
+        tree = os.path.join(self.root, "out", "tree")
+        screen_driver.snapshot(
+            self.repo, self.base, self.tip,
+            os.path.join(self.corpus, "cand/s01.patch"), tree, "u1",
+            rules=rules)
+        self.assertEqual(read(os.path.join(tree, "calc.py")),
+                         "def under(a, b):\n    return a <= b\n")
+        self.assertTrue(os.path.isfile(os.path.join(
+            tree, "docs", "rules", "checklist.md")))
+
+    def test_no_rules_leave_the_tree_as_it_was(self):
+        self.commit_rules()
+        tree, _ = self.snap()
+        self.assertFalse(os.path.exists(os.path.join(tree, "docs", "rules")))
+
     def test_the_source_checkout_is_never_moved(self):
         head = git(self.repo, "symbolic-ref", "HEAD")
         self.snap("cand/s01.patch")
@@ -337,6 +386,40 @@ class FakeLauncher:
         else:
             write(os.path.join(out, "run.log"), text)
         return True
+
+
+class RulesRunTest(Fixture):
+
+    def run_with_corpus(self, tsv):
+        write(os.path.join(self.corpus, "CORPUS.tsv"), tsv)
+        launcher = FakeLauncher({"k01": ("answer", "none\n")})
+        screen_driver.run(
+            repo=self.repo, corpus=self.corpus,
+            narrow_map=os.path.join(self.corpus, "narrow", "map.tsv"),
+            runs=self.runs, trees=os.path.join(self.root, "trees"),
+            tag="t1", units=["k01"], launch=launcher, guards=(),
+            log=lambda line: None)
+        return read(os.path.join(self.runs, "t1", "k01", "snapshot.txt"))
+
+    def rules_commit(self):
+        write(os.path.join(self.repo, "docs", "rules", "checklist.md"), "r\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "F2: add the rules")
+        return git(self.repo, "rev-parse", "HEAD")
+
+    def test_the_record_names_the_rules_commit(self):
+        rules = self.rules_commit()
+        record = self.run_with_corpus(
+            "id\tlabel\tkey\tbase\ttip\tpatch\tsource\trules\n"
+            f"k01\tMERGE\tk\t{self.base}\t{self.tip}\t\tsurvival\t"
+            f"{rules}\n")
+        self.assertIn(f"rules\t{rules}\n", record)
+
+    def test_a_corpus_without_the_column_runs_as_before(self):
+        record = self.run_with_corpus(
+            "id\tlabel\tkey\tbase\ttip\tpatch\tsource\n"
+            f"k01\tMERGE\tk\t{self.base}\t{self.tip}\t\tsurvival\n")
+        self.assertIn("rules\t\n", record)
 
 
 class RunTest(Fixture):
