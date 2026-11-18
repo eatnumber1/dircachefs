@@ -47,16 +47,39 @@ class GplLinkTest(unittest.TestCase):
                 build, gpl_link.find_shipped_binaries(ROOT["root"])))
 
     def test_every_link_input_is_declared_and_allowed(self):
-        problems = gpl_link.walk(self.labels, self.decl, self.exempt)
+        problems = gpl_link.walk(
+            self.labels, self.decl, self.exempt, ledgered=True)
         self.assertEqual([], problems)
+
+    def test_the_ledger_is_the_violations_of_the_shipped_binaries(self):
+        # russ, 2026-11-18: "Ignore GPL and LGPL static linking violations
+        # for now, but keep a ledger of them. We will need to address them
+        # later." An unlisted violation and a stale row both fail.
+        with open(ARGS["ledger"], encoding="utf-8") as f:
+            entries, problems = gpl_link.parse_ledger(f.read())
+        self.assertEqual([], problems)
+        found = set()
+        for binary, path in ARGS["inputs"]:
+            with open(path, encoding="utf-8") as f:
+                labels = [line for line in f.read().splitlines()
+                          if line.strip()]
+            self.assertTrue(labels, "no link inputs of %s" % binary)
+            found |= gpl_link.violations(
+                gpl_link.canonical(binary), labels, self.decl, self.exempt)
+        self.assertEqual(
+            "", gpl_link.compare_ledger(
+                entries, found, gpl_link.find_static_binaries(ROOT["root"])))
 
 
 def main():
     rest = []
     for arg in sys.argv[1:]:
         key, sep, value = arg.partition("=")
-        if sep and key in ("table", "labels", "build_binaries"):
+        if sep and key in ("table", "labels", "build_binaries", "ledger"):
             ARGS[key] = value
+        elif sep and key == "inputs":
+            binary, _, path = value.partition("|")
+            ARGS.setdefault("inputs", []).append((binary, path))
         elif sep and key == "anchor":
             ROOT["root"] = os.path.dirname(os.path.realpath(value))
         else:

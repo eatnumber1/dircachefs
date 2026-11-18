@@ -205,6 +205,105 @@ class GplLinkSelfCheckTest(unittest.TestCase):
                 ["@@//:shipped_one", "@@//sub:shipped_two"],
                 gpl_link.find_shipped_binaries(root))
 
+    def test_a_static_lgpl_label_missing_from_the_ledger_fails(self):
+        # The ledger policy (russ, 2026-11-18: "Ignore GPL and LGPL static
+        # linking violations for now, but keep a ledger of them"): with
+        # dynamic_mode=off every Bazel library dep is linked statically, so
+        # an LGPL label reached by a shipped binary is a violation, and an
+        # unlisted one fails.
+        decl = {"@@r+": "LGPL-2.1-only"}
+        found = gpl_link.violations(
+            "@@//dcfs:main", ["@@r+//:lib/a.c", "@@r+//:lib/b.c"], decl, {})
+        self.assertEqual({("@@//dcfs:main", "@@r+", "LGPL-2.1-only")}, found)
+        problems = gpl_link.compare_ledger([], found, [])
+        self.assertIn("@@//dcfs:main", problems)
+        self.assertIn("@@r+", problems)
+        self.assertIn("add it to the ledger", problems)
+
+    def test_the_same_violation_with_a_ledger_entry_passes(self):
+        decl = {"@@r+": "LGPL-2.1-only"}
+        found = gpl_link.violations(
+            "@@//dcfs:main", ["@@r+//:lib/a.c"], decl, {})
+        entries, parse_problems = gpl_link.parse_ledger(
+            "# a comment\n\n"
+            "@@//dcfs:main | @@r+ | LGPL-2.1-only | label | F437 | why\n")
+        self.assertEqual([], parse_problems)
+        self.assertEqual("", gpl_link.compare_ledger(entries, found, []))
+
+    def test_a_stale_ledger_entry_fails(self):
+        entries, _ = gpl_link.parse_ledger(
+            "@@//dcfs:main | @@r+ | LGPL-2.1-only | label | F437 | why\n")
+        problems = gpl_link.compare_ledger(entries, set(), [])
+        self.assertIn("@@r+", problems)
+        self.assertIn("remove it", problems)
+
+    def test_a_gpl_label_takes_the_same_ledger(self):
+        # GPL linking is ledgered like LGPL (the ruling names both), but
+        # AGPL is not named by it and stays a failure in the walk, and the
+        # kernel UAPI id is no violation.
+        decl = {"@@g+": "GPL-2.0-only", "@@a+": "AGPL-3.0-only",
+                "@@k+": "GPL-2.0 WITH Linux-syscall-note"}
+        labels = ["@@g+//:x.c", "@@a+//:y.c", "@@k+//:z.h"]
+        found = gpl_link.violations("@@//dcfs:main", labels, decl, {})
+        self.assertEqual({("@@//dcfs:main", "@@g+", "GPL-2.0-only")}, found)
+        problems = "\n".join(
+            gpl_link.walk(labels, decl, {}, ledgered=True))
+        self.assertIn("@@a+//:y.c", problems)
+        self.assertNotIn("@@g+", problems)
+        self.assertNotIn("@@k+", problems)
+        self.assertIn("@@g+//:x.c", "\n".join(
+            gpl_link.walk(labels, decl, {})))
+
+    def test_glibc_rows_follow_the_static_binaries(self):
+        # glibc has no Bazel label (a sysroot input), so its rows are kept
+        # current from the link mode of the binary's BUILD rule.
+        static = ["@@//dcfs:main_static"]
+        problems = gpl_link.compare_ledger([], set(), static)
+        self.assertIn("@@//dcfs:main_static", problems)
+        self.assertIn("glibc", problems)
+        self.assertIn("add it to the ledger", problems)
+        entries, _ = gpl_link.parse_ledger(
+            "@@//dcfs:main_static | glibc | LGPL-2.1-or-later | outside "
+            "| F438 | why\n")
+        self.assertEqual("", gpl_link.compare_ledger(entries, set(), static))
+        problems = gpl_link.compare_ledger(entries, set(), [])
+        self.assertIn("remove it", problems)
+
+    def test_a_malformed_ledger_row_is_a_problem(self):
+        for row in ("@@//a:b | @@r+ | LGPL-2.1-only | label | F437",
+                    "@@//a:b | @@r+ | LGPL-2.1-only | label | soon | why",
+                    "@@//a:b | @@r+ | LGPL-2.1-only | nowhere | F437 | why",
+                    "@@//a:b | libc | LGPL-2.1-only | outside | F437 | why"):
+            _, problems = gpl_link.parse_ledger(row + "\n")
+            self.assertEqual(1, len(problems), row)
+
+    def test_the_tree_walk_finds_the_static_shipped_binaries(self):
+        with tempfile.TemporaryDirectory() as root:
+            write(root, "BUILD.bazel",
+                  'cc_binary(\n'
+                  '    name = "static_one",\n'
+                  '    features = select({\n'
+                  '        "//c:asan": [],\n'
+                  '        "//conditions:default": ["fully_static_link"],\n'
+                  '    }),\n'
+                  ')\n'
+                  'cc_binary(\n'
+                  '    name = "static_two",\n'
+                  '    linkopts = ["-static"],\n'
+                  ')\n'
+                  'cc_binary(\n'
+                  '    name = "static_test_only",\n'
+                  '    testonly = 1,\n'
+                  '    features = ["fully_static_link"],\n'
+                  ')\n'
+                  'cc_binary(\n'
+                  '    name = "dynamic",\n'
+                  '    srcs = ["a.cc"],\n'
+                  ')\n')
+            self.assertEqual(
+                ["@@//:static_one", "@@//:static_two"],
+                gpl_link.find_static_binaries(root))
+
 
 def main():
     rest = []
