@@ -38,6 +38,17 @@ accepts "R12.4: a review fix"
 accepts "3: phase three"
 # A change a followups row owns, outside a plan step (docs/plan/followups/).
 accepts "F605: dcfs/fuse: a fix the row owns"
+# Words reserved for the prefix position precede the row or step label.
+accepts "plan: F1012: a plan edit for the row"
+accepts "process: F746: a process edit for the row"
+accepts "notes: F966: notes for the row"
+# Unreserved area words stay accepted after a row or step label.
+accepts "F605: tools/repo_shape: a check under tools"
+accepts "F1039: rules: regenerate the pages"
+accepts "F1034: style: a style cleanup"
+accepts "F1034: warnings: warning fix"
+accepts "F1034: audits: audit fix"
+accepts "3.2: style: formatting"
 
 rejects "Fix the thing"
 rejects "26.13 no colon"
@@ -50,6 +61,30 @@ rejects "F605 no colon"
 rejects "F605:"
 rejects "f605: lowercase"
 rejects "Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
+# An area word reserved for the prefix position (plan:, process:, notes:,
+# agents:) is refused after F<n>: (docs/rules/style/commit-subject.md).
+rejects "F1012: plan: x"
+rejects "F1000: plan: x"
+rejects "F746: process: x"
+rejects "F985: agents: x"
+rejects "F1024: process: scope of a row"
+rejects "F1034: notes: x"
+# The rule scopes the order to a row's subject; a step label is not covered.
+accepts "3.2: notes: x"
+accepts "25.28f: notes: arm C on btrfs"
+accepts "25.28g: plan: queue the merge"
+accepts "1.1: agents: worker prompt"
+
+# The refusal message for a reserved prefix word in area position names the
+# suggested WORD: LABEL: ... form.
+if out=$(printf '%s\n' "F1012: plan: x" | "${script}" --stdin 2>&1); then
+  echo "FAIL: accepted F1012: plan: x" >&2
+  exit 1
+fi
+[[ "${out}" == *"plan: F1012: ..."* ]] || {
+  echo "FAIL: refusal does not suggest the plan: F1012: ... form: ${out}" >&2
+  exit 1
+}
 # An empty range (no commits) passes.
 printf '' | "${script}" --stdin
 
@@ -140,6 +175,11 @@ Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_x"
 rejects_message "agents: short" "Did the work." \
   "missing Co-Authored-By trailer: abc1234 agents: short"
+accepts_message "agents: F985: an agent instruction edit" "Did the work.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>"
 # A human commit with no session and no trailer passes.
 accepts_message "26.13: short" "Did the work."
+rejects_message "F1012: plan: x" "Plain body." \
+  "reserved prefix word 'plan:' must precede 'F1012:' (use 'plan: F1012: ...')"
 echo "PASS"
