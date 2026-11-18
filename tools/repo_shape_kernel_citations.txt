@@ -6,9 +6,10 @@
 # (918 lines in 92 files), written whole that day. From that baseline it
 # only shrinks. tools/repo_shape.py: a file may have no more than its
 # count here, and the count must equal the file's.
-# Brought up to date on 2026-11-18, when the change was rebased onto
-# main: main's lines by line added since the 16th (1030 lines in 98
-# files) were written in, and the list shrinks from there.
+# Brought up to date on 2026-11-18, when the change was rebased onto main:
+# main's line citations of the kernel added since the 16th (113 lines in
+# 13 files, six of them new) were written in, so the list counts 1030
+# lines in 98 files; it shrinks from there.
 # FORMAT: path count
 README.md 9
 bench/dm_delay.cc 4
