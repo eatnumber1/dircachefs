@@ -27,8 +27,11 @@
 #       reported, not yet budgeted (26.41 (6)): the read and write calls the
 #       cgroup's processes issued and the bytes those calls returned, counted by
 #       the VFS meter (test/qemu/cost_bpf.c) at the return of vfs_read,
-#       vfs_write and their vectored twins; a short read is its actual bytes, an
-#       error is none. They ride the COST line beside the others and the
+#       vfs_write and their vectored twins; a short read is its actual bytes, a
+#       call that reaches vfs_read, vfs_write, vfs_readv or vfs_writev and
+#       fails is a counted call of 0 bytes, and a call refused before it
+#       reaches one of the four (by seccomp, or by dcfs's door) is not counted.
+#       They ride the COST line beside the others and the
 #       per-file rows of /tmp/cost-file-vfs, but no target has a line for them,
 #       so a count that is not budgeted passes everything (below).
 #

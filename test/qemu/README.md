@@ -1579,11 +1579,15 @@ twice. The one other caller of `vfs_read`, `read_code`
 `BINFMT_ELF_FDPIC`, neither set in the x86_64 guest, and reads the loaded
 executable, not dcfs data, so it cannot reach the meter. `kernel_read` and
 `kernel_write` take their own path (`__kernel_read` and `__kernel_write`)
-and are not counted. A short read is its actual bytes and an error is none,
-because the return probe reads the return value, not the argument. The
-per-file rows of `/tmp/cost-file-vfs` carry the same (device, inode,
-generation) identity as the bio attribution's. The meter does not count the
-paths that move bytes without one of the four calls: `copy_file_range`
+and are not counted. A short read is its actual bytes; a call that
+reaches `vfs_read`, `vfs_write`, `vfs_readv` or `vfs_writev` and fails is
+a counted call of 0 bytes, because the return probe reads the return
+value, not the argument; a call refused before it reaches one of the four
+(by seccomp, or by dcfs's door) never reaches the return probe and is not
+counted. The per-file rows of `/tmp/cost-file-vfs` carry the same
+(device, inode, generation) identity as the bio attribution's. The meter
+does not count the paths that move bytes without one of the four calls:
+`copy_file_range`
 (dcfs implements it), `splice`, `sendfile` and io_uring's read and write;
 mmap'd access (SQLite's `-shm`) is not a read or write call at all and is
 not counted. No target has a line for these keys in `io_budgets.txt` yet,
