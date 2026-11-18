@@ -9,9 +9,14 @@ EXTENDS dcfs_base
 \* whose listing cannot be recorded did before F818, and what an unlink's
 \* or a rename's phase 1 did before P6-S1 (known_bugs/readdir_reply_eagain:
 \* ListingRefusal <- ReplyEagain; rename_reply_eagain and
-\* unlink_reply_eagain: Phase1Refusal <- ReplyEagain). docs/design.md
-\* forbids it: "waiting or ... retrying without bound"
-\* (ReaddirNeverRefused, RenameNeverRefused, UnlinkNeverRefused).
+\* unlink_reply_eagain: Phase1Refusal <- ReplyEagain). A FUSE operation
+\* keeps the contract of its backing syscall
+\* (docs/rules/design/fuse-op-keeps-backing-contract.md): rename's is
+\* atomicity, so an internal conflict is resolved "by waiting or by
+\* retrying without bound, never reported"; getdents64's and unlink's
+\* have no EAGAIN (getdents(2) and unlink(2), ERRORS, Linux man-pages
+\* 6.7), so a listing or an unlink waits too (ReaddirNeverRefused,
+\* RenameNeverRefused, UnlinkNeverRefused).
 ReplyEagain(p, r, wait) == Reply(p, r, Rep("EAGAIN", {}))
 \* What a request that cannot go on yet does instead: it writes nothing,
 \* waits at `wait` (RD_wait, U_wait, R_wait) and starts again once what

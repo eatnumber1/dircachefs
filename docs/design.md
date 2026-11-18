@@ -1088,9 +1088,11 @@ served.
   keeps a mount sitting on the stub attached. The attributes have no unknown state of their own: dcfs never
   changes them (every change to a stub is refused), so the dentry's
   present/absent/unknown/refused state is the record the tri-state rule
-  applies to. A listing or probe that could not record its result (a
-  concurrent mutation of the directory, possible only under coroutines)
-  has no stub to serve and answers `EAGAIN`.
+  applies to. A probe that could not record its result (a concurrent
+  mutation of the directory, possible only under coroutines) has no stub
+  to serve and answers `EAGAIN`. A listing that could not record its
+  result waits until no mutation of the directory is in flight and
+  populates again (`getdents(2)` has no `EAGAIN`; `formal/`, F818).
 - **Serving.** `ListDir` merges present names and stubs in rowid order
   (each half a range scan of its own partial index). `GETATTR`, `LOOKUP`
   of the stub and of its `.` and `..`, `STATFS` (the source's), `GETXATTR`
@@ -2217,14 +2219,17 @@ VFS. The code already follows the rules that make that safe:
 
 Places still marked `TODO(coroutines)`: `ListCached` populates an
 incomplete directory once and replies `EAGAIN` when a concurrent request
-kept that population from being recorded (nothing can today), and
+kept that population from being recorded (nothing can today), where it
+must instead wait until no mutation of the directory is in flight and
+populate again, the wait an interruption point (`getdents(2)` has no
+`EAGAIN`; `formal/`, `ReaddirNeverRefused`, F818), and
 `Rename` and `RemoveChild` retry their resolve when phase 1 finds it
 stale, where a coroutine would wait for the mutation instead. The
 retries are not real retries yet: when the resolve is a cache hit,
 nothing suspends between the attempts, so an overlapping mutation still in
 flight makes every attempt fail at once (`EAGAIN`, which `rename(2)` and
 `unlink(2)` callers do not expect). The coroutine design needs "wait until
-the overlapping mutation ends" there. The
+the overlapping mutation ends" in all three places. The
 status macros embed `return` and will need `co_return` variants.
 
 ## Cancellation
@@ -2347,7 +2352,8 @@ Linux v7.3-rc7), and a short batch is then a valid result. So a `READDIR`
 or `READDIRPLUS` builds its first entry whatever comes, honours an
 interruption point only once it has one, and stopped there replies the
 entries it has, which the next call continues from their last offset.
-(Its population comes before, and is interruptible: `EINTR`.)
+(Its population comes before, and is interruptible: `EINTR`; so is its
+wait for a mutation of the directory to end, `formal/`, F818.)
 
 **One rule for what follows a model request.** After the model's request
 has replied, the code may still read the backing filesystem for other

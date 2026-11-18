@@ -546,7 +546,8 @@ NotRefusedUnderTheLock ==
     [][KernelDirLock => \A p \in Procs : ~Refused(p)]_vars
 
 \* No request of kind k replies EAGAIN, with the kernel's lock or without
-\* it (docs/design.md, "waiting or ... retrying without bound"). On the
+\* it: an answer its backing syscall never gives (ReplyEagain,
+\* dcfs_ns_reads.tla, has the basis for each kind). On the
 \* reply step: the VIEW forgets an idle slot's reply (IdleView), so an
 \* invariant over it could miss one. (TLC finds the action of a property
 \* only through definitions with no parameters: hence two properties.)

@@ -678,9 +678,11 @@ served.
   keeps a mount sitting on the stub attached. The attributes have no unknown state of their own: dcfs never
   changes them (every change to a stub is refused), so the dentry's
   present/absent/unknown/refused state is the record the tri-state rule
-  applies to. A listing or probe that could not record its result (a
-  concurrent mutation of the directory, possible only under coroutines)
-  has no stub to serve and answers `EAGAIN`.
+  applies to. A probe that could not record its result (a concurrent
+  mutation of the directory, possible only under coroutines) has no stub
+  to serve and answers `EAGAIN`. A listing that could not record its
+  result waits until no mutation of the directory is in flight and
+  populates again (`getdents(2)` has no `EAGAIN`; `formal/`, F818).
 - **Serving.** `ListDir` merges present names and stubs in rowid order
   (each half a range scan of its own partial index). `GETATTR`, `LOOKUP`
   of the stub and of its `.` and `..`, `STATFS` (the source's), `GETXATTR`

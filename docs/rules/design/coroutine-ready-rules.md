@@ -84,12 +84,15 @@ VFS. The code already follows the rules that make that safe:
 
 Places still marked `TODO(coroutines)`: `ListCached` populates an
 incomplete directory once and replies `EAGAIN` when a concurrent request
-kept that population from being recorded (nothing can today), and
+kept that population from being recorded (nothing can today), where it
+must instead wait until no mutation of the directory is in flight and
+populate again, the wait an interruption point (`getdents(2)` has no
+`EAGAIN`; `formal/`, `ReaddirNeverRefused`, F818), and
 `Rename` and `RemoveChild` retry their resolve when phase 1 finds it
 stale, where a coroutine would wait for the mutation instead. The
 retries are not real retries yet: when the resolve is a cache hit,
 nothing suspends between the attempts, so an overlapping mutation still in
 flight makes every attempt fail at once (`EAGAIN`, which `rename(2)` and
 `unlink(2)` callers do not expect). The coroutine design needs "wait until
-the overlapping mutation ends" there. The
+the overlapping mutation ends" in all three places. The
 status macros embed `return` and will need `co_return` variants.
