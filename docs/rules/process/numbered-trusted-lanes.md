@@ -10,7 +10,7 @@ layout: block
 title: Numbered, trusted lanes
 index: foreman
 index_order: 15
-index_text: Lanes are persistent warm caches, with no ephemeral checkout for a step or run (russ, 2026-10-31); in Main's reading they are the numbered lanes russ has trusted, 1 to 26 as of 2026-11-06 (Main, 2026-11-06).
+index_text: Lanes are persistent warm caches, with no ephemeral checkout for a step or run (russ, 2026-10-31); in Main's reading (2026-11-06) they are the numbered lanes russ has trusted, 1 to 34 as of 2026-11-18 (russ, 2026-11-18).
 ---
 
 **Lanes are persistent warm caches, and no agent works in an ephemeral
@@ -27,13 +27,14 @@ has ("2" in the proposal russ approved). No count per foreman bounds them: russ
 ended the cap that `parallelism-and-budget.md` set (2026-11-06), and that file
 says what bounds the lanes now.
 
-The trusted lanes are 1 to 26 as of 2026-11-06 (russ, 2026-11-06: "I think
-the issue was that you set up new lanes that I hadn't told Claude Code to
-trust yet. I just told it to trust all lands through lane 26.", meaning lanes,
-and "I think Claude's trust is based on the location of the .git
-directory."); the record is Claude Code's trust flag in `~/.claude.json`. A
-new lane waits until russ has trusted it in person; nothing automates that
-trust (`no-trust-gate-bypass.md`).
+The trusted lanes are 1 to 34 as of 2026-11-18 (russ, 2026-11-18, asked by Main
+"Did you trust lanes 27 to 34?": "Yes"). russ trusted all lanes through 26 on
+2026-11-06 (russ, 2026-11-06: "I think the issue was that you set up new lanes
+that I hadn't told Claude Code to trust yet. I just told it to trust all lands
+through lane 26.", meaning lanes, and "I think Claude's trust is based on the
+location of the .git directory."); the record is Claude Code's trust flag in
+`~/.claude.json`. A new lane waits until russ has trusted it in person; nothing
+automates that trust (`no-trust-gate-bypass.md`).
 
 Why: foremen had made a fresh worktree per step, each with a cold Bazel output
 base, which gave cold builds and three inode emergencies (Main's account,
