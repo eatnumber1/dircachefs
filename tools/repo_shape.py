@@ -2058,7 +2058,8 @@ MAX_COMMENT_BLOCK = 10
 MAX_CITATION_BLOCK = 20
 # The top-level directories of the kernel tree. QEMU also has block/, net/,
 # crypto/ and include/net/, so a citation of QEMU source there reads as a
-# kernel one; QEMU_SHARED_RE says when such a citation is not reported.
+# kernel one; the comment above QEMU_SHARED_RE says when such a citation
+# is not reported.
 KERNEL_SUBTREES = (r"(?:fs|mm|kernel|include/linux|include/uapi|net|ipc|"
                    r"security|block|arch|drivers|io_uring|init|crypto|virt|"
                    r"include/trace|include/net|include/asm-generic)")

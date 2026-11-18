@@ -27,8 +27,8 @@ file:function instead? Up to you." Main decided:
    cited line goes stale at the next merge.
 2. An external source at an exact immutable pin (libfuse fuse-3.18.2, QEMU at a
    tag) keeps `path:line` and the version. The kernel, and QEMU's paths
-   that the kernel also has, are cited as
-   [how to cite the kernel](/docs/rules/style/kernel-citation-form.md) says.
+   that the kernel also has, follow
+   [how to cite the kernel](/docs/rules/style/kernel-citation-form.md).
 3. A review finding and a report describe one commit, so they keep `file:line`.
 
 `tools/agents/research_check.py` checks a research note's `path:symbol`: the
