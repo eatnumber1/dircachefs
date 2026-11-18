@@ -1,0 +1,1 @@
+2026-11-18	F554	13	dcfs-reviewer/claude-opus-5-5/high	blocker	comment-accuracy	docs/rules/style/comments-are-facts.md	tools/repo_shape_kernel_citations.txt:9	the header said main's lines added since the 16th were 1030 lines in 98 files, as if main added 1030; it says main added 113 lines in 13 files and the list counts 1030 in 98	no	fixed fc456e7a1
