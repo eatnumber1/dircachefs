@@ -1,24 +1,24 @@
 command: cat bazel-testlogs/formal/known_bug_admission_quota_duty_unlimited_test/test.log
 cwd: /home/russ/Sources/dircachefs/lanes/lane-13
 exit: 0
-date: 2026-11-17T13:33:14Z
+date: 2026-11-17T19:24:51Z
 ---
 exec ${PAGER:-/usr/bin/less} "$0" || exit 1
 Executing tests from //formal:known_bug_admission_quota_duty_unlimited_test
 -----------------------------------------------------------------------------
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 129 and seed 6196955148871964111 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/10/execroot/_main/_tmp/a8a4902ef4bf2a35a75f78929c3be729/tlc/admission_quota_duty.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/10/execroot/_main/_tmp/a8a4902ef4bf2a35a75f78929c3be729/tmp/Naturals.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/10/execroot/_main/_tmp/a8a4902ef4bf2a35a75f78929c3be729/tmp/FiniteSets.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/10/execroot/_main/_tmp/a8a4902ef4bf2a35a75f78929c3be729/tmp/Sequences.tla
+Running breadth-first search Model-Checking with fp 88 and seed 8207736509735915519 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/124/execroot/_main/_tmp/a8a4902ef4bf2a35a75f78929c3be729/tlc/admission_quota_duty.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/124/execroot/_main/_tmp/a8a4902ef4bf2a35a75f78929c3be729/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/124/execroot/_main/_tmp/a8a4902ef4bf2a35a75f78929c3be729/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/124/execroot/_main/_tmp/a8a4902ef4bf2a35a75f78929c3be729/tmp/Sequences.tla
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
 Semantic processing of module admission_quota_duty
-Starting... (2026-11-17 13:32:03)
+Starting... (2026-11-17 19:23:44)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-11-17 13:32:04.
+Finished computing initial states: 1 distinct state generated at 2026-11-17 19:23:45.
 Error: Invariant ConcurrencySafe is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -139,6 +139,6 @@ State 5: <AdmitDuty line 143, col 8 to line 151, col 48 of module admission_quot
 1085 states generated, 311 distinct states found, 232 states left on queue.
 The depth of the complete state graph search is 5.
 The average outdegree of the complete state graph is 4 (minimum is 0, the maximum 9 and the 95th percentile is 9).
-Finished in 02s at (2026-11-17 13:32:04)
+Finished in 02s at (2026-11-17 19:23:46)
 tlc_test: TLC exited with status 12
 tlc_test: PASS: found the expected violation: Invariant ConcurrencySafe is violated

@@ -1,0 +1,103 @@
+command: cat bazel-testlogs/formal/known_bug_admission_combined_unlimited_test/test.log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-13
+exit: 0
+date: 2026-11-18T08:26:29Z
+---
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //formal:known_bug_admission_combined_unlimited_test
+-----------------------------------------------------------------------------
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 71 and seed -634955797502101153 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/24/execroot/_main/_tmp/c1e3be20a0efae0f7b1d9cbe6502537e/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/24/execroot/_main/_tmp/c1e3be20a0efae0f7b1d9cbe6502537e/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/24/execroot/_main/_tmp/c1e3be20a0efae0f7b1d9cbe6502537e/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/24/execroot/_main/_tmp/c1e3be20a0efae0f7b1d9cbe6502537e/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/24/execroot/_main/_tmp/c1e3be20a0efae0f7b1d9cbe6502537e/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/24/execroot/_main/_tmp/c1e3be20a0efae0f7b1d9cbe6502537e/tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_combined
+Starting... (2026-11-18 08:23:26)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-18 08:23:26.
+Error: Invariant ConcurrencySafe is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ phase = (c1 :> "idle" @@ c2 :> "idle")
+/\ done = (c1 :> 0 @@ c2 :> 0)
+/\ meter = 0
+/\ chainHold = 0
+/\ tick = 0
+/\ planned = 0
+/\ claim = (c1 :> "none" @@ c2 :> "none")
+/\ spent = 0
+/\ readSince = (c1 :> FALSE @@ c2 :> FALSE)
+/\ aged = {}
+/\ held = {}
+/\ ended = {}
+
+State 2: <CRequest line 121, col 5 to line 124, col 45 of module admission_combined>
+/\ phase = (c1 :> "waiting" @@ c2 :> "idle")
+/\ done = (c1 :> 0 @@ c2 :> 0)
+/\ meter = 0
+/\ chainHold = 0
+/\ tick = 0
+/\ planned = 0
+/\ claim = (c1 :> "duty" @@ c2 :> "none")
+/\ spent = 0
+/\ readSince = (c1 :> FALSE @@ c2 :> FALSE)
+/\ aged = {}
+/\ held = {}
+/\ ended = {}
+
+State 3: <Admit line 127, col 5 to line 129, col 56 of module admission_combined>
+/\ phase = (c1 :> "running" @@ c2 :> "idle")
+/\ done = (c1 :> 1 @@ c2 :> 0)
+/\ meter = 0
+/\ chainHold = 0
+/\ tick = 0
+/\ planned = 0
+/\ claim = (c1 :> "none" @@ c2 :> "none")
+/\ spent = 1
+/\ readSince = (c1 :> FALSE @@ c2 :> FALSE)
+/\ aged = {}
+/\ held = {<<c1, 1>>}
+/\ ended = {}
+
+State 4: <CRequest line 121, col 5 to line 124, col 45 of module admission_combined>
+/\ phase = (c1 :> "running" @@ c2 :> "waiting")
+/\ done = (c1 :> 1 @@ c2 :> 0)
+/\ meter = 0
+/\ chainHold = 0
+/\ tick = 0
+/\ planned = 0
+/\ claim = (c1 :> "none" @@ c2 :> "outage")
+/\ spent = 1
+/\ readSince = (c1 :> FALSE @@ c2 :> FALSE)
+/\ aged = {}
+/\ held = {<<c1, 1>>}
+/\ ended = {}
+
+State 5: <Admit line 127, col 5 to line 129, col 56 of module admission_combined>
+/\ phase = (c1 :> "running" @@ c2 :> "running")
+/\ done = (c1 :> 1 @@ c2 :> 1)
+/\ meter = 0
+/\ chainHold = 0
+/\ tick = 0
+/\ planned = 0
+/\ claim = (c1 :> "none" @@ c2 :> "none")
+/\ spent = 2
+/\ readSince = (c1 :> FALSE @@ c2 :> FALSE)
+/\ aged = {}
+/\ held = {<<c1, 1>>, <<c2, 1>>}
+/\ ended = {}
+
+1234 states generated, 269 distinct states found, 146 states left on queue.
+The depth of the complete state graph search is 5.
+The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 9 and the 95th percentile is 5).
+Finished in 02s at (2026-11-18 08:23:26)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant ConcurrencySafe is violated

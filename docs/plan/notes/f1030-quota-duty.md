@@ -140,6 +140,12 @@ is what the reservation already charges.
 
 ## The model
 
+Two modules. `formal/admission_quota_duty.tla`, below, checks where an
+exemption comes from: events, consumed once, no timers. The burn
+controls as one predicate, with the guarantees admission gives its
+consumers, are `formal/admission_combined.tla` (Main 596, the section
+after this one).
+
 `formal/admission_quota_duty.tla`: one duty, whose turns draw pools `pa`
 and `pb` and which controls `pa`; `pb` is drawn by no chain, so the
 screen rule holds it to one job. The burn controls are one environment
@@ -189,13 +195,14 @@ are an environment bit, so the model says nothing about how pacing or
 displacement compute their answer; that is `admission_quota_planning.tla`'s
 and the reference models' subject.
 
-The run: the two cells and the nine known bugs, uncached, all passing
-(each known bug passes by finding its violation). With the lanes' quiet
-Bazel settings the run prints only its summary, so each test's log is
-captured beside it from `bazel-testlogs`.
+The run: this model's two cells and nine known bugs, with the combined
+model's fourteen targets (the next section), in one uncached run, all
+passing (each known bug and witness passes by finding its violation).
+With the lanes' quiet Bazel settings the run prints only its summary, so
+each test's log is captured beside it from `bazel-testlogs`.
 
 ```capture=docs/plan/notes/f1030-quota-duty/captures/bazel-run.log
-Executed 11 out of 11 tests: 11 tests pass.
+Executed 25 out of 25 tests: 25 tests pass.
 ```
 
 The design cell (the duty controls `pa` only) and the `_all` cell (it
@@ -205,7 +212,7 @@ controls both; `EventServed` checked):
 282604 states generated, 67484 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 17.
 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 9 and the 95th percentile is 3).
-Finished in 14s at (2026-11-17 13:32:19)
+Finished in 07s at (2026-11-17 19:24:39)
 tlc_test: TLC exited with status 0
 tlc_test: PASS: no error found
 ```
@@ -214,7 +221,7 @@ tlc_test: PASS: no error found
 288059 states generated, 69172 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 17.
 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 9 and the 95th percentile is 3).
-Finished in 30s at (2026-11-17 13:32:41)
+Finished in 30s at (2026-11-17 19:23:38)
 tlc_test: TLC exited with status 0
 tlc_test: PASS: no error found
 ```
@@ -275,6 +282,297 @@ Why a new module and not an extension of
 preferred job and time as sweeps; this one needs several pools (control
 versus draw), events with identities and a duty's turns. Sharing would
 add every variable of each to the other's state space and checks.
+
+## Main 596: the burn controls as one predicate
+
+Main 596 asked for the shape the formal-model composition sweep (F1033,
+`docs/plan/notes/formal-composition-sweep-2026-11-17.md` on its branch,
+section "2.1 Admission's refusal terms, over coordinator turns") proposes:
+one small module on `formal/admission_reservation_release.tla` that writes
+production's refusal predicate once, checks that a fitting quota-control
+turn is admitted and that an exemption is monotone, states admission's
+guarantee to its consumers, and states what the outage path's dropped
+holds weaken. That module is `formal/admission_combined.tla`.
+
+### Why a module on the release model, and the duty model kept
+
+The sweep's shape, not an extension of `admission_quota_duty.tla`. The
+two models answer different questions, and each answer holds for the
+other's environment:
+
+- `admission_quota_duty.tla` is about claims and events: where an
+  exemption comes from, that each event is consumed once, that no timer
+  and no exempt turn makes one, which pools it covers. Its burn controls
+  are one free environment bit per pool, so its safety properties hold
+  for every way the controls can answer, the combined predicate
+  included; and `EventServed` assumes no fairness of them. Nothing it
+  proves depends on how pacing or the ceiling compute.
+- `admission_combined.tla` is about the predicate: given a turn and its
+  claim, which terms refuse it. It reuses the release model's meter, held
+  charges, lag and release unchanged (it extends
+  `admission_reservation_release`) and adds time (the reserve, the ramp
+  and the pace line), the chain holds and planning's preferred work as
+  environment amounts, concurrency and the screen rule, and one claim per
+  turn, consumed by the turn's admission. Where an exempting claim comes
+  from it leaves to the duty model.
+
+Extending the duty model instead would multiply its 67,484 states by a
+meter, the held charges and time, and still leave the release model's
+`FitTurnAdmitted` (the liveness property the consumers lean on) in
+another module. On the release model, `FitTurnAdmitted` is checked with
+every term present by naming it in a cell. The release model's own
+`Ceiling` becomes the highest ceiling any path applies
+(`Max(Cap, Max(Target, RampTarget))`, an `ASSUME`), so its `Reserve`
+guard never binds before the predicate does: each path compares the
+same `Counted + Cost` with a ceiling at most that.
+
+### What the combined model checks
+
+One pool, the Claude week, whose limit is `Cap` (100%), and two
+coordinators with two turns each, an envelope of 2 and a spend of 1 (the
+release model's cell). Every turn carries one claim (Main 589's one claim
+model): `none`; `duty`, for the duty's owner `c1`; `outage`, while the
+row is open. The fourth kind, `deciding`, passes pacing only; no turn
+carries it, to keep each cell under the small class's 100,000 states
+(`third_party/tlaplus/tlc.bzl:TLC_CLASSES`), and `ExemptMonotone` checks
+its path as a predicate in every state. The ordinary path is
+`tools/agents/admission.py:admit` and `_headroom_decision` in order:
+`concurrency_refusal`, `screen_refusal`, `budget_refusal` against
+`pool_target`, `pace_refusal` against `pace_line`, `priority_refusal`
+(`tools/agents/admission_policy.py:scarcity_refusal`, one preferred item
+that is committed when it fits the room) and the chain holds of
+`_chain_holds`. The exempt path (duty and outage, as the design makes
+them one) keeps concurrency, the screen rule and the meter plus the
+other turns' held charges, under `Max(Cap, PoolTarget)`: the pool's own
+limit, never below its target.
+
+| Property | Says |
+|---|---|
+| `DutyAdmitted` | a duty's waiting turn with an event that fits the physical meter (a slot, no screen in the way, meter plus held charges plus its envelope under the limit) is not refused |
+| `ExemptMonotone` | in every reachable state, if the ordinary path (claim `none` or `deciding`) admits, the exempt path admits |
+| `ExemptCeilingNotBelowTarget` | the exempt ceiling is never below `pool_target` |
+| `HeldRoomTakenOnlyByExempt` | no admission enabled for an ordinary claim takes room that a chain hold or planning's committed preferred work keeps (stated over the enabled admissions, since `Admit`'s guard is a state predicate) |
+| `DutyEventuallyAdmitted` | a duty's waiting turn with an event is admitted, or the spend so far leaves no room for its envelope under the limit |
+| `CeilingSafe` (the base's) | the spend admitted never passes the highest ceiling |
+| `ConcurrencySafe`, `ScreenSafe` | the physical limits still hold |
+
+The fairness is the release model's over the whole predicate: time
+passes, readings come, turns end and age, and a turn whose admission is
+enabled infinitely often is admitted (`dashboard_lanes.py:sweep_deferred`
+retries every deferred coordinator after every reading). There is no
+fairness for the chain holds, the preferred work or new turns, so a hold
+may stay for ever.
+
+The cells: `MC_admission_combined.cfg` (a target of 5 under a limit of
+6, a reserve gone at the ramp, pacing on, one slot),
+`MC_admission_combined_over.cfg` (a target of 7 over the limit of 6, as
+Main's 115 for the Claude week; two slots) and
+`MC_admission_combined_screen.cfg` (a pool no chain draws: the screen
+rule, no pacing). Each known bug puts one mistake back
+(`formal/known_bugs/admission_combined_*.cfg`):
+
+| Variant | The mistake | Breaks |
+|---|---|---|
+| `before` | no duty exemption: admission as it is | `DutyAdmitted` |
+| `before_live` | the same, against the guarantee alone | `DutyEventuallyAdmitted` |
+| `outage100` | the exempt ceiling is `OUTAGE_CEILING` (100), under a target of 115 | `ExemptMonotone` |
+| `outage100_target` | the same, against the ceiling alone | `ExemptCeilingNotBelowTarget` |
+| `unheld` | the ordinary path skips the chain holds | `HeldRoomTakenOnlyByExempt` |
+| `unlimited` | the exemption passes concurrency | `ConcurrencySafe` |
+| `unscreened` | the exemption passes the screen rule | `ScreenSafe` |
+
+Four witness cells (`MC_admission_combined_witness_*.cfg`) run the design
+against a property it does not have, and pass by finding the
+counterexample:
+
+| Witness | Property it breaks | Shows |
+|---|---|---|
+| `ordinary` | the base's `FitTurnAdmitted`, for every turn | admission gives an ordinary turn no eventual admission |
+| `one_reading` | `OneReadingSuffices` | one reading after a refusal does not admit, even a duty's turn |
+| `held` | `HeldRoomNeverTaken` | an exempt turn takes room the holds keep |
+| `double` | `HoldsNeverDoubleBooked` | an ordinary turn takes room the two holds keep together |
+
+Bounds: one pool, two coordinators, two turns each, three ticks, holds of
+0 or 2; each cell has 38,076 to 44,796 distinct states (below). The time
+is three readings of one window, so the model has no reset; a hold that
+outlasts the window is a hold for ever here, as in the release model.
+
+The run is the one above (the duty model's section). The three cells:
+
+```capture=docs/plan/notes/f1030-quota-duty/captures/admission_combined_test.log
+289153 states generated, 38076 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 23.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 9 and the 95th percentile is 3).
+Finished in 28s at (2026-11-18 08:22:28)
+tlc_test: TLC exited with status 0
+tlc_test: PASS: no error found
+```
+
+```capture=docs/plan/notes/f1030-quota-duty/captures/admission_combined_over_test.log
+352669 states generated, 44796 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 23.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 9 and the 95th percentile is 3).
+Finished in 35s at (2026-11-18 08:23:12)
+tlc_test: TLC exited with status 0
+tlc_test: PASS: no error found
+```
+
+```capture=docs/plan/notes/f1030-quota-duty/captures/admission_combined_screen_test.log
+281579 states generated, 38076 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 23.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 9 and the 95th percentile is 3).
+Finished in 23s at (2026-11-18 08:23:38)
+tlc_test: TLC exited with status 0
+tlc_test: PASS: no error found
+```
+
+The known bugs, each finding its violation: the pace line at the
+window's start refuses a duty's turn (`before`); a chain hold that stays
+starves it (`before_live`); with a target of 7 over the limit of 6, two
+held charges and a meter of 1 leave 7, which a deciding turn may reach
+and the outage ceiling refuses (`outage100`), and that ceiling is below
+the target from the first state (`outage100_target`); an ordinary turn
+admitted into a chain hold (`unheld`); an exempt turn beside a running
+one with one slot (`unlimited`) or on an unchained pool (`unscreened`).
+
+```capture=docs/plan/notes/f1030-quota-duty/captures/known_bug_admission_combined_before_test.log
+tlc_test: PASS: found the expected violation: Invariant DutyAdmitted is violated
+```
+
+```capture=docs/plan/notes/f1030-quota-duty/captures/known_bug_admission_combined_before_live_test.log
+tlc_test: PASS: found the expected violation: Temporal properties were violated
+```
+
+```capture=docs/plan/notes/f1030-quota-duty/captures/known_bug_admission_combined_outage100_test.log
+tlc_test: PASS: found the expected violation: Invariant ExemptMonotone is violated
+```
+
+```capture=docs/plan/notes/f1030-quota-duty/captures/known_bug_admission_combined_outage100_target_test.log
+tlc_test: PASS: found the expected violation: Invariant ExemptCeilingNotBelowTarget is violated
+```
+
+```capture=docs/plan/notes/f1030-quota-duty/captures/known_bug_admission_combined_unheld_test.log
+tlc_test: PASS: found the expected violation: Invariant HeldRoomTakenOnlyByExempt is violated
+```
+
+```capture=docs/plan/notes/f1030-quota-duty/captures/known_bug_admission_combined_unlimited_test.log
+tlc_test: PASS: found the expected violation: Invariant ConcurrencySafe is violated
+```
+
+```capture=docs/plan/notes/f1030-quota-duty/captures/known_bug_admission_combined_unscreened_test.log
+tlc_test: PASS: found the expected violation: Invariant ScreenSafe is violated
+```
+
+The witnesses. `ordinary`: at the ramp (target 5), with a meter of 2 and
+a chain hold of 2 that stays, a turn whose spend fits (2 + 2 <= 6) is
+refused for ever. `one_reading`: a reading comes while the other
+coordinator's turn still runs, so it releases nothing; the duty's turn,
+with a meter of 1 and two held charges (1 + 4 + 2 > 6), is refused,
+though the spend leaves room (2 + 2 <= 6). `held`: an exempt turn
+admitted beside a chain hold. `double`: at the second tick, with a chain
+hold of 2 and preferred work of 2, an ordinary turn fits each (0 + 2 + 2
+<= 5) and not both (6 > 5).
+
+```capture=docs/plan/notes/f1030-quota-duty/captures/admission_combined_witness_ordinary_test.log
+tlc_test: PASS: found the expected violation: Temporal properties were violated
+```
+
+```capture=docs/plan/notes/f1030-quota-duty/captures/admission_combined_witness_one_reading_test.log
+tlc_test: PASS: found the expected violation: Invariant OneReadingSuffices is violated
+```
+
+```capture=docs/plan/notes/f1030-quota-duty/captures/admission_combined_witness_held_test.log
+tlc_test: PASS: found the expected violation: Invariant HeldRoomNeverTaken is violated
+```
+
+```capture=docs/plan/notes/f1030-quota-duty/captures/admission_combined_witness_double_test.log
+tlc_test: PASS: found the expected violation: Invariant HoldsNeverDoubleBooked is violated
+```
+
+### (1) Composed: a fitting duty turn, and monotone exemptions
+
+`DutyAdmitted` and `DutyEventuallyAdmitted` hold in all three cells;
+admission as it is breaks both (`before`: the pace line at the window's
+start refuses the duty's turn; `before_live`: a chain hold that stays
+refuses it for ever). `ExemptMonotone` and `ExemptCeilingNotBelowTarget`
+hold for the design and break for today's outage path under a target
+above the limit (`outage100`): with the Claude week's target at 115, an
+outage turn is refused where an ordinary turn of the same state would be
+admitted. That is the 100%-ceiling refusal of the incident in F1033's
+note, and why the design's ceiling is `Max(Cap, pool_target)`, not
+`OUTAGE_CEILING`.
+
+### (2) The contract with admission's consumers
+
+What admission guarantees, checked (`DutyEventuallyAdmitted`): a duty's
+turn with an unconsumed event is eventually admitted, unless the spend
+so far leaves no room for its envelope under the pool's limit; under
+fairness of time, readings, the end and aging of turns and the sweep's
+retries, and with no assumption about pacing, the ramp, planned work or
+the chain holds. Nothing else: the ordinary path's `FitTurnAdmitted`
+fails (`witness_ordinary`), since a chain hold or a target under the
+limit can refuse a turn that fits the spend for the rest of the window;
+and a reading that releases no charge (no completed turn's lag has
+passed) leaves even a duty's turn refused (`witness_one_reading`).
+
+So the consumers' assumptions are, in turn:
+
+- `formal/foreman_inbox.tla:MaxDefers` = 1 ("admission admits once a
+  reading has changed what it sees") is unsound for every coordinator:
+  `witness_one_reading` is a second refusal after a reading, for a duty.
+  The sound premise is the checked one: an unbounded `Defer`, with the
+  retry after a reading under strong fairness, conditional on the
+  coordinator being a duty with an event; for any other coordinator the
+  inbox's `DeferredIsWoken` and `EveryMessageRead` hold only after the
+  window's reset, which neither model has.
+- `formal/foreman.tla:FairSpec`'s weak fairness on the disjunction
+  of `Admit(r)`, `Refuse(r)` and `\E by \in Foremen : Start(r, by)`
+  says a held run is eventually started or refused; `Start` has no
+  quota guard, and a held run is a worker, which no exemption covers
+  (open question 2 below), so that fairness is an assumption admission
+  does not give inside a window
+  (`witness_ordinary`). `QuotaEventuallyResumes` is about a provider's
+  reset, not admission, and is not touched.
+- `tools/agents/liveness_scan.py:evaluate` skips the "unread, no drainer"
+  finding for any deferred coordinator. With the guarantee above, a
+  deferred duty is admitted eventually, but a deferred ordinary
+  coordinator can wait to the reset, unreported (Lamport's 21 hours).
+  Finding for Erlang to file, not fixed here: a deferral that outlasts a
+  counted number of readings (not a timer) is a finding, with the
+  refusal's reason.
+
+Changing `foreman_inbox.tla` and `foreman.tla` to the stated premise is
+their stewards' work (F1033's 2.2 names the owners); this model is where
+the premise is checked.
+
+### (3) What the outage path's dropped holds weaken
+
+The outage path drops the chain holds and displacement
+(`tools/agents/admission.py:_headroom_decision` empties `held`, and
+`admit`'s outage branch skips `priority_refusal`), and the design keeps
+that for every exempt claim. `HeldRoomTakenOnlyByExempt` holds: an
+ordinary turn never takes held room alone. `witness_held` shows an
+exempt turn does. So these guarantees hold except against exempt work:
+
+- `formal/admission_chain_reference.tla:ChainConservation` and
+  `ReservationsFit`: a chain's reachable dependent jobs are funded;
+- `formal/admission_quota_planning.tla:PreferredFunded`: blocked
+  preferred work whose block ends in time still fits.
+
+The bound on the weakening is the exempt spend: under the design, at
+most one envelope per event from outside the exempt turns
+(`formal/admission_quota_duty.tla:ExemptSpendBounded`); under F998's
+outage claim as it is, unbounded while the row is open (that model's
+`twice` variant).
+
+`witness_double` is a finding of the combination, not of F1030: the
+ordinary path fits the chain holds (`_headroom_decision`) and the
+preferred work (`scarcity_refusal`, whose room is the ceiling less the
+meter and the held charges) each alone, never together, so an ordinary
+turn can be admitted into room the two keep between them. Whether that
+is a bug depends on whether the queued preferred work and a chain's
+dependent jobs can be the same jobs (then it is double counting, and
+harmless); I did not check. Finding for Erlang to file.
 
 ## Main 589: one claim model for the four ways past the burn controls
 
@@ -421,3 +719,13 @@ alone: messages from Main are enough to unblock a duty.
 4. Should a turn whose start fails after admission get its event back?
    Recommendation: no; the message stays unread and the next try needs a
    new event, which keeps consumption to one step in one transaction.
+5. Admission guarantees eventual admission only to a duty's turn with an
+   event (`DutyEventuallyAdmitted`; `witness_ordinary` for the rest). Is
+   that the contract the consumers should be held to, so that
+   `foreman_inbox.tla` drops `MaxDefers` for an unbounded `Defer` whose
+   liveness is conditional on it and every other coordinator's is
+   "admitted or reported", and `liveness_scan.py` reports a deferral that
+   outlasts a counted number of readings? Recommendation: yes; the
+   alternative, a guarantee for every coordinator, means admitting
+   ordinary turns past the chain holds or the target, which is the
+   exemption the duty table exists to keep narrow.

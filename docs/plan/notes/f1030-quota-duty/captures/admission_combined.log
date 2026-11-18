@@ -1,0 +1,7 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=all --nocache_test_results --test_timeout=900 //formal:admission_combined_test //formal:admission_combined_over_test //formal:admission_combined_screen_test //formal:admission_combined_witness_ordinary_test //formal:admission_combined_witness_one_reading_test //formal:admission_combined_witness_held_test //formal:admission_combined_witness_double_test //formal:known_bug_admission_combined_before_test //formal:known_bug_admission_combined_before_live_test //formal:known_bug_admission_combined_outage100_test //formal:known_bug_admission_combined_outage100_target_test //formal:known_bug_admission_combined_unheld_test //formal:known_bug_admission_combined_unlimited_test //formal:known_bug_admission_combined_unscreened_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-13
+exit: 0
+date: 2026-11-18T08:06:53Z
+---
+
+Executed 14 out of 14 tests: 14 tests pass.

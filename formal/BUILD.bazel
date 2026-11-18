@@ -324,6 +324,67 @@ tlc_test(
     expect_violation = "Temporal properties were violated",
 )
 
+# F1030 and F1033 (Main 596): admission's refusal terms as one predicate
+# over admission_reservation_release's turns; the exemption is monotone,
+# a duty's fitting turn is admitted, and the cells marked witness show
+# what admission does not guarantee.
+[
+    tlc_test(
+        name = "admission_combined%s_test" % suffix,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_admission_combined%s.cfg" % suffix,
+        spec = "admission_combined.tla",
+        srcs = ["admission_reservation_release.tla"],
+    )
+    for suffix in ["", "_over", "_screen"]
+]
+
+[
+    tlc_test(
+        name = "admission_combined_witness_%s_test" % witness,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_admission_combined_witness_%s.cfg" % witness,
+        spec = "admission_combined.tla",
+        srcs = ["admission_reservation_release.tla"],
+        expect_violation = violation,
+    )
+    for witness, violation in [
+        ("ordinary", "Temporal properties were violated"),
+        ("one_reading", "Invariant OneReadingSuffices is violated"),
+        ("held", "Invariant HeldRoomNeverTaken is violated"),
+        ("double", "Invariant HoldsNeverDoubleBooked is violated"),
+    ]
+]
+
+[
+    tlc_test(
+        name = "known_bug_admission_combined_%s_test" % mutation,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/admission_combined_%s.cfg" % mutation,
+        spec = "admission_combined.tla",
+        srcs = ["admission_reservation_release.tla"],
+        expect_violation = violation,
+    )
+    for mutation, violation in [
+        ("before", "Invariant DutyAdmitted is violated"),
+        ("before_live", "Temporal properties were violated"),
+        ("outage100", "Invariant ExemptMonotone is violated"),
+        (
+            "outage100_target",
+            "Invariant ExemptCeilingNotBelowTarget is violated",
+        ),
+        ("unheld", "Invariant HeldRoomTakenOnlyByExempt is violated"),
+        ("unlimited", "Invariant ConcurrencySafe is violated"),
+        ("unscreened", "Invariant ScreenSafe is violated"),
+    ]
+]
+
 tlc_test(
     name = "known_bug_admission_reservation_expired_test",
     resources = "small",
