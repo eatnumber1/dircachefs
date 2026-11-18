@@ -83,6 +83,9 @@ class SnapshotError(Exception):
 class Snapshot:
     """A unit's tree: the diff's base, the tree's one commit, the ledger.
 
+    `rules` is the sha of the commit whose docs/rules/ the tree holds, or
+    "" when the tree keeps TIP's own.
+
     `ledger` is "truncated" when TIP has the review ledger (a directory of
     one file per review, or the single file of before F854; the tree keeps
     none) and "absent" when it has none.
@@ -90,6 +93,7 @@ class Snapshot:
     base: str
     tip: str
     ledger: str
+    rules: str = ""
 
 
 def _git(repo, *args, env=None, stdin=None):
@@ -136,10 +140,15 @@ def _tree_with_patch(repo, tip, patch, objects):
 
 
 def _with_rules(repo, target, rules, env):
-    """TARGET's tree with docs/rules/ as it is at commit `rules`."""
-    _git(repo, "read-tree", target, env=env)
-    _git(repo, "rm", "-r", "-q", "--cached", "--ignore-unmatch",
-         "docs/rules", env=env)
+    """TARGET's tree with docs/rules/ as it is at commit `rules`.
+
+    Only the temporary index is edited: `git rm` would check its entries
+    against the source checkout's HEAD and files, and fail for exactly
+    the old TIPs whose rules differ from the checkout's.
+    """
+    old = _git(repo, "ls-files", "-z", "--", "docs/rules", env=env)
+    _git(repo, "update-index", "-z", "--force-remove", "--stdin", env=env,
+         stdin=old)
     _git(repo, "read-tree", "--prefix=docs/rules/", f"{rules}:docs/rules",
          env=env)
     return _text(repo, "write-tree", env=env)
@@ -182,6 +191,11 @@ def snapshot(repo, base, tip, patch, tree, unit, rules=""):
     """
     repo = _text(repo, "rev-parse", "--show-toplevel")
     base = _text(repo, "merge-base", base, tip)
+    if rules:
+        # One resolved sha for the overlay and the record; also keeps a
+        # value that starts with "-" from being read as an option.
+        rules = _text(repo, "rev-parse", "--verify", "--end-of-options",
+                      f"{rules}^{{commit}}")
     with tempfile.TemporaryDirectory() as objects:
         target, env = _tree_with_patch(repo, tip, patch, objects)
         # gitglossary(7), "pathspec": the exclude magic.
@@ -213,7 +227,7 @@ def snapshot(repo, base, tip, patch, tree, unit, rules=""):
     _write(os.path.join(screen, f"diff-{unit}.patch"), diff)
     _write(os.path.join(screen, f"log-{unit}.txt"), log)
     _write(os.path.join(screen, f"messages-{unit}.txt"), messages)
-    return Snapshot(base, _text(tree, "rev-parse", "HEAD"), ledger)
+    return Snapshot(base, _text(tree, "rev-parse", "HEAD"), ledger, rules)
 
 
 def unit_prompt(template, tree, unit, base, tip):
@@ -490,7 +504,7 @@ def _prepare(*, unit, rows, slices, repo, corpus, narrow_map, top, trees,
     log(f"{unit} start {snap.base}..{row['tip']} as {snap.tip}")
     return {"unit": unit, "out": out, "tree": tree, "prompt": prompt,
             "base": snap.base, "tip": row["tip"], "patch": row["patch"],
-            "rules": rules,
+            "rules": snap.rules,
             "snapshot": snap.tip, "ledger": snap.ledger}
 
 
