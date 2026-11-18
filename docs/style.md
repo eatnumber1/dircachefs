@@ -1636,9 +1636,10 @@ file:function instead? Up to you." Main decided:
    heading. Lines in this repository move with every edit and rebase, so a
    cited line goes stale at the next merge.
 2. An external source at an exact immutable pin (libfuse fuse-3.18.2, QEMU at a
-   tag) keeps `path:line` and the version. The kernel, and QEMU's paths
-   that the kernel also has, follow
-   [how to cite the kernel](/docs/rules/style/kernel-citation-form.md).
+   tag) keeps `path:line` and the version. The kernel is cited as
+   [how to cite the kernel](/docs/rules/style/kernel-citation-form.md) says,
+   and so is the version of a QEMU line citation of a path the kernel also
+   has.
 3. A review finding and a report describe one commit, so they keep `file:line`.
 
 `tools/agents/research_check.py` checks a research note's `path:symbol`: the
