@@ -186,11 +186,6 @@ Each known bug puts one mistake back
 | `chain` | a message from an exempt turn exempts its addressee | `ExemptSpendBounded` |
 | `unlimited` | the exemption passes the concurrency limit | `ConcurrencySafe` |
 | `unscreened` | the exemption passes the screen rule | `ScreenSafe` |
-| `nolimit` | the exempt path drops its own ceiling | `ExemptWithinLimit` |
-| `unpaced` | the ordinary path skips `pace_refusal` | `OrdinaryUnderTargetAndPace` |
-| `deciding_unheld` | a deciding claim skips the holds too | `DecidingLiftsPacingOnly` |
-| `unplanned` | the ordinary path skips `scarcity_refusal` | `HeldRoomTakenOnlyByExempt` |
-| `outage_leak` | an outage claim reaches a turn not launched for its row | `OutageOnlyForItsRow` |
 
 `QuotaSafe` has no variant of its own: an exemption never touches the
 pool's own limit in the model, and the `unlimited` variant shows the shape
@@ -202,13 +197,13 @@ displacement compute their answer; that is `admission_quota_planning.tla`'s
 and the reference models' subject.
 
 The run: this model's two cells and nine known bugs, with the combined
-model's fourteen targets (the next section), in one uncached run, all
+model's nineteen targets (the next section), in one uncached run, all
 passing (each known bug and witness passes by finding its violation).
 With the lanes' quiet Bazel settings the run prints only its summary, so
 each test's log is captured beside it from `bazel-testlogs`.
 
 ```capture=docs/plan/notes/f1030-quota-duty/captures/bazel-run.log
-Executed 25 out of 25 tests: 25 tests pass.
+Executed 30 out of 30 tests: 30 tests pass.
 ```
 
 The design cell (the duty controls `pa` only) and the `_all` cell (it
@@ -218,7 +213,7 @@ controls both; `EventServed` checked):
 47066 states generated, 11444 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 17.
 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 7 and the 95th percentile is 3).
-Finished in 03s at (2026-11-18 14:05:35)
+Finished in 04s at (2026-11-18 16:45:05)
 tlc_test: TLC exited with status 0
 tlc_test: PASS: no error found
 ```
@@ -227,7 +222,7 @@ tlc_test: PASS: no error found
 46211 states generated, 11500 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 17.
 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 7 and the 95th percentile is 3).
-Finished in 08s at (2026-11-18 14:05:33)
+Finished in 06s at (2026-11-18 16:45:12)
 tlc_test: TLC exited with status 0
 tlc_test: PASS: no error found
 ```
@@ -421,7 +416,7 @@ The run is the one above (the duty model's section). The three cells:
 239661 states generated, 32172 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 23.
 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 8 and the 95th percentile is 3).
-Finished in 23s at (2026-11-18 13:52:52)
+Finished in 18s at (2026-11-18 16:45:40)
 tlc_test: TLC exited with status 0
 tlc_test: PASS: no error found
 ```
@@ -430,7 +425,7 @@ tlc_test: PASS: no error found
 300217 states generated, 38892 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 23.
 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 8 and the 95th percentile is 3).
-Finished in 29s at (2026-11-18 13:53:29)
+Finished in 24s at (2026-11-18 16:46:13)
 tlc_test: TLC exited with status 0
 tlc_test: PASS: no error found
 ```
@@ -439,7 +434,7 @@ tlc_test: PASS: no error found
 234931 states generated, 32172 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 23.
 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 8 and the 95th percentile is 3).
-Finished in 24s at (2026-11-18 13:52:53)
+Finished in 16s at (2026-11-18 16:45:41)
 tlc_test: TLC exited with status 0
 tlc_test: PASS: no error found
 ```
@@ -452,6 +447,12 @@ and the outage ceiling refuses (`outage100`), and that ceiling is below
 the target from the first state (`outage100_target`); an ordinary turn
 admitted into a chain hold (`unheld`); an exempt turn beside a running
 one with one slot (`unlimited`) or on an unchained pool (`unscreened`).
+Hamming's f1030x round 1 added five: an exempt turn over the pool's
+limit under the base's higher `Ceiling` (`nolimit`); an ordinary turn
+over the pace line at the window's start (`unpaced`); a deciding claim
+admitted into a chain hold (`deciding_unheld`); an ordinary turn
+admitted into the room committed preferred work keeps (`unplanned`); an
+outage claim on a turn not launched for its row (`outage_leak`).
 
 ```capture=docs/plan/notes/f1030-quota-duty/captures/known_bug_admission_combined_before_test.log
 tlc_test: PASS: found the expected violation: Invariant DutyAdmitted is violated
@@ -479,6 +480,26 @@ tlc_test: PASS: found the expected violation: Invariant ConcurrencySafe is viola
 
 ```capture=docs/plan/notes/f1030-quota-duty/captures/known_bug_admission_combined_unscreened_test.log
 tlc_test: PASS: found the expected violation: Invariant ScreenSafe is violated
+```
+
+```capture=docs/plan/notes/f1030-quota-duty/captures/known_bug_admission_combined_nolimit_test.log
+tlc_test: PASS: found the expected violation: Invariant ExemptWithinLimit is violated
+```
+
+```capture=docs/plan/notes/f1030-quota-duty/captures/known_bug_admission_combined_unpaced_test.log
+tlc_test: PASS: found the expected violation: Invariant OrdinaryUnderTargetAndPace is violated
+```
+
+```capture=docs/plan/notes/f1030-quota-duty/captures/known_bug_admission_combined_deciding_unheld_test.log
+tlc_test: PASS: found the expected violation: Invariant DecidingLiftsPacingOnly is violated
+```
+
+```capture=docs/plan/notes/f1030-quota-duty/captures/known_bug_admission_combined_unplanned_test.log
+tlc_test: PASS: found the expected violation: Invariant HeldRoomTakenOnlyByExempt is violated
+```
+
+```capture=docs/plan/notes/f1030-quota-duty/captures/known_bug_admission_combined_outage_leak_test.log
+tlc_test: PASS: found the expected violation: Invariant OutageOnlyForItsRow is violated
 ```
 
 The witnesses. `ordinary`: at the ramp (target 5), with a meter of 2 and
@@ -643,9 +664,9 @@ others, the physical limits kept.
   (`tools/agents/tell.py:main`), consumed by the turn that reads it, not
   inherited. Deleted: the outage branches of
   `tools/agents/admission.py:admit` and `_headroom_decision`,
-  `OUTAGE_CEILING` (replaced by `max(the pool's own limit, pool_target)`:
-the pool's own limit alone is the 100% that `OUTAGE_CEILING` is, and
-would put `outage100` back) and the outage
+  `OUTAGE_CEILING` (replaced by the larger of the pool's own limit and
+  `pool_target`: the pool's own limit alone is the 100% that
+  `OUTAGE_CEILING` is, and would put `outage100` back) and the outage
   special case of `tools/agents/foreman_session.py:turn_claims`.
   `outage_row` and `row_is_open` stay: an outage claim still needs its row
   open.
@@ -714,9 +735,10 @@ the dashboard's test:
 11. `test_outage_claim_is_consumed_per_message`: the F998 path on the
     shared claim path; the outage branches' existing tests move here.
 
-The model's registry row (`tools/repo_shape_models.txt`, the `admission`
-gap line) names this model with the others the gap lists, since
-`admission.py` emits no events a trace spec could replay.
+The registry (`tools/repo_shape_models.txt`) names `admission_combined.tla`
+and `admission_quota_duty.tla` in the `admission` gap line, with the
+other offline references, since `admission.py` emits no events a trace
+spec could replay.
 
 ## Does it fit one land?
 

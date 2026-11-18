@@ -1,28 +1,28 @@
 command: cat bazel-testlogs/formal/known_bug_admission_combined_unpaced_test/test.log
 cwd: /home/russ/Sources/dircachefs/lanes/lane-13
 exit: 0
-date: 2026-11-18T13:54:02Z
+date: 2026-11-18T16:46:44Z
 ---
 exec ${PAGER:-/usr/bin/less} "$0" || exit 1
 Executing tests from //formal:known_bug_admission_combined_unpaced_test
 -----------------------------------------------------------------------------
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 12 and seed -5187578666432540038 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/1/execroot/_main/_tmp/a9230eb051a008e1702abdfd792f08d1/tlc/admission_combined.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/1/execroot/_main/_tmp/a9230eb051a008e1702abdfd792f08d1/tlc/admission_reservation_release.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/1/execroot/_main/_tmp/a9230eb051a008e1702abdfd792f08d1/tmp/Integers.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/1/execroot/_main/_tmp/a9230eb051a008e1702abdfd792f08d1/tmp/Naturals.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/1/execroot/_main/_tmp/a9230eb051a008e1702abdfd792f08d1/tmp/FiniteSets.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/1/execroot/_main/_tmp/a9230eb051a008e1702abdfd792f08d1/tmp/Sequences.tla
+Running breadth-first search Model-Checking with fp 86 and seed 9106955576934333999 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/194/execroot/_main/_tmp/a9230eb051a008e1702abdfd792f08d1/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/194/execroot/_main/_tmp/a9230eb051a008e1702abdfd792f08d1/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/194/execroot/_main/_tmp/a9230eb051a008e1702abdfd792f08d1/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/194/execroot/_main/_tmp/a9230eb051a008e1702abdfd792f08d1/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/194/execroot/_main/_tmp/a9230eb051a008e1702abdfd792f08d1/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/194/execroot/_main/_tmp/a9230eb051a008e1702abdfd792f08d1/tmp/Sequences.tla
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
 Semantic processing of module admission_reservation_release
 Semantic processing of module Integers
 Semantic processing of module admission_combined
-Starting... (2026-11-18 13:52:14)
+Starting... (2026-11-18 16:45:43)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-11-18 13:52:14.
+Finished computing initial states: 1 distinct state generated at 2026-11-18 16:45:44.
 Error: Invariant OrdinaryUnderTargetAndPace is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -55,6 +55,6 @@ State 2: <CRequest line 96, col 5 to line 99, col 45 of module admission_combine
 
 7 states generated, 6 distinct states found, 4 states left on queue.
 The depth of the complete state graph search is 2.
-Finished in 01s at (2026-11-18 13:52:14)
+Finished in 01s at (2026-11-18 16:45:44)
 tlc_test: TLC exited with status 12
 tlc_test: PASS: found the expected violation: Invariant OrdinaryUnderTargetAndPace is violated

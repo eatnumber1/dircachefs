@@ -1,24 +1,24 @@
 command: cat bazel-testlogs/formal/admission_quota_duty_test/test.log
 cwd: /home/russ/Sources/dircachefs/lanes/lane-13
 exit: 0
-date: 2026-11-18T14:05:49Z
+date: 2026-11-18T16:46:44Z
 ---
 exec ${PAGER:-/usr/bin/less} "$0" || exit 1
 Executing tests from //formal:admission_quota_duty_test
 -----------------------------------------------------------------------------
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 90 and seed 8382834658743406809 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/50/execroot/_main/_tmp/12c8b03a0d3e027edf99844133e4df29/tlc/admission_quota_duty.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/50/execroot/_main/_tmp/12c8b03a0d3e027edf99844133e4df29/tmp/Naturals.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/50/execroot/_main/_tmp/12c8b03a0d3e027edf99844133e4df29/tmp/FiniteSets.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/50/execroot/_main/_tmp/12c8b03a0d3e027edf99844133e4df29/tmp/Sequences.tla
+Running breadth-first search Model-Checking with fp 52 and seed -4974445525537267038 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/169/execroot/_main/_tmp/12c8b03a0d3e027edf99844133e4df29/tlc/admission_quota_duty.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/169/execroot/_main/_tmp/12c8b03a0d3e027edf99844133e4df29/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/169/execroot/_main/_tmp/12c8b03a0d3e027edf99844133e4df29/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/169/execroot/_main/_tmp/12c8b03a0d3e027edf99844133e4df29/tmp/Sequences.tla
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
 Semantic processing of module admission_quota_duty
-Starting... (2026-11-18 14:05:33)
+Starting... (2026-11-18 16:45:02)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-11-18 14:05:33.
+Finished computing initial states: 1 distinct state generated at 2026-11-18 16:45:03.
 Model checking completed. No error has been found.
   Estimates of the probability that TLC did not check all reachable states
   because two distinct states had the same fingerprint:
@@ -26,6 +26,6 @@ Model checking completed. No error has been found.
 47066 states generated, 11444 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 17.
 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 7 and the 95th percentile is 3).
-Finished in 03s at (2026-11-18 14:05:35)
+Finished in 04s at (2026-11-18 16:45:05)
 tlc_test: TLC exited with status 0
 tlc_test: PASS: no error found

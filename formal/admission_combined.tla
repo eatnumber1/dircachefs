@@ -226,7 +226,8 @@ HeldRoomTakenOnlyByExempt ==
 HeldRoomNeverTaken == \A c \in Coordinators : CanAdmit(c) => ~TakesHeld
 (* The ordinary path checks the chain holds (_headroom_decision) and      *)
 (* the preferred work (scarcity_refusal) each beside the meter and the    *)
-(* held charges, never together: MC_admission_combined_witness_double.    *)
+(* held charges, never together:                                          *)
+(* MC_admission_combined_witness_double.cfg.                              *)
 HoldsNeverDoubleBooked ==
     \A c \in Coordinators :
         CanAdmit(c) /\ ~Exempt(claim[c])
