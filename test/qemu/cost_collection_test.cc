@@ -341,15 +341,15 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
   };
   std::string warm, cold, wrote;
   window(true);
-  ASSERT_OK_AND_ASSIGN(
-      warm, dcfs::testonly::ReadFileToString("/tmp/cost-file-vfs"));
+  ASSERT_OK_AND_ASSIGN(warm,
+                       dcfs::testonly::ReadFileToString("/tmp/cost-file-vfs"));
   WriteControl("/proc/sys/vm/drop_caches", "3");
   window(true);
-  ASSERT_OK_AND_ASSIGN(
-      cold, dcfs::testonly::ReadFileToString("/tmp/cost-file-vfs"));
+  ASSERT_OK_AND_ASSIGN(cold,
+                       dcfs::testonly::ReadFileToString("/tmp/cost-file-vfs"));
   window(false);
-  ASSERT_OK_AND_ASSIGN(
-      wrote, dcfs::testonly::ReadFileToString("/tmp/cost-file-vfs"));
+  ASSERT_OK_AND_ASSIGN(wrote,
+                       dcfs::testonly::ReadFileToString("/tmp/cost-file-vfs"));
   // The ballast issues the same readv+preadv+pread (12288 bytes, 3 reads) and
   // writev+pwritev+pwrite (12288 bytes, 3 writes) in every window, so its
   // per-file rows are identical across all three. They are the vectored
