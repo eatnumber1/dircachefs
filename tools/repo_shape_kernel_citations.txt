@@ -6,6 +6,9 @@
 # (918 lines in 92 files), written whole that day. From that baseline it
 # only shrinks. tools/repo_shape.py: a file may have no more than its
 # count here, and the count must equal the file's.
+# Brought up to date on 2026-11-18, when the change was rebased onto
+# main: main's lines by line added since the 16th (1030 lines in 98
+# files) were written in, and the list shrinks from there.
 # FORMAT: path count
 README.md 9
 bench/dm_delay.cc 4
@@ -14,7 +17,7 @@ dcfs/backing_fault_test.cc 3
 dcfs/backing_test.cc 4
 dcfs/capability_set.h 1
 dcfs/credentials.h 1
-dcfs/dir_cache_fs.cc 13
+dcfs/dir_cache_fs.cc 15
 dcfs/dir_cache_fs_test.cc 11
 dcfs/fuse_request.cc 5
 dcfs/fuse_request_channel_test.cc 3
@@ -35,6 +38,7 @@ dcfs/syscalls_test.cc 3
 dcfs/testonly/backing_fixture.h 2
 dcfs/testonly/hypervisor.h 1
 dcfs/testonly/thread_without_cap_fsetid.h 1
+docs/plan/efforts/durability/d3-audit.md 20
 docs/plan/history.md 2
 docs/plan/log.md 10
 docs/plan/notes/25.79-survey-2026-10-24.md 1
@@ -51,14 +55,14 @@ docs/plan/notes/p6-rename-tests-design-2026-10-31.md 6
 docs/plan/notes/p6-s7-evidence-2026-11-02.md 3
 docs/plan/notes/passthrough-write-cost-17.2c.md 3
 docs/plan/notes/site-decider-2026-10-24.md 1
-docs/plan/notes/sync-point-cost-2026-11-10.md 20
+docs/plan/notes/sync-point-cost-2026-11-10.md 58
 docs/plan/notes/sync-point-counts-2026-11-07.md 373
 docs/plan/phases/11-crash-stress-failure-testing.md 1
 docs/plan/phases/12-formal-model-and-trace-validation.md 13
 docs/plan/phases/17-xfstests-subset.md 8
 docs/plan/phases/22-cancellation.md 1
 docs/plan/phases/23-semantics-gaps.md 9
-docs/plan/phases/25-style-convergence.md 11
+docs/plan/phases/25-style-convergence.md 15
 docs/plan/phases/26-bumpers.md 4
 docs/rules/design/_sections.md 38
 docs/rules/design/behave-like-backing.md 6
@@ -70,8 +74,13 @@ docs/rules/design/sync-points.md 5
 docs/rules/style/pidfds-over-pids.md 5
 docs/testing.md 4
 formal/README-lane-containment.md 3
-formal/README.md 3
+formal/README.md 6
+formal/dcfs_base.tla 5
 formal/dcfs_ns_mutations.tla 1
+formal/dcfs_sync.tla 24
+formal/known_bugs/sync_aged_clears_young.tla 1
+formal/known_bugs/sync_straddles_attach.tla 1
+formal/known_bugs/sync_written_row_on_commit.tla 1
 test/qemu/README.md 2
 test/qemu/cost_bpf.c 4
 test/qemu/cost_bpf.h 1
@@ -90,9 +99,9 @@ test/qemu/guest/kernel_facts_test.cc 77
 test/qemu/guest/removed_test.cc 1
 test/qemu/guest/setid_diff.cc 2
 test/qemu/guest/stacked_backing_test.cc 1
-test/qemu/guest/sync_point_cost_test.cc 12
-test/qemu/guest/sync_point_counts.cc 24
-test/qemu/guest/sync_point_counts_test.cc 10
+test/qemu/guest/sync_point_cost_test.cc 17
+test/qemu/guest/sync_point_counts.cc 29
+test/qemu/guest/sync_point_counts_test.cc 14
 third_party/alpine/bwrap_test.py 10
 tools/agents/foreman_session.py 2
 tools/agents/testonly/session_fixture.py 1
