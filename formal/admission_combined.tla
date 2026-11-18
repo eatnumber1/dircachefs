@@ -2,13 +2,13 @@
 ------------------------ MODULE admission_combined ------------------------
 (* F1030 and F1033 (Main 596, 623): admission's refusal terms as the one  *)
 (* predicate tools/agents/admission.py:reserved_decision decides a turn   *)
-(* with, on one pool, over the turns of admission_reservation_release.    *)
-(* Each turn carries one claim: none, deciding, duty (F1030) or outage    *)
-(* (F998, F1001). An exempt claim passes pacing, the ramped target,       *)
-(* displacement and the chain holds, and still meets concurrency, the     *)
-(* screen rule and the pool's own limit, never below its target. Variant  *)
-(* "f1030" is the design; each other puts back one mistake. The terms,    *)
-(* the bounds, the variants and the results:                              *)
+(* with, on one pool, over the turns of                                   *)
+(* formal/admission_reservation_release.tla. Each turn carries one claim: *)
+(* none, deciding, duty (F1030) or outage (F998, F1001). An exempt claim  *)
+(* passes pacing, the ramped target, displacement and the chain holds,    *)
+(* and still meets concurrency, the screen rule and the pool's own limit, *)
+(* never below its target. Variant "f1030" is the design; each other puts *)
+(* back one mistake. The terms, the bounds, the variants and the results: *)
 (* docs/plan/notes/f1030-quota-duty.md, "Main 596".                       *)
 EXTENDS admission_reservation_release, Integers
 CONSTANTS Duty, OutageRow, Cap, Target, PoolReserve, RampTarget, Ticks,
@@ -174,19 +174,19 @@ ExemptMonotone ==
 (* 596). True by its definition in the design; it fails only in           *)
 (* outage100, where the ceiling is the pool's 100 under a target above.   *)
 ExemptCeilingNotBelowTarget == ExemptCeiling >= PoolTarget
-(* (2) Admission's guarantee to its consumers: a duty's waiting turn      *)
-(* with an event is admitted, unless the spend so far leaves no room      *)
-(* for its envelope under the pool's limit. The base's FitTurnAdmitted,   *)
-(* for every turn, is the guarantee the consumers assume; it fails here   *)
-(* (MC_admission_combined_witness_ordinary.cfg).                          *)
+(* (2) Admission's guarantee to its consumers: a duty's waiting turn with *)
+(* an event is admitted, unless the spend so far leaves no room for its   *)
+(* envelope under the pool's limit. The base's FitTurnAdmitted, for every *)
+(* turn, is the guarantee the consumers assume; it fails here             *)
+(* (formal/MC_admission_combined_witness_ordinary.cfg).                   *)
 DutyEventuallyAdmitted ==
     \A c \in Duty :
         (phase[c] = "waiting" /\ claim[c] = "duty")
         ~> (phase[c] # "waiting" \/ spent + Cost > Cap)
-(* foreman_inbox.tla's MaxDefers = 1 says "admission admits once a        *)
+(* formal/foreman_inbox.tla:MaxDefers = 1 says "admission admits once a   *)
 (* reading has changed what it sees". Not even for a duty: a reading      *)
 (* releases only the charges whose lag has passed                         *)
-(* (MC_admission_combined_witness_one_reading.cfg).                       *)
+(* (formal/MC_admission_combined_witness_one_reading.cfg).                *)
 OneReadingSuffices ==
     \A c \in Duty :
         (/\ phase[c] = "waiting" /\ claim[c] = "duty" /\ readSince[c]
@@ -233,7 +233,7 @@ TakesHeld ==
     \/ Committed > 0 /\ Counted + Cost + Committed > PoolTarget
 (* Only an exempt claim takes held room. That the exempt ones do (the     *)
 (* outage path drops the chain holds and displacement, and the design     *)
-(* keeps it so) is MC_admission_combined_witness_held.cfg against         *)
+(* keeps it so) is formal/MC_admission_combined_witness_held.cfg against  *)
 (* HeldRoomNeverTaken.                                                    *)
 HeldRoomTakenOnlyByExempt ==
     \A c \in Coordinators : CanAdmit(c) /\ TakesHeld => Exempt(claim[c])
@@ -242,7 +242,7 @@ HeldRoomNeverTaken == \A c \in Coordinators : CanAdmit(c) => ~TakesHeld
 (* (tools/agents/admission.py:_headroom_decision) and the preferred work  *)
 (* (tools/agents/admission_policy.py:scarcity_refusal) each beside the    *)
 (* meter and the held charges, never together:                            *)
-(* MC_admission_combined_witness_double.cfg.                              *)
+(* formal/MC_admission_combined_witness_double.cfg.                       *)
 HoldsNeverDoubleBooked ==
     \A c \in Coordinators :
         CanAdmit(c) /\ ~Exempt(claim[c])

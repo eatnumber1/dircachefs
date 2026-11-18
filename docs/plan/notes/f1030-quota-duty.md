@@ -24,14 +24,15 @@ and nothing that happens by the clock can create one.
 
 1. **The duties are named in one tracked table**, not in class lists:
    `tools/agents/config/quota_duties.toml` (proposed), read by an existing
-   module (`admission_policy.py`; no new Python file:
+   module (`tools/agents/admission_policy.py`; no new Python file:
    `docs/rules/style/freeze-python.md`). One entry per duty:
 
    ```toml
    [[duty]]
    name = "load-balancing"
    owner = "Lamport"            # an efforts roster name
-   controls = "*"               # or a list of pool names (pools.toml)
+   # controls: "*" or a list of pool names (tools/agents/config/pools.toml)
+   controls = "*"
    events = ["message", "idle", "crossing"]
 
    [[duty]]
@@ -88,11 +89,12 @@ and nothing that happens by the clock can create one.
      identity is (pool, line, window reset), so a meter that dips and
      rises again inside a window does not make a second one.
 
-   A message an exempt turn sends wakes its addressee but exempts nothing
-   (the model's `chain` bug shows why: exempt turns would fund each
-   other). A timer (a cron row, an agent's own wake, a periodic sweep)
-   makes no event. `cron_install.py` already refuses a cron row that
-   wakes a coordinator (`tools/agents/cron_install.py:COORDINATOR_WAKERS`,
+   A message an exempt turn sends wakes its addressee but exempts
+   nothing (the model's `chain` bug shows why: exempt turns would fund
+   each other). A timer (a cron row, an agent's own wake, a periodic
+   sweep) makes no event. `tools/agents/cron_install.py` already refuses
+   a cron row that wakes a coordinator
+   (`tools/agents/cron_install.py:COORDINATOR_WAKERS`,
    `tools/agents/cron_install.py:COORDINATOR_WAKER_SUBCOMMANDS`).
 
 4. **An event is consumed once, by the admission that cites it.** A
@@ -102,7 +104,7 @@ and nothing that happens by the clock can create one.
    reset). Admission records the id as consumed in the reservation
    ledger, under the same flock and in the same transaction as the
    reservation (`tools/agents/admission.py:_check` holds
-   `admission_reservations.transaction` for
+   `tools/agents/admission_reservations.py:transaction` for
    `tools/agents/admission.py:reserved_decision`). A cited id already
    consumed exempts nothing. A refusal consumes nothing, so the deferred
    turn's next try (a new message, or the sweep's retry,
@@ -173,8 +175,8 @@ pool it draws.
 | `ExemptSpendBounded` | exempt admissions are at most the events from outside |
 | `EventServed` | (duty controls every pool it draws) an event from outside is consumed unless a pool is at its limit |
 
-The cells: `MC_admission_quota_duty.cfg` (the duty controls `pa` only)
-and `MC_admission_quota_duty_all.cfg` (it controls both, and
+The cells: `formal/MC_admission_quota_duty.cfg` (the duty controls `pa` only)
+and `formal/MC_admission_quota_duty_all.cfg` (it controls both, and
 `EventServed` is checked under fairness of the duty's admission and of
 every job's end, with no fairness for the burn controls or the events).
 Each known bug puts one mistake back
@@ -193,13 +195,14 @@ Each known bug puts one mistake back
 | `unscreened` | the exemption passes the screen rule | `ScreenSafe` |
 
 `QuotaSafe` has no variant of its own: an exemption never touches the
-pool's own limit in the model, and the `unlimited` variant shows the shape
-of that mistake. Bounds: two pools, two events, one timer wake, one run,
-two other jobs (one in the `_all` cells, which keeps the liveness check
-small), a limit of two jobs and three units per pool. The burn controls
-are an environment bit, so the model says nothing about how pacing or
-displacement compute their answer; that is `admission_quota_planning.tla`'s
-and the reference models' subject.
+pool's own limit in the model, and the `unlimited` variant shows the
+shape of that mistake. Bounds: two pools, two events, one timer wake,
+one run, two other jobs (one in the `_all` cells, which keeps the
+liveness check small), a limit of two jobs and three units per pool. The
+burn controls are an environment bit, so the model says nothing about
+how pacing or displacement compute their answer; that is
+`formal/admission_quota_planning.tla`'s and the reference models'
+subject.
 
 The run: this model's two cells and nine known bugs, with the combined
 model's nineteen targets (the next section), in one uncached run, all
@@ -305,25 +308,25 @@ holds weaken. That module is `formal/admission_combined.tla`.
 
 ### Why a module on the release model, and the duty model kept
 
-The sweep's shape, not an extension of `admission_quota_duty.tla`. The
+The sweep's shape, not an extension of `formal/admission_quota_duty.tla`. The
 two models answer different questions, and each answer holds for the
 other's environment:
 
-- `admission_quota_duty.tla` is about claims and events: where an
+- `formal/admission_quota_duty.tla` is about claims and events: where an
   exemption comes from, that each event is consumed once, that no timer
   and no exempt turn makes one, which pools it covers. Its burn controls
   are one free environment bit per pool, so its safety properties hold
   for every way the controls can answer, the combined predicate
   included; and `EventServed` assumes no fairness of them. Nothing it
   proves depends on how pacing or the ceiling compute.
-- `admission_combined.tla` is about the predicate: given a turn and its
-  claim, which terms refuse it. It reuses the release model's meter, held
-  charges, lag and release unchanged (it extends
-  `admission_reservation_release`) and adds time (the reserve, the ramp
-  and the pace line), the chain holds and planning's preferred work as
-  environment amounts, concurrency and the screen rule, and one claim per
-  turn, consumed by the turn's admission. Where an exempting claim comes
-  from it leaves to the duty model.
+- `formal/admission_combined.tla` is about the predicate: given a turn
+  and its claim, which terms refuse it. It reuses the release model's
+  meter, held charges, lag and release unchanged (it extends
+  `formal/admission_reservation_release.tla`) and adds time (the
+  reserve, the ramp and the pace line), the chain holds and planning's
+  preferred work as environment amounts, concurrency and the screen
+  rule, and one claim per turn, consumed by the turn's admission. Where
+  an exempting claim comes from it leaves to the duty model.
 
 Extending the duty model instead would multiply its 11,444 states by a
 meter, the held charges and time, and still leave the release model's
@@ -385,12 +388,12 @@ coordinator after every reading). There is no
 fairness for the chain holds, the preferred work or new turns, so a hold
 may stay for ever.
 
-The cells: `MC_admission_combined.cfg` (a target of 5 under a limit of
+The cells: `formal/MC_admission_combined.cfg` (a target of 5 under a limit of
 6, a reserve gone at the ramp, pacing on, one slot),
-`MC_admission_combined_over.cfg` (a target of 7 over the limit of 6, as
+`formal/MC_admission_combined_over.cfg` (a target of 7 over the limit of 6, as
 Main's 115 for the Claude week: 7/6 is about 117%, the nearest these
 integers come; two slots) and
-`MC_admission_combined_screen.cfg` (a pool no chain draws: the screen
+`formal/MC_admission_combined_screen.cfg` (a pool no chain draws: the screen
 rule, no pacing). Each known bug puts one mistake back
 (`formal/known_bugs/admission_combined_*.cfg`):
 
@@ -596,8 +599,8 @@ So the consumers' assumptions are, in turn:
   counted number of readings (not a timer) is a finding, with the
   refusal's reason.
 
-Changing `foreman_inbox.tla` and `foreman.tla` to the stated premise is
-their stewards' work (F1033's note,
+Changing `formal/foreman_inbox.tla` and `formal/foreman.tla` to the
+stated premise is their stewards' work (F1033's note,
 `docs/plan/notes/formal-composition-sweep-2026-11-17.md`, section
 "Admission's guarantee to its consumers (assume-guarantee)", names the
 owners); this model is where the premise is checked.
@@ -706,7 +709,7 @@ controls named and no others, the physical limits kept.
 
 ## The production path
 
-1. An event is made: `tell.py --duty NAME` (beside `--outage`, in
+1. An event is made: `tools/agents/tell.py --duty NAME` (beside `--outage`, in
    `tools/agents/tell.py:main`) or Main's message;
    `tools/agents/deferred_launch.py:idle_pools` telling a launcher; the
    dashboard's reading finding a crossing.
@@ -718,23 +721,24 @@ controls named and no others, the physical limits kept.
    claims of its messages;
    `tools/agents/foreman_session.py:admission_refusal` passes them with
    `--work-claims`.
-4. `admission.py check` reads the duty table, finds the claims whose
-   event is not consumed and whose duty's owner is the turn's coordinator,
-   skips the burn controls on the pools the duty controls, and records the
-   ids as consumed with the reservation, in one ledger transaction.
+4. `tools/agents/admission.py:_check` (the `check` subcommand) reads the
+   duty table, finds the claims whose event is not consumed and whose
+   duty's owner is the turn's coordinator, skips the burn controls on
+   the pools the duty controls, and records the ids as consumed with the
+   reservation, in one ledger transaction.
 5. A refused turn is deferred (`tools/agents/foreman_session.py:defer`)
    and retried by a new message or the sweep with the same claims.
 
 ## Tests the implementation needs
 
-Each exercises the production path, in `admission_test.py`,
-`foreman_session_test.py`, `tell_test.py`, `deferred_launch_test.py` and
-the dashboard's test:
+Each exercises the production path, in `tools/agents/admission_test.py`,
+`tools/agents/foreman_session_test.py`, `tools/agents/tell_test.py`,
+`tools/agents/deferred_launch_test.py` and the dashboard's test:
 
 1. `test_duty_turn_passes_pacing_on_a_controlled_pool`:
-   `admission.py check` with a duty claim whose event is unconsumed, on a
-   pool over its pace line, ramp ceiling, displacement witness and chain
-   hold: admitted.
+   `tools/agents/admission.py:_check` (the `check` subcommand) with a
+   duty claim whose event is unconsumed, on a pool over its pace line,
+   ramp ceiling, displacement witness and chain hold: admitted.
 2. `test_duty_turn_paced_on_a_pool_it_does_not_control`: the same claim,
    a turn drawing an uncontrolled pool over its line: refused there.
 3. `test_duty_turn_still_refused_by_concurrency_and_screen`: refused at
@@ -766,20 +770,20 @@ the dashboard's test:
 11. `test_outage_claim_is_consumed_per_message`: the F998 path on the
     shared claim path; the outage branches' existing tests move here.
 
-The registry (`tools/repo_shape_models.txt`) names `admission_combined.tla`
-and `admission_quota_duty.tla` in the `admission` gap line, with the
-other offline references, since `admission.py` emits no events a trace
-spec could replay.
+The registry (`tools/repo_shape_models.txt`) names
+`formal/admission_combined.tla` and `formal/admission_quota_duty.tla` in
+the `admission` gap line, with the other offline references, since
+`tools/agents/admission.py` emits no events a trace spec could replay.
 
 ## Does it fit one land?
 
 No; two. The first: the duty table, claims with events, admission's
-exemption and consumption, `tell.py --duty`, no inheritance of exemption
-fields, the outage claim moved onto the same path (tests 1 to 8 and 11).
-It closes F888 and lets F1029 close. The second: the event producers
-beyond messages, the idle-pool event's id and the meter crossings
-(tests 9 and 10). Each is reviewable alone, and the first is useful
-alone: messages from Main are enough to unblock a duty.
+exemption and consumption, `tools/agents/tell.py --duty`, no inheritance
+of exemption fields, the outage claim moved onto the same path (tests 1
+to 8 and 11). It closes F888 and lets F1029 close. The second: the event
+producers beyond messages, the idle-pool event's id and the meter
+crossings (tests 9 and 10). Each is reviewable alone, and the first is
+useful alone: messages from Main are enough to unblock a duty.
 
 ## Open questions for Main
 
@@ -801,10 +805,10 @@ alone: messages from Main are enough to unblock a duty.
 5. Admission guarantees eventual admission only to a duty's turn with an
    event (`DutyEventuallyAdmitted`; `witness_ordinary` for the rest). Is
    that the contract the consumers should be held to, so that
-   `foreman_inbox.tla` drops `MaxDefers` for an unbounded `Defer` whose
-   liveness is conditional on it and every other coordinator's is
-   "admitted or reported", and `liveness_scan.py` reports a deferral that
-   outlasts a counted number of readings? Recommendation: yes; the
-   alternative, a guarantee for every coordinator, means admitting
-   ordinary turns past the chain holds or the target, which is the
-   exemption the duty table exists to keep narrow.
+   `formal/foreman_inbox.tla` drops `MaxDefers` for an unbounded `Defer`
+   whose liveness is conditional on it and every other coordinator's is
+   "admitted or reported", and `tools/agents/liveness_scan.py` reports a
+   deferral that outlasts a counted number of readings? Recommendation:
+   yes; the alternative, a guarantee for every coordinator, means
+   admitting ordinary turns past the chain holds or the target, which is
+   the exemption the duty table exists to keep narrow.
