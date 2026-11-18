@@ -227,11 +227,23 @@ class SnapshotTest(Fixture):
         self.assertEqual(self.objects(), before)
         self.assertEqual(git(self.repo, "count-objects", "-v"), count)
 
+    def assert_tip_files_kept(self, tree, tip):
+        """The tree has TIP's files outside docs/rules and the ledger."""
+        def others(repo, commit):
+            return [line for line in git(repo, "ls-tree", "-r", commit)
+                    .splitlines()
+                    if not line.split("\t", 1)[1].startswith(
+                        ("docs/rules/", LEDGER))]
+        self.assertEqual(others(tree, "HEAD"), others(self.repo, tip))
+        self.assertEqual(read(os.path.join(tree, "calc.py")),
+                         git(self.repo, "show", f"{tip}:calc.py") + "\n")
+
     def test_rules_replace_docs_rules_in_the_tree_and_its_commit(self):
         rules = self.commit_rules()
         tree = os.path.join(self.root, "out", "tree")
         screen_driver.snapshot(self.repo, self.base, self.tip, "", tree,
                                "u1", rules=rules)
+        self.assert_tip_files_kept(tree, self.tip)
         self.assertEqual(read(os.path.join(tree, "docs", "rules",
                                            "checklist.md")), "the rules\n")
         self.assertEqual(git(tree, "ls-tree", "-r", "--name-only", "HEAD",
@@ -293,6 +305,7 @@ class SnapshotTest(Fixture):
                                            "kept.md")), "new kept\n")
         self.assertFalse(os.path.exists(os.path.join(tree, "docs", "rules",
                                                      "gone.md")))
+        self.assert_tip_files_kept(tree, tip)
         diff = read(os.path.join(tree, ".screen", "diff-u1.patch"))
         self.assertIn("calc.py", diff)
         self.assertNotIn("docs/rules", diff)
