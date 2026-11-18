@@ -1617,7 +1617,9 @@ the obvious what or how." Apply the core principles:
   `QEMU vX.Y.Z`. The symbol and the version are not checked. The check
   skips the lines counted in `tools/repo_shape_kernel_citations.txt`, a list
   re-baselined when the check was inverted on 2026-11-16, from 219 lines
-  without a line to 918 lines with one, which only shrinks from there.
+  without a line to 918 lines with one, then to 1030 with the lines main had
+  added when the change was rebased onto it on 2026-11-18; it only shrinks from
+  there.
 
   How to apply (Brooks's reading, 2026-11-16, not russ's words): a citation
   that backs a claim about behaviour names the function and the version,
