@@ -50,7 +50,7 @@ constexpr std::string_view kReached = R"(<<"reached", )";
 constexpr size_t kColumns = 80;
 
 constexpr std::string_view kPreamble =
-    R"(# SPDX-License-Identifier: MIT
+    R"(# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """What TLC printed for each access-time run (atime_matrix.bzl).
 
 Each entry is (violated, maxima, states, reached): the properties

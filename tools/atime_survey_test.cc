@@ -247,8 +247,10 @@ TEST(FormatResultsTest, WritesTheDocstringThenEachRunInNameOrder) {
         .distinct = kLargeDistinct}},
   };
   ASSERT_OK_AND_ASSIGN(std::string text, FormatResults(results));
-  EXPECT_THAT(text, testing::StartsWith("# SPDX-License-Identifier: MIT\n"
-                                        "\"\"\"What TLC printed"));
+  EXPECT_THAT(text, testing::StartsWith(
+                          "# SPDX-License-Identifier: "
+                          "PolyForm-Noncommercial-1.0.0\n"
+                          "\"\"\"What TLC printed"));
   EXPECT_THAT(text, HasSubstr("//tools:atime_results"));
   EXPECT_THAT(text,
               testing::EndsWith(

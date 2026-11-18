@@ -21,6 +21,8 @@ import sys
 import unittest
 import xml.etree.ElementTree as ET
 
+OURS = "PolyForm-Noncommercial-1.0.0"  # docs/licenses.md
+
 CHAIN = (
     "dcfs_base",
     "dcfs_ns_reads",
@@ -657,7 +659,7 @@ class UnitChecksTest(unittest.TestCase):
                 else CHAIN[idx - 1]
             )
             out[f"{mod}.tla"] = (
-                f"\\* SPDX-License-Identifier: MIT\n"
+                f"\\* SPDX-License-Identifier: {OURS}\n"
                 f"---- MODULE {mod} ----\n"
                 f"EXTENDS {ext}\n"
                 f"Op_{mod} == TRUE\n"

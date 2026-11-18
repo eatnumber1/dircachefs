@@ -4090,7 +4090,7 @@ if cmp -s "$$work/clean.jsonl" "$$work/no_reserve.jsonl"; then
 fi
 for name in clean stop no_reserve; do
   {
-    echo '\\* SPDX-License-Identifier: MIT'
+    echo '\\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0'
     echo '---- MODULE ForemanJournal ----'
     echo 'Journal == <<'
     awk 'NR > 1 { print prev "," } { prev = $$0 } END { print prev }' \
@@ -4156,7 +4156,7 @@ if cmp -s "$$work/clean.jsonl" "$$work/no_reserve.jsonl"; then
 fi
 for name in clean refused stop outlive no_reserve; do
   {
-    echo '\\* SPDX-License-Identifier: MIT'
+    echo '\\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0'
     echo '---- MODULE ForemanJournal ----'
     echo 'Journal == <<'
     awk 'NR > 1 { print prev "," } { prev = $$0 } END { print prev }' \
@@ -4224,7 +4224,7 @@ sed 's/"deliver",1,"complete","Launcher"/"deliver",1,"complete","Main"/' \
     "$$work/clean.jsonl" >"$$work/misrouted.jsonl"
 for name in clean unacked restart misrouted; do
   {
-    echo '\\* SPDX-License-Identifier: MIT'
+    echo '\\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0'
     echo '---- MODULE ForemanJournal ----'
     echo 'Journal == <<'
     awk 'NR > 1 { print prev "," } { prev = $$0 } END { print prev }' \
