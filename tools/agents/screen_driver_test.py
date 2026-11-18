@@ -99,6 +99,14 @@ class Fixture(unittest.TestCase):
         self.corpus = make_corpus(self.root, self.base, self.tip)
         self.runs = os.path.join(self.root, "runs")
 
+    def commit_rules(self):
+        """A commit after TIP that adds the rules TIP predates."""
+        write(os.path.join(self.repo, "docs", "rules", "checklist.md"),
+              "the rules\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "F2: add the rules")
+        return git(self.repo, "rev-parse", "HEAD")
+
     def objects(self):
         return sorted(git(self.repo, "rev-list", "--all", "--objects")
                       .splitlines())
@@ -219,14 +227,6 @@ class SnapshotTest(Fixture):
         self.assertEqual(self.objects(), before)
         self.assertEqual(git(self.repo, "count-objects", "-v"), count)
 
-    def commit_rules(self):
-        """A commit after TIP that adds the rules TIP predates."""
-        write(os.path.join(self.repo, "docs", "rules", "checklist.md"),
-              "the rules\n")
-        git(self.repo, "add", "-A")
-        git(self.repo, "commit", "-q", "-m", "F2: add the rules")
-        return git(self.repo, "rev-parse", "HEAD")
-
     def test_rules_replace_docs_rules_in_the_tree_and_its_commit(self):
         rules = self.commit_rules()
         tree = os.path.join(self.root, "out", "tree")
@@ -262,6 +262,54 @@ class SnapshotTest(Fixture):
                          "def under(a, b):\n    return a <= b\n")
         self.assertTrue(os.path.isfile(os.path.join(
             tree, "docs", "rules", "checklist.md")))
+
+    def test_rules_replace_the_rules_tip_has_exactly(self):
+        # TIP's own docs/rules/ differs from the source checkout's HEAD,
+        # as the old units' do: the overlay must not consult the checkout.
+        # BASE has the old rules too, so the diff has none of them.
+        rules_dir = os.path.join(self.repo, "docs", "rules")
+        write(os.path.join(rules_dir, "kept.md"), "old kept\n")
+        write(os.path.join(rules_dir, "gone.md"), "old gone\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "F0: old rules")
+        base = git(self.repo, "rev-parse", "HEAD")
+        write(os.path.join(self.repo, "calc.py"), "def over(a, b): pass\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "F1: change calc")
+        tip = git(self.repo, "rev-parse", "HEAD")
+        write(os.path.join(rules_dir, "kept.md"), "new kept\n")
+        write(os.path.join(rules_dir, "added.md"), "added\n")
+        git(self.repo, "rm", "-q", "docs/rules/gone.md")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "F2: new rules")
+        rules = git(self.repo, "rev-parse", "HEAD")
+        tree = os.path.join(self.root, "out", "tree")
+        screen_driver.snapshot(self.repo, base, tip, "", tree, "u1",
+                               rules=rules)
+        self.assertEqual(
+            git(tree, "ls-tree", "-r", "HEAD", "--", "docs/rules"),
+            git(self.repo, "ls-tree", "-r", rules, "--", "docs/rules"))
+        self.assertEqual(read(os.path.join(tree, "docs", "rules",
+                                           "kept.md")), "new kept\n")
+        self.assertFalse(os.path.exists(os.path.join(tree, "docs", "rules",
+                                                     "gone.md")))
+        diff = read(os.path.join(tree, ".screen", "diff-u1.patch"))
+        self.assertIn("calc.py", diff)
+        self.assertNotIn("docs/rules", diff)
+
+    def test_a_branch_name_is_pinned_to_its_commit(self):
+        rules = self.commit_rules()
+        git(self.repo, "branch", "rulesbr", rules)
+        tree = os.path.join(self.root, "out", "tree")
+        snap = screen_driver.snapshot(self.repo, self.base, self.tip, "",
+                                      tree, "u1", rules="rulesbr")
+        self.assertEqual(snap.rules, rules)
+
+    def test_a_rules_value_that_is_an_option_is_no_option(self):
+        tree = os.path.join(self.root, "out", "tree")
+        with self.assertRaises(screen_driver.SnapshotError):
+            screen_driver.snapshot(self.repo, self.base, self.tip, "", tree,
+                                   "u1", rules="--help")
 
     def test_no_rules_leave_the_tree_as_it_was(self):
         self.commit_rules()
@@ -401,18 +449,21 @@ class RulesRunTest(Fixture):
             log=lambda line: None)
         return read(os.path.join(self.runs, "t1", "k01", "snapshot.txt"))
 
-    def rules_commit(self):
-        write(os.path.join(self.repo, "docs", "rules", "checklist.md"), "r\n")
-        git(self.repo, "add", "-A")
-        git(self.repo, "commit", "-q", "-m", "F2: add the rules")
-        return git(self.repo, "rev-parse", "HEAD")
-
     def test_the_record_names_the_rules_commit(self):
-        rules = self.rules_commit()
+        rules = self.commit_rules()
         record = self.run_with_corpus(
             "id\tlabel\tkey\tbase\ttip\tpatch\tsource\trules\n"
             f"k01\tMERGE\tk\t{self.base}\t{self.tip}\t\tsurvival\t"
             f"{rules}\n")
+        self.assertIn(f"rules\t{rules}\n", record)
+
+    def test_the_record_names_a_branch_by_its_sha(self):
+        rules = self.commit_rules()
+        git(self.repo, "branch", "rulesbr", rules)
+        record = self.run_with_corpus(
+            "id\tlabel\tkey\tbase\ttip\tpatch\tsource\trules\n"
+            f"k01\tMERGE\tk\t{self.base}\t{self.tip}\t\tsurvival\t"
+            "rulesbr\n")
         self.assertIn(f"rules\t{rules}\n", record)
 
     def test_an_older_pending_record_still_finishes(self):
