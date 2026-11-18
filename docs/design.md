@@ -4211,12 +4211,14 @@ message 640, not russ's words:)
 - A setting is one that a shipped dcfs binary (built from a target under `dcfs/`
   that is not `testonly`, with the libraries its Bazel target depends on, Abseil
   and libfuse among them; the C library and the toolchain's runtime are not
-  among them) defines or reads: a flag, a mount option, an environment variable
-  or a file, that a user or an administrator can set or change to alter what
-  dcfs does. State dcfs observes in the kernel or the backing is not a setting,
-  nor is a knob of the tests, the test harness, `bench/` or `tools/`. Before you
-  add a setting or change what one does, ask russ, with what it decides and why
-  dcfs cannot decide it from the backing, the kernel or its own state.
+  among them) defines or reads: a flag, a mount option dcfs or libfuse parses (a
+  dcfs. option, say), an environment variable or a file, that a user or an
+  administrator can set or change to alter what dcfs does. State dcfs observes
+  in the kernel or the backing, such as the backing mount's atime flags it reads
+  with statvfs, is not a setting, nor is a knob of the tests, the test harness,
+  `bench/` or `tools/`. Before you add a setting or change what one does, ask
+  russ, with what it decides and why dcfs cannot decide it from the backing, the
+  kernel or its own state.
 - Abseil's flags are approved as groups (russ, 2026-11-14: "All the debugging
   and logging flags can stay, and anything else from Abseil."). Which settings
   count, and russ's answer for each of today's, are recorded in plan step 26.48
