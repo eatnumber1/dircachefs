@@ -403,7 +403,7 @@ test calls separately:
 | 9 | `project_prefix` | an identifier beginning `Dcfs` + capital in `dcfs/` (the namespace says it, style 1.3, step 25.14) | none |
 | 10 | `absl_prefixed_status_macros` | `ABSL_RETURN_IF_ERROR` / `ABSL_ASSIGN_OR_RETURN`; use the short names from `//dcfs:status` (style 1.6, step 25.17) | `tools/repo_shape_absl_macros.txt`: empty |
 | 11 | `nodiscard_on_status` | `[[nodiscard]]` before `absl::Status` or `StatusOr`, which are must-use already (step 25.17) | none |
-| 12 | `spdx_licenses` | a source file with no `SPDX-License-Identifier` on line 1, a licence not in `tools/licenses_allowed.txt`, or a non-MIT file not listed in `tools/third_party_files.txt` (copyleft only if test-only) | `tools/third_party_files.txt` (files we hold that are not MIT, with reasons) |
+| 12 | `spdx_licenses` | a source file with no `SPDX-License-Identifier` on line 1, a licence not in `tools/licenses_allowed.txt`, or a file whose licence is not PolyForm-Noncommercial-1.0.0 (ours) and is not listed in `tools/third_party_files.txt` (copyleft only if test-only) | `tools/third_party_files.txt` (files that are not under PolyForm-Noncommercial-1.0.0, with reasons) |
 
 Notes for a skeptic:
 

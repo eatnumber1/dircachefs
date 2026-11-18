@@ -4,7 +4,7 @@
 [![Mutation testing](https://github.com/eatnumber1/dircachefs/actions/workflows/mutation.yml/badge.svg)](https://github.com/eatnumber1/dircachefs/actions/workflows/mutation.yml)
 ![Kernel 6.9+](https://img.shields.io/badge/kernel-6.9%2B-informational)
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-informational)
-[![MIT](https://img.shields.io/badge/license-MIT-informational)](LICENSE)
+[![PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-informational)](LICENSE)
 [![Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/eatnumber1/dircachefs/badges/coverage.json)](#coverage)
 [![Reproducible](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/eatnumber1/dircachefs/badges/reproducible.json)](#reproducible-build)
 [![Mutation score](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/eatnumber1/dircachefs/badges/mutation.json)](https://github.com/eatnumber1/dircachefs/actions/workflows/mutation.yml)
@@ -1654,8 +1654,10 @@ recovery protocol, concurrency, and the test strategy.
 
 ## License
 
-dcfs is MIT ([`LICENSE`](LICENSE)). It links third-party libraries (Abseil,
-SQLite, libfuse, liburing, libnuma, the C++ runtime and, in the fully static
-build, glibc), some of them LGPL-2.1; what each one is, under which licence,
-and what shipping a binary would oblige is in
-[`docs/licenses.md`](docs/licenses.md).
+dcfs's own code is under the PolyForm Noncommercial License 1.0.0
+([`LICENSE`](LICENSE)): free for noncommercial use. Commercial use needs a
+separate license; contact Russell Harmon <russ@har.mn>. Third-party code keeps
+its own license. dcfs links third-party libraries (Abseil, SQLite, libfuse,
+liburing, libnuma, the C++ runtime and, in the fully static build, glibc), some
+of them LGPL-2.1; what each one is, under which licence, and what shipping a
+binary would oblige is in [`docs/licenses.md`](docs/licenses.md).

@@ -1,14 +1,15 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Licences: what dcfs uses and what that obliges
 
-dcfs itself is MIT (`LICENSE`: "MIT License, Copyright (c) 2023-2026 Russell
-Harmon"). This file is the inventory of everything else the repository
-fetches, builds, links, runs or copies, with the licence as read in the
-primary source, how we use it, and what that use triggers if dcfs is shipped
-as a binary. It is plan step 4.15, which finishes what step 7.8 started; the
-gate that keeps our own files' headers honest is `tools/repo_shape.py`
-(`spdx_licenses`, with `tools/licenses_allowed.txt` and
-`tools/third_party_files.txt`).
+dcfs's own code is under PolyForm Noncommercial 1.0.0 (`LICENSE`: "Required
+Notice: Copyright Russell Harmon", then the licence text; commercial use needs a
+separate licence from Russell Harmon). Code copied from elsewhere keeps its own
+licence. This file is the inventory of everything else the repository fetches,
+builds, links, runs or copies, with the licence as read in the primary source,
+how we use it, and what that use triggers if dcfs is shipped as a binary. It is
+plan step 4.15, which finishes what step 7.8 started; the gate that keeps our
+own files' headers honest is `tools/repo_shape.py` (`spdx_licenses`, with
+`tools/licenses_allowed.txt` and `tools/third_party_files.txt`).
 
 How it was made: licences are read from the pinned archives in the Bazel
 output base (`$(bazel info output_base)/external/<repo>/`), from the
@@ -405,7 +406,7 @@ noted, `main`). This is a reading of the licence texts, not legal advice.
 | LLVM runtimes (Apache-2.0 WITH LLVM-exception) | The exception lets the embedded portions be redistributed in object form without Apache sections 4(a), 4(b) and 4(d) (the licence copy, the change notice, the NOTICE carry); nothing is owed for a binary. Redistributing the source would need the licence text, which is not in the tarball and has to come from the upstream tag. |
 | SQLite (public domain) | None. |
 | liburing (MIT elected) | Keep the copyright and permission notice "in all copies or substantial portions of the Software": ship the MIT text with the binary. Electing MIT leaves LGPL-2.1 out of liburing. |
-| libfuse `lib/`, libnuma (LGPL-2.1) | Linked statically in `main` and `main_static`. LGPL-2.1 section 6 lets a combined work be distributed under terms of our choice provided recipients can modify the library and relink: ship the complete corresponding source of the work or the object files, with the licence text and a notice that the library is used. dcfs's own source is MIT and public and the build is a pinned Bazel build, so a recipient can rebuild with a modified libfuse through `--override_module=libfuse=<dir>`; that recipe has not been exercised. |
+| libfuse `lib/`, libnuma (LGPL-2.1) | Linked statically in `main` and `main_static`. LGPL-2.1 section 6 lets a combined work be distributed under terms of our choice provided recipients can modify the library and relink: ship the complete corresponding source of the work or the object files, with the licence text and a notice that the library is used. dcfs's own source is under PolyForm Noncommercial 1.0.0 and the build is a pinned Bazel build, so a recipient can rebuild with a modified libfuse through `--override_module=libfuse=<dir>`; that recipe has not been exercised. |
 | glibc (LGPL-2.1+, `main_static` only) | The same section 6 terms for a static glibc: the heaviest obligation here. `main` avoids it (the host's glibc is used dynamically). Relinking against a modified glibc needs a rebuilt `libc6-dev` in `sysroot_debs`. |
 | Linux UAPI headers | None for the binary: the Linux-syscall-note exempts programs that use the headers. |
 | Everything in sections 2-5 | Not in the binary. Source or notice duties arise only if the tool, image or archive itself is redistributed (the cache question). |
@@ -435,12 +436,12 @@ directories (sample inputs), `.claude/agents/` and `CLAUDE.md`, and
 
 | File | Derived from | Licence of the source | Marking |
 |---|---|---|---|
-| `tools/fhtest.c`, `test/qemu/guest/init`, `test/qemu/scripts/mkinitramfs.sh`, `test/qemu/scripts/run-qemu.sh` | russ's own `fuse-generation-qemu` repository (one commit, by Russell Harmon, no licence file) | his own copyright | headed `MIT`, with "Copied from" / "Adapted from" |
-| `tools/testutil.c` (`BTRFS_IOC_SUBVOL_CREATE` and `struct btrfs_ioctl_vol_args`, `FS_IOC_SHUTDOWN`, the ext4 tune ioctl and `struct ext4_tune_sb_params`), `tools/kernel_bugs/ext4_casefold_tune/casefold_helper.c` | the kernel's UAPI headers `<linux/btrfs.h>`, `<linux/fs.h>`, `<linux/ext4.h>` | `GPL-2.0 WITH Linux-syscall-note` (line 1 of each header in the kernel tree) | headed `MIT`; the comments name the licence and the note |
-| `dcfs/syscalls.h`: `struct linux_dirent64` | the kernel's `include/linux/dirent.h`: `SPDX-License-Identifier: GPL-2.0`, no syscall note, not a UAPI header (the sysroot defines no such struct) | GPL-2.0 for the header; the five-field layout is the getdents64 ABI | headed `MIT`; the comments are our own words and name the kernel header |
+| `tools/fhtest.c`, `test/qemu/guest/init`, `test/qemu/scripts/mkinitramfs.sh`, `test/qemu/scripts/run-qemu.sh` | russ's own `fuse-generation-qemu` repository (one commit, by Russell Harmon, no licence file) | his own copyright | headed `PolyForm-Noncommercial-1.0.0`, with "Copied from" / "Adapted from"; `tools/fhtest.c` is a hash-checked unmodified copy and keeps its own comment, no header |
+| `tools/testutil.c` (`BTRFS_IOC_SUBVOL_CREATE` and `struct btrfs_ioctl_vol_args`, `FS_IOC_SHUTDOWN`, the ext4 tune ioctl and `struct ext4_tune_sb_params`), `tools/kernel_bugs/ext4_casefold_tune/casefold_helper.c` | the kernel's UAPI headers `<linux/btrfs.h>`, `<linux/fs.h>`, `<linux/ext4.h>` | `GPL-2.0 WITH Linux-syscall-note` (line 1 of each header in the kernel tree) | headed `PolyForm-Noncommercial-1.0.0`; the comments name the licence and the note |
+| `dcfs/syscalls.h`: `struct linux_dirent64` | the kernel's `include/linux/dirent.h`: `SPDX-License-Identifier: GPL-2.0`, no syscall note, not a UAPI header (the sysroot defines no such struct) | GPL-2.0 for the header; the five-field layout is the getdents64 ABI | headed `PolyForm-Noncommercial-1.0.0`; the comments are our own words and name the kernel header |
 | `third_party/tlaplus/overrides/tlc2/overrides/TLCOverrides.java` | CommunityModules' class of the same name | MIT | headed `MIT`, listed with provenance |
 | `third_party/e2fsprogs/mke2fs.conf` | e2fsprogs 1.47.4's `misc/mke2fs.conf.in`, apart from a header comment of ours and one change | `GPL-2` for `Files: *` in Debian's e2fsprogs `copyright`; no header of its own | unheaded data file; listed test-only `GPL-2.0-only` in `tools/third_party_files.txt` and in `third_party/e2fsprogs/README.md` (settled below) |
-| `third_party/xfstests/shim/xfs/*.h`, `glibc_strerror.c` | written here as stand-ins that follow xfsprogs layouts "as far as the compiler needs" | n/a | headed `MIT` |
+| `third_party/xfstests/shim/xfs/*.h`, `glibc_strerror.c` | written here as stand-ins that follow xfsprogs layouts "as far as the compiler needs" | n/a | headed `PolyForm-Noncommercial-1.0.0` |
 | `tools/testutil.c` names corpus | written independently "in the spirit of" xfstests generic/453 and generic/454 (GPL-2.0, Oracle) without copying code | n/a | stated in its comment |
 
 ### Patches in `third_party/`
@@ -449,7 +450,7 @@ directories (sample inputs), `.claude/agents/` and `CLAUDE.md`, and
 |---|---|---|---|
 | `xfstests/0001-dcfs-guest.patch` | `check` (`GPL-2.0`) and `common/rc` (`GPL-2.0+`) | GPL-2.0-only for the combination | `tools/third_party_files.txt`: `GPL-2.0-only`, test-only |
 | `pjdfstest/0001-linux-portability.patch` | `tests/conf`, `tests/misc.sh` | BSD-2-Clause (`COPYING`) | `tools/third_party_files.txt`: `BSD-2-Clause`, test-only |
-| `liburing/0001-absolute-cc-for-configure.patch` | the BCR overlay `BUILD.bazel` of liburing (its line 1 is `SPDX-License-Identifier: Apache-2.0`) | Apache-2.0 | `tools/third_party_files.txt`: `Apache-2.0`, role build; the added lines are ours (MIT), the context lines the overlay's |
+| `liburing/0001-absolute-cc-for-configure.patch` | the BCR overlay `BUILD.bazel` of liburing (its line 1 is `SPDX-License-Identifier: Apache-2.0`) | Apache-2.0 | `tools/third_party_files.txt`: `Apache-2.0`, role build; the added lines are ours (PolyForm-Noncommercial-1.0.0), the context lines the overlay's |
 | `numactl/0001-no-version-script.patch` | the BCR overlay `BUILD.bazel` of numactl (no header; the BCR's licence for overlays is **unverified**) | **unverified** | not listed (two lines of build file); question 2 |
 
 The patch files themselves carry no SPDX line (a patch is a diff that
