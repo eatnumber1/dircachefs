@@ -6,15 +6,15 @@ An index of links, not copies: each rule is homed once in `docs/rules/`.
 
 | Slice | What it does | State | Row |
 |---|---|---|---|
-| 2b-i | SQLite rootfs: testfixture, Tcl library, test files | author run waits on admission; WIP on branch sqlite-rootfs | F360 |
-| 2b-ii | Guest test: run SQLite's test files native and through dcfs | queued behind 2b-i | F360 |
-| 2c | Group list of file-touching SQLite tests, known failures | queued behind 2b-ii | F360 |
+| 2b-ii | Guest test: run SQLite's test files native and through dcfs | running in lane-31 | F360 |
+| 2c | Group list of file-touching SQLite tests, known failures; stages ext/*/test | queued behind 2b-ii | F360 |
 | 3 | SQLite tier, shards, CI job, coverage note | queued behind 2c | F360 |
 | F420 | cthon04, nfstest vs knfsd re-exporting dcfs | queued | F420 |
 | F421 | libfuse race tests built from the pinned libfuse | queued | F421 |
 | F422 | dm-log-writes replay on the backing disk | queued | F422 |
 | 1 | Tcl and SQLite testfixture from pinned source | merged | F360 |
 | 2a | Verdict: judge a dcfs run against the native run | merged | F360 |
+| 2b-i | SQLite rootfs: the `--image sqlite` mode of mkxfstests_rootfs.py | merged (bc30ab69, 2026-11-17) | F360 |
 
 ## Scope
 

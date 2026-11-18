@@ -17,10 +17,11 @@ results and behaviour over time match the backing filesystem, only faster.
 ## Subject: external test suites run through dcfs, judged against native
 
 - **SQLite's own test suite (F360), first.** Slices 1 (Tcl and SQLite
-  testfixture from pinned source) and 2a (the verdict) are merged. Next is
-  **2b, the guest test that runs the files native and through dcfs**, then 2c
-  (the group list of file-touching tests and known failures) and 3 (tier,
-  shards, CI job, coverage note). Design:
+  testfixture from pinned source), 2a (the verdict) and 2b-i (the
+  sqlite_rootfs image, bc30ab69) are merged. Next is **2b-ii, the guest test
+  that runs the files native and through dcfs** (spec: `2b-spec.md`), then 2c
+  (the group list of file-touching tests and known failures, which also stages
+  `ext/*/test`) and 3 (tier, shards, CI job, coverage note). Design:
   `docs/plan/notes/sqlite-testfixture-design-2026-10-31.md`; survey: F279.
 - Then, in an order justified by what each catches: F420 (cthon04 and
   nfstest against knfsd re-exporting dcfs), F421 (libfuse race tests from the
