@@ -1833,9 +1833,8 @@ class CommentRulesTest(unittest.TestCase):
                     self.citation_problems({"docs/a.md": text}), "docs/a.md")
 
     def test_a_kernel_citation_by_symbol_or_a_bare_path_is_clean(self):
-        # Only a line is reported: a bare path points to a file (russ,
-        # 2026-11-16, relayed by Brooks, in
-        # docs/rules/style/kernel-citation-form.md).
+        # A bare path is allowed; see
+        # docs/rules/style/kernel-citation-form.md.
         self.assertEqual([], self.citation_problems({
             "docs/a.md": (
                 "fs/ext4/super.c:ext4_sync_fs (Linux v6.18), and the rest of\n"

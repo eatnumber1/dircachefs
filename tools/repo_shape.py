@@ -2058,9 +2058,7 @@ MAX_COMMENT_BLOCK = 10
 MAX_CITATION_BLOCK = 20
 # The top-level directories of the kernel tree. QEMU also has block/, net/,
 # crypto/ and include/net/, so a citation of QEMU source there reads as a
-# kernel one; a line citation of one of those paths followed by QEMU's exact
-# tag (QEMU_SHARED_RE, docs/rules/style/kernel-citation-form.md) is not
-# reported.
+# kernel one; QEMU_SHARED_RE says when such a citation is not reported.
 KERNEL_SUBTREES = (r"(?:fs|mm|kernel|include/linux|include/uapi|net|ipc|"
                    r"security|block|arch|drivers|io_uring|init|crypto|virt|"
                    r"include/trace|include/net|include/asm-generic)")
@@ -2072,8 +2070,10 @@ PATH_LINE = r"[\w./-]+\.[a-z]+:\d+"
 PATH_LINE_RE = re.compile(PATH_LINE)
 CITATION_RE = re.compile(PATH_LINE + r"|(?:" + KERNEL_PATH_RE.pattern +
                          r"):[A-Za-z_]")
-# The kernel subtrees QEMU's tree has too (QEMU v11.0.3): a line citation
-# of one of them may be QEMU's.
+# The kernel subtrees QEMU's tree has too (QEMU v11.0.3). A line citation
+# of one of them is not reported when the first version after it, on its
+# line or the next and before the next kernel path or line citation, is
+# written `QEMU vX.Y.Z` (docs/rules/style/kernel-citation-form.md).
 QEMU_SHARED_RE = re.compile(r"(?:block|net|crypto|include/net)/")
 # Where a developer keeps the kernel tree: `linux` as a whole path segment.
 HOST_ROOT = (r"(?:(?:~|\$HOME|/home/[a-z0-9_-]+)/(?:[\w.-]+/)*linux|"
@@ -2358,7 +2358,8 @@ def count_citation_problems(path, text):
     host path cited into the kernel tree."""
     if text.startswith(GENERATED_MARKER):
         return 0
-    report = any(fnmatch.fnmatch(path, glob) for glob in KERNEL_LINE_EXEMPT)
+    report = any(fnmatch.fnmatch(path, pattern)
+                 for pattern in KERNEL_LINE_EXEMPT)
     lines = prose_lines(path, text)
     by_number = dict(lines)
     return len({number for number, line in lines
@@ -2516,8 +2517,9 @@ LINE_CITATION_EXEMPT = (
 # about reviews (row F1006 asks whether repo_line_citations should read
 # them too).
 KERNEL_LINE_EXEMPT = tuple(
-    glob for glob in LINE_CITATION_EXEMPT
-    if glob != "docs/plan/notes/*review-*") + ("docs/plan/notes/*/*review-*",)
+    pattern for pattern in LINE_CITATION_EXEMPT
+    if pattern != "docs/plan/notes/*review-*") + (
+        "docs/plan/notes/*/*review-*",)
 # Any name followed by a line: repo_line_citations keeps it only when it is a
 # tail of a tracked path, so a dotfile, a name with a hyphen and a name with
 # no dot are read like one with an extension.
@@ -2572,8 +2574,8 @@ def repo_line_citations(root, tracked=None):
     names = path_suffixes(tracked_files(root, tracked))
     actual = {}
     for path in citation_files(root, tracked):
-        if (any(fnmatch.fnmatch(path, glob)
-                for glob in LINE_CITATION_EXEMPT) or
+        if (any(fnmatch.fnmatch(path, pattern)
+                for pattern in LINE_CITATION_EXEMPT) or
                 path.startswith("third_party/") or
                 "captures" in path.split("/")[:-1]):
             continue
