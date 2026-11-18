@@ -135,6 +135,16 @@ def _tree_with_patch(repo, tip, patch, objects):
     return _text(repo, "write-tree", env=env), env
 
 
+def _with_rules(repo, target, rules, env):
+    """TARGET's tree with docs/rules/ as it is at commit `rules`."""
+    _git(repo, "read-tree", target, env=env)
+    _git(repo, "rm", "-r", "-q", "--cached", "--ignore-unmatch",
+         "docs/rules", env=env)
+    _git(repo, "read-tree", "--prefix=docs/rules/", f"{rules}:docs/rules",
+         env=env)
+    return _text(repo, "write-tree", env=env)
+
+
 def _write(path, data):
     with open(path, "wb") as f:
         f.write(data)
@@ -153,7 +163,7 @@ def _truncate_ledger(tree):
     return "truncated" if found else "absent"
 
 
-def snapshot(repo, base, tip, patch, tree, unit):
+def snapshot(repo, base, tip, patch, tree, unit, rules=""):
     """Builds unit's tree at `tree` from `repo` and returns its Snapshot.
 
     The diff is from merge-base(BASE, TIP): some corpus bases are not
@@ -165,7 +175,10 @@ def snapshot(repo, base, tip, patch, tree, unit):
     source's history. The screen files (diff, commit list, messages) are
     in `.screen/`, which the tree's git excludes. `repo` may name a
     directory inside the checkout: git apply, git archive and pathspecs
-    work from the current directory, so its top is used.
+    work from the current directory, so its top is used. A non-empty
+    `rules` names a commit whose docs/rules/ replaces the tree's, after the
+    diff is taken: TIP may predate the rules the reviewer is told to read,
+    and the diff, the log and the messages must stay the change's own.
     """
     repo = _text(repo, "rev-parse", "--show-toplevel")
     base = _text(repo, "merge-base", base, tip)
@@ -175,6 +188,8 @@ def snapshot(repo, base, tip, patch, tree, unit):
         diff = _git(repo, "diff", base, target, "--", ".",
                     f":(exclude){LEDGER}", f":(exclude){OLD_LEDGER}",
                     env=env)
+        if rules:
+            target = _with_rules(repo, target, rules, env)
         archive = _git(repo, "archive", "--format=tar", target, env=env)
     log = _git(repo, "log", "--oneline", f"{base}..{tip}")
     messages = _git(repo, "log", "--format=%h %s%n%b---", f"{base}..{tip}")
@@ -457,8 +472,11 @@ def _prepare(*, unit, rows, slices, repo, corpus, narrow_map, top, trees,
     _sweep(trees, f"{tag}-{unit}-")
     tree = tempfile.mkdtemp(prefix=f"{tag}-{unit}-", dir=trees)
     patch = os.path.join(corpus, row["patch"]) if row["patch"] else ""
+    # A corpus from before the column has no such key.
+    rules = row.get("rules") or ""
     try:
-        snap = snapshot(repo, row["base"], row["tip"], patch, tree, unit)
+        snap = snapshot(repo, row["base"], row["tip"], patch, tree, unit,
+                        rules=rules)
     except SnapshotError as e:
         log(f"{unit} snapshot failed: {e}")
         shutil.rmtree(tree, ignore_errors=True)
@@ -472,6 +490,7 @@ def _prepare(*, unit, rows, slices, repo, corpus, narrow_map, top, trees,
     log(f"{unit} start {snap.base}..{row['tip']} as {snap.tip}")
     return {"unit": unit, "out": out, "tree": tree, "prompt": prompt,
             "base": snap.base, "tip": row["tip"], "patch": row["patch"],
+            "rules": rules,
             "snapshot": snap.tip, "ledger": snap.ledger}
 
 
@@ -489,6 +508,7 @@ def _finish(pending, started, log):
     with open(os.path.join(out, "snapshot.txt"), "w", encoding="utf-8") as f:
         f.write(f"base\t{pending['base']}\ntip\t{pending['tip']}\n"
                 f"patch\t{pending['patch']}\n"
+                f"rules\t{pending['rules']}\n"
                 f"snapshot\t{pending['snapshot']}\n")
     if not started:
         kept = _set_aside(out, "launch-fail")
