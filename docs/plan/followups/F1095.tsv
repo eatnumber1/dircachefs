@@ -1,0 +1,1 @@
+F1095	2026-11-18	Church (rules)	F1092 lands	A repo_shape check that one header alone defines the kernel-internal names docs/rules/style/no-uapi-copies.md admits (FILEID_, BTRFS_FID and XFS_FILEID_ names), so its "defined once" is mechanized (F1092 round 2, rules item 6). When it lands, the rule file's mechanized key names it.	open
