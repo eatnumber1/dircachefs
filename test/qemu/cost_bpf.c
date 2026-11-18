@@ -54,6 +54,9 @@ INLINE struct CostConfig *config(void) {
   return lookup((void *)kCostMapConfig, &zero);
 }
 
+// Linux v6.18 include/uapi/asm-generic/errno-base.h: EEXIST (no libc here).
+enum { kEexist = 17 };
+
 INLINE void add(struct CostKey *key, u64 bytes) {
   // Documentation/bpf/map_hash.rst, "Examples": atomic sums, no LRU
   // eviction. Unlike the illustrative example, handle *every* insert error.
@@ -68,7 +71,7 @@ INLINE void add(struct CostKey *key, u64 bytes) {
   if (!error) return;
   // EEXIST means another CPU initialized the entry. Entries are never deleted
   // during collection; one lookup resolves that race, without a retry loop.
-  if (error == -17) {
+  if (error == -kEexist) {
     value = lookup((void *)kCostMapSums, key);
     if (value) {
       __sync_fetch_and_add(&value->bytes, bytes);
@@ -94,7 +97,7 @@ INLINE void add_vfs(struct CostKey *key, u64 bytes) {
   long error =
       update((void *)kCostMapVfsSums, key, &initial, 1);  // BPF_NOEXIST
   if (!error) return;
-  if (error == -17) {
+  if (error == -kEexist) {
     value = lookup((void *)kCostMapVfsSums, key);
     if (value) {
       __sync_fetch_and_add(&value->bytes, bytes);
