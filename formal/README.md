@@ -241,7 +241,15 @@ One switch says how much the environment serializes:
   per-directory lock because dcfs does not request
   `FUSE_CAP_PARALLEL_DIROPS`), but not across a getattr or an fsync. TRUE in
   the main configurations, because that is true today and stays true under
-  coroutines; `MC_nolock.cfg` checks the model without it. Some guard
+  coroutines; `MC_nolock.cfg` checks the model without it.
+  **The FUSE half of the lock is temporary** (docs/design.md, "Where dcfs is
+  going": dcfs requests `FUSE_CAP_PARALLEL_DIROPS` once it is
+  multi-threaded; no plan step is numbered for it yet). What stays: the
+  VFS's `i_rwsem` on D (not FUSE's lock), which a namespace mutation of D
+  takes exclusively and a lookup shared (`fs/namei.c:1832`, Linux v6.18,
+  `lookup_slow`). A property that holds only with `KernelDirLock` TRUE
+  therefore holds only until then; the no-lock configurations are the ones
+  that keep holding (P6 slice S1 made them the main ones for rename). Some guard
   events of D hold no lock of D even with it (`UnlockedDKinds`): a rename
   of D within its parent (`vfs_rename` locks a moved directory only when
   it changes parent) and the prune of the fill guards (`Prune`, at
