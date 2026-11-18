@@ -284,6 +284,16 @@ class GplLinkSelfCheckTest(unittest.TestCase):
         self.assertEqual(1, len(problems), problems)
         self.assertIn("twice", problems[0])
 
+    def test_two_spellings_of_one_binary_are_one_row(self):
+        # compare_ledger reads //dcfs:main and @@//dcfs:main as one binary,
+        # so the duplicate check must too.
+        rows = ("//a:b | @@r+ | LGPL-2.1-only | label | F437 | why\n"
+                "@@//a:b | @@r+ | LGPL-2.1-only | label | F437 | why\n")
+        entries, problems = gpl_link.parse_ledger(rows)
+        self.assertEqual(1, len(entries))
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("twice", problems[0])
+
     def test_the_tree_walk_finds_the_static_shipped_binaries(self):
         with tempfile.TemporaryDirectory() as root:
             write(root, "BUILD.bazel",
