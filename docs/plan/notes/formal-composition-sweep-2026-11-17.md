@@ -1,7 +1,7 @@
 # Which formal models to combine (F1033)
 
 Researched by: max/claude-opus-5-5
-Fact-checked by:
+Fact-checked by: agy/gemini-4-hydrogen-medium (2026-11-17): MERGE, no findings
 
 Written 2026-11-17 in lane-26 on branch `formal-composition-sweep`, from
 main at 33543238c. Row: `docs/plan/followups/F1033.tsv`. No model is
@@ -232,22 +232,22 @@ starvation is the unmodelled pace term together with the consumers'
 premise of 2.2, not several terms composing.
 
 *The holds and the ceiling: where terms do compose.* Main (2026-11-17;
-the local file records no exact time) raised the local Claude week
-target from 100 to 115. Its comment in `~/.config/dcfs/pools.toml`
-(local, untracked; read 2026-11-17, and since removed with the target's
-return to 99) gave the reason: at a
-target of 100 the reservations of finished turns, held until the meter
-covers them (F983), counted 86% used plus about 14 reserved, 99.98, and
-refused every Claude job while the meter read 86%. That is the ceiling
-refusing with the meter below it, on the held charges of turns that had
-finished: two terms, two models
-(`admission_reservation_release.tla` holds them, `admission.tla` has the
-ceiling as a bit). After the change, the ordinary ceiling is
-`pool_target` of a target of 115 (`tools/agents/admission.py:pool_target`:
-the target less a reserve scaled by the time left, or `ramp_target` in the
-last `ramp_hours`), while the outage path's ceiling is `OUTAGE_CEILING`, 100.
-With the local reserve at 0, `pool_target` is 115 outside the ramp; in the
-last 24 h before the Friday reset it is the seed's `ramp_target`, 99
+the local file records no exact time) raised the local Claude week target
+from 100 to 115. Its comment in `~/.config/dcfs/pools.toml` (local,
+untracked; read 2026-11-17, and since removed, when Main set the target to
+99 after russ's reset token) gave the reason: at a target of 100 the
+reservations of finished turns, held until the meter covers them (F983),
+counted 86% used plus about 14 reserved, 99.98, and refused every Claude
+job while the meter read 86%. That is the ceiling refusing with the meter
+below it, on the held charges of turns that had finished: two terms, two
+models (`admission_reservation_release.tla` holds them, `admission.tla`
+has the ceiling as a bit). While the target was 115, on 2026-11-17, the
+ordinary ceiling was `pool_target` of that target
+(`tools/agents/admission.py:pool_target`: the target less a reserve
+scaled by the time left, or `ramp_target` in the last `ramp_hours`), while
+the outage path's ceiling was `OUTAGE_CEILING`, 100. With the local
+reserve at 0, `pool_target` was 115 outside the ramp; in the last 24 h
+before the Friday reset it would have been the seed's `ramp_target`, 99
 (`tools/agents/config/pools.toml`, inherited by
 `tools/agents/admission.py:seed_ramps`). So on 2026-11-17 an outage turn
 faced 100 where an ordinary turn faced 115.
@@ -634,7 +634,7 @@ check it.
 
 | Rank | Candidate | Risk | Cost | Verdict |
 |---|---|---|---|---|
-| 1 | 2.1 admission's terms together | observed, on three things: the local `pools.toml` note (the only source that names finished turns: their held charges refusing at the ceiling with the meter below it); the outage ceiling of 100 against the target of 115; and Erlang's refusals on 2026-11-16/17, about 18 h, at ceilings it passed only with the reserved points (`Ledger.reserved`: running turns' reservations and completed charges not yet released; the log does not split them). Erlang's earlier starvation, 2026-11-13 (F888), was the burn budget F941 removed | small model (inferred), seconds of TLC (inferred) | combine |
+| 1 | 2.1 admission's terms together | observed, on three things: the local `pools.toml` note (the only source that names finished turns: their held charges refusing at the ceiling with the meter below it); the outage ceiling of 100 against the target of 115, observed on 2026-11-17 while the target was 115, and a gap again whenever a pool's target is above 100; and Erlang's refusals on 2026-11-16/17, about 18 h, at ceilings it passed only with the reserved points (`Ledger.reserved`: running turns' reservations and completed charges not yet released; the log does not split them). Erlang's earlier starvation, 2026-11-13 (F888), was the burn budget F941 removed | small model (inferred), seconds of TLC (inferred) | combine |
 | 2 | 2.2 admission to its consumers | observed: Lamport refused on pacing about 21 h on 2026-11-16/17, reported by nothing | inside 1, plus two model edits | assume-guarantee |
 | 3 | 2.3 exemption against holds | by design, unstated | inside 1 | combine (properties) |
 | 4 | 2.4 failed durable point | real but rare (cache disk error, then power loss) | planned (25.28d) | land 25.28d |
@@ -704,12 +704,17 @@ The average outdegree of the complete state graph is 1 (minimum is 0, the maximu
 Finished in 01min 03s at (2026-11-17 17:47:51)
 ```
 
-TLC's times depend on the host's load; its counts do not. No other count
-from a run is quoted here. The README counts the note uses are cited, not
-run here: 176,910 (`formal/README-foreman-inbox.md`), `MC_small`'s
-1,869,733 and `ident_power_oob`'s 1,562,849 (`formal/README.md`), and the
-README's own 14,114 beside the run's in 2.5. The refusal counts in the
-drain logs are my counts of their lines.
+TLC's timestamps (17:46 to 17:47) are UTC: the capture's header dates the
+run's start 2026-11-17T09:38:17-08:00 (PST), and TLC's first
+"Starting..." line reads 17:46:18, which is 09:46:18 PST, eight minutes
+later; read as PST it would be eight hours after the run began (the gate
+and the build in those eight minutes is inferred). TLC's times depend on
+the host's load; its counts do not. No other count from a run is quoted
+here. The README counts the note uses are cited, not run here: 176,910
+(`formal/README-foreman-inbox.md`), `MC_small`'s 1,869,733 and
+`ident_power_oob`'s 1,562,849 (`formal/README.md`), and the README's own
+14,114 beside the run's in 2.5. The refusal counts in the drain logs are
+my counts of their lines.
 
 Read, not run: every cited symbol and README section; the code paths of
 `admission.py`, `foreman_session.py`, `liveness_scan.py`,
