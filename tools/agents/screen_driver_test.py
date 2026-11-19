@@ -2218,8 +2218,9 @@ CHECKED_IN_TABLE = screen_driver.identity_table(
 
 
 class CheckedInIdentityTest(unittest.TestCase):
-    """The checked-in table holds every entry screened by 2026-11-12 and
-    the Cloudflare free-tier entries F973 screens."""
+    """The checked-in table holds every entry screened by 2026-11-12, the
+    Cloudflare free-tier entries F973 screens and the Max seats F1012
+    screens cheapest first (low, then medium)."""
 
     SCREENED = (
         "yubaba/qwen3.8-27b#medium",
@@ -2246,6 +2247,12 @@ class CheckedInIdentityTest(unittest.TestCase):
         "minimax-coding-plan/MiniMax-M3.1-Flash",
         "openrouter/baidu/ernie-5.5-flash-preview:free",
         "opencode-go/qwen3.8-max",
+        "max/claude-opus-5-5#low",
+        "max/claude-opus-5-5#medium",
+        "max/claude-sonnet-5-5#low",
+        "max/claude-sonnet-5-5#medium",
+        "max/claude-haiku-5-5#low",
+        "max/claude-haiku-5-5#medium",
     )
 
     def test_every_screened_entry_is_on_record(self):
