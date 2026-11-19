@@ -2257,6 +2257,8 @@ necessary, but if you think one is necessary, come to me."
   The exception is Alpine's packages (Phase 24), which have no sha256 and no
   Pin section: they are pinned to a stable release branch and verified by
   Alpine's signatures, and `third_party/alpine/README.md` says how.
+  Third-party test-only code may instead be checked in, still pinned
+  ([test-only code](/docs/rules/licenses/test-only-code.md)).
 - **No binary blobs in the repository without russ's permission** (russ,
   2026-10-21: "no binary blobs in the repository without my permission").
   A binary cannot be reviewed as a diff, carries content and a licence

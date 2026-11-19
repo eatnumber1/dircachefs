@@ -154,9 +154,9 @@ the whole guide on one page.
   walks the link inputs. [licenses](/docs/rules/licenses/gpl-no-linking.md)
 - Third-party test-only code may be checked into the repository, still pinned,
   as long as no GPL code reaches the dcfs binary (russ, 2026-11-19: "checking in
-  other licensed code into the repo is allowed"); in Main's reading (message
-  706, row F1133) its licence must allow distribution, and code with no licence
-  or a restrictive notice is not checked in.
+  other licensed code into the repo is allowed"); in Main's reading (2026-11-19,
+  row F1133) its licence must allow distribution, and code with no licence or a
+  restrictive notice is not checked in.
   [licenses](/docs/rules/licenses/test-only-code.md)
 - Unmodified third-party code we carry copies of is exempt from our rules; if we
   modify it, all of it matches our rules, with TDD (russ, 2026-10-19: "However,
