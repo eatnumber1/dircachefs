@@ -142,9 +142,8 @@ model that relies on it lists it as temporary
   ([Future work](#future-work)). Plan step: none numbered yet.
 - **dcfs requests `FUSE_CAP_PARALLEL_DIROPS` once it is multi-threaded**
   (russ, 2026-10-31: "Dcfs will request parallel directory operations when
-  it's multi-threaded."). Today it does not request it, so the kernel
-  serializes lookups and readdirs per directory
-  ([Today](#today)). Plan step: none numbered yet.
+  it's multi-threaded."). Today it does not request it; what the kernel
+  serializes today is in [Today](#today). Plan step: none numbered yet.
 - **Requests run as C++ coroutines over io_uring**, with FUSE over io_uring
   for requests and io_uring for backing I/O. io_uring is required, with no
   fallback (russ, 2026-10-17, `docs/plan/README.md`, "Coroutines over
@@ -1027,7 +1026,8 @@ offers it, and with `FUSE_URING_ENABLE=1` in the environment or
 `-o io_uring` it would serve requests from one thread per CPU, against
 state that has no locking. dcfs does not request
 `FUSE_CAP_PARALLEL_DIROPS`, so the kernel also serializes lookups and
-readdirs per directory.
+readdirs per directory, except a lookup that revalidates a positive cached
+entry (row F1076).
 
 Within one thread, nothing can interleave with a request, so today every
 request sees the cache in a consistent state between its own steps.

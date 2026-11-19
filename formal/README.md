@@ -236,26 +236,49 @@ between two syscalls runs without interruption (one thread, synchronous
 SQLite), but a crash can still happen between any two of its transactions.
 One switch says how much the environment serializes:
 
-- `KernelDirLock`: the kernel holds D's lock across every lookup, readdir
-  and namespace mutation of D (the parent's `i_rwsem`, plus FUSE's
-  per-directory lock because dcfs does not request
-  `FUSE_CAP_PARALLEL_DIROPS`), but not across a getattr or an fsync. TRUE in
-  the main configurations, because that is true today and stays true under
-  coroutines; `MC_nolock.cfg` checks the model without it.
-  **The FUSE half of the lock is temporary** (docs/design.md, "Where dcfs is
-  going": dcfs requests `FUSE_CAP_PARALLEL_DIROPS` once it is
-  multi-threaded; no plan step is numbered for it yet). What stays: the
-  VFS's `i_rwsem` on D (not FUSE's lock), which a namespace mutation of D
-  takes exclusively and a lookup shared (`fs/namei.c:1832`, Linux v6.18,
-  `lookup_slow`). A property that holds only with `KernelDirLock` TRUE
-  therefore holds only until then; the no-lock configurations are the ones
-  that keep holding (P6 slice S1 made them the main ones for rename). Some guard
-  events of D hold no lock of D even with it (`UnlockedDKinds`): a rename
-  of D within its parent (`vfs_rename` locks a moved directory only when
-  it changes parent) and the prune of the fill guards (`Prune`, at
-  `FillGuards::max_touched` entries, by any other inode's guard event);
-  `MC_phase1.cfg` adds them. So does a kernel's open, release or read of
-  a file, and its setattr (F's requests).
+- `KernelDirLock`: the kernel holds D's lock across a lookup that populates, a
+  readdir and a namespace mutation of D (the parent's `i_rwsem`, plus FUSE's
+  per-directory lock because dcfs does not request `FUSE_CAP_PARALLEL_DIROPS`),
+  but not across a getattr or an fsync. TRUE in `MC_rename.cfg` and the other
+  lock configurations, because today a first lookup, a readdir and a namespace
+  mutation of D hold it; a lookup that revalidates a cached entry without taking
+  D's lock does not (below; row F1076). `MC_nolock.cfg` checks the model without
+  it. **The FUSE half of the lock is temporary**
+  (`docs/design.md:where-dcfs-is-going`: dcfs requests
+  `FUSE_CAP_PARALLEL_DIROPS` once it is multi-threaded; no plan step is numbered
+  for it yet). What stays: the VFS's `i_rwsem` on D (not FUSE's lock), which a
+  namespace mutation of D takes exclusively, and a first lookup of a name
+  (`fs/namei.c`, `lookup_slow`) and a readdir (`fs/readdir.c`, `iterate_dir`)
+  take shared (an O_CREAT open's first lookup, exclusive: below; all Linux
+  v6.18, the release tag, read with `git show v6.18:PATH`). What goes is the
+  exclusion of lookups and readdirs by one another. A property that holds only
+  with `KernelDirLock` TRUE therefore holds only until dcfs requests
+  `FUSE_CAP_PARALLEL_DIROPS`; the no-lock configurations are the ones that keep
+  holding (slice S1 of
+  `docs/plan/notes/p6-rename-tests-design-2026-10-31.md:33-configurations-size-and-known-bug-cells`
+  made `MC_rename_nolock.cfg` the main one for rename). A lookup that
+  revalidates a cached entry through `lookup_fast` (the lockless path walk,
+  `fs/namei.c`) or through `lookup_one_unlocked` and its variants (`fs/namei.c`;
+  callers: knfsd's `nfsd_lookup_dentry` and its READDIRPLUS entries, exportfs's
+  `reconnect_one`, overlayfs through `ovl_lookup_positive_unlocked`) reaches
+  `fuse_dentry_revalidate` (`fs/fuse/dir.c`, all Linux v6.18) holding neither
+  lock even today. It sends FUSE_LOOKUP for a positive entry when its timeout
+  has expired or the flags demand it (not in an RCU walk); a negative entry is
+  dropped and looked up again under D's lock (through `lookup_slow` in a path
+  walk or `lookup_one_unlocked`, through `lookup_open` in `open_last_lookups`
+  for an open's last component). So a property that needs `KernelDirLock`
+  already misses it, an NFS LOOKUP of an exported dcfs included (row F1076).
+  Revalidations under D's VFS lock: `lookup_slow` (shared, around
+  `__lookup_slow`), `open_last_lookups` (exclusive for O_CREAT, shared
+  otherwise, around `lookup_open`), a mutation's `lookup_one_qstr_excl`
+  (exclusive, held by the caller) and the callers of `lookup_dcache` that hold
+  it. None takes FUSE's lock (the flag is FUSE_PARALLEL_DIROPS in the kernel,
+  FUSE_CAP_PARALLEL_DIROPS in libfuse). Some guard events of D hold no lock of D
+  even with it (`UnlockedDKinds`): a rename of D within its parent (`vfs_rename`
+  locks a moved directory only when it changes parent) and the prune of the fill
+  guards (`Prune`, at `FillGuards::max_touched` entries, by any other inode's
+  guard event); `MC_phase1.cfg` adds them. So does a kernel's open, release or
+  read of a file, and its setattr (F's requests).
 
 **Abstractions**, each chosen because the protocol property does not depend
 on the detail:
