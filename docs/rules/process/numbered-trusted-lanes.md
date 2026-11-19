@@ -10,7 +10,7 @@ layout: block
 title: Numbered, trusted lanes
 index: foreman
 index_order: 15
-index_text: Lanes are persistent warm caches, with no ephemeral checkout for a step or run (russ, 2026-10-31); in Main's reading (2026-11-06) they are the numbered lanes russ has trusted, 1 to 200 as of 2026-11-18 (russ, 2026-11-18: "I created lanes 35-200").
+index_text: Lanes are persistent warm caches, with no ephemeral checkout for a step or run (russ, 2026-10-31); in Main's reading (2026-11-06) they are the numbered lanes russ has trusted, 1 to 200 as of 2026-11-18 (russ, 2026-11-18: "I created lanes 35-200"; that his making them is his trust is Main's reading, message 693).
 ---
 
 **Lanes are persistent warm caches, and no agent works in an ephemeral
@@ -22,13 +22,15 @@ russ's "How can we prevent these continued deviations? This is the ~third time
 this has happened.": the persistent lanes are the numbered lanes
 `~/Sources/dircachefs/lanes/lane-N` that russ has trusted, and a fresh clone,
 a worktree, a per-branch checkout or a suffixed copy such as `lane-15.s1` is a
-checkout made for a run. Land's `<lane>.gate` is the one other checkout a lane
-has ("2" in the proposal russ approved). No count per foreman bounds them: russ
-ended the cap that `parallelism-and-budget.md` set (2026-11-06), and that file
-says what bounds the lanes now.
+checkout made for a run; `lane-19` is the one ruled exception (below). Land's
+`<lane>.gate` is the one other checkout a lane has ("2" in the proposal russ
+approved). No count per foreman bounds them: russ ended the cap that
+`parallelism-and-budget.md` set (2026-11-06), and that file says what bounds
+the lanes now.
 
 The trusted lanes are 1 to 200 as of 2026-11-18 (russ, 2026-11-18: "I created
-lanes 35-200"). russ made lanes 35 to 200 with `~/bin/dcfs-new-lane`, a script
+lanes 35-200"; that his making them is his trust in person is Main's reading,
+message 693). russ made lanes 35 to 200 with `~/bin/dcfs-new-lane`, a script
 only russ runs, which clones each lane from the main checkout and sets its
 trust; it refuses inside a Claude Code session. Before that, russ trusted lanes
 27 to 34 (russ, 2026-11-18, asked by Main "Did you trust lanes 27 to 34?":
@@ -41,9 +43,12 @@ record is Claude Code's three per-lane flags in `~/.claude.json`:
 `hasClaudeMdExternalIncludesApproved` and
 `hasClaudeMdExternalIncludesWarningShown` (the approval of `CLAUDE.md`'s
 imports from outside the directory). Main checked on 2026-11-18, after russ
-re-applied the flags, that lanes 1 to 200 all carry all three (Main, to the
-rules foreman, F1105). `lane-19` is a git worktree of the main checkout, not a
-clone, and stays a lane (Main's ruling, F1105). A new lane waits until russ has
+re-applied the flags, that lanes 1 to 200 all carry all three (Main's message
+to the rules foreman that day; row F1105 records the result). `lane-19` is the
+one ruled exception to the clones (Main's ruling in the same message, row
+F1105): it is a git worktree of the main checkout, not a clone, so it shares
+the main checkout's refs and a git mistake there can move `main`. Main gave no
+reason with the ruling (not traced). A new lane waits until russ has
 trusted it in person; nothing an agent runs automates that trust
 (`no-trust-gate-bypass.md`). Which coordinator holds a lane is its claim
 ([lane claims](/docs/rules/process/lane-claims.md)).

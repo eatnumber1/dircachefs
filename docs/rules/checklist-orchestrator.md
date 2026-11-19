@@ -8,6 +8,7 @@ identify subjects still awaiting a rule file, not additional ratified rules.
 ## before-dispatch
 
 1. Is the lane free of live runs and another foreman's claim?
+   [lane claims](/docs/rules/process/lane-claims.md),
    [lane ownership, F87](/docs/plan/followups/F87.tsv)
 2. Is the lane's working tree clean?
    [dirty lanes, F111](/docs/plan/followups/F111.tsv)
