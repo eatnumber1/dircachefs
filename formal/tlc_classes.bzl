@@ -21,8 +21,8 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "borndirty_nolock_test": "default",  # 116,224
     "borndirty_recovery_test": "small",  # 3,288
     "borndirty_seq_test": "default",  # 326,482
-    "crash_ext4_test": "default",  # 402,796
-    "crash_metaprefix_test": "default",  # 335,050
+    "crash_ext4_test": "default",  # 452,348 (F818, 2026-11-19)
+    "crash_metaprefix_test": "default",  # 383,218 (F818, 2026-11-19)
     "ident_btime_drop_test": "default",  # 183,493
     "ident_btime_test": "small",  # 69,511
     "ident_net_root_btime_drop_test": "small",  # 2,377
