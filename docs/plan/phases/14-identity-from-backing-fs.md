@@ -97,11 +97,12 @@ number; xfs bulkstat helper. Unit tests. The xfs bulkstat definitions
 come from `xfs/xfs_fs.h` of trixie's xfslibs-dev, which this step pins into the
 sysroot (MODULE.bazel's `sysroot_debs`, with any package its headers include)
 and includes. The handle layouts are kernel-internal: `FILEID_*` and
-`struct fid`'s `i32` (`include/linux/exportfs.h`), btrfs's `struct btrfs_fid`
-and `BTRFS_FID_SIZE_*`, and xfs's `struct xfs_fid64` and
-`XFS_FILEID_TYPE_64FLAG` (`fs/xfs/xfs_export.h`, not `xfs_fs.h`'s `xfs_fid_t`,
-which is the `XFS_IOC_PATH_TO_HANDLE` format); the step defines them itself and
-follows `docs/rules/style/no-uapi-copies.md` (row F1092). Before it defines
+`struct fid`'s `i32`, `include/linux/exportfs.h:142` (Linux v6.18,
+`struct fid`), btrfs's `struct btrfs_fid` and `BTRFS_FID_SIZE_*`, and xfs's
+`struct xfs_fid64` and `XFS_FILEID_TYPE_64FLAG`, `fs/xfs/xfs_export.h:50`
+(`struct xfs_fid64`; not `xfs_fs.h`'s `xfs_fid_t`, which is the
+`XFS_IOC_PATH_TO_HANDLE` format); the step defines them itself and follows
+`docs/rules/style/no-uapi-copies.md` (row F1092). Before it defines
 `FILEID_BTRFS_WITH_PARENT`, it checks in the guest which `name_to_handle_at(2)`
 flags make btrfs return that type.
 
