@@ -6,7 +6,6 @@ foremen. Each line is a ratified rule, in russ's words or marked as an
 orchestrator ruling, with the date and a link to the file that holds its
 reasoning. A foreman also reads the [process](index-process.md) index and its
 own effort's `AGENTS.md`. `AGENTS.md` says which indexes to read for which
-task. Before you use a lane, claim it
-([lane claims](/docs/rules/process/lane-claims.md), in the process index).
+task.
 
 <!-- index list -->
