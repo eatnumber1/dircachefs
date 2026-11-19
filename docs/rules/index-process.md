@@ -255,8 +255,9 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   written in the C++ foreman (F187), not added to foreman.py (russ, 2026-10-28:
   "You make the call", delegated to Main).
   [process](/docs/rules/process/foreman-py-freeze.md)
-- File changes go through the Edit or Write tool, not a script (russ,
-  2026-10-09). [process](/docs/rules/process/edit-tool-not-scripts.md)
+- Every agent's file changes, a worker's included, go through the Edit or Write
+  tool, not a script (russ, 2026-10-09; for every author, Main, row F1142).
+  [process](/docs/rules/process/edit-tool-not-scripts.md)
 - Propose formal-methods work unprompted (russ, 2026-10-09).
   [process](/docs/rules/process/formal-methods-proposals.md)
 - Track review findings; a review ends with a findings block in the form

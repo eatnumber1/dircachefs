@@ -523,6 +523,7 @@ text on one page is [docs/style.md](/docs/style.md).
 
 ## How the orchestrator works with russ
 
+- [Edit tool not scripts](/docs/rules/process/edit-tool-not-scripts.md)
 - [Non-reproducible failures
   ratchet](/docs/rules/process/nonreproducible-failure-ratchet.md)
 - [Provider terms are russ's to
