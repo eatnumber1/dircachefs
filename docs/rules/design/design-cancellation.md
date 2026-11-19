@@ -132,8 +132,13 @@ or `READDIRPLUS` builds its first entry whatever comes, honours an
 interruption point only once it has one, and stopped there replies the
 entries it has, which the next call continues from their last offset.
 (Its population comes before, and is interruptible: `EINTR`. A listing
-never waits for a mutation of the directory, nor a mutation for a
-listing: the merge, [Population policy](#population-policy), F818.)
+never waits for a mutation of the directory to end, and never holds one
+back from starting (the merge, russ, 2026-11-18: "I agree to the no-hold
+listing design"; [Population policy](#population-policy), F818); how a
+listing's commit and a mutation's phase 3 share the database writer under
+coroutines is open (22.2b). Under the merge a handle's later calls serve
+the listing its first call took, so the offset it continues from is a
+place in that listing: "Offsets across calls" there.)
 
 **One rule for what follows a model request.** After the model's request
 has replied, the code may still read the backing filesystem for other

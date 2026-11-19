@@ -938,8 +938,9 @@ directory. A failed mutation (an `rmdir` that gets `ENOTEMPTY`, a `mkdir`
 that gets `EEXIST`) re-resolves its names the same way, so the common
 failures cost one probe rather than a relist.
 
-**Readdir** serves a listing recorded in the cache, whose offsets are
-dentry rowids: `DirCacheFS::ListCached` populates an incomplete directory
+**Readdir** serves a listing recorded in the cache, or, under the merge,
+the one it read (see "Offsets across calls" below for the offsets):
+`DirCacheFS::ListCached` populates an incomplete directory
 once and checks again (if a mutation in flight still keeps the directory
 from being listable, see the merge below). It takes the reply's entries
 from the cache right after the completeness check that vouches for them,
@@ -952,7 +953,8 @@ dentries with the children's inode rows (`cache::ListDir`), so a child whose
 attributes are valid arrives with them (plain READDIR needs only the inode
 number and type; READDIRPLUS the whole entry, through the same
 `FreshAttr` as any other entry), and only a child with unknown attributes
-(or a stub) is read, and refreshed, per entry afterwards. The query reads
+(or a stub) is read, and refreshed, per entry afterwards. Until F818's code
+step gives each handle its own listing, the query reads
 only as many rows as the reply can hold at its smallest entry (about 26 for
 a 4 KiB READDIRPLUS reply), not the cache's usual 64, and goes on a batch at
 a time if more fit. Attributes are therefore read at listing time: under
@@ -999,8 +1001,27 @@ the known bugs `listing_merge_unguarded`, `listing_merge_unstamped` and
   removed from the directory after the `opendir` (`readdir(3p)`), and on
   the backing filesystem itself a listing of several `getdents64` calls may
   see such a change between them: Linux holds the directory's lock shared
-  for one call only (`fs/readdir.c:101-113`, Linux v6.18, `iterate_dir`).
-  How `ListCached` gives that reply its offsets is the code step's (F818).
+  for one call only (`fs/readdir.c:iterate_dir`, Linux v6.18).
+- **Offsets across calls.** A listing runs over several `READDIR` calls on
+  one handle, each from the offset the last returned, and must give each
+  entry the handle's listing holds exactly once, whether a call found the
+  directory listable or not. Rowid offsets cannot carry that across an
+  unrecorded reply, whose names have no rowids, nor across a call that
+  finds the directory listable after one that did not. So a handle keeps
+  the listing it took at its call from offset 0 (the `opendir`, or a
+  `rewinddir`): the cache's rows if the directory was listable, else the
+  listing it read, each name with what it is (its inode, or for an
+  unrecorded name the probe's inode number and type). Every later call of
+  the handle serves from that listing, its offsets the entries' places in
+  it, so a handle never mixes offset spaces. A name added or removed after
+  the `opendir` or `rewinddir` is then not seen, which POSIX allows
+  (`readdir(3p)`). An entry with no inode row goes into a `READDIRPLUS`
+  reply with node id 0, which the kernel lists and does not link
+  (`fs/fuse/readdir.c:fuse_direntplus_link`, Linux v6.18); a later lookup
+  resolves it. The cost: each open handle holds its whole listing in memory
+  until it is released, and its first call reads every row, not only the
+  rows one reply can hold. The model's readdir is one reply, so the
+  property across calls is the code step's to test (F818).
 - **Liveness.** Every readdir and every mutation of the directory replies
   (the model's `ReaddirReplies` and `MutationReplies`), but only under
   strong fairness: the database writer must be fair between a mutation's phase 3

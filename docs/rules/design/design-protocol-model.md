@@ -25,9 +25,16 @@ recovery), that a mutation's records read unknown from phase 1 until phase 3,
 that completeness never hides a name, and that recovery terminates. It also
 checks what each request replies, in SibylFS's terms (call, effect,
 return): a mutation's effect is its backing syscall and nothing else, and
-it replies that syscall's result; an answer (an entry, a negative entry, a
-listing, attributes) is one the backing filesystem gave at some instant
-between the request's arrival and its reply; `EAGAIN` and `EINTR` come only
+it replies that syscall's result; an answer (an entry, a negative entry,
+attributes) is one the backing filesystem gave at some instant between the
+request's arrival and its reply; a listing is what the backing filesystem's
+own `getdents64` calls returned during the request, which the model takes at
+one instant, its read being one step (`PDRead`): over several calls a
+rename between two can give both names or neither, and POSIX leaves a
+change during a listing unspecified (`readdir(3p)`). Once F818's code
+step lands, a handle's later calls serve the listing its call from offset 0
+took (Readdir under [Population policy](#population-policy)), which the
+model's one-reply readdir does not reach; `EAGAIN` and `EINTR` come only
 from a request whose syscall, if any, did not succeed. Variants
 that put back the historical bugs (from the audits: crash F1 and F3,
 tri-state F1 and F4; found by the model: the gaps below, once fixed) must

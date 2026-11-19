@@ -41,7 +41,9 @@ VFS. The code already follows the rules that make that safe:
     record something about inode `id` only if, at commit time and in the
     commit's transaction, no mutation of `id` is in flight and none began
     or ended since the snapshot. Otherwise it records nothing and answers
-    its own caller from what it read.
+    its own caller from what it read. Under the merge (F818), a directory
+    population's record of D's own names is guarded per name instead of by
+    D's guard; each child's row stays under that child's guard.
 
   The guard lives in memory, not in the database: it protects only
   in-process concurrency (a crash makes everything a mutation touched
@@ -52,7 +54,8 @@ VFS. The code already follows the rules that make that safe:
   (something else, such as an invalidation or an out-of-band
   reconciliation, cleared its completeness meanwhile). Today it also needs
   that no mutation of the directory interfered (the fill guard); the merge
-  (F818, [Population policy](#population-policy)) replaces that with a test
+  (F818, [Population policy](#population-policy)) will replace that, once
+  F818's code step lands, with a test
   per name, so that a mutation in flight keeps only its own names
   unrecorded.
 - **Mutations own their phase-3 writes** only while no overlapping
@@ -89,7 +92,7 @@ Places still marked `TODO(coroutines)`: `ListCached` populates an
 incomplete directory once and replies `EAGAIN` when a concurrent request
 kept that population from being recorded (nothing can today), where it
 must instead record the names it may and reply the listing it read,
-waiting for nothing (`getdents(2)` has no `EAGAIN`; the merge,
+waiting for no mutation to end (`getdents(2)` has no `EAGAIN`; the merge,
 [Population policy](#population-policy); `formal/`,
 `ReaddirNeverRefused`, `ReaddirReplies`, F818). The merge needs the
 database writer to be fair between a mutation's phase 3 and the
@@ -101,5 +104,5 @@ is a cache hit, nothing suspends between the attempts, so an overlapping
 mutation still in flight makes every attempt fail at once (`EAGAIN`,
 which `rename(2)` and `unlink(2)` callers do not expect). The coroutine
 design needs "wait until the overlapping mutation ends" in both places
-(a listing waits for none). The status macros embed `return` and will
+(a listing waits for no mutation to end). The status macros embed `return` and will
 need `co_return` variants.
