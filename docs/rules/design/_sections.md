@@ -1735,8 +1735,11 @@ kernel sends with it:
   not in, where the native filesystem keeps it (root's `CAP_FSETID`), and
   matches it otherwise (setuid goes either way). If the file carries
   `security.capability`, root's or another `CAP_FSETID` holder's keeps
-  setuid where the native filesystem clears it, the unsafe direction: the
-  chown has the kernel remove the capability first, a REMOVEXATTR
+  the setuid or setgid bit where the native filesystem clears it, the
+  unsafe direction, which dcfs leaves for the kernel fix, FUSE forwarding
+  the kill bits, the motivation for that patch (russ's ruling,
+  2026-11-18; row 4 of `docs/plan/notes/kernel-patches.md`): the chown has
+  the kernel remove the capability first, a REMOVEXATTR
   (`chown_common`'s `ATTR_KILL_PRIV`, fs/open.c:816-818 (Linux v7.3-rc7)),
   so dcfs cannot tell it from that holder's write, whose bits stay
   (`credentials.sh`'s `setuid-root-capchownheld`, native 0:666, mount

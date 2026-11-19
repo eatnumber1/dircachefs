@@ -416,7 +416,7 @@ absl::StatusOr<std::string> OTruncOutcome(std::string_view path) {
   return Outcome(syscalls::open(path, O_WRONLY | O_TRUNC).status());
 }
 
-// The chown of the chown cases: chown(path, -1, -1), what
+// The chown cases' operation: chown(path, -1, -1), what
 // `testutil lchown PATH -1 -1` runs (fchownat with AT_SYMLINK_NOFOLLOW,
 // tools/testutil.c), which changes no id and so reaches dcfs as the SETATTR
 // that sets nothing (docs/design.md, "Caller credentials").

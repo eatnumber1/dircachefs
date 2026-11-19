@@ -38,8 +38,8 @@ namespace dcfs::setid_diff {
 
 // Who performs the operation, and on a file owned by whom. The users are
 // guest.h's: bob (1001) is outside group 2000, alice (1000) is in it. The
-// callers are the way testutil's runas, dropcap, userns and runascap make
-// them, plus kUserNsMapped.
+// callers are the ones testutil's runas, dropcap, userns and runascap make,
+// plus kUserNsMapped.
 enum class CallerKind {
   kOwner,     // bob, the file's owner (uid 1001), outside its group
   kOther,     // bob, not the owner, outside its group
