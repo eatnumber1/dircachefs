@@ -13,4 +13,6 @@ index_order: 150
 index_with: two-failures-stop
 ---
 
-Never create, download or edit files outside your lane.
+Never create, download or edit files outside your lane: the one your brief
+names, under its coordinator's
+[claim](/docs/rules/process/lane-claims.md).
