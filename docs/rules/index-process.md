@@ -31,6 +31,12 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/step-review.md),
   [process](/docs/rules/process/merge-procedure.md),
   [process](/docs/rules/process/merge-through-merge-lane.md)
+- Even when russ allows a direct commit to main, the work is done on a branch in
+  the coordinator's own lane and brought into main by one merge in the main
+  checkout, which is never left dirty (russ, 2026-11-18: "they have my
+  permission to skip all our normal tooling and commit directly to main"; the
+  form is Main's, message 704).
+  [process](/docs/rules/process/main-checkout-never-dirty.md)
 - A red test on main blocks every merge that can change that test's outcome —
   its affected tests by Bazel rdeps, or a change to a global build input
   (.bazelrc, MODULE.bazel, toolchains, .github/ CI config) — while other merges
