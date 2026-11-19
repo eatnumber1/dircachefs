@@ -1,0 +1,39 @@
+command: python3 -I tools/agents/bazel_gate.py bazel run //tools:test_first_tool -- --first=81947c9d5 --last=2c7e3d9d5
+cwd: /home/russ/Sources/dircachefs/lanes/lane-173
+exit: 0
+date: 2026-11-19T21:18:18-08:00
+---
+INFO: Invocation ID: 1db464d5-a7d1-482f-97ad-9e0f83f047cb
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools:test_first_tool (0 packages loaded, 0 targets configured)
+Analyzing: target //tools:test_first_tool (0 packages loaded, 0 targets configured)
+
+Analyzing: target //tools:test_first_tool (0 packages loaded, 179 targets configured)
+
+INFO: Analyzed target //tools:test_first_tool (0 packages loaded, 179 targets configured).
+[92 / 213] checking cached actions
+INFO: Found 1 target...
+Target //tools:test_first_tool up-to-date:
+  bazel-bin/tools/test_first_tool
+INFO: Elapsed time: 5.365s, Critical Path: 0.05s
+INFO: 1 process: 299 action cache hit, 1 internal.
+INFO: Build completed successfully, 1 total action
+test-first: ACCEPTED
+slice: 81947c9d5643..2c7e3d9d58bc
+targets: //tools/agents:admission_reservations_test, //tools/agents:direct_invocation_test, //tools/agents:premerge_set_test, //tools:gpl_link_test, //tools:style_checks_test
+at first (81947c9d5643): tests failed
+  failing: __main__.ReservationTest.test_a_report_leaves_the_ledger_byte_for_byte_unchanged
+  failing: __main__.ReservationTest.test_a_report_without_a_ledger_creates_none
+  failing: //tools/agents:admission_reservations_test
+  passed at first: //tools:style_checks_test
+  passed at first: //tools/agents:direct_invocation_test
+  passed at first: //tools/agents:premerge_set_test
+  passed at first: //tools:gpl_link_test
+at last (2c7e3d9d58bc): passed
+  passed at last: //tools:style_checks_test
+  passed at last: //tools/agents:admission_reservations_test
+  passed at last: //tools/agents:direct_invocation_test
+  passed at last: //tools/agents:premerge_set_test
+  passed at last: //tools:gpl_link_test
