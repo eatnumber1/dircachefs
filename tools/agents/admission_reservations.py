@@ -111,9 +111,11 @@ def measured_coverage(body, pool, now):
 # that a completed charge must not hold its pool to the window's end (on
 # 2026-11-15, 38 held Claude-week charges refused every Claude turn for six
 # hours). The hour is an assumption awaiting Main's confirmation: 60 times
-# the one lag measured (ChatGPT Plus, F949) and about four dashboard
-# readings; why the Claude meters' lag is unmeasured is in
-# docs/plan/notes/f983-release-completed-charges.md. A slower meter can
+# the one lag then measured (ChatGPT Plus, F949) and about four dashboard
+# readings. The Claude week has since been measured (F1103, its entry in
+# config/meter_coverage.json); the Claude session has not.
+# docs/plan/notes/f983-release-completed-charges.md, "F1103", says why the
+# history could not measure them and how the bursts did. A slower meter can
 # overspend by the charges released early.
 UNMEASURED_LAG_SECONDS = 3600
 UNMEASURED_COVERAGE = {

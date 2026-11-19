@@ -1562,7 +1562,10 @@ evidence from cost samples: a fitted points-per-read rate is not a meter-lag
 bound. The refresh preserves cited calibrations and reads the seed
 `config/meter_coverage.json` (`measure --coverage-measurements` overrides it).
 The seed cites Main's observed under-a-minute Plus five-hour lag as a
-60-second bound; it asserts nothing for the weekly or Claude pools.
+60-second bound, and F1103's bursts of our own spend give the Claude week a
+32-second bound (docs/plan/notes/f983-release-completed-charges.md, "The
+burst (Main 695)"). It asserts nothing for the other weekly pools or the
+Claude session.
 
 Coordinator drainers give each admitted batch a fresh reservation ID and call
 `admission.py reservation-complete --reservation-id ID` after its CLI ends.

@@ -1242,6 +1242,37 @@ class MeasuredCoverageTest(unittest.TestCase):
                                  evidence)
                 self.assertEqual(ledger.reserved("measured"), 0)
 
+    def test_the_tracked_claude_week_lag_releases_and_not_before(self):
+        # F1103: the tracked calibration names the Claude week's measured
+        # lag (docs/plan/notes/f983-release-completed-charges.md, "F1103:
+        # the Claude week's release lag"), so a completed charge releases at
+        # a reading that lag after its end, not at the assumed hour.
+        with open(admission.DEFAULT_COVERAGE, encoding="utf-8") as stream:
+            body = json.load(stream)
+        pool = "Claude week"
+        entry = body["coverage"].get(pool)
+        self.assertIsNotNone(entry, "no tracked coverage entry for " + pool)
+        ended = admission_reservations.instant(entry["read_at"]) + (
+            datetime.timedelta(days=1))
+        window_end = ended + datetime.timedelta(days=5)
+        evidence = admission_reservations.measured_coverage(body, pool, ended)
+        self.assertIsNotNone(evidence)
+        lag = evidence["lag_seconds"]
+        self.assertLess(lag, admission_reservations.UNMEASURED_LAG_SECONDS)
+        for after, held in ((lag - 1, 2), (lag, 0)):
+            with self.subTest(after=after):
+                ledger = admission_reservations.Ledger({
+                    "version": 1, "reservations": {}, "breaches": {}})
+                ledger.reserve("turn", "owner", "provider", {pool: {
+                    "points": 2, "window_end": window_end.isoformat()}},
+                    ended - datetime.timedelta(minutes=5))
+                ledger.complete("turn", ended)
+                at = ended + datetime.timedelta(seconds=after)
+                ledger.observe(pool, {"used_pct": 50, "when": at.isoformat(),
+                                      "resets": window_end.isoformat()})
+                ledger.reconcile(at, body)
+                self.assertEqual(ledger.reserved(pool), held)
+
     def test_wrong_window_and_future_meters_cannot_cover_a_charge(self):
         for seconds, reset in ((120, RESET + datetime.timedelta(days=1)),
                                (121, RESET)):
