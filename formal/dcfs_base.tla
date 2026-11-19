@@ -717,7 +717,12 @@ BusyNames == UNION {MutNames(ps[q]) : q \in {q2 \in Procs : ps[q2].mseq # 0}}
 \* Whether population r may record name x. The known bugs
 \* listing_merge_unguarded, listing_merge_unstamped and
 \* listing_merge_ignores_busy override it with RecordsEveryName,
-\* IgnoresStamp and IgnoresBusy.
+\* IgnoresStamp and IgnoresBusy. Its BusyNames term is redundant: a
+\* mutation in flight now on x was either in flight at the snapshot (x is
+\* in rdBusy) or began after it, and its phase 1 stamped x newer than the
+\* snapshot (BeginWith). It is kept anyway, a cheap second check of the
+\* guards in the commit's transaction; dropping it would mean re-running
+\* every cell of the merge.
 ListingMayRecord(r, x) ==
     /\ x \notin r.rdBusy \cup BusyNames
     /\ nseq[x] <= r.snap
@@ -950,12 +955,12 @@ RNCommit(p) ==
 \* and phase A: getdents64 and a probe of every child (D's: no name of E).
 \* With the merge, the snapshot also takes the names of D a mutation is in
 \* flight on (`rdBusy`). The read is one step: getdents64 holds D's lock
-\* shared for one call only (`fs/readdir.c:101-113`, Linux v6.18,
-\* `iterate_dir`), so a listing of several calls may see a create or an
-\* unlink in D between them, which POSIX leaves unspecified (readdir(3p):
-\* "If a file is removed from or added to the directory after the most
-\* recent call to opendir() or rewinddir(), whether a subsequent call to
-\* readdir() returns an entry for that file is unspecified"). With one name per
+\* shared for one call only (`fs/readdir.c:iterate_dir`, Linux v6.18),
+\* so a listing of several calls may see a create or an unlink in D
+\* between them, which POSIX leaves unspecified (readdir(3p): "If a file
+\* is removed from or added to the directory after the most recent call
+\* to opendir() or rewinddir(), whether a subsequent call to readdir()
+\* returns an entry for that file is unspecified"). With one name per
 \* name of D read once, a read spread over calls is one of these reads.
 PDRead(p) ==
     /\ At(p, "PD_read")

@@ -6,7 +6,7 @@
 (* not vacuous there. For each pc of InterruptPcs, an invariant that no    *)
 (* slot is ever at it with its interrupt arrived;                          *)
 (* interrupt_reach_<pc>_test checks it on a configuration whose requests   *)
-(* reach that pc (D's on MC_interrupt_liveness.cfg, F's on                *)
+(* reach that pc (D's on MC_interrupt_liveness.cfg, F's on                 *)
 (* MC_interrupt_files.cfg and MC_interrupt_borndirty.cfg) and expects its  *)
 (* violation.                                                              *)
 (***************************************************************************)

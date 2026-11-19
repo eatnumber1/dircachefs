@@ -532,8 +532,9 @@ tlc_test(
 # without holding a mutation back, name by name (ListingMayRecord), and
 # a readdir that still finds D not listable replies the listing it read.
 # Its known bugs (listing_merge_*) are in KNOWN_BUGS. Counts and times
-# of 2026-11-18, each run alone.
-# Every invariant in the smallest bounds: 6,700 states, depth 32, 9 s.
+# of 2026-11-19, each run alone, but merge_liveness_muts_test's, of
+# 2026-11-18.
+# Every invariant in the smallest bounds: 6,700 states, depth 32, 7 s.
 tlc_test(
     name = "merge_small_test",
     resources = "small",
@@ -545,7 +546,7 @@ tlc_test(
 )
 
 # The reach witness: a listing records after a create and an unlink of
-# its name ran: 1,727 states, depth 14, at the violation, 6 s.
+# its name ran: 1,727 states, depth 14, at the violation, 4 s.
 tlc_test(
     name = "merge_reach_test",
     resources = "small",
@@ -613,10 +614,10 @@ tlc_test(
     srcs = DCFS_MODULES,
 )
 
-# Three mutations: 306,626 states, depth 46, 8 min 07 s; "eternal", as
-# interrupt_liveness_slots_test, since a load of 15 or more would take it
-# past the 900 s of "long". Four mutations passed 416,000 states at 11
-# min, still growing.
+# Three mutations (2026-11-18): 306,626 states, depth 46, 8 min 07 s;
+# "eternal", as interrupt_liveness_slots_test, since a load of 15 or more
+# would take it past the 900 s of "long". Four mutations passed 416,000
+# states at 11 min, still growing.
 tlc_test(
     name = "merge_liveness_muts_test",
     resources = "default",
