@@ -37,7 +37,9 @@ def blocked_child(directory):
     """(argv, release): a command that blocks on a FIFO in `directory`
     until `release()` is called (a notify command or a wake that never
     ends while the sweep runs). Opening the FIFO to write waits for the
-    child to open it to read; closing it ends that read."""
+    child to open it to read (man 7 fifo: "opening the FIFO blocks until
+    the other end is opened also"); closing it ends that read with
+    end-of-file (man 7 pipe)."""
     fifo = os.path.join(directory, "release")
     os.makedirs(directory, exist_ok=True)
     os.mkfifo(fifo)

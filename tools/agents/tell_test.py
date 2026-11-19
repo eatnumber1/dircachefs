@@ -93,7 +93,9 @@ class TellTest(unittest.TestCase):
         for child, _ in self.drainers:
             if child.poll() is None:
                 # Opening the FIFO to write waits for the drainer to open it
-                # to read; closing it ends that read.
+                # to read (man 7 fifo: "opening the FIFO blocks until the
+                # other end is opened also"); closing it ends that read with
+                # end-of-file (man 7 pipe).
                 with open(self.fifo, "w"):
                     pass
             child.wait()
