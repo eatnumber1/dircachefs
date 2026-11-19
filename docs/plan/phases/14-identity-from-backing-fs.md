@@ -92,14 +92,18 @@ called 14.3 "today" in 14.9 was wrong (fixed below).
 
 **14.2 Handle decoders** (`dcfs/handle_identity.{h,cc}`): parse ino and
 generation from backing handles; build an "any generation" handle from an inode
-number; xfs bulkstat helper. Unit tests. The xfs handle and bulkstat definitions
+number; xfs bulkstat helper. Unit tests. The xfs bulkstat definitions
+(`XFS_IOC_FSBULKSTAT_SINGLE`, `struct xfs_bstat`, `struct xfs_fsop_bulkreq`)
 come from `xfs/xfs_fs.h` of trixie's xfslibs-dev, which this step pins into the
 sysroot (MODULE.bazel's `sysroot_debs`, with any package its headers include)
-and includes; the kernel-internal values and layouts it defines itself follow
-`docs/rules/style/no-uapi-copies.md` (row F1092). Before it defines
+and includes. The handle layouts are kernel-internal: `FILEID_*` and
+`struct fid`'s `i32` (`include/linux/exportfs.h`), btrfs's `struct btrfs_fid`
+and `BTRFS_FID_SIZE_*`, and xfs's `struct xfs_fid64` and
+`XFS_FILEID_TYPE_64FLAG` (`fs/xfs/xfs_export.h`, not `xfs_fs.h`'s `xfs_fid_t`,
+which is the `XFS_IOC_PATH_TO_HANDLE` format); the step defines them itself and
+follows `docs/rules/style/no-uapi-copies.md` (row F1092). Before it defines
 `FILEID_BTRFS_WITH_PARENT`, it checks in the guest which `name_to_handle_at(2)`
-flags make btrfs return that type (the F1092 reviewers read
-`AT_HANDLE_CONNECTABLE`).
+flags make btrfs return that type.
 
 **14.3 Schema and cache identity:** `inodes.id` = backing ino (no
 AUTOINCREMENT), `fuse_gen` = backing generation, identity check by (ino, gen,
