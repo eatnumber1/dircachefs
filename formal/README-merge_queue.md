@@ -71,6 +71,9 @@ carries its verdicts as the regate does today (`review_verdict
 
 ## What it checks
 
+Each property is a definition in `formal/merge_queue.tla`, checked by
+`//formal:merge_queue_test` and `//formal:merge_queue_two_bad_test`.
+
 - `LandsTested`: main only becomes a tree that passed a test, and only by a
   fast-forward from exactly the main that tree was tested on.
 - `BadNeverLands`: no bad branch is on main.
