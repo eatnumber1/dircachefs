@@ -61,6 +61,9 @@ indexes to read for which task.
   it."). [design](/docs/rules/design/link-time-fault-injection.md)
 - No intentional crashes: no `CHECK`, `LOG(FATAL)` or `abort()` in production
   (russ, 2026-10-09). [style 1.6b](/docs/rules/style/no-intentional-crashes.md)
+- A function that acquires a resource releases it on its own error paths, and a
+  fault that only today's callers mask is still a finding (russ, 2026-11-18:
+  "Add the rule"). [style 1.6a](/docs/rules/style/release-on-own-error-paths.md)
 - No timers in the codebase (russ, 2026-10-09: "Timers are inherently
   brittle."): wait on the event. [style 1.11](/docs/rules/style/no-timers.md)
 - While working anything goes, but what is submitted obeys the rules (russ,

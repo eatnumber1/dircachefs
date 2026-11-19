@@ -428,6 +428,8 @@ the guide. A rule a check enforces is in
 - [Blank lines separate a function's
   things](/docs/rules/style/blank-lines-separate-things.md)
 - [Undo is an absl::Cleanup](/docs/rules/style/undo-is-cleanup.md)
+- [A function releases what it acquired on its own error
+  paths](/docs/rules/style/release-on-own-error-paths.md)
 - [The signature says whether a call can
   fail](/docs/rules/style/signature-says-can-fail.md)
 - [Comments are facts at the line](/docs/rules/style/comments-are-facts.md)

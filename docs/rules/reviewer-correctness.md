@@ -288,6 +288,11 @@ the guide. A rule a check enforces is in
 - [Poisoned state refuses at its
   door](/docs/rules/style/poisoned-state-refuses-at-door.md)
 
+## 1.6a Shape of a function that does several things
+
+- [A function releases what it acquired on its own error
+  paths](/docs/rules/style/release-on-own-error-paths.md)
+
 ## 1.8 The dcfs invariants as code rules
 
 - [Context first](/docs/rules/style/context-first.md)
