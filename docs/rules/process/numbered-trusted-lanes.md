@@ -10,7 +10,7 @@ layout: block
 title: Numbered, trusted lanes
 index: foreman
 index_order: 15
-index_text: Lanes are persistent warm caches, with no ephemeral checkout for a step or run (russ, 2026-10-31); in Main's reading (2026-11-06) they are the numbered lanes russ has trusted, 1 to 200 as of 2026-11-18 (russ, 2026-11-18: "I created lanes 35-200"; Main reads making them as trusting them in person, row F1105).
+index_text: Lanes are persistent warm caches, with no ephemeral checkout for a step or run (russ, 2026-10-31); in Main's reading (2026-11-06) they are the numbered lanes russ has trusted, 1 to 200 as of 2026-11-18 (russ, 2026-11-18: "I created lanes 35-200"; Main reads that as russ trusting them in person, row F1105).
 ---
 
 **Lanes are persistent warm caches, and no agent works in an ephemeral
@@ -29,17 +29,17 @@ approved). No count per foreman bounds them: russ ended the cap that
 the lanes now.
 
 The trusted lanes are 1 to 200 as of 2026-11-18 (russ, 2026-11-18: "I created
-lanes 35-200"; Main reads making them as trusting them in person, row F1105).
-russ made lanes 35 to 200 with `~/bin/dcfs-new-lane`, a script only russ runs,
-which clones each lane from the main checkout and sets its trust; it refuses
-inside a Claude Code session. Before that, russ trusted lanes 27 to 34
-(russ, 2026-11-18, asked by Main "Did you trust lanes 27 to 34?":
-"Yes") and all lanes through 26 on 2026-11-06 (russ, 2026-11-06: "I think the
-issue was that you set up new lanes that I hadn't told Claude Code to trust
-yet. I just told it to trust all lands through lane 26.", meaning lanes, and "I
-think Claude's trust is based on the location of the .git directory."). The
-record is Claude Code's three per-lane flags in `~/.claude.json`:
-`hasTrustDialogAccepted` (the folder trust dialog), and
+lanes 35-200"; Main reads that as russ trusting them in person, row F1105). In
+Main's reading (row F1105), russ made lanes 35 to 200 with
+`~/bin/dcfs-new-lane`, a script only russ runs, which clones each lane from the
+main checkout and sets its trust; it refuses inside a Claude Code session.
+Before that, russ trusted lanes 27 to 34 (russ, 2026-11-18, asked by Main "Did
+you trust lanes 27 to 34?": "Yes") and all lanes through 26 on 2026-11-06
+(russ, 2026-11-06: "I think the issue was that you set up new lanes that I
+hadn't told Claude Code to trust yet. I just told it to trust all lands through
+lane 26.", meaning lanes, and "I think Claude's trust is based on the location
+of the .git directory."). The record is Claude Code's three per-lane flags in
+`~/.claude.json`: `hasTrustDialogAccepted` (the folder trust dialog), and
 `hasClaudeMdExternalIncludesApproved` and
 `hasClaudeMdExternalIncludesWarningShown` (the approval of `CLAUDE.md`'s
 imports from outside the directory). Main checked on 2026-11-18, after russ
