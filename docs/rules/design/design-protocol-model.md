@@ -27,22 +27,28 @@ checks what each request replies, in SibylFS's terms (call, effect,
 return): a mutation's effect is its backing syscall and nothing else, and
 it replies that syscall's result; an answer (an entry, a negative entry,
 attributes) is one the backing filesystem gave at some instant between the
-request's arrival and its reply; a listing is what the backing filesystem's
-own `getdents64` calls returned during the request, which the model takes at
-one instant, its read being one step (`PDRead`): over several calls a
-rename between two can give both names or neither, and POSIX leaves a
-change during a listing unspecified (`readdir(3p)`). Once F818's code
-step lands, a handle's later calls serve the listing its call from offset 0
-took (Readdir under [Population policy](#population-policy)), which the
-model's one-reply readdir does not reach; `EAGAIN` and `EINTR` come only
-from a request whose syscall, if any, did not succeed. Variants
+request's arrival and its reply; a listing is one the backing filesystem
+gave at some instant in the request's window, served from the cache
+(`CacheNeverWrong`) or read during the request, a read being what the
+`getdents64` calls returned, taken as one step (`PDRead`): over several
+calls a rename between two can give both names or neither, and POSIX
+leaves a change during a listing unspecified (`readdir(3p)`). The model's
+readdir is one reply; a handle's offsets across calls, once F818's code
+step lands (a cache handle in rowid space, a stream handle on the
+backing's `d_off` cookies, its kind fixed by its call from offset 0:
+Readdir under [Population policy](#population-policy)), are the separate
+model `formal/readdir_handles.tla`. `EAGAIN` and `EINTR` come only from a
+request whose syscall, if any, did not succeed. Variants
 that put back the historical bugs (from the audits: crash F1 and F3,
 tri-state F1 and F4; found by the model: the gaps below, once fixed) must
 produce counterexamples. `bazel test //formal/...`
 runs all of it; `formal/README.md` explains the model, what it leaves out,
 and how to read a counterexample.
 
-The model describes the code as it is. It found three gaps that only today's
+The model describes the code as it is, but for the readdir merge, which it
+checks ahead of F818's code step: today's `EAGAIN` for a directory still
+not listable is only `ListingMerges <- ListingAsToday` in
+`formal/Trace.cfg`. It found three gaps that only today's
 single thread and the kernel's per-directory lock kept unreachable, all
 fixed since (plan step R4), and each now a known-bug variant: a sync point
 cleared the dirty rows of mutations still in flight (see

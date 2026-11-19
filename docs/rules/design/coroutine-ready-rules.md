@@ -41,9 +41,10 @@ VFS. The code already follows the rules that make that safe:
     record something about inode `id` only if, at commit time and in the
     commit's transaction, no mutation of `id` is in flight and none began
     or ended since the snapshot. Otherwise it records nothing and answers
-    its own caller from what it read. Under the merge (F818), a directory
-    population's record of D's own names is guarded per name instead of by
-    D's guard; each child's row stays under that child's guard.
+    its own caller from what it read. Once F818's code step lands, a
+    directory population's record of the directory's own names will be
+    guarded per name instead of by the directory's guard; each child's row
+    stays under that child's guard.
 
   The guard lives in memory, not in the database: it protects only
   in-process concurrency (a crash makes everything a mutation touched
@@ -103,6 +104,6 @@ mutation instead. The retries are not real retries yet: when the resolve
 is a cache hit, nothing suspends between the attempts, so an overlapping
 mutation still in flight makes every attempt fail at once (`EAGAIN`,
 which `rename(2)` and `unlink(2)` callers do not expect). The coroutine
-design needs "wait until the overlapping mutation ends" in both places
-(a listing waits for no mutation to end). The status macros embed
-`return` and will need `co_return` variants.
+design needs "wait until the overlapping mutation ends" in both places,
+`Rename` and `RemoveChild` (a listing waits for none). The status macros
+embed `return` and will need `co_return` variants.
