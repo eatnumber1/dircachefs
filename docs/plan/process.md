@@ -596,15 +596,26 @@ goes back to the lane and you don't handle it."; "let's make the act of
 merging and the act of testing be the same thing -- like a wrapper script or
 something").
 
-**Even when russ allows a direct commit to main, the work is done on a branch
-in the coordinator's own lane and brought into main by one merge in the main
-checkout, so the main checkout is never dirty.** russ's permission (2026-11-18:
-"they have my permission to skip all our normal tooling and commit directly to
-main"; again, for the release-delay fix: "Direct to main now") lets the work
-skip `tools/agents:land` and its reviews; it does not make the main checkout a
-place to edit files. The form above is Main's (message 704, row F1117): edit,
-test and commit in the lane, then, in the main checkout, one merge of that
-branch, with nothing else written there.
+**russ's permission to commit directly to main does not lift
+[lane clones](/docs/rules/process/lane-clones.md): the work is still done on
+a branch in the lane of the agent doing the work (a foreman's own lane, or a
+worker's), and only its fast-forward reaches the main checkout, so the main
+checkout is never left dirty** (Main, message 704, row F1117, a ruling under
+lane clones, whose steps run in lanes and never in the main checkout). russ's
+words (2026-11-18): "they have my permission to skip all our normal tooling
+and commit directly to main"; and again, for the release-delay fix, the same
+night (as Main's message 704 gives it): "Direct to main now". In Main's
+reading, the permission skips `tools/agents:land` and its reviews; it does
+not make the main checkout a place to edit files.
+
+The form is Main's (message 704): edit, test and commit in the lane; then, in
+the main checkout, `git merge --ff-only` of that branch, with nothing else
+written there. A branch that does not fast-forward is rebased in its lane,
+never merged with a merge commit in the main checkout, since a conflicted
+merge leaves `MERGE_HEAD` and unmerged paths there, the dirt this rule
+forbids. It is the same fast-forward that
+[merge through merge_lane](/docs/rules/process/merge-through-merge-lane.md)
+makes.
 
 Why: twice on the night of 2026-11-18 (Erlang about 23:10 PST, Dijkstra
 about 01:40 PST), a foreman working under that permission edited files in
@@ -613,13 +624,13 @@ refuses every launch while the main checkout is not clean
 (`main_checkout_dirt`), so every foreman's launches failed until the
 checkout was cleaned (Main, message 704).
 
-Mechanized: none. The refusal already lists the paths that
-`git status --porcelain` reports. It cannot name whose edits they are: an
-uncommitted edit has no author in git, and the last commit to touch a path
-names its last committer, not the editor. It could add each path's
-modification time and point to this rule, which would let Main match the
-edit to a claim in `~/.cache/dcfs/lane-owners.md` or a session's turn log;
-that is a cheap change to `main_checkout_dirt`, not yet a row.
+Mechanized: none yet. Row F1139 is to prevent the edit: a PreToolUse hook
+on Edit, Write, MultiEdit and NotebookEdit that refuses a path under the main
+checkout outside `lanes/`, reusing `bash_guard.py`'s main-checkout lookup
+(`.claude/settings.json` hooks only `Bash|Monitor` and `Agent` today).
+`main_checkout_dirt` stays the backstop: it lists the paths that
+`git status --porcelain` reports, but cannot name whose edits they are,
+since an uncommitted edit has no author in git.
 
 A merge is blocked while any test it can affect is red on `main`,
 except the fix itself. A test is affected by a change when
