@@ -825,9 +825,8 @@ class ArgsTest(unittest.TestCase):
         self.assertEqual(args.corpus, "/caller/c")
 
     def test_a_chain_needs_keys(self):
-        with self.assertRaises(SystemExit) as raised:
-            screen_driver.parse_args(self.BASE + ["--chain"], {}, cwd="/w")
-        self.assertEqual(raised.exception.code, 2)
+        self.assert_refused(self.BASE + ["--chain"], {"HOME": "/w"}, "/w",
+                            "--chain needs --keys")
         args = screen_driver.parse_args(
             self.BASE + ["--chain", "--keys", "k.tsv"], {"HOME": "/w"},
             cwd="/w")
@@ -862,29 +861,30 @@ class ArgsTest(unittest.TestCase):
             self.assertEqual(screen_driver.load_chain(state)[0], self.BASE)
 
     def test_trees_inside_the_runs_are_refused(self):
-        argv = self.BASE[:-1] + ["runs/trees"]
-        with self.assertRaises(SystemExit) as raised:
-            screen_driver.parse_args(argv, {}, cwd="/work")
-        self.assertEqual(raised.exception.code, 2)
+        self.assert_refused(self.BASE[:-1] + ["runs/trees"],
+                            {"HOME": "/work"}, "/work",
+                            "--trees must lie outside --runs")
 
     def test_trees_linked_into_the_runs_are_refused(self):
         with tempfile.TemporaryDirectory() as work:
             os.makedirs(os.path.join(work, "runs", "trees"))
             os.symlink(os.path.join(work, "runs", "trees"),
                        os.path.join(work, "link"))
-            argv = self.BASE[:-1] + ["link"]
-            with self.assertRaises(SystemExit) as raised:
-                screen_driver.parse_args(argv, {}, cwd=work)
-        self.assertEqual(raised.exception.code, 2)
+            self.assert_refused(self.BASE[:-1] + ["link"], {"HOME": work},
+                                work, "--trees must lie outside --runs")
 
-    def assert_trees_refused(self, trees, home):
+    def assert_refused(self, argv, environ, cwd, message):
+        # Every refusal exits 2, so only the message names the check.
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             with self.assertRaises(SystemExit) as raised:
-                screen_driver.parse_args(self.BASE[:-1] + [trees],
-                                         {"HOME": home}, cwd="/home/user")
+                screen_driver.parse_args(argv, environ, cwd=cwd)
         self.assertEqual(raised.exception.code, 2)
-        self.assertIn("--trees must lie below HOME", err.getvalue())
+        self.assertIn(message, err.getvalue())
+
+    def assert_trees_refused(self, trees, home):
+        self.assert_refused(self.BASE[:-1] + [trees], {"HOME": home},
+                            "/home/user", "--trees must lie below HOME")
 
     def test_trees_outside_home_are_refused(self):
         for trees in ("/var/tmp/trees", "/home/user-other/trees",
@@ -934,10 +934,8 @@ class ArgsTest(unittest.TestCase):
                               err.getvalue())
 
     def test_a_max_entry_needs_its_ceiling_reader(self):
-        with self.assertRaises(SystemExit) as raised:
-            screen_driver.parse_args(["max/m"] + self.BASE[1:], {},
-                                     cwd="/work")
-        self.assertEqual(raised.exception.code, 2)
+        self.assert_refused(["max/m"] + self.BASE[1:], {"HOME": "/work"},
+                            "/work", "a max/ entry needs --max-line")
 
 
 FAKE_FOREMAN = """import os, sys
