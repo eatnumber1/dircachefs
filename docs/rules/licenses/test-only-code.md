@@ -43,16 +43,22 @@ guests, fetched dynamically and not checked into the repository for cthon04
 specifically"; Main's message 707 (row F1133) reports that russ withdrew it
 under this rule: "Under that ruling, cthon04 can also get pinned".
 
-Mechanized in part: `//tools:gpl_link_test` (row F419) fails if GPL code
-becomes a link input of a shipped binary, and `tools/licenses.json`
-declares a licence for each external repository or path it walks.
-`tools/repo_shape.py`'s `spdx_licenses` holds every file with an SPDX
-header to `tools/licenses_allowed.txt` and requires a GPL or LGPL one to
-have role test-only, but it skips the unmodified copies of
-`tools/carried_copies.txt`, which is what a checked-in pin is, and that
-manifest lists only C and C++ sources. Row F1140 is to give the manifest a
-licence column checked against `tools/licenses_allowed.txt`; `mechanized`
-will name `//tools:repo_shape_test` once it lands. Until then review checks
-that a checked-in file's licence allows distribution and that it is used
-only by tests. Test-only code links into no shipped binary, so the rule adds
+A checked-in third-party copy gets a `decl` entry in `tools/licenses.json`
+for its label prefix, with its SPDX id: without one it resolves to the
+repository's own licence (the `@@//` entry), and a GPL copy nobody declared
+would pass the link check below.
+
+Mechanized in part, on that condition: `//tools:gpl_link_test` (row F419)
+fails if declared GPL code becomes a link input of a shipped binary.
+`tools/repo_shape.py`'s `spdx_licenses` holds every file with an SPDX header
+to `tools/licenses_allowed.txt` and requires a GPL or LGPL one to have role
+test-only, but it skips the unmodified copies of `tools/carried_copies.txt`,
+which is what a checked-in pin is, and the manifest requires a row only for C
+and C++ sources (`CARRIED_INVENTORIED`). Row F1140 is to give the manifest a
+licence column checked against `tools/licenses_allowed.txt` and against the
+copy's `tools/licenses.json` entry, and to widen the required inventory to
+the files a pin brings; `mechanized` will name `//tools:repo_shape_test` once
+it lands. Until then review checks that a checked-in file's licence allows
+distribution, that it has its `decl` entry, and that it is used only by
+tests. Test-only code links into no shipped binary, so the rule adds
 nothing to the static-linking ledger.
