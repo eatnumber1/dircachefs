@@ -145,6 +145,8 @@ What every agent that works a step does, wherever its brief is silent:
 <!-- rules: two-failures-stop -->
 <!-- rules: report-only-observed -->
 
+<!-- rules: chesterton-fence -->
+
 <!-- rules: evidence-from-captures -->
 
 <!-- rules: lane-bazel-server-stays -->

@@ -80,8 +80,8 @@ second occurrence of a problem class is a design trigger, not a patch.
 
 ## Know why a fence stands
 
-"a reminder to apply chesterton's fence" (2026-11-18). Before changing or
-getting around a restriction, find out why it is there:
+"a reminder to apply chesterton's fence" (2026-11-18). Before proposing to
+remove, widen or change a restriction, find out why it is there:
 [Chesterton's fence](/docs/rules/process/chesterton-fence.md).
 
 ## Anyone can pick up the work

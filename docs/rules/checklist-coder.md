@@ -78,8 +78,7 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
 13. Does your report say only what you observed, with the red run's output
     and any required mutation or coverage numbers saved where it quotes them,
     give each design decision with its real alternative, trace each
-    restriction you worked around or propose to change, and carry the
-    `Delegated:` line?
+    restriction it proposes to change, and carry the `Delegated:` line?
     [report only what you
     observed](/docs/rules/process/report-only-observed.md),
     [Chesterton's fence](/docs/rules/process/chesterton-fence.md),
