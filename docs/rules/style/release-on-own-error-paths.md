@@ -58,11 +58,12 @@ seed, `tools/agents/api_route.py`'s, is itself short of this rule: its
 `KeyboardInterrupt` leaves the proxy running), and the `os.fdopen` and the
 token's write after it are under no handler at all, so an `ENOSPC` or `EIO`
 there leaves the proxy running and the token file behind. Row F1099 fixes all
-of that `start()` (one `try` over the open, `fdopen` and write,
-`except BaseException:` that stops and re-raises) and lists and fixes the
-other existing handlers before its check lands. Until then that `start()` is a
-known breach on main, not a precedent: the rule applies to every change from
-the day it lands, and a change that touches `start()` meets it.
+of that `start()`: after `self.proxy.start()`, any failure of any kind stops
+the proxy, closes the token fd if `fdopen` has not taken it, and removes the
+token file the run made, then re-raises and lists and fixes the other existing
+handlers before its check lands. Until then that `start()` is a known breach
+on main, not a precedent: the rule applies to every change from the day it
+lands, and a change that touches `start()` meets it.
 
 Mechanized: by construction for kernel resources, which only owning types hold
 (function names, and [no raw syscalls](/docs/rules/style/no-raw-syscalls.md)).
