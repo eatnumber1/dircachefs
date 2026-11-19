@@ -290,7 +290,7 @@ the guide. A rule a check enforces is in
 
 ## 1.6a Shape of a function that does several things
 
-- [A function releases what it acquired on its own error
+- [Release on a function's own error
   paths](/docs/rules/style/release-on-own-error-paths.md)
 
 ## 1.8 The dcfs invariants as code rules
@@ -363,8 +363,8 @@ the guide. A rule a check enforces is in
 
 ## 5. Python
 
-- [Python releases in with, finally or a handler that catches
-  everything](/docs/rules/style/python-release-on-error.md)
+- [Python: with, finally or catch-all
+  release](/docs/rules/style/python-release-on-error.md)
 
 ## 6. TLA+
 

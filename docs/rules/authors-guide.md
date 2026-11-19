@@ -685,7 +685,7 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Blank lines separate a function's
   things](/docs/rules/style/blank-lines-separate-things.md)
 - [Undo is an absl::Cleanup](/docs/rules/style/undo-is-cleanup.md)
-- [A function releases what it acquired on its own error
+- [Release on a function's own error
   paths](/docs/rules/style/release-on-own-error-paths.md)
 - [The signature says whether a call can
   fail](/docs/rules/style/signature-says-can-fail.md)
@@ -855,8 +855,8 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Python tests](/docs/rules/style/python-tests.md)
 - [Python tests inject the
   environment](/docs/rules/style/python-tests-inject-environment.md)
-- [Python releases in with, finally or a handler that catches
-  everything](/docs/rules/style/python-release-on-error.md)
+- [Python: with, finally or catch-all
+  release](/docs/rules/style/python-release-on-error.md)
 - [Host tooling has a style](/docs/rules/style/host-tooling-has-style.md)
 - [Python reviewer decisions](/docs/rules/style/python-reviewer-decisions.md)
 - [Python is frozen](/docs/rules/style/freeze-python.md)
