@@ -22,8 +22,8 @@ index_text: Lanes: steps run in the lane clones, with a `cd` into the lane in ev
    separate `git clone` of `~/Sources/dircachefs` (its `origin` is that
    local path, so fetching never touches the network), with its own refs:
    an agent's git mistakes cannot touch `main` or the other lanes, except
-   `lane-19`, which `numbered-trusted-lanes.md` rules is a worktree of the
-   main checkout. For a new step the orchestrator runs, in the lane:
+   the one ruled exception in `numbered-trusted-lanes.md`. For a new step
+   the orchestrator runs, in the lane:
    `git fetch origin && git checkout -B step-N.M origin/main`.
    Reusing the lane keeps its Bazel output directory and server, so a step
    rebuilds only what changed; all checkouts share the disk cache (`.bazelrc`)

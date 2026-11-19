@@ -48,4 +48,4 @@ Mechanized: none yet. Lamport's lane-lease row, F1135 (not yet filed), is to
 make the claim a lease a tool takes and checks; in this rule's reading that is
 the mechanized form of F193's claims record, which this rule keeps by hand
 until then. F87's refusal of a lane a live run is using stays its own check: a
-run that never took a lease shows only to a process check.
+run that took no lease is visible only to the process check.
