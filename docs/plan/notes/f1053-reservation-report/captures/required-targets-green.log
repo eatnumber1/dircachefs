@@ -1,0 +1,37 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:admission_reservations_test //tools/agents:admission_test //tools/agents:foreman_session_test //tools:repo_shape_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-173
+exit: 0
+date: 2026-11-19T14:09:52-08:00
+---
+INFO: Invocation ID: 895a1b0c-319b-4d7c-94bf-85cf3d200a89
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 4 targets (0 packages loaded, 0 targets configured)
+Analyzing: 4 targets (0 packages loaded, 0 targets configured)
+
+Analyzing: 4 targets (30 packages loaded, 392 targets configured)
+[25 / 28] [Prepa] runfiles for //tools/agents:admission_reservations_test
+Analyzing: 4 targets (33 packages loaded, 555 targets configured)
+[29 / 31] 1 / 3 tests; Testing //tools:repo_shape_test; 0s linux-sandbox ... (2 actions, 1 running)
+Analyzing: 4 targets (33 packages loaded, 588 targets configured)
+[29 / 31] 1 / 3 tests; Testing //tools:repo_shape_test; 1s linux-sandbox ... (2 actions running)
+INFO: Analyzed 4 targets (33 packages loaded, 624 targets configured).
+[29 / 31] 1 / 3 tests; Testing //tools:repo_shape_test; 3s linux-sandbox ... (2 actions running)
+[29 / 31] 1 / 4 tests; Testing //tools:repo_shape_test; 5s linux-sandbox ... (2 actions running)
+[29 / 31] 1 / 4 tests; Testing //tools:repo_shape_test; 10s linux-sandbox ... (2 actions running)
+[34 / 40] 2 / 4 tests; Testing //tools:repo_shape_test; 11s linux-sandbox
+[34 / 40] 2 / 4 tests; Testing //tools:repo_shape_test; 21s linux-sandbox
+[169 / 304] 2 / 4 tests; Testing //tools:repo_shape_test; 40s linux-sandbox
+[303 / 305] 3 / 4 tests; Testing //tools:repo_shape_test; 48s linux-sandbox
+[304 / 305] 3 / 4 tests; Testing //tools:repo_shape_test; 52s disk-cache, linux-sandbox
+INFO: Found 4 test targets...
+INFO: Elapsed time: 56.683s, Critical Path: 53.33s
+INFO: 4 processes: 293 action cache hit, 2 internal, 4 linux-sandbox.
+INFO: Build completed successfully, 4 total actions
+//tools/agents:admission_test                                   (cached) PASSED in 5.6s
+//tools/agents:foreman_session_test                             (cached) PASSED in 67.8s
+//tools:repo_shape_test                                                  PASSED in 52.7s
+//tools/agents:admission_reservations_test                               PASSED in 9.4s
+
+Executed 2 out of 4 tests: 4 tests pass.

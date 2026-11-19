@@ -1,0 +1,97 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:admission_reservations_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-173
+exit: 3
+date: 2026-11-19T13:32:22-08:00
+---
+Starting local Bazel server (9.2.0) and connecting to it...
+... still trying to connect to local Bazel server (1278) after 10 seconds ...
+INFO: Invocation ID: 45a8c4f0-9a47-4686-9b95-db9aa25baef2
+Computing main repo mapping: 
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+Loading: 
+Loading: 0 packages loaded
+Loading: 0 packages loaded
+    currently loading: tools/agents
+Loading: 0 packages loaded
+    currently loading: tools/agents
+Loading: 0 packages loaded
+    currently loading: tools/agents
+Analyzing: target //tools/agents:admission_reservations_test (1 packages loaded)
+Analyzing: target //tools/agents:admission_reservations_test (1 packages loaded)
+Analyzing: target //tools/agents:admission_reservations_test (5 packages loaded)
+Analyzing: target //tools/agents:admission_reservations_test (5 packages loaded, 6 targets configured)
+Analyzing: target //tools/agents:admission_reservations_test (5 packages loaded, 6 targets configured)
+
+Analyzing: target //tools/agents:admission_reservations_test (5 packages loaded, 7 targets configured)
+
+Analyzing: target //tools/agents:admission_reservations_test (6 packages loaded, 10 targets configured)
+
+Analyzing: target //tools/agents:admission_reservations_test (8 packages loaded, 10 targets configured)
+
+Analyzing: target //tools/agents:admission_reservations_test (22 packages loaded, 16 targets configured)
+
+Analyzing: target //tools/agents:admission_reservations_test (30 packages loaded, 16 targets configured)
+
+Analyzing: target //tools/agents:admission_reservations_test (62 packages loaded, 16 targets configured)
+
+Analyzing: target //tools/agents:admission_reservations_test (87 packages loaded, 16 targets configured)
+
+Analyzing: target //tools/agents:admission_reservations_test (97 packages loaded, 190 targets configured)
+
+Analyzing: target //tools/agents:admission_reservations_test (112 packages loaded, 457 targets configured)
+
+Analyzing: target //tools/agents:admission_reservations_test (113 packages loaded, 1564 targets configured)
+
+Analyzing: target //tools/agents:admission_reservations_test (131 packages loaded, 1831 targets configured)
+
+Analyzing: target //tools/agents:admission_reservations_test (133 packages loaded, 2794 targets configured)
+
+Analyzing: target //tools/agents:admission_reservations_test (133 packages loaded, 5214 targets configured)
+
+Analyzing: target //tools/agents:admission_reservations_test (135 packages loaded, 5356 targets configured)
+
+Analyzing: target //tools/agents:admission_reservations_test (138 packages loaded, 5394 targets configured)
+
+INFO: Analyzed target //tools/agents:admission_reservations_test (138 packages loaded, 5400 targets configured).
+[1 / 1] no actions running
+[5 / 10] checking cached actions
+[9 / 10] [Prepa] runfiles for //tools/agents:admission_reservations_test
+[10 / 11] [Prepa] Testing //tools/agents:admission_reservations_test
+[10 / 11] Testing //tools/agents:admission_reservations_test; 0s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:admission_reservations_test; 9s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:admission_reservations_test; 17s disk-cache, linux-sandbox
+FAIL: //tools/agents:admission_reservations_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log)
+INFO: From Testing //tools/agents:admission_reservations_test:
+==================== Test output for //tools/agents:admission_reservations_test:
+..........................................FF...................................................
+======================================================================
+FAIL: test_a_report_leaves_the_ledger_byte_for_byte_unchanged (__main__.ReservationTest.test_a_report_leaves_the_ledger_byte_for_byte_unchanged)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 96, in test_a_report_leaves_the_ledger_byte_for_byte_unchanged
+    self.assertEqual(stream.read(), before)
+AssertionError: b'{"b[229 chars]-14T13:00:00+00:00", "when": "2026-11-14T12:00[158 chars]1}\n' != b'{"b[229 chars]-14T12:00:00+00:00", "when": "2026-11-14T12:00[455 chars]1}\n'
+
+======================================================================
+FAIL: test_a_report_without_a_ledger_creates_none (__main__.ReservationTest.test_a_report_without_a_ledger_creates_none)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 103, in test_a_report_without_a_ledger_creates_none
+    self.assertFalse(os.path.exists(self.ledger))
+AssertionError: True is not false
+
+----------------------------------------------------------------------
+Ran 95 tests in 14.791s
+
+FAILED (failures=2)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:admission_reservations_test up-to-date:
+  bazel-bin/tools/agents/admission_reservations_test
+INFO: Elapsed time: 95.840s, Critical Path: 19.61s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:admission_reservations_test                               FAILED in 16.8s
+  /home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

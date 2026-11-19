@@ -1480,12 +1480,16 @@ rows. A job running across the reset spends in the new window beyond what
 the ledger holds for it, a gap the reservation-ledger model names (spend
 after reset needs a streaming-cost model).
 
-`reservation-report` reconciles expired windows and prints JSON containing
-the last meter observations, `accounted_points`, current reservations and
-durable `coverage uncertain` events (provider, reservation, pool, owner,
-age at recording and current age). All holds are recorded, including those
-whose work may have completed; there is no loop waiting for coverage. F949
-tracks provider lag measurements, which are read from the real meters.
+`reservation-report` reads the ledger, drops expired windows in memory
+and writes nothing: it takes no lock and creates no file, so a report
+never changes what the next `check` sees (the reasoning is in
+`docs/plan/notes/f1053-reservation-report.md`). It prints JSON
+containing the last meter observations, `accounted_points`, current
+reservations and durable `coverage uncertain` events (provider,
+reservation, pool, owner, age at recording and current age). All holds
+are recorded, including those whose work may have completed; there is
+no loop waiting for coverage. F949 tracks provider lag measurements,
+which are read from the real meters.
 
 The accounting model is `formal/admission_reservation_ledger.tla`:
 `CeilingSafe`, `UncertainHeld`, `ZeroHoldsNothing` and `Reported`. It charges

@@ -501,17 +501,24 @@ def write(path, body):
                 os.unlink(temporary)
 
 
+def read(path):
+    """The ledger at `path` (an empty one when there is none), to read and
+    change in memory only. It takes no lock: write replaces the file whole
+    (rename(2)), so a reader sees one complete version (F1053)."""
+    try:
+        with open(path, encoding="utf-8") as stream:
+            body = json.load(stream)
+    except FileNotFoundError:
+        body = {"version": 1, "reservations": {}, "breaches": {}}
+    return Ledger(body)
+
+
 @contextlib.contextmanager
 def transaction(path):
     # api_credit.locked documents flock(2), the Python API and crash release;
     # the primitive is generic, and the quota ledger has its own path/schema.
     with api_credit.locked(path):
-        try:
-            with open(path, encoding="utf-8") as stream:
-                body = json.load(stream)
-        except FileNotFoundError:
-            body = {"version": 1, "reservations": {}, "breaches": {}}
-        ledger = Ledger(body)
+        ledger = read(path)
         yield ledger
         Ledger(ledger.body)
         write(path, ledger.body)

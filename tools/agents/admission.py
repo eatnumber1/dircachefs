@@ -1302,10 +1302,12 @@ def _headroom_decision(pool, history, priced, held, holders, now):
 
 
 def reservation_report(path, now, stdout, stderr):
+    """Prints the ledger as an expiry pass at `now` leaves it, and writes
+    nothing: the next check's own reconcile does the expiry (F1053)."""
     try:
-        with admission_reservations.transaction(path) as ledger:
-            ledger.reconcile(now)
-            report = ledger.report(now)
+        ledger = admission_reservations.read(path)
+        ledger.reconcile(now)
+        report = ledger.report(now)
         print(json.dumps(report, allow_nan=False, sort_keys=True), file=stdout)
         return 0
     except (OSError, ValueError, KeyError, TypeError) as error:
