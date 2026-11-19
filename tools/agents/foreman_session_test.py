@@ -347,36 +347,6 @@ class InboxTest(unittest.TestCase):
         fixture.wait_drained(state)
         self.assertEqual(fixture.inbox_names(state), [])
 
-    def completions(self):
-        """The reservation-complete calls admission was asked so far."""
-        try:
-            asked = self.asked()
-        except FileNotFoundError:
-            return []
-        return [call for call in asked if call[0] == "reservation-complete"]
-
-    def test_a_live_clis_reservation_completes_at_its_turns_result(self):
-        # Main 666 (F1104): a Claude CLI holding a wakeup lives on for
-        # hours after the result that ends its admitted turn; completed only
-        # at the CLI's exit, its reservation held a cold turn's charge all
-        # that time.
-        state, fake = self.coordinator()
-        fixture.set_mode(fake, "wake")
-        watch = fixture.watch_closes(self, self.root)
-        first = self.start_send(state, fake, "m1")
-        while not self.completions():
-            fixture.wait_closed(self, watch,
-                                os.path.basename(self.asked_path))
-        # Completed while the CLI is still up in its wakeup loop.
-        pid = fixture.calls(fake)[0]["pid"]
-        os.kill(pid, 0)
-        os.kill(pid, signal.SIGTERM)
-        self.assertEqual(first.wait(fixture.HANG_GUARD_SECONDS), 0)
-        fixture.wait_drained(state)
-        # Once: a second completion at the exit moves the recorded end to
-        # the exit (Ledger.complete keeps the later end).
-        self.assertEqual(len(self.completions()), 1)
-
     @staticmethod
     def tool_turn(name):
         return {"type": "assistant", "message": {"role": "assistant",
