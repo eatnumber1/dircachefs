@@ -599,8 +599,8 @@ something").
 **russ's permission to commit directly to main does not lift
 [lane clones](/docs/rules/process/lane-clones.md): the work is still done on
 a branch in the lane of the agent doing the work (a foreman's own lane, or a
-worker's), and only its fast-forward reaches the main checkout, so the main
-checkout is never left dirty** (Main, message 704, row F1117, a ruling under
+worker's), and only its merge reaches the main checkout, so the main checkout
+is never left dirty** (Main, message 704, row F1117, a ruling under
 lane clones, whose steps run in lanes and never in the main checkout). russ's
 words (2026-11-18): "they have my permission to skip all our normal tooling and
 commit directly to main"; and again, for the release-delay fix (2026-11-18, as
