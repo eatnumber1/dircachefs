@@ -9,7 +9,8 @@ foremen. Each line is a ratified rule, in russ's words or marked as an
 orchestrator ruling, with the date and a link to the file that holds its
 reasoning. A foreman also reads the [process](index-process.md) index and its
 own effort's `AGENTS.md`. `AGENTS.md` says which indexes to read for which
-task.
+task. Before you use a lane, claim it
+([lane claims](/docs/rules/process/lane-claims.md), in the process index).
 
 - Main hears only decisions needed, priority conflicts, russ-only items,
   restarts, ownerless failures and answers to Main's own questions, plus the
@@ -21,8 +22,8 @@ task.
   [process](/docs/rules/process/escalate-to-main.md)
 - Lanes are persistent warm caches, with no ephemeral checkout for a step or run
   (russ, 2026-10-31); in Main's reading (2026-11-06) they are the numbered lanes
-  russ has trusted, 1 to 34 as of 2026-11-18 (russ, 2026-11-18).
-  [process](/docs/rules/process/numbered-trusted-lanes.md)
+  russ has trusted, 1 to 200 as of 2026-11-18 (russ, 2026-11-18: "I created
+  lanes 35-200"). [process](/docs/rules/process/numbered-trusted-lanes.md)
 - Every effort's AGENTS.md starts with a table of its current and next slices,
   each with the id foremen use, a plain line, its state and its row (russ,
   2026-11-02). [process](/docs/rules/process/slice-table.md)
