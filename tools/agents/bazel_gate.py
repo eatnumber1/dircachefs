@@ -68,25 +68,53 @@ MIN_FREE_BYTES = 14 * 2**30
 MIN_FREE_INODE_PERCENT = 5
 
 
-def space_refusal(path):
-    """Why a heavy command must not start now, or None: the filesystem
-    holding `path` is short of free space or of free inodes."""
+def backing_file(path, sys_root="/sys"):
+    """The file behind the loop device that holds `path`, or None (a plain
+    disk). sysfs-block-loop: /sys/block/loopN/loop/backing_file, and
+    /sys/dev/block/MAJ:MIN names the device of a st_dev.
+    https://www.kernel.org/doc/Documentation/ABI/testing/sysfs-block-loop"""
+    dev = os.stat(path).st_dev
+    name = os.path.basename(os.path.realpath(os.path.join(
+        sys_root, "dev", "block", "%d:%d" % (os.major(dev), os.minor(dev)))))
     try:
-        stat = os.statvfs(path)
+        with open(os.path.join(sys_root, "block", name, "loop",
+                               "backing_file"), encoding="utf-8") as file:
+            return file.read().strip() or None
     except OSError:
-        return None  # no output root yet: a first run creates it
+        return None  # not a loop device
+
+
+def _short(path, what):
+    """Why the filesystem holding `path` is short, or None."""
+    stat = os.statvfs(path)
     free = stat.f_bavail * stat.f_frsize
     if free < MIN_FREE_BYTES:
-        return ("free space on the filesystem of %s is %.1f GiB, below the "
-                "%.1f GiB bound (one cold lane costs 9.1 GiB, F1109)"
-                % (path, free / 2**30, MIN_FREE_BYTES / 2**30))
+        return ("free space on the filesystem of %s%s is %.1f GiB, below "
+                "the %.1f GiB bound (one cold lane costs 9.1 GiB, F1109)"
+                % (path, what, free / 2**30, MIN_FREE_BYTES / 2**30))
     if stat.f_files and (stat.f_favail * 100 <
                          stat.f_files * MIN_FREE_INODE_PERCENT):
-        return ("free inodes on the filesystem of %s are %.1f%%, below the "
-                "%d%% bound (F1109)"
-                % (path, stat.f_favail * 100 / stat.f_files,
+        return ("free inodes on the filesystem of %s%s are %.1f%%, below "
+                "the %d%% bound (F1109)"
+                % (path, what, stat.f_favail * 100 / stat.f_files,
                    MIN_FREE_INODE_PERCENT))
     return None
+
+
+def space_refusal(path):
+    """Why a heavy command must not start now, or None: the filesystem
+    holding `path`, or the one holding the loop image behind it (a sparse
+    file: its room is that filesystem's), is short of space or inodes."""
+    try:
+        refusal = _short(path, "")
+        image = backing_file(path)
+        if refusal is None and image is not None:
+            refusal = _short(os.path.dirname(image),
+                             " (backing the loop image %s)" % image)
+    except OSError:
+        return None  # no output root yet: a first run creates it
+    return refusal
+
 
 # formal/README.md, "Trace validation of the gate": when this names a file,
 # the gate appends one JSON line per step of formal/gate.tla.

@@ -115,7 +115,9 @@ class SpaceRefusalTest(unittest.TestCase):
     def refusal(self, free_gib, inode_percent):
         with mock.patch.object(
                 self.gate.os, "statvfs",
-                return_value=self.stat(free_gib, inode_percent)):
+                return_value=self.stat(free_gib, inode_percent)), \
+                mock.patch.object(self.gate, "backing_file",
+                                  return_value=None):
             return self.gate.space_refusal("/out")
 
     def test_enough_space_and_inodes_pass(self):
@@ -132,6 +134,54 @@ class SpaceRefusalTest(unittest.TestCase):
         self.assertIn("inodes", message)
         self.assertNotIn("free space", message)
         self.assertIsNone(self.refusal(40, 5))
+
+    def test_backing_file_is_read_from_the_loop_device_of_the_path(self):
+        with tempfile.TemporaryDirectory() as root:
+            sysfs = pathlib.Path(root)
+            loop = sysfs / "devices" / "virtual" / "block" / "loop7"
+            (loop / "loop").mkdir(parents=True)
+            (loop / "loop" / "backing_file").write_text("/img/x.img\n")
+            (sysfs / "dev" / "block").mkdir(parents=True)
+            os.symlink(loop, sysfs / "dev" / "block" / "7:0")
+            (sysfs / "block").mkdir()
+            os.symlink(loop, sysfs / "block" / "loop7")
+            fake = mock.Mock(st_dev=os.makedev(7, 0))
+            with mock.patch.object(self.gate.os, "stat", return_value=fake):
+                self.assertEqual(
+                    self.gate.backing_file("/out", sys_root=str(sysfs)),
+                    "/img/x.img")
+            plain = mock.Mock(st_dev=os.makedev(8, 1))
+            with mock.patch.object(self.gate.os, "stat", return_value=plain):
+                self.assertIsNone(
+                    self.gate.backing_file("/out", sys_root=str(sysfs)))
+
+    def test_the_filesystem_of_the_backing_file_is_checked_and_named(self):
+        def statvfs(path):
+            return self.stat(40 if path == "/out" else 3, 30)
+        with mock.patch.object(self.gate.os, "statvfs", statvfs), \
+                mock.patch.object(self.gate, "backing_file",
+                                  return_value="/home/x/disk.img"):
+            message = self.gate.space_refusal("/out")
+        self.assertIn("/home/x", message)
+        self.assertIn("backing", message)
+        self.assertIn("free space", message)
+
+    def test_a_plain_disk_skips_the_second_check(self):
+        with mock.patch.object(self.gate.os, "statvfs",
+                               return_value=self.stat(40, 30)), \
+                mock.patch.object(self.gate, "backing_file",
+                                  return_value=None):
+            self.assertIsNone(self.gate.space_refusal("/out"))
+
+    def test_the_loop_fs_alone_short_is_named_as_itself(self):
+        def statvfs(path):
+            return self.stat(3 if path == "/out" else 40, 30)
+        with mock.patch.object(self.gate.os, "statvfs", statvfs), \
+                mock.patch.object(self.gate, "backing_file",
+                                  return_value="/home/x/disk.img"):
+            message = self.gate.space_refusal("/out")
+        self.assertIn("/out", message)
+        self.assertNotIn("backing", message)
 
     def test_a_heavy_command_is_refused_before_admission(self):
         out = io.StringIO()
