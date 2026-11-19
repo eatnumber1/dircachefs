@@ -1,0 +1,8 @@
+
+TIMEOUT: //tools/agents:bazel_gate_test (Summary)
+      /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/bazel_gate_test/test.log
+//tools/agents:bazel_gate_test                                          TIMEOUT in 60.1s
+  /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/bazel_gate_test/test.log
+
+Executed 44 out of 185 tests: 184 tests pass and 1 fails locally.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
