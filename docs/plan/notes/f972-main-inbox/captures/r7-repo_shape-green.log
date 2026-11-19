@@ -1,0 +1,625 @@
+Starting local Bazel server (9.2.0) and connecting to it...
+... still trying to connect to local Bazel server (66482) after 10 seconds ...
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+.
+----------------------------------------------------------------------
+Ran 1 test in 50.910s
+
+OK
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 62 and seed -8499258331884563025 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/3/execroot/_main/_tmp/2401dbce1bddf2b31d321841fde7412c/tlc/main_inbox.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/3/execroot/_main/_tmp/2401dbce1bddf2b31d321841fde7412c/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/3/execroot/_main/_tmp/2401dbce1bddf2b31d321841fde7412c/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/3/execroot/_main/_tmp/2401dbce1bddf2b31d321841fde7412c/tmp/FiniteSets.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module main_inbox
+Starting... (2026-11-19 22:07:46)
+Implied-temporal checking--satisfiability problem has 2 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-19 22:07:47.
+Checking 2 branches of temporal properties for the current state space with 15986 total distinct states at (2026-11-19 22:07:50)
+Error: Temporal properties were violated.
+
+Error: The following behavior constitutes a counter-example:
+
+State 1: <Initial predicate>
+/\ fails = 0
+/\ batch = <<>>
+/\ lock = FALSE
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ inbox = <<>>
+/\ owed = 0
+/\ dpc = "off"
+/\ count = [a |-> 0, b |-> 0]
+/\ delivered = <<>>
+
+State 2: <Queue line 67, col 5 to line 71, col 61 of module main_inbox>
+/\ fails = 0
+/\ batch = <<>>
+/\ lock = FALSE
+/\ spc = [a |-> "idle", b |-> "kick"]
+/\ inbox = <<<<"b", 1>>>>
+/\ owed = 0
+/\ dpc = "off"
+/\ count = [a |-> 0, b |-> 1]
+/\ delivered = <<>>
+
+State 3: <NoStart line 145, col 5 to line 148, col 62 of module main_inbox>
+/\ fails = 1
+/\ batch = <<>>
+/\ lock = FALSE
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ inbox = <<<<"b", 1>>>>
+/\ owed = 1
+/\ dpc = "off"
+/\ count = [a |-> 0, b |-> 1]
+/\ delivered = <<>>
+
+State 4: <Sweep line 93, col 5 to line 95, col 63 of module main_inbox>
+/\ fails = 1
+/\ batch = <<>>
+/\ lock = TRUE
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ inbox = <<<<"b", 1>>>>
+/\ owed = 0
+/\ dpc = "list"
+/\ count = [a |-> 0, b |-> 1]
+/\ delivered = <<>>
+
+State 5: <Die line 136, col 5 to line 140, col 56 of module main_inbox>
+/\ fails = 2
+/\ batch = <<>>
+/\ lock = FALSE
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ inbox = <<<<"b", 1>>>>
+/\ owed = 1
+/\ dpc = "off"
+/\ count = [a |-> 0, b |-> 1]
+/\ delivered = <<>>
+
+State 6: <Queue line 67, col 5 to line 71, col 61 of module main_inbox>
+/\ fails = 2
+/\ batch = <<>>
+/\ lock = FALSE
+/\ spc = [a |-> "kick", b |-> "idle"]
+/\ inbox = <<<<"b", 1>>, <<"a", 1>>>>
+/\ owed = 1
+/\ dpc = "off"
+/\ count = [a |-> 1, b |-> 1]
+/\ delivered = <<>>
+
+State 7: <Kick line 78, col 5 to line 83, col 64 of module main_inbox>
+/\ fails = 2
+/\ batch = <<>>
+/\ lock = TRUE
+/\ spc = [a |-> "wait", b |-> "idle"]
+/\ inbox = <<<<"b", 1>>, <<"a", 1>>>>
+/\ owed = 1
+/\ dpc = "list"
+/\ count = [a |-> 1, b |-> 1]
+/\ delivered = <<>>
+
+State 8: <Queue line 67, col 5 to line 71, col 61 of module main_inbox>
+/\ fails = 2
+/\ batch = <<>>
+/\ lock = TRUE
+/\ spc = [a |-> "wait", b |-> "kick"]
+/\ inbox = <<<<"b", 1>>, <<"a", 1>>, <<"b", 2>>>>
+/\ owed = 1
+/\ dpc = "list"
+/\ count = [a |-> 1, b |-> 2]
+/\ delivered = <<>>
+
+State 9: <Kick line 78, col 5 to line 83, col 64 of module main_inbox>
+/\ fails = 2
+/\ batch = <<>>
+/\ lock = TRUE
+/\ spc = [a |-> "wait", b |-> "wait"]
+/\ inbox = <<<<"b", 1>>, <<"a", 1>>, <<"b", 2>>>>
+/\ owed = 1
+/\ dpc = "list"
+/\ count = [a |-> 1, b |-> 2]
+/\ delivered = <<>>
+
+State 10: <List line 99, col 5 to line 102, col 68 of module main_inbox>
+/\ fails = 2
+/\ batch = <<<<"b", 1>>, <<"a", 1>>, <<"b", 2>>>>
+/\ lock = TRUE
+/\ spc = [a |-> "wait", b |-> "wait"]
+/\ inbox = <<<<"b", 1>>, <<"a", 1>>, <<"b", 2>>>>
+/\ owed = 1
+/\ dpc = "sending"
+/\ count = [a |-> 1, b |-> 2]
+/\ delivered = <<>>
+
+State 11: <Hang line 122, col 5 to line 123, col 75 of module main_inbox>
+/\ fails = 2
+/\ batch = <<<<"b", 1>>, <<"a", 1>>, <<"b", 2>>>>
+/\ lock = TRUE
+/\ spc = [a |-> "wait", b |-> "wait"]
+/\ inbox = <<<<"b", 1>>, <<"a", 1>>, <<"b", 2>>>>
+/\ owed = 1
+/\ dpc = "hung"
+/\ count = [a |-> 1, b |-> 2]
+/\ delivered = <<>>
+
+State 12: Stuttering
+Finished checking temporal properties in 00s at 2026-11-19 22:07:50
+15246 states generated, 7993 distinct states found, 2791 states left on queue.
+Finished in 05s at (2026-11-19 22:07:50)
+tlc_test: TLC exited with status 13
+tlc_test: PASS: found the expected violation: Temporal properties were violated
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 65 and seed -7563262187908046964 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/5/execroot/_main/_tmp/cf9898025b094b57d5b9f6a92e31a80e/tlc/main_inbox.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/5/execroot/_main/_tmp/cf9898025b094b57d5b9f6a92e31a80e/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/5/execroot/_main/_tmp/cf9898025b094b57d5b9f6a92e31a80e/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/5/execroot/_main/_tmp/cf9898025b094b57d5b9f6a92e31a80e/tmp/FiniteSets.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module main_inbox
+Starting... (2026-11-19 22:07:52)
+Implied-temporal checking--satisfiability problem has 4 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-19 22:07:53.
+Checking 4 branches of temporal properties for the current state space with 14928 total distinct states at (2026-11-19 22:07:56)
+Error: Temporal properties were violated.
+
+Error: The following behavior constitutes a counter-example:
+
+State 1: <Initial predicate>
+/\ fails = 0
+/\ batch = <<>>
+/\ lock = FALSE
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ inbox = <<>>
+/\ owed = 0
+/\ dpc = "off"
+/\ count = [a |-> 0, b |-> 0]
+/\ delivered = <<>>
+
+State 2: <Queue line 67, col 5 to line 71, col 61 of module main_inbox>
+/\ fails = 0
+/\ batch = <<>>
+/\ lock = FALSE
+/\ spc = [a |-> "kick", b |-> "idle"]
+/\ inbox = <<<<"a", 1>>>>
+/\ owed = 0
+/\ dpc = "off"
+/\ count = [a |-> 1, b |-> 0]
+/\ delivered = <<>>
+
+State 3: <Kick line 78, col 5 to line 83, col 64 of module main_inbox>
+/\ fails = 0
+/\ batch = <<>>
+/\ lock = TRUE
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ inbox = <<<<"a", 1>>>>
+/\ owed = 0
+/\ dpc = "list"
+/\ count = [a |-> 1, b |-> 0]
+/\ delivered = <<>>
+
+State 4: <Queue line 67, col 5 to line 71, col 61 of module main_inbox>
+/\ fails = 0
+/\ batch = <<>>
+/\ lock = TRUE
+/\ spc = [a |-> "idle", b |-> "kick"]
+/\ inbox = <<<<"a", 1>>, <<"b", 1>>>>
+/\ owed = 0
+/\ dpc = "list"
+/\ count = [a |-> 1, b |-> 1]
+/\ delivered = <<>>
+
+State 5: <Kick line 78, col 5 to line 83, col 64 of module main_inbox>
+/\ fails = 0
+/\ batch = <<>>
+/\ lock = TRUE
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ inbox = <<<<"a", 1>>, <<"b", 1>>>>
+/\ owed = 0
+/\ dpc = "list"
+/\ count = [a |-> 1, b |-> 1]
+/\ delivered = <<>>
+
+State 6: <List line 99, col 5 to line 102, col 68 of module main_inbox>
+/\ fails = 0
+/\ batch = <<<<"a", 1>>, <<"b", 1>>>>
+/\ lock = TRUE
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ inbox = <<<<"a", 1>>, <<"b", 1>>>>
+/\ owed = 0
+/\ dpc = "sending"
+/\ count = [a |-> 1, b |-> 1]
+/\ delivered = <<>>
+
+State 7: <Fail line 113, col 5 to line 117, col 49 of module main_inbox>
+/\ fails = 1
+/\ batch = <<<<"a", 1>>, <<"b", 1>>>>
+/\ lock = FALSE
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ inbox = <<<<"a", 1>>, <<"b", 1>>>>
+/\ owed = 1
+/\ dpc = "off"
+/\ count = [a |-> 1, b |-> 1]
+/\ delivered = <<>>
+
+State 8: <Queue line 67, col 5 to line 71, col 61 of module main_inbox>
+/\ fails = 1
+/\ batch = <<<<"a", 1>>, <<"b", 1>>>>
+/\ lock = FALSE
+/\ spc = [a |-> "kick", b |-> "idle"]
+/\ inbox = <<<<"a", 1>>, <<"b", 1>>, <<"a", 2>>>>
+/\ owed = 1
+/\ dpc = "off"
+/\ count = [a |-> 2, b |-> 1]
+/\ delivered = <<>>
+
+State 9: <NoStart line 145, col 5 to line 148, col 62 of module main_inbox>
+/\ fails = 2
+/\ batch = <<<<"a", 1>>, <<"b", 1>>>>
+/\ lock = FALSE
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ inbox = <<<<"a", 1>>, <<"b", 1>>, <<"a", 2>>>>
+/\ owed = 2
+/\ dpc = "off"
+/\ count = [a |-> 2, b |-> 1]
+/\ delivered = <<>>
+
+State 10: Stuttering
+Finished checking temporal properties in 00s at 2026-11-19 22:07:56
+8893 states generated, 3732 distinct states found, 1282 states left on queue.
+Finished in 04s at (2026-11-19 22:07:56)
+tlc_test: TLC exited with status 13
+tlc_test: PASS: found the expected violation: Temporal properties were violated
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 59 and seed 4562689977534843652 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/7/execroot/_main/_tmp/1553b0c776e4cf144f40e2a6d42da746/tlc/main_inbox.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/7/execroot/_main/_tmp/1553b0c776e4cf144f40e2a6d42da746/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/7/execroot/_main/_tmp/1553b0c776e4cf144f40e2a6d42da746/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/7/execroot/_main/_tmp/1553b0c776e4cf144f40e2a6d42da746/tmp/FiniteSets.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module main_inbox
+Starting... (2026-11-19 22:07:58)
+Implied-temporal checking--satisfiability problem has 4 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-19 22:07:59.
+Checking 4 branches of temporal properties for the current state space with 2184 total distinct states at (2026-11-19 22:08:02)
+Finished checking temporal properties in 00s at 2026-11-19 22:08:02
+Progress(10) at 2026-11-19 22:08:02: 930 states generated (930 s/min), 552 distinct states found (552 ds/min), 197 states left on queue.
+Progress(17) at 2026-11-19 22:08:04: 4,193 states generated, 2,065 distinct states found, 0 states left on queue.
+Checking 4 branches of temporal properties for the complete state space with 8260 total distinct states at (2026-11-19 22:08:04)
+Error: Temporal properties were violated.
+
+Error: The following behavior constitutes a counter-example:
+
+State 1: <Initial predicate>
+/\ fails = 0
+/\ batch = <<>>
+/\ lock = FALSE
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ inbox = <<>>
+/\ owed = 0
+/\ dpc = "off"
+/\ count = [a |-> 0, b |-> 0]
+/\ delivered = <<>>
+
+State 2: <Queue line 67, col 5 to line 71, col 61 of module main_inbox>
+/\ fails = 0
+/\ batch = <<>>
+/\ lock = FALSE
+/\ spc = [a |-> "idle", b |-> "kick"]
+/\ inbox = <<<<"b", 1>>>>
+/\ owed = 0
+/\ dpc = "off"
+/\ count = [a |-> 0, b |-> 1]
+/\ delivered = <<>>
+
+State 3: <Kick line 78, col 5 to line 83, col 64 of module main_inbox>
+/\ fails = 0
+/\ batch = <<>>
+/\ lock = TRUE
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ inbox = <<<<"b", 1>>>>
+/\ owed = 0
+/\ dpc = "list"
+/\ count = [a |-> 0, b |-> 1]
+/\ delivered = <<>>
+
+State 4: <Queue line 67, col 5 to line 71, col 61 of module main_inbox>
+/\ fails = 0
+/\ batch = <<>>
+/\ lock = TRUE
+/\ spc = [a |-> "idle", b |-> "kick"]
+/\ inbox = <<<<"b", 1>>, <<"b", 2>>>>
+/\ owed = 0
+/\ dpc = "list"
+/\ count = [a |-> 0, b |-> 2]
+/\ delivered = <<>>
+
+State 5: <Kick line 78, col 5 to line 83, col 64 of module main_inbox>
+/\ fails = 0
+/\ batch = <<>>
+/\ lock = TRUE
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ inbox = <<<<"b", 1>>, <<"b", 2>>>>
+/\ owed = 0
+/\ dpc = "list"
+/\ count = [a |-> 0, b |-> 2]
+/\ delivered = <<>>
+
+State 6: <List line 99, col 5 to line 102, col 68 of module main_inbox>
+/\ fails = 0
+/\ batch = <<<<"b", 1>>, <<"b", 2>>>>
+/\ lock = TRUE
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ inbox = <<<<"b", 1>>, <<"b", 2>>>>
+/\ owed = 0
+/\ dpc = "sending"
+/\ count = [a |-> 0, b |-> 2]
+/\ delivered = <<>>
+
+State 7: <Deliver line 106, col 5 to line 108, col 64 of module main_inbox>
+/\ fails = 0
+/\ batch = <<<<"b", 1>>, <<"b", 2>>>>
+/\ lock = TRUE
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ inbox = <<<<"b", 1>>, <<"b", 2>>>>
+/\ owed = 0
+/\ dpc = "sent"
+/\ count = [a |-> 0, b |-> 2]
+/\ delivered = <<<<"b", 1>>, <<"b", 2>>>>
+
+State 8: <Clear line 127, col 5 to line 129, col 68 of module main_inbox>
+/\ fails = 0
+/\ batch = <<<<"b", 1>>, <<"b", 2>>>>
+/\ lock = TRUE
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ inbox = <<>>
+/\ owed = 0
+/\ dpc = "list"
+/\ count = [a |-> 0, b |-> 2]
+/\ delivered = <<<<"b", 1>>, <<"b", 2>>>>
+
+State 9: <List line 99, col 5 to line 102, col 68 of module main_inbox>
+/\ fails = 0
+/\ batch = <<<<"b", 1>>, <<"b", 2>>>>
+/\ lock = TRUE
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ inbox = <<>>
+/\ owed = 0
+/\ dpc = "release"
+/\ count = [a |-> 0, b |-> 2]
+/\ delivered = <<<<"b", 1>>, <<"b", 2>>>>
+
+State 10: <Queue line 67, col 5 to line 71, col 61 of module main_inbox>
+/\ fails = 0
+/\ batch = <<<<"b", 1>>, <<"b", 2>>>>
+/\ lock = TRUE
+/\ spc = [a |-> "kick", b |-> "idle"]
+/\ inbox = <<<<"a", 1>>>>
+/\ owed = 0
+/\ dpc = "release"
+/\ count = [a |-> 1, b |-> 2]
+/\ delivered = <<<<"b", 1>>, <<"b", 2>>>>
+
+State 11: <Kick line 78, col 5 to line 83, col 64 of module main_inbox>
+/\ fails = 0
+/\ batch = <<<<"b", 1>>, <<"b", 2>>>>
+/\ lock = TRUE
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ inbox = <<<<"a", 1>>>>
+/\ owed = 0
+/\ dpc = "release"
+/\ count = [a |-> 1, b |-> 2]
+/\ delivered = <<<<"b", 1>>, <<"b", 2>>>>
+
+State 12: <Release line 152, col 5 to line 155, col 69 of module main_inbox>
+/\ fails = 0
+/\ batch = <<<<"b", 1>>, <<"b", 2>>>>
+/\ lock = FALSE
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ inbox = <<<<"a", 1>>>>
+/\ owed = 0
+/\ dpc = "off"
+/\ count = [a |-> 1, b |-> 2]
+/\ delivered = <<<<"b", 1>>, <<"b", 2>>>>
+
+State 13: Stuttering
+Finished checking temporal properties in 00s at 2026-11-19 22:08:04
+4193 states generated, 2065 distinct states found, 0 states left on queue.
+Finished in 07s at (2026-11-19 22:08:04)
+tlc_test: TLC exited with status 13
+tlc_test: PASS: found the expected violation: Temporal properties were violated
+...........................................................................
+----------------------------------------------------------------------
+Ran 75 tests in 2.443s
+
+OK
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 98 and seed -1348384723609608213 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/11/execroot/_main/_tmp/2742834a214977d406ff5755ba94a81b/tlc/main_inbox.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/11/execroot/_main/_tmp/2742834a214977d406ff5755ba94a81b/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/11/execroot/_main/_tmp/2742834a214977d406ff5755ba94a81b/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/11/execroot/_main/_tmp/2742834a214977d406ff5755ba94a81b/tmp/FiniteSets.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module main_inbox
+Starting... (2026-11-19 22:08:10)
+Implied-temporal checking--satisfiability problem has 2 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-19 22:08:11.
+Checking 2 branches of temporal properties for the current state space with 4338 total distinct states at (2026-11-19 22:08:14)
+Finished checking temporal properties in 00s at 2026-11-19 22:08:14
+Progress(9) at 2026-11-19 22:08:14: 4,632 states generated (4,632 s/min), 2,195 distinct states found (2,195 ds/min), 1,159 states left on queue.
+Progress(32) at 2026-11-19 22:08:44: 251,357 states generated, 102,389 distinct states found, 0 states left on queue.
+Checking 2 branches of temporal properties for the complete state space with 204778 total distinct states at (2026-11-19 22:08:44)
+Finished checking temporal properties in 08s at 2026-11-19 22:08:53
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 8.3E-10
+  based on the actual fingerprints:  val = 3.4E-10
+251357 states generated, 102389 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 32.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 7 and the 95th percentile is 3).
+Finished in 44s at (2026-11-19 22:08:53)
+tlc_test: TLC exited with status 0
+tlc_test: PASS: no error found
+...........main_inbox: queued for Main, but no drainer started: x; the next message or sweep starts one
+................................
+----------------------------------------------------------------------
+Ran 43 tests in 0.511s
+
+OK
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 23 and seed 485213469984764951 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/15/execroot/_main/_tmp/8367a7f64800531dcc812c6bb36361f7/tlc/main_inbox.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/15/execroot/_main/_tmp/8367a7f64800531dcc812c6bb36361f7/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/15/execroot/_main/_tmp/8367a7f64800531dcc812c6bb36361f7/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/15/execroot/_main/_tmp/8367a7f64800531dcc812c6bb36361f7/tmp/FiniteSets.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module main_inbox
+Starting... (2026-11-19 22:09:00)
+Implied-temporal checking--satisfiability problem has 6 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-19 22:09:02.
+Checking 6 branches of temporal properties for the current state space with 3654 total distinct states at (2026-11-19 22:09:05)
+Finished checking temporal properties in 00s at 2026-11-19 22:09:06
+Progress(8) at 2026-11-19 22:09:06: 1,098 states generated (1,098 s/min), 610 distinct states found (610 ds/min), 367 states left on queue.
+Checking 6 branches of temporal properties for the current state space with 442758 total distinct states at (2026-11-19 22:10:06)
+Finished checking temporal properties in 14s at 2026-11-19 22:10:20
+Progress(22) at 2026-11-19 22:10:20: 181,595 states generated (180,497 s/min), 73,794 distinct states found (73,184 ds/min), 5,776 states left on queue.
+Progress(32) at 2026-11-19 22:10:33: 218,949 states generated, 89,607 distinct states found, 0 states left on queue.
+Checking 6 branches of temporal properties for the complete state space with 537642 total distinct states at (2026-11-19 22:10:33)
+Finished checking temporal properties in 10s at 2026-11-19 22:10:43
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 6.3E-10
+  based on the actual fingerprints:  val = 5.1E-10
+218949 states generated, 89607 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 32.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 6 and the 95th percentile is 2).
+Finished in 01min 47s at (2026-11-19 22:10:44)
+tlc_test: TLC exited with status 0
+tlc_test: PASS: no error found
+...foreman_session: comply refusal rule-no-direct-test-run, turn continues
+.foreman_session: comply refusal rule-no-direct-test-run, turn continues
+......foreman_session: deferred: first; the messages stay queued until admission admits the turn
+foreman_session: deferred: again; the messages stay queued until admission admits the turn
+./home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py:534: ResourceWarning: unclosed file <_io.TextIOWrapper name=5 mode='w' encoding='utf-8'>
+  feed.stdin = Stdin()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.foreman_session: comply refusal rule-no-direct-test-run, turn continues
+....foreman_session: code: e958c9b3e4bd 12 /home/russ/Sources/dircachefs/lanes/lane-13/.review/tmp/tmp7xbyp0jg/tmpfgwmqysc/tools/agents/foreman_session.py
+...foreman_session: code: e3b0c44298fc 12 /home/russ/Sources/dircachefs/lanes/lane-13/.review/tmp/tmpzuojveje/foreman_session.py
+.........foreman_session: code: e3b0c44298fc 12 /home/russ/Sources/dircachefs/lanes/lane-13/.review/tmp/tmp6rwedpo3/foreman_session.py
+.....................foreman_session: deferred: first; the messages stay queued until admission admits the turn
+foreman_session: deferred: second; the messages stay queued until admission admits the turn
+............................./home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session.py:708: ResourceWarning: unclosed file <_io.TextIOWrapper name=6 mode='w' encoding='utf-8'>
+  return self._deliver()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+....foreman_session: ack of a streamed batch failed: disk
+..../home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py:614: ResourceWarning: unclosed file <_io.TextIOWrapper name=6 mode='w' encoding='utf-8'>
+  feed.stdin = None
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.foreman_session: a turn failed while a wakeup is held: stdin stays open, the CLI is not ended
+...............................................
+----------------------------------------------------------------------
+Ran 134 tests in 47.178s
+
+OK
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 56 and seed 256106034269064977 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/19/execroot/_main/_tmp/ab63b73758bb86f821621e80c5165838/tlc/main_inbox.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/19/execroot/_main/_tmp/ab63b73758bb86f821621e80c5165838/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/19/execroot/_main/_tmp/ab63b73758bb86f821621e80c5165838/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/19/execroot/_main/_tmp/ab63b73758bb86f821621e80c5165838/tmp/FiniteSets.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module main_inbox
+Starting... (2026-11-19 22:11:34)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-19 22:11:35.
+Error: Invariant NoLoss is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ fails = 0
+/\ batch = <<>>
+/\ lock = FALSE
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ inbox = <<>>
+/\ owed = 0
+/\ dpc = "off"
+/\ count = [a |-> 0, b |-> 0]
+/\ delivered = <<>>
+
+State 2: <Queue line 67, col 5 to line 71, col 61 of module main_inbox>
+/\ fails = 0
+/\ batch = <<>>
+/\ lock = FALSE
+/\ spc = [a |-> "kick", b |-> "idle"]
+/\ inbox = <<<<"a", 1>>>>
+/\ owed = 0
+/\ dpc = "off"
+/\ count = [a |-> 1, b |-> 0]
+/\ delivered = <<>>
+
+State 3: <Kick line 78, col 5 to line 83, col 64 of module main_inbox>
+/\ fails = 0
+/\ batch = <<>>
+/\ lock = TRUE
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ inbox = <<<<"a", 1>>>>
+/\ owed = 0
+/\ dpc = "list"
+/\ count = [a |-> 1, b |-> 0]
+/\ delivered = <<>>
+
+State 4: <List line 99, col 5 to line 102, col 68 of module main_inbox>
+/\ fails = 0
+/\ batch = <<<<"a", 1>>>>
+/\ lock = TRUE
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ inbox = <<<<"a", 1>>>>
+/\ owed = 0
+/\ dpc = "sending"
+/\ count = [a |-> 1, b |-> 0]
+/\ delivered = <<>>
+
+State 5: <Fail line 113, col 5 to line 117, col 49 of module main_inbox>
+/\ fails = 1
+/\ batch = <<<<"a", 1>>>>
+/\ lock = FALSE
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ inbox = <<>>
+/\ owed = 1
+/\ dpc = "off"
+/\ count = [a |-> 1, b |-> 0]
+/\ delivered = <<>>
+
+45 states generated, 37 distinct states found, 24 states left on queue.
+The depth of the complete state graph search is 5.
+The average outdegree of the complete state graph is 3 (minimum is 2, the maximum 4 and the 95th percentile is 4).
+Finished in 01s at (2026-11-19 22:11:35)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant NoLoss is violated
+.......................
+----------------------------------------------------------------------
+Ran 23 tests in 0.616s
+
+OK
+
+Executed 11 out of 11 tests: 11 tests pass.
