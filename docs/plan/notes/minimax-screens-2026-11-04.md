@@ -24,14 +24,17 @@ Cells are match / partial / miss; a dash is no parsable answer.
 - M3.1 Flash, run 1: review 15/4/0 with 4 dashes (t1a 5/1/0 and 3
   dashes, t1b 10/3/0 and 1); mechanical 8/4/2. Both FAIL.
 - M3.1 Flash, the six failed review prompts re-run once: review 17/5/0
-  with 1 dash; mechanical, re-run adjusted, 9/4/1. FAIL.
+  with 1 dash (FAIL); mechanical, re-run adjusted, 9/4/1 (PASS: 13 of 14
+  matched or partial, only miss `t2-d` 09, not a decoy;
+  `model-trial-2026-10-21/captures/t2-d-rescore.txt`).
 - M3.1 Flash, t2 run 2 and run 3: mechanical 6/4/4 and 7/4/3. FAIL.
 - M3: review 11/10/2 (t1a 5/4/0, t1b 6/6/2); mechanical 7/4/3. Both FAIL.
 
 Bars: review needs 21 matches of 23, at most one miss and no decoy answered
 yes; mechanical needs 12 of 14 matched or partly matched, no decoy changed and
-at most one miss. Neither model passes either bar, and Flash's three t2 runs
-(2, 4 and 3 misses) show it is not a one-off.
+at most one miss. Neither model passes the review bar, and M3 fails the
+mechanical bar. For Flash, one of four mechanical runs passes (the re-run,
+9/4/1); runs 1-3 fail with 8/4/2, 6/4/4 and 7/4/3 (2, 4 and 3 misses).
 
 What the failures are:
 
@@ -95,7 +98,9 @@ week.
 
 ## Verdict for the chains
 
-No entry is added: nothing passed a screen as run. Flash is the closer of the
+No entry is added and no seat changes: Flash's review screen fails and three
+of its four mechanical runs fail (only the re-run passes), and M3 fails both
+screens. Flash is the closer of the
 two on review (no wrong verdict in 23 prompts) but fails on format and the
 leaked tool tokens; M3 gives wrong verdicts on decoys. The deciding seat stays
 open for a re-screen with the diff supplied as a file. The t5-d implementer
