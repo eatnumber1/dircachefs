@@ -488,8 +488,8 @@ Pending russ's decision.
 
 Settled by the no-linking ruling (russ, 2026-11-01: "GPL code is fine as
 long as we don't link against it ... If you use GPL software, add a test that
-fails if our code links against it"): the three below are test-only, never
-linked into a shipped binary and never distributed, and
+fails if our code links against it"): the three below are test-only and never
+linked into a shipped binary, and
 `//tools:gpl_link_test` fails if any of them ever becomes a link input.
 
 - **`ltp/fsx.c`** has no licence grant. It is built from the fetched archive

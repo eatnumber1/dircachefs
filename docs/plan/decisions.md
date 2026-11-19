@@ -131,7 +131,8 @@ and amendments 1-20) are in `history.md`. "russ" is the maintainer.
 - Pinned everything: LLVM toolchain, kernel, QEMU, busybox, Debian image,
   pandoc. Bazel downloads, builds and includes every third-party
   dependency (BCR first, else `http_archive` with sha256 and our rules);
-  third-party source is not checked in unless unavoidable.
+  third-party source is not checked in unless unavoidable (test-only
+  code may be: `docs/rules/licenses/test-only-code.md`).
   `third_party/<name>/` holds only overlays, rules, patches and config.
   The Debian image comes from `rules_distroless` and a snapshot lock file
   instead of mmdebstrap; the kernel and QEMU are Bazel-built, replacing
