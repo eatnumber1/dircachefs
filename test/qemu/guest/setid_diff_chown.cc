@@ -9,11 +9,10 @@ namespace {
 // The chown family's divergences, a longer pattern before the shorter one it
 // nests in: Judge judges a case by the first row whose pattern matches its
 // name, so the shorter would otherwise swallow the longer one's names. Every
-// row pins the exact answers of the red run that found it, so a changed
-// divergence fails as well as a vanished one. docs/design.md, "Caller
-// credentials", "Setuid and setgid on writes" describes them; none is an
-// approval of a price: each is a finding under its row id (F1045 to F1048,
-// docs/plan/followups/).
+// row pins the exact answers of the divergence, so a changed one fails as
+// well as a vanished one. docs/design.md, "Caller credentials", "Setuid and
+// setgid on writes" describes them; none is an approval of a price: each is
+// a finding under its row id (F1045 to F1048, docs/plan/followups/).
 constexpr Divergence kChownDivergences[] = {
     {.pattern = "4666-root-chown-cap-heldwrite-chmodheld*",
      .native = "ok 0:2000 666 -",
@@ -247,10 +246,10 @@ constexpr Divergence kChownDivergences[] = {
                "chown with EPERM",
      .approval = "finding, F1045"},
     // F1046: fuse_setattr drops the kill bits' mode change before
-    // setattr_prepare's owner check (fs/fuse/dir.c:2340-2341, in fuse_setattr
-    // at :2326; Linux v7.3-rc7); notify_change makes ATTR_KILL_* into
-    // ATTR_MODE (fs/attr.c:499-513); fuse_do_setattr sends the SETATTR
-    // (fs/fuse/dir.c:2167).
+    // setattr_prepare's owner check (fs/fuse/dir.c, Linux v7.3-rc7);
+    // notify_change makes ATTR_KILL_* into ATTR_MODE (fs/attr.c:499-513);
+    // fuse_do_setattr sends the SETATTR with fuse_simple_request
+    // (fs/fuse/dir.c).
     {.pattern = "2666-other-chown-cap*",
      .native = "EPERM 0:2000 2666 "
                "security.capability=0000000200200000000000000000000000000000",

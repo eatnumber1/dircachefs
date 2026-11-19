@@ -1286,8 +1286,8 @@ recovery protocol, concurrency, and the test strategy.
   by someone who does not own it succeeds and clears the bits, where the
   backing filesystem refuses it with `EPERM`, and root's clears setgid
   from a file without group execute in a group root is not in, where the
-  backing filesystem keeps it; if that file also has file capabilities
-  (`security.capability`), root's (or another `CAP_FSETID` holder's)
+  backing filesystem keeps it; if a setuid or setgid file open for
+  writing has file capabilities (`security.capability`), root's
   `chown(path, -1, -1)` keeps the setuid or setgid bit where the backing
   filesystem clears it: this one is the unsafe direction, and dcfs leaves
   it for the kernel fix (FUSE forwarding the kill bits). Without a

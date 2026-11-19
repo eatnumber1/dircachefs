@@ -1734,17 +1734,16 @@ kernel sends with it:
   `EPERM`; root's clears setgid without group execute in a group root is
   not in, where the native filesystem keeps it (root's `CAP_FSETID`), and
   matches it otherwise (setuid goes either way). If the file carries
-  `security.capability`, root's or another `CAP_FSETID` holder's keeps
-  the setuid or setgid bit where the native filesystem clears it, the
-  unsafe direction, which dcfs leaves for the kernel fix, FUSE forwarding
-  the kill bits, the motivation for that patch (russ's ruling,
-  2026-11-18; row 4 of `docs/plan/notes/kernel-patches.md`): the chown has
-  the kernel remove the capability first, a REMOVEXATTR
-  (`chown_common`'s `ATTR_KILL_PRIV`, fs/open.c:816-818 (Linux v7.3-rc7)),
-  so dcfs cannot tell it from that holder's write, whose bits stay
-  (`credentials.sh`'s `setuid-root-capchownheld`, native 0:666, mount
-  0:4666); the same after root removed the capability itself
-  (`removexattr(2)`, which takes `CAP_SETFCAP`) right before. The holder
+  `security.capability`, root's keeps the setuid or setgid bit where the
+  native filesystem clears it. This is the unsafe direction, and dcfs
+  leaves it for the kernel fix, FUSE forwarding the kill bits, which it
+  motivates (russ's ruling, 2026-11-18; row 4 of
+  `docs/plan/notes/kernel-patches.md`). The chown has the kernel remove
+  the capability first, a REMOVEXATTR (`chown_common`'s `ATTR_KILL_PRIV`,
+  fs/open.c:816-818 (Linux v7.3-rc7)), so dcfs cannot tell it from root's
+  write, whose bits stay (`credentials.sh`'s `setuid-root-capchownheld`,
+  native 0:666, mount 0:4666); the same after root removed the capability
+  itself (`removexattr(2)`, which takes `CAP_SETFCAP`) right before. Root
   could set setuid with a chmod anyway; what it does not get is the
   native chown's removal. With no writable open it is the caller's chown,
   but under `FUSE_CAP_HANDLE_KILLPRIV_V2` a non-owner's of a setuid or

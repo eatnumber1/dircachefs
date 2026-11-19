@@ -446,8 +446,8 @@ absl::Status SetFileCapability(std::string_view path) {
 }
 
 // The cells credentials.sh's case table pinned, by every axis of a case,
-// with the check name each logs (the shell's name stays: the plan and the
-// docs cite it, and a rename would lose the trail); file_uid is nullopt
+// with the check name each logs (the shell's name, which the plan and the
+// docs cite); file_uid is nullopt
 // except where a pinned cell's file belongs to someone other than its
 // caller's default. The table now holds every operation the registry runs.
 struct PortedCase {
@@ -602,7 +602,7 @@ constexpr PortedCase kPorted[] = {
      SetupKind::kPlain, std::nullopt, "sgid2b-setuid-root-capwrite"},
     {CallerKind::kOther, OpKind::kWrite, 04666, HeldKind::kNone, true,
      SetupKind::kPlain, std::nullopt, "sgid2b-setuid-other-capwrite"},
-    // credentials.sh's capability block, before the port: a write removes
+    // credentials.sh's capability block: a write removes
     // security.capability from anyone's file, checked for a non-owner's write
     // of a plain 0666 one, root's of the same and root's of a 04666 one. The
     // block wrote each file once more after its final chmod and then set the
@@ -1177,7 +1177,7 @@ TEST(SetidDiffTest, EveryOperationMatchesTheBackingNativelyAndThroughTheMount) {
     SCOPED_TRACE(c.base);
     // The files of both cache kinds are made now, so the cache holds the
     // cold ones when the caches drop, as credentials.sh's table loops made
-    // name.cold beside name before any check, before the port.
+    // name.cold beside name before any check.
     ASSERT_THAT(MakeCaseFile(c, NativeSides(c).op_path, CaseFileUid(c)),
                 IsOk());
     ASSERT_THAT(MakeCaseFile(c, MountSides(c).op_path, CaseFileUid(c)), IsOk());
