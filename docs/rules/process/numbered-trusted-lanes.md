@@ -28,16 +28,16 @@ approved). No count per foreman bounds them: russ ended the cap that
 `parallelism-and-budget.md` set (2026-11-06), and that file says what bounds
 the lanes now.
 
-The trusted lanes are 1 to 200 as of 2026-11-18. russ made lanes 35 to 200 that
-day (russ, 2026-11-18: "I created lanes 35-200") with `~/bin/dcfs-new-lane`, a
-script only russ runs, which clones each lane from the main checkout, sets its
-trust, and refuses inside a Claude Code session. That account of the script,
-and the reading of russ's words as trusting the lanes in person, are Main's
-(row F1105). Before that, russ trusted lanes 27 to 34 (russ, 2026-11-18, asked
-by Main "Did you trust lanes 27 to 34?": "Yes") and all lanes through 26 (russ,
-2026-11-06: "I think the issue was that you set up new lanes that I hadn't told
-Claude Code to trust yet. I just told it to trust all lands through lane 26.",
-meaning lanes, and "I think Claude's trust is based on the location of the .git
+The trusted lanes are 1 to 200 as of 2026-11-18. In Main's reading (row
+F1105), russ made lanes 35 to 200 that day (russ, 2026-11-18: "I created lanes
+35-200") with `~/bin/dcfs-new-lane`, a script only russ runs, which clones
+each lane from the main checkout, sets its trust, and refuses inside a Claude
+Code session, so making them was trusting them in person. Before that, russ
+trusted lanes 27 to 34 (russ, 2026-11-18, asked by Main "Did you trust lanes
+27 to 34?": "Yes") and all lanes through 26 on 2026-11-06 (russ, 2026-11-06:
+"I think the issue was that you set up new lanes that I hadn't told Claude
+Code to trust yet. I just told it to trust all lands through lane 26.", meaning
+lanes, and "I think Claude's trust is based on the location of the .git
 directory.").
 
 The record of that trust is Claude Code's three per-lane flags in
