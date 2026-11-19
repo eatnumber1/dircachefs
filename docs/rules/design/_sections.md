@@ -1001,7 +1001,7 @@ the known bugs `listing_merge_unguarded`, `listing_merge_unstamped` and
   removed from the directory after the `opendir` (`readdir(3p)`), and on
   the backing filesystem itself a listing of several `getdents64` calls may
   see such a change between them: Linux holds the directory's lock shared
-  for one call only (`fs/readdir.c:iterate_dir`, Linux v6.18).
+  for one call only (`fs/readdir.c:85`, `iterate_dir`, Linux v6.18).
 - **Offsets across calls.** A listing runs over several `READDIR` calls on
   one handle, each from the offset the last returned, and must give each
   entry the handle's listing holds exactly once, whether a call found the
@@ -1017,7 +1017,7 @@ the known bugs `listing_merge_unguarded`, `listing_merge_unstamped` and
   the `opendir` or `rewinddir` is then not seen, which POSIX allows
   (`readdir(3p)`). An entry with no inode row goes into a `READDIRPLUS`
   reply with node id 0, which the kernel lists and does not link
-  (`fs/fuse/readdir.c:fuse_direntplus_link`, Linux v6.18); a later lookup
+  (`fs/fuse/readdir.c:150`, `fuse_direntplus_link`, Linux v6.18); a later lookup
   resolves it. The cost: each open handle holds its whole listing in memory
   until it is released, and its first call reads every row, not only the
   rows one reply can hold. The model's readdir is one reply, so the

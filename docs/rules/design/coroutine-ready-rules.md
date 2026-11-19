@@ -104,5 +104,5 @@ is a cache hit, nothing suspends between the attempts, so an overlapping
 mutation still in flight makes every attempt fail at once (`EAGAIN`,
 which `rename(2)` and `unlink(2)` callers do not expect). The coroutine
 design needs "wait until the overlapping mutation ends" in both places
-(a listing waits for no mutation to end). The status macros embed `return` and will
-need `co_return` variants.
+(a listing waits for no mutation to end). The status macros embed
+`return` and will need `co_return` variants.
