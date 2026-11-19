@@ -204,8 +204,9 @@ Mechanized: none yet. Lamport's lane-lease row, F1135 (not yet filed), is to
 make the claim a lease a tool takes and checks; in this rule's reading that is
 the mechanized form of F193's claims record, which this rule keeps by hand
 until then. F87's refusal of a lane a live run is using stays its own check: a
-run that took no lease is visible only to a check of the lane's live
-processes, the one F87 asks foreman to make as `tools/agents/sweeps.py` does.
+run that took no lease is seen only by the check F87 asks foreman to make, of
+the agents the dashboard records on the lane and of the lane's live processes,
+as `lane_busy` in `tools/agents/sweeps.py` does.
 2. **Dispatch.** The subagent's prompt contains: the worktree path and
    branch; the commit-subject prefix (the plan step, `N.M:`; never a
    review-finding label: eight `N4:` commits reached main on 2026-10-08
