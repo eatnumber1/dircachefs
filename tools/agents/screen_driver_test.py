@@ -810,7 +810,8 @@ class ArgsTest(unittest.TestCase):
     def test_relative_paths_are_made_absolute(self):
         # bazel run starts the binary in its runfiles tree, not the
         # caller's directory, so a relative path must be resolved first.
-        args = screen_driver.parse_args(self.BASE, {}, cwd="/work")
+        args = screen_driver.parse_args(self.BASE, {"HOME": "/work"},
+                                        cwd="/work")
         self.assertEqual((args.repo, args.corpus, args.narrow_map,
                           args.runs, args.trees),
                          ("/work/r", "/work/c", "/work/c/narrow/map.tsv",
@@ -818,7 +819,9 @@ class ArgsTest(unittest.TestCase):
 
     def test_bazel_runs_from_the_callers_directory(self):
         args = screen_driver.parse_args(
-            self.BASE, {"BUILD_WORKING_DIRECTORY": "/caller"}, cwd="/rf")
+            self.BASE,
+            {"BUILD_WORKING_DIRECTORY": "/caller", "HOME": "/caller"},
+            cwd="/rf")
         self.assertEqual(args.corpus, "/caller/c")
 
     def test_a_chain_needs_keys(self):
@@ -826,7 +829,8 @@ class ArgsTest(unittest.TestCase):
             screen_driver.parse_args(self.BASE + ["--chain"], {}, cwd="/w")
         self.assertEqual(raised.exception.code, 2)
         args = screen_driver.parse_args(
-            self.BASE + ["--chain", "--keys", "k.tsv"], {}, cwd="/w")
+            self.BASE + ["--chain", "--keys", "k.tsv"], {"HOME": "/w"},
+            cwd="/w")
         self.assertEqual(args.keys, "/w/k.tsv")
 
     def test_a_resume_reads_the_chains_start(self):
@@ -834,7 +838,8 @@ class ArgsTest(unittest.TestCase):
         # directory, its own arguments after the state file.
         with tempfile.TemporaryDirectory() as d:
             state = os.path.join(d, "t1.chain.json")
-            env = {"BUILD_WORKING_DIRECTORY": "/caller", "PATH": "/bin"}
+            env = {"BUILD_WORKING_DIRECTORY": "/caller", "PATH": "/bin",
+                   "HOME": "/caller"}
             screen_driver.start_chain(state, self.BASE, "/rf", env)
             argv, environ, cwd = screen_driver.load_chain(state)
             args = screen_driver.parse_args(argv, environ, cwd=cwd)
@@ -871,6 +876,62 @@ class ArgsTest(unittest.TestCase):
             with self.assertRaises(SystemExit) as raised:
                 screen_driver.parse_args(argv, {}, cwd=work)
         self.assertEqual(raised.exception.code, 2)
+
+    def assert_trees_refused(self, trees, home):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            with self.assertRaises(SystemExit) as raised:
+                screen_driver.parse_args(self.BASE[:-1] + [trees],
+                                         {"HOME": home}, cwd="/home/user")
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("--trees must lie below HOME", err.getvalue())
+
+    def test_trees_outside_home_are_refused(self):
+        for trees in ("/var/tmp/trees", "/home/user-other/trees",
+                      "/home/user", "/home/user/../trees"):
+            with self.subTest(trees=trees):
+                self.assert_trees_refused(trees, "/home/user")
+
+    def test_trees_linked_outside_home_are_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = os.path.join(d, "home")
+            outside = os.path.join(d, "outside")
+            os.makedirs(home)
+            os.makedirs(outside)
+            os.symlink(outside, os.path.join(home, "link"))
+            self.assert_trees_refused(os.path.join(home, "link", "trees"), home)
+
+    def test_trees_inside_home_are_accepted(self):
+        args = screen_driver.parse_args(
+            self.BASE, {"HOME": "/home/user"}, cwd="/home/user")
+        self.assertEqual(args.trees, "/home/user/trees")
+
+    def test_default_trees_are_inside_home(self):
+        args = screen_driver.parse_args(
+            self.BASE[:-2], {"HOME": "/home/user"}, cwd="/work")
+        self.assertEqual(args.trees, "/home/user/.cache/dcfs/screen-trees")
+
+    def test_a_linked_home_is_resolved_before_comparing(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = os.path.join(d, "home")
+            os.makedirs(home)
+            link = os.path.join(d, "link")
+            os.symlink(home, link)
+            args = screen_driver.parse_args(
+                self.BASE[:-1] + [os.path.join(home, "trees")],
+                {"HOME": link}, cwd=home)
+            self.assertEqual(args.trees, os.path.join(home, "trees"))
+
+    def test_home_must_be_set_to_an_absolute_nonroot_directory(self):
+        for env in ({}, {"HOME": ""}, {"HOME": "relative"}, {"HOME": "/"}):
+            with self.subTest(env=env):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    with self.assertRaises(SystemExit) as raised:
+                        screen_driver.parse_args(self.BASE, env, cwd="/work")
+                self.assertEqual(raised.exception.code, 2)
+                self.assertIn("HOME must be an absolute nonroot directory",
+                              err.getvalue())
 
     def test_a_max_entry_needs_its_ceiling_reader(self):
         with self.assertRaises(SystemExit) as raised:
@@ -1803,7 +1864,8 @@ class ChainGuardsTest(unittest.TestCase):
               "print('daily  100.0% used  resets 2026-11-11T00:00:00Z')\n")
         args = screen_driver.parse_args(
             ArgsTest.BASE[:0] + [self.ENTRY] + ArgsTest.BASE[1:]
-            + (["--chain", "--keys", "k"] if chain else []), {}, cwd=d.name)
+            + (["--chain", "--keys", "k"] if chain else []),
+            {"HOME": d.name}, cwd=d.name)
         return [g("s01") for g in screen_driver.production_guards(
             self.ENTRY, d.name, d.name, args)]
 
@@ -1817,7 +1879,7 @@ class ChainGuardsTest(unittest.TestCase):
         # screens (Main msg 871).
         args = screen_driver.parse_args(
             [self.NVIDIA] + ArgsTest.BASE[1:] + ["--chain", "--keys", "k"],
-            {}, cwd=".")
+            {"HOME": os.getcwd()}, cwd=".")
         self.assertEqual(screen_driver.production_guards(
             self.NVIDIA, ".", ".", args), [])
 
