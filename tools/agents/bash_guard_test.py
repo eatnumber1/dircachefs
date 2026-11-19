@@ -55,7 +55,10 @@ def write_proc(root, pid, comm, cwd, ppid=4200, sid=None, cmdline=None,
     with open(os.path.join(directory, "cmdline"), "wb") as f:
         f.write((cmdline or comm).replace(" ", "\0").encode() + b"\0")
     if cwd is not None:
-        os.symlink(cwd, os.path.join(directory, "cwd"))
+        link = os.path.join(directory, "cwd")
+        if os.path.islink(link):
+            os.unlink(link)
+        os.symlink(cwd, link)
     if environ is not None:
         with open(os.path.join(directory, "environ"), "wb") as f:
             f.write(b"".join(b"%s=%s\0" % (k.encode(), v.encode())
@@ -502,6 +505,17 @@ class KillOwnerTest(unittest.TestCase):
                    ppid=1, sid=431)  # no environ file: unreadable
         self.refused("kill 430")
         self.refused("kill 431")
+
+    def test_the_launcher_settles_it_without_the_cwd_of_any_ancestor(self):
+        # Dijkstra, 2026-11-19: the guard refused his own gate wedge, "cannot
+        # tell whose process it is", for the unreadable cwd of an ancestor
+        # (/proc/2219/cwd: Permission denied). The recorded launcher is the
+        # answer, so no cwd is read.
+        self.as_coordinator()
+        write_proc(self.root, 450, "python3", None, ppid=451, sid=450,
+                   environ={"DCFS_DISPATCHER_STATE": self.STATE})
+        write_proc(self.root, 451, "bash", None, ppid=1, sid=451)
+        self.allowed("kill 450")
 
     def test_a_caller_with_no_launcher_owns_no_run_by_it(self):
         write_proc(self.root, CALLER_HOOK, "python3", LANE, ppid=CALLER_CLI,
