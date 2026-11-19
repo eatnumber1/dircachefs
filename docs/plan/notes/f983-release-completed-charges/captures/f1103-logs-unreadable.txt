@@ -1,0 +1,14 @@
+# F1103 worker (lane-171, claude backend sandbox), 2026-11-19 about 06:05Z:
+# the logs the brief named, as this worker sees them
+$ ls -la /home/russ/.cache/dcfs/
+total 212
+drwx------ 3 russ russ     80 Nov 18 21:35 .
+drwx------ 9 russ russ    180 Nov 18 21:33 ..
+-rw-rw-r-- 1 russ russ      0 Nov 18 21:35 claude-usage.lock
+drwxrwxr-x 5 russ russ 212992 Nov 18 21:14 foreman-prompts
+$ ls /home/russ/.cache/dcfs/*.turns.jsonl
+ls: cannot access '/home/russ/.cache/dcfs/*.turns.jsonl': No such file or directory
+$ ls /home/russ/.cache/dcfs/foreman-runs
+ls: cannot access '/home/russ/.cache/dcfs/foreman-runs': No such file or directory
+$ find /home/russ/Sources/dircachefs/lanes/lane-171 -name worker.jsonl -o -name "*.turns.jsonl"
+(no output)

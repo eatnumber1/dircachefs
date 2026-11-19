@@ -1,0 +1,114 @@
+# The scripts that wrote f1103-claude-week-readings.tsv, f1103-claude-week-turns.tsv
+# (python3 -I f1103_export.py CAPTURES) and f1103-derived.txt
+# (python3 -I f1103_derive.py CAPTURES > f1103-derived.txt), run 2026-11-19 about 06:10Z.
+
+## f1103_export.py
+# Exports the raw rows F1103's captures are derived from.
+# Run: python3 -I .review/tmp/f1103_export.py CAPTURES_DIR
+import json
+import sys
+
+out = sys.argv[1]
+DASH = "/home/russ/.cache/dcfs-dashboard/"
+history = json.load(open(DASH + "pools_history.json"))
+with open(out + "/f1103-claude-week-readings.tsv", "w") as f:
+    f.write("# Claude week rows of ~/.cache/dcfs-dashboard/pools_history.json"
+            " whose resets is 2026-11-20 (the window), in file order;"
+            " exported 2026-11-19 by .review/tmp/f1103_export.py"
+            " (text in f1103-derivation.txt)\n")
+    f.write("when\tused_pct\tresets\n")
+    for r in history:
+        if (r.get("pool") == "Claude week"
+                and str(r.get("resets", "")).startswith("2026-11-20")):
+            f.write("%s\t%r\t%s\n" % (r["when"], r["used_pct"], r["resets"]))
+costs = json.load(open(DASH + "cost_measurements.json"))
+with open(out + "/f1103-claude-week-turns.tsv", "w") as f:
+    f.write("# Claude week turn/cold samples of"
+            " ~/.cache/dcfs-dashboard/cost_measurements.json;"
+            " observed_at is the turn's end, source names its start\n")
+    claude = [x for x in costs["samples"] if x.get("pool") == "Claude week"
+              and x.get("job_kind") == "turn/cold"]
+    tails = {x["source"].split("; ", 1)[1] for x in claude}
+    assert len(tails) == 1, tails
+    f.write("# source's rate, every sample: %s\n" % tails.pop())
+    f.write("observed_at\tpoints\tservice_seconds\tsource\n")
+    # The source's tail, the rate every sample was priced at, is printed
+    # once above; each row keeps the turn's session and start.
+    for x in claude:
+        f.write("%s\t%.6g\t%.1f\t%s\n" % (x["observed_at"], x["points"],
+                                          x.get("service_seconds") or 0,
+                                          x["source"].split(";")[0]))
+
+## f1103_derive.py
+# Derives F1103's figures from the two exported TSVs.
+# Run: python3 -I .review/tmp/f1103_derive.py CAPTURES_DIR
+import datetime
+import statistics
+import sys
+
+
+def t(s):
+    return datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def rows(path):
+    lines = [l.rstrip("\n").split("\t") for l in open(path)
+             if not l.startswith("#")]
+    return [dict(zip(lines[0], l)) for l in lines[1:]]
+
+
+d = sys.argv[1]
+readings = sorted(rows(d + "/f1103-claude-week-readings.tsv"),
+                  key=lambda r: t(r["when"]))
+for r in readings:
+    r["v"] = float(r["used_pct"])
+print("== readings ==")
+print("readings:", len(readings), readings[0]["when"], "to",
+      readings[-1]["when"])
+print("non-integer readings:", sum(1 for r in readings if r["v"] != int(r["v"])))
+gaps = sorted((t(b["when"]) - t(a["when"])).total_seconds()
+              for a, b in zip(readings, readings[1:]))
+print("gap seconds: median %.0f, p90 %.0f, max %.0f"
+      % (statistics.median(gaps), gaps[int(len(gaps) * .9)], gaps[-1]))
+print("falls in the window:", sum(1 for a, b in zip(readings, readings[1:])
+                                  if b["v"] < a["v"]))
+day = [r for r in readings if t(r["when"]) >= t("2026-11-18T05:00:00Z")]
+hours = (t(day[-1]["when"]) - t(day[0]["when"])).total_seconds() / 3600
+steps = [(a, b) for a, b in zip(day, day[1:]) if b["v"] != a["v"]]
+rises = sum(1 for a, b in steps if b["v"] > a["v"])
+net = day[-1]["v"] - day[0]["v"]
+print("last day: %g -> %g over %.1f h: %.2f points an hour"
+      % (day[0]["v"], day[-1]["v"], hours, net / hours))
+print("last day steps: %d (%d rises, %d falls), net %g; minutes per step"
+      " %.1f, per net rise %.1f" % (len(steps), rises, len(steps) - rises,
+                                     net, hours * 60 / len(steps),
+                                     hours * 60 / net))
+for a, b in steps:
+    print("  ", a["when"], b["when"], a["used_pct"], b["used_pct"])
+
+turns = rows(d + "/f1103-claude-week-turns.tsv")
+p = sorted(float(x["points"]) for x in turns)
+print("== turns ==")
+print("Claude week turn/cold samples:", len(p))
+for q in (0.5, 0.9, 0.99):
+    print("p%d points: %.4f" % (q * 100, p[int(len(p) * q)]))
+print("max points: %.4f" % p[-1])
+big = [x for x in turns if float(x["points"]) >= 1]
+print("turns of one point or more:", len(big))
+print("each: points, service seconds, end, the readings around the end"
+      " (last before, first after) and the steps within an hour after it")
+for x in sorted(big, key=lambda x: t(x["observed_at"])):
+    end = t(x["observed_at"])
+    before = [r for r in readings if t(r["when"]) <= end]
+    after = [r for r in readings if t(r["when"]) > end]
+    hour = [r for r in after if t(r["when"]) <= end + datetime.timedelta(hours=1)]
+    seen = before[-1:] + hour
+    rose = ["%s %s->%s" % (b["when"], a["used_pct"], b["used_pct"])
+            for a, b in zip(seen, seen[1:]) if b["v"] != a["v"]]
+    print("  %.3f %.0f %s | %s %s | %s %s | %s" % (
+        float(x["points"]), float(x["service_seconds"]), x["observed_at"],
+        before[-1]["when"] if before else "-",
+        before[-1]["used_pct"] if before else "-",
+        after[0]["when"] if after else "-",
+        after[0]["used_pct"] if after else "-",
+        "; ".join(rose) or "no step"))
