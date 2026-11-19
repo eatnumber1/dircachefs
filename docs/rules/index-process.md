@@ -32,11 +32,11 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/merge-procedure.md),
   [process](/docs/rules/process/merge-through-merge-lane.md)
 - A direct commit to main is still made on a branch in the lane of the agent
-  doing the work, and only its merge (a fast-forward, git merge --ff-only)
-  reaches the main checkout, which is never left dirty (Main, message 704, under
-  lane clones; russ's permission, 2026-11-18: "they have my permission to skip
-  all our normal tooling and commit directly to main").
-  [process](/docs/rules/process/main-checkout-never-dirty.md)
+  doing the work, and only its merge reaches the main checkout, which is never
+  left dirty (Main, message 704, under lane clones; russ's permission,
+  2026-11-18: "they have my permission to skip all our normal tooling and commit
+  directly to main"); that merge is a fast-forward, git merge --ff-only (row
+  F1117). [process](/docs/rules/process/main-checkout-never-dirty.md)
 - A red test on main blocks every merge that can change that test's outcome —
   its affected tests by Bazel rdeps, or a change to a global build input
   (.bazelrc, MODULE.bazel, toolchains, .github/ CI config) — while other merges
