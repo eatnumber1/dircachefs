@@ -216,6 +216,11 @@ the guide. A rule a check enforces is in
 - [Builtin Commands vs. External
   Commands](/docs/rules/google/shell-builtin-commands-vs-external-commands.md)
 
+## Obligations if a dcfs binary is shipped
+
+- [Test-only code of any licence may be checked
+  in](/docs/rules/licenses/test-only-code.md)
+
 ## A second reviewer
 
 - [A second reviewer of another
