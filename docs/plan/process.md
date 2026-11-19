@@ -58,8 +58,8 @@ process (its waves and file ownership table) is in `history.md`.
    separate `git clone` of `~/Sources/dircachefs` (its `origin` is that
    local path, so fetching never touches the network), with its own refs:
    an agent's git mistakes cannot touch `main` or the other lanes, except
-   `lane-19`, which `numbered-trusted-lanes.md` rules is a worktree of the
-   main checkout. For a new step the orchestrator runs, in the lane:
+   the one ruled exception in `numbered-trusted-lanes.md`. For a new step
+   the orchestrator runs, in the lane:
    `git fetch origin && git checkout -B step-N.M origin/main`.
    Reusing the lane keeps its Bazel output directory and server, so a step
    rebuilds only what changed; all checkouts share the disk cache (`.bazelrc`)
@@ -133,11 +133,11 @@ approved). No count per foreman bounds them: russ ended the cap that
 the lanes now.
 
 The trusted lanes are 1 to 200 as of 2026-11-18 (russ, 2026-11-18: "I created
-lanes 35-200"; that making them is trust in person is Main's reading, row
-F1105). russ made lanes 35 to 200 with `~/bin/dcfs-new-lane`, a script
-only russ runs, which clones each lane from the main checkout and sets its
-trust; it refuses inside a Claude Code session. Before that, russ trusted lanes
-27 to 34 (russ, 2026-11-18, asked by Main "Did you trust lanes 27 to 34?":
+lanes 35-200"; Main reads making them as trusting them in person, row F1105).
+russ made lanes 35 to 200 with `~/bin/dcfs-new-lane`, a script only russ runs,
+which clones each lane from the main checkout and sets its trust; it refuses
+inside a Claude Code session. Before that, russ trusted lanes 27 to 34
+(russ, 2026-11-18, asked by Main "Did you trust lanes 27 to 34?":
 "Yes") and all lanes through 26 on 2026-11-06 (russ, 2026-11-06: "I think the
 issue was that you set up new lanes that I hadn't told Claude Code to trust
 yet. I just told it to trust all lands through lane 26.", meaning lanes, and "I
@@ -204,7 +204,7 @@ Mechanized: none yet. Lamport's lane-lease row, F1135 (not yet filed), is to
 make the claim a lease a tool takes and checks; in this rule's reading that is
 the mechanized form of F193's claims record, which this rule keeps by hand
 until then. F87's refusal of a lane a live run is using stays its own check: a
-run that never took a lease shows only to a process check.
+run that took no lease is visible only to the process check.
 2. **Dispatch.** The subagent's prompt contains: the worktree path and
    branch; the commit-subject prefix (the plan step, `N.M:`; never a
    review-finding label: eight `N4:` commits reached main on 2026-10-08
