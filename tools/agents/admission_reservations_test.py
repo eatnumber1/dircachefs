@@ -1292,6 +1292,17 @@ class MeasuredCoverageTest(unittest.TestCase):
         ledger.reconcile(NOW + datetime.timedelta(seconds=120), self.evidence())
         self.assertEqual(ledger.reserved("measured"), 2)
 
+    def test_a_later_repeated_completion_moves_the_recorded_end_later(self):
+        # Why foreman_session.drain_held completes a turn once (Main 666): a
+        # second completion at a live CLI's exit would hold the charge
+        # its lag past that exit, not past the turn's result.
+        ledger = self.ledger()
+        ledger.complete("turn", NOW)
+        ledger.complete("turn", NOW + datetime.timedelta(seconds=60))
+        self.reading(ledger, 119)
+        ledger.reconcile(NOW + datetime.timedelta(seconds=120), self.evidence())
+        self.assertEqual(ledger.reserved("measured"), 2)
+
 
 class MeasurementTest(unittest.TestCase):
     """The producer of cost measurements: a pool's points per cached read,
