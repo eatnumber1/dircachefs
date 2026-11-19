@@ -1289,7 +1289,12 @@ recovery protocol, concurrency, and the test strategy.
   backing filesystem keeps it; if that file also has file capabilities
   (`security.capability`), root's (or another `CAP_FSETID` holder's)
   `chown(path, -1, -1)` keeps setuid where the backing filesystem clears
-  it. Without a writable open, a non-owner's `chown(path, -1, -1)` of a
+  it: this one is the unsafe direction, and dcfs leaves it for the kernel
+  fix (FUSE forwarding the kill bits, row 4 of
+  `docs/plan/notes/kernel-patches.md`), on russ's ruling of 2026-11-18:
+  "For the unsafe setuid/setgid flag case, document it as motivation for
+  the kernel fix, but we'll leave doing anything about it for the kernel
+  fix." Without a writable open, a non-owner's `chown(path, -1, -1)` of a
   setuid or setgid file with file capabilities removes the capabilities
   and then fails with `EPERM`; the backing filesystem fails it before it
   touches them. A chown decides setgid as if the caller lacked

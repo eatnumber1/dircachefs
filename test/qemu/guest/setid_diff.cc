@@ -609,8 +609,9 @@ constexpr PortedCase kPorted[] = {
     // capability, so these cells do (kWriteBeforeCapability). For the first
     // two that write leaves S_NOSEC on the inode, which setting the
     // capability must clear; the 04666 file is never marked (the
-    // inode_has_no_xattr citation at SetupKind::kWriteBeforeCapability), and
-    // takes the write because the block did.
+    // inode_has_no_xattr citation in setid_diff.h,
+    // SetupKind::kWriteBeforeCapability), and takes the write because the
+    // block did.
     {CallerKind::kOther, OpKind::kWrite, kNoSetidMode, HeldKind::kNone, true,
      SetupKind::kWriteBeforeCapability, std::nullopt, "cap-other-write"},
     {CallerKind::kRoot, OpKind::kWrite, kNoSetidMode, HeldKind::kNone, true,
