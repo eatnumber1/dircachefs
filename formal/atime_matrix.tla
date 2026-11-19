@@ -29,8 +29,7 @@ EXTENDS Integers, TLC
 
 CONSTANTS
     \* The design. Each is a model constant for a design choice, not a dcfs
-    \* setting: dcfs is knobless, and may only decide from what it observes
-    \* (the mount's options).
+    \* setting (docs/rules/design/knobless.md).
     \*
     \* Who writes the backing's atime. "kernel": the kernel stamps it on a
     \* passthrough read (today's code). "dcfs": dcfs opens its backing
