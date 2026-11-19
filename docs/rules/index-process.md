@@ -147,6 +147,12 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/review-scope-of-a-row.md)
 - Stop and report on any permission denial (russ, 2026-10-05).
   [process](/docs/rules/process/stop-on-denial.md)
+- Before removing, routing around, widening or working around a restriction,
+  find the mechanism that refused, the rule file it enforces and the incident
+  behind it, and say so first; a refusal's source is traced, never assumed from
+  its wording (russ, 2026-11-18: "a reminder to apply chesterton's fence"; the
+  form is Main's, message 641).
+  [process](/docs/rules/process/chesterton-fence.md)
 - Never push, open pull requests, publish or send anything outside the
   repository (russ, 2026-10-05); confirm destructive actions first.
   [process](/docs/rules/process/never-push.md),
