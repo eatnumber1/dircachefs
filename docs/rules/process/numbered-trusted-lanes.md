@@ -28,30 +28,34 @@ approved). No count per foreman bounds them: russ ended the cap that
 `parallelism-and-budget.md` set (2026-11-06), and that file says what bounds
 the lanes now.
 
-The trusted lanes are 1 to 200 as of 2026-11-18 (russ, 2026-11-18: "I created
-lanes 35-200"; Main reads that as russ trusting them in person, row F1105). In
-Main's reading (row F1105), russ made lanes 35 to 200 with
-`~/bin/dcfs-new-lane`, a script only russ runs, which clones each lane from the
-main checkout and sets its trust; it refuses inside a Claude Code session.
-Before that, russ trusted lanes 27 to 34 (russ, 2026-11-18, asked by Main "Did
-you trust lanes 27 to 34?": "Yes") and all lanes through 26 on 2026-11-06
-(russ, 2026-11-06: "I think the issue was that you set up new lanes that I
-hadn't told Claude Code to trust yet. I just told it to trust all lands through
-lane 26.", meaning lanes, and "I think Claude's trust is based on the location
-of the .git directory."). The record is Claude Code's three per-lane flags in
+The trusted lanes are 1 to 200 as of 2026-11-18. russ made lanes 35 to 200 that
+day (russ, 2026-11-18: "I created lanes 35-200") with `~/bin/dcfs-new-lane`, a
+script only russ runs, which clones each lane from the main checkout, sets its
+trust, and refuses inside a Claude Code session. That account of the script,
+and the reading of russ's words as trusting the lanes in person, are Main's
+(row F1105). Before that, russ trusted lanes 27 to 34 (russ, 2026-11-18, asked
+by Main "Did you trust lanes 27 to 34?": "Yes") and all lanes through 26 (russ,
+2026-11-06: "I think the issue was that you set up new lanes that I hadn't told
+Claude Code to trust yet. I just told it to trust all lands through lane 26.",
+meaning lanes, and "I think Claude's trust is based on the location of the .git
+directory.").
+
+The record of that trust is Claude Code's three per-lane flags in
 `~/.claude.json`: `hasTrustDialogAccepted` (the folder trust dialog), and
 `hasClaudeMdExternalIncludesApproved` and
 `hasClaudeMdExternalIncludesWarningShown` (the approval of `CLAUDE.md`'s
 imports from outside the directory). Main checked on 2026-11-18, after russ
-re-applied the flags, that lanes 1 to 200 all carry all three (Main's message
-to the rules foreman that day; row F1105 records the result). `lane-19` is the
-one ruled exception to the clones (Main's ruling in the same message, row
+re-applied the flags, that lanes 1 to 200 all carry all three (row F1105).
+
+`lane-19` is the one ruled exception to the clones (Main, 2026-11-18, row
 F1105): it is a git worktree of the main checkout, not a clone, so it shares
 the main checkout's refs and a git mistake there can move `main`. Main gave no
-reason with the ruling, and this file does not record one. A new lane waits
-until russ has trusted it in person; nothing an agent runs automates that
-trust (`no-trust-gate-bypass.md`). Which coordinator holds a lane is its
-claim ([lane claims](/docs/rules/process/lane-claims.md)).
+reason with the ruling, and this file does not record one.
+
+A new lane waits until russ has trusted it in person; nothing an agent runs
+automates that trust (`no-trust-gate-bypass.md`). A lane's holder is the
+coordinator whose claim is open
+([lane claims](/docs/rules/process/lane-claims.md)).
 
 Why: foremen had made a fresh worktree per step, each with a cold Bazel output
 base, which gave cold builds and three inode emergencies (Main's account,
