@@ -5,6 +5,7 @@ docs/plan/efforts/README.md."""
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -12,6 +13,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import foreman_session
 import tell
+import wake_orchestrator
 
 README = """# Efforts and backlogs
 
@@ -45,17 +47,24 @@ class TellTest(unittest.TestCase):
                     "open(%r, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
                     % self.log)
         self.state = os.path.join(temp.name, "state")
-        # Stands for wake_orchestrator.py: records its argument and which
-        # of the foreman's routing variables it was started with.
+        # Stands for Main's drainer (wake_orchestrator.py --drain-fd): records
+        # its arguments and which of the foreman's routing variables it was
+        # started with, then blocks on a FIFO until the test releases it, a
+        # send that has not ended.
         self.wake_log = os.path.join(temp.name, "wake.log")
+        self.fifo = os.path.join(temp.name, "release")
+        os.mkfifo(self.fifo)
         self.wake_script = os.path.join(temp.name, "fake_wake.py")
         with open(self.wake_script, "w", encoding="utf-8") as f:
             f.write("import json, os, sys\n"
                     "open(%r, 'a').write(json.dumps([sys.argv[1:], [k for k in"
                     " ('DCFS_DISPATCHER', 'DCFS_DISPATCHER_STATE', 'KEEP') if"
                     " k in os.environ]]) + '\\n')\n"
-                    "sys.exit(int(os.environ.get('WAKE_EXIT', '0')))\n"
-                    % self.wake_log)
+                    "open(%r).read()\n" % (self.wake_log, self.fifo))
+        # The drainers tell started: real children, released and reaped at
+        # the end of each test.
+        self.drainers = []
+        self.addCleanup(self.release_drainers)
 
     def tell(self, *argv):
         out, err = io.StringIO(), io.StringIO()
@@ -65,16 +74,46 @@ class TellTest(unittest.TestCase):
             out, err)
         return code, out.getvalue(), err.getvalue()
 
-    def tell_main(self, environ, *argv):
+    def popen(self, argv, **kwargs):
+        """subprocess.Popen, recording each drainer and how it was started.
+        A wait on it with a bound is a TypeError: no `timeout`."""
+        child = subprocess.Popen(argv, **kwargs)
+        self.drainers.append((child, kwargs))
+        return child
+
+    def release_drainers(self):
+        for child, _ in self.drainers:
+            if child.poll() is None:
+                # Opening the FIFO to write waits for the drainer to open it
+                # to read; closing it ends that read.
+                with open(self.fifo, "w"):
+                    pass
+            child.wait()
+
+    def tell_main(self, environ, *argv, popen=None):
         out, err = io.StringIO(), io.StringIO()
         code = tell.main(
             ["--efforts", self.efforts, "--state-dir", self.state,
              "--session-cmd", "%s %s" % (sys.executable, self.script),
              "--wake-cmd", "%s %s" % (sys.executable, self.wake_script),
-             *argv], out, err, environ)
+             *argv], out, err, environ, popen=popen or self.popen)
         return code, out.getvalue(), err.getvalue()
 
+    def queued(self):
+        """The texts of Main's inbox, in order (main.inbox/ in the state
+        directory, beside the wake log)."""
+        inbox = os.path.join(self.state, "main.inbox")
+        if not os.path.isdir(inbox):
+            return []
+        texts = []
+        for name in sorted(os.listdir(inbox)):
+            with open(os.path.join(inbox, name), encoding="utf-8") as f:
+                texts.append(f.read())
+        return texts
+
     def wake_calls(self):
+        """What each drainer recorded, once all are released."""
+        self.release_drainers()
         if not os.path.exists(self.wake_log):
             return []
         with open(self.wake_log, encoding="utf-8") as f:
@@ -175,10 +214,12 @@ class TellTest(unittest.TestCase):
         self.assertIn("SendMessage", err)
         self.assertEqual(self.calls(), [])
 
-    # F972 (Main 516, 531): "Main" is no foreman and has no session file; its
-    # inbox is wake_orchestrator.py's switch route. A foreman's own turn has
-    # DCFS_DISPATCHER set to the foreman's session, so the route is chosen by
-    # taking the foreman's variables out of the environment.
+    # F972 (Main 516, 531, 657): "Main" is no foreman and has no session
+    # file; the message is queued in Main's inbox and tell returns, and a
+    # drainer, started if none holds the lock, sends it through
+    # wake_orchestrator.py's switch route. A foreman's own turn has
+    # DCFS_DISPATCHER set to the foreman's session, so the drainer starts
+    # without the foreman's variables.
     FOREMAN = {"DCFS_DISPATCHER": "claude abc opus", "KEEP": "1",
                "DCFS_DISPATCHER_STATE": "/x/foreman-20.session.json"}
 
@@ -187,8 +228,27 @@ class TellTest(unittest.TestCase):
 
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.calls(), [])
-        self.assertEqual(self.wake_calls(), [
-            [["Erlang (foreman-20) to Main: ready"], ["KEEP"]]])
+        self.assertEqual(self.queued(),
+                         ["Erlang (foreman-20) to Main: ready"])
+        (argv, environ), = self.wake_calls()
+        self.assertEqual(argv[0], "--drain-fd")
+        self.assertEqual(argv[2:], ["--log", os.path.join(
+            self.state, os.path.basename(wake_orchestrator.DEFAULT_LOG))])
+        self.assertEqual(environ, ["KEEP"])
+
+    def test_main_returns_queued_while_the_drainers_send_never_ends(self):
+        # Main 657, 658: tell waits on nothing, so it needs no bound. The
+        # drainer blocks until the test releases it, after tell returned.
+        code, _, err = self.tell_main({}, "Main", "hi")
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.queued(), ["unknown to Main: hi"])
+        (child, kwargs), = self.drainers
+        self.assertIsNone(child.poll())
+        self.assertTrue(kwargs["start_new_session"])
+        for stream in ("stdin", "stdout", "stderr"):
+            self.assertEqual(kwargs[stream], subprocess.DEVNULL, stream)
+        self.assertNotIn("timeout", kwargs)
 
     def test_main_is_matched_in_any_case(self):
         self.assertEqual(self.tell_main({}, " mAIN", "hi")[0], 0)
@@ -199,36 +259,66 @@ class TellTest(unittest.TestCase):
                                 "/x/foreman-99.session.json"},
                         {"DCFS_DISPATCHER_STATE": "/x/other.json"}):
             self.assertEqual(self.tell_main(environ, "Main", "hi")[0], 0)
-        self.assertEqual([call[0] for call in self.wake_calls()],
-                         [["unknown to Main: hi"]] * 3)
+        self.assertEqual(self.queued(), ["unknown to Main: hi"] * 3)
+        # The first drainer still holds the lock: the others start none.
+        self.assertEqual(len(self.wake_calls()), 1)
 
-    def test_a_failed_delivery_says_the_message_was_kept(self):
-        code, _, err = self.tell_main(
-            {"WAKE_EXIT": str(tell.WAKE_KEPT_EXIT)}, "Main", "hi")
+    def test_a_message_that_cannot_be_queued_fails_the_tell(self):
+        with open(self.state, "w", encoding="utf-8"):
+            pass
 
-        self.assertEqual(code, tell.WAKE_KEPT_EXIT)
-        self.assertIn("was kept", err)
-        self.assertIn("next", err)
-
-    def test_a_failure_before_the_message_is_kept_does_not_say_kept(self):
-        code, _, err = self.tell_main({"WAKE_EXIT": "1"}, "Main", "hi")
+        code, _, err = self.tell_main({}, "Main", "hi")
 
         self.assertEqual(code, 1)
-        self.assertNotIn("was kept", err)
-        self.assertIn("may not have been kept", err)
         self.assertIn("turn text", err)
+        self.assertEqual(self.drainers, [])
+
+    def test_a_drainer_that_cannot_start_leaves_the_message_queued(self):
+        def fails(argv, **kwargs):
+            raise OSError("no python")
+
+        code, _, err = self.tell_main({}, "Main", "hi", popen=fails)
+
+        self.assertEqual(code, 0)
+        self.assertIn("no drainer started", err)
+        self.assertEqual(self.queued(), ["unknown to Main: hi"])
+
+    def test_main_without_a_message_is_a_sweep(self):
+        # Nothing waits: no drainer.
+        self.assertEqual(self.tell_main({}, "Main")[0], 0)
+        self.assertEqual(self.drainers, [])
+
+        def fails(argv, **kwargs):
+            raise OSError("no python")
+
+        self.tell_main({}, "Main", "hi", popen=fails)
+        # A message waits and no drainer holds the lock: the sweep starts
+        # one, and queues nothing.
+        self.assertEqual(self.tell_main({}, "Main")[0], 0)
+        self.assertEqual(len(self.drainers), 1)
+        self.assertEqual(self.queued(), ["unknown to Main: hi"])
+
+    def test_a_foreman_still_needs_a_message(self):
+        code, _, err = self.tell("Hopper")
+
+        self.assertEqual(code, 2)
+        self.assertEqual(self.calls(), [])
+
+    def test_mains_inbox_is_beside_the_wake_log(self):
+        self.assertEqual(os.path.expanduser(tell.DEFAULT_STATE_DIR),
+                         os.path.dirname(os.path.expanduser(
+                             wake_orchestrator.DEFAULT_LOG)))
 
     def test_the_sender_may_be_named_for_a_caller_that_is_no_foreman(self):
         self.assertEqual(
             self.tell_main({}, "--from", "deferred sweep", "Main", "idle")[0],
             0)
-        self.assertEqual(self.wake_calls()[0][0],
-                         ["deferred sweep to Main: idle"])
+        self.assertEqual(self.queued(), ["deferred sweep to Main: idle"])
 
     def test_main_needs_no_roster(self):
         os.unlink(self.efforts)
         self.assertEqual(self.tell_main({}, "Main", "hi")[0], 0)
-        self.assertEqual(self.wake_calls()[0][0], ["unknown to Main: hi"])
+        self.assertEqual(self.queued(), ["unknown to Main: hi"])
 
     def test_an_unreadable_table_is_no_answer(self):
         os.unlink(self.efforts)

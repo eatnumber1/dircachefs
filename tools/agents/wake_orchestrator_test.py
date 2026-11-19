@@ -5,9 +5,11 @@ opencode runs.
 """
 
 import contextlib
+import fcntl
 import io
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -20,16 +22,28 @@ class FakeRunner:
 
     def __init__(self, returncode=0, output=""):
         self.calls = []
-        self.timeouts = []
         self.returncode = returncode
         self.output = output
 
-    # The bound has no default: a call site that drops its bound is a
-    # TypeError here, so each route's bound is pinned where it is made.
-    def __call__(self, argv, stdin, timeout):
+    # No `timeout` parameter: a send with a bound is a TypeError here
+    # (Main 657, 658: no wait, no bound).
+    def __call__(self, argv, stdin):
         self.calls.append((argv, stdin))
-        self.timeouts.append(timeout)
         return self.returncode, self.output
+
+
+class FakePopen:
+    """Stands for subprocess.Popen: records each start and starts nothing,
+    or raises `error`."""
+
+    def __init__(self, error=None):
+        self.starts = []
+        self.error = error
+
+    def __call__(self, argv, **kwargs):
+        self.starts.append((argv, kwargs))
+        if self.error:
+            raise self.error
 
 
 class WakeTest(unittest.TestCase):
@@ -47,7 +61,7 @@ class WakeTest(unittest.TestCase):
 
     def wake(self, runner, message="hello"):
         return wake_orchestrator.wake(
-            message, self.switch, self.log, runner, lambda: "T0").error
+            message, self.switch, self.log, runner, lambda: "T0")
 
     def log_text(self):
         with open(self.log) as f:
@@ -122,17 +136,16 @@ class WakeTest(unittest.TestCase):
                 self.assertIsNotNone(self.wake(runner))
                 self.assertEqual(runner.calls, [])
 
-    def test_main_exits_nonzero_and_prints_error(self):
+    def test_a_malformed_switch_fails_the_drain_and_keeps_the_message(self):
+        # The call queued the message; the drainer meets the switch file.
         self.write_switch("bogus")
         env = {"DCFS_ORCHESTRATOR_FILE": self.switch}
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err):
-            rc = wake_orchestrator.main(
-                ["msg"], env, FakeRunner(), self.log)
-        # The message is kept before the switch is read.
-        self.assertEqual(rc, wake_orchestrator.KEPT_EXIT)
-        self.assertIn("wake_orchestrator:", err.getvalue())
-        self.assertIn("malformed switch file", err.getvalue())
+        self.assertEqual(self.queue(["msg"], env), 0)
+        runner = FakeRunner()
+        self.assertFalse(self.drain(runner))
+        self.assertEqual(runner.calls, [])
+        self.assertIn("malformed switch file", self.log_text())
+        self.assertEqual(self.queued(), ["msg"])
 
     def test_main_usage(self):
         err = io.StringIO()
@@ -183,12 +196,223 @@ class WakeTest(unittest.TestCase):
         self.write_switch("opencode s1")
         env = {"DCFS_ORCHESTRATOR_FILE": self.switch}
         self.assertEqual(
-            wake_orchestrator.main(["m"], env, FakeRunner(), self.log), 0)
+            wake_orchestrator.main(["m"], env, FakeRunner(), self.log,
+                                   popen=FakePopen()), 0)
+
+    # F972 (Main 657, 658): the switch route is Main's inbox. A call queues
+    # the message in main.inbox/ beside the log and returns; a detached
+    # drainer, started only when none holds main.lock, does the sending
+    # (formal/main_inbox.tla). The files are named here, not imported, so
+    # that these tests fail on code without the inbox, not at import.
+    def inbox_dir(self):
+        return os.path.join(os.path.dirname(self.log), "main.inbox")
+
+    def queued(self):
+        """The texts of Main's inbox, in the order of their names."""
+        try:
+            names = sorted(os.listdir(self.inbox_dir()))
+        except FileNotFoundError:
+            return []
+        texts = []
+        for name in names:
+            with open(os.path.join(self.inbox_dir(), name),
+                      encoding="utf-8") as f:
+                texts.append(f.read())
+        return texts
+
+    def queue(self, argv, env=None, popen=None):
+        return wake_orchestrator.main(
+            argv, env or {"DCFS_ORCHESTRATOR_FILE": self.switch},
+            FakeRunner(), self.log, popen=popen or FakePopen())
+
+    def take_lock(self):
+        """The drainer's lock, as a started drainer holds it."""
+        fd = os.open(os.path.join(os.path.dirname(self.log), "main.lock"),
+                     os.O_RDWR | os.O_CREAT, 0o600)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return fd
+
+    def lock_is_free(self):
+        fd = os.open(os.path.join(os.path.dirname(self.log), "main.lock"),
+                     os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            return False
+        finally:
+            os.close(fd)
+
+    def drain(self, runner):
+        return wake_orchestrator.drain(
+            self.take_lock(), self.switch, self.log, runner, lambda: "T0")
+
+    def test_main_queues_the_message_and_starts_a_drainer(self):
+        self.write_switch("claude-code Main")
+        env = {"DCFS_ORCHESTRATOR_FILE": self.switch,
+               "DCFS_DISPATCHER_STATE": "/x/foreman-20.session.json",
+               "KEEP": "1"}
+        runner, popen = FakeRunner(), FakePopen()
+        self.assertEqual(wake_orchestrator.main(
+            ["m"], env, runner, self.log, popen=popen), 0)
+        # Nothing is sent by the call: it returns once the message is in.
+        self.assertEqual(runner.calls, [])
+        self.assertEqual(self.queued(), ["m"])
+        (argv, kwargs), = popen.starts
+        self.assertEqual(argv[-4:-2], ["--drain-fd", argv[-3]])
+        self.assertEqual(argv[-2:], ["--log", self.log])
+        self.assertTrue(argv[-3].isdigit())
+        self.assertEqual(kwargs["pass_fds"], (int(argv[-3]),))
+        self.assertTrue(kwargs["start_new_session"])
+        for stream in ("stdin", "stdout", "stderr"):
+            self.assertEqual(kwargs[stream], subprocess.DEVNULL, stream)
+        self.assertNotIn("timeout", kwargs)
+        self.assertEqual(kwargs["env"], {
+            "DCFS_ORCHESTRATOR_FILE": self.switch, "KEEP": "1"})
+        # The call closed its copy of the lock: the drainer alone holds it.
+        self.assertTrue(self.lock_is_free())
+
+    def test_a_message_queued_while_a_drainer_holds_the_lock_starts_none(
+            self):
+        os.makedirs(os.path.dirname(self.log))
+        lock = self.take_lock()
+        self.addCleanup(os.close, lock)
+        popen = FakePopen()
+        self.assertEqual(self.queue(["a"], popen=popen), 0)
+        self.assertEqual(self.queue(["b"], popen=popen), 0)
+        self.assertEqual(popen.starts, [])
+        self.assertEqual(self.queued(), ["a", "b"])
+
+    def test_a_drainer_that_cannot_start_leaves_the_message_queued(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = self.queue(["m"], popen=FakePopen(OSError("no python")))
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.queued(), ["m"])
+        self.assertIn("no drainer started", err.getvalue())
+        self.assertTrue(self.lock_is_free())
+
+    def test_a_message_that_cannot_be_queued_exits_1(self):
+        self.unwritable_log()
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(self.queue(["m"]), 1)
+        self.assertIn("not queued", err.getvalue())
+
+    def test_the_drainer_sends_the_batch_oldest_first_and_deletes_it(self):
+        self.write_switch("claude-code Main")
+        for text in ("A", "B"):
+            self.queue([text])
+        runner = FakeRunner(0, "WAKE-SENT\n")
+        self.assertTrue(self.drain(runner))
+        (_, stdin), = runner.calls
+        self.assertTrue(stdin.endswith("MESSAGE: A\nB"), stdin)
+        self.assertEqual(self.queued(), [])
+        self.assertTrue(self.lock_is_free())
+        self.assertIn("ok", self.log_text())
+
+    def test_a_failed_send_leaves_the_batch_and_ends_the_drain(self):
+        self.write_switch("claude-code Main")
+        for text in ("A", "B"):
+            self.queue([text])
+        runner = FakeRunner(1, "login expired")
+        self.assertFalse(self.drain(runner))
+        self.assertEqual(len(runner.calls), 1)
+        self.assertEqual(self.queued(), ["A", "B"])
+        self.assertTrue(self.lock_is_free())
+        self.assertIn("login expired", self.log_text())
+        # The next drainer, a sweep's, sends them first, in order.
+        runner = FakeRunner(0, "WAKE-SENT\n")
+        self.queue(["C"])
+        self.assertTrue(self.drain(runner))
+        self.assertTrue(runner.calls[0][1].endswith("MESSAGE: A\nB\nC"))
+
+    def test_a_message_queued_during_a_send_is_sent_by_the_same_drainer(
+            self):
+        self.write_switch("claude-code Main")
+        self.queue(["A"])
+        popen = FakePopen()
+        calls = []
+
+        def runner(argv, stdin):
+            calls.append(stdin)
+            if len(calls) == 1:
+                # A sender finds the lock held and starts no drainer.
+                self.queue(["B"], popen=popen)
+            return 0, "WAKE-SENT\n"
+
+        self.assertTrue(self.drain(runner))
+        self.assertEqual(popen.starts, [])
+        self.assertEqual([c.rsplit("MESSAGE: ", 1)[1] for c in calls],
+                         ["A", "B"])
+        self.assertEqual(self.queued(), [])
+
+    def test_the_drainer_lists_again_after_it_releases_the_lock(self):
+        # A message linked after the drainer's last (empty) listing, whose
+        # sender found the lock still held, is the drainer's: it relists
+        # after the release (the model's Relist; its bug noRelist).
+        self.write_switch("claude-code Main")
+        self.queue(["A"])
+        popen = FakePopen()
+        real = wake_orchestrator.inbox.listing
+        empty = []
+
+        def listing(paths, *args):
+            names = real(paths, *args)
+            if not names and not empty:
+                empty.append(True)
+                self.queue(["B"], popen=popen)
+            return names
+
+        runner = FakeRunner(0, "WAKE-SENT\n")
+        with mock.patch.object(wake_orchestrator.inbox, "listing", listing):
+            self.assertTrue(self.drain(runner))
+        self.assertEqual(popen.starts, [])
+        self.assertEqual(
+            [stdin.rsplit("MESSAGE: ", 1)[1] for _, stdin in runner.calls],
+            ["A", "B"])
+        self.assertEqual(self.queued(), [])
+        self.assertTrue(self.lock_is_free())
+
+    def test_main_drains_with_the_lock_it_was_given(self):
+        self.write_switch("opencode s1")
+        self.queue(["A"])
+        runner = FakeRunner()
+        rc = wake_orchestrator.main(
+            ["--drain-fd", str(self.take_lock()), "--log", self.log],
+            {"DCFS_ORCHESTRATOR_FILE": self.switch}, runner,
+            os.path.join(os.path.dirname(self.switch), "other.log"))
+        self.assertEqual(rc, 0)
+        self.assertEqual(runner.calls[0][0][-1], "A")
+        self.assertEqual(self.queued(), [])
+
+    def test_a_sweep_starts_a_drainer_only_for_messages_that_wait(self):
+        # tell.py Main without a message is the sweep; here, its queueing.
+        self.assertEqual(self.queue(["A"], popen=FakePopen(OSError("x"))),
+                         0)
+        popen = FakePopen()
+        self.assertIsNone(wake_orchestrator.main_inbox.send(
+            None, os.path.dirname(self.log), {}, ["drainer"], popen))
+        (argv, _), = popen.starts
+        self.assertEqual(argv[0], "drainer")
+        self.assertEqual(self.queued(), ["A"])
+        self.assertTrue(self.drain(FakeRunner()))
+        popen = FakePopen()
+        wake_orchestrator.main_inbox.send(
+            None, os.path.dirname(self.log), {}, ["drainer"], popen)
+        self.assertEqual(popen.starts, [])
+
+    def test_the_switch_route_keeps_no_pending_file(self):
+        # Main's inbox replaces pending/orchestrator.jsonl.
+        self.write_switch("claude-code Main")
+        self.queue(["A"])
+        self.assertFalse(self.drain(FakeRunner(1, "login expired")))
+        self.assertFalse(os.path.exists(self.pending))
 
     def wake_dispatched(self, runner, message, route):
         return wake_orchestrator.wake(
             message, self.switch, self.log, runner, lambda: "T0",
-            dispatcher=route, pending_dir=self.pending).error
+            dispatcher=route, pending_dir=self.pending)
 
     # A route whose session has a state file (foreman_session.py) is not
     # resumed by the wake: the notice is sent through foreman_session.py,
@@ -209,7 +433,7 @@ class WakeTest(unittest.TestCase):
         return wake_orchestrator.wake(
             message, self.switch, self.log, runner, lambda: "T0",
             dispatcher=route, pending_dir=self.pending,
-            session_dir=directory).error
+            session_dir=directory)
 
     def test_a_wake_of_a_foreman_session_is_sent_not_resumed(self):
         directory, state = self.sessions()
@@ -275,8 +499,7 @@ class WakeTest(unittest.TestCase):
                         "DCFS_DISPATCHER_STATE": "/nonexistent/s.json"},
                 runner, self.log)
 
-        # The notice is kept before the route is looked at.
-        self.assertEqual(rc, wake_orchestrator.KEPT_EXIT)
+        self.assertEqual(rc, 1)
         self.assertIn("DCFS_DISPATCHER_STATE", err.getvalue())
         self.assertEqual(runner.calls, [])
         self.assertTrue(os.listdir(self.pending))
@@ -348,106 +571,6 @@ class WakeTest(unittest.TestCase):
         self.assertIsNotNone(self.wake(FakeRunner(1, "login expired")))
         self.assertFalse(os.path.exists(self.pending))
 
-    # F972 (Main 516, 531; formal/main_inbox.tla): the switch route keeps a
-    # failed message like the dispatcher routes do, and `dropOnFail`, the
-    # bug that fails NoLoss, is what it did before: "three of your messages
-    # to Main were lost yesterday".
-    def wake_switched(self, runner, message, **kwargs):
-        return wake_orchestrator.wake(
-            message, self.switch, self.log, runner, lambda: "T0",
-            pending_dir=self.pending, **kwargs).error
-
-    def kept(self):
-        return [os.path.join(self.pending, name)
-                for name in sorted(os.listdir(self.pending))
-                if name.endswith(".jsonl")]
-
-    def test_a_failed_message_to_the_orchestrator_is_kept(self):
-        self.write_switch("claude-code Main")
-        error = self.wake_switched(FakeRunner(1, "login expired"), "A")
-        self.assertIn("1 notice(s) kept", error)
-        path, = self.kept()
-        self.assertEqual(wake_orchestrator.read_pending(path), ["A"])
-        self.assertIn("kept", self.log_text())
-
-    def test_kept_messages_go_first_in_order_with_the_next_one(self):
-        self.write_switch("claude-code Main")
-        for name in "AB":
-            self.wake_switched(FakeRunner(1, "login expired"), name)
-        runner = FakeRunner(0, "WAKE-SENT\n")
-        self.assertIsNone(self.wake_switched(runner, "C"))
-        (_, stdin), = runner.calls
-        self.assertTrue(stdin.endswith("MESSAGE: A\nB\nC"), stdin)
-        self.assertEqual(self.kept(), [])
-        # Cleared once: the next message goes alone.
-        runner = FakeRunner(0, "WAKE-SENT\n")
-        self.assertIsNone(self.wake_switched(runner, "D"))
-        self.assertTrue(runner.calls[0][1].endswith("MESSAGE: D"))
-
-    def test_a_message_the_switch_file_cannot_route_is_kept_too(self):
-        # No switch file (or a malformed one) is a failure like any other:
-        # the message waits for the next one.
-        self.assertIsNotNone(self.wake_switched(FakeRunner(), "A"))
-        self.write_switch("claude-code Main")
-        runner = FakeRunner(0, "WAKE-SENT\n")
-        self.assertIsNone(self.wake_switched(runner, "B"))
-        self.assertTrue(runner.calls[0][1].endswith("MESSAGE: A\nB"))
-
-    def test_kept_messages_for_main_are_not_a_foremans(self):
-        self.write_switch("claude-code Main")
-        self.wake_switched(FakeRunner(1, "login expired"), "for Main")
-        runner = FakeRunner(0, "")
-        self.assertIsNone(self.wake_dispatched(
-            runner, "run B finished", "opencode ses_owner"))
-        # The opencode route sends the text as the last argument and the
-        # claude route on stdin: check both, so neither can carry it.
-        argv, stdin = runner.calls[0]
-        self.assertNotIn("for Main", " ".join(argv) + stdin)
-        self.assertIn("run B finished", " ".join(argv) + stdin)
-        self.assertEqual(len(self.kept()), 1)
-
-    def test_main_keeps_what_the_orchestrator_switch_failed_to_send(self):
-        self.write_switch("claude-code Main")
-        env = {"DCFS_ORCHESTRATOR_FILE": self.switch}
-        self.assertEqual(wake_orchestrator.main(
-            ["m"], env, FakeRunner(1, "login expired"), self.log),
-            wake_orchestrator.KEPT_EXIT)
-        path, = self.kept()
-        self.assertEqual(wake_orchestrator.read_pending(path), ["m"])
-
-    # "Failed, kept" has an exit status of its own, so tell.py claims "kept"
-    # only when the message is on disk.
-    def test_the_kept_status_is_neither_failure_nor_usage(self):
-        self.assertNotIn(wake_orchestrator.KEPT_EXIT, (0, 1, 2))
-
-    def test_a_failure_before_the_message_is_on_disk_is_not_the_kept_status(
-            self):
-        self.write_switch("claude-code Main")
-        path = os.path.join(self.pending, "orchestrator.jsonl")
-        os.makedirs(self.pending)
-        with open(path, "w", encoding="utf-8") as f:
-            f.write('corrupt\n"B"\n')
-        env = {"DCFS_ORCHESTRATOR_FILE": self.switch}
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err):
-            rc = wake_orchestrator.main(
-                ["m"], env, FakeRunner(0, "WAKE-SENT\n"), self.log)
-        self.assertEqual(rc, 1)
-
-    def test_a_send_that_hangs_is_a_failed_send_that_keeps_the_batch(self):
-        self.write_switch("claude-code Main")
-
-        def hangs(argv, stdin, timeout):
-            return wake_orchestrator.run_process(
-                ["sleep", "60"], stdin, timeout)
-
-        error = self.wake_switched(hangs, "A", send_timeout=0.2)
-        self.assertIn("timed out", error)
-        self.assertIn("1 notice(s) kept", error)
-        runner = FakeRunner(0, "WAKE-SENT\n")
-        self.assertIsNone(self.wake_switched(runner, "B"))
-        self.assertTrue(runner.calls[0][1].endswith("MESSAGE: A\nB"))
-
     def test_truncated_pending_tail_does_not_block_delivery(self):
         route = "opencode ses_owner"
         self.wake_dispatched(FakeRunner(1, "quota"), "A finished", route)
@@ -502,40 +625,15 @@ class WakeTest(unittest.TestCase):
         self.assertNotIn("notice(s) kept", error)
         self.assertNotIn("notice(s) kept", self.log_text())
 
-    # Only the claude-code send is bounded: a haiku turn that only relays
-    # the message, of a measured length (tell.WAKE_TIMEOUT). An opencode or
-    # a resumed claude or agy route runs the coordinator's whole turn, of
-    # no known length.
-    def test_the_claude_code_send_alone_is_bounded(self):
-        for route, timeout in (("claude-code Main",
-                                wake_orchestrator.SEND_TIMEOUT),
-                               ("opencode ses_main", None)):
-            self.write_switch(route)
-            runner = FakeRunner(0, "WAKE-SENT\n")
-            self.wake(runner)
-            self.assertEqual(runner.timeouts, [timeout], route)
-
-    def test_a_resumed_coordinator_turn_is_not_bounded(self):
-        for route in ("claude ses_c opus", "agy conv_a gemini-3.8-flash"):
-            runner = FakeRunner(1, "")
-            self.wake_dispatched(runner, "m", route)
-            self.assertEqual(runner.timeouts, [None], route)
-
 
 class RealRunnerTest(unittest.TestCase):
 
     def test_run_passes_stdin_and_captures_output(self):
-        rc, out = wake_orchestrator.run_process(["cat"], "hi", None)
+        rc, out = wake_orchestrator.run_process(["cat"], "hi")
         self.assertEqual((rc, out), (0, "hi"))
 
-    def test_run_gives_up_on_a_child_that_outlives_the_timeout(self):
-        rc, out = wake_orchestrator.run_process(["sleep", "60"], "", 0.2)
-        # timeout(1)'s status for a command that timed out.
-        self.assertEqual(rc, 124)
-        self.assertIn("timed out", out)
-
     def test_run_missing_binary(self):
-        rc, out = wake_orchestrator.run_process(["/nonexistent/x"], "", None)
+        rc, out = wake_orchestrator.run_process(["/nonexistent/x"], "")
         self.assertNotEqual(rc, 0)
         self.assertIn("nonexistent", out)
 

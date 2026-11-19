@@ -2053,6 +2053,48 @@ class QuotaCommandTest(Fixture):
         (cmd,) = launched
         self.assertTrue(cmd[2].endswith("deferred_launch.py"), cmd)
 
+    # F972 (Main 657): a message that waits in Main's inbox (main.inbox/ in
+    # the state directory) is swept like a foreman's: tell.py Main without a
+    # message starts Main's drainer if none holds the lock. It is the retry
+    # of a batch whose send failed.
+    def test_sweep_deferred_sweeps_mains_inbox_when_a_message_waits(self):
+        inbox = os.path.join(self.env.state_dir, "main.inbox")
+        os.makedirs(inbox)
+        self.write(os.path.join(inbox, "%020d" % 1), "Erlang to Main: hi")
+        launched = []
+        self.env.launcher = lambda cmd, **kwargs: launched.append(cmd)
+
+        self.run_command("sweep-deferred")
+
+        (cmd,) = launched
+        self.assertTrue(cmd[2].endswith("tell.py"), cmd)
+        self.assertEqual(cmd[3:], ["--state-dir", self.env.state_dir, "Main"])
+
+    def test_under_a_unit_mains_sweep_runs_in_a_unit_of_its_own(self):
+        inbox = os.path.join(self.env.state_dir, "main.inbox")
+        os.makedirs(inbox)
+        self.write(os.path.join(inbox, "%020d" % 1), "hi")
+        self.under_a_unit()
+        launched = []
+        self.env.launcher = lambda cmd, **kwargs: (
+            launched.append(cmd), SystemdRun())[1]
+
+        self.run_command("sweep-deferred")
+
+        (cmd,) = launched
+        self.check_transient(cmd, "tell.py")
+
+    def test_a_stray_file_in_mains_inbox_is_no_message(self):
+        inbox = os.path.join(self.env.state_dir, "main.inbox")
+        os.makedirs(inbox)
+        self.write(os.path.join(inbox, "notes.txt"), "hi")
+        launched = []
+        self.env.launcher = lambda cmd, **kwargs: launched.append(cmd)
+
+        self.run_command("sweep-deferred")
+
+        self.assertEqual(launched, [])
+
     def test_sweep_deferred_with_no_deferred_launch_runs_no_sweep(self):
         launched = []
         self.env.launcher = lambda cmd, **kwargs: launched.append(cmd)

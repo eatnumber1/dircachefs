@@ -4,6 +4,7 @@
 import io
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -30,6 +31,23 @@ def fake_proc(root, pid, argv):
     os.makedirs(os.path.join(root, str(pid)))
     with open(os.path.join(root, str(pid), "cmdline"), "wb") as f:
         f.write(b"\0".join(a.encode() for a in argv) + b"\0")
+
+
+def blocked_child(directory):
+    """(argv, release): a command that blocks on a FIFO in `directory`
+    until `release()` is called (a notify command or a wake that never
+    ends while the sweep runs). Opening the FIFO to write waits for the
+    child to open it to read; closing it ends that read."""
+    fifo = os.path.join(directory, "release")
+    os.makedirs(directory, exist_ok=True)
+    os.mkfifo(fifo)
+    argv = [sys.executable, "-c",
+            "import sys; open(sys.argv[1]).read()", fifo]
+
+    def release():
+        with open(fifo, "w"):
+            pass
+    return argv, release
 
 
 class DeferredLaunchTest(unittest.TestCase):
@@ -358,19 +376,36 @@ class DeferredLaunchTest(unittest.TestCase):
         self.assertEqual(rec["env"], {"DCFS_DISPATCHER_STATE": "/s"})
 
     def test_tell_launcher_runs_the_notify_command_with_the_message(self):
-        calls = []
+        # Main 657: the notify command is started detached and not waited
+        # for, as start_again starts a run; its result was never read.
+        argv, release = blocked_child(self.dir)
+        started = []
 
-        # `timeout` is a required keyword, so a call that drops the bound
-        # is a TypeError here.
-        def runner(cmd, *, timeout, **kwargs):
-            calls.append((cmd, timeout))
+        def runner(cmd, **kwargs):
+            started.append((cmd, kwargs, subprocess.Popen(
+                cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL)))
+            return started[-1][2]
+
+        def reap():
+            for _, _, child in started:
+                if child.poll() is None:
+                    release()
+                child.wait()
+        self.addCleanup(reap)
 
         deferred_launch.tell_launcher(
-            {"notify": ["wake", "STATE"]}, "it ended", runner=runner)
+            {"notify": argv}, "it ended", runner=runner)
         deferred_launch.tell_launcher({"notify": []}, "nobody", runner=runner)
 
-        self.assertEqual(calls, [(["wake", "STATE", "it ended"],
-                                  deferred_launch.NOTIFY_TIMEOUT)])
+        (cmd, kwargs, child), = started
+        self.assertEqual(cmd, argv + ["it ended"])
+        self.assertNotIn("timeout", kwargs)
+        self.assertTrue(kwargs.get("start_new_session"))
+        for stream in ("stdin", "stdout", "stderr"):
+            self.assertEqual(kwargs.get(stream), subprocess.DEVNULL, stream)
+        # It returned while the command still runs.
+        self.assertIsNone(child.poll())
 
     def test_list_prints_each_record(self):
         ident = self.defer()
@@ -942,11 +977,11 @@ class IdlePoolTest(unittest.TestCase):
     def test_tell_main_runs_tell_for_the_sweep_and_reports_the_outcome(self):
         calls = []
 
-        # `timeout` is a required keyword, so a call that drops the bound
-        # is a TypeError here.
-        def runner(argv, *, timeout, **kwargs):
+        # Main 657: tell.py returns once the message is queued, so the
+        # sweep waits on it with no bound.
+        def runner(argv, **kwargs):
             calls.append(argv)
-            self.assertEqual(timeout, deferred_launch.NOTIFY_TIMEOUT)
+            self.assertNotIn("timeout", kwargs)
             return subprocess.CompletedProcess(argv, status[0])
 
         status = [0]
@@ -958,15 +993,35 @@ class IdlePoolTest(unittest.TestCase):
         self.assertEqual(argv[3:], ["--from", "deferred sweep", "Main",
                                     "pool X idle"])
 
-    def test_tell_main_is_false_when_tell_cannot_run_or_hangs(self):
-        # False on a timeout says only that the sweep stopped waiting: the
-        # wake tell.py started goes on and may still deliver the message
-        # that idle_pools also prints to stderr (at least once).
-        for error in (OSError("no python"),
-                      subprocess.TimeoutExpired("tell.py", 1)):
-            def runner(argv, error=error, *, timeout, **kwargs):
-                raise error
-            self.assertFalse(deferred_launch.tell_main("x", runner))
+    def test_tell_main_is_false_when_tell_cannot_run(self):
+        def runner(argv, **kwargs):
+            raise OSError("no python")
+        self.assertFalse(deferred_launch.tell_main("x", runner))
+
+    def test_tell_main_returns_queued_while_the_wake_never_ends(self):
+        # The real tell.py, with Main's inbox in a temporary directory and a
+        # drainer that blocks until the test releases it: the sweep's line
+        # is queued and tell_main returns while the send has not ended.
+        drainer, release = blocked_child(self.dir)
+        state = os.path.join(self.dir, "state")
+        given = []
+
+        def runner(argv, **kwargs):
+            given.append(kwargs)
+            if "timeout" in kwargs:
+                raise AssertionError("the sweep waits on tell.py with a "
+                                     "bound: %r" % (kwargs["timeout"],))
+            return subprocess.run(
+                argv + ["--state-dir", state, "--wake-cmd",
+                        shlex.join(drainer)], **kwargs)
+
+        self.assertTrue(deferred_launch.tell_main("pool X idle", runner))
+        # The drainer is still blocked: the release waits for its read end.
+        self.addCleanup(release)
+        inbox = os.path.join(state, "main.inbox")
+        (name,) = os.listdir(inbox)
+        with open(os.path.join(inbox, name), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "deferred sweep to Main: pool X idle")
 
     def timer_idle(self, jobs=(), to_main=None):
         """(status, out, err, told) of the timer's sweep with Yubaba in its
