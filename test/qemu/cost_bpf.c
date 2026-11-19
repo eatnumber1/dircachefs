@@ -54,7 +54,7 @@ INLINE struct CostConfig *config(void) {
   return lookup((void *)kCostMapConfig, &zero);
 }
 
-// Linux v6.18 include/uapi/asm-generic/errno-base.h: EEXIST (no libc here).
+// Linux v6.18 include/uapi/asm-generic/errno-base.h:21: EEXIST (no libc here).
 enum { kEexist = 17 };
 
 INLINE void add(struct CostKey *key, u64 bytes) {
