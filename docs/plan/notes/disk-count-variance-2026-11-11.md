@@ -772,14 +772,16 @@ and should be reported as diagnostic context, not pinned; the
 load-invariant signal to pin is the syscall-layer WAL read count, the
 database and WAL-index rows, and the 46 byte-identical WALFRAMES frame
 counts -- the syscall-layer per-file rows of dcfs's own files (database,
-WAL, -shm, backing files; not `/dev/fuse` or procfs, [as measured
-below](#the-vfs-write-keys-are-stable-the-read-keys-move-with-fuse-request-reads))
-plus the database and -shm bio rows (db 159744/39, shm 69632/17 in all sixteen runs), not the WAL bio
-row, which lost one 8192-byte bio in loaded-2 run 4. The loaded
-subsection above is what showed the bio-layer total is not pinnable:
-it reads the metadata-inclusive dcfs_read_bytes = 17936384 as
-17940480 or 17928192, so the pin must sit on the syscall-layer and
-file-attributed rows, not the bio-layer total.
+WAL, -shm, backing files; not `/dev/fuse` or procfs,
+[as measured below][vfs-meter])
+plus the database and -shm bio rows (db 159744/39, shm 69632/17 in all
+sixteen runs), not the WAL bio row, which lost one 8192-byte bio in
+loaded-2 run 4. The loaded subsection above is what showed the bio-layer
+total is not pinnable: it reads the metadata-inclusive dcfs_read_bytes =
+17936384 as 17940480 or 17928192, so the pin must sit on the
+syscall-layer and file-attributed rows, not the bio-layer total.
+
+[vfs-meter]: #the-vfs-write-keys-are-stable-the-read-keys-move-with-fuse-request-reads
 
 **Capture commits.** loaded-1 ran on 3d775ce7b on a clean tree; loaded-2
 ran on 3d775ce7b with the tree dirty only by the untracked loaded-1.log.
