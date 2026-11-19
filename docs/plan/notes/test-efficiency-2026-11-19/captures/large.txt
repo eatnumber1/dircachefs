@@ -1,0 +1,10 @@
+command: grep -n 'Starting\.\.\.\|Finished in' lane-7/bazel-testlogs/formal/large_test/test.log lane-3/bazel-testlogs/formal/large_test/test.log; grep -o 'testcase [^>]*time="[0-9]*"' lane-7/bazel-testlogs/formal/large_test/test.xml
+cwd: /home/russ/Sources/dircachefs/lanes
+exit: 0
+date: 2026-11-19T03:20:17-08:00
+---
+lane-7/bazel-testlogs/formal/large_test/test.log:36:Starting... (2026-11-18 15:22:17)
+lane-7/bazel-testlogs/formal/large_test/test.log:95:Finished in 45min 05s at (2026-11-18 16:07:21)
+lane-3/bazel-testlogs/formal/large_test/test.log:18:Starting... (2026-11-04 05:48:06)
+lane-3/bazel-testlogs/formal/large_test/test.log:54:Finished in 24min 00s at (2026-11-04 06:12:05)
+testcase name="formal/large_test.sh" status="run" duration="2706" time="2706"

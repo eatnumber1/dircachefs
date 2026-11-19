@@ -1,0 +1,7 @@
+command: grep -o 'testcase name="[^"]*" status="[a-z]*" duration="[0-9]*" time="[0-9]*"' lane-36/bazel-testlogs/formal/foreman_inbox_crash_test/test.xml; date -r lane-36/bazel-testlogs/formal/foreman_inbox_crash_test/test.xml -Iseconds
+cwd: /home/russ/Sources/dircachefs/lanes
+exit: 0
+date: 2026-11-19T05:37:40-08:00
+---
+testcase name="formal/foreman_inbox_crash_test.sh" status="run" duration="738" time="738"
+2026-11-19T03:13:48-08:00

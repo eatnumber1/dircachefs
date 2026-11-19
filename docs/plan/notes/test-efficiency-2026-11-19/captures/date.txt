@@ -1,0 +1,8 @@
+command: grep -n '"date"\|"tree"' e202178d2ee70f76860ca4631b29503120542bd2.json
+cwd: /home/russ/.cache/dcfs-dashboard/premerge
+exit: 0
+date: 2026-11-19T04:57:45-08:00
+---
+17:    "tree": "e202178d2ee70f76860ca4631b29503120542bd2",
+21:  "date": "2026-11-18T03:54:34Z",
+37:  "tree": "e202178d2ee70f76860ca4631b29503120542bd2"

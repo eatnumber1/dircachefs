@@ -1,0 +1,17 @@
+command: sed -n '9,20p' .review/land-presubmit.log | cut -c1-400
+cwd: /home/russ/Sources/dircachefs/lanes/lane-3
+exit: 0
+date: 2026-11-19T03:10:00-08:00
+---
+$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel test --config=presubmit //... --ui_event_filters=+info,+stdout,+stderr,+fail --test_output=errors
+INFO: Invocation ID: 94254a8a-219c-43f4-9aac-31517f1c8464
+INFO: Analyzed 3063 targets (11 packages loaded, 17856 targets configured, 36 aspect applications).
+INFO: Found 1249 targets and 1814 test targets...
+INFO: Elapsed time: 101.739s, Critical Path: 41.33s
+INFO: 1347 processes: 13268 action cache hit, 1250 disk cache hit, 635 internal, 19 linux-sandbox, 2 local.
+INFO: Build completed successfully, 1347 total actions
+
+Executed 13 out of 1814 tests: 1811 tests pass and 3 were skipped.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
+INFO: Build Event Protocol files produced successfully.
+bazel_gate: premerge record written: /home/russ/.cache/dcfs-dashboard/premerge/e202178d2ee70f76860ca4631b29503120542bd2.json (tree e202178d2ee7, 1776 listed, 1776 results (medium 0 executed 335 cached, small 13 executed 1428 cached))

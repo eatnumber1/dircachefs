@@ -1,0 +1,10 @@
+command: git log origin/main --since=2026-11-12T00:00:00-08:00 --grep='^Reviewed-By: ' --format='%H %cI' | awk '{n++; if(n==1)print "newest", $2; o=$2} END{print n, "commits with any Reviewed-By trailer; oldest", o}'; git log origin/main --since=2026-11-12T00:00:00-08:00 --grep='^Reviewed-By: claude-opus' --format='%H %cI' | awk '{n++; if(n==1)print "newest", $2; o=$2} END{print n, "commits with an Opus Reviewed-By trailer; oldest", o}'; date -Iseconds
+cwd: /home/russ/Sources/dircachefs/lanes/lane-3
+exit: 0
+date: 2026-11-19T05:26:30-08:00
+---
+newest 2026-11-18T17:20:34-08:00
+120 commits with any Reviewed-By trailer; oldest 2026-11-12T00:54:14-08:00
+newest 2026-11-18T17:20:34-08:00
+109 commits with an Opus Reviewed-By trailer; oldest 2026-11-12T00:54:14-08:00
+2026-11-19T05:26:30-08:00

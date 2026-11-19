@@ -1,0 +1,21 @@
+command: git show f1119-round1:docs/plan/notes/test-efficiency-2026-11-19.md | sed -n '/^```python$/,/^```$/p' | sed '1d;$d' | python3 -I - | head -16
+cwd: /home/russ/Sources/dircachefs/lanes/lane-36
+exit: 0
+date: 2026-11-19T05:30:13-08:00
+---
+3295 targets with test.xml (latest per target, across lanes)
+sum of latest wall seconds: 84062
+   2706 s  2026-11-18  lane-7 /formal/large_test
+   2073 s  2026-11-19  lane-7 /formal/nolock_test
+   1996 s  2026-11-18  lane-7 /formal/rename2_nolock_test
+   1993 s  2026-11-17  lane-1 /formal/atime_view_noview_w1_test
+   1720 s  2026-11-18  lane-7 /formal/rename2_test
+   1489 s  2026-11-18  lane-7 /formal/small_coverage_test
+    958 s  2026-11-18  lane-7 /formal/interrupt_nolock_test
+    939 s  2026-11-17  lane-1 /formal/atime_view_noview_w4_test
+    900 s  2026-11-19  lane-120 /formal/atime_held_h_p_c_lc_strictatime_lazy_ext4_opens_to_relatime_test FAIL
+    900 s  2026-11-19  lane-120 /formal/atime_held_h_p_c_lc_strictatime_ext4_opens_to_relatime_toggled_test FAIL
+    900 s  2026-11-18  lane-16 /formal/atime_held_h_a_c_lc_value_strictatime_ext4_opens_coveredback_test FAIL
+    900 s  2026-11-18  lane-16 /formal/atime_held_h_a_c_lc_future_strictatime_ext4_opens_coveredback_test FAIL
+    894 s  2026-11-17  lane-1 /formal/atime_view_onlyfsnap_w1_test
+    775 s  2026-11-17  lane-1 /formal/atime_view_fsnaprawseq_w1_test

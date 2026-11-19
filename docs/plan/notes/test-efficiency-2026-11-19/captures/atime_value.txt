@@ -1,0 +1,8 @@
+command: grep -n 'Progress(14)\|timed out' lane-16/bazel-testlogs/formal/atime_held_h_a_c_lc_value_strictatime_ext4_opens_coveredback_test/test.log | tail -2; grep -o 'duration="[0-9]*" time="[0-9]*"><error message="[^"]*"' lane-16/bazel-testlogs/formal/atime_held_h_a_c_lc_value_strictatime_ext4_opens_coveredback_test/test.xml
+cwd: /home/russ/Sources/dircachefs/lanes
+exit: 0
+date: 2026-11-19T03:09:52-08:00
+---
+39:Progress(14) at 2026-11-19 05:36:05: 8,024,191 states generated (329,672 s/min), 954,098 distinct states found (36,335 ds/min), 458,131 states left on queue.
+40:-- Test timed out at 2026-11-19 05:36:58 UTC --
+duration="900" time="900"><error message="exited with error code 142"

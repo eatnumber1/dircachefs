@@ -1,0 +1,9 @@
+command: git log -L'/^# Larger bounds. Timeout/,+6:formal/BUILD.bazel' -s --format='%h %cI %s' | cut -c1-110
+cwd: /home/russ/Sources/dircachefs/lanes/lane-3
+exit: 0
+date: 2026-11-19T05:26:36-08:00
+---
+e3be792f5 2026-10-08T11:12:28-07:00 12.7b: large_test's comment and README: ReplyObservable doubles its time (
+60f08134d 2026-10-08T11:12:28-07:00 12.7b: state counts of MC_large and MC_nolock with the reply ghost
+e8aa52b18 2026-10-07T19:48:10-07:00 12.6: large_test's timeout eternal: 9.16M states, about 800 s on the CI ru
+a4501862f 2026-10-05T17:12:03-07:00 12.1: formal: TLA+ model of the write-through protocol, checked by TLC
