@@ -55,6 +55,39 @@ TEST_JOBS = 2
 # TMPDIR. Never unlink these files: flock locks inodes, not pathnames.
 LOCK_DIRECTORY = pathlib.Path("/tmp/opencode/dcfs-bazel-slots")
 
+# F1109 (russ, 2026-11-18): ~/.cache/bazel filled and every run failed with
+# ENOSPC. Measured that day: a lane's output base costs 9.1 GiB once built
+# (external/ 2.8, of which the LLVM toolchain 2.1; execroot bazel-out 6.3),
+# and the repository cache (13 GiB) was already shared by every base. A heavy
+# command is refused while the filesystem of the output root has less than
+# 1.5 cold lanes free, or fewer than 5% of its inodes.
+# statvfs(3): f_bavail is in f_frsize units, f_favail counts inodes.
+# https://man7.org/linux/man-pages/man3/statvfs.3.html
+OUTPUT_ROOT = pathlib.Path("~/.cache/bazel").expanduser()
+MIN_FREE_BYTES = 14 * 2**30
+MIN_FREE_INODE_PERCENT = 5
+
+
+def space_refusal(path):
+    """Why a heavy command must not start now, or None: the filesystem
+    holding `path` is short of free space or of free inodes."""
+    try:
+        stat = os.statvfs(path)
+    except OSError:
+        return None  # no output root yet: a first run creates it
+    free = stat.f_bavail * stat.f_frsize
+    if free < MIN_FREE_BYTES:
+        return ("free space on the filesystem of %s is %.1f GiB, below the "
+                "%.1f GiB bound (one cold lane costs 9.1 GiB, F1109)"
+                % (path, free / 2**30, MIN_FREE_BYTES / 2**30))
+    if stat.f_files and (stat.f_favail * 100 <
+                         stat.f_files * MIN_FREE_INODE_PERCENT):
+        return ("free inodes on the filesystem of %s are %.1f%%, below the "
+                "%d%% bound (F1109)"
+                % (path, stat.f_favail * 100 / stat.f_files,
+                   MIN_FREE_INODE_PERCENT))
+    return None
+
 # formal/README.md, "Trace validation of the gate": when this names a file,
 # the gate appends one JSON line per step of formal/gate.tla.
 TRACE_ENV = "DCFS_BAZEL_GATE_TRACE"
@@ -806,6 +839,12 @@ def main(argv, directory=LOCK_DIRECTORY):
             units = weight(
                 bazel_args, guest_check=lambda targets: tools_have_guests(
                     executable, startup, targets))
+        if units > 0:
+            refusal = space_refusal(OUTPUT_ROOT)
+            if refusal:
+                print("bazel_gate: refusing to start: " + refusal,
+                      file=sys.stderr)
+                return 1
         child = None
         launching = False
         pending = []

@@ -97,6 +97,53 @@ class GuardTest(unittest.TestCase):
                 self.assertNotIn("rule-no-bazel-run-fast", rules)
 
 
+class SpaceRefusalTest(unittest.TestCase):
+    """F1109: a heavy command is refused while the output base's filesystem
+    is short of space or inodes (russ, 2026-11-18: the disk of
+    ~/.cache/bazel filled and every run failed with ENOSPC)."""
+
+    def setUp(self):
+        self.gate = importlib.import_module("bazel_gate")
+
+    @staticmethod
+    def stat(free_gib, inode_percent):
+        total_inodes = 1000
+        return mock.Mock(
+            f_frsize=4096, f_bavail=free_gib * 2**30 // 4096,
+            f_files=total_inodes, f_favail=total_inodes * inode_percent // 100)
+
+    def refusal(self, free_gib, inode_percent):
+        with mock.patch.object(
+                self.gate.os, "statvfs",
+                return_value=self.stat(free_gib, inode_percent)):
+            return self.gate.space_refusal("/out")
+
+    def test_enough_space_and_inodes_pass(self):
+        self.assertIsNone(self.refusal(40, 30))
+
+    def test_the_bound_is_the_measured_cold_lane_cost_times_1_5(self):
+        # A cold lane costs 9.1 GiB (external 2.8, bazel-out 6.3; F1109).
+        self.assertEqual(self.gate.MIN_FREE_BYTES, 14 * 2**30)
+        self.assertIsNone(self.refusal(14, 30))
+        self.assertIn("free space", self.refusal(13, 30))
+
+    def test_short_inodes_are_refused_and_named(self):
+        message = self.refusal(40, 4)
+        self.assertIn("inodes", message)
+        self.assertNotIn("free space", message)
+        self.assertIsNone(self.refusal(40, 5))
+
+    def test_a_heavy_command_is_refused_before_admission(self):
+        out = io.StringIO()
+        with mock.patch.object(
+                self.gate, "space_refusal", return_value="short of space"), \
+                mock.patch.object(self.gate, "reserve") as reserve, \
+                contextlib.redirect_stderr(out):
+            self.assertEqual(self.gate.main(["bazel", "test", "//..."]), 1)
+        reserve.assert_not_called()
+        self.assertIn("short of space", out.getvalue())
+
+
 class WeightTest(unittest.TestCase):
 
     def setUp(self):
