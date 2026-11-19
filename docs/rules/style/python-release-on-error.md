@@ -7,7 +7,7 @@ strength: rule
 section: 5
 order: 45
 layout: bullet
-title: Python releases in with, finally or a handler that catches everything
+title: Python: with, finally or catch-all release
 slice: [errors]
 index: code
 index_order: 216

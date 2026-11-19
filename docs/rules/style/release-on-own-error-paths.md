@@ -7,7 +7,7 @@ strength: rule
 section: 1.6a
 order: 55
 layout: bullet
-title: A function releases what it acquired on its own error paths
+title: Release on a function's own error paths
 slice: [errors]
 index: code
 index_order: 215
@@ -52,10 +52,15 @@ item seeded 61732ae4d1-19 (py-except-narrow) narrowed `start()`'s
 `except OSError: self.proxy.stop(); raise` to `except FileNotFoundError`, so a
 stale token file's `FileExistsError` left the proxy running until the caller's
 own `stop()`; all three Claude correctness reviewers saw it and called it
-non-blocking, because no rule named it. The handler on main that matches the
-seed, `tools/agents/api_route.py`'s `except OSError`, is itself narrower than
-this rule: a `KeyboardInterrupt` there leaves the proxy running. Row F1099
-lists such existing handlers and fixes them before its check lands.
+non-blocking, because no rule named it. The `start()` on main that matches the
+seed, `tools/agents/api_route.py`'s, is itself short of this rule: its
+`except OSError` is narrower than one that catches everything (a
+`KeyboardInterrupt` leaves the proxy running), and the `os.fdopen` and the
+token's write after it are under no handler at all, so an `ENOSPC` or `EIO`
+there leaves the proxy running and the token file behind. Row F1099 fixes all
+of that `start()` (one `try` over the open, `fdopen` and write,
+`except BaseException:` that stops and re-raises) and lists and fixes the
+other existing handlers before its check lands.
 
 Mechanized: by construction for kernel resources, which only owning types hold
 (function names, and [no raw syscalls](/docs/rules/style/no-raw-syscalls.md)).
