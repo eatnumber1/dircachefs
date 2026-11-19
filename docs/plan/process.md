@@ -57,11 +57,9 @@ process (its waves and file ownership table) is in `history.md`.
    `git clean -fdX` in the main checkout deletes `lanes/`. Each lane is a
    separate `git clone` of `~/Sources/dircachefs` (its `origin` is that
    local path, so fetching never touches the network), with its own refs:
-   an agent's git mistakes cannot touch `main` or the other lanes. The one
-   exception is `lane-19`, a git worktree of the main checkout that stays a
-   lane by Main's ruling (`numbered-trusted-lanes.md`): it shares the main
-   checkout's refs, so a git mistake there can move `main`. For a
-   new step the orchestrator runs, in the lane:
+   an agent's git mistakes cannot touch `main` or the other lanes, except
+   `lane-19`, which `numbered-trusted-lanes.md` rules is a worktree of the
+   main checkout. For a new step the orchestrator runs, in the lane:
    `git fetch origin && git checkout -B step-N.M origin/main`.
    Reusing the lane keeps its Bazel output directory and server, so a step
    rebuilds only what changed; all checkouts share the disk cache (`.bazelrc`)
@@ -191,22 +189,22 @@ state that every coordinator on this machine reads and writes across lanes.
 What must last goes in the followups row.
 
 Why: two coordinators have started work in one lane. On 2026-10-24 a foreman
-checked out a step branch over a running job in lane-8 (row F87); on
-2026-10-26 Main gave lane-2 to two foremen at once, and one's run switched the
-lane under the other's merge gate (row F193). F193 asks for a claims record
-coordinators write and check before using a lane; F87 asks foreman to refuse a
-lane a live run is using. On 2026-11-09, as lanes were
-lent between foremen, Main wrote the owner rule into the file ("no lane changes
-hands without a row here first"); Main's entries there that day record lane-4
-found mid cherry-pick and not lent (the file, not the repository, holds them).
-With lanes 1 to 200 trusted and every foreman told to run in parallel (Main,
-row F1106), the claim is how two coordinators avoid starting work in the
-same lane.
+checked out a step branch over a running job in lane-8 (row F87); on 2026-10-26
+Main gave lane-2 to two foremen at once, and one's run switched the lane under
+the other's merge gate (row F193). F193 asks for a claims record coordinators
+write and check before using a lane; F87 asks foreman to refuse a lane a live
+run is using. On 2026-11-09, as lanes were lent between foremen, Main wrote the
+owner rule into the file ("no lane changes hands without a row here first");
+Main's entries there that day record lane-4 found mid cherry-pick and not lent
+(the file, not the repository, holds them). With lanes 1 to 200 trusted and
+every foreman told to run in parallel (Main, row F1106), the claim is how two
+coordinators avoid starting work in the same lane.
 
-Mechanized: none yet. Lamport's lane-lease row, F1135, is to make the claim a
-lease a tool takes and checks; it supersedes F193's claims record. F87's
-refusal of a lane a live run is using stays its own check: a run that never
-took a lease shows only to a process check.
+Mechanized: none yet. Lamport's lane-lease row, F1135 (not yet filed), is to
+make the claim a lease a tool takes and checks; in this rule's reading that is
+the mechanized form of F193's claims record, which this rule keeps by hand
+until then. F87's refusal of a lane a live run is using stays its own check: a
+run that never took a lease shows only to a process check.
 2. **Dispatch.** The subagent's prompt contains: the worktree path and
    branch; the commit-subject prefix (the plan step, `N.M:`; never a
    review-finding label: eight `N4:` commits reached main on 2026-10-08
