@@ -1,0 +1,4 @@
+# python3 -I tools/agents/claude_usage.py, started 2026-11-19T05:35:02Z, exited 05:35:07Z, rc 0
+Current week (all models)
+██████████████████████▌ 45% used
+Resets Nov 20, 12am (America/Los_Angeles)
