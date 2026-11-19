@@ -30,10 +30,10 @@ refuses every launch while the main checkout is not clean
 (`main_checkout_dirt`), so every foreman's launches failed until the
 checkout was cleaned (Main, message 704).
 
-Mechanized: none. The refusal already lists the paths `git status
---porcelain` reports. It cannot name whose edits they are: an uncommitted
-edit has no author in git, and the last commit to touch a path names its
-last committer, not the editor. It could add each path's modification time
+Mechanized: none. The refusal already lists the paths that
+`git status --porcelain` reports. It cannot name whose edits they are: an
+uncommitted edit has no author in git, and the last commit to touch a path
+names its last committer, not the editor. It could add each path's modification time
 and point to this rule, which would let Main match the edit to a claim in
 `~/.cache/dcfs/lane-owners.md` or a session's turn log; that is a cheap
 change to `main_checkout_dirt`, not yet a row.
