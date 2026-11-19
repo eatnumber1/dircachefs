@@ -133,17 +133,17 @@ approved). No count per foreman bounds them: russ ended the cap that
 the lanes now.
 
 The trusted lanes are 1 to 200 as of 2026-11-18 (russ, 2026-11-18: "I created
-lanes 35-200"; Main reads making them as trusting them in person, row F1105).
-russ made lanes 35 to 200 with `~/bin/dcfs-new-lane`, a script only russ runs,
-which clones each lane from the main checkout and sets its trust; it refuses
-inside a Claude Code session. Before that, russ trusted lanes 27 to 34
-(russ, 2026-11-18, asked by Main "Did you trust lanes 27 to 34?":
-"Yes") and all lanes through 26 on 2026-11-06 (russ, 2026-11-06: "I think the
-issue was that you set up new lanes that I hadn't told Claude Code to trust
-yet. I just told it to trust all lands through lane 26.", meaning lanes, and "I
-think Claude's trust is based on the location of the .git directory."). The
-record is Claude Code's three per-lane flags in `~/.claude.json`:
-`hasTrustDialogAccepted` (the folder trust dialog), and
+lanes 35-200"; Main reads that as russ trusting them in person, row F1105). In
+Main's reading (row F1105), russ made lanes 35 to 200 with
+`~/bin/dcfs-new-lane`, a script only russ runs, which clones each lane from the
+main checkout and sets its trust; it refuses inside a Claude Code session.
+Before that, russ trusted lanes 27 to 34 (russ, 2026-11-18, asked by Main "Did
+you trust lanes 27 to 34?": "Yes") and all lanes through 26 on 2026-11-06
+(russ, 2026-11-06: "I think the issue was that you set up new lanes that I
+hadn't told Claude Code to trust yet. I just told it to trust all lands through
+lane 26.", meaning lanes, and "I think Claude's trust is based on the location
+of the .git directory."). The record is Claude Code's three per-lane flags in
+`~/.claude.json`: `hasTrustDialogAccepted` (the folder trust dialog), and
 `hasClaudeMdExternalIncludesApproved` and
 `hasClaudeMdExternalIncludesWarningShown` (the approval of `CLAUDE.md`'s
 imports from outside the directory). Main checked on 2026-11-18, after russ
@@ -204,7 +204,8 @@ Mechanized: none yet. Lamport's lane-lease row, F1135 (not yet filed), is to
 make the claim a lease a tool takes and checks; in this rule's reading that is
 the mechanized form of F193's claims record, which this rule keeps by hand
 until then. F87's refusal of a lane a live run is using stays its own check: a
-run that took no lease is visible only to the process check.
+run that took no lease is visible only to a check of the lane's live
+processes, the one F87 asks foreman to make as `tools/agents/sweeps.py` does.
 2. **Dispatch.** The subagent's prompt contains: the worktree path and
    branch; the commit-subject prefix (the plan step, `N.M:`; never a
    review-finding label: eight `N4:` commits reached main on 2026-10-08
