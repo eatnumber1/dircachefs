@@ -1,0 +1,73 @@
+Starting local Bazel server (9.2.0) and connecting to it...
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+...............F.......
+======================================================================
+FAIL: test_main_returns_queued_while_the_drainers_send_never_ends (__main__.TellTest.test_main_returns_queued_while_the_drainers_send_never_ends)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 264, in test_main_returns_queued_while_the_drainers_send_never_ends
+    self.assertEqual(self.streams, [
+AssertionError: Lists differ: [{}] != [{'stdout': '/home/russ/Sources/dircachefs/[158 chars]og'}]
+
+First differing element 0:
+{}
+{'stdout': '/home/russ/Sources/dircachefs/[157 chars]log'}
+
+- [{}]
++ [{'stderr': '/home/russ/Sources/dircachefs/lanes/lane-13/.review/tmp/tmptexcffjc/state/main.drain.log',
++   'stdout': '/home/russ/Sources/dircachefs/lanes/lane-13/.review/tmp/tmptexcffjc/state/main.drain.log'}]
+
+----------------------------------------------------------------------
+Ran 23 tests in 1.685s
+
+FAILED (failures=1)
+FAIL: //tools/agents:tell_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/tell_test/test.log)
+...........main_inbox: queued for Main, but no drainer started: x; the next message or sweep starts one
+.............F.............F....
+======================================================================
+FAIL: test_main_queues_the_message_and_starts_a_drainer (__main__.WakeTest.test_main_queues_the_message_and_starts_a_drainer)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 278, in test_main_queues_the_message_and_starts_a_drainer
+    self.assertEqual(popen.streams, [
+AssertionError: Lists differ: [{}] != [{'stdout': '/home/russ/Sources/dircachefs/[154 chars]og'}]
+
+First differing element 0:
+{}
+{'stdout': '/home/russ/Sources/dircachefs/[153 chars]log'}
+
+- [{}]
++ [{'stderr': '/home/russ/Sources/dircachefs/lanes/lane-13/.review/tmp/tmp6a024u6s/sub/main.drain.log',
++   'stdout': '/home/russ/Sources/dircachefs/lanes/lane-13/.review/tmp/tmp6a024u6s/sub/main.drain.log'}]
+
+======================================================================
+FAIL: test_the_drainer_starts_without_the_senders_job (__main__.WakeTest.test_the_drainer_starts_without_the_senders_job)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 299, in test_the_drainer_starts_without_the_senders_job
+    self.assertEqual(kwargs["env"], {
+AssertionError: {'DCF[112 chars]: '1', 'DCFS_LIVENESS_SCAN': '1', 'DCFS_JOB': [61 chars]o-1'} != {'DCF[112 chars]: '1'}
+- {'DCFS_JOB': 'j-1',
+-  'DCFS_LIVENESS_SCAN': '1',
+-  'DCFS_ORCHESTRATOR_FILE': '/home/russ/Sources/dircachefs/lanes/lane-13/.review/tmp/tmpvbx4b26p/orchestrator',
+? ^
+
++ {'DCFS_ORCHESTRATOR_FILE': '/home/russ/Sources/dircachefs/lanes/lane-13/.review/tmp/tmpvbx4b26p/orchestrator',
+? ^
+
+-  'DCFS_TURN_ORIGINS': 'o-1',
+-  'DCFS_TURN_RESERVATION': 'r-1',
+   'KEEP': '1'}
+
+----------------------------------------------------------------------
+Ran 43 tests in 0.797s
+
+FAILED (failures=2)
+FAIL: //tools/agents:wake_orchestrator_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/wake_orchestrator_test/test.log)
+//tools/agents:tell_test                                                 FAILED in 4.5s
+  /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/tell_test/test.log
+//tools/agents:wake_orchestrator_test                                    FAILED in 2.8s
+  /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/wake_orchestrator_test/test.log
+
+Executed 2 out of 2 tests: 2 fail locally.

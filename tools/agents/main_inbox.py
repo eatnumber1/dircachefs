@@ -26,9 +26,10 @@ import liveness_scan  # noqa: E402
 
 # The wake log's name in DIRECTORY (wake_orchestrator.DEFAULT_LOG).
 LOG_NAME = "wake-orchestrator.log"
-# The variables that name a foreman's own session: the drainer starts
-# without them, so the switch file names the route.
-FOREMAN_ENV = ("DCFS_DISPATCHER", "DCFS_DISPATCHER_STATE")
+# The variables the drainer starts without: those that name a foreman's own
+# session, so the switch file names the route, and the sender's own
+# (inbox.SENDER_ONLY: its scan, job, reservation and origins).
+SENDER_ENV = ("DCFS_DISPATCHER", "DCFS_DISPATCHER_STATE") + inbox.SENDER_ONLY
 
 
 def paths(directory):
@@ -59,9 +60,10 @@ def send(message, directory, environ, command=None, popen=subprocess.Popen,
     which queues nothing), then starts a drainer when messages wait and no
     drainer holds the lock: `command` (drainer_command when None) with
     --drain-fd and --log `log` (DIRECTORY/LOG_NAME when None), detached and
-    never waited on. Raises OSError or ValueError when the message cannot
-    be queued. A drainer that cannot start is said on `stderr`; the message
-    stays queued for the next call or sweep."""
+    never waited on, its output appended to DIRECTORY/main.drain.log.
+    Raises OSError or ValueError when the message cannot be queued. A
+    drainer that cannot start, or whose log cannot be opened, is said on
+    `stderr`; the message stays queued for the next call or sweep."""
     files = paths(directory)
     if message is not None:
         inbox.link(files, message.encode("utf-8", "surrogateescape"))
@@ -72,18 +74,28 @@ def send(message, directory, environ, command=None, popen=subprocess.Popen,
         # The holder lists the inbox again before it exits.
         return
     try:
-        # pass_fds keeps the lock open in the drainer, which then holds the
-        # flock (it belongs to the open file description, man 2 flock), and
-        # start_new_session calls setsid() in it (the subprocess docs, "Popen
-        # Constructor"). Its stdio is closed, so a caller that reads this
-        # call's output to its end does not wait for the drain.
-        popen(list(command or drainer_command())
-              + ["--drain-fd", str(lock),
-                 "--log", log or os.path.join(directory, LOG_NAME)],
-              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-              stderr=subprocess.DEVNULL, pass_fds=(lock,),
-              start_new_session=True,
-              env={k: v for k, v in environ.items() if k not in FOREMAN_ENV})
+        drain_log = os.open(files.drain_log,
+                            os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        try:
+            # pass_fds keeps the lock open in the drainer, which then holds
+            # the flock (it belongs to the open file description, man 2
+            # flock), and start_new_session calls setsid() in it (the
+            # subprocess docs, "Popen Constructor"). Its output goes to
+            # main.drain.log, as a foreman drainer's goes to STATE.drain.log
+            # (foreman_session.start_drainer), not to the caller's: a caller
+            # that reads this call's output to its end does not wait for the
+            # drain, and a drainer that fails to start its work leaves a
+            # trace.
+            popen(list(command or drainer_command())
+                  + ["--drain-fd", str(lock),
+                     "--log", log or os.path.join(directory, LOG_NAME)],
+                  stdin=subprocess.DEVNULL, stdout=drain_log,
+                  stderr=drain_log, pass_fds=(lock,),
+                  start_new_session=True,
+                  env={k: v for k, v in environ.items()
+                       if k not in SENDER_ENV})
+        finally:
+            os.close(drain_log)
     except OSError as e:
         print(f"main_inbox: queued for Main, but no drainer started: {e}; "
               "the next message or sweep starts one",

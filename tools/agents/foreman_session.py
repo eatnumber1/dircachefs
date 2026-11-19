@@ -472,10 +472,6 @@ def kick(files, environ, bins):
         os.close(lock)
 
 
-SENDER_ONLY = (liveness_scan.SUPPRESS, "DCFS_JOB", "DCFS_TURN_RESERVATION",
-               "DCFS_TURN_ORIGINS")
-
-
 def start_drainer(files, lock, environ, bins):
     """Starts the detached drainer with the lock's descriptor alone.
 
@@ -491,11 +487,9 @@ def start_drainer(files, lock, environ, bins):
             drainer_argv(main_script(SCRIPT), files, lock, bins),
             stdin=subprocess.DEVNULL, stdout=log, stderr=log,
             pass_fds=(lock,), start_new_session=True,
-            # A send the scan made carries SUPPRESS; the drainer must scan.
-            # The sender's turn identity, origins and job are its own, not
-            # the drained turns' (Hamming 401).
+            # inbox.SENDER_ONLY: the sender's own variables (Hamming 401).
             env={k: v for k, v in environ.items()
-                 if k not in SENDER_ONLY})
+                 if k not in inbox.SENDER_ONLY})
     finally:
         os.close(log)
 

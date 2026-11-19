@@ -20,16 +20,21 @@ opencode: `opencode run --session <id> MESSAGE` (`opencode run --help`).
 
 Without DCFS_DISPATCHER the message goes to Main's inbox (F972, Main 657:
 "do as foremen's inboxes already do"): it is queued in main.inbox/ beside the
-log (main_inbox.py) and the call returns, exit 0 once it is queued and 1 when it
-could not be. If no drainer holds main.lock, the call first starts one,
-detached (its own session, stdio closed, never waited on): this file with
+log (main_inbox.py) and the call returns, exit 0 once it is queued and 1 when
+it could not be. If no drainer holds main.lock, the call first starts one,
+detached (its own session, its output in main.drain.log, never waited on,
+without the sender's own variables, inbox.SENDER_ONLY): this file with
 --drain-fd, holding the lock. The drainer sends every queued message, oldest
 first, as one batch through the switch file's route and deletes them once
-the route succeeds; a failure leaves them, is logged, and ends the drainer.
-Before it exits it releases the lock and lists the inbox again, and takes the
-lock again if a message came, as a foreman's drainer does. The send has no
-bound: the drainer waits on its own child, and a send that never ends holds
-only the drainer. `tell.py Main` queues the same way, and `tell.py Main`
+the route succeeds. A failure leaves them, is logged, releases the lock and
+ends the drainer; the sweep retries. After an empty listing the drainer
+releases the lock and lists the inbox once more (the race with a new
+message), and takes the lock again if a message came, as a foreman's drainer
+does. The send has no bound: the drainer waits on its own child. A send that
+never ends never blocks a sender, but its drainer holds the lock and so
+Main's inbox: no later message is delivered until the drainer is killed.
+Killing it frees the flock, and the next sweep starts a new drainer.
+`tell.py Main` queues the same way, and `tell.py Main`
 without a message, which the refresh's sweep-deferred runs, starts a drainer
 for messages that wait: that is the retry. The model is
 formal/main_inbox.tla. Delivery is at least once: a drainer that dies after
@@ -348,9 +353,11 @@ def drain(lock, switch_path, log_path, run, now):
     """The drainer of Main's inbox, holding its lock `lock`: sends the
     queued messages through the switch route as one batch, oldest first,
     and deletes them once it succeeds, until a listing is empty; then
-    releases the lock and lists once more (formal/main_inbox.tla's Release
-    and Relist). A failed send leaves the batch, is logged by wake, and ends
-    the drain. Returns whether every batch it sent was delivered."""
+    releases the lock and lists once more, for a message queued since
+    (formal/main_inbox.tla's Release and Relist). A failed send leaves the
+    batch, is logged by wake, releases the lock and ends the drain, with no
+    relist: the sweep retries. Returns whether every batch it sent was
+    delivered."""
     paths = main_inbox.paths(os.path.dirname(log_path))
     while lock is not None:
         try:
@@ -398,7 +405,8 @@ def main(argv, env, run, log_path, popen=subprocess.Popen):
             return 0 if drain(int(argv[1]), switch, log, run,
                               timestamp) else 1
         except (OSError, ValueError) as e:
-            # The drainer's stdio is closed: the log is where it is seen.
+            # The wake log is where a drain's outcome is read; the drainer's
+            # own output (main.drain.log) holds only what escapes this.
             append_log(log, f"{timestamp()} - drain of Main's inbox "
                        f"failed: {' '.join(str(e).split())}")
             return 1

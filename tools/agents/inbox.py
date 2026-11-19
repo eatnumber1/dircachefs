@@ -7,15 +7,23 @@ at BASE the files are:
   BASE.inbox/     the messages, named by a 20-digit counter
   BASE.seq        the counter; BASE.seq.lock, the senders' flock on it
   BASE.lock       the drainer's lock, flock(2)
+  BASE.drain.log  the drainer's standard output and error
 A message is written unnamed and linked in under the next name, so the link
 is the delivery and the names sort in the order queued
-(formal/README-foreman-inbox.md, answer 7; formal/main_inbox.tla). It has no
-dependency on the other modules here, so each of them can import it.
+(formal/README-foreman-inbox.md, answer 7; formal/main_inbox.tla). Of the
+other modules here it imports only liveness_scan, which imports none of
+them, so each of them can import it.
 """
 
 import fcntl
 import os
 import re
+import sys
+
+# python3 -I leaves the script's directory off sys.path:
+# https://docs.python.org/3/using/cmdline.html#cmdoption-I
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import liveness_scan  # noqa: E402
 
 # A message's name: the counter's value in decimal, zero-padded to the 20
 # digits of 2^64 - 1, so that names sort as numbers
@@ -24,6 +32,13 @@ NAME = re.compile(r"[0-9]{20}")
 # Main's inbox, BASE = DIRECTORY/MAIN in the wake log's directory
 # (wake_orchestrator.py; dashboard_lanes.py sweeps it).
 MAIN = "main"
+# The variables that are the sender's own and that no drainer it starts
+# keeps: a send the scan made carries SUPPRESS, and the drainer must scan;
+# the sender's job, turn reservation and origins are its own, not the
+# drained turns' (foreman_session.start_drainer and main_inbox.send start
+# their drainers without them).
+SENDER_ONLY = (liveness_scan.SUPPRESS, "DCFS_JOB", "DCFS_TURN_RESERVATION",
+               "DCFS_TURN_ORIGINS")
 
 
 class Paths:
@@ -35,6 +50,7 @@ class Paths:
         self.counter = base + ".seq"
         self.seq_lock = base + ".seq.lock"
         self.lock = base + ".lock"
+        self.drain_log = base + ".drain.log"
 
 
 def fsync_directory(path):
