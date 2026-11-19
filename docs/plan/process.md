@@ -602,18 +602,18 @@ a branch in the lane of the agent doing the work (a foreman's own lane, or a
 worker's), and only its fast-forward reaches the main checkout, so the main
 checkout is never left dirty** (Main, message 704, row F1117, a ruling under
 lane clones, whose steps run in lanes and never in the main checkout). russ's
-words (2026-11-18): "they have my permission to skip all our normal tooling
-and commit directly to main"; and again, for the release-delay fix, the same
-night (as Main's message 704 gives it): "Direct to main now". In Main's
-reading, the permission skips `tools/agents:land` and its reviews; it does
-not make the main checkout a place to edit files.
+words (2026-11-18): "they have my permission to skip all our normal tooling and
+commit directly to main"; and again, for the release-delay fix (2026-11-18, as
+Main's message 704 gives it): "Direct to main now". In Main's reading, the
+permission skips `tools/agents:land` and its reviews; it does not make the main
+checkout a place to edit files.
 
-The form is Main's (message 704): edit, test and commit in the lane; then, in
-the main checkout, `git merge --ff-only` of that branch, with nothing else
-written there. A branch that does not fast-forward is rebased in its lane,
-never merged with a merge commit in the main checkout, since a conflicted
-merge leaves `MERGE_HEAD` and unmerged paths there, the dirt this rule
-forbids. It is the same fast-forward that
+The form is Main's (message 704): edit, test and commit in the lane; then one
+merge of that branch in the main checkout, with nothing else written there.
+That merge is `git merge --ff-only` (rules seat, F1117 round 1): a branch that
+does not fast-forward is rebased in its lane, never merged with a merge commit
+in the main checkout, since a conflicted merge leaves `MERGE_HEAD` and unmerged
+paths there, the dirt this rule forbids. It is the same fast-forward that
 [merge through merge_lane](/docs/rules/process/merge-through-merge-lane.md)
 makes.
 
