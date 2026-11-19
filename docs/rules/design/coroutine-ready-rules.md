@@ -48,10 +48,13 @@ VFS. The code already follows the rules that make that safe:
   unknown through the dirty set anyway), and a fill must be able to check
   rows it did not know about when it started (a population's children).
 - **Compare-and-set completeness.** A directory listing is recorded as
-  complete only if no mutation of the directory interfered (the fill guard)
-  and its `epoch` did not move while it was reading (something else, such
-  as an invalidation or an out-of-band reconciliation, cleared its
-  completeness meanwhile).
+  complete only if its `epoch` did not move while it was reading
+  (something else, such as an invalidation or an out-of-band
+  reconciliation, cleared its completeness meanwhile). Today it also needs
+  that no mutation of the directory interfered (the fill guard); the merge
+  (F818, [Population policy](#population-policy)) replaces that with a test
+  per name, so that a mutation in flight keeps only its own names
+  unrecorded.
 - **Mutations own their phase-3 writes** only while no overlapping
   mutation of the same inode exists (`Mutation::Owns`).
 - **A sync point clears only what its `syncfs` covers**: rows in its
@@ -85,31 +88,18 @@ VFS. The code already follows the rules that make that safe:
 Places still marked `TODO(coroutines)`: `ListCached` populates an
 incomplete directory once and replies `EAGAIN` when a concurrent request
 kept that population from being recorded (nothing can today), where it
-must instead wait until no mutation of the directory is in flight and
-populate again, the wait an interruption point (`getdents(2)` has no
-`EAGAIN`; `formal/`, `ReaddirNeverRefused`, F818). From that wait until
-it has recorded its listing or replied, the listing holds new mutations
-of the directory back (foreman Brooks's ruling, option (a)): each waits,
-also an interruption point, until that one listing has recorded, while
-those already in flight end (`formal/`, `M_blocked`, `MutationReplies`).
-So a mutation of the directory may wait for a listing's population, a
-latency the backing directory would not impose; without the hold, a
-mutation starting during each population starves the listing
-(`formal/limitations/readdir_retry_defeated`). Option (b), a ticket per
-waiting listing that every mutation arriving later waits for, was not
-chosen: the ruling took it for the same guarantee with more state. The
-model finds that (a) does not give that guarantee yet: a mutation
-waiting for another listing, released by that listing's record, can
-still start during the first one's population, so with a stream of
-listings and mutations that listing waits again, and from four requests
-a mutation waiting for it too
-(`formal/limitations/listing_hold_defeated`, `blocker_hold_defeated`;
-F818, open). Also marked,
-`Rename` and `RemoveChild` retry their resolve when phase 1 finds it
-stale, where a coroutine would wait for the mutation instead. The
-retries are not real retries yet: when the resolve is a cache hit,
-nothing suspends between the attempts, so an overlapping mutation still in
-flight makes every attempt fail at once (`EAGAIN`, which `rename(2)` and
-`unlink(2)` callers do not expect). The coroutine design needs "wait until
-the overlapping mutation ends" in all three places. The
-status macros embed `return` and will need `co_return` variants.
+must instead record the names it may and reply the listing it read,
+waiting for nothing (`getdents(2)` has no `EAGAIN`; the merge,
+[Population policy](#population-policy); `formal/`,
+`ReaddirNeverRefused`, `ReaddirReplies`, F818). The merge needs the
+database writer to be fair between a mutation's phase 3 and the
+listings' commits; how coroutines keep that is open (the same section,
+"Liveness"). Also marked, `Rename` and `RemoveChild` retry their
+resolve when phase 1 finds it stale, where a coroutine would wait for the
+mutation instead. The retries are not real retries yet: when the resolve
+is a cache hit, nothing suspends between the attempts, so an overlapping
+mutation still in flight makes every attempt fail at once (`EAGAIN`,
+which `rename(2)` and `unlink(2)` callers do not expect). The coroutine
+design needs "wait until the overlapping mutation ends" in both places
+(a listing waits for none). The status macros embed `return` and will
+need `co_return` variants.

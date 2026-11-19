@@ -6,9 +6,10 @@
 # rename's failed syscall (RenameFailed, RenameFailed2), its failed phase 3
 # (RenamePhase3Failed) and its wait to resolve again (RenameWait).
 # Regenerate: copy the test log's "tlc_test: coverage" block here.
-# Regenerated for F818 (2026-11-17: 357,765 distinct states, 5 min 13 s
-# with -coverage at load 15): a readdir whose listing cannot be recorded
-# now waits and checks again (ReaddirWait) instead of replying EAGAIN.
+# Regenerated for F818 (2026-11-19: 349,551 distinct states, 3 min 54 s
+# with -coverage): a readdir whose listing cannot be recorded whole now
+# merges what it read (ListingMerges) and replies it, instead of
+# replying EAGAIN; phase 1 stamps each name it touches (nseq).
 #
 # Taken by no step here, and why:
 #  - AttrChange*, Create*, Getattr*, Readdirplus*, SyncClearDirty, Unlink*:
@@ -23,14 +24,14 @@
 #  - FsyncReply: the fsync requests are not in this configuration.
 #  - Interrupt, InterruptArrives: Interrupts = FALSE.
 #  - Prune: "prune" is not in RenameNolockRequests.
-Arrive 138102
+Arrive 135852
 AtimeExpiry 0
 AttrChangeFill 0
 AttrChangePhase3 0
 AttrChangeStat 0
 AttrChangeSyscall 0
 BeginShutdown 487
-CacheDurable 223155
+CacheDurable 218445
 CrashRecovering 0
 CrashServing 0
 CrashStopping 0
@@ -65,30 +66,29 @@ Init 4
 Interrupt 0
 InterruptArrives 0
 KernelWriteback 0
-LookupStep 44964
-PopulateCommit 64342
-PopulateRead 30620
+LookupStep 44420
+PopulateCommit 64024
+PopulateRead 30302
 ProbesDone 99
 Prune 0
-ReaddirStep 18012
-ReaddirWait 4166
+ReaddirStep 15708
 ReaddirplusFill 0
 ReaddirplusStat 0
 Recover 166
-RenameFailed 6280
-RenameFailed2 14112
-RenameFill 22472
+RenameFailed 6104
+RenameFailed2 13936
+RenameFill 22040
 RenameFillE 0
-RenamePhase1 22644
-RenamePhase3 6896
-RenamePhase3Failed 6896
-RenameResolveDst 32888
-RenameStat 21620
+RenamePhase1 22512
+RenamePhase3 6680
+RenamePhase3Failed 6680
+RenameResolveDst 32540
+RenameStat 21188
 RenameStatE 0
-RenameSyscall 10456
+RenameSyscall 10152
 RenameWait 10728
-ResolveCommit 146904
-ResolveProbe 88780
+ResolveCommit 145852
+ResolveProbe 87728
 Restart 99
 StartRun 166
 StopCkpt 423

@@ -283,3 +283,11 @@ property, atomicity expected-red retirement and enforcement work; do
 not dispatch a second retry-loop job. Retain 12.16a's refinement work
 without making this urgent bug chain wait for all of it. Order: after
 24.9, before 24.10; fixes block 24.2. Owner: dcfs-protocol.
+
+Correction (F818, 2026-11-18): 24.11 did not retire the atomicity
+expected-red for readdir. RemoveChild and Rename no longer reply
+`EAGAIN` (P6-S1), but ListCached still populates once and replies
+`EAGAIN` when its listing cannot be recorded. F818 removes that
+`EAGAIN`, by the merge russ agreed to on 2026-11-18 (docs/design.md, "A
+listing beside a mutation in flight: the merge"): the model first, then
+the code.

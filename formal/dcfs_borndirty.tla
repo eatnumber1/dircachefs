@@ -41,18 +41,15 @@ BornDurable == TRUE
 ChildFilled(dirOk, childOk) == childOk
 FillMarks(newRow, dirOk) == newRow /\ dbCur.dirty
 
-\* Phase 1, then the syscall (F818: or first a wait for a listing,
-\* BlockBehindListing, as for every mutation of D).
+\* Phase 1, then the syscall.
 FCreateFrom(p, r) ==
     LET sync == ~durableD /\ ~BugPhase1NotDurable
-    IN /\ IF MustWaitForListing(r) THEN BlockBehindListing(p, r)
-          ELSE /\ Commit([MarkUnknown(dbCur, {}, TRUE)
-                              EXCEPT !.fDent = "unknown"], sync)
-               /\ durableD' = (durableD \/ sync)
-               /\ seq' = seq + 1 /\ inflight' = inflight + 1
-               /\ eseq' = eseq + 1
-               /\ UNCHANGED <<nseq, fm, ge>>
-               /\ Syscall(p, InFlight(r, "FC_sys"))
+    IN /\ Commit([MarkUnknown(dbCur, {}, TRUE) EXCEPT !.fDent = "unknown"],
+                 sync)
+       /\ durableD' = (durableD \/ sync)
+       /\ seq' = seq + 1 /\ inflight' = inflight + 1 /\ eseq' = eseq + 1
+       /\ UNCHANGED <<nseq, fm, ge>>
+       /\ Syscall(p, InFlight(r, "FC_sys"))
        /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
 
 \* Phase 2: the create (openat O_CREAT|O_EXCL, mknodat, ...): EEXIST if F

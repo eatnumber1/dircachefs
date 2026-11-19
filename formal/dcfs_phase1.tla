@@ -100,28 +100,4 @@ InFlight(r, next) ==
               !.emseq = IF Cross(r) THEN ge.seq + 1 ELSE 0,
               !.was = BugRestoreComplete /\ dbCur.complete]
 
-\* F818, foreman Brooks's ruling, option (a): the listings whose wait holds
-\* new mutations of D back (`hold`, ListingRefusal), until each has
-\* recorded its listing or replied.
-Holding == {q \in Procs : ps[q].hold}
-\* Whether mutation r, about to begin its phase 1, must wait for a
-\* listing first: one holds, and r is not already past such a wait (its
-\* start, BlockedStart in dcfs_steps.tla, begins at once).
-MustWaitForListing(r) == r.pc # "M_blocked" /\ Holding # {}
-\* Instead of its phase 1, mutation r writes nothing and waits
-\* (M_blocked) for one listing that holds (`by`), giving up the daemon's
-\* thread. That listing's record (or reply) lets it start (Unblock),
-\* whatever other listings hold by then: a wait the backing filesystem
-\* would not impose. It waits for any listing that holds, so a mutation
-\* that another listing's record lets start can make this one's listing
-\* wait again, and this mutation with it
-\* (limitations/listing_hold_defeated.cfg, blocker_hold_defeated.cfg).
-\* The wait is an interruption point (InterruptPcs): interrupted there,
-\* the mutation replies EINTR with nothing done (MC_interrupt_blocked.cfg).
-BlockBehindListing(p, r) ==
-    /\ \E q \in Holding :
-         ps' = [ps EXCEPT ![p] = [r EXCEPT !.pc = "M_blocked", !.by = q]]
-    /\ running' = None
-    /\ UnchangedDB /\ UnchangedGuards
-
 =============================================================================

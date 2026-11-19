@@ -6,50 +6,25 @@ EXTENDS dcfs_base
 (***************************************************************************)
 
 \* A request that cannot go on replies EAGAIN, and is done: what a readdir
-\* whose listing cannot be recorded did before F818, and what an unlink's
-\* or a rename's phase 1 did before P6-S1 (known_bugs/readdir_reply_eagain:
-\* ListingRefusal <- ReplyEagain; rename_reply_eagain and
+\* whose listing cannot be recorded does in today's code (ListingAsToday,
+\* dcfs_base.tla; known_bugs/readdir_reply_eagain), and what an unlink's
+\* or a rename's phase 1 did before P6-S1 (rename_reply_eagain and
 \* unlink_reply_eagain: Phase1Refusal <- ReplyEagain). A FUSE operation
 \* keeps the contract of its backing syscall
 \* (docs/rules/design/fuse-op-keeps-backing-contract.md): rename's is
 \* atomicity, so an internal conflict is resolved "by waiting or by
 \* retrying without bound, never reported"; getdents64's and unlink's
 \* have no EAGAIN (getdents(2) and unlink(2), ERRORS, Linux man-pages
-\* 6.7), so a listing or an unlink waits too (ReaddirNeverRefused,
-\* RenameNeverRefused, UnlinkNeverRefused).
+\* 6.7), so an unlink waits too and a listing replies what it read
+\* (ReaddirNeverRefused, RenameNeverRefused, UnlinkNeverRefused).
 ReplyEagain(p, r, wait) == Reply(p, r, Rep("EAGAIN", {}))
 \* What a request that cannot go on yet does instead: it writes nothing,
-\* waits at `wait` (RD_wait, U_wait, R_wait) and starts again once what
-\* kept it from going on has ended, without bound. The wait gives up the
-\* daemon's one thread (`running`), else the change it waits for could
-\* never end.
+\* waits at `wait` (U_wait, R_wait) and starts again once what kept it
+\* from going on has ended, without bound. The wait gives up the daemon's
+\* one thread (`running`), else the change it waits for could never end.
 WaitToRetry(p, r, wait) ==
     /\ ps' = [ps EXCEPT ![p] = [r EXCEPT !.pc = wait]]
     /\ running' = None
-\* Whether a listing's wait holds new mutations of D back. Not the design
-\* with NoListingHold: the wait F818 had before the ruling, which
-\* limitations/readdir_retry_defeated keeps (ListingWaitHolds <-
-\* NoListingHold).
-ListingWaitHolds == TRUE
-NoListingHold == FALSE
-
-\* What a readdir whose listing is still not listable after its one
-\* population does (followups row F818): it waits (RD_wait) until no
-\* mutation of D is in flight, then checks and populates again (RDRetry).
-\* The wait is an interruption point (InterruptPcs): interrupted there,
-\* the readdir replies EINTR, having listed nothing.
-\* From the wait on, until it has recorded its listing or replied, it
-\* keeps new mutations of D from starting (`hold`; foreman Brooks's
-\* ruling, option (a)): each waits (M_blocked, dcfs_phase1.tla) until
-\* that listing has, while those already in flight end, so the population
-\* after the wait records (limitations/readdir_retry_defeated: without the
-\* hold, a mutation starting during each population could starve the
-\* listing).
-\* The code replies EAGAIN (DirCacheFS::ListCached, TODO(coroutines)):
-\* known_bugs/readdir_reply_eagain and Trace.cfg override this with
-\* ReplyEagain.
-ListingRefusal(p, r, wait) ==
-    WaitToRetry(p, [r EXCEPT !.hold = ListingWaitHolds], wait)
 
 \* F818, the merge (ListingMerges, dcfs_base.tla): a readdir whose
 \* population left D not listable (a name it skipped is still unknown)
@@ -69,9 +44,8 @@ ReplyListingRead(p, r) ==
 \* root needs none); Readdirplus replies "." with EntryFor(D), which
 \* refreshes D's attributes (BeginFill, then syscalls) if they are unknown.
 \* Otherwise populate once (`attempts` 1) and check again; still not
-\* listable, ListingRefusal. A listing served stops holding mutations of
-\* D back (`hold`): a readdirplus's refresh of "." comes after it has
-\* listed. BugReaddirplusUnlocked: Readdirplus lists only
+\* listable, ReplyListingRead (today's code: ReplyEagain).
+\* BugReaddirplusUnlocked: Readdirplus lists only
 \* after "."'s refresh, without checking again (finding
 \* readdirplus_unlocked).
 RDFromCode(p, r) ==
@@ -84,13 +58,12 @@ RDFromCode(p, r) ==
             ELSE /\ IF BugReaddirplusUnlocked THEN NoServe ELSE Serve(list)
                  /\ Syscall(p, [r EXCEPT !.pc = "RDP_stat", !.snap = seq,
                                          !.res = IF BugReaddirplusUnlocked
-                                                 THEN NoRes ELSE list,
-                                         !.hold = FALSE])
+                                                 THEN NoRes ELSE list])
        ELSE /\ NoServe
             /\ IF r.attempts = 0
                THEN Syscall(p, [r EXCEPT !.pc = "PD_read", !.attempts = 1])
                ELSE IF ListingMerges THEN ReplyListingRead(p, r)
-               ELSE ListingRefusal(p, r, "RD_wait")
+               ELSE ReplyEagain(p, r, None)
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards /\ UNCHANGED stamp
 
 \* (Split so that limitations/atime_limits.tla can put a stamp of D's access
@@ -98,15 +71,6 @@ RDFromCode(p, r) ==
 RDFrom(p, r) == RDFromCode(p, r)
 
 RD(p) == At(p, "RD") /\ RDFrom(p, ps[p])
-
-\* The end of a readdir's wait: once no mutation of D is in flight (one
-\* in flight is what keeps a population from recording the listing:
-\* CanFill), check again, with its one population to spend again.
-RDRetry(p) ==
-    /\ At(p, "RD_wait") /\ inflight = 0
-    /\ Then(p, [ps[p] EXCEPT !.pc = "RD", !.attempts = 0])
-    /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
-    /\ UNCHANGED <<servedWrong, stamp>>
 
 \* Readdirplus: FillAttrs(D), and the reply (the listing taken before the
 \* refresh). BugReaddirplusUnlocked: ListDir now, without checking

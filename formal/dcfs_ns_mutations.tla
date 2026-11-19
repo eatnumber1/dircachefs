@@ -10,12 +10,10 @@ EXTENDS dcfs_phase1
 
 \* Phase 1 (cache::BeginCreate): the name unknown, D's attributes unknown
 \* (not with BugCreateKeepsParentAttrs), D dirty. Then OpenNode(D) and the
-\* create syscall. (F818: unless a listing holds new mutations of D back:
-\* BlockBehindListing, as every mutation of D at its phase 1.)
+\* create syscall.
 C1From(p, r) ==
-    /\ IF MustWaitForListing(r) THEN BlockBehindListing(p, r)
-       ELSE /\ BeginMutation({r.n}, ~BugCreateKeepsParentAttrs)
-            /\ Syscall(p, InFlight(r, "C_sys"))
+    /\ BeginMutation({r.n}, ~BugCreateKeepsParentAttrs)
+    /\ Syscall(p, InFlight(r, "C_sys"))
     /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
 
 \* Phase 2: mkdirat/openat(O_CREAT)/... (or a linkcreate's linkat): EEXIST
@@ -87,9 +85,8 @@ Fail(p, label, name, cont) ==
 \* Phase 1 (cache::BeginAttrChange, BeginXattrChange): D's attributes
 \* unknown, D dirty. Then the interruption point and the syscall.
 A1From(p, r) ==
-    /\ IF MustWaitForListing(r) THEN BlockBehindListing(p, r)
-       ELSE /\ BeginMutation({}, TRUE)
-            /\ Syscall(p, InFlight(r, "A_sys"))
+    /\ BeginMutation({}, TRUE)
+    /\ Syscall(p, InFlight(r, "A_sys"))
     /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
 
 \* Phase 2: chmod/utimensat/setxattr/ioctl...: D's attributes change.
@@ -149,20 +146,18 @@ Retry(p, label, cont) ==
                              !.rsnap = RetrySnapshot(ps[p])])
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
-\* (F818: a phase 1 that verifies waits first if a listing holds new
-\* mutations of D back, BlockBehindListing, and verifies again after.)
-U1From(p, r) ==
-    /\ IF r.res.k = "neg"
+U1(p) ==
+    /\ At(p, "U1")
+    /\ LET r == ps[p] IN
+       IF r.res.k = "neg"
        THEN /\ Reply(p, r, Rep("ENOENT", {r.res}))
             /\ UnchangedDB /\ UnchangedGuards
        ELSE IF Phase1Verifies(r)
-       THEN IF MustWaitForListing(r) THEN BlockBehindListing(p, r)
-            ELSE /\ BeginMutation({r.n}, TRUE)
-                 /\ Syscall(p, [InFlight(r, "U_sys") EXCEPT !.rsnap = 0])
+       THEN /\ BeginMutation({r.n}, TRUE)
+            /\ Syscall(p, [InFlight(r, "U_sys") EXCEPT !.rsnap = 0])
        ELSE /\ UnchangedDB /\ UnchangedGuards
             /\ Phase1Refusal(p, r, "U_wait")
     /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
-U1(p) == At(p, "U1") /\ U1From(p, ps[p])
 
 \* Phase 2: unlinkat(D, name): ENOENT if the name is gone.
 USys(p) ==
@@ -217,8 +212,7 @@ R0(p) ==
 \* attributes unknown, D dirty (RenameMarks: what phase 1 writes of cache
 \* d), then renameat2; an exchange keeps the destination it resolved
 \* (`dst`). As in U1, the code's cannot refuse; without the lock,
-\* Phase1Refusal where Phase1Verifies fails; and as in U1, a wait for a
-\* listing first (BlockBehindListing).
+\* Phase1Refusal where Phase1Verifies fails.
 \* BugRenameStaleSource: no test, even without the lock (finding
 \* rename_stale_source: phase 3 links the source it resolved under the new
 \* name, which another rename moved meanwhile).
@@ -229,21 +223,21 @@ MarkUnknownE(d, names) ==
     THEN [d EXCEPT !.eattrValid = FALSE, !.eattr = 0, !.edirty = TRUE]
     ELSE d
 RenameMarks(r, d) == MarkUnknownE(MarkUnknown(d, {r.n, r.m}, TRUE), {r.n, r.m})
-R1From(p, r) ==
-    /\ IF r.fl = "exchange" /\ r.res.k = "neg"
+R1(p) ==
+    /\ At(p, "R1")
+    /\ LET r == ps[p] IN
+       IF r.fl = "exchange" /\ r.res.k = "neg"
        THEN /\ Reply(p, r, Rep("ENOENT", {r.res}))
             /\ UnchangedDB /\ UnchangedGuards
        ELSE IF BugRenameStaleSource \/ Phase1Verifies(r)
-       THEN IF MustWaitForListing(r) THEN BlockBehindListing(p, r)
-            ELSE /\ BeginWith(RenameMarks(r, dbCur), {r.n, r.m})
-                 /\ Syscall(p, [InFlight(r, "R_sys") EXCEPT
-                                  !.rsnap = 0,
-                                  !.dst = IF r.fl = "exchange" THEN r.res.o
-                                          ELSE NoObj])
+       THEN /\ BeginWith(RenameMarks(r, dbCur), {r.n, r.m})
+            /\ Syscall(p, [InFlight(r, "R_sys") EXCEPT
+                             !.rsnap = 0,
+                             !.dst = IF r.fl = "exchange" THEN r.res.o
+                                     ELSE NoObj])
        ELSE /\ UnchangedDB /\ UnchangedGuards
             /\ Phase1Refusal(p, r, "R_wait")
     /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
-R1(p) == At(p, "R1") /\ R1From(p, ps[p])
 
 \* Whether renameat2 may fail with an error the model does not tell apart
 \* ("EREFUSED": ENOTEMPTY, EACCES, EXDEV, ENOSPC, ...), changing nothing:

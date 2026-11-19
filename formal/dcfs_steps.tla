@@ -169,7 +169,6 @@ ResolveCommit(p)   == RNCommit(p) /\ F
 PopulateRead(p)    == PDRead(p) /\ F
 PopulateCommit(p)  == PDCommit(p) /\ F
 ReaddirStep(p)     == RD(p) /\ F
-ReaddirWait(p)     == RDRetry(p) /\ F
 ReaddirplusStat(p) == Stat(p, "RDP_stat", "RDP_fill") /\ F
 ReaddirplusFill(p) == RDPFill(p) /\ F
 GetattrStat(p)     == Stat(p, "GA_stat", "GA_fill") /\ F
@@ -224,20 +223,6 @@ FileCreateMark(p)  == FCMark(p) /\ F
 FileCreateFailed(p) == FCFail(p) /\ F
 FileCreatePhase3Failed(p) == FCRecFailed(p) /\ F
 FileLookupCommit(p) == FLCommit(p) /\ F
-
-\* F818: a mutation of D that waited for a listing (M_blocked,
-\* BlockBehindListing) once that listing has recorded or replied: its
-\* phase 1, as on its way there (an unlink's and a rename's verified
-\* again), without waiting for another listing that holds by now.
-BlockedStart(p) ==
-    /\ At(p, "M_blocked") /\ ps[p].by = None
-    /\ LET r == ps[p] IN
-       CASE r.kind \in {"create", "linkcreate"} -> C1From(p, r)
-         [] r.kind \in {"attrchange", "drename"} -> A1From(p, r)
-         [] r.kind = "unlink" -> U1From(p, r)
-         [] r.kind = "rename" -> R1From(p, r)
-         [] r.kind = "fcreate" -> FCreateFrom(p, r)
-MutationStart(p) == BlockedStart(p) /\ F
 
 -----------------------------------------------------------------------------
 (* Crashes, startup recovery (backing::StartRun) and clean shutdown        *)
@@ -529,7 +514,7 @@ CrashStopping == mode \in StopModes /\ Crash
 RequestStep(p) ==
     \/ LookupStep(p) \/ ResolveProbe(p) \/ ResolveCommit(p)
     \/ PopulateRead(p) \/ PopulateCommit(p)
-    \/ ReaddirStep(p) \/ ReaddirWait(p)
+    \/ ReaddirStep(p)
     \/ ReaddirplusStat(p) \/ ReaddirplusFill(p)
     \/ GetattrStat(p) \/ GetattrFill(p)
     \/ CreateSyscall(p) \/ CreateProbe(p) \/ CreatePhase3(p)
@@ -554,7 +539,6 @@ RequestStep(p) ==
     \/ FileCreateSyscall(p) \/ FileCreateProbe(p) \/ FileCreatePhase3(p)
     \/ FileCreateMark(p) \/ FileCreateFailed(p) \/ FileLookupCommit(p)
     \/ FileCreatePhase3Failed(p)
-    \/ MutationStart(p)
 
 Next ==
     \/ \E p \in Procs : Arrive(p) \/ RequestStep(p) \/ InterruptArrives(p)
@@ -586,15 +570,14 @@ FairSpec == Spec /\ RequestFairness
 \* slow disk, a hung network mount): each slot's own steps are fair except
 \* that syscall step, while the mutation is in flight and holds no thread.
 \* An interruption point there still acts (Interrupt, its only step once
-\* the request is interrupted). A request that waits for that mutation to
-\* end replies after its interrupt only if its wait is an interruption
-\* point (MC_interrupt_hung.cfg). Strongly fair, where FairSpec is weakly:
-\* without the kernel's lock, an endless stream of listings in another
-\* slot, each interrupted in its wait, holds the thread once per listing
-\* (between its population and its check, RD), so the hung mutation's
-\* Interrupt is enabled only on and off, and weak fairness lets TLC
-\* postpone it forever. The coroutine loop the model's wait stands for
-\* resumes every ready request, which strong fairness says.
+\* the request is interrupted: MC_interrupt_hung.cfg), and a listing
+\* beside it replies, waiting for no mutation (MC_merge_hung.cfg).
+\* Strongly fair, where FairSpec is weakly: without the kernel's lock, an
+\* endless stream of listings in another slot holds the thread once per
+\* listing (between its population and its check, RD), so the hung
+\* mutation's Interrupt is enabled only on and off, and weak fairness lets
+\* TLC postpone it forever. The coroutine loop resumes every ready
+\* request, which strong fairness says.
 HungPcs == {"C_sys", "U_sys", "R_sys", "A_sys"}
 HungRequestFairness ==
     \A p \in Procs :
@@ -609,8 +592,9 @@ HungSpec == Spec /\ HungRequestFairness
 \* listings in one slot takes `running` once per listing (from its
 \* population's record to its reply), and a mutation's phase 3 in another
 \* slot is enabled only on and off: weak fairness lets TLC postpone it
-\* forever (limitations/merge_weak_fairness.cfg). Under option (a) the
-\* listing waited for that mutation instead, which FairSpec sufficed for.
+\* forever (limitations/merge_weak_fairness.cfg). (The designs before the
+\* merge made the listing wait for that mutation instead, which FairSpec
+\* sufficed for, but starved the listing: dcfs.tla, ReaddirReplies.)
 StrongRequestFairness == \A p \in Procs : SF_vars(RequestStep(p))
 StrongFairSpec == Spec /\ StrongRequestFairness
 

@@ -521,10 +521,9 @@ WritebackTwiceUnreached ==
     [][~(KernelWriteback /\ fm.clk = "kw")]_vars
 
 \* An unlink's or rename's phase 1 does not verify: it writes nothing and
-\* waits to resolve again (Phase1Refusal), or replies EAGAIN (ReplyEagain);
-\* on its way or after a wait for a listing (M_blocked).
+\* waits to resolve again (Phase1Refusal), or replies EAGAIN (ReplyEagain).
 Refused(p) ==
-    /\ Serving /\ ps[p].pc \in {"U1", "R1", "M_blocked"}
+    /\ Serving /\ ps[p].pc \in {"U1", "R1"}
     /\ \/ ps'[p].pc \in {"U_wait", "R_wait"}
        \/ ps'[p].pc = "idle" /\ ps'[p].rep.e = "EAGAIN"
 
@@ -558,9 +557,9 @@ NotRefusedStep(k) ==
         => ps'[p].rep.e # "EAGAIN"
 RenameNeverRefused == [][NotRefusedStep("rename")]_vars
 UnlinkNeverRefused == [][NotRefusedStep("unlink")]_vars
-\* A readdir's or readdirplus's listing that could not be recorded
-\* (ListingRefusal) does not make it reply EAGAIN either (followups row
-\* F818).
+\* A readdir's or readdirplus's listing that could not be recorded whole
+\* does not make it reply EAGAIN either (followups row F818): it replies
+\* what it read (ReplyListingRead).
 ReaddirNeverRefused ==
     [][NotRefusedStep("readdir") /\ NotRefusedStep("readdirplus")]_vars
 
@@ -640,65 +639,32 @@ DotDotFollows ==
 RenameReplies ==
     \A p \in Procs : ps[p].kind = "rename" ~> ps[p].pc = "idle"
 
-\* Every readdir and readdirplus that arrives replies (F818, under
-\* FairSpec): its wait (RD_wait) ends. MaxMutations bounds the mutations
-\* that can make it wait. Without the wait's hold on new mutations of D
-\* (foreman Brooks's ruling, option (a)), an endless stream of them can
-\* starve it (limitations/readdir_retry_defeated); with the hold, an
-\* endless stream of listings and mutations still can, from three slots
-\* (limitations/listing_hold_defeated.cfg). Under the merge
-\* (ListingMerges) nothing waits (NothingWaits) and a readdir populates
-\* once, so no bound on the mutations is needed: it holds even beside a
-\* create whose syscall never comes (MC_merge_hung.cfg).
+\* Every readdir and readdirplus that arrives replies (F818). Under the
+\* merge (ListingMerges) no listing waits for a mutation of D: a readdir
+\* populates once and replies, from the cache or what it read, so no bound
+\* on the mutations is needed and it holds even beside a create whose
+\* syscall never comes (MC_merge_hung.cfg, HungSpec). The designs before
+\* the merge, a listing that waited for the mutations of D to end, with
+\* or without holding new ones back, let an endless stream of mutations
+\* or listings starve it (limitations/readdir_retry_defeated and
+\* listing_hold_defeated, in the history at 26cee4bc7).
 ReaddirReplies ==
     \A p \in Procs :
         ps[p].kind \in {"readdir", "readdirplus"} ~> ps[p].pc = "idle"
 
-\* Every mutation of D that arrives replies (F818, under FairSpec), with a
-\* stream of listings that is not bounded: a wait for a listing that
-\* holds mutations back (M_blocked) ends once that listing has recorded,
-\* and the mutation starts (MutationStart). MaxMutations bounds the
-\* mutations, not the listings. Checked with two slots
-\* (MC_readdir_liveness.cfg); from four, an endless stream of listings
-\* and mutations can keep the listing it waits for waiting
-\* (limitations/blocker_hold_defeated.cfg). Under the merge no mutation
-\* waits for a listing, but each population takes the daemon's thread,
-\* so a stream of listings can starve a mutation's phase 3 under weak
-\* fairness (limitations/merge_weak_fairness.cfg); it holds under
-\* StrongFairSpec (MC_merge_liveness*.cfg).
+\* Every mutation of D that arrives replies (F818), with a stream of
+\* listings that is not bounded. No mutation waits for a listing, but each
+\* population takes the daemon's thread, so a stream of listings can starve
+\* a mutation's phase 3 under weak fairness
+\* (limitations/merge_weak_fairness.cfg): it holds under StrongFairSpec
+\* (MC_merge_liveness*.cfg). The liveness requirement on the code: the
+\* database writer is fair between a mutation's phase 3 and the listings'
+\* commits (docs/design.md, "A listing beside a mutation in flight").
 DMutationKinds == EntriesKinds \cup {"attrchange", "drename"}
 MutationReplies ==
     \A p \in Procs : ps[p].kind \in DMutationKinds ~> ps[p].pc = "idle"
 
-\* The ruling's option (a) as modelled (F818). A listing begins to hold
-\* mutations of D back only as it waits (RD_wait), which it does only
-\* once its listing could not be recorded: one that finds no mutation in
-\* flight records and holds nothing back.
-HoldBeginsOnlyAtAWait ==
-    [][\A p \in Procs :
-         (~ps[p].hold /\ ps'[p].hold) => ps'[p].pc = "RD_wait"]_vars
-\* A mutation waits (M_blocked) only for a listing that holds; once that
-\* listing stops (`by` None), nothing but its own steps keeps it waiting.
-WaitsOnlyForAHold ==
-    \A p \in Procs :
-        (ps[p].pc = "M_blocked" /\ ps[p].by # None) => ps[ps[p].by].hold
-
-\* Reach witnesses of the wait for a listing (each expected to be
-\* violated, the trace being the witness): a mutation starts after its
-\* wait (MC_readdir_liveness.cfg's bounds); and one starts while another
-\* listing still holds, having waited for one listing only
-\* (MC_listing_hold_reach.cfg, three slots).
-BlockedStartUnreached == [][\A p \in Procs : ~BlockedStart(p)]_vars
-StartPastAHoldUnreached ==
-    [][\A p \in Procs : ~(BlockedStart(p) /\ Holding # {})]_vars
-
-\* F818, the merge (ListingMerges, dcfs_base.tla), beside option (a).
-\* Nothing waits: no listing for a mutation of D (RD_wait), no mutation
-\* for a listing (M_blocked), whatever the bounds; a readdir's steps are
-\* its arrival, one population and its reply, each enabled whenever the
-\* daemon's thread is free.
-NothingWaits ==
-    \A p \in Procs : ps[p].pc \notin {"RD_wait", "M_blocked"}
+\* F818, the merge (ListingMerges, dcfs_base.tla).
 \* A population records its listing whenever D's epoch has not moved
 \* since its snapshot: no guard event of D refuses it (CanFill no longer
 \* does), only the names a mutation changed since are left out.

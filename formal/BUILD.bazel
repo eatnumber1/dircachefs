@@ -439,10 +439,10 @@ tlc_test(
 # Step 12.12a (the audit's G4): without the kernel's lock, small enough for
 # the medium tier (no crash), so that Mutation::Owns, the phase-1
 # verification and the fill guards of lookups and listings meeting a
-# mutation are checked before the large tier: 253,480 distinct states
-# with option (a)'s hold (F818), 1 min 30 s alone (2026-11-18; 240,744
-# with a readdir's wait alone on 2026-11-17; 212,726 on 2026-10-25;
-# 350,330 while phase 1 retried).
+# mutation are checked before the large tier: 242,965 distinct states
+# with the merge (F818), 1 min 31 s alone (2026-11-19; 253,480 with the
+# listing hold of 26cee4bc7; 212,726 on 2026-10-25; 350,330 while phase
+# 1 retried).
 tlc_test(
     name = "nolock_small_test",
     resources = "default",
@@ -469,10 +469,10 @@ tlc_test(
 # P6 S1: rename's atomicity (docs/plan/notes/
 # p6-rename-tests-design-2026-10-31.md, section 3.3). rename_nolock_test is
 # the main configuration (no kernel lock), rename_test today's locking with
-# a crash, rename_liveness_test RenameReplies. rename_nolock_test: 368,013
-# distinct states with option (a)'s hold (F818), 2 min 19 s alone
-# (2026-11-18; 357,765 with a readdir's wait alone on 2026-11-17;
-# 347,583, 88 s alone on 2026-10-31).
+# a crash, rename_liveness_test RenameReplies. rename_nolock_test: 349,551
+# distinct states with the merge (F818), 1 min 37 s alone (2026-11-19;
+# 368,013 with the listing hold of 26cee4bc7; 347,583, 88 s alone on
+# 2026-10-31).
 tlc_test(
     name = "rename_nolock_test",
     resources = "default",
@@ -514,23 +514,8 @@ tlc_test(
     srcs = DCFS_MODULES,
 )
 
-# F818: every readdir replies (ReaddirReplies) in bounded mutations; the
-# limitation below shows a stream of them can defeat every retry without
-# the wait's hold. With it (foreman Brooks's ruling, option (a)), every
-# mutation of D replies too (MutationReplies): 13,693 distinct states,
-# depth 36, 41 s at load 9 (2026-11-18).
-tlc_test(
-    name = "readdir_liveness_test",
-    resources = "small",
-    size = "medium",
-    timeout = "moderate",
-    config = "MC_readdir_liveness.cfg",
-    spec = "MC.tla",
-    srcs = DCFS_MODULES,
-)
-
-# F818: ReaddirReplies bites: a readdir waits behind a hung create
-# (HungSpec, no interrupt).
+# F818: ReaddirReplies bites: a readdir that waits forever instead of
+# replying what it read, beside a hung create (HungSpec, no interrupt).
 tlc_test(
     name = "premise_readdir_replies_test",
     resources = "small",
@@ -542,91 +527,12 @@ tlc_test(
     srcs = DCFS_MODULES,
 )
 
-# F818: a readdir's retry can be defeated by the next mutation of D
-# (limitations/readdir_retry_defeated.tla), with the wait as it was before
-# option (a) (the cfg overrides ListingWaitHolds).
-tlc_test(
-    name = "limitation_readdir_retry_defeated_test",
-    resources = "small",
-    size = "small",
-    timeout = "short",
-    config = "limitations/readdir_retry_defeated.cfg",
-    expect_violation = "Invariant ReaddirWaitsOnce is violated",
-    spec = "limitations/readdir_retry_defeated.tla",
-    srcs = MODEL,
-)
-
-# F818, option (a): reach witnesses of a mutation's wait for a listing
-# (BlockedStartUnreached: 4,053 states, depth 15, 5 s;
-# StartPastAHoldUnreached, three slots: 52,383 states, depth 19, 25 s;
-# 2026-11-18).
-tlc_test(
-    name = "blocked_start_reach_test",
-    resources = "small",
-    size = "small",
-    timeout = "short",
-    config = "MC_blocked_start_reach.cfg",
-    expect_violation = "Action property BlockedStartUnreached is violated",
-    spec = "MC.tla",
-    srcs = DCFS_MODULES,
-)
-
-tlc_test(
-    name = "listing_hold_reach_test",
-    resources = "small",
-    size = "medium",
-    timeout = "moderate",
-    config = "MC_listing_hold_reach.cfg",
-    expect_violation = "Action property StartPastAHoldUnreached is violated",
-    spec = "MC.tla",
-    srcs = DCFS_MODULES,
-)
-
-# F818, option (a): limitation_readdir_retry_defeated_test's bounds with
-# the hold no longer defeat a listing's retry (ReaddirWaitsOnce holds).
-tlc_test(
-    name = "readdir_waits_once_test",
-    resources = "small",
-    size = "small",
-    timeout = "short",
-    config = "MC_readdir_waits_once.cfg",
-    spec = "limitations/readdir_retry_defeated.tla",
-    srcs = MODEL,
-)
-
-# F818, option (a)'s limits: with three slots a listing still waits twice
-# (108,632 states, depth 24); with four a mutation waits for a listing
-# that waits twice (835,756 states, depth 25, 4 min 19 s under SlotRoles;
-# 2026-11-18). Each repeats: limitations/readdir_retry_defeated.tla.
-tlc_test(
-    name = "limitation_listing_hold_defeated_test",
-    resources = "small",
-    size = "medium",
-    timeout = "moderate",
-    config = "limitations/listing_hold_defeated.cfg",
-    expect_violation = "Invariant ReaddirWaitsOnce is violated",
-    spec = "limitations/readdir_retry_defeated.tla",
-    srcs = MODEL,
-)
-
-tlc_test(
-    name = "limitation_blocker_hold_defeated_test",
-    resources = "small",
-    size = "medium",
-    timeout = "long",
-    config = "limitations/blocker_hold_defeated.cfg",
-    expect_violation = "Invariant BlockerWaitsOnce is violated",
-    spec = "limitations/readdir_retry_defeated.tla",
-    srcs = MODEL,
-)
-
-# F818, the merge (ListingMerges; russ's direction of 2026-11-18, beside
-# option (a)'s cells above, which stay as the design it is compared
-# with): a population records its listing without waiting and without
-# holding a mutation back, name by name (ListingMayRecord), and a
-# readdir that still finds D not listable replies the listing it read.
+# F818, the merge (ListingMerges, the model's design; russ's ruling of
+# 2026-11-18): a population records its listing without waiting and
+# without holding a mutation back, name by name (ListingMayRecord), and
+# a readdir that still finds D not listable replies the listing it read.
 # Its known bugs (listing_merge_*) are in KNOWN_BUGS. Counts and times
-# of 2026-11-18, each run alone at load 8-15.
+# of 2026-11-18, each run alone.
 # Every invariant in the smallest bounds: 6,700 states, depth 32, 9 s.
 tlc_test(
     name = "merge_small_test",
@@ -651,19 +557,6 @@ tlc_test(
     srcs = DCFS_MODULES,
 )
 
-# NothingWaits and ListingNeverRefused bite: option (a) in the merge's
-# smallest bounds.
-tlc_test(
-    name = "premise_nothing_waits_test",
-    resources = "small",
-    size = "small",
-    timeout = "short",
-    config = "known_bugs/premise_nothing_waits.cfg",
-    expect_violation = "Invariant NothingWaits is violated",
-    spec = "MC.tla",
-    srcs = DCFS_MODULES,
-)
-
 tlc_test(
     name = "premise_listing_never_refused_test",
     resources = "small",
@@ -675,7 +568,7 @@ tlc_test(
     srcs = DCFS_MODULES,
 )
 
-# Two names, renames and readdirplus: 293,535 states, depth 40, 1 min 53 s.
+# Two names, renames and readdirplus: 293,535 states, depth 40, 1 min 37 s.
 tlc_test(
     name = "merge_test",
     resources = "default",
@@ -686,7 +579,7 @@ tlc_test(
     srcs = DCFS_MODULES,
 )
 
-# A crash and sync points: 77,188 states, depth 36, 32 s.
+# A crash and sync points: 77,188 states, depth 36, 46 s.
 tlc_test(
     name = "merge_crash_test",
     resources = "small",
@@ -697,7 +590,7 @@ tlc_test(
     srcs = DCFS_MODULES,
 )
 
-# Three slots: 161,620 states, depth 34, 1 min 15 s.
+# Three slots: 161,620 states, depth 34, 1 min 22 s.
 tlc_test(
     name = "merge_three_test",
     resources = "default",
@@ -709,7 +602,7 @@ tlc_test(
 )
 
 # ReaddirReplies and MutationReplies under StrongFairSpec: 41,803 states,
-# depth 35, 1 min 30 s (most of it the temporal check).
+# depth 35, 1 min 42 s (most of it the temporal check).
 tlc_test(
     name = "merge_liveness_test",
     resources = "small",
@@ -735,7 +628,7 @@ tlc_test(
 )
 
 # Three slots, two listings beside one mutation: 11,291 states, depth
-# 28, 43 s. With two mutations and readdirplus it passed 246,506 states,
+# 28, 1 min 19 s. With two mutations and readdirplus it passed 246,506 states,
 # growing, at the 900 s of "long".
 tlc_test(
     name = "merge_liveness_large_test",
@@ -748,8 +641,7 @@ tlc_test(
 )
 
 # ReaddirReplies under HungSpec, a create's syscall that may never come
-# (premise_readdir_replies' bounds, which option (a) fails): 18,233
-# states, depth 35, 32 s.
+# (premise_readdir_replies' bounds): 18,233 states, depth 35, 37 s.
 tlc_test(
     name = "merge_hung_test",
     resources = "small",
@@ -762,7 +654,7 @@ tlc_test(
 
 # MutationReplies fails under weak fairness: a stream of readdirs takes
 # the daemon's thread once a cycle and an unlink's phase 3 starves:
-# 20,835 states, 1 min 09 s, at the violation.
+# 31,986 states, 1 min 06 s, at the violation.
 tlc_test(
     name = "limitation_merge_weak_fairness_test",
     resources = "small",
@@ -921,21 +813,8 @@ tlc_test(
     srcs = DCFS_MODULES,
 )
 
-# F818, option (a): a mutation of D that waits for a listing (M_blocked),
-# which waits behind a create hung in its syscall (HungSpec), still
-# replies EINTR once interrupted. Three slots.
-tlc_test(
-    name = "interrupt_blocked_test",
-    resources = "small",
-    size = "medium",
-    timeout = "long",
-    config = "MC_interrupt_blocked.cfg",
-    spec = "MC.tla",
-    srcs = DCFS_MODULES,
-)
-
-# F818: a readdir that waits (RD_wait) behind a mutation hung in its
-# syscall (HungSpec) still replies EINTR once interrupted.
+# F818: a request interrupted beside a mutation hung in its syscall
+# (HungSpec) still replies EINTR.
 tlc_test(
     name = "interrupt_hung_test",
     resources = "small",
@@ -1003,8 +882,6 @@ INTERRUPT_REACH = {
     "RN_probe": "MC_interrupt_liveness.cfg",
     "PD_read": "MC_interrupt_liveness.cfg",
     "PD_commit": "MC_interrupt_liveness.cfg",
-    "RD_wait": "MC_interrupt_hung.cfg",
-    "M_blocked": "MC_interrupt_blocked.cfg",
     "C_sys": "MC_interrupt_liveness.cfg",
     "U_sys": "MC_interrupt_liveness.cfg",
     "R_sys": "MC_interrupt_liveness.cfg",
@@ -1423,8 +1300,8 @@ KNOWN_BUGS = {
     "rename_phase3_before_syscall": "Action property RenameErrorAtomic is violated",
     "rename_reply_eagain": "Action property RenameNeverRefused is violated",
     "unlink_reply_eagain": "Action property UnlinkNeverRefused is violated",
-    # F818: the model's EAGAIN for a readdir whose listing cannot be
-    # recorded.
+    # F818: today's code (ListingMerges <- ListingAsToday): a readdir
+    # whose listing cannot be recorded replies EAGAIN.
     "readdir_reply_eagain": "Action property ReaddirNeverRefused is violated",
     "rename_no_retry_progress": "Temporal properties were violated",
     "rename_phase1_not_durable": "Invariant RenameCrashAtomic is violated",
@@ -1445,8 +1322,8 @@ KNOWN_BUGS = {
     "rename_e_fill_unguarded": "Invariant CacheNeverWrong is violated",
     "rename_sync_clears_e": "Action property ClearOnlyAfterSync is violated",
     "rename_recover_keeps_e": "Invariant DotDotFollows is violated",
-    # F818, the merge (ListingMerges, russ's direction of 2026-11-18,
-    # beside option (a)): a population records its listing without
+    # F818, the merge (ListingMerges, russ's ruling of 2026-11-18): a
+    # population records its listing without
     # waiting, name by name. Without its rule (ListingMayRecord), or
     # with half of it, the listing records a name a mutation changed
     # after the read.

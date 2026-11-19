@@ -70,12 +70,9 @@ RenameSyncOnly == {"rename", "sync"}
 \* MC_rename2_nolock.cfg let TLC reach in the known bugs' timeout.
 RenameOnlyRequests == {"rename"}
 PlainRenameOnly == {"none"}
-\* MC_interrupt_hung.cfg and MC_readdir_liveness.cfg (F818): the listings
-\* that wait (RD_wait) for a mutation of D, and the create that makes them.
+\* MC_interrupt_hung.cfg and MC_merge_hung.cfg (F818): listings, and the
+\* create whose syscall may never come (HungSpec).
 ReaddirWaitRequests == {"readdir", "readdirplus", "create"}
-\* The configurations of the hold's limits (F818, option (a): three and
-\* four slots): listings and creates.
-ListingHoldRequests == {"readdir", "create"}
 \* The merge's configurations (F818, ListingMerges): listings, and the
 \* creates and unlinks whose records meet theirs; with renames, the
 \* mutation that names two names.
@@ -86,6 +83,11 @@ MergeRenameRequests == {"readdir", "readdirplus", "create", "unlink",
 \* for liveness (MC_merge_liveness*.cfg, MC_merge_hung.cfg).
 MergeCrashRequests == {"readdir", "create", "unlink", "sync"}
 MergeLiveRequests == {"readdir", "readdirplus", "create", "unlink"}
+\* known_bugs/premise_readdir_replies (F818): a readdir whose population
+\* left D not listable waits, instead of replying what it read, for a
+\* change that never comes, as one that waited behind a hung create did
+\* in the designs before the merge.
+ListingWaitsForever(p, r) == WaitToRetry(p, r, "RD_parked")
 \* No name present when the run begins (the merge's reach witness: a
 \* listing that reads a name present read it after a create's syscall).
 NoNameInitially == {{}}

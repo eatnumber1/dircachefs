@@ -680,9 +680,9 @@ served.
   present/absent/unknown/refused state is the record the tri-state rule
   applies to. A probe that could not record its result (a concurrent
   mutation of the directory, possible only under coroutines) has no stub
-  to serve and answers `EAGAIN`. A listing that could not record its
-  result waits until no mutation of the directory is in flight and
-  populates again (`getdents(2)` has no `EAGAIN`; `formal/`, F818).
+  to serve and answers `EAGAIN`. A listing records the names it may and
+  replies what it read (the merge, under
+  [Population policy](#population-policy); F818).
 - **Serving.** `ListDir` merges present names and stubs in rowid order
   (each half a range scan of its own partial index). `GETATTR`, `LOOKUP`
   of the stub and of its `.` and `..`, `STATFS` (the source's), `GETXATTR`
@@ -938,13 +938,14 @@ directory. A failed mutation (an `rmdir` that gets `ENOTEMPTY`, a `mkdir`
 that gets `EEXIST`) re-resolves its names the same way, so the common
 failures cost one probe rather than a relist.
 
-**Readdir** needs the listing recorded, not merely read, because its
-offsets are dentry rowids: `DirCacheFS::ListCached` populates and
-retries if a concurrent mutation prevented the listing from being recorded.
-It takes the reply's entries from the cache right after the completeness
-check that vouches for them, before any backing syscall ("." and "..",
-which may need `ParentOf` or an attribute refresh, come after): a name made
-unknown in between would otherwise be left out, since a listing skips
+**Readdir** serves a listing recorded in the cache, whose offsets are
+dentry rowids: `DirCacheFS::ListCached` populates an incomplete directory
+once and checks again (if a mutation in flight still keeps the directory
+from being listable, see the merge below). It takes the reply's entries
+from the cache right after the completeness check that vouches for them,
+before any backing syscall ("." and "..", which may need `ParentOf` or an
+attribute refresh, come after): a name made unknown in between would
+otherwise be left out, since a listing skips
 every entry that is not present (the model's finding
 `readdirplus_unlocked`). The listing statement is one join of the
 dentries with the children's inode rows (`cache::ListDir`), so a child whose
@@ -964,6 +965,61 @@ SQLite steps of a warm listing of 100 and of 1000 entries per entry
 (about 1.1 to 1.3 steps each, plain or plus), and `readdir_boundary_test`
 compares the daemon's CPU ticks listing 6000 entries with 1500 (a linear
 listing is about 4x, a quadratic one 10x or more; it fails above 8x).
+
+**A listing beside a mutation in flight: the merge** (F818; russ,
+2026-11-18: "I agree to the no-hold listing design"). A population records
+its listing without waiting for a mutation of the directory and without
+holding one back, name by name, so that the cache ends correct in either
+order of the listing's record and a mutation's phase 3. The model is
+`formal/` (`dcfs_base.tla`, `ListingMayRecord`; the `MC_merge*` cells, and
+the known bugs `listing_merge_unguarded`, `listing_merge_unstamped` and
+`listing_merge_ignores_busy`, each with half of the test or none):
+
+- **Per-name stamps at phase 1.** A mutation's phase 1 stamps each name of
+  the directory it names (a create's, a link's or an unlink's name, a
+  rename's two) with the value of the fill clock `seq` it takes.
+- **The busy set.** A population takes, with its fill snapshot before it
+  reads, the names of the directory a mutation is in flight on.
+- **The commit test.** In its commit's transaction the population records
+  a name (links it, or prunes it) only if the name was not in its busy set,
+  no mutation naming it is in flight now, and its stamp is not newer than
+  the snapshot: what the listing read of the name is then what the name
+  holds now. Each child's own row stays under that child's fill guard.
+- **Other rows kept.** Every other row stays as it is: unknown while its
+  mutation is in flight, else what that mutation's phase 3, or a later
+  record, wrote. The directory is marked complete all the same, if its
+  `epoch` did not move (the compare-and-set of
+  [`directories`](#directories)); a name left unknown keeps it from being
+  listable (`cache::IsDirComplete`) until a probe or a later listing
+  resolves it.
+- **The reply.** A readdir whose population still leaves the directory not
+  listable replies the listing it read, the backing filesystem's own answer
+  during the request, without waiting and without populating again. POSIX
+  leaves it unspecified whether a listing returns a name added to or
+  removed from the directory after the `opendir` (`readdir(3p)`), and on
+  the backing filesystem itself a listing of several `getdents64` calls may
+  see such a change between them: Linux holds the directory's lock shared
+  for one call only (`fs/readdir.c:101-113`, Linux v6.18, `iterate_dir`).
+  How `ListCached` gives that reply its offsets is the code step's (F818).
+- **Liveness.** Every readdir and every mutation of the directory replies
+  (the model's `ReaddirReplies` and `MutationReplies`), but only under
+  strong fairness: the database writer must be fair between a mutation's phase 3
+  and the listings' commits, which share it. Under weak fairness a stream
+  of listings, each taking the writer once in turn, can starve an unlink's
+  phase 3, enabled only on and off (`formal/limitations/merge_weak_fairness`).
+  Single-threaded dcfs gives that fairness trivially today: a request runs
+  its transactions to completion. The mechanism that gives it under
+  coroutines is open, to be decided with russ when phase 22's coroutine
+  work starts (russ, 2026-11-18: "when we do coroutines I want to reopen
+  the topic of a FIFO queue for serializing mutations. We don't need to
+  open that now, but I don't like the FIFO queue idea";
+  [22.2b](/docs/plan/phases/22-cancellation.md)).
+
+The designs it replaces, a readdir that waited for the mutations of the
+directory to end and populated again, alone or holding new mutations
+back, let a stream of mutations or listings starve a listing, and made a
+mutation wait for a listing, a latency the backing directory never
+imposes (F818; their cells are in the history at `26cee4bc7`).
 
 **What still touches the backing filesystem** when the cache is warm:
 opening a file (contents go through passthrough), any mutation, `statfs`

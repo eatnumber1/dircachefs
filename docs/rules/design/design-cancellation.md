@@ -131,10 +131,9 @@ Linux v7.3-rc7), and a short batch is then a valid result. So a `READDIR`
 or `READDIRPLUS` builds its first entry whatever comes, honours an
 interruption point only once it has one, and stopped there replies the
 entries it has, which the next call continues from their last offset.
-(Its population comes before, and is interruptible: `EINTR`; so is its
-wait for a mutation of the directory to end, and a mutation's wait for
-such a listing to record, which replies `EINTR` having done nothing,
-`formal/`, F818.)
+(Its population comes before, and is interruptible: `EINTR`. A listing
+never waits for a mutation of the directory, nor a mutation for a
+listing: the merge, [Population policy](#population-policy), F818.)
 
 **One rule for what follows a model request.** After the model's request
 has replied, the code may still read the backing filesystem for other

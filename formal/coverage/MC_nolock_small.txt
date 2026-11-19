@@ -6,9 +6,10 @@
 # Regenerated for P6-S1 (2026-10-31): an unlink or rename whose phase 1
 # does not verify now waits and resolves again (UnlinkWait, RenameWait)
 # instead of replying EAGAIN, which changes every count.
-# Regenerated for F818 (2026-11-17: 240,744 distinct states, 4 min 12 s
-# with -coverage at load 15): a readdir whose listing cannot be recorded
-# now waits and checks again (ReaddirWait) instead of replying EAGAIN.
+# Regenerated for F818 (2026-11-19: 242,965 distinct states, 2 min 47 s
+# with -coverage): a readdir whose listing cannot be recorded whole now
+# merges what it read (ListingMerges) and replies it, instead of
+# replying EAGAIN; phase 1 stamps each name it touches (nseq).
 #
 # Taken by no step here, and why:
 #  - AttrChange*, Getattr*, Readdirplus*, SyncClearDirty: their requests
@@ -28,23 +29,23 @@
 #  - RenameFailed, RenameFailed2, UnlinkFailed: dead in every
 #    configuration (README.md, "Changing the model"), but for the first
 #    two the rename ones (coverage/MC_rename_nolock.txt).
-Arrive 142506
+Arrive 157794
 AtimeExpiry 0
 AttrChangeFill 0
 AttrChangePhase3 0
 AttrChangeStat 0
 AttrChangeSyscall 0
-BeginShutdown 1142
-CacheDurable 174216
+BeginShutdown 1283
+CacheDurable 181763
 CrashRecovering 0
 CrashServing 0
 CrashStopping 0
-CreateFailed 5508
-CreateFill 9428
-CreatePhase3 6180
-CreateProbe 6136
-CreateStat 8772
-CreateSyscall 8812
+CreateFailed 5168
+CreateFill 9840
+CreatePhase3 5664
+CreateProbe 5604
+CreateStat 9092
+CreateSyscall 8216
 FRead 0
 FileCreateFailed 0
 FileCreateMark 0
@@ -70,43 +71,42 @@ Init 4
 Interrupt 0
 InterruptArrives 0
 KernelWriteback 0
-LookupStep 11892
-PopulateCommit 72322
-PopulateRead 35654
-ProbesDone 246
+LookupStep 11488
+PopulateCommit 76416
+PopulateRead 37076
+ProbesDone 234
 Prune 0
-ReaddirStep 26816
-ReaddirWait 6502
+ReaddirStep 23034
 ReaddirplusFill 0
 ReaddirplusStat 0
-Recover 407
+Recover 389
 RenameFailed 0
 RenameFailed2 0
-RenameFill 6600
+RenameFill 6652
 RenameFillE 0
-RenamePhase1 5316
-RenamePhase3 4196
+RenamePhase1 4928
+RenamePhase3 4076
 RenamePhase3Failed 0
-RenameResolveDst 8828
-RenameStat 6216
+RenameResolveDst 8184
+RenameStat 6268
 RenameStatE 0
-RenameSyscall 2560
-RenameWait 1712
-ResolveCommit 61640
-ResolveProbe 35608
-Restart 246
-StartRun 407
-StopCkpt 1036
-StopClear 1036
-StopFlag 513
-StopSync 1142
+RenameSyscall 2480
+RenameWait 1440
+ResolveCommit 71888
+ResolveProbe 41612
+Restart 234
+StartRun 389
+StopCkpt 1183
+StopClear 1183
+StopFlag 668
+StopSync 1283
 SyncClearDirty 0
 UnlinkFailed 0
-UnlinkFill 8224
-UnlinkPhase1 8804
-UnlinkPhase3 5704
-UnlinkStat 7824
-UnlinkSyscall 3760
-UnlinkWait 1344
+UnlinkFill 8136
+UnlinkPhase1 8160
+UnlinkPhase3 5500
+UnlinkStat 7736
+UnlinkSyscall 3664
+UnlinkWait 1128
 WriteReply 0
 WriteSyscall 0

@@ -276,7 +276,7 @@ VARIABLES
                  \* Context::dirty.durable (P6-S7; NoE)
     nseq         \* F818, the merge (ListingMerges): per name of D, the
                  \* value of `seq` its last phase 1 took (0 if none since
-                 \* the run began); all 0 without the merge
+                 \* the run began); all 0 in today's code (ListingAsToday)
 
 vars == <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, eseq, durableD,
           running, ps, servedWrong, fm, stamp, muts, crashes, ge, nseq>>
@@ -339,12 +339,8 @@ NoF == [opens |-> 0, held |-> 0, seq |-> 0, inflight |-> 0,
 \* and `fwritten`, whether F's row had a write in it; an fset's `wr`,
 \* whether it is a write (or a setattr).
 \*
-\* F818: a listing's `hold`, whether its wait keeps new mutations of D
-\* from starting until it has recorded (ListingRefusal); a mutation's
-\* `by`, while it waits for that (M_blocked), the slot of the listing it
-\* waits for, None once that listing has recorded or replied. With the
-\* merge (ListingMerges), a population's `rdBusy`: the names of D a
-\* mutation was in flight on when it took its snapshot.
+\* F818, the merge (ListingMerges): a population's `rdBusy`, the names of
+\* D a mutation was in flight on when it took its snapshot.
 IdleProc == [pc |-> "idle", kind |-> None, n |-> None, m |-> None,
              locked |-> FALSE, lk |-> None, cont |-> None, res |-> NoRes,
              snap |-> 0, esnap |-> 0, rdObj |-> NoObj,
@@ -356,8 +352,7 @@ IdleProc == [pc |-> "idle", kind |-> None, n |-> None, m |-> None,
              fdirty |-> FALSE, rdLink |-> FALSE, intr |-> FALSE,
              nsys |-> 0, emseq |-> 0, snapE |-> 0, steps |-> {},
              fail |-> {}, fyoung |-> FALSE, ddirty |-> FALSE,
-             fwritten |-> FALSE, wr |-> FALSE, hold |-> FALSE, by |-> None,
-             rdBusy |-> {}]
+             fwritten |-> FALSE, wr |-> FALSE, rdBusy |-> {}]
 
 TypeOK ==
     /\ bCur \in BStates /\ bSeq \in Seq(BStates) /\ bSeq # <<>>
@@ -371,8 +366,6 @@ TypeOK ==
     /\ \A p \in Procs : /\ ps[p].eff \in Errnos \cup {None}
                        /\ ps[p].rep.e \in Errnos \cup {None}
                        /\ ps[p].intr \in BOOLEAN /\ ps[p].nsys \in Nat
-                       /\ ps[p].hold \in BOOLEAN
-                       /\ ps[p].by \in Procs \cup {None}
     /\ servedWrong \in BOOLEAN
     /\ fm \in [opens : Nat, held : Nat, seq : Nat, inflight : Nat,
               durable : BOOLEAN, lost : BOOLEAN, expired : BOOLEAN,
@@ -688,23 +681,28 @@ CanFillE(s) == BugUnguardedFills \/ (ge.inflight = 0 /\ ge.seq <= s)
 CanFillAt(n, s) == IF n \in ENames THEN CanFillE(s) ELSE CanFill(s)
 OwnsE(r) == ge.inflight = 1 /\ ge.seq = r.emseq
 
-(* F818, the merge (russ's direction of 2026-11-18, modelled beside        *)
-(* option (a), whose wait and hold it replaces): a population records its  *)
-(* listing without waiting and without holding a mutation back, name by    *)
-(* name, so that a mutation's own record and the listing's agree whatever  *)
-(* their order. A name is recorded only if no mutation naming it was in    *)
-(* flight when the listing took its snapshot (`rdBusy`) or is now, and     *)
-(* none has begun since (`nseq`, stamped at each phase 1): what the        *)
-(* listing read of it is then what it holds now. Every other row stays:    *)
-(* unknown while its mutation is in flight, else what that mutation's      *)
-(* phase 3, or a later record, wrote. D is marked complete all the same    *)
-(* (the epoch permitting): a name the listing skipped has the row of a     *)
-(* change after its read, or an unknown one, which keeps D from being      *)
-(* listable (DirListable) until a later record resolves it. Off by         *)
-(* default (option (a) is the default): the merge's configurations set     *)
-(* ListingMerges <- MergeListings.                                         *)
-ListingMerges == FALSE
-MergeListings == TRUE
+(* F818, the merge (russ, 2026-11-18: "I agree to the no-hold listing      *)
+(* design"): a population records its listing without waiting and without  *)
+(* holding a mutation back, name by name, so that a mutation's own record  *)
+(* and the listing's agree whatever their order. A name is recorded only   *)
+(* if no mutation naming it was in flight when the listing took its        *)
+(* snapshot (`rdBusy`) or is now, and none has begun since (`nseq`,        *)
+(* stamped at each phase 1): what the listing read of it is then what it   *)
+(* holds now. Every other row stays: unknown while its mutation is in      *)
+(* flight, else what that mutation's phase 3, or a later record, wrote. D  *)
+(* is marked complete all the same (the epoch permitting): a name the      *)
+(* listing skipped has the row of a change after its read, or an unknown   *)
+(* one, which keeps D from being listable (DirListable) until a later      *)
+(* record resolves it; a readdir that finds it so replies what it read     *)
+(* (ReplyListingRead). The design. Today's code (DirCacheFS::ListCached,   *)
+(* TODO(coroutines)) records a population only under CanFill, whole, and   *)
+(* replies EAGAIN when it could not: Trace.cfg, the trace tests and        *)
+(* known_bugs/readdir_reply_eagain set ListingMerges <- ListingAsToday     *)
+(* until the code merges. (The designs it replaced, a listing that waits   *)
+(* for the mutations of D to end, with or without holding new ones back,   *)
+(* are in the history at 26cee4bc7.)                                       *)
+ListingMerges == TRUE
+ListingAsToday == FALSE
 \* The names of D that mutation r (a slot's state) names: a create's, a
 \* link's or an unlink's name, a rename's two (a name of E among them is
 \* never recorded by a population of D). An attribute change, a rename of
@@ -783,15 +781,11 @@ Free(p) == running \in {None, p}
 \* create's, setattr's and write's syscall, its getattr's held fill or
 \* refresh. Not a readdirplus's refresh of "." (RDP_stat): a listing
 \* builds its first entry whatever comes, as the kernel's getdents does.
-\* And a listing's wait for a mutation of D to end (RD_wait, F818), which
-\* the code does not have yet (it replies EAGAIN): a wait behind a hung
-\* mutation could not be cancelled otherwise (MC_interrupt_hung.cfg). And
-\* a mutation's wait for such a listing to record (M_blocked; foreman
-\* Brooks's ruling, option (a)), before its phase 1: interrupted there it
-\* replies EINTR with nothing done (MC_interrupt_blocked.cfg).
-InterruptPcs == {"RN_probe", "PD_read", "PD_commit", "RD_wait", "M_blocked",
-                 "C_sys", "U_sys", "R_sys", "A_sys", "GA_stat", "FC_sys",
-                 "FS_sys", "W_sys", "FG_stat", "FG_rstat"}
+\* (F818: no listing waits for a mutation of D, nor a mutation for a
+\* listing, so the merge adds no wait to interrupt.)
+InterruptPcs == {"RN_probe", "PD_read", "PD_commit", "C_sys", "U_sys",
+                 "R_sys", "A_sys", "GA_stat", "FC_sys", "FS_sys", "W_sys",
+                 "FG_stat", "FG_rstat"}
 \* Whether the interruption points see request r's interrupt: once it has
 \* arrived (Interrupts::Interrupted). known_bugs/interrupt_ignored
 \* overrides it.
@@ -816,19 +810,10 @@ ForgetReply(old, r, v) == IdleProc
 RecordEintr(old, r, v) ==
     IF v.e = "EINTR" THEN [IdleProc EXCEPT !.rep = Rep("EINTR", {})]
     ELSE IdleProc
-\* F818: the slots f after slot p's step, where a listing in p that kept
-\* new mutations of D from starting (`hold`) has stopped: having recorded
-\* its listing, or replying. Every mutation that waits for it (M_blocked,
-\* `by`) may start; one that waits for another listing still waits.
-Unblock(f, p) ==
-    [q \in Procs |-> IF f[q].pc = "M_blocked" /\ f[q].by = p
-                     THEN [f[q] EXCEPT !.by = None] ELSE f[q]]
-Released(p, f) == IF ps[p].hold /\ ~f[p].hold THEN Unblock(f, p) ELSE f
-
 \* Request r (slot p's state, or the request arriving in it) replies v and
 \* is done (releasing the kernel's lock if held).
 Reply(p, r, v) ==
-    /\ ps' = Released(p, [ps EXCEPT ![p] = RecordReply(ps[p], r, v)])
+    /\ ps' = [ps EXCEPT ![p] = RecordReply(ps[p], r, v)]
     /\ running' = None
 
 \* What a failed mutation replies, after re-resolving its names: the error
@@ -845,9 +830,9 @@ ReplyAt(r) == IF r.kind = "lookup" THEN Rep("ok", {r.res}) ELSE FailedReply(r)
 \* More code follows directly (or the reply, if r.pc = "Reply").
 Then(p, r) ==
     IF r.pc = "Reply" THEN Reply(p, r, ReplyAt(r))
-    ELSE ps' = Released(p, [ps EXCEPT ![p] = r]) /\ running' = p
+    ELSE ps' = [ps EXCEPT ![p] = r] /\ running' = p
 \* A syscall follows.
-Syscall(p, r) == ps' = Released(p, [ps EXCEPT ![p] = r]) /\ running' = None
+Syscall(p, r) == ps' = [ps EXCEPT ![p] = r] /\ running' = None
 \* The slot after a backing syscall step: one more since its interrupt
 \* arrived, if it has (InterruptBound counts them). Every step that is a
 \* backing syscall of the slot's goes through AfterSyscall or MutSyscall;
@@ -965,12 +950,12 @@ RNCommit(p) ==
 \* and phase A: getdents64 and a probe of every child (D's: no name of E).
 \* With the merge, the snapshot also takes the names of D a mutation is in
 \* flight on (`rdBusy`). The read is one step: getdents64 holds D's lock
-\* shared for one call only (Linux v6.18, iterate_dir,
-\* fs/readdir.c:101), so a listing of several calls may see a create or an unlink in D between
-\* them, which POSIX leaves unspecified (readdir(3p): "If a file is
-\* removed from or added to the directory after the most recent call to
-\* opendir() or rewinddir(), whether a subsequent call to readdir()
-\* returns an entry for that file is unspecified"). With one name per
+\* shared for one call only (`fs/readdir.c:101-113`, Linux v6.18,
+\* `iterate_dir`), so a listing of several calls may see a create or an
+\* unlink in D between them, which POSIX leaves unspecified (readdir(3p):
+\* "If a file is removed from or added to the directory after the most
+\* recent call to opendir() or rewinddir(), whether a subsequent call to
+\* readdir() returns an entry for that file is unspecified"). With one name per
 \* name of D read once, a read spread over calls is one of these reads.
 PDRead(p) ==
     /\ At(p, "PD_read")
@@ -997,8 +982,7 @@ UnknownAsNegative(n, l) ==
 \* link every listed child, prune every other row (PruneDentriesNotIn) and
 \* mark D complete, in one transaction. Then LookupOrPopulate answers from
 \* the cache if the listing was recorded, else from the listing itself;
-\* readdir (ListCached) checks again or retries; a listing that has
-\* recorded keeps no mutation of D waiting any more (`hold`). Its
+\* readdir (ListCached) checks again. Its
 \* interruption point stands for the code's checks between the
 \* population's probe batches only: the code's other ones, before its
 \* first read and each getdents64, are PD_read's.
@@ -1030,8 +1014,7 @@ PDCommit(p) ==
                            !.rdBusy = {}]
        IN /\ IF ok THEN Commit(new, FALSE) ELSE UnchangedDB
           /\ IF r.kind \in {"readdir", "readdirplus"}
-             THEN NoServe /\ Then(p, [r2 EXCEPT !.pc = "RD", !.res = read,
-                                                 !.hold = r.hold /\ ~ok])
+             THEN NoServe /\ Then(p, [r2 EXCEPT !.pc = "RD", !.res = read])
              ELSE IF ok /\ rec(n)
              THEN /\ Serve(cached)
                   /\ Then(p, [r2 EXCEPT !.pc = r.cont, !.res = cached,

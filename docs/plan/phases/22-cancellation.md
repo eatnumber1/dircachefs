@@ -59,6 +59,23 @@ already changed state that cannot be undone).
   every await; `IORING_OP_ASYNC_CANCEL` for in-flight backing I/O; the
   same safe-point rules. Written down now so the rewrite inherits it.
 
+## 22.2b Fairness of the database writer under coroutines (F818; open)
+
+The merge of a listing's record with a mutation's (F818, docs/design.md,
+"A listing beside a mutation in flight: the merge") keeps every mutation
+replying only if the database writer is fair between a mutation's phase 3
+and the listings' commits (strong fairness; `formal/`, `MutationReplies`
+under `StrongFairSpec`; `formal/limitations/merge_weak_fairness` shows
+that under weak fairness a stream of listings starves an unlink's phase
+3). Single-threaded dcfs gives it trivially: a request runs its
+transactions to completion. With coroutines it must be designed: the
+mechanism is open, and decided with russ when the coroutine work starts
+(russ, 2026-11-18: "I agree to the no-hold listing design. However when
+we do coroutines I want to reopen the topic of a FIFO queue for
+serializing mutations. We don't need to open that now, but I don't like
+the FIFO queue idea"). Model first: the chosen mechanism replaces
+`StrongFairSpec`'s assumption in the merge's liveness cells.
+
 ## 22.3 Tests first
 
 - Unit (`dir_cache_fs_test`, forged requests): a request marked

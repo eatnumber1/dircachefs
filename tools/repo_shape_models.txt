@@ -142,12 +142,11 @@ gap: dashboard_lanes_allocator | formal/allocator.tla has no *Trace.tla: a Pytho
 # the events dcfs_sync.tla lists (sync_begin with the arm, fsync_dir,
 # fsync_file, btrfs_start_sync, btrfs_wait_sync, sync_clear with its rows,
 # fuse_syncfs, fuse_fsync) and extends Trace.tla to replay them.
-# A readdir whose listing cannot be recorded waits and starts again in the
-# model (RD_wait, followups row F818) ahead of the code, which still replies
-# EAGAIN (DirCacheFS::ListCached): Trace.cfg overrides ListingRefusal with
-# ReplyEagain until the code step that makes it wait. So no listing holds
-# mutations of D back there, and no mutation waits for one (M_blocked,
-# foreman Brooks's ruling, option (a)), which the code does not do yet.
+# A population records its listing name by name and a readdir whose
+# listing is still not listable replies the listing it read in the model
+# (the merge, ListingMerges, followups row F818) ahead of the code, which
+# records only under CanFill and replies EAGAIN (DirCacheFS::ListCached):
+# Trace.cfg sets ListingMerges <- ListingAsToday until the code merges.
 dcfs_protocol | dcfs | formal/dcfs.tla | formal/Trace.tla
 dcfs_revalidation | dcfs | formal/reval.tla | formal/RevalTrace.tla
 dcfs_lifetime | dcfs | formal/lifetime.tla | formal/LifetimeTrace.tla
