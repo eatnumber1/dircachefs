@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Weighted, crash-safe Bazel admission tests."""
 
+import concurrent.futures
 import contextlib
 import fcntl
 import importlib
@@ -1966,36 +1967,53 @@ result = unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(suite)
 sys.exit(0 if result.wasSuccessful() else 1)
 '''
 
-    def run_tests(self, replacement, names):
+    @classmethod
+    def run_tests(cls, replacement, names):
         """Runs the tests `names` of SlotsTest against a copy of the gate in
         which WAIT or TRACED_WAIT is replaced by `replacement` (None: the
         gate as it is): (exit status, output)."""
         source = pathlib.Path(importlib.import_module("bazel_gate").__file__)
-        copy = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
-        # Copies, not links: the tests put their own directory first on the
-        # path, by the resolved path of the test file.
-        for module in source.resolve().parent.glob("*.py"):
-            shutil.copy(module, copy / module.name)
-        if replacement is not None:
-            text = (copy / "bazel_gate.py").read_text(encoding="utf-8")
-            old, new = replacement
-            self.assertEqual(text.count(old), 1, old)
-            (copy / "bazel_gate.py").write_text(text.replace(old, new),
-                                                encoding="utf-8")
-        # The trace of the gate is another test's (//formal:trace_gate_test):
-        # a run of a mutant writes none.
-        env = {key: value for key, value in os.environ.items()
-               if not key.startswith("DCFS_BAZEL_GATE_TRACE")}
-        done = subprocess.run(
-            [sys.executable, "-I", "-c", self.RUNNER, str(copy),
-             str(copy / "bazel_gate_test.py"),
-             *["SlotsTest." + name for name in names]],
-            env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT, text=True, check=False)
+        with tempfile.TemporaryDirectory() as directory:
+            copy = pathlib.Path(directory)
+            # Copies, not links: the tests put their own directory first on
+            # the path, by the resolved path of the test file.
+            for module in source.resolve().parent.glob("*.py"):
+                shutil.copy(module, copy / module.name)
+            if replacement is not None:
+                text = (copy / "bazel_gate.py").read_text(encoding="utf-8")
+                old, new = replacement
+                assert text.count(old) == 1, old
+                (copy / "bazel_gate.py").write_text(text.replace(old, new),
+                                                    encoding="utf-8")
+            # The trace of the gate is another test's
+            # (//formal:trace_gate_test): a run of a mutant writes none.
+            env = {key: value for key, value in os.environ.items()
+                   if not key.startswith("DCFS_BAZEL_GATE_TRACE")}
+            done = subprocess.run(
+                [sys.executable, "-I", "-c", cls.RUNNER, str(copy),
+                 str(copy / "bazel_gate_test.py"),
+                 *["SlotsTest." + name for name in names]],
+                env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, text=True, check=False)
         return done.returncode, done.stdout
 
+    @classmethod
+    def setUpClass(cls):
+        # The runs are independent (each has a copy of the gate and its own
+        # slots directories) and each is mostly process start-up, so they
+        # run together: one after the other they took 66 s of the test's
+        # 60 s limit on a loaded host (F1109 follow-up). Every test reads
+        # its own run's result.
+        cls.runs = {}
+        with concurrent.futures.ThreadPoolExecutor(
+                max_workers=len(cls.CASES)) as pool:
+            futures = {case: pool.submit(cls.run_tests, *case)
+                       for case in cls.CASES}
+            for case, future in futures.items():
+                cls.runs[case] = future.result()
+
     def assert_fails(self, replacement, names):
-        status, output = self.run_tests(replacement, names)
+        status, output = self.runs[(replacement, names)]
         self.assertNotEqual(status, 0, output)
         for name in names:
             self.assertRegex(output, r"(?m)^(FAIL|ERROR): %s " % name)
@@ -2010,8 +2028,32 @@ sys.exit(0 if result.wasSuccessful() else 1)
         "test_waiters_that_lost_let_go_of_the_units_they_get",
     )
 
+    NO_RELEASE = (WAIT, "            os.read(os.pipe()[0], 1)\n")
+    CLOSE_EVENT = (
+        WAIT,
+        "            libc = __import__(\"ctypes\").CDLL(None)\n"
+        "            watch = libc.inotify_init1(0)\n"
+        "            libc.inotify_add_watch(\n"
+        "                watch, bytes(file.name, \"utf-8\"), 0x8)\n"
+        "            os.read(watch, 4096)\n"
+        "            os.close(watch)\n")
+    LETS_GO_OF_UNIT = (
+        TAKE, TAKE + "            self._flock(got.fileno(), fcntl.LOCK_UN)\n")
+    LETS_GO_OF_ADMISSION = (
+        TRACED_WAIT,
+        "                    flock(admission.fileno(), fcntl.LOCK_UN)\n"
+        + TRACED_WAIT)
+    KEEPS_UNIT = (HAND_OVER, "            if True:\n"
+                  "                self._locked.append(file)\n")
+    THIRD = ("test_third_full_invocation_waits_and_exit_releases",)
+    LOST = ("test_waiters_that_lost_let_go_of_the_units_they_get",)
+    CASES = (
+        (None, NAMES), (NO_RELEASE, NAMES), (CLOSE_EVENT, NAMES),
+        (LETS_GO_OF_UNIT, NAMES), (LETS_GO_OF_ADMISSION, THIRD),
+        (KEEPS_UNIT, LOST))
+
     def test_the_gate_as_it_is_passes_the_tests_the_mutants_fail(self):
-        status, output = self.run_tests(None, self.NAMES)
+        status, output = self.runs[(None, self.NAMES)]
         self.assertEqual(status, 0, output)
 
     def test_a_wait_on_a_descriptor_that_gets_no_release_fails(self):
@@ -2019,9 +2061,7 @@ sys.exit(0 if result.wasSuccessful() else 1)
         # not write: the waiter would block for ever on the unit it found
         # occupied (an inotify watch that drops the event is the same). The
         # harness's read raises in the thread, and the claim raises it.
-        self.assert_fails(
-            (self.WAIT, "            os.read(os.pipe()[0], 1)\n"),
-            self.NAMES)
+        self.assert_fails(self.NO_RELEASE, self.NAMES)
 
     def test_a_waiter_woken_by_a_close_event_fails(self):
         # The wait the review of 2026-10-31 read (README, "The wait"): a scan
@@ -2031,44 +2071,24 @@ sys.exit(0 if result.wasSuccessful() else 1)
         # may never come, which only a timer would catch: it fails on the
         # harness's rule that a claim waits in flock and reads no descriptor
         # (SlotsTest.start).
-        self.assert_fails(
-            (self.WAIT,
-             "            libc = __import__(\"ctypes\").CDLL(None)\n"
-             "            watch = libc.inotify_init1(0)\n"
-             "            libc.inotify_add_watch(\n"
-             "                watch, bytes(file.name, \"utf-8\"), 0x8)\n"
-             "            os.read(watch, 4096)\n"
-             "            os.close(watch)\n"),
-            self.NAMES)
+        self.assert_fails(self.CLOSE_EVENT, self.NAMES)
 
     def test_a_waiter_that_lets_go_of_the_unit_it_woke_for_fails(self):
         # The claim takes the unit a thread got and lets go of it: a claim
         # that came between would take the unit the waiter waited for (the
         # release is missed).
-        self.assert_fails(
-            (self.TAKE,
-             self.TAKE
-             + "            self._flock(got.fileno(), fcntl.LOCK_UN)\n"),
-            self.NAMES)
+        self.assert_fails(self.LETS_GO_OF_UNIT, self.NAMES)
 
     def test_a_waiter_that_lets_go_of_admission_fails(self):
         # The gate before 2026-10-31: the claim gives admission up while it
         # waits, and the claims that come after it overtake it.
-        self.assert_fails(
-            (self.TRACED_WAIT,
-             "                    flock(admission.fileno(), fcntl.LOCK_UN)\n"
-             + self.TRACED_WAIT),
-            ("test_third_full_invocation_waits_and_exit_releases",))
+        self.assert_fails(self.LETS_GO_OF_ADMISSION, self.THIRD)
 
     def test_a_wait_that_lost_and_keeps_its_unit_fails(self):
         # A thread that gets its unit once the claim has its weight hands it
         # over all the same, and nobody lets go of it while the claim lives:
         # the unit is held by a wait that lost.
-        self.assert_fails(
-            (self.HAND_OVER,
-             "            if True:\n"
-             "                self._locked.append(file)\n"),
-            ("test_waiters_that_lost_let_go_of_the_units_they_get",))
+        self.assert_fails(self.KEEPS_UNIT, self.LOST)
 
 
 class CapsTest(unittest.TestCase):
