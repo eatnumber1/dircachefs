@@ -66,8 +66,8 @@ never coexist: only a move of main drops a current test, and main only grows.
 | `Move` | a commit that reaches main outside the queue |
 
 The review verdicts are recorded per tree, so a branch rebased into a batch
-carries its verdicts as the regate does today (`review_verdict
---rebased-from`); the model takes review as done before `Enqueue`.
+carries its verdicts as the regate does today
+(`review_verdict --rebased-from`); the model takes review as done before `Enqueue`.
 
 ## What it checks
 

@@ -5521,7 +5521,8 @@ tlc_test(
         size = "small",
         timeout = "short",
         config = "MC_merge_queue_reach_%s.cfg" % name,
-        expect_violation = "Invariant Reach%sLand is violated" % name.capitalize(),
+        expect_violation = (
+            "Invariant Reach%sLand is violated" % name.capitalize()),
         spec = "MCmerge_queue.tla",
         srcs = ["merge_queue.tla"],
     )
