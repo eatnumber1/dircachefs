@@ -7,3 +7,5 @@ a7a3e7126c0d16354dbe479c1f573ccc6e9e8967
 210e3997a244363769b3e8b489b2a2c09645c9b9
 # 17.2e: shfmt -i 2 of test/qemu/guest/credentials.sh.
 4e587057695cd075232022b254abc7ecd7995315
+# 26.41: the two-space indent of test/qemu/guest/fault_dcfs_lib.sh.
+84f508dcd80d1980a8c57af71a0198041526f956
