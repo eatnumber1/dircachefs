@@ -26,21 +26,29 @@ because the pinned sysroot's `<linux/fs.h>` (6.12) predates it; it goes when
 the pin is raised.
 
 Another exception, a lasting one, is a value the kernel keeps to itself
-(Main's ruling, 2026-11-18, row F1092, under [principle settles
-question](/docs/rules/process/principle-settles-question.md) and russ's
-[kernel headers match the tested
-kernel](/docs/rules/style/kernel-headers-match-test-kernel.md): the remedies
-above, raise the pin or pin a package, cannot supply a value no pin ships). It
-is a value or a struct layout the kernel defines only outside its UAPI (in no
-header under `include/uapi/` of the tested kernel or a later one) and that no
-userspace library's -dev package of Debian trixie, the sysroot's suite, ships:
-a search of trixie's Contents index for the file name of the kernel header
-that defines it finds that file only in kernel build trees such as
-`linux-headers-*`, which do not count. Such are the `FILEID_*` handle types of
-the kernel's exportfs header, btrfs's `BTRFS_FID` sizes and the layout of its
-packed `struct btrfs_fid`. A value a trixie -dev package ships is no such
-value: `xfs_fs.h` is found in xfslibs-dev, so step 14.2 pins xfslibs-dev into
-the sysroot and includes `<xfs/xfs_fs.h>`. Such a value or layout may be
+(Main's ruling, 2026-11-18, row F1092, under
+[principle settles question](/docs/rules/process/principle-settles-question.md)
+and russ's
+[kernel headers match the tested kernel](/docs/rules/style/kernel-headers-match-test-kernel.md):
+the remedies above, raise the pin or pin a package, cannot supply a value no
+pin ships). It is a value or a struct layout the kernel defines only outside
+its UAPI (in no header under `include/uapi/` of the tested kernel or a later
+one) and that no userspace library's -dev package of Debian trixie, the
+sysroot's suite, ships: a search of trixie's Contents index for the path, in
+the kernel tree, of the file that defines it (`include/linux/exportfs.h`,
+`fs/btrfs/export.h`, `fs/btrfs/export.c`, `fs/xfs/xfs_export.h`) finds it, if
+at all, only in kernel build trees such as `linux-headers-*`, which do not
+count. Such are the `FILEID_*` handle types and the `i32` layout of
+`struct fid` in `include/linux/exportfs.h`; btrfs's `BTRFS_FID_SIZE_*`
+(`fs/btrfs/export.c`) and its packed `struct btrfs_fid` (`fs/btrfs/export.h`);
+and xfs's `XFS_FILEID_TYPE_64FLAG` and packed `struct xfs_fid64`
+(`fs/xfs/xfs_export.h`), the layouts of the handles `name_to_handle_at(2)`
+returns. A value a trixie -dev package ships is no such value: the xfs
+bulkstat definitions (`XFS_IOC_FSBULKSTAT_SINGLE`, `struct xfs_bstat`,
+`struct xfs_fsop_bulkreq`) are in `xfs/xfs_fs.h` of xfslibs-dev, so step 14.2
+pins xfslibs-dev into the sysroot and includes it for them. That header's
+`xfs_fid_t` is the `XFS_IOC_PATH_TO_HANDLE` format, not the layout of an
+exported handle, and does not decode one. Such a value or layout may be
 defined once (a repo_shape check that one header alone defines these names is
 row F1095; until it lands, review applies it), cited where it is defined by
 kernel version and `path:symbol`, and checked by a guest test against the
