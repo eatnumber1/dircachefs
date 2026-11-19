@@ -237,8 +237,8 @@ void BallastMix(const std::string &ballast, std::string &page,
   ASSERT_OK_AND_ASSIGN(
       auto n, dcfs::backing::Pread(fd, scratch.data(), scratch.size(), 0));
   EXPECT_EQ(n, scratch.size());
-  ASSERT_OK_AND_ASSIGN(
-      auto w, dcfs::backing::Pwrite(fd, page.data(), page.size(), 0));
+  ASSERT_OK_AND_ASSIGN(auto w,
+                       dcfs::backing::Pwrite(fd, page.data(), page.size(), 0));
   EXPECT_EQ(w, page.size());
   EXPECT_THAT(dcfs::backing::Fsync(fd), IsOk());
 }
@@ -260,14 +260,14 @@ void VfsWindow(const std::string &device, uint64_t cgroup_ino,
                                              read ? O_RDONLY : O_WRONLY));
   for (int i = 0; i < 8; ++i) {
     if (read) {
-      ASSERT_OK_AND_ASSIGN(
-          auto n, dcfs::backing::Pread(fd, scratch.data(), page.size(),
-                                       i * page.size()));
+      ASSERT_OK_AND_ASSIGN(auto n,
+                           dcfs::backing::Pread(fd, scratch.data(), page.size(),
+                                                i * page.size()));
       EXPECT_EQ(n, page.size());
     } else {
-      ASSERT_OK_AND_ASSIGN(auto n,
-                           dcfs::backing::Pwrite(fd, page.data(), page.size(),
-                                                 i * page.size()));
+      ASSERT_OK_AND_ASSIGN(
+          auto n,
+          dcfs::backing::Pwrite(fd, page.data(), page.size(), i * page.size()));
       EXPECT_EQ(n, page.size());
     }
   }

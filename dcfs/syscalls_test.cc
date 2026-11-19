@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "dcfs/syscalls.h"
 
+// include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
+#include <bits/types/struct_iovec.h>
 #include <fcntl.h>
 #include <linux/capability.h>
 #include <linux/fs.h>
@@ -18,7 +20,6 @@
 #include <sys/statfs.h>
 #include <sys/syslog.h>
 #include <sys/types.h>
-#include <sys/uio.h>
 #include <syslog.h>
 
 #include <cerrno>
@@ -696,8 +697,7 @@ TEST_F(SyscallsTest, ReadvOnAWriteOnlyDescriptorIsAStatus) {
       backing::Openat(tmpdir_, "write_only", O_WRONLY | O_CREAT, 0600));
   char byte = 0;
   struct iovec iov = {.iov_base = &byte, .iov_len = 0};
-  EXPECT_EQ(StatusToErrno(backing::Readv(write_only, &iov, 1).status()),
-            EBADF);
+  EXPECT_EQ(StatusToErrno(backing::Readv(write_only, &iov, 1).status()), EBADF);
 }
 
 TEST(SyscallsWrapperTest, SendOnAClosedPeerIsAStatusNotASignal) {
