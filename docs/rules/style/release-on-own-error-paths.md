@@ -11,7 +11,7 @@ title: Release on a function's own error paths
 slice: [errors]
 index: code
 index_order: 215
-index_text: A function that acquires a resource releases it on its own error paths, and a fault that only today's callers mask is still a finding (russ, 2026-11-18: "Add the rule"; its scope is Main's, message 677).
+index_text: A function that acquires a resource releases it on its own error paths (russ, 2026-11-18: "Add the rule"; its scope, every resource in C++ and Python, is Main's reading, message 677); a fault that only today's callers mask is still a finding (Main's reading, message 677).
 ---
 
 **A function releases what it acquired on its own error paths** (russ,
@@ -60,7 +60,9 @@ token's write after it are under no handler at all, so an `ENOSPC` or `EIO`
 there leaves the proxy running and the token file behind. Row F1099 fixes all
 of that `start()` (one `try` over the open, `fdopen` and write,
 `except BaseException:` that stops and re-raises) and lists and fixes the
-other existing handlers before its check lands.
+other existing handlers before its check lands. Until then that `start()` is a
+known breach on main, not a precedent: the rule applies to every change from
+the day it lands, and a change that touches `start()` meets it.
 
 Mechanized: by construction for kernel resources, which only owning types hold
 (function names, and [no raw syscalls](/docs/rules/style/no-raw-syscalls.md)).
