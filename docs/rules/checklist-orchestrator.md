@@ -104,7 +104,8 @@ identify subjects still awaiting a rule file, not additional ratified rules.
    [default to the repository](/docs/rules/process/default-to-the-repo.md)
 2. Is the answer unavailable from source?
    [check before claiming](/docs/rules/orchestrator/check-before-claiming.md)
-3. Did you trace any restriction the question asks to change first?
+3. Is every restriction the question asks to change traced first, or does
+   it ask for none?
    [Chesterton's fence](/docs/rules/process/chesterton-fence.md)
 
 ## after-compaction
