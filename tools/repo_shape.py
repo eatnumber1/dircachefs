@@ -2199,11 +2199,17 @@ def comment_files(root, tracked):
 
 
 # Captured output is a record of what a tool printed, not text we wrote:
-# the model-trial runs, the OSV scan and the five captured files of
-# tools/agents/testdata/ (the rest of testdata/ is our fixtures).
+# the model-trial runs, the OSV scan, the five captured files of
+# tools/agents/testdata/ (the rest of testdata/ is our fixtures) and the
+# two F1103 captures of the Claude usage panel, whose bar is block
+# characters.
 ASCII_DATA_PATTERNS = ("docs/plan/notes/osv-scan-*.txt",
                        "docs/plan/notes/*/runs/*")
 ASCII_DATA_FILES = frozenset({
+    "docs/plan/notes/f983-release-completed-charges/captures/"
+    "f1103-burst-probe.tsv",
+    "docs/plan/notes/f983-release-completed-charges/captures/"
+    "f1103-usage-panel.txt",
     "tools/agents/testdata/foreman_usage_after.txt",
     "tools/agents/testdata/guard_probe_agy_hook_badjson.jsonl",
     "tools/agents/testdata/guard_probe_opencode_refused.jsonl",

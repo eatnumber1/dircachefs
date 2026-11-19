@@ -229,19 +229,20 @@ interval, so a further burst could not narrow the bound and none was
 fired. Two readings during bursts 5 and 6 show the meter following the
 sessions within seconds. In burst 5 the panel returned 54 at 08:04:04,
 after three or four of the twelve sessions had ended (08:04:02.764 to
-08:04:04.026; the probe logs whole seconds). In burst 6 the four sessions whose `result` arrived after
-08:08:05 saw 0.57 in their own `rate_limit_event`, against 0.56 for the
-four that ended from 08:08:00.301 to 08:08:04.017. A session's own event
-shows the meter before its own charge.
+08:04:04.026; the probe logs whole seconds). In burst 6 the four
+sessions whose `result` arrived after 08:08:05 saw 0.57 in their own
+`rate_limit_event`, against 0.56 for the four that ended from
+08:08:00.301 to 08:08:04.017. A session's own event shows the meter
+before its own charge.
 
 Burst 2 is not counted. Bursts 3 to 6 cost 175.88 list dollars for
-seven steps, about 25 a step, so burst 2 spent about half a point, under the meter's resolution, so no
-reading can show its full jump. Its step to 51 came 70 to 77 seconds
-after its end. Other spend (1.32 points an hour) moves the counter too,
-so the step may be the counter crossing the point on everyone's spend.
-It may also be a 71-second lag on that occasion. The readings cannot
-tell the two apart. Had it counted, the calibration would be 93 seconds
-(77.4 plus 15).
+seven steps, about 25 a step, so burst 2 spent about half a point,
+under the meter's resolution, so no reading can show its full jump. Its
+step to 51 came 70 to 77 seconds after its end. Other spend (1.32
+points an hour) moves the counter too, so the step may be the counter
+crossing the point on everyone's spend. It may also be a 71-second lag
+on that occasion. The readings cannot tell the two apart. Had it
+counted, the calibration would be 93 seconds (77.4 plus 15).
 
 Burst 1 (about 0.07 points) moved nothing in the three minutes before
 burst 2. The panel read 47 for one reading at a time five times between
