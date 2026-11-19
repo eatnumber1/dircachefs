@@ -10,24 +10,26 @@ layout: bullet
 title: Screen prompt changes
 index: process
 index_order: 701
-index_text: When a change to a screen prompt looks likely to raise recall, a screen owner may make it without approval if it keeps the meaning, and may propose it if it changes what is asked (russ, 2026-11-18: "if it looks like changing the prompt will improve recall, they should feel free to propose it, or make non-semantic changes ... without my approval"); that a proposal goes through Main for russ's approval is Main's reading.
+index_text: When a change to a screen prompt looks likely to raise recall, a screen owner may make it without approval if it is non-semantic, and may propose it otherwise (russ, 2026-11-18, on the style screen's prompt: "if it looks like changing the prompt will improve recall, they should feel free to propose it, or make non-semantic changes ... without my approval"); that it covers every screen's prompts, and that a proposal goes through Main for russ's approval, is Main's reading.
 ---
 
-**A screen's prompts, when a change looks likely to raise recall: one
-that keeps the meaning is the screen owner's; one that changes what is
-asked is proposed** (russ, 2026-11-18,
+**The style screen's prompt, when a change looks likely to raise recall:
+a non-semantic change the screen owner may make; any change may be
+proposed** (russ, 2026-11-18,
 relayed by Main to Knuth, on the style screen's prompt after reviewers
 filed rule breaks as remarks: "in the future if it looks like changing the
 prompt will improve recall, they should feel free to propose it, or make
 non-semantic changes (such as breaking up a prompt into two) without my
 approval."). Main's reading, not russ's words:
 
-- The screen owner makes, without asking, a non-semantic change
+- It covers every screen's prompts, not the style screen's alone.
+- The screen owner may make, without asking, a non-semantic change
   (restructuring, splitting a prompt in two, reordering, wording that
   keeps the meaning) that looks likely to raise recall.
-- A change that alters what the reviewer is asked is proposed by the
-  screen owner, through Main, for russ's approval, with the reason it
-  looks likely to raise recall; it lands once he approves.
+- The screen owner may propose a change that alters what the reviewer is
+  asked; the proposal goes through Main for russ's approval, with the
+  reason it looks likely to raise recall, and the change lands once he
+  approves.
 
 How to keep the versions apart is
 [screen prompt versions](/docs/rules/process/prompt-versions.md)

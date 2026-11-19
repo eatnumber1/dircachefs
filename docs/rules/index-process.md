@@ -366,12 +366,12 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   dispatches on a budgeted pool are weighed against that budget too (russ,
   2026-11-05). [process](/docs/rules/process/priorities-not-starts.md)
 - When a change to a screen prompt looks likely to raise recall, a screen owner
-  may make it without approval if it keeps the meaning, and may propose it if it
-  changes what is asked (russ, 2026-11-18: "if it looks like changing the prompt
-  will improve recall, they should feel free to propose it, or make non-semantic
-  changes ... without my approval"); that a proposal goes through Main for
-  russ's approval is Main's reading.
-  [process](/docs/rules/process/prompt-changes.md)
+  may make it without approval if it is non-semantic, and may propose it
+  otherwise (russ, 2026-11-18, on the style screen's prompt: "if it looks like
+  changing the prompt will improve recall, they should feel free to propose it,
+  or make non-semantic changes ... without my approval"); that it covers every
+  screen's prompts, and that a proposal goes through Main for russ's approval,
+  is Main's reading. [process](/docs/rules/process/prompt-changes.md)
 - A changed screen prompt is a new version kept beside the old, and each run
   records the version it ran on (Main, 2026-11-18, guidance until russ approves
   it). [process](/docs/rules/process/prompt-versions.md)
