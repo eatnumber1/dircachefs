@@ -22,62 +22,84 @@ machine names the route `claude-code Dircachefs Main`. A headless
    `wake_orchestrator.py` from a foreman would wake the foreman itself.
 2. The switch route keeps nothing on failure ("The orchestrator switch
    keeps nothing: cron mails its failure", in its docstring). Cron no
-   longer wakes coordinators (F957), so a failed message is lost. The
-   `DCFS_DISPATCHER` routes already keep a failed notice in `pending/`
-   and send it first, in order, with the next one.
+   longer wakes coordinators (F957), so a failed message is lost.
 
 ## Design
 
-- `tell.py Main MESSAGE` runs `wake_orchestrator.py` with `DCFS_DISPATCHER`
-  and `DCFS_DISPATCHER_STATE` removed from its environment, so the switch
-  file names the route. The message is prefixed with the sender's name from
-  the efforts roster (`Erlang (foreman-20) to Main: ...`), so Main knows who
-  is asking without reading a turn log.
-- The switch route keeps a failed message in `pending/` like the dispatcher
-  routes do, under the same lock. Earlier kept messages go out first, in
-  order. tell.py exits non-zero; it says the message was kept only when
-  the wake exits 4 (the file was written), and otherwise that it may not
-  have been, so the sender also puts it in its turn text. The claude-code
-  send is bounded by 90 s (wake_orchestrator.py SEND_TIMEOUT, which is
-  tell.py WAKE_TIMEOUT); a timeout keeps the batch. An opencode, claude or
-  agy route runs the coordinator's whole turn and has no bound.
-- The deferred sweep's line for a record with no owner goes through the same
-  path, and to stderr as well when that delivery fails
-  (deferred_launch.py idle_pools). After the sweep's timeout the wake can
-  still deliver it, so it can reach both Main and stderr.
-- Delivery is at least once. A wake that dies after SendMessage and before it
-  clears `pending/` sends the message again; that is already the dispatcher
-  routes' contract ("it can repeat and must not be lost").
+Main's inbox works as a foreman's does (`tools/agents/README.md`, "Foreman
+sessions"): a call queues the message and returns, and a detached drainer
+does the sending (Main 657: "do as foremen's inboxes already do"). No sender
+waits on the send, so no sender needs a bound on it (russ, 2026-11-18: "Why
+do we have a timeout at all?", then "timers are banned remember?"; Main 658).
+
+- The inbox is `main.inbox/` beside the wake log, `~/.cache/dcfs`, with the
+  counter `main.seq` and the drainer's lock `main.lock`. A message is one
+  file, written unnamed and linked in under the next counter value, so the
+  link is the delivery to the inbox and the names sort in the order queued.
+  The writer, the lock and the listing are the foremen's, moved from
+  `tools/agents/foreman_session.py` into `tools/agents/inbox.py` so both use
+  one copy. The inbox replaces the switch route's
+  `pending/orchestrator.jsonl`.
+- `tell.py Main MESSAGE` queues the message, prefixed with the sender's name
+  from the efforts roster (`Erlang (foreman-20) to Main: ...`), so Main knows
+  who is asking without reading a turn log. It then starts Main's drainer if
+  no drainer holds the lock, detached (its own session, stdio closed, never
+  waited on), and exits. Exit 0 means queued; non-zero means the message
+  could not be queued. `wake_orchestrator.py MESSAGE` on the switch route
+  does the same without the prefix, so a run's end to Main is queued too.
+- The drainer, `wake_orchestrator.py --drain-fd FD`, holds the lock it was
+  started with. It sends every queued message, oldest first, as one batch
+  through the switch file's route, and deletes them only after the route
+  succeeds. On a failure it leaves them, logs it and exits. Before it exits
+  it releases the lock and lists the inbox again, as a foreman's drainer
+  does; a message queued after its last listing, whose sender found the lock
+  held, is sent by a drainer that takes the lock again. The send has no
+  bound: the drainer waits on its own child, which signals its exit, and a
+  send that never ends holds only the drainer.
+- The retry trigger is the sweep, settled by Main 657 ("do as foremen's
+  inboxes already do"): `dashboard_lanes.py sweep-deferred`, which the
+  refresh unit's ExecStartPost runs, runs `tell.py Main` without a message
+  when Main's inbox has messages, and that call starts a drainer if none
+  holds the lock, as a foreman's sweep does. It sends only messages already
+  queued, never anything new, so it is not the polling wake F957 removed.
+- The deferred sweep's line for a record with no owner is sent with
+  `tell.py Main`, and to stderr as well only when it could not be queued
+  (deferred_launch.py idle_pools). A record's notify command is started
+  detached and not waited for, as a deferred run is started again.
+- Delivery is at least once. A drainer that dies after the send and before
+  it deletes the batch leaves it, and the next drainer sends it again; that
+  is already the dispatcher routes' contract ("it can repeat and must not be
+  lost").
 
 ## Model
 
 The headless inbox model, `formal/foreman_inbox.tla`, covers a drainer that
-runs turns under a session lock. Main's session runs its own turns, and
-SendMessage queues into it, so Main needs no drainer and no lock on the
-session. A small model, `formal/main_inbox.tla`, has senders, the pending
-file under its lock, a wake that can fail or die between its send and its
-clear, and one retry trigger. Its properties:
+runs turns under a session lock. Main's session runs its own turns, and the
+drainer's send queues into it with SendMessage, so Main's drainer only
+relays. A small model, `formal/main_inbox.tla`, has senders that queue and
+return, one drainer under the lock whose send can fail, die before the
+delete or never end, the relist before the drainer exits, and the sweep.
+Its properties:
 
 | Property | Says |
 |---|---|
-| `NoLoss` | every message sent is in `pending/` or delivered |
-| `PerSenderFifo` | one sender's messages reach Main in the order sent |
-| `Delivered` | every message is delivered (temporal, needs a retry) |
+| `NoLoss` | every message queued is in the inbox or delivered |
+| `PerSenderFifo` | one sender's messages reach Main in the order queued |
+| `Delivered` | every message is delivered, when sends end (temporal) |
+| `SendReturns` | a sender's call returns whatever the drainer does (temporal) |
 
-Its known bugs: `dropOnFail` (the switch route today) fails `NoLoss`, and
-`noRetry` fails `Delivered`.
+The model grants one sweep per failed send and no more, so the relist, not
+a sweep, must deliver what a drainer that ends well leaves behind. Its known
+bugs: `waitOnWake`, a sender that waits for the drainer's send, fails
+`SendReturns` when a send never ends; `noRelist`, a drainer that exits
+without listing the inbox again, fails `Delivered`. The two bugs of the
+version before keep their meaning in the drainer: `dropOnFail`, a drainer
+that deletes the batch its send failed, fails `NoLoss`, and `noRetry`, no
+sweep, fails `Delivered`.
 
-## For Main
+## Out of scope
 
-The retry trigger needs a ruling. `Delivered` holds only if a kept message is
-retried without a new message to carry it. Erlang's proposal: the deferred
-sweep, which the refresh unit's ExecStartPost already runs, sends Main's
-`pending/` when it is not empty. It wakes Main only with messages that were
-already sent and failed, never with anything new, so it is not the polling
-wake F957 removed. The alternative is that a kept message waits for the next
-message to Main, which can take hours.
-
-Out of scope: Brooks and other interactive foremen (F520 stage 2). The
-escalate-to-main rule names SendMessage to "Dircachefs Main" as the way to
-reach Main. Changing it to `tell.py Main` is a rule change, so it needs a
-rules seat in review.
+Brooks and other interactive foremen (F520 stage 2). The escalate-to-main
+rule names SendMessage to "Dircachefs Main" as the way to reach Main.
+Changing it to `tell.py Main` is a rule change, so it needs a rules seat in
+review.
