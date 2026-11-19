@@ -10,7 +10,7 @@ layout: block
 title: The main checkout is never dirty
 index: process
 index_order: 94
-index_text: A direct commit to main is still made on a branch in the lane of the agent doing the work, and only its merge (a fast-forward, git merge --ff-only) reaches the main checkout, which is never left dirty (Main, message 704, under lane clones; russ's permission, 2026-11-18: "they have my permission to skip all our normal tooling and commit directly to main").
+index_text: A direct commit to main is still made on a branch in the lane of the agent doing the work, and only its merge reaches the main checkout, which is never left dirty (Main, message 704, under lane clones; russ's permission, 2026-11-18: "they have my permission to skip all our normal tooling and commit directly to main"); that merge is a fast-forward, git merge --ff-only (row F1117).
 ---
 
 **russ's permission to commit directly to main does not lift
@@ -27,10 +27,11 @@ checkout a place to edit files.
 
 The form is Main's (message 704): edit, test and commit in the lane; then one
 merge of that branch in the main checkout, with nothing else written there.
-That merge is `git merge --ff-only`: a branch that does not fast-forward is
-rebased in its lane, never merged with a merge commit in the main checkout,
-since a conflicted merge leaves `MERGE_HEAD` and unmerged paths there, the dirt
-this rule forbids. It is the same fast-forward that
+That merge is `git merge --ff-only` (an addition to message 704, which asks
+only for one merge; row F1117): a branch that does not fast-forward is rebased
+in its lane, never merged with a merge commit in the main checkout, since a
+conflicted merge leaves `MERGE_HEAD` and unmerged paths there, the dirt this
+rule forbids. It is the same fast-forward that
 [merge through merge_lane](/docs/rules/process/merge-through-merge-lane.md)
 makes.
 
