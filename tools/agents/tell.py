@@ -2,6 +2,7 @@
 """Queues a message in another foreman's inbox, by name (F522).
 
     tell.py NAME MESSAGE
+    tell.py Main [MESSAGE]
 
 NAME is a foreman's name from the table of docs/plan/efforts/README.md
 (Hopper, Lamport, ...), or its `foreman-N`. A foreman marked interactive
@@ -10,14 +11,15 @@ the interactive mode lands) is refused: a queued message would start a
 headless turn beside its live session; use SendMessage. Brooks has a row
 in the table and is matched; what refuses it is that check on
 foreman-15.session.json.
-NAME "Main" (any case) is Main's session, not a foreman: the message goes
-through wake_orchestrator.py's switch route, with DCFS_DISPATCHER and
-DCFS_DISPATCHER_STATE taken out of the environment (a foreman's turn has them
-set to its own session, which the wake would then resume), prefixed
-"<Sender> (foreman-N) to Main: " (F972). If it cannot be delivered and the wake
-has kept it (exit status 4), it goes out with the next message to Main; tell
-exits non-zero either way and says "kept" only for that status, so any other
-failure means the message must be said in the turn text.
+NAME "Main" (any case) is Main's session, not a foreman (F972): the message,
+prefixed "<Sender> (foreman-N) to Main: ", is queued in Main's inbox beside
+the wake log, and a drainer is started if none holds its lock, which sends it
+through wake_orchestrator.py's switch route; tell exits once it is queued,
+0, and non-zero only when it could not be queued (Main 657: "do as foremen's
+inboxes already do"). The drainer starts without DCFS_DISPATCHER and
+DCFS_DISPATCHER_STATE, which a foreman's turn sets to its own session.
+"tell.py Main" without a message is a sweep: it starts a drainer if messages
+wait and none holds the lock.
 Otherwise the message goes through foreman_session.py to
 ~/.cache/dcfs/foreman-N.session.json, the way every message between
 foremen travels (docs/rules/process/escalate-to-main.md); Main does not
@@ -32,6 +34,11 @@ import re
 import shlex
 import subprocess
 import sys
+
+# python3 -I leaves the script's directory off sys.path:
+# https://docs.python.org/3/using/cmdline.html#cmdoption-I
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import main_inbox  # noqa: E402
 
 # `Hopper (was foreman-5)` or `Church (foreman-14; ...)`.
 ROW = re.compile(
@@ -76,18 +83,6 @@ def coordinator_name(state_path, efforts=None):
 
 
 MAIN = "main"
-# The exit status of wake_orchestrator.py for a failed message it has kept on
-# disk. Any other non-zero status says nothing about the message.
-WAKE_KEPT_EXIT = 4
-# How long the wake waits for its claude-code send, the one route measured:
-# three wakes by a headless `claude -p --model haiku` took 10.6 to 11.5 s on
-# 2026-10-24 (dashboard.WAKE_TIMEOUT), and 90 s is 7.8 times the slowest.
-# The deferred sweep's waits on tell.py and on a notify command, which can
-# run another route, are deferred_launch.NOTIFY_TIMEOUT's, still unmeasured
-# (F1055).
-WAKE_TIMEOUT = 90
-# The variables that name the calling foreman's own session.
-FOREMAN_ENV = ("DCFS_DISPATCHER", "DCFS_DISPATCHER_STATE")
 
 
 def sender_label(environ, efforts=None):
@@ -103,27 +98,24 @@ def sender_label(environ, efforts=None):
     return "%s (foreman-%s)" % (name.capitalize(), number)
 
 
-def tell_main(args, environ, stderr):
-    """Sends args.message to Main's session through wake_orchestrator.py's
-    switch route; returns its exit status."""
-    sender = args.sender or sender_label(environ, args.efforts)
-    cmd = (shlex.split(args.wake_cmd) if args.wake_cmd else [
-        sys.executable, "-I", os.path.join(
-            os.path.dirname(os.path.abspath(__file__)),
-            "wake_orchestrator.py")])
-    code = subprocess.run(
-        cmd + ["%s to Main: %s" % (sender, args.message)],
-        env={k: v for k, v in environ.items() if k not in FOREMAN_ENV}
-    ).returncode
-    if code == WAKE_KEPT_EXIT:
-        print("tell: Main's inbox did not take the message (exit %d); it was "
-              "kept and goes out with the next message to Main: say it in "
-              "your turn text too" % code, file=stderr)
-    elif code:
-        print("tell: Main's inbox did not take the message (exit %d); it may "
-              "not have been kept: say it in your turn text" % code,
-              file=stderr)
-    return code
+def tell_main(args, environ, stderr, popen):
+    """Queues args.message in Main's inbox and starts its drainer if none
+    holds the lock (main_inbox.send); returns 0 once queued,
+    1 when it could not be. No message is a sweep."""
+    message = args.message
+    if message is not None:
+        sender = args.sender or sender_label(environ, args.efforts)
+        message = "%s to Main: %s" % (sender, message)
+    try:
+        main_inbox.send(
+            message, os.path.expanduser(args.state_dir), environ,
+            shlex.split(args.wake_cmd) if args.wake_cmd else None,
+            popen, stderr)
+    except (OSError, ValueError) as error:
+        print("tell: Main's inbox did not take the message (%s): say it in "
+              "your turn text" % error, file=stderr)
+        return 1
+    return 0
 
 
 def interactive(state):
@@ -139,11 +131,13 @@ def interactive(state):
         return False
 
 
-def main(argv, stdout=sys.stdout, stderr=sys.stderr, environ=None):
+def main(argv, stdout=sys.stdout, stderr=sys.stderr, environ=None,
+         popen=subprocess.Popen):
     environ = os.environ if environ is None else environ
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("name")
-    parser.add_argument("message")
+    parser.add_argument("message", nargs="?", help="required but for Main, "
+                        "where none is a sweep")
     parser.add_argument(
         "--deciding", action="store_true",
         help="the message orders a land, is a verdict or grants a gate: its "
@@ -159,10 +153,11 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr, environ=None):
         "no foreman (the deferred sweep); default: the foreman of "
         "DCFS_DISPATCHER_STATE")
     parser.add_argument("--wake-cmd", default=None, help="the command that "
-                        "wakes Main, for a route other than the default "
-                        "(default: python3 -I wake_orchestrator.py beside "
-                        "this file)")
+                        "drains Main's inbox, given --drain-fd FD --log LOG "
+                        "(default: python3 -I wake_orchestrator.py, main's "
+                        "copy)")
     parser.add_argument("--efforts", default=DEFAULT_EFFORTS)
+    # Main's inbox and the wake log are here too (wake_orchestrator.py).
     parser.add_argument("--state-dir", default=DEFAULT_STATE_DIR)
     parser.add_argument("--session-cmd", default=None, help="the command "
                         "that queues (default: python3 -I foreman_session.py "
@@ -173,7 +168,11 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr, environ=None):
               "not sent" % args.outage, file=stderr)
         return 2
     if args.name.strip().lower() == MAIN:
-        return tell_main(args, environ, stderr)
+        return tell_main(args, environ, stderr, popen)
+    if args.message is None:
+        parser.print_usage(stderr)
+        print("tell: a message is required for a foreman", file=stderr)
+        return 2
     try:
         with open(args.efforts, encoding="utf-8") as f:
             table = foremen(f.read())

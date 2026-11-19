@@ -96,6 +96,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import admission_policy  # noqa: E402
 import dashboard_lanes  # noqa: E402
 import foreman  # noqa: E402
+import inbox  # noqa: E402
 import liveness_scan  # noqa: E402
 import priority_class  # noqa: E402
 import tell  # noqa: E402
@@ -104,10 +105,8 @@ import wake_orchestrator  # noqa: E402
 
 BACKENDS = ("agy", "claude", "opencode")
 
-# A message's name: the counter's value in decimal, zero-padded to the 20
-# digits of 2^64 - 1, so that names sort as numbers
-# (formal/README-foreman-inbox.md, answer 7).
-NAME = re.compile(r"[0-9]{20}")
+# A message's name (inbox.py).
+NAME = inbox.NAME
 # The key of the notices of STATE.pending.jsonl in the mark and a batch.
 LEGACY = "pending"
 # The first line of a deciding message; the coordinator reads it as text.
@@ -224,32 +223,11 @@ class Files:
         self.lease = self.state + ".lease"
 
 
-def fsync_directory(path):
-    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-
-
-def write_durably(path, text):
-    """Replaces `path` by `text`: a temporary file, fsynced and renamed over
-    it, and the directory fsynced. Its one writer holds the lock of the file
-    (the counter's or the session lock), so the temporary name is its own."""
-    with open(path + ".tmp", "w", encoding="utf-8") as f:
-        f.write(text)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(path + ".tmp", path)
-    fsync_directory(os.path.dirname(path))
-
-
-def read_counter(files):
-    try:
-        with open(files.counter, encoding="utf-8") as f:
-            return int(f.read())
-    except FileNotFoundError:
-        return 0
+# The inbox's files, the counter and the lock are inbox.py's, shared with
+# Main's inbox (F972); Files has the attributes inbox.Paths has.
+fsync_directory = inbox.fsync_directory
+write_durably = inbox.write_durably
+read_counter = inbox.read_counter
 
 
 def configure(files, lane, model, backend):
@@ -401,14 +379,9 @@ def queue(files, message, deciding=False, sender=None, claims=None,
     other than that is named on stderr)."""
     if deciding:
         message = DECIDING + message
-    os.makedirs(files.inbox, exist_ok=True)
-    # An unnamed file (man 2 open, O_TMPFILE): a call that dies before the
-    # link leaves nothing to clean.
-    unnamed = os.open(files.inbox, os.O_TMPFILE | os.O_WRONLY, 0o600)
-    try:
-        with open(unnamed, "wb", closefd=False) as f:
-            f.write(message.encode("utf-8", "surrogateescape"))
-        work_claims = admission_policy.claims(claims)
+    work_claims = admission_policy.claims(claims)
+
+    def record(unnamed):
         for attribute, value, what in (
                 (SENDER_ATTR, sender and sender.lower(), f"sender {sender!r}"),
                 (SENDER_TURN_ATTR, (origin or {}).get("DCFS_TURN_RESERVATION"),
@@ -418,48 +391,13 @@ def queue(files, message, deciding=False, sender=None, claims=None,
                  "work claims")):
             if value:
                 _record(unnamed, attribute, value, what)
-        os.fsync(unnamed)
-        # Only sends take the sequence lock, each for a claim, a store and a
-        # link that wait on no lock or process (README, "Decisions").
-        sequence = os.open(files.seq_lock, os.O_RDWR | os.O_CREAT, 0o600)
-        try:
-            fcntl.flock(sequence, fcntl.LOCK_EX)
-            name = f"{read_counter(files) + 1:020d}"
-            # The counter is stored before the link: a send that dies between
-            # them leaves a gap, never a name given twice.
-            write_durably(files.counter, name + "\n")
-            inbox = os.open(files.inbox, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                # A dst_dir_fd makes os.link call linkat(2), and
-                # follow_symlinks=True passes AT_SYMLINK_FOLLOW: the link of
-                # an O_TMPFILE file through /proc/self/fd (man 2 open).
-                os.link(f"/proc/self/fd/{unnamed}", name, dst_dir_fd=inbox,
-                        follow_symlinks=True)
-            except FileExistsError:
-                raise ValueError(
-                    f"inbox name {name} exists: a name given twice by the "
-                    f"counter {files.counter}, a bug; not retried") from None
-            else:
-                os.fsync(inbox)
-            finally:
-                os.close(inbox)
-        finally:
-            os.close(sequence)
-    finally:
-        os.close(unnamed)
-    return name
+    return inbox.link(
+        files, message.encode("utf-8", "surrogateescape"), record)
 
 
-def try_lock(files):
-    """The session lock, flock(LOCK_EX | LOCK_NB): its descriptor, or None
-    while a drainer (or a send about to start one) holds it."""
-    fd = os.open(files.lock, os.O_RDWR | os.O_CREAT, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        os.close(fd)
-        return None
-    return fd
+# The session lock (inbox.py): its descriptor, or None while a drainer (or a
+# send about to start one) holds it.
+try_lock = inbox.try_lock
 
 
 def waiting(files):
@@ -467,11 +405,8 @@ def waiting(files):
     inbox or a notice of STATE.pending.jsonl. A stray file of the inbox or
     a pending file that cannot be read is no message: a drainer would only
     report it again."""
-    try:
-        if any(NAME.fullmatch(entry) for entry in os.listdir(files.inbox)):
-            return True
-    except FileNotFoundError:
-        pass
+    if inbox.waiting(files):
+        return True
     try:
         return bool(wake_orchestrator.read_pending(files.pending))
     except (ValueError, OSError):
@@ -566,33 +501,10 @@ def start_drainer(files, lock, environ, bins):
 
 
 def listing(files, reported):
-    """The names of the inbox's messages that may be read now, in order.
-
-    os.listdir reads the directory with readdir(3), which may take several
-    getdents64(2) calls for a backlog, and a name linked during the listing
-    may or may not be in it (os.listdir: "If a file is removed from or added
-    to the directory during the call of this function, whether a name for
-    that file be included is unspecified"). Only the drainer deletes, so
-    every name linked before the listing began is in it. The counter is read
-    first: names up to it were linked before it was read (each is linked
-    before the next is claimed, under the sequence lock), or are the one
-    being linked; a name above it was claimed during the listing and waits
-    for the next. So the batch is a prefix of the names in their order, the
-    atomic listing of the README ("What it does not cover", readdir).
-    """
-    bound = read_counter(files)
-    try:
-        entries = os.listdir(files.inbox)
-    except FileNotFoundError:
-        return []
-    names = []
-    for entry in entries:
-        if not NAME.fullmatch(entry):
-            report(f"{entry!r} in {files.inbox} is no message name; ignored",
-                   reported)
-        elif int(entry) <= bound:
-            names.append(entry)
-    return sorted(names)
+    """The names of the inbox's messages that may be read now, in order
+    (inbox.listing); a stray file is reported once."""
+    return inbox.listing(files, lambda entry: report(
+        f"{entry!r} in {files.inbox} is no message name; ignored", reported))
 
 
 def report(text, reported=None):
@@ -1210,9 +1122,7 @@ def prompt_of(files, names, legacy, repeated):
 
 def ack(files, names, legacy):
     """Deletes the batch and clears the mark (the model's Ack and Clear)."""
-    for name in names:
-        os.unlink(os.path.join(files.inbox, name))
-    fsync_directory(files.inbox)
+    inbox.remove(files, names)
     if legacy:
         # The version before the inbox wrote the file only under a blocking
         # flock of STATE.lock, the session lock this drainer has held since

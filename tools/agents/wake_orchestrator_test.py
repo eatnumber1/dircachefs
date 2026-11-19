@@ -388,6 +388,7 @@ class WakeTest(unittest.TestCase):
 
     def test_a_sweep_starts_a_drainer_only_for_messages_that_wait(self):
         # tell.py Main without a message is the sweep; here, its queueing.
+        self.write_switch("opencode s1")
         self.assertEqual(self.queue(["A"], popen=FakePopen(OSError("x"))),
                          0)
         popen = FakePopen()

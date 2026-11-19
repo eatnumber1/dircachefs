@@ -799,10 +799,8 @@ class ForemanTest(unittest.TestCase):
         import wake_orchestrator
         calls = []
 
-        def run(argv, stdin, timeout):
+        def run(argv, stdin):
             calls.append((argv, stdin))
-            # A resumed coordinator turn has no bound.
-            self.assertIsNone(timeout)
             return 0, ""
 
         env = {"DCFS_DISPATCHER": "opencode ses_foreman_2"}
@@ -1050,7 +1048,7 @@ class ForemanTest(unittest.TestCase):
     def test_dispatcher_wake_rejects_invalid_target_without_fallback(self):
         import wake_orchestrator
 
-        def run(argv, stdin, timeout):
+        def run(argv, stdin):
             self.fail(f"invalid dispatcher reached delivery: {argv}")
 
         with contextlib.redirect_stderr(io.StringIO()):
@@ -1429,10 +1427,8 @@ class ForemanTest(unittest.TestCase):
             with self.subTest(route=route):
                 calls = []
 
-                def run(argv, stdin, timeout):
+                def run(argv, stdin):
                     calls.append((argv, stdin))
-                    # A resumed coordinator turn has no bound.
-                    self.assertIsNone(timeout)
                     return 0, ""
 
                 self.assertEqual(wake_orchestrator.main(

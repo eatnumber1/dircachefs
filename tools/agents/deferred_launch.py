@@ -397,7 +397,7 @@ def idle_pools(dir_, now, pools, state, tell, running=(), err=None,
     its launcher is told through `tell`, once
     per record and episode; a record with no notify command has no
     owner, and its message is for Main (Main 514, 526): `to_main(message)`
-    sends it to Main's inbox and says whether it was delivered, and only a
+    queues it in Main's inbox and says whether it was queued, and only a
     message that was not (or no `to_main`) is said on `err` when given
     (F972). The [pool, episode]
     pairs told are kept in IDLE_TOLD, for the records that still wait."""
@@ -448,8 +448,8 @@ def idle_pools(dir_, now, pools, state, tell, running=(), err=None,
             if rec.get("notify"):
                 tell(rec, message)
             else:
-                delivered = to_main is not None and to_main(message)
-                if not delivered and err is not None:
+                queued = to_main is not None and to_main(message)
+                if not queued and err is not None:
                     print("deferred_launch: for Main, no owner known: "
                           + message, file=err)
             kept.setdefault(rec["id"], []).append([name, episode])
@@ -465,48 +465,30 @@ def idle_pools(dir_, now, pools, state, tell, running=(), err=None,
     return result
 
 
-# How long the sweep waits for a record's notify command (tell_launcher) or
-# for tell.py (tell_main) before it goes on without the answer. Neither
-# child can say it is stuck (1.11): a wake can run as long as the turn it
-# starts (an opencode or a resumed claude or agy route runs the session's
-# whole turn) or hang, and the sweep has other records to try. On a timeout
-# subprocess.run kills only the command it started; the wake under it goes
-# on (tell_main). No measurement backs 90 s for these waits: it is the
-# number F750 (b3982151f) gave the notify command, kept until F1055
-# measures them (wake-orchestrator.log has a line per wake at its end, but
-# no start, so no duration yet).
-NOTIFY_TIMEOUT = 90
-
-
-def tell_launcher(rec, message, runner=subprocess.run):
-    """Tells the launcher through the record's notify command."""
+def tell_launcher(rec, message, runner=subprocess.Popen):
+    """Tells the launcher through the record's notify command, started
+    detached and not waited for, as start_again starts a run: its result
+    was never read, and the sweep has other records to try."""
     if rec.get("notify"):
-        runner(list(rec["notify"]) + [message], capture_output=True,
-               text=True, timeout=NOTIFY_TIMEOUT, check=False)
+        runner(list(rec["notify"]) + [message], stdin=subprocess.DEVNULL,
+               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+               start_new_session=True)
 
 
 def tell_main(message, runner=subprocess.run):
-    """Sends `message` to Main's inbox through tell.py (F972) and says
-    whether it was delivered. A message that failed is kept by the wake, and
-    goes out with the next one to Main, only when the wake got as far as
-    writing it (tell.py's exit status 4); otherwise it is not kept.
-
-    On a timeout the sweep stops waiting and says False, but only tell.py is
-    killed: the wake it started goes on, on an opencode route as on the
-    claude-code send, and the message it has written to the pending file can
-    still reach Main while the caller also prints it to stderr: delivery is
-    at least once, not exactly once."""
+    """Queues `message` in Main's inbox through tell.py (F972) and says
+    whether it was queued. tell.py returns once the message is in the inbox
+    (Main 657); the drainer it may start is detached, and its stdio is
+    closed, so nothing here waits on the send."""
     script = os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "tell.py")
     try:
-        # tell.py cannot say it is stuck; NOTIFY_TIMEOUT says why the sweep
-        # does not wait longer.
         done = runner(
             [sys.executable, "-I", script, "--from", "deferred sweep",
              "Main", message],
             stdin=subprocess.DEVNULL, capture_output=True, text=True,
-            timeout=NOTIFY_TIMEOUT, check=False)
-    except (OSError, subprocess.TimeoutExpired):
+            check=False)
+    except OSError:
         return False
     return done.returncode == 0
 

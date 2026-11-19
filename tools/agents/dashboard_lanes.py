@@ -60,6 +60,7 @@ import zoneinfo
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import followups  # noqa: E402
+import main_inbox  # noqa: E402
 import priority_class  # noqa: E402
 
 # Lanes live in dircachefs/lanes/lane-N since step 25.88. The dashboard reads
@@ -1416,6 +1417,26 @@ def sweep_deferred_launches(env):
                          "%r\n" % (e,))
 
 
+def sweep_main_inbox(env):
+    """Starts `tell.py Main` without a message, the sweep of Main's inbox,
+    when a message waits there (F972): it starts Main's drainer if none
+    holds the lock, as a foreman's sweep does (Main 657: "do as foremen's
+    inboxes already do"). It is the retry of a batch whose send failed: a
+    drainer that fails leaves the batch and exits, and nothing else sends
+    it until the next message to Main. It runs as a unit of its own, as the
+    other sweeps do (start_sweep), so the drainer outlives the refresh."""
+    if not env.state_dir or not main_inbox.waiting(env.state_dir):
+        return
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                          "tell.py")
+    try:
+        start_sweep(env, [sys.executable, "-I", script, "--state-dir",
+                          env.state_dir, "Main"])
+    except (OSError, subprocess.SubprocessError) as e:
+        env.stderr.write("dashboard_lanes: sweep of Main's inbox: %r\n"
+                         % (e,))
+
+
 def deferral_rank(state):
     """(class, time, session file) of the coordinator whose session file is
     `state` and has a STATE.deferred: class 1 first, then the coordinator
@@ -1450,8 +1471,10 @@ def sweep_deferred(env):
     session state file is gone (a retired coordinator) is left alone. The
     coordinators go in order of class, then of the time of the first deferral
     (deferral_rank). It also starts the sweep of the deferred launches (F750,
-    sweep_deferred_launches)."""
+    sweep_deferred_launches) and the sweep of Main's inbox (F972,
+    sweep_main_inbox)."""
     sweep_deferred_launches(env)
+    sweep_main_inbox(env)
     stalled = env.path("deferred_stalled.json")
     states = []
     if env.state_dir:

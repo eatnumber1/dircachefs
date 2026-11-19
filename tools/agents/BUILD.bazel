@@ -119,9 +119,11 @@ py_library(
     srcs = ["dashboard_lanes.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    # sweep-deferred sweeps Main's inbox (F972).
     deps = [
         ":followups_lib",
         ":priority_class_lib",
+        ":tell_lib",
     ],
 )
 
@@ -133,6 +135,7 @@ py_binary(
     deps = [
         ":followups_lib",
         ":priority_class_lib",
+        ":tell_lib",
     ],
 )
 
@@ -377,9 +380,11 @@ py_test(
     srcs = ["deferred_launch_test.py"],
     data = ["//:docs/plan/efforts/README.md"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    # tell_main runs the real tell.py, which queues in Main's inbox.
     deps = [
         ":admission_lib",
         ":deferred_launch_lib",
+        ":tell_lib",
     ],
 )
 
@@ -404,14 +409,22 @@ py_test(
 )
 
 # A foreman's name to its inbox (F522): tell.py NAME MESSAGE queues through
-# foreman_session.py, and tell.py Main goes through wake_orchestrator.py's
-# switch route (F972), which reads the kept status from here. See README.md
-# in this directory ("tell").
+# foreman_session.py, and tell.py Main queues in Main's inbox (F972). Here
+# too: inbox.py, the inbox foreman_session.py and Main's share, and
+# main_inbox.py, which queues for Main and starts its drainer
+# (wake_orchestrator.py --drain-fd); no new library, as Python is frozen
+# (docs/rules/style/freeze-python.md). See README.md in this directory
+# ("tell", "wake_orchestrator").
 py_library(
     name = "tell_lib",
-    srcs = ["tell.py"],
+    srcs = [
+        "inbox.py",
+        "main_inbox.py",
+        "tell.py",
+    ],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":liveness_scan_lib"],
 )
 
 py_test(

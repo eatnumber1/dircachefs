@@ -1,0 +1,775 @@
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+........................................F........................EF........
+======================================================================
+ERROR: test_tell_main_returns_queued_while_the_wake_never_ends (__main__.IdlePoolTest.test_tell_main_returns_queued_while_the_wake_never_ends)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/13/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1005, in test_tell_main_returns_queued_while_the_wake_never_ends
+    drainer, release = self.blocked_child()
+                       ^^^^^^^^^^^^^^^^^^
+AttributeError: 'IdlePoolTest' object has no attribute 'blocked_child'
+
+======================================================================
+FAIL: test_tell_launcher_runs_the_notify_command_with_the_message (__main__.DeferredLaunchTest.test_tell_launcher_runs_the_notify_command_with_the_message)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/13/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 403, in test_tell_launcher_runs_the_notify_command_with_the_message
+    self.assertNotIn("timeout", kwargs)
+AssertionError: 'timeout' unexpectedly found in {'capture_output': True, 'text': True, 'timeout': 90, 'check': False}
+
+======================================================================
+FAIL: test_tell_main_runs_tell_for_the_sweep_and_reports_the_outcome (__main__.IdlePoolTest.test_tell_main_runs_tell_for_the_sweep_and_reports_the_outcome)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/13/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 988, in test_tell_main_runs_tell_for_the_sweep_and_reports_the_outcome
+    self.assertTrue(deferred_launch.tell_main("pool X idle", runner))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/13/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch.py", line 504, in tell_main
+    done = runner(
+           ^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/13/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 984, in runner
+    self.assertNotIn("timeout", kwargs)
+AssertionError: 'timeout' unexpectedly found in {'stdin': -3, 'capture_output': True, 'text': True, 'timeout': 90, 'check': False}
+
+----------------------------------------------------------------------
+Ran 75 tests in 2.060s
+
+FAILED (failures=2, errors=1)
+FAIL: //tools/agents:deferred_launch_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/deferred_launch_test/test.log)
+....................................................................................................................................................................................................................................................................................E.......E................................
+======================================================================
+ERROR: test_sweep_deferred_sweeps_mains_inbox_when_a_message_waits (__main__.QuotaCommandTest.test_sweep_deferred_sweeps_mains_inbox_when_a_message_waits)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/15/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2069, in test_sweep_deferred_sweeps_mains_inbox_when_a_message_waits
+    (cmd,) = launched
+    ^^^^^^
+ValueError: not enough values to unpack (expected 1, got 0)
+
+======================================================================
+ERROR: test_under_a_unit_mains_sweep_runs_in_a_unit_of_its_own (__main__.QuotaCommandTest.test_under_a_unit_mains_sweep_runs_in_a_unit_of_its_own)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/15/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2084, in test_under_a_unit_mains_sweep_runs_in_a_unit_of_its_own
+    (cmd,) = launched
+    ^^^^^^
+ValueError: not enough values to unpack (expected 1, got 0)
+
+----------------------------------------------------------------------
+Ran 317 tests in 20.059s
+
+FAILED (errors=2)
+FAIL: //tools/agents:dashboard_lanes_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_test/test.log)
+EEFEEEEEEEFEEEEEE...EEEEEE..FEEEEEEEEEEEEEE
+======================================================================
+ERROR: test_run_missing_binary (__main__.RealRunnerTest.test_run_missing_binary)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 636, in test_run_missing_binary
+    rc, out = wake_orchestrator.run_process(["/nonexistent/x"], "")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: run_process() missing 1 required positional argument: 'timeout'
+
+======================================================================
+ERROR: test_run_passes_stdin_and_captures_output (__main__.RealRunnerTest.test_run_passes_stdin_and_captures_output)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 632, in test_run_passes_stdin_and_captures_output
+    rc, out = wake_orchestrator.run_process(["cat"], "hi")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: run_process() missing 1 required positional argument: 'timeout'
+
+======================================================================
+ERROR: test_a_drainer_that_cannot_start_leaves_the_message_queued (__main__.WakeTest.test_a_drainer_that_cannot_start_leaves_the_message_queued)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 289, in test_a_drainer_that_cannot_start_leaves_the_message_queued
+    rc = self.queue(["m"], popen=FakePopen(OSError("no python")))
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 224, in queue
+    return wake_orchestrator.main(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'popen'
+
+======================================================================
+ERROR: test_a_failed_send_is_kept_like_a_failed_delivery (__main__.WakeTest.test_a_failed_send_is_kept_like_a_failed_delivery)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 510, in test_a_failed_send_is_kept_like_a_failed_delivery
+    self.assertIn("exited 1", self.wake_to_session(
+                              ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 433, in wake_to_session
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 356, in wake
+    error = send_to_session(state, "\n".join(notices), run)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 262, in send_to_session
+    rc, out = run(
+              ^^^^
+TypeError: FakeRunner.__call__() got an unexpected keyword argument 'timeout'
+
+======================================================================
+ERROR: test_a_failed_send_leaves_the_batch_and_ends_the_drain (__main__.WakeTest.test_a_failed_send_leaves_the_batch_and_ends_the_drain)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 317, in test_a_failed_send_leaves_the_batch_and_ends_the_drain
+    self.queue([text])
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 224, in queue
+    return wake_orchestrator.main(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'popen'
+
+======================================================================
+ERROR: test_a_malformed_switch_fails_the_drain_and_keeps_the_message (__main__.WakeTest.test_a_malformed_switch_fails_the_drain_and_keeps_the_message)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 143, in test_a_malformed_switch_fails_the_drain_and_keeps_the_message
+    self.assertEqual(self.queue(["msg"], env), 0)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 224, in queue
+    return wake_orchestrator.main(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'popen'
+
+======================================================================
+ERROR: test_a_message_queued_during_a_send_is_sent_by_the_same_drainer (__main__.WakeTest.test_a_message_queued_during_a_send_is_sent_by_the_same_drainer)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 333, in test_a_message_queued_during_a_send_is_sent_by_the_same_drainer
+    self.queue(["A"])
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 224, in queue
+    return wake_orchestrator.main(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'popen'
+
+======================================================================
+ERROR: test_a_message_queued_while_a_drainer_holds_the_lock_starts_none (__main__.WakeTest.test_a_message_queued_while_a_drainer_holds_the_lock_starts_none)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 281, in test_a_message_queued_while_a_drainer_holds_the_lock_starts_none
+    self.assertEqual(self.queue(["a"], popen=popen), 0)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 224, in queue
+    return wake_orchestrator.main(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'popen'
+
+======================================================================
+ERROR: test_a_message_that_cannot_be_queued_exits_1 (__main__.WakeTest.test_a_message_that_cannot_be_queued_exits_1)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 299, in test_a_message_that_cannot_be_queued_exits_1
+    self.assertEqual(self.queue(["m"]), 1)
+                     ^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 224, in queue
+    return wake_orchestrator.main(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'popen'
+
+======================================================================
+ERROR: test_a_sweep_starts_a_drainer_only_for_messages_that_wait (__main__.WakeTest.test_a_sweep_starts_a_drainer_only_for_messages_that_wait)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 391, in test_a_sweep_starts_a_drainer_only_for_messages_that_wait
+    self.assertEqual(self.queue(["A"], popen=FakePopen(OSError("x"))),
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 224, in queue
+    return wake_orchestrator.main(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'popen'
+
+======================================================================
+ERROR: test_a_wake_of_a_foreman_session_is_sent_not_resumed (__main__.WakeTest.test_a_wake_of_a_foreman_session_is_sent_not_resumed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 441, in test_a_wake_of_a_foreman_session_is_sent_not_resumed
+    self.assertIsNone(self.wake_to_session(
+                      ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 433, in wake_to_session
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 356, in wake
+    error = send_to_session(state, "\n".join(notices), run)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 262, in send_to_session
+    rc, out = run(
+              ^^^^
+TypeError: FakeRunner.__call__() got an unexpected keyword argument 'timeout'
+
+======================================================================
+ERROR: test_claude_code_sends_prompt_on_stdin (__main__.WakeTest.test_claude_code_sends_prompt_on_stdin)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 73, in test_claude_code_sends_prompt_on_stdin
+    self.assertIsNone(self.wake(runner, "wake up"))
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 63, in wake
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 358, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 179, in deliver
+    rc, out = run(
+              ^^^^
+TypeError: FakeRunner.__call__() got an unexpected keyword argument 'timeout'
+
+======================================================================
+ERROR: test_claude_code_without_wake_sent_fails (__main__.WakeTest.test_claude_code_without_wake_sent_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 85, in test_claude_code_without_wake_sent_fails
+    error = self.wake(runner)
+            ^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 63, in wake
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 358, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 179, in deliver
+    rc, out = run(
+              ^^^^
+TypeError: FakeRunner.__call__() got an unexpected keyword argument 'timeout'
+
+======================================================================
+ERROR: test_corrupt_middle_pending_record_is_not_skipped (__main__.WakeTest.test_corrupt_middle_pending_record_is_not_skipped)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 587, in test_corrupt_middle_pending_record_is_not_skipped
+    self.wake_dispatched(FakeRunner(1, "quota"), "A finished", route)
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 413, in wake_dispatched
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 358, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 205, in deliver
+    rc, out = run(
+              ^^^^
+TypeError: FakeRunner.__call__() got an unexpected keyword argument 'timeout'
+
+======================================================================
+ERROR: test_failed_dispatcher_notice_is_kept_for_the_next_delivery (__main__.WakeTest.test_failed_dispatcher_notice_is_kept_for_the_next_delivery)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 531, in test_failed_dispatcher_notice_is_kept_for_the_next_delivery
+    self.assertIn("exit 1", self.wake_dispatched(
+                            ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 413, in wake_dispatched
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 358, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 179, in deliver
+    rc, out = run(
+              ^^^^
+TypeError: FakeRunner.__call__() got an unexpected keyword argument 'timeout'
+
+======================================================================
+ERROR: test_kept_notice_goes_only_to_its_own_foreman (__main__.WakeTest.test_kept_notice_goes_only_to_its_own_foreman)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 561, in test_kept_notice_goes_only_to_its_own_foreman
+    self.wake_dispatched(
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 413, in wake_dispatched
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 358, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 179, in deliver
+    rc, out = run(
+              ^^^^
+TypeError: FakeRunner.__call__() got an unexpected keyword argument 'timeout'
+
+======================================================================
+ERROR: test_kept_notices_stay_through_repeated_failures_in_order (__main__.WakeTest.test_kept_notices_stay_through_repeated_failures_in_order)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 551, in test_kept_notices_stay_through_repeated_failures_in_order
+    self.wake_dispatched(
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 413, in wake_dispatched
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 358, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 179, in deliver
+    rc, out = run(
+              ^^^^
+TypeError: FakeRunner.__call__() got an unexpected keyword argument 'timeout'
+
+======================================================================
+ERROR: test_main_drains_with_the_lock_it_was_given (__main__.WakeTest.test_main_drains_with_the_lock_it_was_given)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 379, in test_main_drains_with_the_lock_it_was_given
+    self.queue(["A"])
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 224, in queue
+    return wake_orchestrator.main(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'popen'
+
+======================================================================
+ERROR: test_main_looks_for_the_state_file_beside_the_log (__main__.WakeTest.test_main_looks_for_the_state_file_beside_the_log)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 465, in test_main_looks_for_the_state_file_beside_the_log
+    rc = wake_orchestrator.main(
+         ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 400, in main
+    error, kept = wake(
+                  ^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 356, in wake
+    error = send_to_session(state, "\n".join(notices), run)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 262, in send_to_session
+    rc, out = run(
+              ^^^^
+TypeError: FakeRunner.__call__() got an unexpected keyword argument 'timeout'
+
+======================================================================
+ERROR: test_main_queues_the_message_and_starts_a_drainer (__main__.WakeTest.test_main_queues_the_message_and_starts_a_drainer)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 256, in test_main_queues_the_message_and_starts_a_drainer
+    self.assertEqual(wake_orchestrator.main(
+                     ^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'popen'
+
+======================================================================
+ERROR: test_main_success (__main__.WakeTest.test_main_success)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 199, in test_main_success
+    wake_orchestrator.main(["m"], env, FakeRunner(), self.log,
+TypeError: main() got an unexpected keyword argument 'popen'
+
+======================================================================
+ERROR: test_multiline_failure_is_one_log_line (__main__.WakeTest.test_multiline_failure_is_one_log_line)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 103, in test_multiline_failure_is_one_log_line
+    error = self.wake(FakeRunner(1, "line one\nline two\n\nthree"))
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 63, in wake
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 358, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 205, in deliver
+    rc, out = run(
+              ^^^^
+TypeError: FakeRunner.__call__() got an unexpected keyword argument 'timeout'
+
+======================================================================
+ERROR: test_nonzero_exit_with_wake_sent_fails (__main__.WakeTest.test_nonzero_exit_with_wake_sent_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 99, in test_nonzero_exit_with_wake_sent_fails
+    self.assertIsNotNone(self.wake(FakeRunner(1, "WAKE-SENT\n")))
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 63, in wake
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 358, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 179, in deliver
+    rc, out = run(
+              ^^^^
+TypeError: FakeRunner.__call__() got an unexpected keyword argument 'timeout'
+
+======================================================================
+ERROR: test_opencode_nonzero_fails (__main__.WakeTest.test_opencode_nonzero_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 118, in test_opencode_nonzero_fails
+    error = self.wake(runner)
+            ^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 63, in wake
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 358, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 205, in deliver
+    rc, out = run(
+              ^^^^
+TypeError: FakeRunner.__call__() got an unexpected keyword argument 'timeout'
+
+======================================================================
+ERROR: test_opencode_runs_session (__main__.WakeTest.test_opencode_runs_session)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 110, in test_opencode_runs_session
+    self.assertIsNone(self.wake(runner, "wake up"))
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 63, in wake
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 358, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 205, in deliver
+    rc, out = run(
+              ^^^^
+TypeError: FakeRunner.__call__() got an unexpected keyword argument 'timeout'
+
+======================================================================
+ERROR: test_orchestrator_wake_keeps_nothing (__main__.WakeTest.test_orchestrator_wake_keeps_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 571, in test_orchestrator_wake_keeps_nothing
+    self.assertIsNotNone(self.wake(FakeRunner(1, "login expired")))
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 63, in wake
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 358, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 179, in deliver
+    rc, out = run(
+              ^^^^
+TypeError: FakeRunner.__call__() got an unexpected keyword argument 'timeout'
+
+======================================================================
+ERROR: test_quoted_tokens_do_not_count_as_wake_sent (__main__.WakeTest.test_quoted_tokens_do_not_count_as_wake_sent) (out='Print WAKE-SENT if it was delivered, WAKE-FAILED otherwise.')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 95, in test_quoted_tokens_do_not_count_as_wake_sent
+    self.assertIsNotNone(self.wake(FakeRunner(0, out)))
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 63, in wake
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 358, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 179, in deliver
+    rc, out = run(
+              ^^^^
+TypeError: FakeRunner.__call__() got an unexpected keyword argument 'timeout'
+
+======================================================================
+ERROR: test_quoted_tokens_do_not_count_as_wake_sent (__main__.WakeTest.test_quoted_tokens_do_not_count_as_wake_sent) (out='WAKE-FAILED (not WAKE-SENT)')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 95, in test_quoted_tokens_do_not_count_as_wake_sent
+    self.assertIsNotNone(self.wake(FakeRunner(0, out)))
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 63, in wake
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 358, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 179, in deliver
+    rc, out = run(
+              ^^^^
+TypeError: FakeRunner.__call__() got an unexpected keyword argument 'timeout'
+
+======================================================================
+ERROR: test_the_dispatcher_state_names_the_state_file (__main__.WakeTest.test_the_dispatcher_state_names_the_state_file)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 483, in test_the_dispatcher_state_names_the_state_file
+    rc = wake_orchestrator.main(
+         ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 400, in main
+    error, kept = wake(
+                  ^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 356, in wake
+    error = send_to_session(state, "\n".join(notices), run)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 262, in send_to_session
+    rc, out = run(
+              ^^^^
+TypeError: FakeRunner.__call__() got an unexpected keyword argument 'timeout'
+
+======================================================================
+ERROR: test_the_drainer_lists_again_after_it_releases_the_lock (__main__.WakeTest.test_the_drainer_lists_again_after_it_releases_the_lock)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 355, in test_the_drainer_lists_again_after_it_releases_the_lock
+    self.queue(["A"])
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 224, in queue
+    return wake_orchestrator.main(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'popen'
+
+======================================================================
+ERROR: test_the_drainer_sends_the_batch_oldest_first_and_deletes_it (__main__.WakeTest.test_the_drainer_sends_the_batch_oldest_first_and_deletes_it)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 305, in test_the_drainer_sends_the_batch_oldest_first_and_deletes_it
+    self.queue([text])
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 224, in queue
+    return wake_orchestrator.main(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'popen'
+
+======================================================================
+ERROR: test_the_switch_route_keeps_no_pending_file (__main__.WakeTest.test_the_switch_route_keeps_no_pending_file)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 408, in test_the_switch_route_keeps_no_pending_file
+    self.queue(["A"])
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 224, in queue
+    return wake_orchestrator.main(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'popen'
+
+======================================================================
+ERROR: test_truncated_pending_tail_does_not_block_delivery (__main__.WakeTest.test_truncated_pending_tail_does_not_block_delivery)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 576, in test_truncated_pending_tail_does_not_block_delivery
+    self.wake_dispatched(FakeRunner(1, "quota"), "A finished", route)
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 413, in wake_dispatched
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 358, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 205, in deliver
+    rc, out = run(
+              ^^^^
+TypeError: FakeRunner.__call__() got an unexpected keyword argument 'timeout'
+
+======================================================================
+ERROR: test_unwritable_log_adds_to_a_failed_delivery (__main__.WakeTest.test_unwritable_log_adds_to_a_failed_delivery)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 191, in test_unwritable_log_adds_to_a_failed_delivery
+    error = self.wake(FakeRunner(1, "boom"))
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 63, in wake
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 358, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 205, in deliver
+    rc, out = run(
+              ^^^^
+TypeError: FakeRunner.__call__() got an unexpected keyword argument 'timeout'
+
+======================================================================
+ERROR: test_unwritable_log_keeps_a_successful_delivery (__main__.WakeTest.test_unwritable_log_keeps_a_successful_delivery)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 184, in test_unwritable_log_keeps_a_successful_delivery
+    self.assertIsNone(self.wake(FakeRunner()))
+                      ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 63, in wake
+    return wake_orchestrator.wake(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 358, in wake
+    error = deliver(kind, target, "\n".join(notices), run,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator.py", line 205, in deliver
+    rc, out = run(
+              ^^^^
+TypeError: FakeRunner.__call__() got an unexpected keyword argument 'timeout'
+
+======================================================================
+FAIL: test_a_dispatcher_state_that_is_no_file_is_an_error (__main__.WakeTest.test_a_dispatcher_state_that_is_no_file_is_an_error)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 502, in test_a_dispatcher_state_that_is_no_file_is_an_error
+    self.assertEqual(rc, 1)
+AssertionError: 4 != 1
+
+======================================================================
+FAIL: test_a_route_with_no_state_file_is_resumed_as_before (__main__.WakeTest.test_a_route_with_no_state_file_is_resumed_as_before)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 523, in test_a_route_with_no_state_file_is_resumed_as_before
+    self.assertIsNone(self.wake_to_session(
+AssertionError: Outcome(error=None, kept=False) is not None
+
+======================================================================
+FAIL: test_missing_switch_file_fails_without_running (__main__.WakeTest.test_missing_switch_file_fails_without_running)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/wake_orchestrator_test.runfiles/_main/tools/agents/wake_orchestrator_test.py", line 125, in test_missing_switch_file_fails_without_running
+    self.assertIn(self.switch, error)
+AssertionError: '/home/russ/Sources/dircachefs/lanes/lane-13/.review/tmp/tmp646i6nw_/orchestrator' not found in Outcome(error="cannot read switch file /home/russ/Sources/dircachefs/lanes/lane-13/.review/tmp/tmp646i6nw_/orchestrator: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-13/.review/tmp/tmp646i6nw_/orchestrator'", kept=False)
+
+----------------------------------------------------------------------
+Ran 42 tests in 0.061s
+
+FAILED (failures=3, errors=35)
+FAIL: //tools/agents:wake_orchestrator_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/wake_orchestrator_test/test.log)
+E.usage: tell_test.py [-h] [--deciding] [--outage ROW] [--from NAME]
+                    [--wake-cmd WAKE_CMD] [--efforts EFFORTS]
+                    [--state-dir STATE_DIR] [--session-cmd SESSION_CMD]
+                    name message
+tell_test.py: error: the following arguments are required: message
+EE..E.....EEEEE.....E
+======================================================================
+ERROR: test_a_drainer_that_cannot_start_leaves_the_message_queued (__main__.TellTest.test_a_drainer_that_cannot_start_leaves_the_message_queued)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 280, in test_a_drainer_that_cannot_start_leaves_the_message_queued
+    code, _, err = self.tell_main({}, "Main", "hi", popen=fails)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 95, in tell_main
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'popen'
+
+======================================================================
+ERROR: test_a_foreman_still_needs_a_message (__main__.TellTest.test_a_foreman_still_needs_a_message)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1943, in _parse_known_args2
+    namespace, args = self._parse_known_args(args, namespace, intermixed)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2230, in _parse_known_args
+    raise ArgumentError(None, _('the following arguments are required: %s') %
+argparse.ArgumentError: the following arguments are required: message
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 302, in test_a_foreman_still_needs_a_message
+    code, _, err = self.tell("Hopper")
+                   ^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 71, in tell
+    code = tell.main(
+           ^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 170, in main
+    args = parser.parse_args(argv)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1904, in parse_args
+    args, argv = self.parse_known_args(args, namespace)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1914, in parse_known_args
+    return self._parse_known_args2(args, namespace, intermixed=False)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1945, in _parse_known_args2
+    self.error(str(err))
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2650, in error
+    self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2637, in exit
+    _sys.exit(status)
+SystemExit: 2
+
+======================================================================
+ERROR: test_a_message_that_cannot_be_queued_fails_the_tell (__main__.TellTest.test_a_message_that_cannot_be_queued_fails_the_tell)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 270, in test_a_message_that_cannot_be_queued_fails_the_tell
+    code, _, err = self.tell_main({}, "Main", "hi")
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 95, in tell_main
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'popen'
+
+======================================================================
+ERROR: test_a_sender_the_roster_does_not_name_is_unknown (__main__.TellTest.test_a_sender_the_roster_does_not_name_is_unknown)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 261, in test_a_sender_the_roster_does_not_name_is_unknown
+    self.assertEqual(self.tell_main(environ, "Main", "hi")[0], 0)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 95, in tell_main
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'popen'
+
+======================================================================
+ERROR: test_main_goes_to_the_switch_route_with_the_senders_name (__main__.TellTest.test_main_goes_to_the_switch_route_with_the_senders_name)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 227, in test_main_goes_to_the_switch_route_with_the_senders_name
+    code, out, err = self.tell_main(self.FOREMAN, "Main", "ready")
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 95, in tell_main
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'popen'
+
+======================================================================
+ERROR: test_main_is_matched_in_any_case (__main__.TellTest.test_main_is_matched_in_any_case)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 254, in test_main_is_matched_in_any_case
+    self.assertEqual(self.tell_main({}, " mAIN", "hi")[0], 0)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 95, in tell_main
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'popen'
+
+======================================================================
+ERROR: test_main_needs_no_roster (__main__.TellTest.test_main_needs_no_roster)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 320, in test_main_needs_no_roster
+    self.assertEqual(self.tell_main({}, "Main", "hi")[0], 0)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 95, in tell_main
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'popen'
+
+======================================================================
+ERROR: test_main_returns_queued_while_the_drainers_send_never_ends (__main__.TellTest.test_main_returns_queued_while_the_drainers_send_never_ends)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 242, in test_main_returns_queued_while_the_drainers_send_never_ends
+    code, _, err = self.tell_main({}, "Main", "hi")
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 95, in tell_main
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'popen'
+
+======================================================================
+ERROR: test_main_without_a_message_is_a_sweep (__main__.TellTest.test_main_without_a_message_is_a_sweep)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 288, in test_main_without_a_message_is_a_sweep
+    self.assertEqual(self.tell_main({}, "Main")[0], 0)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 95, in tell_main
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'popen'
+
+======================================================================
+ERROR: test_the_sender_may_be_named_for_a_caller_that_is_no_foreman (__main__.TellTest.test_the_sender_may_be_named_for_a_caller_that_is_no_foreman)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 314, in test_the_sender_may_be_named_for_a_caller_that_is_no_foreman
+    self.tell_main({}, "--from", "deferred sweep", "Main", "idle")[0],
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 95, in tell_main
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'popen'
+
+----------------------------------------------------------------------
+Ran 23 tests in 0.386s
+
+FAILED (errors=10)
+FAIL: //tools/agents:tell_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/tell_test/test.log)
+//tools/agents:dashboard_lanes_test                                      FAILED in 20.8s
+  /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_test/test.log
+//tools/agents:deferred_launch_test                                      FAILED in 2.9s
+  /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/deferred_launch_test/test.log
+//tools/agents:tell_test                                                 FAILED in 1.4s
+  /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/tell_test/test.log
+//tools/agents:wake_orchestrator_test                                    FAILED in 1.4s
+  /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/wake_orchestrator_test/test.log
+
+Executed 4 out of 4 tests: 4 fail locally.

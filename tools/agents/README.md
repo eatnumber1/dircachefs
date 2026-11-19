@@ -1299,7 +1299,7 @@ invokes all three gated steps through it.
 
 ```
 python3 -I tools/agents/tell.py [--deciding] NAME MESSAGE
-python3 -I tools/agents/tell.py Main MESSAGE
+python3 -I tools/agents/tell.py Main [MESSAGE]
 ```
 
 Queues MESSAGE in another foreman's inbox by name (F522). NAME is a foreman of
@@ -1313,20 +1313,20 @@ cannot defer it and stall a land (F531). A run's end notice is a verdict and
 always goes that way (`foreman.py`'s wake command, `wake_orchestrator.py`).
 
 `tell.py Main MESSAGE` (any case; F972, Main 516) reaches Main's session
-unprompted, not a foreman's: it runs `wake_orchestrator.py` with
-`DCFS_DISPATCHER` and `DCFS_DISPATCHER_STATE` taken out of the environment
-(a foreman's turn sets them to its own session, which the wake would resume
-instead of the switch file's route) and prefixes the message with
+unprompted, not a foreman's. It queues the message in Main's inbox
+(`main_inbox.py`, `~/.cache/dcfs/main.inbox/`, beside the wake log), prefixed
 `Erlang (foreman-20) to Main: `, the sender being the foreman of
-`DCFS_DISPATCHER_STATE` through the efforts roster, or `unknown`.
+`DCFS_DISPATCHER_STATE` through the efforts roster, or `unknown`;
 `--from NAME` names a sender that is no foreman (`deferred_launch.py` sends
-as `deferred sweep`). If the wake fails, tell exits non-zero. When the wake
-kept the message (`wake_orchestrator` exits 4, after it wrote the pending
-file) tell says it was kept and goes out with the next message to Main; for
-any other non-zero exit (an error before the file was written, a wake killed
-first) nothing is known to be kept and tell says so. Put the message in the
-turn text as well in both cases. A claude-code send that takes over 90 s is a
-failed one that keeps the batch. It needs no efforts roster.
+as `deferred sweep`). If no drainer holds the inbox's lock, tell starts one,
+detached, without `DCFS_DISPATCHER` and `DCFS_DISPATCHER_STATE` (a foreman's
+turn sets them to its own session), and exits: it waits on no send (Main
+657: "do as foremen's inboxes already do"). Exit 0 means queued; exit 1
+means the message could not be queued, and then it belongs in the turn
+text. The drainer sends it through `wake_orchestrator.py`'s switch route
+("wake_orchestrator", below). `tell.py Main` without a message is a sweep:
+it starts a drainer if messages wait and none holds the lock. It needs no
+efforts roster.
 
 ## liveness_stall
 
@@ -1750,11 +1750,12 @@ once per record and episode (a renewal starts another, and so does a sweep
 that sees fewer jobs on the pool than the sweep before, even with one still
 running; a job that starts and ends between two sweeps, or ends as another
 starts, is not seen; `.idle-told.json` in the records' directory), and the
-sweep prints `ID<TAB>idle POOL`. A record with no notify command belongs to
-Main (Main 514): its line goes to Main's inbox, through `tell.py Main`
-(F972), and to the sweep's stderr, which the refresh unit's journal keeps and
-no one reads, only when that delivery fails (the wake keeps the message for the
-next one to Main only if it got as far as writing it). The model is
+sweep prints `ID<TAB>idle POOL`. The notify command is started detached and
+not waited for, as a run is started again; its result was never read. A
+record with no notify command belongs to Main (Main 514): its line is queued
+in Main's inbox through `tell.py Main` (F972), which returns once it is
+queued, and goes to the sweep's stderr, which the refresh unit's journal
+keeps and no one reads, only when it could not be queued. The model is
 `formal/admission_quota_planning.tla`.
 
 The sweep is run by
@@ -6688,24 +6689,36 @@ above), so their end goes to that session. A malformed value is an error;
 the switch file is not used instead. A notice that fails to reach a
 `DCFS_DISPATCHER` route is kept in a `pending` directory beside the log (one
 file per route, a JSON string per line) and is delivered first, in order,
-with the next notice to that route. The switch file's route keeps a failed
-message the same way (F972), in one file, `orchestrator.jsonl`, for whichever
-orchestrator the switch names (so a switch file that is missing or malformed
-keeps it too), under the same lock. Nothing retries a kept message on its own:
-it waits for the next message to the route, until Main rules that the
-deferred sweep sends it (`docs/plan/notes/f972-main-inbox.md`, "For Main").
-The model is `formal/main_inbox.tla`: `NoLoss`, `PerSenderFifo` and
-`Delivered`; its bugs are `dropOnFail` (the switch keeping nothing, as
-before) and `noRetry`.
+with the next notice to that route.
 
-If delivery fails, or the switch file is missing or malformed, the tool
-starts nothing else (a second orchestrator could collide with the real one),
-prints the error to stderr and exits non-zero, so cron mails it: 4 when the
-message was kept in the pending file for the next delivery, 1 when nothing
-was (the failure came before the file was written). The claude-code send is
-bounded by 90 s (`SEND_TIMEOUT`); a send that runs out is a failed one that
-keeps the batch. An opencode, claude or agy route runs the coordinator's
-whole turn and has no bound. Every call appends
+Without `DCFS_DISPATCHER` the message goes to Main's inbox (F972, Main 657:
+"do as foremen's inboxes already do"), as `tell.py Main` sends it
+(`main_inbox.py`): it is queued in `main.inbox/` beside the log, one file per
+message (`inbox.py`, the writer foreman sessions use), and the call exits 0
+once it is queued, 1 when it could not be. If no drainer holds `main.lock`,
+the call starts one first, detached and never waited on:
+`wake_orchestrator.py --drain-fd FD --log LOG`, main's copy, holding the
+lock. The drainer sends every queued message, oldest first, as one batch
+through the switch file's route, and deletes them once the route succeeds.
+A failure, a switch file that is missing or malformed included, leaves them,
+is logged, and ends the drainer; the next message or the sweep starts
+another. Before it exits the drainer releases the lock and lists the inbox
+again, and takes the lock again if a message came while it ran, as a
+foreman's drainer does. The send has no bound: the drainer waits on its own
+child, and a send that never ends holds only the drainer. The retry of a
+failed batch is the sweep: `dashboard_lanes.py sweep-deferred` runs
+`tell.py Main` without a message when Main's inbox has messages, in a unit
+of its own (`start_sweep`), and that call starts a drainer if none holds the
+lock. Delivery is at least once: a drainer that dies after its send and
+before the delete leaves the batch for the next. The model is
+`formal/main_inbox.tla`: `NoLoss`, `PerSenderFifo`, `Delivered` and
+`SendReturns`; its bugs are `waitOnWake` (a sender that waits on the send),
+`noRelist`, `dropOnFail` and `noRetry`.
+
+If a delivery fails, or the switch file is missing or malformed, the tool
+starts nothing else (a second orchestrator could collide with the real one).
+A dispatcher route's failure is printed to stderr with exit status 1; the
+drainer's is in the log. Every delivery appends
 a line with a timestamp, the route, the message and the outcome to
 `~/.cache/dcfs/wake-orchestrator.log`. The tests are
 `//tools/agents:wake_orchestrator_test`, with an injected runner; no real

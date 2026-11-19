@@ -3,6 +3,7 @@
 """Wake the current dcfs orchestrator from cron.
 
 Usage: wake_orchestrator.py MESSAGE
+       wake_orchestrator.py --drain-fd FD [--log LOG]
 
 The current orchestrator is named by a one-line switch file,
 ~/.config/dcfs/orchestrator (or $DCFS_ORCHESTRATOR_FILE):
@@ -17,12 +18,27 @@ argument (`claude --help`, --allowedTools <tools...>). Success is WAKE-SENT
 in its output.
 opencode: `opencode run --session <id> MESSAGE` (`opencode run --help`).
 
+Without DCFS_DISPATCHER the message goes to Main's inbox (F972, Main 657:
+"do as foremen's inboxes already do"): it is queued in main.inbox/ beside the
+log (main_inbox.py) and the call returns, exit 0 once it is queued and 1 when it
+could not be. If no drainer holds main.lock, the call first starts one,
+detached (its own session, stdio closed, never waited on): this file with
+--drain-fd, holding the lock. The drainer sends every queued message, oldest
+first, as one batch through the switch file's route and deletes them once
+the route succeeds; a failure leaves them, is logged, and ends the drainer.
+Before it exits it releases the lock and lists the inbox again, and takes the
+lock again if a message came, as a foreman's drainer does. The send has no
+bound: the drainer waits on its own child, and a send that never ends holds
+only the drainer. `tell.py Main` queues the same way, and `tell.py Main`
+without a message, which the refresh's sweep-deferred runs, starts a drainer
+for messages that wait: that is the retry. The model is
+formal/main_inbox.tla. Delivery is at least once: a drainer that dies after
+its send and before the delete leaves the batch for the next.
+
 If delivery fails, or the switch file is missing or malformed, nothing else
 starts: a second orchestrator could collide with the real one. The error is
-logged and printed to stderr and the exit status is 1, or KEPT_EXIT (4) when
-the message was kept (below), so cron mails it. Every call is logged with a
-timestamp and the outcome. The claude-code send is bounded by SEND_TIMEOUT;
-an opencode, claude or agy route runs the coordinator's whole turn and is not.
+logged; a dispatcher route's is printed to stderr as well, with exit status 1.
+Every delivery is logged with a timestamp and the outcome.
 
 DCFS_DISPATCHER, in the same two forms, replaces the switch file: a foreman
 session sets it for the runs it launches, so their end resumes that session
@@ -54,16 +70,7 @@ and before it deletes its `pending` file; it can repeat and must not be lost.
 A notice that cannot be delivered to a DCFS_DISPATCHER route (an expired
 `claude` login, say) is kept in the `pending` directory beside the log, one
 file per route, and goes out first, in order, with the next notice to that
-route, so the session that owns the route learns of every run that ended. The
-orchestrator switch keeps a failed message the same way, in one file for
-whichever orchestrator it names, under the same lock (F972, Main 516:
-tell.py Main reaches Main's session through it; formal/main_inbox.tla is the
-model, and its bug `dropOnFail` is the switch keeping nothing). A failed wake
-logs the failure, prints it to stderr, and exits KEPT_EXIT when the message
-is kept and 1 when the failure came before the message was written, so a
-caller knows which. A wake killed by a signal exits with neither status, and
-tell.py treats any status but KEPT_EXIT as not kept. A kept message
-waits for the next message to the route: nothing retries it on its own.
+route, so the session that owns the route learns of every run that ended.
 """
 
 import datetime
@@ -73,67 +80,33 @@ import os
 import subprocess
 import sys
 import urllib.parse
-from typing import NamedTuple, Optional
 
 # python3 -I leaves the script's directory off sys.path:
 # https://docs.python.org/3/using/cmdline.html#cmdoption-I
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard_lanes  # noqa: E402
-import tell  # noqa: E402
+import inbox  # noqa: E402
+import main_inbox  # noqa: E402
 
 DEFAULT_SWITCH = "~/.config/dcfs/orchestrator"
-DEFAULT_LOG = "~/.cache/dcfs/wake-orchestrator.log"
+DEFAULT_LOG = "~/.cache/dcfs/" + main_inbox.LOG_NAME
 SWITCH_KINDS = ("opencode",)
 ROUTE_KINDS = ("opencode", "claude", "agy")
-# The pending file of the orchestrator switch. A dispatcher route's is its
-# quoted "kind target", and quoting turns the space into %20, so its name
-# always contains "%20" and cannot be this.
-SWITCH_PENDING = "orchestrator"
 # The routes of a persistent coordinator (foreman_session.py).
 SESSION_KINDS = ("claude", "agy")
 # Words after the kind: claude and agy routes name the model as well.
 ROUTE_WORDS = {"opencode": 1, "claude": 2, "agy": 2}
 SENT = "WAKE-SENT"
 FAILED = "WAKE-FAILED"
-# The exit status of a failed wake whose message is on disk, and so is kept
-# for the next delivery. Any other non-zero status says nothing was kept
-# (the failure came before write_pending, or the wake was killed); tell.py
-# claims "kept" only for this one.
-KEPT_EXIT = tell.WAKE_KEPT_EXIT
-# How long the claude-code send may take. No child says it is stuck (1.11),
-# and the wake holds the lock on the pending file while it sends, so a hung
-# send would block every later message to Main. That send is a headless
-# haiku turn that only relays the message, of a measured length
-# (tell.WAKE_TIMEOUT), so it can be bounded. An opencode, claude or agy
-# route runs the coordinator's whole turn, of no known length, so it has no
-# bound. The number is tell.WAKE_TIMEOUT's.
-SEND_TIMEOUT = tell.WAKE_TIMEOUT
-# timeout(1)'s exit status for a command that timed out (`man 1 timeout`,
-# "Exit status": "124 if COMMAND times out, and --preserve-status is not
-# specified").
-TIMED_OUT = 124
 
 
-class Outcome(NamedTuple):
-    """A wake's result: the error text, or None on success, and whether the
-    message is kept on disk for the next delivery."""
-    error: Optional[str]
-    kept: bool
-
-
-def run_process(argv, stdin, timeout):
-    """Runs argv with stdin; (status, output). `timeout`, in seconds, bounds
-    the run (None: no bound). It has no default, so every call site names
-    its bound."""
+def run_process(argv, stdin):
     try:
         done = subprocess.run(
             argv, input=stdin, stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT, text=True, check=False,
-            timeout=timeout)
+            stderr=subprocess.STDOUT, text=True, check=False)
     except OSError as e:
         return 127, str(e)
-    except subprocess.TimeoutExpired:
-        return TIMED_OUT, f"timed out after {timeout} s"
     return done.returncode, done.stdout
 
 
@@ -172,14 +145,13 @@ def claude_prompt(session, message):
         f"MESSAGE: {message}")
 
 
-def deliver(kind, target, message, run, send_timeout=SEND_TIMEOUT):
-    """Returns None on success, else the error text. Only the claude-code
-    send is bounded, by `send_timeout` seconds (SEND_TIMEOUT)."""
+def deliver(kind, target, message, run):
+    """Returns None on success, else the error text."""
     if kind == "claude-code":
         rc, out = run(
             ["claude", "-p", "--model", "haiku",
              "--allowedTools=ListAgents,SendMessage"],
-            claude_prompt(target, message), timeout=send_timeout)
+            claude_prompt(target, message))
         if rc == 0 and SENT in out.splitlines():
             return None
         return (f"claude-code send to {target!r} gave no {SENT} "
@@ -196,15 +168,13 @@ def deliver(kind, target, message, run, send_timeout=SEND_TIMEOUT):
         else:
             argv = foreman.agy_command("agy", model, conversation=target)
             line = foreman.agy_user_line(message)
-        rc, out = run(argv, line, timeout=None)
+        rc, out = run(argv, line)
         failure = foreman.coordinator_error(kind, foreman.stream_events(out))
         if rc == 0 and not failure:
             return None
         return (f"{kind} resume {target} exited {rc}: "
                 f"{failure or out.strip()}")
-    rc, out = run(
-        ["opencode", "run", "--session", target, message], "",
-        timeout=None)
+    rc, out = run(["opencode", "run", "--session", target, message], "")
     if rc == 0:
         return None
     return f"opencode run --session {target} exited {rc}: {out.strip()}"
@@ -260,8 +230,7 @@ def send_to_session(state, message, run):
         os.path.dirname(os.path.abspath(__file__)), "foreman_session.py")
     # A run's end is a verdict: the turn asks admission as a deciding job.
     rc, out = run(
-        [sys.executable, "-I", script, "--deciding", state, message], "",
-        timeout=None)
+        [sys.executable, "-I", script, "--deciding", state, message], "")
     if rc == 0:
         return None
     return f"foreman_session send to {state} exited {rc}: {out.strip()}"
@@ -306,18 +275,15 @@ def write_pending(path, notices):
 
 
 def wake(message, switch_path, log_path, run, now, dispatcher=None,
-         pending_dir=None, session_dir=None, dispatcher_state=None,
-         send_timeout=SEND_TIMEOUT):
-    """Delivers message; returns its Outcome.
+         pending_dir=None, session_dir=None, dispatcher_state=None):
+    """Delivers message; returns None on success, else the error text.
 
-    With a pending_dir, notices kept by earlier failed deliveries to the
-    route (the dispatcher's, or the orchestrator the switch names) go first,
-    and a failure keeps this one too.
+    With a dispatcher route and a pending_dir, notices kept by earlier failed
+    deliveries to the route go first, and a failure keeps this one too.
     A route of a foreman session that has a state file in `session_dir` is
     sent through foreman_session.py and never resumed here: a resume would
     run a turn beside the drainer's. `dispatcher_state`
     (DCFS_DISPATCHER_STATE), when set, is that state file and must exist.
-    `send_timeout` bounds the claude-code send (deliver).
     """
     pending_path = None
     lock = None
@@ -327,25 +293,19 @@ def wake(message, switch_path, log_path, run, now, dispatcher=None,
         if dispatcher:
             kind, target = parse_target(
                 dispatcher, "DCFS_DISPATCHER", ROUTE_KINDS)
-            name = urllib.parse.quote(f"{kind} {target}", safe="")
+            if pending_dir:
+                os.makedirs(pending_dir, exist_ok=True)
+                name = urllib.parse.quote(f"{kind} {target}", safe="")
+                pending_path = os.path.join(pending_dir, name + ".jsonl")
+                # flock(2): two runs may end at once; no polling.
+                lock = open(pending_path + ".lock", "a", encoding="utf-8")
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                notices = read_pending(pending_path) + [message]
+                # Keep notices on disk until delivery succeeds; a crash after
+                # delivery can repeat them, but must not lose them.
+                write_pending(pending_path, notices)
+                kept = True
         else:
-            # One file for whichever orchestrator the switch names, and
-            # kept before the switch is read: a switch file that is missing
-            # or malformed fails the message like a failed send.
-            name = SWITCH_PENDING
-        if pending_dir:
-            os.makedirs(pending_dir, exist_ok=True)
-            pending_path = os.path.join(pending_dir, name + ".jsonl")
-            # flock(2): two runs may end at once; no polling.
-            lock = open(pending_path + ".lock", "a", encoding="utf-8")
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            notices = read_pending(pending_path) + [message]
-            # Keep notices on disk until delivery succeeds; a crash after
-            # delivery can repeat them, but must not lose them
-            # (formal/main_inbox.tla).
-            write_pending(pending_path, notices)
-            kept = True
-        if not dispatcher:
             kind, target = parse_switch(switch_path)
         state, error = None, None
         if dispatcher:
@@ -355,8 +315,7 @@ def wake(message, switch_path, log_path, run, now, dispatcher=None,
             if state:
                 error = send_to_session(state, "\n".join(notices), run)
             else:
-                error = deliver(kind, target, "\n".join(notices), run,
-                                send_timeout)
+                error = deliver(kind, target, "\n".join(notices), run)
         route = f"{kind} {target}"
         if pending_path and error is None:
             write_pending(pending_path, [])
@@ -382,24 +341,81 @@ def wake(message, switch_path, log_path, run, now, dispatcher=None,
               file=sys.stderr)
         if error is not None:
             error += f" (and the log is unwritable: {e})"
-    return Outcome(error, error is not None and kept)
+    return error
 
 
-USAGE = "usage: wake_orchestrator.py MESSAGE"
+def drain(lock, switch_path, log_path, run, now):
+    """The drainer of Main's inbox, holding its lock `lock`: sends the
+    queued messages through the switch route as one batch, oldest first,
+    and deletes them once it succeeds, until a listing is empty; then
+    releases the lock and lists once more (formal/main_inbox.tla's Release
+    and Relist). A failed send leaves the batch, is logged by wake, and ends
+    the drain. Returns whether every batch it sent was delivered."""
+    paths = main_inbox.paths(os.path.dirname(log_path))
+    while lock is not None:
+        try:
+            names = inbox.listing(paths)
+            while names:
+                texts = []
+                for name in names:
+                    with open(os.path.join(paths.inbox, name),
+                              encoding="utf-8",
+                              errors="surrogateescape") as f:
+                        texts.append(f.read())
+                if wake("\n".join(texts), switch_path, log_path, run,
+                        now) is not None:
+                    return False
+                inbox.remove(paths, names)
+                names = inbox.listing(paths)
+        finally:
+            os.close(lock)
+        # A message linked after the last listing, whose sender found the
+        # lock still held, is read by this listing's holder.
+        if not inbox.listing(paths):
+            return True
+        lock = inbox.try_lock(paths)
+    return True
 
 
-def main(argv, env, run, log_path):
+USAGE = ("usage: wake_orchestrator.py MESSAGE\n"
+         "       wake_orchestrator.py --drain-fd FD [--log LOG]")
+
+
+def timestamp():
+    return datetime.datetime.now().isoformat(timespec="seconds")
+
+
+def main(argv, env, run, log_path, popen=subprocess.Popen):
     if argv in (["--help"], ["-h"]):
         print(USAGE)
         return 0
+    switch = os.path.expanduser(
+        env.get("DCFS_ORCHESTRATOR_FILE", DEFAULT_SWITCH))
+    if argv[:1] == ["--drain-fd"] and len(argv) in (2, 4) and (
+            len(argv) == 2 or argv[2] == "--log") and argv[1].isdigit():
+        log = argv[3] if len(argv) == 4 else log_path
+        try:
+            return 0 if drain(int(argv[1]), switch, log, run,
+                              timestamp) else 1
+        except (OSError, ValueError) as e:
+            # The drainer's stdio is closed: the log is where it is seen.
+            append_log(log, f"{timestamp()} - drain of Main's inbox "
+                       f"failed: {' '.join(str(e).split())}")
+            return 1
     if len(argv) != 1:
         print(USAGE, file=sys.stderr)
         return 2
-    switch = os.path.expanduser(
-        env.get("DCFS_ORCHESTRATOR_FILE", DEFAULT_SWITCH))
-    error, kept = wake(
-        argv[0], switch, log_path, run,
-        lambda: datetime.datetime.now().isoformat(timespec="seconds"),
+    if not env.get("DCFS_DISPATCHER"):
+        try:
+            main_inbox.send(argv[0], os.path.dirname(log_path), env,
+                            popen=popen, log=log_path)
+        except (OSError, ValueError) as e:
+            print(f"wake_orchestrator: not queued for Main: {e}",
+                  file=sys.stderr)
+            return 1
+        return 0
+    error = wake(
+        argv[0], switch, log_path, run, timestamp,
         dispatcher=env.get("DCFS_DISPATCHER"),
         pending_dir=os.path.join(os.path.dirname(log_path), "pending"),
         session_dir=os.path.dirname(log_path),
@@ -407,7 +423,7 @@ def main(argv, env, run, log_path):
     if error is None:
         return 0
     print(f"wake_orchestrator: {error}", file=sys.stderr)
-    return KEPT_EXIT if kept else 1
+    return 1
 
 
 if __name__ == "__main__":
