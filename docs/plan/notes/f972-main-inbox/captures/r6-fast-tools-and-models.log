@@ -1,0 +1,11 @@
+FAIL: //tools/agents:land_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log)
+
+TIMEOUT: //formal:main_inbox_test (Summary)
+      /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/main_inbox_test/test.log
+//formal:main_inbox_test                                                TIMEOUT in 60.1s
+  /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/main_inbox_test/test.log
+//tools/agents:land_test                                                 FAILED in 68.5s
+  /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log
+
+Executed 191 out of 191 tests: 189 tests pass and 2 fail locally.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

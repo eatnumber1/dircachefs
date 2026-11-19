@@ -394,12 +394,15 @@ tlc_test(
 ]
 
 # F972: the message path to Main's session (docs/plan/notes/f972-main-inbox.md).
+# Medium: with a crash at every step, the hang cfg alone took 42 s of the
+# short timeout's 60 for 102389 distinct states (2026-11-19), and the main cfg
+# checks two liveness properties over a larger graph.
 [
     tlc_test(
         name = "main_inbox%s_test" % suffix,
         resources = "small",
-        size = "small",
-        timeout = "short",
+        size = "medium",
+        timeout = "moderate",
         config = "MC_main_inbox%s.cfg" % suffix,
         spec = "main_inbox.tla",
     )

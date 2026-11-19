@@ -12,10 +12,12 @@
 (* deletes it once the send succeeds and lists again; on an empty listing  *)
 (* it releases the lock and relists, and takes the lock again if a message *)
 (* came (formal/foreman_inbox.tla's Relist). A send can fail (the drainer  *)
-(* exits and the files stay), the drainer can die between its send and its *)
-(* delete (the next drainer sends the batch again: at least once), and,    *)
-(* when Hangs, a send can never end, which holds only the drainer. Failing *)
-(* or dying releases the lock, as closing the descriptor does.             *)
+(* exits and the files stay), the drainer can die at any of its steps,     *)
+(* between its send and its delete too (the next drainer sends the batch   *)
+(* again: at least once), a sender's drainer can fail to start or the      *)
+(* sender die between its link and its kick, and, when Hangs, a send can   *)
+(* never end, which holds only the drainer. Failing or dying releases the  *)
+(* lock, as closing the descriptor does.                                   *)
 (*                                                                         *)
 (* The sweep (dashboard_lanes.py sweep-deferred running tell.py Main with  *)
 (* no message) starts a drainer when messages wait and the lock is free.   *)
@@ -24,11 +26,12 @@
 (* be delivered by the relist, not by a sweep.                             *)
 (*                                                                         *)
 (* A message is <<sender, index>>; each of Senders queues 1..N in order.   *)
-(* Failures bounds the sends that fail and the drainers that die.          *)
+(* Failures bounds the sends that fail, the drainers that die and the      *)
+(* drainers that do not start.                                             *)
 (*                                                                         *)
 (* Bugs: "waitOnWake", a sender that waits until no drainer holds the      *)
 (* lock (the synchronous wake before Main 657); "noRelist", a drainer that *)
-(* exits after its release without listing again; "dropOnFail", a drainer *)
+(* exits after its release without listing again; "dropOnFail", a drainer  *)
 (* that deletes the batch whose send failed; "noRetry", no sweep.          *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
@@ -122,12 +125,22 @@ Clear ==
     /\ inbox' = Without(inbox, batch) /\ dpc' = "list"
     /\ UNCHANGED <<count, spc, delivered, lock, batch, fails, owed>>
 
-(* The drainer dies between its send and its delete: the batch stays.     *)
+(* The drainer dies at a step: before or after its send, before its       *)
+(* release or its relist. The files stay (a batch it sent is sent again). *)
 Die ==
-    /\ dpc = "sent" /\ fails < Failures
+    /\ dpc \in {"list", "sending", "sent", "release", "relist"}
+    /\ fails < Failures
     /\ fails' = fails + 1 /\ owed' = owed + 1
     /\ dpc' = "off" /\ lock' = FALSE
     /\ UNCHANGED <<count, spc, inbox, delivered, batch>>
+
+(* The sender's drainer cannot start (main_inbox.send says so on stderr), *)
+(* or the sender dies between its link and its kick: the message waits.   *)
+NoStart(s) ==
+    /\ spc[s] = "kick" /\ fails < Failures
+    /\ spc' = [spc EXCEPT ![s] = "idle"]
+    /\ fails' = fails + 1 /\ owed' = owed + 1
+    /\ UNCHANGED <<count, inbox, delivered, dpc, lock, batch>>
 
 (* After an empty listing the drainer releases the lock.                  *)
 Release ==
@@ -144,7 +157,7 @@ Relist ==
                        ELSE dpc' = "off" /\ UNCHANGED lock
     /\ UNCHANGED <<count, spc, inbox, delivered, batch, fails, owed>>
 
-Next == \/ \E s \in Senders : Queue(s) \/ Kick(s) \/ Return(s)
+Next == \/ \E s \in Senders : Queue(s) \/ Kick(s) \/ Return(s) \/ NoStart(s)
         \/ Sweep \/ List \/ Deliver \/ Fail \/ Hang \/ Clear \/ Die
         \/ Release \/ Relist
 

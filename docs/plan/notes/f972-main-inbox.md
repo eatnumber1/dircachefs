@@ -77,8 +77,9 @@ The headless inbox model, `formal/foreman_inbox.tla`, covers a drainer that
 runs turns under a session lock. Main's session runs its own turns, and the
 drainer's send queues into it with SendMessage, so Main's drainer only
 relays. A small model, `formal/main_inbox.tla`, has senders that queue and
-return, one drainer under the lock whose send can fail, die before the
-delete or never end, the relist before the drainer exits, and the sweep.
+return (or whose drainer does not start), one drainer under the lock whose
+send can fail or never end and which can die at any step, the relist before
+the drainer exits, and the sweep.
 Its properties:
 
 | Property | Says |
