@@ -403,7 +403,7 @@ tlc_test(
         config = "MC_main_inbox%s.cfg" % suffix,
         spec = "main_inbox.tla",
     )
-    for suffix in ["", "_next"]
+    for suffix in ["", "_hang"]
 ]
 
 [
@@ -419,6 +419,8 @@ tlc_test(
     for mutation, violation in [
         ("dropOnFail", "Invariant NoLoss is violated"),
         ("noRetry", "Temporal properties were violated"),
+        ("noRelist", "Temporal properties were violated"),
+        ("waitOnWake", "Temporal properties were violated"),
     ]
 ]
 
