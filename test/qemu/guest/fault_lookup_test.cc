@@ -43,7 +43,7 @@ using ::absl_testing::IsOkAndHolds;
 using ::testing::ElementsAre;
 
 // mount(2)'s filesystem type.
-constexpr const char *kFstype = DCFS_BACKING_FSTYPE;
+constexpr std::string_view kFstype = DCFS_BACKING_FSTYPE;
 // A SCSI disk, as in rename_crash_test: the guest keeps the virtio slot of the
 // coverage disk. sdb is TEST_TMPDIR, which holds the cache database.
 constexpr std::string_view kBackingDisk = "/dev/dcfs-scsi/sdc";
@@ -63,7 +63,8 @@ constexpr int kPaddingFilesPerSide = 3000;
 
 absl::Status MountBacking(const FaultDisk &disk) {
   Mkdir(kSrc).IgnoreError();  // the guest may have it
-  return backing::Mount(disk.Path().c_str(), kSrc, kFstype, 0, nullptr);
+  return backing::Mount(disk.Path().c_str(), kSrc,
+                        std::string(kFstype).c_str(), 0, nullptr);
 }
 
 absl::Status MakePadding(std::string_view dir, int files) {
@@ -101,8 +102,8 @@ class FaultLookupTest : public ::testing::Test {
 };
 
 TEST_F(FaultLookupTest, AReadErrorOfAColdLookupGoesBackAndIsNotRecorded) {
-  const std::string backing_known = absl::StrCat(kSrc, kKnown);
-  const std::string served_known = absl::StrCat(kMnt, kKnown);
+  std::string backing_known = absl::StrCat(kSrc, kKnown);
+  std::string served_known = absl::StrCat(kMnt, kKnown);
   for (std::string_view dir : {"/d1", "/pad", "/pad2"}) {
     ASSERT_THAT(Mkdir(absl::StrCat(kSrc, dir)), IsOk());
   }
