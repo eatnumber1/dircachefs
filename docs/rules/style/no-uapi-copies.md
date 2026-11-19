@@ -40,9 +40,10 @@ trees such as `linux-headers-*`, no header that defines the value. The search
 is by file name, not kernel path, because a package may ship a kernel header
 under its own path, as xfslibs-dev ships the kernel's libxfs `xfs_fs.h` as
 `xfs/xfs_fs.h`. Every kernel citation in this paragraph was read at Linux
-v6.18 (the kernel dcfs pins is 6.18.59). Such are the `FILEID_*` handle
-types, `include/linux/exportfs.h:fid_type`, and the `i32` layout of
-`struct fid`, `include/linux/exportfs.h:fid`; btrfs's `BTRFS_FID_SIZE_*`,
+v6.18, the release tag of the test kernel's 6.18 series, whose patch release
+floats. Such are the `FILEID_*` handle types,
+`include/linux/exportfs.h:fid_type`, and the `i32` layout of `struct fid`,
+`include/linux/exportfs.h:fid`; btrfs's `BTRFS_FID_SIZE_*`,
 `fs/btrfs/export.c:BTRFS_FID_SIZE_NON_CONNECTABLE`, and its packed
 `struct btrfs_fid`, `fs/btrfs/export.h:btrfs_fid`; and xfs's
 `XFS_FILEID_TYPE_64FLAG`, `fs/xfs/xfs_export.h:XFS_FILEID_TYPE_64FLAG`, and
