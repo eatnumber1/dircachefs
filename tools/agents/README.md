@@ -943,11 +943,9 @@ because a file with no record is named. The coverage gate (the total against
 the baseline) stays in CI, and so does the full `coverage.sh`, as the
 backstop. `docs/coverage.md` exemptions apply as in CI.
 
-**What it does not change.** The broken-main rule's merge-time run of a step's
-directly affected tests, large ones too
-(`docs/rules/process/broken-main-blocks-merges.md`), still applies. The large
-and enormous tiers are not in this tier: they run on every push in CI and
-locally when idle.
+**What it does not change.** The large and enormous tiers are not in this
+tier; when they run, and that the merge gate needs no result from them, is in
+`docs/rules/process/broken-main-blocks-merges.md`.
 
 **Which command lines are the pre-merge run.** Flags are read in their
 `--name=value` spelling only (a value in a separate word is not guessed), and
