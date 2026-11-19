@@ -361,6 +361,11 @@ the guide. A rule a check enforces is in
 - [A ported test takes a behavior
   sentence](/docs/rules/style/ported-test-names.md)
 
+## 5. Python
+
+- [Python releases in with, finally or a handler that catches
+  everything](/docs/rules/style/python-release-on-error.md)
+
 ## 6. TLA+
 
 - [TLA+ conventions](/docs/rules/style/tla-conventions.md)

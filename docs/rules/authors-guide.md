@@ -855,6 +855,8 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Python tests](/docs/rules/style/python-tests.md)
 - [Python tests inject the
   environment](/docs/rules/style/python-tests-inject-environment.md)
+- [Python releases in with, finally or a handler that catches
+  everything](/docs/rules/style/python-release-on-error.md)
 - [Host tooling has a style](/docs/rules/style/host-tooling-has-style.md)
 - [Python reviewer decisions](/docs/rules/style/python-reviewer-decisions.md)
 - [Python is frozen](/docs/rules/style/freeze-python.md)

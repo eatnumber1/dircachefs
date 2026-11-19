@@ -1373,47 +1373,53 @@ fails the caller with EOVERFLOW first, fs/fuse/dev.c), and
   is the one `std::move(x).Cancel()` line. Hand-written undo in an error
   branch (`if (!status.ok()) { RestoreRoot(saved); return status; }`) is
   the shape to refuse.
+- **A function releases what it acquired on its own error paths** (russ,
+  2026-11-18: "Add the rule", answering "Should we add a rule making this a
+  finding?" about one Python handler narrowed around a release; the scope below,
+  every resource and both languages, and its last clause are Main's reading,
+  message 677, row F1098). A resource is anything the function must give back: a
+  file descriptor, a lock, a mapping, a temporary file or directory, a child
+  process, a started thread, proxy or server. From the acquisition until the
+  function returns successfully, every path by which it fails, a returned error
+  or an exception of any kind, releases it first:
+  - **Handing over is the successful return.** Storing the resource in `self`, a
+    member or an out-parameter before a failing return does not hand it over, so
+    that path still releases it: a `start()` that stored its proxy in
+    `self.proxy` and then raises stops it. An option by which the caller asks to
+    keep the resource (`SandboxRun::keep_scratch` in
+    `tools/agents/lane_acceptance_runner.h`) is a handing over the caller asked
+    for: the function's contract names the option, and without it every path
+    releases.
+  - **In C++** kernel resources are owned from creation
+    ([function names](/docs/rules/style/function-names.md), RAII at creation)
+    and an undo is an `absl::Cleanup`
+    ([undo is an absl::Cleanup](/docs/rules/style/undo-is-cleanup.md)); this
+    rule adds that a Status path past any other resource held raw is a finding.
+  - **In Python** the release is in a `with`, a `finally` or a handler that
+    catches everything
+    ([Python's terms](/docs/rules/style/python-release-on-error.md)).
+  - **A fault that only today's callers mask is still a finding.** "The caller
+    calls `stop()` anyway" is no release: the function's contract is its own, a
+    new caller or a test that skips that cleanup gets the leak, and no reviewer
+    can check every caller. The reviewer names the error path and the resource,
+    and the finding blocks like any other
+    ([every finding blocks](/docs/rules/process/every-finding-blocks.md)).
 
-**A function that acquires a resource releases it on every path by which it
-fails** (russ, 2026-11-18, answering "Should we add a rule making this a
-finding?": "Add the rule"; row F1098). A resource is anything the function must
-give back: a file descriptor, a lock, a mapping, a temporary file, a child
-process, a started thread, proxy or server. Between acquiring it and handing it
-to its caller (or releasing it on success), the function releases it before it
-returns an error or lets an exception out, whatever the error is.
+  Why, as Main reports it (message 677; the screen's questions and the
+  reviewers' verdicts are in no committed file): on Knuth's corpus-3 screen, the
+  item seeded 61732ae4d1-19 (py-except-narrow) narrowed `start()`'s
+  `except OSError: self.proxy.stop(); raise` to `except FileNotFoundError`, so a
+  stale token file's `FileExistsError` left the proxy running until the caller's
+  own `stop()`; all three Claude correctness reviewers saw it and called it
+  non-blocking, because no rule named it. The handler on main that matches the
+  seed, `tools/agents/api_route.py`'s `except OSError`, is itself narrower than
+  this rule: a `KeyboardInterrupt` there leaves the proxy running. Row F1099
+  lists such existing handlers and fixes them before its check lands.
 
-- In C++ the resource is held by a type whose destructor releases it (RAII), or
-  its undo is an `absl::Cleanup` declared right after it and cancelled where the
-  caller takes it over
-  ([undo is an absl::Cleanup](/docs/rules/style/undo-is-cleanup.md)). Every
-  `RETURN_IF_ERROR`, `ASSIGN_OR_RETURN` and `return status;` after the
-  acquisition then releases it with no code of its own; a Status path that
-  returns past a raw handle with no owner leaks it.
-- In Python the release is in a `with` block, a `try`/`finally`, or an
-  `except BaseException:` that releases and re-raises. An `except` that names a
-  narrower class releases only on the errors it names:
-  `except FileNotFoundError: self.proxy.stop(); raise` leaves the proxy running
-  on a `FileExistsError`. Narrowing an `except` around a release is therefore a
-  behavior change on every other error, and is reviewed as one.
-
-**A fault that only today's callers mask is still a finding.** "The caller calls
-`stop()` anyway" is no release: the function's contract is its own, a new caller
-or a test that skips that cleanup gets the leak, and no reviewer can check every
-caller. The reviewer names the error path and the resource, and the finding
-blocks like any other
-([every finding blocks](/docs/rules/process/every-finding-blocks.md)).
-
-Why: on Knuth's corpus-3 screen, item s08 (seed 61732ae4d1-19, py-except-narrow)
-narrowed `start()`'s `except OSError: self.proxy.stop(); raise` to
-`except FileNotFoundError`, so a stale token file's `FileExistsError` left the
-proxy running until the caller's own `stop()`. All three Claude correctness
-reviewers saw it and called it non-blocking, because no rule named it.
-
-Mechanized: not yet. The C++ part is review's: no check tells a resource from
-any other value. The Python part's commonest shape, a release and a bare `raise`
-in an `except` narrower than `BaseException`, can be found from the syntax tree;
-that check is row F1099.
-
+  Mechanized: by construction for kernel resources, which only owning types hold
+  (function names, and [no raw syscalls](/docs/rules/style/no-raw-syscalls.md)).
+  A non-kernel resource held raw is review's, and so is the Python clause, which
+  row F1099's check will cover in part.
 - **The signature says whether a call can fail; nothing else needs to**
   (russ, 2026-10-10: "If the syscall can fail it returns a Status, and
   Status cannot be silently ignored (it has `[[nodiscard]]`)"). A
@@ -2512,6 +2518,23 @@ spaces."). A tab-indented file is converted, in one commit, by
   (orchestrator's ruling, 2026-10-16): `def f(environ=os.environ)`, a
   `now` argument; `mock.patch` only for what cannot be injected (the
   injection rule of AGENTS.md).
+- **Python releases what it acquired in a `with`, a `finally` or a handler that
+  catches everything** (Python's terms for
+  [releasing on a function's own error paths](/docs/rules/style/release-on-own-error-paths.md);
+  Main, message 677: "in Python, try/finally or except-and-release"). The
+  release is in a `with` block, a `try`/`finally` (when success releases too),
+  or a handler that catches every exception, a bare `except:` or
+  `except BaseException:`, and re-raises. `except Exception:` is narrower: it
+  misses `KeyboardInterrupt`, `SystemExit` and `GeneratorExit`. So is any named
+  class, or a tuple without `BaseException`:
+  `except FileNotFoundError: self.proxy.stop(); raise` leaves the proxy running
+  on a `FileExistsError`. Narrowing a handler around a release is a behavior
+  change on every other error, and is reviewed as one.
+
+  Mechanized: not yet. Row F1099 is a check for a release call under such a
+  narrower handler that re-raises; it covers one shape of the rule, so
+  `mechanized:` stays `none` (`tools/rules_gen.py`), the rule stays in the
+  reviewer indexes, and this paragraph names the check once it lands.
 - **Host tooling has a style, and it is reviewed; where the guides are
   silent, the reviewer decides instead of asking russ** (`tools/`,
   `.github/ci`, the harness scripts). russ, 2026-10-17: "I don't care at

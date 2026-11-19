@@ -63,7 +63,13 @@ indexes to read for which task.
   (russ, 2026-10-09). [style 1.6b](/docs/rules/style/no-intentional-crashes.md)
 - A function that acquires a resource releases it on its own error paths, and a
   fault that only today's callers mask is still a finding (russ, 2026-11-18:
-  "Add the rule"). [style 1.6a](/docs/rules/style/release-on-own-error-paths.md)
+  "Add the rule"; its scope is Main's, message 677).
+  [style 1.6a](/docs/rules/style/release-on-own-error-paths.md)
+- In Python a function releases what it acquired in a `with`, a `finally`, or a
+  handler that catches everything and re-raises; `except Exception` and any
+  narrower handler around a release are findings (Main's reading of russ's "Add
+  the rule", 2026-11-18, message 677).
+  [style 5](/docs/rules/style/python-release-on-error.md)
 - No timers in the codebase (russ, 2026-10-09: "Timers are inherently
   brittle."): wait on the event. [style 1.11](/docs/rules/style/no-timers.md)
 - While working anything goes, but what is submitted obeys the rules (russ,
