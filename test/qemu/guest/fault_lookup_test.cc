@@ -51,23 +51,14 @@ constexpr std::string_view kSrc = "/src";
 constexpr std::string_view kMnt = "/mnt";
 constexpr std::string_view kKnown = "/d1/known";
 constexpr std::string_view kKnownContents = "known\n";
-// Files made on each side of the one the cold lookup needs, so that its inode
-// lies in metadata neither the mount nor dcfs's start reads. btrfs keys its
-// tree by inode number, given in creation order, and the mount searches for
-// the highest number, reading the last leaf
-// (fs/btrfs/disk-io.c:btrfs_init_root_free_objectid, Linux v6.12):
-// a file made last would be in memory from the mount on. And before Linux
-// v6.16 (3649833a58b6) drop_caches frees no btrfs metadata: the reference the
-// extent buffer's folio allocation took is never put
-// (fs/btrfs/extent_io.c:alloc_extent_buffer, Linux v6.12), so the reference
-// count check refuses the folio (mm/truncate.c:mapping_evict_folio).
-// The padding directories are made first: the listing of the served root
-// below reads the root's children, and a directory made after the file would
-// have its inode next to the file's (measured: with pad2 made after the file,
-// the backing's own stat answered).
-// chosen: 3000 on each side, the shell's 6000 split in two; measured on
-// Alpine's 6.12.117 btrfs only (with the 6000 first and the file last, its
-// own stat answered with every read failing; with this it fails).
+// Files on each side of the one the cold lookup needs, in directories made
+// before it, so that its inode lies in metadata neither the mount nor the
+// listing of the served root reads: btrfs numbers inodes in creation order,
+// the mount reads the leaf of the highest
+// (fs/btrfs/disk-io.c:btrfs_init_root_free_objectid, Linux v6.12), and before
+// Linux v6.16 drop_caches frees no btrfs metadata (3649833a58b6,
+// fs/btrfs/extent_io.c:alloc_extent_buffer). chosen: 3000 on each side, the
+// shell's 6000 split in two; measured on Alpine's 6.12.117 btrfs only.
 constexpr int kPaddingFilesPerSide = 3000;
 
 absl::Status MountBacking(const FaultDisk &disk) {
