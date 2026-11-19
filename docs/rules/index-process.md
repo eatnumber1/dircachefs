@@ -92,7 +92,7 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - A coordinator claims a lane in `~/.cache/dcfs/lane-owners.md` before using it
   and records its return; a lane with an open claim is never taken without its
   owner's or Main's word (russ, 2026-11-18: "Remind foremen to use the lane
-  ownership tracking file."; the rule's form is Main's, message 696).
+  ownership tracking file."; the rule's form is Main's, row F1106).
   [process](/docs/rules/process/lane-claims.md)
 - A writing worker reads only its lane and the approved trees; downloads, logs
   and scratch belong under the lane's .review/, and foreman gives every worker a

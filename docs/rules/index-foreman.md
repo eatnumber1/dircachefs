@@ -22,8 +22,8 @@ task.
 - Lanes are persistent warm caches, with no ephemeral checkout for a step or run
   (russ, 2026-10-31); in Main's reading (2026-11-06) they are the numbered lanes
   russ has trusted, 1 to 200 as of 2026-11-18 (russ, 2026-11-18: "I created
-  lanes 35-200"; that his making them is his trust is Main's reading, message
-  693). [process](/docs/rules/process/numbered-trusted-lanes.md)
+  lanes 35-200"; that making them is trust in person is Main's reading, row
+  F1105). [process](/docs/rules/process/numbered-trusted-lanes.md)
 - Every effort's AGENTS.md starts with a table of its current and next slices,
   each with the id foremen use, a plain line, its state and its row (russ,
   2026-11-02). [process](/docs/rules/process/slice-table.md)

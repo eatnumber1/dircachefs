@@ -135,8 +135,8 @@ approved). No count per foreman bounds them: russ ended the cap that
 the lanes now.
 
 The trusted lanes are 1 to 200 as of 2026-11-18 (russ, 2026-11-18: "I created
-lanes 35-200"; that his making them is his trust in person is Main's reading,
-message 693). russ made lanes 35 to 200 with `~/bin/dcfs-new-lane`, a script
+lanes 35-200"; that making them is trust in person is Main's reading, row
+F1105). russ made lanes 35 to 200 with `~/bin/dcfs-new-lane`, a script
 only russ runs, which clones each lane from the main checkout and sets its
 trust; it refuses inside a Claude Code session. Before that, russ trusted lanes
 27 to 34 (russ, 2026-11-18, asked by Main "Did you trust lanes 27 to 34?":
@@ -154,10 +154,10 @@ to the rules foreman that day; row F1105 records the result). `lane-19` is the
 one ruled exception to the clones (Main's ruling in the same message, row
 F1105): it is a git worktree of the main checkout, not a clone, so it shares
 the main checkout's refs and a git mistake there can move `main`. Main gave no
-reason with the ruling (not traced). A new lane waits until russ has
-trusted it in person; nothing an agent runs automates that trust
-(`no-trust-gate-bypass.md`). Which coordinator holds a lane is its claim
-([lane claims](/docs/rules/process/lane-claims.md)).
+reason with the ruling, and this file does not record one. A new lane waits
+until russ has trusted it in person; nothing an agent runs automates that
+trust (`no-trust-gate-bypass.md`). Which coordinator holds a lane is its
+claim ([lane claims](/docs/rules/process/lane-claims.md)).
 
 Why: foremen had made a fresh worktree per step, each with a cold Bazel output
 base, which gave cold builds and three inode emergencies (Main's account,
@@ -173,40 +173,40 @@ the rule is applied from this file.
 
 **Before a coordinator (Main or a foreman) uses a lane, it claims it in
 `~/.cache/dcfs/lane-owners.md`** (russ, 2026-11-18: "Remind foremen to use the
-lane ownership tracking file."). The rest is Main's form (message 696, after
-Main's owner rule of 2026-11-09): when the work is done the coordinator
+lane ownership tracking file."). The claim's form is Main's (row F1106, building
+on Main's owner rule of 2026-11-09): when the work is done the coordinator
 records the lane's return, and a lane with an open claim is never taken
 without its owner's or Main's word. A claim is one line of one form,
 `| lane | owner | followups row | branch | claimed at | returned at |`, with
-`returned at` empty while the claim is open; a free lane is one with no open
-claim, among those
-[numbered, trusted lanes](/docs/rules/process/numbered-trusted-lanes.md)
-names. Claiming is the coordinator's duty only: a worker uses the lane its
-brief names ([stay in lane](/docs/rules/process/stay-in-lane.md)) and neither
-reads nor writes the file.
+`returned at` empty while the claim is open; a free lane is any
+[numbered, trusted lane](/docs/rules/process/numbered-trusted-lanes.md) with
+no open claim. Claiming is the coordinator's duty only: a worker uses the lane
+its brief names ([stay in lane](/docs/rules/process/stay-in-lane.md)) and does
+not write the file.
 
 The file is an exception to
 [repo is the notebook](/docs/rules/agents/repo-is-the-notebook.md), and this
-rule is what makes it one: it is live state that every coordinator on this
-machine reads and writes across lanes, which a file changed only through
-review cannot be. What must last goes in the followups row.
+rule is what makes it one. A file changed only through review cannot be live
+state that every coordinator on this machine reads and writes across lanes.
+What must last goes in the followups row.
 
 Why: two coordinators have started work in one lane. On 2026-10-24 a foreman
 checked out a step branch over a running job in lane-8 (row F87); on
 2026-10-26 Main gave lane-2 to two foremen at once, and one's run switched the
-lane under the other's merge gate (row F193). Both rows ask for a record
-coordinators write and check before using a lane. On 2026-11-09, as lanes were
+lane under the other's merge gate (row F193). F193 asks for a claims record
+coordinators write and check before using a lane; F87 asks foreman to refuse a
+lane a live run is using. On 2026-11-09, as lanes were
 lent between foremen, Main wrote the owner rule into the file ("no lane changes
 hands without a row here first"); Main's entries there that day record lane-4
 found mid cherry-pick and not lent (the file, not the repository, holds them).
 With lanes 1 to 200 trusted and every foreman told to run in parallel (Main,
-message 695), the claim is how two coordinators avoid starting work in the
+row F1106), the claim is how two coordinators avoid starting work in the
 same lane.
 
-Mechanized: none yet. Lamport's lane-lease row (F1135, Main's message 708; not
-yet filed) is to make the claim a lease a tool takes and checks; it supersedes
-the lane-claim parts of rows F87 (foreman refuses a busy lane) and F193 (a
-claims record foremen write and check).
+Mechanized: none yet. Lamport's lane-lease row, F1135, is to make the claim a
+lease a tool takes and checks; it supersedes F193's claims record. F87's
+refusal of a lane a live run is using stays its own check: a run that never
+took a lease shows only to a process check.
 2. **Dispatch.** The subagent's prompt contains: the worktree path and
    branch; the commit-subject prefix (the plan step, `N.M:`; never a
    review-finding label: eight `N4:` commits reached main on 2026-10-08
