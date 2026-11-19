@@ -24,10 +24,11 @@ or a handler that catches every exception, a bare `except:` or
 misses `KeyboardInterrupt`, `SystemExit` and `GeneratorExit`. So is any named
 class, or a tuple without `BaseException`:
 `except FileNotFoundError: self.proxy.stop(); raise` leaves the proxy running
-on a `FileExistsError`. Narrowing a handler around a release is a behavior
-change on every other error, and is reviewed as one.
+on a `FileExistsError`. So the seed's narrowing of `except OSError` to
+`except FileNotFoundError` around `self.proxy.stop()` is a finding (Main's
+reading, message 677).
 
 Mechanized: not yet. Row F1099 is a check for a release call under such a
-narrower handler that re-raises; it covers one shape of the rule, so
+narrower handler that then raises; it covers one shape of the rule, so
 `mechanized:` stays `none` (`tools/rules_gen.py`), the rule stays in the
 reviewer indexes, and this paragraph names the check once it lands.
