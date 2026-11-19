@@ -36,11 +36,9 @@ declared and never linked into a shipped binary.
 The rule is applied per file, not per project: a file whose licence does not
 allow distribution stays out even when the rest of its project goes in.
 
-Why: the same day, russ had first ruled cthon04 an exception, "test-only use
-in guests, fetched dynamically and not checked into the repository for cthon04
-specifically", and in Main's report (row F1133) withdrew it under this rule:
-"Under that ruling, cthon04 can also get pinned". Row F1133 records the
-cthon04 audit that the per-file reading asks for.
+Why: one project's files can carry different licences, so a ruling per
+project would either keep its distributable files out or let in files the
+repository has no right to copy; row F1133 records the case that raised it.
 
 A checked-in third-party copy declares its licence in `tools/licenses.json`,
 as [GPL is never linked](/docs/rules/licenses/gpl-no-linking.md) (russ,
@@ -50,17 +48,14 @@ file resolves to the longest matching prefix, and a GPL file under a
 permissive prefix, or under the repository's own `@@//` entry, would pass the
 link check below.
 
-Mechanized in part: `//tools:gpl_link_test` (row F419) fails if declared GPL
-code becomes a link input of a shipped binary. `tools/repo_shape.py`'s
-`spdx_licenses` requires an SPDX header on every file we wrote and holds each
-headed file's licence to `tools/licenses_allowed.txt`, a GPL or LGPL one only
-with role test-only; but it skips the unmodified copies of
-`tools/carried_copies.txt`, which is what a checked-in pin is, and the
-manifest requires a row only for C and C++ sources (`CARRIED_INVENTORIED`).
-Row F1140 is to give the manifest a licence column checked against
-`tools/licenses_allowed.txt` and against the copy's `tools/licenses.json`
-entry, and to widen the required inventory to the files a pin brings;
-`mechanized` will name `//tools:repo_shape_test` once it lands. Until then
-review checks that a checked-in file's licence allows distribution, that it
-has its `decl` entry, and that it is used only by tests. Test-only code links
-into no shipped binary, so the rule adds nothing to the static-linking ledger.
+Mechanized: none. The linking condition is
+[GPL is never linked](/docs/rules/licenses/gpl-no-linking.md)'s, and
+`//tools:gpl_link_test` checks it. `tools/repo_shape.py`'s `spdx_licenses`
+requires an SPDX header on every file we wrote and holds each headed file's
+licence to `tools/licenses_allowed.txt`, a GPL or LGPL one only with role
+test-only; but it skips the unmodified copies of `tools/carried_copies.txt`,
+which is what a checked-in pin is, and the manifest requires a row only for C
+and C++ sources (`CARRIED_INVENTORIED`). So review checks that a checked-in
+file's licence allows distribution, that it has its `decl` entry, and that it
+is used only by tests (row F1140). Test-only code links into no shipped
+binary, so the rule adds nothing to the static-linking ledger.
