@@ -1,0 +1,109 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //formal:known_bug_admission_waiting_set_own_launch_first_test --test_output=streamed --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-19T12:14:00Z
+---
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 16 and seed -2686737886470287917 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tlc/MC_admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/3/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tmp/Integers.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_combined
+Semantic processing of module admission_waiting_set
+Semantic processing of module MC_admission_waiting_set
+Starting... (2026-11-19 12:13:58)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-19 12:13:59.
+Error: Action property OwnTurnFirst is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ seq = 1
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ pending = FALSE
+/\ todo = <<>>
+/\ status = [t1 |-> "absent", l1 |-> "absent", l2 |-> "absent", s1 |-> "absent"]
+/\ arr = [t1 |-> 0, l1 |-> 0, l2 |-> 0, s1 |-> 0]
+/\ blk = {}
+
+State 2: <Request line 122, col 5 to line 127, col 22 of module admission_waiting_set>
+/\ seq = 2
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ pending = FALSE
+/\ todo = <<"l2">>
+/\ status = [t1 |-> "absent", l1 |-> "absent", l2 |-> "waiting", s1 |-> "absent"]
+/\ arr = [t1 |-> 0, l1 |-> 0, l2 |-> 1, s1 |-> 0]
+/\ blk = {}
+
+State 3: <WalkStep line 137, col 5 to line 144, col 45 of module admission_waiting_set>
+/\ seq = 2
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ pending = FALSE
+/\ todo = <<>>
+/\ status = [t1 |-> "absent", l1 |-> "absent", l2 |-> "reserved", s1 |-> "absent"]
+/\ arr = [t1 |-> 0, l1 |-> 0, l2 |-> 1, s1 |-> 0]
+/\ blk = {}
+
+State 4: <Request line 122, col 5 to line 127, col 22 of module admission_waiting_set>
+/\ seq = 3
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ pending = FALSE
+/\ todo = <<"t1">>
+/\ status = [t1 |-> "waiting", l1 |-> "absent", l2 |-> "reserved", s1 |-> "absent"]
+/\ arr = [t1 |-> 2, l1 |-> 0, l2 |-> 1, s1 |-> 0]
+/\ blk = {}
+
+State 5: <WalkStep line 137, col 5 to line 144, col 45 of module admission_waiting_set>
+/\ seq = 3
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ pending = FALSE
+/\ todo = <<>>
+/\ status = [t1 |-> "waiting", l1 |-> "absent", l2 |-> "reserved", s1 |-> "absent"]
+/\ arr = [t1 |-> 2, l1 |-> 0, l2 |-> 1, s1 |-> 0]
+/\ blk = {}
+
+State 6: <Fail line 152, col 5 to line 155, col 47 of module admission_waiting_set>
+/\ seq = 3
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ pending = TRUE
+/\ todo = <<>>
+/\ status = [t1 |-> "waiting", l1 |-> "absent", l2 |-> "done", s1 |-> "absent"]
+/\ arr = [t1 |-> 2, l1 |-> 0, l2 |-> 1, s1 |-> 0]
+/\ blk = {}
+
+State 7: <Request line 122, col 5 to line 127, col 22 of module admission_waiting_set>
+/\ seq = 4
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ pending = FALSE
+/\ todo = <<"l1", "t1">>
+/\ status = [t1 |-> "waiting", l1 |-> "waiting", l2 |-> "done", s1 |-> "absent"]
+/\ arr = [t1 |-> 2, l1 |-> 3, l2 |-> 1, s1 |-> 0]
+/\ blk = {}
+
+State 8: <WalkStep line 137, col 5 to line 144, col 45 of module admission_waiting_set>
+/\ seq = 4
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ pending = FALSE
+/\ todo = <<"t1">>
+/\ status = [t1 |-> "waiting", l1 |-> "reserved", l2 |-> "done", s1 |-> "absent"]
+/\ arr = [t1 |-> 2, l1 |-> 3, l2 |-> 1, s1 |-> 0]
+/\ blk = {}
+
+775 states generated, 575 distinct states found, 286 states left on queue.
+The depth of the complete state graph search is 8.
+The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 6 and the 95th percentile is 5).
+Finished in 03s at (2026-11-19 12:14:00)
+tlc_test: TLC exited with status 13
+tlc_test: PASS: found the expected violation: Action property OwnTurnFirst is violated
+
+Executed 1 out of 1 test: 1 test passes.

@@ -1,0 +1,85 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //formal:known_bug_admission_waiting_set_start_before_reserve_test --test_output=streamed --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-19T10:48:07Z
+---
+Starting local Bazel server (9.2.0) and connecting to it...
+... still trying to connect to local Bazel server (2007) after 10 seconds ...
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 56 and seed 1097952735876125837 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1/execroot/_main/_tmp/46cb97c8603a54c742082d2a5d6d88b8/tlc/MC_admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1/execroot/_main/_tmp/46cb97c8603a54c742082d2a5d6d88b8/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1/execroot/_main/_tmp/46cb97c8603a54c742082d2a5d6d88b8/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1/execroot/_main/_tmp/46cb97c8603a54c742082d2a5d6d88b8/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1/execroot/_main/_tmp/46cb97c8603a54c742082d2a5d6d88b8/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1/execroot/_main/_tmp/46cb97c8603a54c742082d2a5d6d88b8/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1/execroot/_main/_tmp/46cb97c8603a54c742082d2a5d6d88b8/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1/execroot/_main/_tmp/46cb97c8603a54c742082d2a5d6d88b8/tmp/Integers.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_combined
+Semantic processing of module admission_waiting_set
+Semantic processing of module MC_admission_waiting_set
+Starting... (2026-11-19 10:48:06)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-19 10:48:06.
+Error: Invariant NoOverAdmission is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ seq = 1
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ pending = FALSE
+/\ todo = <<>>
+/\ status = [t1 |-> "absent", l1 |-> "absent", l2 |-> "absent", s1 |-> "absent"]
+/\ arr = [t1 |-> 0, l1 |-> 0, l2 |-> 0, s1 |-> 0]
+/\ blk = {}
+
+State 2: <Request line 122, col 5 to line 127, col 22 of module admission_waiting_set>
+/\ seq = 2
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ pending = FALSE
+/\ todo = <<"t1">>
+/\ status = [t1 |-> "waiting", l1 |-> "absent", l2 |-> "absent", s1 |-> "absent"]
+/\ arr = [t1 |-> 1, l1 |-> 0, l2 |-> 0, s1 |-> 0]
+/\ blk = {}
+
+State 3: <WalkStep line 137, col 5 to line 144, col 45 of module admission_waiting_set>
+/\ seq = 2
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ pending = FALSE
+/\ todo = <<>>
+/\ status = [t1 |-> "admitted", l1 |-> "absent", l2 |-> "absent", s1 |-> "absent"]
+/\ arr = [t1 |-> 1, l1 |-> 0, l2 |-> 0, s1 |-> 0]
+/\ blk = {}
+
+State 4: <Request line 122, col 5 to line 127, col 22 of module admission_waiting_set>
+/\ seq = 3
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ pending = FALSE
+/\ todo = <<"l1">>
+/\ status = [t1 |-> "admitted", l1 |-> "waiting", l2 |-> "absent", s1 |-> "absent"]
+/\ arr = [t1 |-> 1, l1 |-> 2, l2 |-> 0, s1 |-> 0]
+/\ blk = {}
+
+State 5: <WalkStep line 137, col 5 to line 144, col 45 of module admission_waiting_set>
+/\ seq = 3
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ pending = FALSE
+/\ todo = <<>>
+/\ status = [t1 |-> "admitted", l1 |-> "admitted", l2 |-> "absent", s1 |-> "absent"]
+/\ arr = [t1 |-> 1, l1 |-> 2, l2 |-> 0, s1 |-> 0]
+/\ blk = {}
+
+38 states generated, 38 distinct states found, 25 states left on queue.
+The depth of the complete state graph search is 5.
+The average outdegree of the complete state graph is 3 (minimum is 1, the maximum 5 and the 95th percentile is 5).
+Finished in 01s at (2026-11-19 10:48:06)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant NoOverAdmission is violated
+
+Executed 1 out of 1 test: 1 test passes.
