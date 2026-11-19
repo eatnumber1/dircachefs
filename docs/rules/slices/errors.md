@@ -97,11 +97,12 @@ or a handler that catches every exception, a bare `except:` or
 misses `KeyboardInterrupt`, `SystemExit` and `GeneratorExit`. So is any named
 class, or a tuple without `BaseException`:
 `except FileNotFoundError: self.proxy.stop(); raise` leaves the proxy running
-on a `FileExistsError`. Narrowing a handler around a release is a behavior
-change on every other error, and is reviewed as one.
+on a `FileExistsError`. So the seed's narrowing of `except OSError` to
+`except FileNotFoundError` around `self.proxy.stop()` is a finding (Main's
+reading, message 677).
 
 Mechanized: not yet. Row F1099 is a check for a release call under such a
-narrower handler that re-raises; it covers one shape of the rule, so
+narrower handler that then raises; it covers one shape of the rule, so
 `mechanized:` stays `none` (`tools/rules_gen.py`), the rule stays in the
 reviewer indexes, and this paragraph names the check once it lands.
 
@@ -152,11 +153,12 @@ File: docs/rules/style/release-on-own-error-paths.md
 2026-11-18: "Add the rule", answering "Should we add a rule making this a
 finding?" about one Python handler narrowed around a release; the scope below,
 every resource and both languages, and its last clause are Main's reading,
-message 677, row F1098). A resource is anything the function must give back: a
-file descriptor, a lock, a mapping, a temporary file or directory, a child
-process, a started thread, proxy or server. From the acquisition until the
-function returns successfully, every path by which it fails, a returned error
-or an exception of any kind, releases it first:
+message 677, row F1098; the first bullet's definition of handing over is the
+rules foreman's, answering review message 679). A resource is anything the
+function must give back: a file descriptor, a lock, a mapping, a temporary
+file or directory, a child process, a started thread, proxy or server. From
+the acquisition until the function returns successfully, every path by which
+it fails, a returned error or an exception of any kind, releases it first:
 - **Handing over is the successful return.** Storing the resource in `self`, a
   member or an out-parameter before a failing return does not hand it over, so
   that path still releases it: a `start()` that stored its proxy in
@@ -194,15 +196,17 @@ token's write after it are under no handler at all, so an `ENOSPC` or `EIO`
 there leaves the proxy running and the token file behind. Row F1099 fixes all
 of that `start()`: after `self.proxy.start()`, any failure of any kind stops
 the proxy, closes the token fd if `fdopen` has not taken it, and removes the
-token file the run made, then re-raises and lists and fixes the other existing
-handlers before its check lands. Until then that `start()` is a known breach
-on main, not a precedent: the rule applies to every change from the day it
-lands, and a change that touches `start()` meets it.
+token file the run made, then re-raises. The row also lists the other existing
+handlers its check matches, and fixes or allowlists each before the check
+lands. Until then that `start()` is a known breach on main, not a precedent:
+the rule applies to every change from the day it lands, and a change that
+touches `start()` meets it.
 
-Mechanized: by construction for kernel resources, which only owning types hold
-(function names, and [no raw syscalls](/docs/rules/style/no-raw-syscalls.md)).
-A non-kernel resource held raw is review's, and so is the Python clause, which
-row F1099's check will cover in part.
+Mechanized: not checked by a tool; by construction for kernel resources, which
+only owning types hold (function names, and
+[no raw syscalls](/docs/rules/style/no-raw-syscalls.md)). A non-kernel
+resource held raw is review's, and so is the Python clause, which row
+F1099's check will cover in part.
 
 ### The signature says whether a call can fail (`rule-signature-says-can-fail`)
 
