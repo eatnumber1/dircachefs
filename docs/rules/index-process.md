@@ -89,11 +89,11 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   capture=PATH, never retyped; a Bazel capture records whether each test ran or
   was cached (Main, 2026-11-06, F597).
   [process](/docs/rules/process/evidence-from-captures.md)
-- A coordinator claims a lane with a row in `~/.cache/dcfs/lane-owners.md`
-  before using it and records its return; a lane another row holds is never
-  taken without its owner's or Main's word (russ, 2026-11-18: "Remind foremen to
-  use the lane ownership tracking file."; the rule's form is Main's, message
-  696). [process](/docs/rules/process/lane-claims.md)
+- A coordinator claims a lane in `~/.cache/dcfs/lane-owners.md` before using it
+  and records its return; a lane with an open claim is never taken without its
+  owner's or Main's word (russ, 2026-11-18: "Remind foremen to use the lane
+  ownership tracking file."; the rule's form is Main's, message 696).
+  [process](/docs/rules/process/lane-claims.md)
 - A writing worker reads only its lane and the approved trees; downloads, logs
   and scratch belong under the lane's .review/, and foreman gives every worker a
   lane-local TMPDIR (russ, 2026-10-25, approved "OK" in F190).

@@ -57,7 +57,10 @@ process (its waves and file ownership table) is in `history.md`.
    `git clean -fdX` in the main checkout deletes `lanes/`. Each lane is a
    separate `git clone` of `~/Sources/dircachefs` (its `origin` is that
    local path, so fetching never touches the network), with its own refs:
-   an agent's git mistakes cannot touch `main` or the other lanes. For a
+   an agent's git mistakes cannot touch `main` or the other lanes. The one
+   exception is `lane-19`, a git worktree of the main checkout that stays a
+   lane by Main's ruling (`numbered-trusted-lanes.md`): it shares the main
+   checkout's refs, so a git mistake there can move `main`. For a
    new step the orchestrator runs, in the lane:
    `git fetch origin && git checkout -B step-N.M origin/main`.
    Reusing the lane keeps its Bazel output directory and server, so a step
@@ -125,13 +128,15 @@ russ's "How can we prevent these continued deviations? This is the ~third time
 this has happened.": the persistent lanes are the numbered lanes
 `~/Sources/dircachefs/lanes/lane-N` that russ has trusted, and a fresh clone,
 a worktree, a per-branch checkout or a suffixed copy such as `lane-15.s1` is a
-checkout made for a run. Land's `<lane>.gate` is the one other checkout a lane
-has ("2" in the proposal russ approved). No count per foreman bounds them: russ
-ended the cap that `parallelism-and-budget.md` set (2026-11-06), and that file
-says what bounds the lanes now.
+checkout made for a run; `lane-19` is the one ruled exception (below). Land's
+`<lane>.gate` is the one other checkout a lane has ("2" in the proposal russ
+approved). No count per foreman bounds them: russ ended the cap that
+`parallelism-and-budget.md` set (2026-11-06), and that file says what bounds
+the lanes now.
 
 The trusted lanes are 1 to 200 as of 2026-11-18 (russ, 2026-11-18: "I created
-lanes 35-200"). russ made lanes 35 to 200 with `~/bin/dcfs-new-lane`, a script
+lanes 35-200"; that his making them is his trust in person is Main's reading,
+message 693). russ made lanes 35 to 200 with `~/bin/dcfs-new-lane`, a script
 only russ runs, which clones each lane from the main checkout and sets its
 trust; it refuses inside a Claude Code session. Before that, russ trusted lanes
 27 to 34 (russ, 2026-11-18, asked by Main "Did you trust lanes 27 to 34?":
@@ -144,9 +149,12 @@ record is Claude Code's three per-lane flags in `~/.claude.json`:
 `hasClaudeMdExternalIncludesApproved` and
 `hasClaudeMdExternalIncludesWarningShown` (the approval of `CLAUDE.md`'s
 imports from outside the directory). Main checked on 2026-11-18, after russ
-re-applied the flags, that lanes 1 to 200 all carry all three (Main, to the
-rules foreman, F1105). `lane-19` is a git worktree of the main checkout, not a
-clone, and stays a lane (Main's ruling, F1105). A new lane waits until russ has
+re-applied the flags, that lanes 1 to 200 all carry all three (Main's message
+to the rules foreman that day; row F1105 records the result). `lane-19` is the
+one ruled exception to the clones (Main's ruling in the same message, row
+F1105): it is a git worktree of the main checkout, not a clone, so it shares
+the main checkout's refs and a git mistake there can move `main`. Main gave no
+reason with the ruling (not traced). A new lane waits until russ has
 trusted it in person; nothing an agent runs automates that trust
 (`no-trust-gate-bypass.md`). Which coordinator holds a lane is its claim
 ([lane claims](/docs/rules/process/lane-claims.md)).
@@ -163,28 +171,42 @@ checkouts russ had not trusted denied agents their permissions, and Knuth's
 counted. Until the checks of F601 refuse an untrusted or ephemeral checkout,
 the rule is applied from this file.
 
-**Before a coordinator (Main or a foreman) uses a lane, it claims it with a row
-in `~/.cache/dcfs/lane-owners.md`, and when the work is done it records the
-lane's return there; a lane another row holds is never taken without its
-owner's or Main's word** (russ, 2026-11-18: "Remind foremen to use the lane
-ownership tracking file."). The form is Main's (message 696): the claim names
-the lane, the owner, the row, the branch and the time. A worker uses the lane
-its brief names ([stay in lane](/docs/rules/process/stay-in-lane.md)), so its
-coordinator's claim covers it. The file lives outside the repository, beside
-the other coordination files in `~/.cache/dcfs/`, and every coordinator on this
-machine appends to it. A free lane is one no open row holds; the trusted lanes
-are those
-[numbered, trusted lanes](/docs/rules/process/numbered-trusted-lanes.md) names.
+**Before a coordinator (Main or a foreman) uses a lane, it claims it in
+`~/.cache/dcfs/lane-owners.md`** (russ, 2026-11-18: "Remind foremen to use the
+lane ownership tracking file."). The rest is Main's form (message 696, after
+Main's owner rule of 2026-11-09): when the work is done the coordinator
+records the lane's return, and a lane with an open claim is never taken
+without its owner's or Main's word. A claim is one line of one form,
+`| lane | owner | followups row | branch | claimed at | returned at |`, with
+`returned at` empty while the claim is open; a free lane is one with no open
+claim, among those
+[numbered, trusted lanes](/docs/rules/process/numbered-trusted-lanes.md)
+names. Claiming is the coordinator's duty only: a worker uses the lane its
+brief names ([stay in lane](/docs/rules/process/stay-in-lane.md)) and neither
+reads nor writes the file.
 
-Why: the practice lived only in messages. Main's owner rule of 2026-11-09 (the
-file's entry that day: "no lane changes hands without a row here first") came
-as lanes were lent between foremen; that day lane-4 was found mid cherry-pick
-just before it was to be lent, and was not. With lanes 1 to 200 trusted and
-every foreman told to run in parallel (Main, message 695), the claim is how two
-coordinators avoid starting work in the same lane.
+The file is an exception to
+[repo is the notebook](/docs/rules/agents/repo-is-the-notebook.md), and this
+rule is what makes it one: it is live state that every coordinator on this
+machine reads and writes across lanes, which a file changed only through
+review cannot be. What must last goes in the followups row.
 
-Mechanized: none yet. Lamport's lane-lease row (F1135) is to make the claim a
-lease a tool takes and checks.
+Why: two coordinators have started work in one lane. On 2026-10-24 a foreman
+checked out a step branch over a running job in lane-8 (row F87); on
+2026-10-26 Main gave lane-2 to two foremen at once, and one's run switched the
+lane under the other's merge gate (row F193). Both rows ask for a record
+coordinators write and check before using a lane. On 2026-11-09, as lanes were
+lent between foremen, Main wrote the owner rule into the file ("no lane changes
+hands without a row here first"); Main's entries there that day record lane-4
+found mid cherry-pick and not lent (the file, not the repository, holds them).
+With lanes 1 to 200 trusted and every foreman told to run in parallel (Main,
+message 695), the claim is how two coordinators avoid starting work in the
+same lane.
+
+Mechanized: none yet. Lamport's lane-lease row (F1135, Main's message 708; not
+yet filed) is to make the claim a lease a tool takes and checks; it supersedes
+the lane-claim parts of rows F87 (foreman refuses a busy lane) and F193 (a
+claims record foremen write and check).
 2. **Dispatch.** The subagent's prompt contains: the worktree path and
    branch; the commit-subject prefix (the plan step, `N.M:`; never a
    review-finding label: eight `N4:` commits reached main on 2026-10-08
@@ -1190,9 +1212,9 @@ capture; reviewers enforce the rest, the unmarked-output clause above.
 - Leave the lane's Bazel server running at the end of a step; the next step
   reuses it (servers started in temporary worktrees are shut down: see
   `docs/style.md` 3, "Everything goes through Bazel").
-- Never create, download or edit files outside your lane: the one your brief
-  names, under its coordinator's
-  [claim](/docs/rules/process/lane-claims.md).
+- Never create, download or edit files outside your lane, the one your brief
+  names. A coordinator's [lane claim](/docs/rules/process/lane-claims.md) in
+  `~/.cache/dcfs/lane-owners.md` is its own to write, outside any lane.
 
 **Worker-readable scratch** (russ, 2026-10-25, approved "OK" in
 [F190](/docs/plan/followups/F190.tsv)): a writing worker reads only its lane and
