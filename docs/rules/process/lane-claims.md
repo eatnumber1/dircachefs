@@ -33,5 +33,5 @@ just before it was to be lent, and was not. With lanes 1 to 200 trusted and
 every foreman told to run in parallel (Main, message 695), the claim is how two
 coordinators avoid starting work in the same lane.
 
-Mechanized: none yet. Lamport's lane-lease row is to make the claim a lease
-a tool takes and checks.
+Mechanized: none yet. Lamport's lane-lease row (F1135) is to make the claim a
+lease a tool takes and checks.
