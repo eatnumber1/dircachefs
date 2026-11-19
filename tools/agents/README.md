@@ -6325,14 +6325,18 @@ Relative paths are taken from the directory `bazel run` was called in.
 Each unit is exported with `git archive` from the top of `--repo`'s checkout
 (`--repo` defaults to the checkout `bazel run` started in) into a fresh
 directory `TREES/TAG-UNIT-XXXXXXXX`. `--trees` defaults to
-`~/.cache/dcfs/screen-trees`. It must lie outside `RUNS`, also through a link,
-where one directory up from a tree would hold its twin's answer, and the driver
-refuses one that does not. The lane sandbox mounts an empty tmpfs over HOME and
-`/tmp` and binds only the lane, the run's output and its listed HOME
-directories, so a worker in it does not see the default TREES at all. A
-`--trees` outside HOME and `/tmp`, or a run with no lane sandbox, shows the
-worker every tree; there the random name keeps a twin from finding its tree by
-name, and the outside-lane audit catches a read of it (F819). A crashed run's
+`~/.cache/dcfs/screen-trees`. It must lie strictly below HOME and outside
+`RUNS`, also through a link; HOME must be absolute and not resolve to `/`.
+`screen_driver_test.py:ArgsTest` pins these argument refusals (F819). Outside
+HOME the sandbox's host-root bind can expose every tree; inside `RUNS`, one
+directory up from a tree would hold its twin's answer. The lane sandbox
+(`lane_sandbox.cc:BuildBwrapArgv`) mounts an empty tmpfs over HOME and `/tmp`
+and binds only the lane, the run's output and its listed HOME directories,
+so a worker in it does not see the default TREES at all. Keep custom TREES
+outside those listed directories: being below HOME alone does not hide a
+directory explicitly bound back in. A run with no lane sandbox still shows
+the worker every tree; random names and the outside-lane audit are not access
+controls. A crashed run's
 tree is removed once its unit is claimed again, after its `RUNS/TAG/UNIT` has
 been removed by hand. So a tag names one `RUNS` for one `TREES`: two drivers of
 one tag on two `RUNS` would each claim the unit and remove each other's live

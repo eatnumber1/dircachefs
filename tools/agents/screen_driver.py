@@ -1445,8 +1445,9 @@ def parse_args(argv, environ, cwd=None):
     parser.add_argument("--runs", required=True)
     parser.add_argument("--trees", default=os.path.join(
         environ.get("HOME", "/"), ".cache", "dcfs", "screen-trees"),
-                        help="where the units' trees are built, outside "
-                        "RUNS (default: ~/.cache/dcfs/screen-trees)")
+                        help="where the units' trees are built, below HOME "
+                        "and outside RUNS "
+                        "(default: ~/.cache/dcfs/screen-trees)")
     parser.add_argument("--flags", help="foreman flags, overriding "
                         "`model_chain.py foreman-args ENTRY`")
     parser.add_argument("--wake", help="a foreman session to tell when the "
@@ -1483,6 +1484,14 @@ def parse_args(argv, environ, cwd=None):
     trees, runs = os.path.realpath(args.trees), os.path.realpath(args.runs)
     if (trees + os.sep).startswith(runs + os.sep):
         parser.error("--trees must lie outside --runs")
+    home = environ.get("HOME", "")
+    if not os.path.isabs(home) or os.path.realpath(home) == os.sep:
+        parser.error("HOME must be an absolute nonroot directory")
+    # lane_sandbox.cc:BuildBwrapArgv hides HOME, not the host root (F819).
+    # Resolve links as the sandbox does before checking the directory boundary.
+    home = os.path.realpath(home)
+    if not trees.startswith(home + os.sep):
+        parser.error("--trees must lie below HOME (also through symlinks)")
     return args
 
 
