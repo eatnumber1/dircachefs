@@ -91,8 +91,15 @@ called 14.3 "today" in 14.9 was wrong (fixed below).
   generation; xfs path uses bulkstat; ext4/btrfs path uses generation 0.
 
 **14.2 Handle decoders** (`dcfs/handle_identity.{h,cc}`): parse ino and
-generation from backing handles; build an "any generation" handle from an
-inode number; xfs bulkstat helper. Unit tests.
+generation from backing handles; build an "any generation" handle from an inode
+number; xfs bulkstat helper. Unit tests. The xfs handle and bulkstat definitions
+come from `xfs/xfs_fs.h` of trixie's xfslibs-dev, which this step pins into the
+sysroot (MODULE.bazel's `sysroot_debs`, with any package its headers include)
+and includes; the kernel-internal values and layouts it defines itself follow
+`docs/rules/style/no-uapi-copies.md` (row F1092). Before it defines
+`FILEID_BTRFS_WITH_PARENT`, it checks in the guest which `name_to_handle_at(2)`
+flags make btrfs return that type (the F1092 reviewers read
+`AT_HANDLE_CONNECTABLE`).
 
 **14.3 Schema and cache identity:** `inodes.id` = backing ino (no
 AUTOINCREMENT), `fuse_gen` = backing generation, identity check by (ino, gen,
