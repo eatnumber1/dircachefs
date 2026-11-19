@@ -40,9 +40,13 @@ record is Claude Code's three per-lane flags in `~/.claude.json`:
 `hasTrustDialogAccepted` (the folder trust dialog), and
 `hasClaudeMdExternalIncludesApproved` and
 `hasClaudeMdExternalIncludesWarningShown` (the approval of `CLAUDE.md`'s
-imports from outside the directory). A new lane waits until russ has trusted it
-in person; nothing an agent runs automates that trust
-(`no-trust-gate-bypass.md`).
+imports from outside the directory). Main checked on 2026-11-18, after russ
+re-applied the flags, that lanes 1 to 200 all carry all three (Main, to the
+rules foreman, F1105). `lane-19` is a git worktree of the main checkout, not a
+clone, and stays a lane (Main's ruling, F1105). A new lane waits until russ has
+trusted it in person; nothing an agent runs automates that trust
+(`no-trust-gate-bypass.md`). Which coordinator holds a lane is its claim
+([lane claims](/docs/rules/process/lane-claims.md)).
 
 Why: foremen had made a fresh worktree per step, each with a cold Bazel output
 base, which gave cold builds and three inode emergencies (Main's account,
