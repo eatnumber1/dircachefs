@@ -6698,14 +6698,21 @@ message (`inbox.py`, the writer foreman sessions use), and the call exits 0
 once it is queued, 1 when it could not be. If no drainer holds `main.lock`,
 the call starts one first, detached and never waited on:
 `wake_orchestrator.py --drain-fd FD --log LOG`, main's copy, holding the
-lock. The drainer sends every queued message, oldest first, as one batch
-through the switch file's route, and deletes them once the route succeeds.
+lock, its output in `main.drain.log` beside `main.inbox/` and its
+environment without the sender's own variables (`inbox.SENDER_ONLY`, as a
+foreman's drainer). The drainer sends every queued message, oldest first,
+as one batch through the switch file's route, and deletes them once the
+route succeeds.
 A failure, a switch file that is missing or malformed included, leaves them,
-is logged, and ends the drainer; the next message or the sweep starts
-another. Before it exits the drainer releases the lock and lists the inbox
-again, and takes the lock again if a message came while it ran, as a
-foreman's drainer does. The send has no bound: the drainer waits on its own
-child, and a send that never ends holds only the drainer. The retry of a
+is logged, releases the lock and ends the drainer; the next message or the
+sweep starts another. After an empty listing the drainer releases the lock
+and lists the inbox once more, and takes the lock again if a message came
+while it ran (the race with a new message), as a foreman's drainer does. The
+send has no bound: the drainer waits on its own child. A send that never
+ends never blocks a sender, but its drainer holds the lock and so Main's
+inbox: no later message is delivered until the drainer is killed. Killing
+it frees the flock, and the next sweep starts a new drainer; F1127 is to
+show such a drainer on the liveness panel. The retry of a
 failed batch is the sweep: `dashboard_lanes.py sweep-deferred` runs
 `tell.py Main` without a message when Main's inbox has messages, in a unit
 of its own (`start_sweep`), and that call starts a drainer if none holds the

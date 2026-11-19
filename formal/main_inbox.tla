@@ -16,8 +16,10 @@
 (* between its send and its delete too (the next drainer sends the batch   *)
 (* again: at least once), a sender's drainer can fail to start or the      *)
 (* sender die between its link and its kick, and, when Hangs, a send can   *)
-(* never end, which holds only the drainer. Failing or dying releases the  *)
-(* lock, as closing the descriptor does.                                   *)
+(* never end. A hung send never blocks a sender, but its drainer holds the *)
+(* lock, so no later message is delivered until the drainer is killed:     *)
+(* Die from "hung", after which the next sweep starts a drainer. Failing   *)
+(* or dying releases the lock, as closing the descriptor does.             *)
 (*                                                                         *)
 (* The sweep (dashboard_lanes.py sweep-deferred running tell.py Main with  *)
 (* no message) starts a drainer when messages wait and the lock is free.   *)
@@ -114,7 +116,8 @@ Fail ==
     /\ inbox' = IF Bug = "dropOnFail" THEN Without(inbox, batch) ELSE inbox
     /\ UNCHANGED <<count, spc, delivered, batch>>
 
-(* The send never ends: the drainer holds the lock for good.              *)
+(* The send never ends: the drainer holds the lock until it is killed     *)
+(* (Die).                                                                 *)
 Hang ==
     /\ Hangs /\ dpc = "sending" /\ dpc' = "hung"
     /\ UNCHANGED <<count, spc, inbox, delivered, lock, batch, fails, owed>>
@@ -126,9 +129,11 @@ Clear ==
     /\ UNCHANGED <<count, spc, delivered, lock, batch, fails, owed>>
 
 (* The drainer dies at a step: before or after its send, before its       *)
-(* release or its relist. The files stay (a batch it sent is sent again). *)
+(* release or its relist, or is killed while its send hangs (the cancel   *)
+(* path: the flock goes with the drainer's descriptor, and the sweep      *)
+(* starts the next). The files stay (a batch it sent is sent again).      *)
 Die ==
-    /\ dpc \in {"list", "sending", "sent", "release", "relist"}
+    /\ dpc \in {"list", "sending", "sent", "hung", "release", "relist"}
     /\ fails < Failures
     /\ fails' = fails + 1 /\ owed' = owed + 1
     /\ dpc' = "off" /\ lock' = FALSE

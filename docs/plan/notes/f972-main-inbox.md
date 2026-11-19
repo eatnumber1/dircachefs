@@ -43,25 +43,39 @@ do we have a timeout at all?", then "timers are banned remember?"; Main 658).
 - `tell.py Main MESSAGE` queues the message, prefixed with the sender's name
   from the efforts roster (`Erlang (foreman-20) to Main: ...`), so Main knows
   who is asking without reading a turn log. It then starts Main's drainer if
-  no drainer holds the lock, detached (its own session, stdio closed, never
-  waited on), and exits. Exit 0 means queued; non-zero means the message
-  could not be queued. `wake_orchestrator.py MESSAGE` on the switch route
-  does the same without the prefix, so a run's end to Main is queued too.
+  no drainer holds the lock, detached (its own session, never waited on,
+  its output in `main.drain.log` beside `main.inbox/`, as a foreman
+  drainer's is in `STATE.drain.log`), and exits. Exit 0 means queued;
+  non-zero means the message could not be queued.
+  `wake_orchestrator.py MESSAGE` on the switch route does the same without
+  the prefix, so a run's end to Main is queued too.
 - The drainer, `wake_orchestrator.py --drain-fd FD`, holds the lock it was
   started with. It sends every queued message, oldest first, as one batch
   through the switch file's route, and deletes them only after the route
-  succeeds. On a failure it leaves them, logs it and exits. Before it exits
-  it releases the lock and lists the inbox again, as a foreman's drainer
-  does; a message queued after its last listing, whose sender found the lock
-  held, is sent by a drainer that takes the lock again. The send has no
-  bound: the drainer waits on its own child, which signals its exit, and a
-  send that never ends holds only the drainer.
+  succeeds. On a failure it leaves them, logs it, releases the lock and
+  exits, and the sweep retries. After an empty listing it releases the lock
+  and lists the inbox once more, as a foreman's drainer does (the race with
+  a new message): a message queued after its last listing, whose sender
+  found the lock held, makes it take the lock again. The send has no bound:
+  the drainer waits on its own child, which signals its exit. A send that
+  never ends never blocks a sender, but its drainer holds the lock, so it
+  holds Main's inbox: no later message is delivered until the drainer is
+  killed. Killing it frees the flock (it goes with the drainer's open
+  descriptor, man 2 flock), and the next sweep starts a new drainer
+  (F1127 is to show such a drainer on the liveness panel). The
+  drainer starts without the sender's own variables
+  (`inbox.SENDER_ONLY`): it scans, and charges nothing to the sender's job,
+  reservation or origins.
 - The retry trigger is the sweep, settled by Main 657 ("do as foremen's
   inboxes already do"): `dashboard_lanes.py sweep-deferred`, which the
   refresh unit's ExecStartPost runs, runs `tell.py Main` without a message
   when Main's inbox has messages, and that call starts a drainer if none
   holds the lock, as a foreman's sweep does. It sends only messages already
   queued, never anything new, so it is not the polling wake F957 removed.
+  Its start (`dashboard_lanes.py:start_sweep`) waits on systemd-run, which
+  returns once the sweep's unit is queued, not on the send, with a bound of
+  its own, `SYSTEMD_RUN_SECONDS` (F1128). A wait on a wake outside this
+  change is `dashboard.py:WAKE_TIMEOUT` in `wake_for_followups` (F1129).
 - The deferred sweep's line for a record with no owner is sent with
   `tell.py Main`, and to stderr as well only when it could not be queued
   (deferred_launch.py idle_pools). A record's notify command is started
@@ -78,8 +92,9 @@ runs turns under a session lock. Main's session runs its own turns, and the
 drainer's send queues into it with SendMessage, so Main's drainer only
 relays. A small model, `formal/main_inbox.tla`, has senders that queue and
 return (or whose drainer does not start), one drainer under the lock whose
-send can fail or never end and which can die at any step, the relist before
-the drainer exits, and the sweep.
+send can fail or never end and which can die at any step, a hung send
+included (the drainer killed, the cancel path), the relist before the
+drainer exits, and the sweep.
 Its properties:
 
 | Property | Says |
