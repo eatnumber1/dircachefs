@@ -2202,8 +2202,9 @@ its observability merged.
   the admission. Main's own dispatches on a budgeted pool are weighed against
   that budget the same way, and a new coordinator or a model upgrade is weighed
   against it before Main proposes it.
-- **A screen's prompts: a change that keeps the meaning is the screen
-  owner's; one that changes what is asked is proposed** (russ, 2026-11-18,
+- **A screen's prompts, when a change looks likely to raise recall: one
+  that keeps the meaning is the screen owner's; one that changes what is
+  asked is proposed** (russ, 2026-11-18,
   relayed by Main to Knuth, on the style screen's prompt after reviewers
   filed rule breaks as remarks: "in the future if it looks like changing the
   prompt will improve recall, they should feel free to propose it, or make
@@ -2211,8 +2212,8 @@ its observability merged.
   approval."). Main's reading, not russ's words:
 
   - A non-semantic change (restructuring, splitting a prompt in two,
-    reordering, wording that keeps the meaning) the screen owner makes
-    without asking.
+    reordering, wording that keeps the meaning) that looks likely to raise
+    recall the screen owner makes without asking.
   - A change that alters what the reviewer is asked is proposed by the
     screen owner, through Main, for russ's approval, with the reason it
     looks likely to raise recall; it lands once he approves.
