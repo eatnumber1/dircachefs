@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""F1103 burst: N parallel Opus `claude -p` sessions, large uncached input,
+short output. Usage: burst.py LOG N FILE...
+
+Each session's input is a fresh nonce followed by FILEs, so no session
+reads another's cache. One JSON line per session to LOG: start, the time
+its result event arrived, its rate_limit_event utilization, usage, cost.
+"""
+import datetime
+import json
+import subprocess
+import sys
+import threading
+import uuid
+
+LOG, N, FILES = sys.argv[1], int(sys.argv[2]), sys.argv[3:]
+ARGS = ["claude", "-p", "--model", "opus", "--output-format", "stream-json",
+        "--verbose", "--tools", "", "--strict-mcp-config",
+        "--no-session-persistence", "--setting-sources", "",
+        "--system-prompt", "Reply with the single word done."]
+lock = threading.Lock()
+body = "".join(open(path, encoding="utf-8").read() for path in FILES)
+
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(
+        timespec="milliseconds").replace("+00:00", "Z")
+
+
+def session(index):
+    text = "nonce %s\n%s\nReply with the single word done." % (
+        uuid.uuid4(), body)
+    record = {"session": index, "files": FILES, "input_chars": len(text),
+              "started": now()}
+    proc = subprocess.Popen(ARGS, stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, cwd="/home/russ")
+    proc.stdin.write(text)
+    proc.stdin.close()
+    for line in proc.stdout:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if event.get("type") == "rate_limit_event":
+            week = event.get("rate_limit_info", {}).get(
+                "unifiedWindows", {}).get("seven_day", {})
+            record["event_at"] = now()
+            record["event_utilization"] = week.get("utilization")
+        if event.get("type") == "result":
+            record["result_at"] = now()
+            for key in ("total_cost_usd", "usage", "result", "is_error",
+                        "duration_ms", "modelUsage"):
+                record[key] = event.get(key)
+    record["rc"] = proc.wait()
+    record["stderr"] = proc.stderr.read()[-500:]
+    record["exited"] = now()
+    with lock, open(LOG, "a") as f:
+        f.write(json.dumps(record, sort_keys=True) + "\n")
+
+
+threads = [threading.Thread(target=session, args=(i,)) for i in range(N)]
+for t in threads:
+    t.start()
+for t in threads:
+    t.join()

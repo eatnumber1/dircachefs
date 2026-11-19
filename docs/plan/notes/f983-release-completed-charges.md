@@ -84,9 +84,11 @@ subtract `.mark`).
 ## F1103: the Claude week's release lag (Main 666)
 
 Asked (F1103): how soon after a Claude turn ends does the Claude week
-meter show its spend? There is no number yet: no cheap method can
-measure the lag, and the method that can would cost at least six points
-of the week. The assumed hour stays an assumption.
+meter show its spend? Within about 17 seconds, measured by bursts of our
+own spend (Main 695, "The burst" below). The history could not measure
+it, and the first part of this section says why. The tracked calibration
+`tools/agents/config/meter_coverage.json` now gives the Claude week
+`lag_seconds` 32: the largest lag observed plus one probe interval.
 
 What the meter can show (read 2026-11-19, 05:34 to 06:10 UTC). The
 history and cost figures are re-derived by `captures/f1103-derivation.txt`
@@ -174,13 +176,96 @@ that out, so it is Main's call. For that call: at 45%, with about 26
 hours to the reset at 2026-11-20T08:00:00Z and 1.32 points an hour, the
 week ends near 80%.
 
-Best bound: none. The readings bound the lag neither above nor below.
-At whole-point resolution, a reading hides up to a point of everyone's
-spend, about 50 median turns, whatever the lag. One more finding
-matters for Main 666: each completed reservation holds the cold-turn
-maximum, 3.36 points (the largest sample), against a median spend of
-0.02. The hour therefore holds about 170 times what a typical turn
-spent.
+From the history alone, the readings bound the lag neither above nor
+below. At whole-point resolution, a reading hides up to a point of
+everyone's spend, about 50 median turns, whatever the lag. One more
+finding matters for Main 666: each completed reservation holds the
+cold-turn maximum, 3.36 points (the largest sample), against a median
+spend of 0.02. The hour therefore holds about 170 times what a typical
+turn spent.
+
+### The burst (Main 695)
+
+Main 695 approved the burst: "About 2 points of Max is cheap while Max
+is underspent, and measuring beats a guessed number." Two workers ran
+it on 2026-11-19. The first fired the bursts and died when the Claude
+login expired; the second (this text) checked its logs and derived the
+observations from them.
+
+Method. A probe (`captures/f1103-burst-probe.py.txt`) read the meter
+every 15 seconds from 07:25:52 to 08:51:48 UTC, from two readers at
+once: `tools/agents/claude_usage.py` (the `/usage` panel, `panel`) and
+a haiku `claude -p` whose stream carries a `rate_limit_event`
+(`event`, its `seven_day` utilization). Each row of
+`captures/f1103-burst-probe.tsv` holds the reading's start and return
+times in UTC, its reader, the percent and the raw text. The bursts
+(`captures/f1103-burst.py.txt`) started N Opus `claude -p` sessions in
+parallel. Each session read a fresh nonce followed by up to seven big
+files of this repository (about 733 thousand uncached input tokens) and
+answered one word. Each burst's log `captures/f1103-burstK.jsonl` holds
+one line per session: its start, the time its `result` event arrived,
+its own `rate_limit_event` utilization, its usage and its list cost. A
+burst ends at its last `result` event. `captures/f1103-burst-derive.py.txt`
+derives each burst's figures from those logs, and its output is
+`captures/f1103-burst-derived.txt`.
+
+The lag of one burst is bounded above by the time from its end to the
+return of the first reading that shows the meter's settled value (the
+last reading started 60 to 150 seconds after the end). The bursts and
+what the readers showed:
+
+| Burst | Sessions | List USD | End (UTC) | Before | Settled | First full reading returned | Lag at most |
+|---|---|---|---|---|---|---|---|
+| 1 | 2 (one file) | 1.67 | 07:47:04.556 | 50 | 50 | none: no step | none |
+| 2 | 2 | 11.73 | 07:50:56.624 | 50 | 51 | 07:52:14 (`event`) | 77.4 s, not counted |
+| 3 | 4 | 23.45 | 07:55:24.267 | 51 | 52 | 07:55:41 (`event`) | 16.7 s |
+| 4 | 6 | 35.18 | 08:00:05.244 | 52 | 53 | 08:00:11 (both) | 5.8 s |
+| 5 | 12 | 70.35 | 08:04:06.540 | 53 | 56 | 08:04:12 (`event`) | 5.5 s |
+| 6 | 8 | 46.90 | 08:08:08.432 | 56 | 58 | 08:08:14 (both) | 5.6 s |
+
+Bursts 3 to 6 are the observations, four of them. Each showed its full
+jump in the first reading started after its end, within one probe
+interval, so a further burst could not narrow the bound and none was
+fired. Two readings during bursts 5 and 6 show the meter following the
+sessions within seconds. In burst 5 the panel returned 54 at 08:04:04,
+after three or four of the twelve sessions had ended (08:04:02.764 to
+08:04:04.026; the probe logs whole seconds). In burst 6 the four sessions whose `result` arrived after
+08:08:05 saw 0.57 in their own `rate_limit_event`, against 0.56 for the
+four that ended from 08:08:00.301 to 08:08:04.017. A session's own event
+shows the meter before its own charge.
+
+Burst 2 is not counted. Bursts 3 to 6 cost 175.88 list dollars for
+seven steps, about 25 a step, so burst 2 spent about half a point, under the meter's resolution, so no
+reading can show its full jump. Its step to 51 came 70 to 77 seconds
+after its end. Other spend (1.32 points an hour) moves the counter too,
+so the step may be the counter crossing the point on everyone's spend.
+It may also be a 71-second lag on that occasion. The readings cannot
+tell the two apart. Had it counted, the calibration would be 93 seconds
+(77.4 plus 15).
+
+Burst 1 (about 0.07 points) moved nothing in the three minutes before
+burst 2. The panel read 47 for one reading at a time five times between
+07:26 and 07:41, while the event read 48 to 50: the readers' known
+disagreement (above), not a lag. It did not happen during bursts 3 to 6.
+From 08:10:37 the panel stopped parsing, and from 08:15:22 the probe
+got no `rate_limit_event`. The 71 rows without a value are the expired
+login, and they are kept in the capture.
+
+Spend. The six bursts cost 189.28 list dollars. The meter rose from 50
+to 58 between the end of burst 1 and burst 6's settled reading, about
+eight points with the half point of background (1.32 an hour) over
+those 23 minutes.
+That is the brief's cap of about eight points in all, and burst 5
+(three points) was at the cap of about three points a burst.
+
+Result. The largest lag observed is 16.733 seconds (burst 3, to the
+return of its first full reading). Plus one probe interval (15 seconds)
+that is 31.733, rounded up to 32 seconds: the Claude week's
+`lag_seconds` in `tools/agents/config/meter_coverage.json`, with its
+`source` citing this section. The probe read only the Claude week:
+the event's `unifiedWindows` held only `seven_day`. The Claude session
+(five-hour) meter is a different window that was not measured, so it
+keeps the assumed hour (`admission_reservations.UNMEASURED_LAG_SECONDS`).
 
 ## Captures
 
@@ -203,3 +288,11 @@ spent.
 | `captures/f1103-derivation.txt` | F1103: the scripts that export the rows and derive the figures |
 | `captures/f1103-derived.txt` | F1103: their output: resolution, steps, turn costs, turn ends |
 | `captures/f1103-logs-unreadable.txt` | F1103: the turn logs, as this worker's sandbox shows them |
+| `captures/f1103-burst-probe.py.txt` | F1103: the 15-second probe of both readers |
+| `captures/f1103-burst-probe.tsv` | F1103: its raw readings, 07:25:52 to 08:51:48 UTC, untrimmed |
+| `captures/f1103-burst.py.txt` | F1103: the burst script |
+| `captures/f1103-burst1.jsonl` to `f1103-burst6.jsonl` | F1103: each burst's sessions: start, result time, own event, usage, cost |
+| `captures/f1103-burst-derive.py.txt` | F1103: the script that derives each burst's lag |
+| `captures/f1103-burst-derived.txt` | F1103: its output |
+| `captures/f1103-tracked-lag-red.log` | F1103: the tracked-lag test before the Claude week entry: fails |
+| `captures/f1103-tracked-lag-green.log` | F1103: the same with the entry: OK |

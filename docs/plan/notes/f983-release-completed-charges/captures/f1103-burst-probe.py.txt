@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""F1103 probe: read the Claude week about every 15 s until DEADLINE.
+
+Each round starts, in parallel, `tools/agents/claude_usage.py` (no model
+call) and a haiku `claude -p` whose stream carries a rate_limit_event.
+One TSV line per reading: start UTC, end UTC, source, percent, raw text.
+Agent-time only; never checked in as code (the log is).
+"""
+import datetime
+import json
+import re
+import subprocess
+import sys
+import threading
+import time
+
+LANE = "/home/russ/Sources/dircachefs/lanes/lane-176"
+LOG = sys.argv[1]
+DEADLINE = time.time() + float(sys.argv[2])
+INTERVAL = 15.0
+HAIKU = ["claude", "-p", "--model", "haiku", "--output-format",
+         "stream-json", "--verbose", "--tools", "", "--strict-mcp-config",
+         "--no-session-persistence", "--setting-sources", "",
+         "--system-prompt", "Reply with the word ok.", "ping"]
+USAGE = ["python3", "-I", LANE + "/tools/agents/claude_usage.py"]
+lock = threading.Lock()
+
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(
+        timespec="seconds").replace("+00:00", "Z")
+
+
+def write(start, source, pct, raw):
+    with lock, open(LOG, "a") as f:
+        f.write("\t".join([start, now(), source, pct,
+                           raw.replace("\t", " ").replace("\n", " | ")])
+                + "\n")
+
+
+def usage():
+    start = now()
+    try:
+        out = subprocess.run(USAGE, capture_output=True, text=True,
+                             timeout=90, cwd="/home/russ").stdout
+    except subprocess.TimeoutExpired:
+        write(start, "panel", "", "timeout")
+        return
+    lines = out.splitlines()
+    for i, line in enumerate(lines):
+        if re.search(r"Current\s*week\s*\(all\s*models\)", line):
+            for later in lines[i + 1:i + 3]:
+                m = re.search(r"(\d+(?:\.\d+)?)%\s*used", later)
+                if m:
+                    write(start, "panel", m.group(1), later.strip())
+                    return
+    write(start, "panel", "", "unparsed: " + out[-300:])
+
+
+def event():
+    start = now()
+    try:
+        out = subprocess.run(HAIKU, capture_output=True, text=True,
+                             timeout=90, cwd="/home/russ").stdout
+    except subprocess.TimeoutExpired:
+        write(start, "event", "", "timeout")
+        return
+    for line in out.splitlines():
+        try:
+            body = json.loads(line)
+        except ValueError:
+            continue
+        if body.get("type") == "rate_limit_event":
+            info = body.get("rate_limit_info", {})
+            week = info.get("unifiedWindows", {}).get("seven_day", {})
+            u = week.get("utilization")
+            write(start, "event", "" if u is None else repr(u * 100),
+                  json.dumps(info, sort_keys=True))
+            return
+    write(start, "event", "", "no rate_limit_event")
+
+
+while time.time() < DEADLINE:
+    t0 = time.time()
+    threads = [threading.Thread(target=f) for f in (usage, event)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    time.sleep(max(0.0, INTERVAL - (time.time() - t0)))

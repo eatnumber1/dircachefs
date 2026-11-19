@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""F1103: derive each burst's lag from the raw logs beside this file.
+
+Run from the repository root:
+  python3 -I docs/plan/notes/f983-release-completed-charges/captures/f1103-burst-derive.py.txt
+Its output is f1103-burst-derived.txt. For each burst: its start, its end
+(the last session's result event), its list cost, each session's own
+rate_limit_event utilization and, per reader (the haiku probe's event and
+the /usage panel): the last reading returned before the start, the value
+the meter settled at, any reading returned during the burst, and the first
+reading returned after the end that shows the settled value. The time from
+the end to that reading's return is an upper bound on the lag.
+"""
+import datetime
+import json
+
+CAPTURES = "docs/plan/notes/f983-release-completed-charges/captures/"
+# The value a burst settles at: the last reading started in this span after
+# its end (the next burst starts no sooner than 3 minutes after an end).
+SETTLE_FROM = datetime.timedelta(seconds=60)
+SETTLE_TO = datetime.timedelta(seconds=150)
+
+
+def at(text):
+    return datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+rows = []
+with open(CAPTURES + "f1103-burst-probe.tsv", encoding="utf-8") as stream:
+    for line in stream:
+        start, end, source, pct, _ = line.rstrip("\n").split("\t", 4)
+        if pct:
+            rows.append((at(start), at(end), source, round(float(pct))))
+
+for burst in range(1, 7):
+    with open(CAPTURES + "f1103-burst%d.jsonl" % burst,
+              encoding="utf-8") as stream:
+        sessions = [json.loads(line) for line in stream]
+    began = min(at(s["started"]) for s in sessions)
+    ended = max(at(s["result_at"]) for s in sessions)
+    cost = sum(s["total_cost_usd"] for s in sessions)
+    print("burst %d: %d sessions, start %s, end %s, %.2f USD list" % (
+        burst, len(sessions), began.isoformat(), ended.isoformat(), cost))
+    for s in sorted(sessions, key=lambda s: s["result_at"]):
+        print("  session %d result %s own event %s" % (
+            s["session"], s["result_at"], s["event_utilization"]))
+    for source in ("event", "panel"):
+        mine = [r for r in rows if r[2] == source]
+        before = [r for r in mine if r[1] < began]
+        settled_rows = [r for r in mine
+                        if ended + SETTLE_FROM <= r[0] <= ended + SETTLE_TO]
+        if not before or not settled_rows:
+            continue
+        base = before[-1][3]
+        settled = settled_rows[-1][3]
+        print("  %s: last reading returned before the start: %s -> %s, %d"
+              % (source, before[-1][0].time(), before[-1][1].time(), base))
+        print("  %s: settled value (last reading started %d to %d s after"
+              " the end): %d, a jump of %d" % (
+                  source, SETTLE_FROM.total_seconds(),
+                  SETTLE_TO.total_seconds(), settled, settled - base))
+        during = [r for r in mine if r[1] >= began and r[1] < ended]
+        for r in during:
+            print("  %s: reading returned during the burst: %s -> %s, %d"
+                  % (source, r[0].time(), r[1].time(), r[3]))
+        full = [r for r in mine if r[1] >= ended and r[3] >= settled]
+        if settled > base and full:
+            first = full[0]
+            print("  %s: first reading returned after the end showing the"
+                  " full jump: %s -> %s, %d; lag <= %.3f s (end to its"
+                  " return)" % (source, first[0].time(), first[1].time(),
+                                first[3],
+                                (first[1] - ended).total_seconds()))

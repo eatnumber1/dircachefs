@@ -1,0 +1,81 @@
+burst 1: 2 sessions, start 2026-11-19T07:47:01.078000+00:00, end 2026-11-19T07:47:04.556000+00:00, 1.67 USD list
+  session 1 result 2026-11-19T07:47:04.325Z own event 0.5
+  session 0 result 2026-11-19T07:47:04.556Z own event 0.5
+  event: last reading returned before the start: 07:46:52 -> 07:46:56, 50
+  event: settled value (last reading started 60 to 150 s after the end): 50, a jump of 0
+  panel: last reading returned before the start: 07:46:52 -> 07:46:57, 50
+  panel: settled value (last reading started 60 to 150 s after the end): 50, a jump of 0
+burst 2: 2 sessions, start 2026-11-19T07:50:48.929000+00:00, end 2026-11-19T07:50:56.624000+00:00, 11.73 USD list
+  session 0 result 2026-11-19T07:50:56.389Z own event 0.5
+  session 1 result 2026-11-19T07:50:56.624Z own event 0.5
+  event: last reading returned before the start: 07:50:37 -> 07:50:41, 50
+  event: settled value (last reading started 60 to 150 s after the end): 51, a jump of 1
+  event: reading returned during the burst: 07:50:52 -> 07:50:56, 50
+  event: first reading returned after the end showing the full jump: 07:52:07 -> 07:52:14, 51; lag <= 77.376 s (end to its return)
+  panel: last reading returned before the start: 07:50:37 -> 07:50:42, 50
+  panel: settled value (last reading started 60 to 150 s after the end): 51, a jump of 1
+  panel: first reading returned after the end showing the full jump: 07:52:07 -> 07:52:17, 51; lag <= 80.376 s (end to its return)
+burst 3: 4 sessions, start 2026-11-19T07:55:12.894000+00:00, end 2026-11-19T07:55:24.267000+00:00, 23.45 USD list
+  session 1 result 2026-11-19T07:55:20.894Z own event 0.51
+  session 3 result 2026-11-19T07:55:21.214Z own event 0.51
+  session 0 result 2026-11-19T07:55:21.425Z own event 0.51
+  session 2 result 2026-11-19T07:55:24.267Z own event 0.51
+  event: last reading returned before the start: 07:55:07 -> 07:55:10, 51
+  event: settled value (last reading started 60 to 150 s after the end): 52, a jump of 1
+  event: first reading returned after the end showing the full jump: 07:55:37 -> 07:55:41, 52; lag <= 16.733 s (end to its return)
+  panel: last reading returned before the start: 07:55:07 -> 07:55:11, 51
+  panel: settled value (last reading started 60 to 150 s after the end): 52, a jump of 1
+  panel: first reading returned after the end showing the full jump: 07:55:37 -> 07:55:43, 52; lag <= 18.733 s (end to its return)
+burst 4: 6 sessions, start 2026-11-19T07:59:53.586000+00:00, end 2026-11-19T08:00:05.244000+00:00, 35.18 USD list
+  session 0 result 2026-11-19T08:00:03.882Z own event 0.52
+  session 2 result 2026-11-19T08:00:04.203Z own event 0.52
+  session 4 result 2026-11-19T08:00:04.233Z own event 0.52
+  session 5 result 2026-11-19T08:00:04.339Z own event 0.52
+  session 3 result 2026-11-19T08:00:04.561Z own event 0.52
+  session 1 result 2026-11-19T08:00:05.244Z own event 0.52
+  event: last reading returned before the start: 07:59:37 -> 07:59:41, 52
+  event: settled value (last reading started 60 to 150 s after the end): 53, a jump of 1
+  event: reading returned during the burst: 07:59:52 -> 07:59:58, 52
+  event: first reading returned after the end showing the full jump: 08:00:07 -> 08:00:11, 53; lag <= 5.756 s (end to its return)
+  panel: last reading returned before the start: 07:59:37 -> 07:59:41, 52
+  panel: settled value (last reading started 60 to 150 s after the end): 53, a jump of 1
+  panel: reading returned during the burst: 07:59:52 -> 08:00:00, 52
+  panel: first reading returned after the end showing the full jump: 08:00:07 -> 08:00:11, 53; lag <= 5.756 s (end to its return)
+burst 5: 12 sessions, start 2026-11-19T08:03:52.106000+00:00, end 2026-11-19T08:04:06.540000+00:00, 70.35 USD list
+  session 9 result 2026-11-19T08:04:02.764Z own event 0.53
+  session 6 result 2026-11-19T08:04:03.705Z own event 0.53
+  session 0 result 2026-11-19T08:04:03.961Z own event 0.53
+  session 8 result 2026-11-19T08:04:04.026Z own event 0.53
+  session 5 result 2026-11-19T08:04:04.669Z own event 0.53
+  session 2 result 2026-11-19T08:04:04.814Z own event 0.53
+  session 4 result 2026-11-19T08:04:05.319Z own event 0.53
+  session 10 result 2026-11-19T08:04:05.377Z own event 0.53
+  session 11 result 2026-11-19T08:04:05.423Z own event 0.53
+  session 7 result 2026-11-19T08:04:05.917Z own event 0.53
+  session 1 result 2026-11-19T08:04:05.931Z own event 0.53
+  session 3 result 2026-11-19T08:04:06.540Z own event 0.53
+  event: last reading returned before the start: 08:03:37 -> 08:03:41, 53
+  event: settled value (last reading started 60 to 150 s after the end): 56, a jump of 3
+  event: reading returned during the burst: 08:03:52 -> 08:04:00, 53
+  event: first reading returned after the end showing the full jump: 08:04:07 -> 08:04:12, 56; lag <= 5.460 s (end to its return)
+  panel: last reading returned before the start: 08:03:37 -> 08:03:42, 53
+  panel: settled value (last reading started 60 to 150 s after the end): 56, a jump of 3
+  panel: reading returned during the burst: 08:03:52 -> 08:04:04, 54
+  panel: first reading returned after the end showing the full jump: 08:04:07 -> 08:04:13, 56; lag <= 6.460 s (end to its return)
+burst 6: 8 sessions, start 2026-11-19T08:07:47.850000+00:00, end 2026-11-19T08:08:08.432000+00:00, 46.90 USD list
+  session 6 result 2026-11-19T08:08:00.301Z own event 0.56
+  session 3 result 2026-11-19T08:08:01.745Z own event 0.56
+  session 5 result 2026-11-19T08:08:01.957Z own event 0.56
+  session 2 result 2026-11-19T08:08:04.017Z own event 0.56
+  session 0 result 2026-11-19T08:08:05.708Z own event 0.57
+  session 7 result 2026-11-19T08:08:06.078Z own event 0.57
+  session 1 result 2026-11-19T08:08:06.633Z own event 0.57
+  session 4 result 2026-11-19T08:08:08.432Z own event 0.57
+  event: last reading returned before the start: 08:07:37 -> 08:07:41, 56
+  event: settled value (last reading started 60 to 150 s after the end): 58, a jump of 2
+  event: reading returned during the burst: 08:07:52 -> 08:08:04, 57
+  event: first reading returned after the end showing the full jump: 08:08:07 -> 08:08:14, 58; lag <= 5.568 s (end to its return)
+  panel: last reading returned before the start: 08:07:37 -> 08:07:43, 56
+  panel: settled value (last reading started 60 to 150 s after the end): 58, a jump of 2
+  panel: reading returned during the burst: 08:07:52 -> 08:08:06, 57
+  panel: first reading returned after the end showing the full jump: 08:08:07 -> 08:08:14, 58; lag <= 5.568 s (end to its return)
