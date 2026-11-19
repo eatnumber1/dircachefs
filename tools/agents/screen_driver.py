@@ -1488,8 +1488,8 @@ def parse_args(argv, environ, cwd=None):
     if not os.path.isabs(home) or os.path.realpath(home) == os.sep:
         parser.error("HOME must be an absolute nonroot directory")
     # lane_sandbox.cc:BuildBwrapArgv hides HOME and /tmp, not the rest of
-    # the host root; /tmp is refused too, since a run with no lane sandbox
-    # shows it (F819).
+    # the host root, so a tree must lie below HOME (F819); the check asks
+    # only for HOME, not for /tmp.
     # Resolve links as the sandbox does before checking the directory boundary.
     home = os.path.realpath(home)
     if not trees.startswith(home + os.sep):

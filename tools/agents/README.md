@@ -6328,9 +6328,10 @@ directory `TREES/TAG-UNIT-XXXXXXXX`. `--trees` defaults to
 `~/.cache/dcfs/screen-trees`. It must lie strictly below HOME and outside
 `RUNS`, also through a link; HOME must be absolute and not resolve to `/`.
 `screen_driver_test.py:ArgsTest` pins these argument refusals (F819). Outside
-HOME and `/tmp` the sandbox's host-root bind shows every tree; `/tmp` is
-refused too, because a run with no lane sandbox shows it. Inside `RUNS`, one
-directory up from a tree would hold its twin's answer. The lane sandbox
+HOME and `/tmp` the sandbox's host-root bind shows every tree, so a tree outside
+HOME is refused; the sandbox also hides `/tmp`, but the check asks only for
+HOME. Inside `RUNS`, one directory up from a tree would hold its twin's
+answer. The lane sandbox
 (`lane_sandbox.cc:BuildBwrapArgv`) mounts an empty tmpfs over HOME and `/tmp`
 and binds only the lane, the run's output and its listed HOME directories,
 so a worker in it does not see the default TREES at all. Keep custom TREES
