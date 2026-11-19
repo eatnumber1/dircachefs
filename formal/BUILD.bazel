@@ -667,6 +667,21 @@ tlc_test(
     srcs = DCFS_MODULES,
 )
 
+# F818, a handle's offsets across READDIR calls (readdir_handles.tla;
+# README.md, "A handle's offsets across calls"): phase 22's two handle
+# kinds. The known bug: a handle that changes offset space between calls
+# replies an unchanged name twice. Not yet run (the Bazel hold of
+# 2026-11-19).
+tlc_test(
+    name = "known_bug_readdir_handles_converts_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/readdir_handles_converts.cfg",
+    expect_violation = "Invariant EachUnchangedOnce is violated",
+    spec = "readdir_handles.tla",
+)
+
 # rename_fail_liveness_test: RenameReplies with creates, so that a rename's
 # renameat2 can fail with EEXIST (the mutation run, P6-S1): 121,215
 # distinct states, 44 s alone (2026-11-01).
