@@ -14,14 +14,13 @@ Linux-syscall-note; every other GPL and AGPL id is forbidden in a link input.
 The ledger (tools/licenses_violations.txt) is the exception russ ruled on
 2026-11-18: GPL and LGPL code linked statically into a shipped binary is a
 violation that is listed, not failed; an unlisted one fails and a listed one
-that no longer occurs fails (violations, parse_ledger, compare_ledger).
-The shipped binaries are the
-cc_binary rules that are not testonly, found by a walk of the BUILD files
-(find_shipped_binaries); //tools:gpl_link_test checks them against the
-SHIPPED_BINARIES list of tools/BUILD.bazel. glibc (LGPL-2.1-or-later), the
-LLVM runtime (Apache-2.0 WITH LLVM-exception) and the Linux UAPI headers are
-sysroot and toolchain inputs with no Bazel label, so they are outside the
-label walk; docs/licenses.md inventories them.
+that no longer occurs fails (violations, parse_ledger, compare_ledger). The
+shipped binaries are the cc_binary rules that are not testonly, found by a
+walk of the BUILD files (find_shipped_binaries); //tools:gpl_link_test checks
+them against the SHIPPED_BINARIES list of tools/BUILD.bazel. glibc
+(LGPL-2.1-or-later), the LLVM runtime (Apache-2.0 WITH LLVM-exception) and the
+Linux UAPI headers are sysroot and toolchain inputs with no Bazel label, so
+they are outside the label walk; docs/licenses.md inventories them.
 """
 
 import json
@@ -32,7 +31,6 @@ import re
 # is the kernel UAPI headers (docs/licenses.md): the only GPL id that
 # needs no ledger row, because the syscall note is what makes including
 # them fine.
-# blessing is public domain, as docs/licenses.md reads SQLite.
 # LGPL-2.0-only is libfuse's test/test_signals.c, whose header grants "GNU
 # LGPLv2" (docs/licenses.md): linkable like the rest of the LGPL set.
 ALLOWED = frozenset((
@@ -42,6 +40,7 @@ ALLOWED = frozenset((
     "Apache-2.0 WITH LLVM-exception",
     "ISC",
     "zlib",
+    # blessing is public domain, as docs/licenses.md reads SQLite.
     "blessing",
     "LGPL-2.0-only",
     "LGPL-2.1-only",
