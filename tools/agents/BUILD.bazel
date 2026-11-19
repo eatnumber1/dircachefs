@@ -1165,6 +1165,9 @@ py_test(
     name = "bazel_gate_test",
     size = "small",
     timeout = "short",
+    # About 100 tests start subprocesses: 73 s in one process on the host
+    # (F1109). The test honours TEST_TOTAL_SHARDS (load_tests).
+    shard_count = 4,
     srcs = ["bazel_gate_test.py"],
     # //formal:trace_gate_test runs this test with the gate's trace on.
     visibility = ["//formal:__pkg__"],
