@@ -133,7 +133,7 @@ the whole guide on one page.
   syncfs point."). [style 1.9](/docs/rules/style/sync-point-terms.md)
 - Bazel files follow buildifier's BUILD style; everything goes through Bazel;
   third-party code is fetched and pinned by Bazel (test-only code may be checked
-  in, still pinned: docs/rules/licenses/test-only-code.md).
+  in, still pinned: [test-only code](/docs/rules/licenses/test-only-code.md)).
   [style 3](/docs/rules/style/bazel-style.md),
   [style 3](/docs/rules/style/everything-through-bazel.md),
   [style 3](/docs/rules/style/third-party-by-bazel.md)
