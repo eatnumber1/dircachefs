@@ -9,7 +9,7 @@ order: 30
 layout: block
 title: The main checkout is never dirty
 index: process
-index_order: 96
+index_order: 94
 index_text: Even when russ allows a direct commit to main, the work is done on a branch in the coordinator's own lane and brought into main by one merge in the main checkout, which is never left dirty (russ, 2026-11-18: "they have my permission to skip all our normal tooling and commit directly to main"; the form is Main's, message 704).
 ---
 
