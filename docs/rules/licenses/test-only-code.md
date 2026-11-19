@@ -56,6 +56,6 @@ licence to `tools/licenses_allowed.txt`, a GPL or LGPL one only with role
 test-only; but it skips the unmodified copies of `tools/carried_copies.txt`,
 which is what a checked-in pin is, and the manifest requires a row only for C
 and C++ sources (`CARRIED_INVENTORIED`). So review checks that a checked-in
-file's licence allows distribution, that it has its `decl` entry, and that it
-is used only by tests (row F1140). Test-only code links into no shipped
-binary, so the rule adds nothing to the static-linking ledger.
+file's licence allows distribution and that it has its `decl` entry, until row
+F1140 checks both, and that it is used only by tests. Test-only code links
+into no shipped binary, so the rule adds nothing to the static-linking ledger.
