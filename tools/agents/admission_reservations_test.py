@@ -81,6 +81,28 @@ class ReservationTest(unittest.TestCase):
         self.assertEqual(set(self.report()["reservations"]), {"exempt"})
         self.assertEqual(self.report()["accounted_points"], {"one": 94})
 
+    def test_a_report_leaves_the_ledger_byte_for_byte_unchanged(self):
+        # A report reconciles in memory. Before the reset its
+        # reconcile would stamp the held event's `seen`; after it, it
+        # would drop the expired charge. Neither reaches the file.
+        self.assertEqual(self.check("held")[0], 0)
+        with open(self.ledger, "rb") as stream:
+            before = stream.read()
+        held = self.report(NOW + datetime.timedelta(minutes=1))
+        self.assertEqual(set(held["reservations"]), {"held"})
+        expired = self.report(RESET)
+        self.assertEqual(expired["reservations"], {})
+        with open(self.ledger, "rb") as stream:
+            self.assertEqual(stream.read(), before)
+
+    def test_a_report_without_a_ledger_creates_none(self):
+        # The listing, not only the ledger: a report must not create the
+        # lock file (reservations.json.lock) either.
+        before = sorted(os.listdir(self.root))
+        self.assertEqual(self.report()["reservations"], {})
+        self.assertFalse(os.path.exists(self.ledger))
+        self.assertEqual(sorted(os.listdir(self.root)), before)
+
     def preferred(self, points=2, **extra):
         return dict({"id": "preferred", "pool": "one", "priority": 1,
                      "cost_bound_points": points, "service_seconds": 1,
