@@ -143,7 +143,7 @@ use it as design guidance rather than firm rules."
   the file that defines it (the files cited below) finds, outside kernel build
   trees such as `linux-headers-*`, no header that defines the value. The search
   is by file name, not kernel path, because a package may ship a kernel header
-  under its own path, as xfslibs-dev ships `fs/xfs/libxfs/xfs_fs.h` as
+  under its own path, as xfslibs-dev ships the kernel's libxfs `xfs_fs.h` as
   `xfs/xfs_fs.h`. Such are the `FILEID_*` handle types,
   `include/linux/exportfs.h:26` (Linux v6.18, the release tag itself and the
   nearest release readable on this machine to the pinned 6.18.59; every kernel
