@@ -5475,6 +5475,59 @@ tlc_test(
     ]
 ]
 
+# merge_queue.tla: a merge queue that tests queued branches together (F1080,
+# README-merge_queue.md). A batch is tested on main as one tree and lands by a
+# fast-forward to exactly that tree; a failing batch is split; a move of main
+# under a test sends its batch to be tested again. The two configurations
+# check safety and liveness; each known bug fails its property against the
+# control MC_merge_queue.cfg (same constants); the witnesses show a batch, a
+# retest and a split each end in a land.
+[
+    tlc_test(
+        name = "merge_queue%s_test" % suffix,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_merge_queue%s.cfg" % suffix,
+        spec = "MCmerge_queue.tla",
+        srcs = ["merge_queue.tla"],
+    )
+    for suffix in ["", "_two_bad"]
+]
+
+[
+    tlc_test(
+        name = "known_bug_merge_queue_%s_test" % name,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/merge_queue_%s.cfg" % name,
+        expect_violation = violation,
+        spec = "MCmerge_queue.tla",
+        srcs = ["merge_queue.tla"],
+    )
+    for name, violation in [
+        ("no_retest", "Invariant LandsTested is violated"),
+        ("stale_pass", "Invariant NoStaleApply is violated"),
+        ("eject_batch", "Temporal properties were violated"),
+        ("no_split", "Temporal properties were violated"),
+    ]
+]
+
+[
+    tlc_test(
+        name = "merge_queue_reach_%s_test" % name,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_merge_queue_reach_%s.cfg" % name,
+        expect_violation = "Invariant Reach%sLand is violated" % name.capitalize(),
+        spec = "MCmerge_queue.tla",
+        srcs = ["merge_queue.tla"],
+    )
+    for name in ["batch", "retest", "split"]
+]
+
 # The inbox of a persistent foreman coordinator (formal/README-foreman-
 # inbox.md): a send names its message from a counter under a sequence lock,
 # links it into the recipient's inbox and tries the session lock without
