@@ -10,12 +10,12 @@ layout: bullet
 title: Screen prompt changes
 index: process
 index_order: 701
-index_text: When a change to a screen prompt looks likely to raise recall, a screen owner may make it without approval if it is non-semantic, and may propose it otherwise (russ, 2026-11-18, on the style screen's prompt: "if it looks like changing the prompt will improve recall, they should feel free to propose it, or make non-semantic changes ... without my approval"); that it covers every screen's prompts, and that a proposal goes through Main for russ's approval, is Main's reading.
+index_text: When a change to a screen prompt looks likely to raise recall, a screen owner may make it without approval if it is non-semantic, and may propose it if it alters what is asked (russ, 2026-11-18, on the style screen's prompt: "if it looks like changing the prompt will improve recall, they should feel free to propose it, or make non-semantic changes ... without my approval"); that it covers every screen's prompts, and that a proposal goes through Main for russ's approval, is Main's reading.
 ---
 
 **The style screen's prompt, when a change looks likely to raise recall:
-a non-semantic change the screen owner may make; any change may be
-proposed** (russ, 2026-11-18,
+a non-semantic change the screen owner may make; a change that alters
+what is asked may be proposed** (russ, 2026-11-18,
 relayed by Main to Knuth, on the style screen's prompt after reviewers
 filed rule breaks as remarks: "in the future if it looks like changing the
 prompt will improve recall, they should feel free to propose it, or make

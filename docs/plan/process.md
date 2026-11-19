@@ -2203,8 +2203,8 @@ its observability merged.
   that budget the same way, and a new coordinator or a model upgrade is weighed
   against it before Main proposes it.
 - **The style screen's prompt, when a change looks likely to raise recall:
-  a non-semantic change the screen owner may make; any change may be
-  proposed** (russ, 2026-11-18,
+  a non-semantic change the screen owner may make; a change that alters
+  what is asked may be proposed** (russ, 2026-11-18,
   relayed by Main to Knuth, on the style screen's prompt after reviewers
   filed rule breaks as remarks: "in the future if it looks like changing the
   prompt will improve recall, they should feel free to propose it, or make
