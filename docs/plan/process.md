@@ -1086,10 +1086,11 @@ orchestrator) a reminder to apply chesterton's fence." The form above is Main's
 
 It holds for authors as well as for the orchestrator (Main's reading, row
 F1075). A permission denial still stops the work
-([stop on denial](/docs/rules/process/stop-on-denial.md)); the trace is what
-the report says about it, and what any proposal to change the restriction
-starts from. A restriction found to be wrong is changed at its home, the rule
-file, through review, never by a route around it.
+([stop on denial](/docs/rules/process/stop-on-denial.md)); a report that
+proposes to change the restriction carries the trace, and the proposal starts
+from it. A restriction found to be wrong is changed at its home (its rule
+file, or the mechanism's own configuration where no rule file governs it)
+through review, never by a route around it.
 
 Why: on 2026-11-18 Main explained a permission block as Claude Code's
 working-directory boundary and proposed widening permissions. The block was

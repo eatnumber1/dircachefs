@@ -149,9 +149,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/stop-on-denial.md)
 - Before proposing to remove, widen or change a restriction, find the mechanism
   that enforces it, the rule file it enforces and that rule's reasoning, and say
-  so first; a refusal's source is traced, never assumed from its wording, and
-  what cannot be traced is named "not traced" (russ, 2026-11-18: "a reminder to
-  apply chesterton's fence"). [process](/docs/rules/process/chesterton-fence.md)
+  what was found in the proposal; a refusal's source is traced, never assumed
+  from its wording, and what cannot be traced is named "not traced" (russ,
+  2026-11-18: "a reminder to apply chesterton's fence"; the form is Main's, row
+  F1075). [process](/docs/rules/process/chesterton-fence.md)
 - Never push, open pull requests, publish or send anything outside the
   repository (russ, 2026-10-05); confirm destructive actions first.
   [process](/docs/rules/process/never-push.md),
