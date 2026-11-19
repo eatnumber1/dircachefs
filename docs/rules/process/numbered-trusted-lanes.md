@@ -10,7 +10,7 @@ layout: block
 title: Numbered, trusted lanes
 index: foreman
 index_order: 15
-index_text: Lanes are persistent warm caches, with no ephemeral checkout for a step or run (russ, 2026-10-31); in Main's reading (2026-11-06) they are the numbered lanes russ has trusted, 1 to 200 as of 2026-11-18 (russ, 2026-11-18: "I created lanes 35-200"; that his making them is his trust is Main's reading, message 693).
+index_text: Lanes are persistent warm caches, with no ephemeral checkout for a step or run (russ, 2026-10-31); in Main's reading (2026-11-06) they are the numbered lanes russ has trusted, 1 to 200 as of 2026-11-18 (russ, 2026-11-18: "I created lanes 35-200"; that making them is trust in person is Main's reading, row F1105).
 ---
 
 **Lanes are persistent warm caches, and no agent works in an ephemeral
@@ -29,8 +29,8 @@ approved). No count per foreman bounds them: russ ended the cap that
 the lanes now.
 
 The trusted lanes are 1 to 200 as of 2026-11-18 (russ, 2026-11-18: "I created
-lanes 35-200"; that his making them is his trust in person is Main's reading,
-message 693). russ made lanes 35 to 200 with `~/bin/dcfs-new-lane`, a script
+lanes 35-200"; that making them is trust in person is Main's reading, row
+F1105). russ made lanes 35 to 200 with `~/bin/dcfs-new-lane`, a script
 only russ runs, which clones each lane from the main checkout and sets its
 trust; it refuses inside a Claude Code session. Before that, russ trusted lanes
 27 to 34 (russ, 2026-11-18, asked by Main "Did you trust lanes 27 to 34?":
@@ -48,10 +48,10 @@ to the rules foreman that day; row F1105 records the result). `lane-19` is the
 one ruled exception to the clones (Main's ruling in the same message, row
 F1105): it is a git worktree of the main checkout, not a clone, so it shares
 the main checkout's refs and a git mistake there can move `main`. Main gave no
-reason with the ruling (not traced). A new lane waits until russ has
-trusted it in person; nothing an agent runs automates that trust
-(`no-trust-gate-bypass.md`). Which coordinator holds a lane is its claim
-([lane claims](/docs/rules/process/lane-claims.md)).
+reason with the ruling, and this file does not record one. A new lane waits
+until russ has trusted it in person; nothing an agent runs automates that
+trust (`no-trust-gate-bypass.md`). Which coordinator holds a lane is its
+claim ([lane claims](/docs/rules/process/lane-claims.md)).
 
 Why: foremen had made a fresh worktree per step, each with a cold Bazel output
 base, which gave cold builds and three inode emergencies (Main's account,
