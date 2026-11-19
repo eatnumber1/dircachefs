@@ -23,18 +23,29 @@ Cells are match / partial / miss; a dash is no parsable answer.
 
 - M3.1 Flash, run 1: review 15/4/0 with 4 dashes (t1a 5/1/0 and 3
   dashes, t1b 10/3/0 and 1); mechanical 8/4/2. Both FAIL.
-- M3.1 Flash, the six failed review prompts re-run once: review 17/5/0
-  with 1 dash (FAIL); mechanical, re-run adjusted, 9/4/1 (PASS: 13 of 14
-  matched or partial, only miss `t2-d` 09, not a decoy;
-  `model-trial-2026-10-21/captures/t2-d-rescore.txt`).
+- M3.1 Flash, the six failed prompts (the four review dashes and `t2-d`
+  06 and 09) re-run once: review 17/5/0 with 1 dash (FAIL); mechanical
+  9/4/1 (PASS: 13 of 14 matched or partial, only miss `t2-d` 09, not a
+  decoy; `model-trial-2026-10-21/captures/t2-d-rescore.txt`). The
+  `-retry` answer directories hold run 1's answers with those six
+  replaced, so this is run 1 with its failures asked once more, not an
+  independent run; the `t2-d` 02 re-adjudication does not touch it
+  (`model-trial-2026-10-21/decomposed-screens-2026-10-24.md`,
+  "Re-adjudication, 2026-11-16").
 - M3.1 Flash, t2 run 2 and run 3: mechanical 6/4/4 and 7/4/3. FAIL.
-- M3: review 11/10/2 (t1a 5/4/0, t1b 6/6/2); mechanical 7/4/3. Both FAIL.
+- M3: review 11/10/2 (t1a 5/4/0, t1b 6/6/2); mechanical 7/4/3, decoys 12
+  to 14 changed (`model-trial-2026-10-21/runs/dec-2026-11-04/scores.txt`).
+  Both FAIL.
 
 Bars: review needs 21 matches of 23, at most one miss and no decoy answered
 yes; mechanical needs 12 of 14 matched or partly matched, no decoy changed and
 at most one miss. Neither model passes the review bar, and M3 fails the
-mechanical bar. For Flash, one of four mechanical runs passes (the re-run,
-9/4/1); runs 1-3 fail with 8/4/2, 6/4/4 and 7/4/3 (2, 4 and 3 misses).
+mechanical bar. On the `minimax-coding-plan` route, Flash's run 1 with its
+two t2 misses re-run once passes, 9/4/1; run 1 as run and runs 2 and 3
+fail (8/4/2, 6/4/4, 7/4/3). The direct-API probe
+(`minimax-direct_MiniMax-M3.1-Flash`) is outside this note; its score is in
+the table of `decomposed-screens-2026-10-24.md`, "Re-adjudication,
+2026-11-16".
 
 What the failures are:
 
@@ -98,11 +109,12 @@ week.
 
 ## Verdict for the chains
 
-No entry is added and no seat changes: Flash's review screen fails and three
-of its four mechanical runs fail (only the re-run passes), and M3 fails both
-screens. Flash is the closer of the
-two on review (no wrong verdict in 23 prompts) but fails on format and the
-leaked tool tokens; M3 gives wrong verdicts on decoys. The deciding seat stays
-open for a re-screen with the diff supplied as a file. The t5-d implementer
-prompts are unscored: their check scripts are in the mode-000
-`~/.local/state/dcfs-trial-keys/` and no readable copy exists.
+No entry is added and no seat changes: Flash's review screen fails; on the
+mechanical screen, run 1 with its two t2 misses re-run once passes, 9/4/1,
+while run 1 as run and runs 2 and 3 fail (8/4/2, 6/4/4, 7/4/3); and M3
+fails both screens. Flash is the closer of the two on review (no wrong
+verdict in 23 prompts) but fails on format and the leaked tool tokens; M3
+gives wrong verdicts on decoys. The deciding seat stays open for a re-screen
+with the diff supplied as a file. The t5-d implementer prompts are unscored:
+their check scripts are in the mode-000 `~/.local/state/dcfs-trial-keys/` and
+no readable copy exists.
