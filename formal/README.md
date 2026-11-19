@@ -727,6 +727,30 @@ every request's step, as `HungSpec` takes for an interrupted stream)
 assumes the daemon serves its requests' stretches fairly; in the code
 that is the database writer, which phase 3 and the populations share.
 
+### A handle's offsets across calls (F818)
+
+`dcfs.tla`'s readdir is one reply. A listing of several `READDIR` calls
+on one handle is `readdir_handles.tla`, a module of its own: one handle on
+D at a time, mutations of D's names, and populations of D between its
+calls. It holds phase 22's two handle kinds
+([22-cancellation.md](../docs/plan/phases/22-cancellation.md), items 1
+and 6), the kind fixed at the handle's call from offset 0: a handle whose
+call found D listable is a cache handle and continues in rowid order from
+the cache as it is at each call (a population between two calls leaves
+the names a mutation is in flight on unknown, and unknown rows are not
+replied); any other is a stream handle and continues in the backing's
+cookie order from the backing as it is (`getdents64` from its own
+`d_off`). Neither holds a listing, so memory stays bounded. A name is a
+number and its own cookie; rowids come from a counter; a population is
+one step (its per-name guard is the merge's, checked by the `MC_merge*`
+cells); there is no `rewinddir` or `seekdir`.
+
+| Configuration | Test (tier) | Checks | States | Time |
+|---|---|---|---|---|
+| `MC_readdir_handles.cfg` | `readdir_handles_test` (small) | 3 names, 2 mutations, 2 handles one after another; `EachUnchangedOnce` (a name no mutation touched since the handle's call from offset 0 is replied at most once, and by EOF exactly once if present, never if absent), `HandleKeepsSpace`, `CacheNeverWrong` | not yet run (the Bazel hold of 2026-11-19) | |
+| `MC_readdir_handles_reach.cfg` | `readdir_handles_reach_test` (small) | the reach witness: a population changes the cache between two calls of a cache handle (`PopulateBetweenCacheCallsUnreached`, expected violated) | not yet run | |
+| `known_bugs/readdir_handles_converts.cfg` | `known_bug_readdir_handles_converts_test` (small) | `Bug = "converts"`: each call picks its space anew (the cache's if D is listable then, else the backing's) and reads the handle's offset in it; expected: `EachUnchangedOnce` fails (a stream handle replies a name, a population records D with new rowids, and the next call reads the cookie as a rowid and replies the name again) | not yet run | |
+
 ### The backing filesystem's crash consistency
 
 Step 12.8 (Ferrite: Bornholt et al., "Specifying and checking file system

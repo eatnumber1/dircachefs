@@ -682,6 +682,28 @@ tlc_test(
     spec = "readdir_handles.tla",
 )
 
+# The control: EachUnchangedOnce, HandleKeepsSpace and CacheNeverWrong.
+tlc_test(
+    name = "readdir_handles_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_readdir_handles.cfg",
+    spec = "readdir_handles.tla",
+)
+
+# The reach witness: a population changes the cache between two calls of
+# a cache handle.
+tlc_test(
+    name = "readdir_handles_reach_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_readdir_handles_reach.cfg",
+    expect_violation = "Action property PopulateBetweenCacheCallsUnreached is violated",
+    spec = "readdir_handles.tla",
+)
+
 # rename_fail_liveness_test: RenameReplies with creates, so that a rename's
 # renameat2 can fail with EEXIST (the mutation run, P6-S1): 121,215
 # distinct states, 44 s alone (2026-11-01).
