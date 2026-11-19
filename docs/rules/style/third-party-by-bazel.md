@@ -22,3 +22,5 @@ Third-party code is fetched by Bazel: the Bazel Central Registry
 The exception is Alpine's packages (Phase 24), which have no sha256 and no
 Pin section: they are pinned to a stable release branch and verified by
 Alpine's signatures, and `third_party/alpine/README.md` says how.
+Third-party test-only code may instead be checked in, still pinned
+([test-only code](/docs/rules/licenses/test-only-code.md)).
