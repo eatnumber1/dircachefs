@@ -2217,9 +2217,16 @@ its observability merged.
     proposes, through Main, for russ's approval, with the reason it looks
     likely to raise recall; it lands once he approves.
 
-  Recommended (Main's addition, 2026-11-18, not in russ's words; guidance
-  until russ approves it): keep the old prompt beside a new version rather
-  than editing it in place, and record in each run the version it ran on.
+  How to keep the versions apart is
+  [screen prompt versions](/docs/rules/process/prompt-versions.md)
+  (guidance).
+- **A changed screen prompt is a new version beside the old** (Main,
+  2026-11-18, Main's own addition to
+  [screen prompt changes](/docs/rules/process/prompt-changes.md); russ gave
+  no words on it, so it is guidance until he approves it): keep the old
+  prompt beside the new version rather than editing it in place, and record
+  in each run the version it ran on, so a change's effect on recall can be
+  told apart from the model's.
 - Recommended, not a rule (russ, 2026-10-18: "The fresh-agent rule can get
   adopted as a soft recommendation, not a rule. You should be allowed to make
   judgement calls on a case-by-case basis."): prefer a fresh agent with a full

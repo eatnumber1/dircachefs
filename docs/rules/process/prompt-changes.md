@@ -28,6 +28,6 @@ approval."). Main's reading, not russ's words:
   proposes, through Main, for russ's approval, with the reason it looks
   likely to raise recall; it lands once he approves.
 
-Recommended (Main's addition, 2026-11-18, not in russ's words; guidance
-until russ approves it): keep the old prompt beside a new version rather
-than editing it in place, and record in each run the version it ran on.
+How to keep the versions apart is
+[screen prompt versions](/docs/rules/process/prompt-versions.md)
+(guidance).
