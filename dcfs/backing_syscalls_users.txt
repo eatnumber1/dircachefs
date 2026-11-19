@@ -80,6 +80,9 @@
 //dcfs:dir_cache_fs_fault_sites_test_bin
 //dcfs:dir_cache_fs_interrupt_sweep_test_bin
 //test/qemu:fault_disk
+//test/qemu:fault_lookup_test_btrfs_bin
+//test/qemu:fault_lookup_test_ext4_bin
+//test/qemu:fault_lookup_test_xfs_bin
 //test/qemu:flight_pages_test_bin
 //test/qemu:flight_probe_test_bin
 //test/qemu:flight_reader_test_bin
