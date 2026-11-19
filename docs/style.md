@@ -140,23 +140,27 @@ use it as design guidance rather than firm rules."
   its UAPI (in no header under `include/uapi/` of the tested kernel or a later
   one) and that no userspace library's -dev package of Debian trixie, the
   sysroot's suite, ships: a search of trixie's Contents index for the path, in
-  the kernel tree, of the file that defines it (`include/linux/exportfs.h`,
-  `fs/btrfs/export.h`, `fs/btrfs/export.c`, `fs/xfs/xfs_export.h`) finds it, if
-  at all, only in kernel build trees such as `linux-headers-*`, which do not
-  count. Such are the `FILEID_*` handle types and the `i32` layout of
-  `struct fid` in `include/linux/exportfs.h`; btrfs's `BTRFS_FID_SIZE_*`
-  (`fs/btrfs/export.c`) and its packed `struct btrfs_fid` (`fs/btrfs/export.h`);
-  and xfs's `XFS_FILEID_TYPE_64FLAG` and packed `struct xfs_fid64`
-  (`fs/xfs/xfs_export.h`), the layouts of the handles `name_to_handle_at(2)`
-  returns. A value a trixie -dev package ships is no such value: the xfs
-  bulkstat definitions (`XFS_IOC_FSBULKSTAT_SINGLE`, `struct xfs_bstat`,
-  `struct xfs_fsop_bulkreq`) are in `xfs/xfs_fs.h` of xfslibs-dev, so step 14.2
-  pins xfslibs-dev into the sysroot and includes it for them. That header's
-  `xfs_fid_t` is the `XFS_IOC_PATH_TO_HANDLE` format, not the layout of an
-  exported handle, and does not decode one. Such a value or layout may be
-  defined once (a repo_shape check that one header alone defines these names is
-  row F1095; until it lands, review applies it), cited where it is defined by
-  kernel version and `path:symbol`, and checked by a guest test against the
+  the kernel tree, of the file that defines it (the files cited below) finds it,
+  if at all, only in kernel build trees such as `linux-headers-*`, which do not
+  count. Such are the `FILEID_*` handle types, `include/linux/exportfs.h:26`
+  (Linux v6.18, `enum fid_type`), and the `i32` layout of `struct fid`,
+  `include/linux/exportfs.h:142` (`struct fid`); btrfs's `BTRFS_FID_SIZE_*`,
+  `fs/btrfs/export.c:12` (`BTRFS_FID_SIZE_NON_CONNECTABLE`), and its packed
+  `struct btrfs_fid`, `fs/btrfs/export.h:14` (`struct btrfs_fid`); and xfs's
+  `XFS_FILEID_TYPE_64FLAG`, `fs/xfs/xfs_export.h:58` (`XFS_FILEID_TYPE_64FLAG`),
+  and packed `struct xfs_fid64`, `fs/xfs/xfs_export.h:50` (`struct xfs_fid64`),
+  which `fs/xfs/xfs_export.c:41` (`xfs_fs_encode_fh`) fills: the layouts of the
+  handles `name_to_handle_at(2)` returns. A value a trixie -dev package ships is
+  no such value: the xfs bulkstat definitions (`XFS_IOC_FSBULKSTAT_SINGLE`,
+  `struct xfs_bstat`, `struct xfs_fsop_bulkreq`) are in `xfs/xfs_fs.h` of
+  xfslibs-dev, so step 14.2 pins xfslibs-dev into the sysroot and includes it
+  for them. That header's `xfs_fid_t` is the `XFS_IOC_PATH_TO_HANDLE` format,
+  not the layout of an exported handle, and does not decode one. Such a value or
+  layout may be defined once (a repo_shape check that one header alone defines
+  these names is row F1095; until it lands, review applies it), cited where it
+  is defined as
+  [kernel citation form](/docs/rules/style/kernel-citation-form.md) says (path
+  and line, kernel version, symbol), and checked by a guest test against the
   running kernel at test time. For a file-handle value or layout, the test runs
   on the handles `name_to_handle_at(2)` returns on each filesystem that uses it:
   the handle has that `handle_type` and a `handle_bytes` equal to the size in
@@ -166,7 +170,7 @@ use it as design guidance rather than firm rules."
   test that reads it back from the running kernel where dcfs uses it and
   compares it with the definition. A value or layout no guest test can observe
   is not such a value. A value the UAPI headers of the tested kernel or a later
-  one ship is never such a value: the first paragraph applies.
+  one ship is never such a value: thefirst paragraph applies.
 - **Kernel headers match the tested kernel.** If our kernel headers are out of
   date, then we need to upgrade them. We should be using the kernel headers for
   the kernel version we test against. The toolchain sysroot's kernel UAPI
