@@ -218,7 +218,7 @@ the guide. A rule a check enforces is in
 
 ## Obligations if a dcfs binary is shipped
 
-- [Test-only code of any licence may be checked
+- [Test-only code is pinned and may be checked
   in](/docs/rules/licenses/test-only-code.md)
 
 ## A second reviewer

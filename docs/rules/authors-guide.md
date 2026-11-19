@@ -433,7 +433,7 @@ text on one page is [docs/style.md](/docs/style.md).
 ## Obligations if a dcfs binary is shipped
 
 - [GPL is never linked](/docs/rules/licenses/gpl-no-linking.md)
-- [Test-only code of any licence may be checked
+- [Test-only code is pinned and may be checked
   in](/docs/rules/licenses/test-only-code.md)
 
 ## Our own tree

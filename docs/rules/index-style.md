@@ -151,10 +151,10 @@ the whole guide on one page.
   fine as long as we don't link against it"); every external repo or target
   declares its licence in `tools/licenses.json` and `//tools:gpl_link_test`
   walks the link inputs. [licenses](/docs/rules/licenses/gpl-no-linking.md)
-- Test-only code is pinned and may be checked in under any licence, as long as
-  the linking rules hold (no GPL in the dcfs binary); cthon04 alone is fetched,
-  never checked in (russ, 2026-11-19: "Pin it, test-only.").
-  [licenses](/docs/rules/licenses/test-only-code.md)
+- Test-only code is pinned and may be checked in under any licence that allows
+  distribution, as long as no GPL code reaches the dcfs binary; code with no
+  licence or a restrictive notice stays out (russ, 2026-11-19: "Pin it,
+  test-only."). [licenses](/docs/rules/licenses/test-only-code.md)
 - Unmodified third-party code we carry copies of is exempt from our rules; if we
   modify it, all of it matches our rules, with TDD (russ, 2026-10-19: "However,
   if we need to modify the code at all, it must all be changed to match our
