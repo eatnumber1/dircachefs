@@ -2211,9 +2211,9 @@ its observability merged.
   non-semantic changes (such as breaking up a prompt into two) without my
   approval."). Main's reading, not russ's words:
 
-  - A non-semantic change (restructuring, splitting a prompt in two,
-    reordering, wording that keeps the meaning) that looks likely to raise
-    recall the screen owner makes without asking.
+  - The screen owner makes, without asking, a non-semantic change
+    (restructuring, splitting a prompt in two, reordering, wording that
+    keeps the meaning) that looks likely to raise recall.
   - A change that alters what the reviewer is asked is proposed by the
     screen owner, through Main, for russ's approval, with the reason it
     looks likely to raise recall; it lands once he approves.
