@@ -1358,7 +1358,7 @@ class InboxTest(unittest.TestCase):
             os.path.join(self.root, "foreman-14.session.json"))
         observed = []
 
-        def run(turn, prompt, session, on_read, feed=None):
+        def run(turn, prompt, session, on_read, feed=None, on_end=None):
             # Turn.run establishes this before starting the CLI; this fake
             # replaces that method, so it must supply the sending session too.
             turn.env["DCFS_DISPATCHER_STATE"] = turn.files.state
@@ -1391,7 +1391,7 @@ class InboxTest(unittest.TestCase):
         foreman_session.write_durably(files.mark, name + "\n")
         observed = []
 
-        def run(turn, prompt, session, on_read, feed=None):
+        def run(turn, prompt, session, on_read, feed=None, on_end=None):
             turn.env["DCFS_DISPATCHER_STATE"] = turn.files.state
             on_read()
             self.assertFalse(os.path.exists(files.mark))

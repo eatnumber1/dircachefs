@@ -1177,10 +1177,21 @@ def drain_held(files, environ, bins, unread, reported):
             pass
         old_mark = read_mark(files)
         write_durably(files.mark, "".join(key + "\n" for key in sorted(keys)))
+        completed = False
+
+        def complete_once():
+            # Once: a repeated completion moves the recorded end later
+            # (admission_reservations.Ledger.complete keeps the later one),
+            # and a live CLI's exit may be hours after its turn's result.
+            nonlocal completed
+            if not completed:
+                completed = True
+                complete_reservation(turn_env)
+
         if not run_batch(files, turn_env, bins, names, legacy,
-                         keys & old_mark, unread, reported):
+                         keys & old_mark, unread, reported, complete_once):
             unread |= keys
-        complete_reservation(turn_env)
+        complete_once()
         liveness_scan.after_event(files.directory, environ)
 
 
@@ -1212,8 +1223,10 @@ def ack(files, names, legacy):
 
 
 def run_batch(files, environ, bins, names, legacy, repeated, unread,
-              reported):
-    """One turn with every listed message; returns whether it read them."""
+              reported, on_end=None):
+    """One turn with every listed message; returns whether it read them.
+    A claude turn calls on_end at each result (Turn.run); the other CLIs
+    exit at their turn's end, after which the caller completes it."""
     ids = [f"pending-{i}" for i in range(1, len(legacy or ()) + 1)]
     ids += [str(int(name)) for name in names]
 
@@ -1253,7 +1266,7 @@ def run_batch(files, environ, bins, names, legacy, repeated, unread,
     feed = LiveFeed(files, unread, reported) if backend == "claude" else None
     result = turn.run(prompt_of(files, names, legacy, repeated),
                       state["session"], lambda: ack(files, names, legacy),
-                      feed)
+                      feed, on_end if feed else None)
     # The mark is cleared last, so a message a failed ack left is still in
     # it: a later turn reads it as one that may repeat. This drainer does
     # not try it again, as after a turn that did not read.
@@ -1335,10 +1348,13 @@ class Turn:
         return foreman.opencode_command(
             self.bins["opencode"], self.state["model"], session), prompt
 
-    def run(self, prompt, session, on_read, feed=None):
+    def run(self, prompt, session, on_read, feed=None, on_end=None):
         """Runs one turn; calls on_read once the CLI has read the prompt.
         With `feed`, the CLI's stdin stays open for the messages that land
-        during the turn (LiveFeed)."""
+        during the turn (LiveFeed). on_end is called at each result: the
+        first ends the turn the prompt started, while a CLI that holds a
+        wakeup lives on (Main 666); later ones end streamed batches and
+        wakeups, which no reservation charges, and on_end ignores them."""
         if session:
             # claude and agy routes carry the model too: a route-only wake
             # (wake_orchestrator.py) has no state file to read it from.
@@ -1408,6 +1424,9 @@ class Turn:
                                                          feed)
                                     if feed is not None:
                                         self.stream_event(feed, event)
+                                    if on_end and event.get(
+                                            "type") == "result":
+                                        on_end()
                             finally:
                                 # A last line the CLI left unended, or an
                                 # unwind in the middle of one, must not take

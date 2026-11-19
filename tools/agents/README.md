@@ -1568,15 +1568,19 @@ burst (Main 695)"). It asserts nothing for the other weekly pools or the
 Claude session.
 
 Coordinator drainers give each admitted batch a fresh reservation ID and call
-`admission.py reservation-complete --reservation-id ID` after its CLI ends.
-Completion does not release quota. At a later admission transaction, a
-completed pool charge releases only if a same-window meter is timestamped at
-or after completion plus the cited lag, and neither the evidence nor meter is
-from the future. Other pools remain held until their own resets. Failed or
-missing completion records retain holds. Releases are durable `meter covered`
-events naming provider, owner, reservation, pool, source, end and meter times.
-Safety remains conditional on the measured bound holding; the implementation
-does not treat a calibration as a provider guarantee.
+`admission.py reservation-complete --reservation-id ID` once: at the batch
+turn's first `result` for a Claude CLI, which may live on for hours holding a
+wakeup (Main 666), else after its CLI ends. A second completion would move the
+recorded end later, so none is sent. Batches streamed into a live CLI later,
+and the turns its wakeups start, are neither admitted nor reserved. Completion
+does not release quota. At a later admission transaction, a completed pool
+charge releases only if a same-window meter is timestamped at or after
+completion plus the cited lag, and neither the evidence nor meter is from the
+future. Other pools remain held until their own resets. Failed or missing
+completion records retain holds. Releases are durable `meter covered` events
+naming provider, owner, reservation, pool, source, end and meter times. Safety
+remains conditional on the measured bound holding; the implementation does not
+treat a calibration as a provider guarantee.
 
 ### Coordinator chains (F941, Main 392-400, 2026-11-14)
 
