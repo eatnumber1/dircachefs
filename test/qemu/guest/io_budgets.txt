@@ -130,16 +130,17 @@
 //test/qemu:write_test_ext4 dcfs_read_bytes 126976   # observed 118784..122880
 //test/qemu:write_test_ext4 dcfs_write_bytes 4096   # observed 4096..4096
 
-# //test/qemu:fault_backing_test_ext4 (15 runs; reads and writes: 20 runs)
-//test/qemu:fault_backing_test_ext4 reads 383   # observed 381..382
-//test/qemu:fault_backing_test_ext4 writes 7210   # observed 7132..7171
-//test/qemu:fault_backing_test_ext4 sectors_read 3500   # observed 3484..3492
-//test/qemu:fault_backing_test_ext4 sectors_written 58528   # observed 57760..58144
-//test/qemu:fault_backing_test_ext4 flushes 114   # observed 94..104
-//test/qemu:fault_backing_test_ext4 dcfs_reads 82   # observed 80..81
-//test/qemu:fault_backing_test_ext4 dcfs_writes 68   # observed 54..61
-//test/qemu:fault_backing_test_ext4 dcfs_read_bytes 589824   # observed 581632..585728
-//test/qemu:fault_backing_test_ext4 dcfs_write_bytes 897024   # observed 684032..790528
+# //test/qemu:fault_backing_test_ext4 (15 runs, step 24.7, when the cold
+# lookup case and its padding files moved to fault_lookup_test)
+//test/qemu:fault_backing_test_ext4 reads 207   # observed 205..206
+//test/qemu:fault_backing_test_ext4 writes 260   # observed 184..222
+//test/qemu:fault_backing_test_ext4 sectors_read 2008   # observed 1992..2000
+//test/qemu:fault_backing_test_ext4 sectors_written 3080   # observed 2200..2640
+//test/qemu:fault_backing_test_ext4 flushes 89   # observed 61..75
+//test/qemu:fault_backing_test_ext4 dcfs_reads 13   # observed 11..12
+//test/qemu:fault_backing_test_ext4 dcfs_writes 54   # observed 40..47
+//test/qemu:fault_backing_test_ext4 dcfs_read_bytes 258048   # observed 249856..253952
+//test/qemu:fault_backing_test_ext4 dcfs_write_bytes 839680   # observed 610304..724992
 
 # //test/qemu:fault_cache_test_ext4 (15 runs; reads and writes: 20 runs)
 //test/qemu:fault_cache_test_ext4 reads 450   # observed 442..446
@@ -151,6 +152,19 @@
 //test/qemu:fault_cache_test_ext4 dcfs_writes 57   # observed 43..50
 //test/qemu:fault_cache_test_ext4 dcfs_read_bytes 958464   # observed 950272..954368
 //test/qemu:fault_cache_test_ext4 dcfs_write_bytes 966656   # observed 745472..856064
+
+# //test/qemu:fault_lookup_test_ext4 (15 runs, step 24.7; the test's binary
+# runs dcfs's code and writes the 6000 padding files, so most of the disks'
+# I/O is the daemon's)
+//test/qemu:fault_lookup_test_ext4 reads 189   # observed 189..189
+//test/qemu:fault_lookup_test_ext4 writes 993   # observed 969..981
+//test/qemu:fault_lookup_test_ext4 sectors_read 1652   # observed 1652..1652
+//test/qemu:fault_lookup_test_ext4 sectors_written 8304   # observed 8112..8208
+//test/qemu:fault_lookup_test_ext4 flushes 37   # observed 35..36
+//test/qemu:fault_lookup_test_ext4 dcfs_reads 190   # observed 188..189
+//test/qemu:fault_lookup_test_ext4 dcfs_writes 489   # observed 467..478
+//test/qemu:fault_lookup_test_ext4 dcfs_read_bytes 849920   # observed 841728..845824
+//test/qemu:fault_lookup_test_ext4 dcfs_write_bytes 2191360   # observed 2101248..2146304
 
 # //test/qemu:fault_ace_a_test (14 runs; reads and writes: 14 runs; writes,
 # flushes and the daemon's reads, writes and read bytes: 4 runs in step
