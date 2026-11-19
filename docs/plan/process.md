@@ -610,10 +610,10 @@ checkout a place to edit files.
 
 The form is Main's (message 704): edit, test and commit in the lane; then one
 merge of that branch in the main checkout, with nothing else written there.
-That merge is `git merge --ff-only` (rules seat, F1117 round 1): a branch that
-does not fast-forward is rebased in its lane, never merged with a merge commit
-in the main checkout, since a conflicted merge leaves `MERGE_HEAD` and unmerged
-paths there, the dirt this rule forbids. It is the same fast-forward that
+That merge is `git merge --ff-only`: a branch that does not fast-forward is
+rebased in its lane, never merged with a merge commit in the main checkout,
+since a conflicted merge leaves `MERGE_HEAD` and unmerged paths there, the dirt
+this rule forbids. It is the same fast-forward that
 [merge through merge_lane](/docs/rules/process/merge-through-merge-lane.md)
 makes.
 
