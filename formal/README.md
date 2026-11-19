@@ -700,11 +700,11 @@ agree to the no-hold listing design"), which every configuration checks
 under `CanFill`, whole, and replies `EAGAIN` when it could not
 (`DirCacheFS::ListCached`); `Trace.cfg`, the trace tests and
 `known_bugs/readdir_reply_eagain` model it
-(`ListingMerges <- ListingAsToday`). The designs the merge replaced, a readdir that waited
-for the mutations of D to end and populated again, with or without
-holding new mutations back (foreman Brooks's ruling, option (a)), and
-their cells, which showed a stream of mutations or listings starving it,
-are in the history at 26cee4bc7.
+(`ListingMerges <- ListingAsToday`). The designs the merge replaced, a
+readdir that waited for the mutations of D to end and populated again,
+with or without holding new mutations back (foreman Brooks's ruling,
+option (a)), and their cells, which showed a stream of mutations or
+listings starving it, are in the history at 26cee4bc7.
 
 Under the merge a population records whenever D's epoch held, name by
 name (`ListingMayRecord`): a name is recorded as it was read unless a
