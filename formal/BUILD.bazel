@@ -533,7 +533,10 @@ tlc_test(
 # a readdir that still finds D not listable replies the listing it read.
 # Its known bugs (listing_merge_*) are in KNOWN_BUGS. Counts and times
 # of 2026-11-19, each run alone, but merge_liveness_muts_test's, of
-# 2026-11-18.
+# 2026-11-18 (TLC's dates, UTC): each test's last lines in its
+# bazel-testlogs/formal/<test>/test.log; merge_small, merge,
+# merge_liveness_muts, nolock_small and rename_nolock checked against
+# them on 2026-11-19.
 # Every invariant in the smallest bounds: 6,700 states, depth 32, 7 s.
 tlc_test(
     name = "merge_small_test",

@@ -727,6 +727,12 @@ every request's step, as `HungSpec` takes for an interrupted stream)
 assumes the daemon serves its requests' stretches fairly; in the code
 that is the database writer, which phase 3 and the populations share.
 
+The merge cells' states, depths and times in [Configurations](#configurations)
+are TLC's last lines in `bazel-testlogs/formal/<test>/test.log` of the
+dated run, TLC's own date (UTC); those of `merge_small_test`,
+`merge_test`, `merge_liveness_muts_test`, `nolock_small_test` and
+`rename_nolock_test` were checked against their logs on 2026-11-19.
+
 ### A handle's offsets across calls (F818)
 
 `dcfs.tla`'s readdir is one reply. A listing of several `READDIR` calls

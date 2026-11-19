@@ -720,9 +720,11 @@ BusyNames == UNION {MutNames(ps[q]) : q \in {q2 \in Procs : ps[q2].mseq # 0}}
 \* IgnoresStamp and IgnoresBusy. Its BusyNames term is redundant: a
 \* mutation in flight now on x was either in flight at the snapshot (x is
 \* in rdBusy) or began after it, and its phase 1 stamped x newer than the
-\* snapshot (BeginWith). It is kept anyway, a cheap second check of the
-\* guards in the commit's transaction; dropping it would mean re-running
-\* every cell of the merge.
+\* snapshot (BeginWith sets nseq[x] to seq + 1, and seq has not fallen
+\* below the snapshot since: only ResetMemory lowers it, and that idles
+\* every slot). It is kept anyway, a cheap second check of the guards in
+\* the commit's transaction; dropping it would mean re-running every cell
+\* of the merge.
 ListingMayRecord(r, x) ==
     /\ x \notin r.rdBusy \cup BusyNames
     /\ nseq[x] <= r.snap
