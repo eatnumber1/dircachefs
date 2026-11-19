@@ -87,6 +87,7 @@ Contents:
     coverage](README-admission-reservation-ledger.md),
     [grant pace](README-admission-grant-pace.md))
 31. [The gate-order model](README-gate-order.md)
+32. [The merge-queue model](README-merge_queue.md)
 
 ## Running it
 
