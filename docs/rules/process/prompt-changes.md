@@ -10,7 +10,7 @@ layout: bullet
 title: Screen prompt changes
 index: process
 index_order: 701
-index_text: A screen owner may make a change to a screen prompt that keeps its meaning without approval, and proposes one that changes what is asked for russ's approval (russ, 2026-11-18).
+index_text: A screen owner may make a change to a screen prompt that keeps its meaning without approval, and may propose one that changes what is asked (russ, 2026-11-18: "feel free to propose it, or make non-semantic changes ... without my approval"); that a proposal goes through Main for russ's approval is Main's reading.
 ---
 
 **A screen's prompts: a change that keeps the meaning is the screen
@@ -24,9 +24,9 @@ approval."). Main's reading, not russ's words:
 - A non-semantic change (restructuring, splitting a prompt in two,
   reordering, wording that keeps the meaning) the screen owner makes
   without asking.
-- A change that alters what the reviewer is asked the screen owner
-  proposes, through Main, for russ's approval, with the reason it looks
-  likely to raise recall; it lands once he approves.
+- A change that alters what the reviewer is asked is proposed by the
+  screen owner, through Main, for russ's approval, with the reason it
+  looks likely to raise recall; it lands once he approves.
 
 How to keep the versions apart is
 [screen prompt versions](/docs/rules/process/prompt-versions.md)
