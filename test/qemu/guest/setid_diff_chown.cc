@@ -19,7 +19,7 @@ constexpr Divergence kChownDivergences[] = {
      .dcfs = "ok 0:2000 4666 -",
      .reason = "root's chown(path, -1, -1) of a held file with "
                "security.capability is a REMOVEXATTR and an empty SETATTR, "
-               "as that holder's write; the unsafe direction",
+               "as root's write; the unsafe direction",
      .approval = "finding, F1045"},
     {.pattern = "2666-other-chown-heldwrite-chmodheld*",
      .native = "EPERM 0:2000 2666 -",
@@ -32,9 +32,9 @@ constexpr Divergence kChownDivergences[] = {
      .native = "ok 0:2000 2666 -",
      .dcfs = "ok 0:2000 666 -",
      .reason = "root's chown(path, -1, -1) of a held setgid file without "
-               "group execute, in a group root is not in, is taken for a "
-               "write's removal and clears setgid, where root's CAP_FSETID "
-               "keeps it natively",
+               "group execute, where root is not in the file's group, is "
+               "taken for a write's removal and clears setgid, where root's "
+               "CAP_FSETID keeps it natively",
      .approval = "finding, F1045"},
     {.pattern = "2776-fsetid-chown-cap-heldwrite*",
      .native = "EPERM 0:2000 2776 "
@@ -81,7 +81,7 @@ constexpr Divergence kChownDivergences[] = {
      .dcfs = "ok 0:2000 4666 -",
      .reason = "root's chown(path, -1, -1) of a held file with "
                "security.capability is a REMOVEXATTR and an empty SETATTR, "
-               "as that holder's write; the unsafe direction",
+               "as root's write; the unsafe direction",
      .approval = "finding, F1045"},
     {.pattern = "6666-member-chown-cap-heldwrite*",
      .native = "EPERM 0:2000 6666 "
@@ -115,21 +115,21 @@ constexpr Divergence kChownDivergences[] = {
      .dcfs = "ok 0:2000 6666 -",
      .reason = "root's chown(path, -1, -1) of a held file with "
                "security.capability is a REMOVEXATTR and an empty SETATTR, "
-               "as that holder's write; the unsafe direction",
+               "as root's write; the unsafe direction",
      .approval = "finding, F1045"},
     {.pattern = "2776-root-chown-cap-heldwrite*",
      .native = "ok 0:2000 776 -",
      .dcfs = "ok 0:2000 2776 -",
      .reason = "root's chown(path, -1, -1) of a held file with "
                "security.capability is a REMOVEXATTR and an empty SETATTR, "
-               "as that holder's write; the unsafe direction",
+               "as root's write; the unsafe direction",
      .approval = "finding, F1045"},
     {.pattern = "6776-root-chown-cap-heldwrite*",
      .native = "ok 0:2000 776 -",
      .dcfs = "ok 0:2000 6776 -",
      .reason = "root's chown(path, -1, -1) of a held file with "
                "security.capability is a REMOVEXATTR and an empty SETATTR, "
-               "as that holder's write; the unsafe direction",
+               "as root's write; the unsafe direction",
      .approval = "finding, F1045"},
     {.pattern = "2666-fsetid-chown-heldwrite*",
      .native = "ok 0:2000 2666 -",
@@ -158,9 +158,9 @@ constexpr Divergence kChownDivergences[] = {
      .native = "ok 0:2000 2666 -",
      .dcfs = "ok 0:2000 666 -",
      .reason = "root's chown(path, -1, -1) of a held setgid file without "
-               "group execute, in a group root is not in, is taken for a "
-               "write's removal and clears setgid, where root's CAP_FSETID "
-               "keeps it natively",
+               "group execute, where root is not in the file's group, is "
+               "taken for a write's removal and clears setgid, where root's "
+               "CAP_FSETID keeps it natively",
      .approval = "finding, F1045"},
     {.pattern = "2776-*-chown-cap-heldwrite*",
      .native = "EPERM 0:2000 2776 "
@@ -200,9 +200,9 @@ constexpr Divergence kChownDivergences[] = {
      .native = "ok 0:2000 2666 -",
      .dcfs = "ok 0:2000 666 -",
      .reason = "root's chown(path, -1, -1) of a held setgid file without "
-               "group execute, in a group root is not in, is taken for a "
-               "write's removal and clears setgid, where root's CAP_FSETID "
-               "keeps it natively",
+               "group execute, where root is not in the file's group, is "
+               "taken for a write's removal and clears setgid, where root's "
+               "CAP_FSETID keeps it natively",
      .approval = "finding, F1045"},
     {.pattern = "sgid2b-sgid-fsetid-chown*",
      .native = "ok 0:2000 2666 -",
@@ -210,8 +210,8 @@ constexpr Divergence kChownDivergences[] = {
      .reason = "the chown decides setgid as if the caller lacked "
                "CAP_FSETID unless it is root: dcfs refuses it with EPERM "
                "and changes nothing, where the native file system "
-               "succeeds (the file is root's, the chown another's "
-               "chown(path, -1, -1))",
+               "succeeds (chown(path, -1, -1) by a "
+               "non-root CAP_FSETID holder of a file root owns)",
      .approval = "finding, F1048"},
     {.pattern = "2776-*-chown-heldwrite*",
      .native = "EPERM 0:2000 2776 -",
@@ -247,7 +247,7 @@ constexpr Divergence kChownDivergences[] = {
      .approval = "finding, F1045"},
     // F1046: fuse_setattr drops the kill bits' mode change before
     // setattr_prepare's owner check (fs/fuse/dir.c, Linux v7.3-rc7);
-    // notify_change makes ATTR_KILL_* into ATTR_MODE (fs/attr.c:499-513);
+    // notify_change makes ATTR_KILL_* into ATTR_MODE (fs/attr.c);
     // fuse_do_setattr sends the SETATTR with fuse_simple_request
     // (fs/fuse/dir.c).
     {.pattern = "2666-other-chown-cap*",
@@ -280,8 +280,8 @@ constexpr Divergence kChownDivergences[] = {
      .reason = "the chown decides setgid as if the caller lacked "
                "CAP_FSETID unless it is root: dcfs refuses it with EPERM "
                "and changes nothing, where the native file system "
-               "succeeds (the file is root's, the chown another's "
-               "chown(path, -1, -1))",
+               "succeeds (chown(path, -1, -1) by a "
+               "non-root CAP_FSETID holder of a file root owns)",
      .approval = "finding, F1048"},
     {.pattern = "2666-userns-chown*",
      .native = "ok 0:2000 666 -",

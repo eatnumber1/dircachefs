@@ -1678,8 +1678,8 @@ kernel sends with it:
   `AsCaller` leaves: `CAP_FSETID` for fsuid 0 and none for any other. So
   root without `CAP_FSETID` keeps setgid on a chown of a file without
   group execute whose group it is not in, where the native filesystem
-  clears it (`setattr_should_drop_sgid`; `credentials.sh`'s
-  `sgid-nofsetid-chown`): setgid without group execute grants nothing at
+  clears it (`setattr_should_drop_sgid`; `setid_diff_chown.cc`'s
+  `sgid2b-sgid-nofsetid-chown*`): setgid without group execute grants nothing at
   exec (`bprm_fill_uid` wants both, fs/exec.c:1689 (Linux v7.3-rc7)). And
   a non-root caller that holds `CAP_FSETID` has a chown of a setgid file
   without group execute outside its group decided as if it did not: it
@@ -1737,19 +1737,19 @@ kernel sends with it:
   `security.capability`, root's keeps the setuid or setgid bit where the
   native filesystem clears it. This is the unsafe direction, and dcfs
   leaves it for the kernel fix, FUSE forwarding the kill bits, which it
-  motivates (russ's ruling, 2026-11-18; row 4 of
-  `docs/plan/notes/kernel-patches.md`). The chown has the kernel remove
-  the capability first, a REMOVEXATTR (`chown_common`'s `ATTR_KILL_PRIV`,
-  fs/open.c:816-818 (Linux v7.3-rc7)), so dcfs cannot tell it from root's
-  write, whose bits stay (`credentials.sh`'s `setuid-root-capchownheld`,
-  native 0:666, mount 0:4666); the same after root removed the capability
-  itself (`removexattr(2)`, which takes `CAP_SETFCAP`) right before. Root
+  motivates (F1045; row 4 of `docs/plan/notes/kernel-patches.md`). The
+  chown has the kernel remove the capability first, a REMOVEXATTR
+  (`chown_common`'s `ATTR_KILL_PRIV`, Linux v7.3-rc7), so dcfs cannot
+  tell it from root's write, whose bits stay (`setid_diff_chown.cc`'s
+  `sgid2b-setuid-root-capchownheld*` row, native `ok 0:2000 666`, mount
+  `ok 0:2000 4666`); the same after root removed the capability itself
+  (`removexattr(2)`, which takes `CAP_SETFCAP`) right before. Root
   could set setuid with a chmod anyway; what it does not get is the
   native chown's removal. With no writable open it is the caller's chown,
   but under `FUSE_CAP_HANDLE_KILLPRIV_V2` a non-owner's of a setuid or
   setgid file with `security.capability` still has the capability
   removed: `fuse_setattr` drops the mode change that setuid's removal makes
-  (fs/fuse/dir.c:2340-2342 (Linux v7.3-rc7)) before `setattr_prepare`'s
+  (fs/fuse/dir.c (Linux v7.3-rc7)) before `setattr_prepare`'s
   owner check (fs/attr.c:205 (Linux v7.3-rc7)) could refuse it, so the
   REMOVEXATTR comes, and then the chown fails with `EPERM`, where the
   native chown fails before the capability is touched

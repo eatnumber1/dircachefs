@@ -222,9 +222,9 @@ absl::StatusOr<std::string> InUserNamespace(
 
 // bob's chown(path, -1, -1) of root's setuid file with security.capability,
 // in a group bob is not in. Natively it fails with EPERM before the
-// capability is touched: setuid's removal is a mode change (notify_change,
-// fs/attr.c:499-504), which setattr_prepare refuses a non-owner (fs/attr.c:205)
-// before it removes the capability (fs/attr.c:229). Through the mount
+// capability is touched: setuid's removal is a mode change (notify_change),
+// which setattr_prepare refuses a non-owner (fs/attr.c) before it removes
+// the capability. Through the mount
 // fuse_setattr drops that mode change first (fs/fuse/dir.c), so
 // setattr_prepare removes the capability with a REMOVEXATTR, and the SETATTR
 // that follows fails with EPERM (all Linux v7.3-rc7): a price (README,

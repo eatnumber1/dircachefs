@@ -24,7 +24,7 @@
 # daemon itself is back to root afterwards (its own creates are owned by
 # root, and its /proc status shows fsuid/fsgid 0 and its original groups).
 # The setid bits a chown leaves, with and without CAP_FSETID or a held file,
-# are the chown family's checks in guest/setid_diff.cc.
+# are the chown family's checks in guest/setid_diff_chown.cc.
 #
 # dcfs always mounts with allow_other (step 15.8), so users other than root
 # can reach it, and with default_permissions.
@@ -338,9 +338,9 @@ expect_stat acl-umask-dir-mode '%a' pub/umd 750
 #
 # On a file without group execute (mode 02666), an unprivileged caller outside
 # the file's group drops the setgid bit (02666 -> 0666) on any write-family
-# mutation. Every case is in setid_diff, compared against native: write,
+# mutation. Every case is in setid_diff.cc, compared against native: write,
 # fallocate, punch hole, zero range, copy_file_range, truncate and the
-# O_TRUNC open; chown is a case of its own, not a write (setid_diff_chown).
+# O_TRUNC open; chown is a case of its own, not a write (setid_diff_chown.cc).
 
 # --- the daemon is root again afterwards ----------------------------------
 

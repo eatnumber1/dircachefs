@@ -418,16 +418,16 @@ absl::StatusOr<std::string> OTruncOutcome(std::string_view path) {
 
 // The chown cases' operation: chown(path, -1, -1), what
 // `testutil lchown PATH -1 -1` runs (fchownat with AT_SYMLINK_NOFOLLOW,
-// tools/testutil.c), which changes no id and so reaches dcfs as the SETATTR
-// that sets nothing (docs/design.md, "Caller credentials").
+// tools/testutil.c, cmd_lchown), which changes no id and so reaches dcfs as
+// the SETATTR that sets nothing (docs/design.md, "Caller credentials").
 absl::StatusOr<std::string> ChownOutcome(std::string_view path) {
   return Outcome(backing::Fchownat(DirFd::Cwd(), path, static_cast<uid_t>(-1),
                                    static_cast<gid_t>(-1),
                                    AT_SYMLINK_NOFOLLOW));
 }
 
-// A version 2 file capability granting CAP_NET_RAW (struct vfs_cap_data,
-// include/uapi/linux/capability.h:74-80 (Linux v7.3-rc7)), the one the
+// A version 2 file capability granting CAP_NET_RAW (struct vfs_cap_data in
+// include/uapi/linux/capability.h, Linux v7.3-rc7), the one the
 // cases' setup sets (SetFileCapability, called from RunOpOnSide).
 vfs_cap_data FileCapability() {
   vfs_cap_data capability{};
@@ -445,11 +445,11 @@ absl::Status SetFileCapability(std::string_view path) {
       0);
 }
 
-// The cells credentials.sh's case table pinned, by every axis of a case,
-// with the check name each logs (the shell's name, which the plan and the
-// docs cite); file_uid is nullopt
-// except where a pinned cell's file belongs to someone other than its
-// caller's default. The table now holds every operation the registry runs.
+// The cells of the setid cross product pinned by name, by every axis of a
+// case, with the check name each logs (the name the plan and the docs
+// cite); file_uid is nullopt except where a pinned cell's file belongs to
+// someone other than its caller's default. The table holds every operation
+// the registry runs.
 struct PortedCase {
   // A constructor, so the table below reads as one row per line of axes.
   constexpr PortedCase(CallerKind caller_in, OpKind op_in, mode_t mode_in,
@@ -602,16 +602,15 @@ constexpr PortedCase kPorted[] = {
      SetupKind::kPlain, std::nullopt, "sgid2b-setuid-root-capwrite"},
     {CallerKind::kOther, OpKind::kWrite, 04666, HeldKind::kNone, true,
      SetupKind::kPlain, std::nullopt, "sgid2b-setuid-other-capwrite"},
-    // credentials.sh's capability block: a write removes
-    // security.capability from anyone's file, checked for a non-owner's write
-    // of a plain 0666 one, root's of the same and root's of a 04666 one. The
-    // block wrote each file once more after its final chmod and then set the
-    // capability, so these cells do (kWriteBeforeCapability). For the first
-    // two that write leaves S_NOSEC on the inode, which setting the
-    // capability must clear; the 04666 file is never marked (the
-    // inode_has_no_xattr citation in setid_diff.h,
-    // SetupKind::kWriteBeforeCapability), and takes the write because the
-    // block did.
+    // The capability block: a write removes security.capability from
+    // anyone's file; a non-owner's write of a plain 0666 one, root's of the
+    // same and root's of a 04666 one. Each file is written once more after
+    // its final chmod and before the capability is set
+    // (kWriteBeforeCapability). For the first two that write leaves
+    // S_NOSEC on the inode, which setting the capability must clear; the
+    // 04666 file is never marked (the inode_has_no_xattr citation in
+    // setid_diff.h, SetupKind::kWriteBeforeCapability) and takes the write
+    // all the same.
     {CallerKind::kOther, OpKind::kWrite, kNoSetidMode, HeldKind::kNone, true,
      SetupKind::kWriteBeforeCapability, std::nullopt, "cap-other-write"},
     {CallerKind::kRoot, OpKind::kWrite, kNoSetidMode, HeldKind::kNone, true,
@@ -1176,8 +1175,8 @@ TEST(SetidDiffTest, EveryOperationMatchesTheBackingNativelyAndThroughTheMount) {
   for (const CaseSpec &c : AllCases()) {
     SCOPED_TRACE(c.base);
     // The files of both cache kinds are made now, so the cache holds the
-    // cold ones when the caches drop, as credentials.sh's table loops made
-    // name.cold beside name before any check.
+    // cold ones when the caches drop: name.cold beside name, before any
+    // check.
     ASSERT_THAT(MakeCaseFile(c, NativeSides(c).op_path, CaseFileUid(c)),
                 IsOk());
     ASSERT_THAT(MakeCaseFile(c, MountSides(c).op_path, CaseFileUid(c)), IsOk());
