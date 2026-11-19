@@ -40,15 +40,15 @@ CACHE_DIR=/cache
 # fd_fstype DEV: "ext4", "xfs" or "btrfs", from the superblock's magic bytes
 # (the disks were formatted by run-qemu.sh, and the guest has no blkid).
 fd_fstype() {
-	if [ "$(dd if="$1" bs=4 count=1 2>/dev/null)" = XFSB ]; then
-		echo xfs
-	elif [ "$(dd if="$1" bs=1 skip=65600 count=8 2>/dev/null)" = "_BHRfS_M" ]; then
-		echo btrfs
-	elif [ "$(dd if="$1" bs=1 skip=1080 count=2 2>/dev/null | md5sum)" = "$(printf '\123\357' | md5sum)" ]; then
-		echo ext4
-	else
-		echo unknown
-	fi
+  if [ "$(dd if="$1" bs=4 count=1 2>/dev/null)" = XFSB ]; then
+    echo xfs
+  elif [ "$(dd if="$1" bs=1 skip=65600 count=8 2>/dev/null)" = "_BHRfS_M" ]; then
+    echo btrfs
+  elif [ "$(dd if="$1" bs=1 skip=1080 count=2 2>/dev/null | md5sum)" = "$(printf '\123\357' | md5sum)" ]; then
+    echo ext4
+  else
+    echo unknown
+  fi
 }
 
 # FD_LONG_COMMIT=1: mount the backing filesystem with a journal commit interval
@@ -57,77 +57,77 @@ fd_fstype() {
 FD_LONG_COMMIT=0
 
 fd_mount_backing() {
-	fmb_opts=""
-	if [ "$FD_LONG_COMMIT" = 1 ]; then
-		case "$(fd_fstype "$FD_BACK_DEV")" in
-		ext4 | btrfs) fmb_opts="-o commit=600" ;;
-		xfs) ;;
-		*)
-			echo "fault_dcfs_lib: $FD_BACK_DEV is not ext4, xfs or btrfs" >&2
-			return 1
-			;;
-		esac
-	fi
-	# shellcheck disable=SC2086 # fmb_opts is a list of words
-	mount $fmb_opts "$(fault_dev "$FD_BACK")" "$SRC"
+  fmb_opts=""
+  if [ "$FD_LONG_COMMIT" = 1 ]; then
+    case "$(fd_fstype "$FD_BACK_DEV")" in
+    ext4 | btrfs) fmb_opts="-o commit=600" ;;
+    xfs) ;;
+    *)
+      echo "fault_dcfs_lib: $FD_BACK_DEV is not ext4, xfs or btrfs" >&2
+      return 1
+      ;;
+    esac
+  fi
+  # shellcheck disable=SC2086 # fmb_opts is a list of words
+  mount $fmb_opts "$(fault_dev "$FD_BACK")" "$SRC"
 }
 
 fd_setup() {
-	fault_wrap "$FD_BACK" "$FD_BACK_DEV" || return 1
-	fault_wrap "$FD_CACHE" "$FD_CACHE_DEV" || return 1
-	mkdir -p "$SRC" "$CACHE_DIR" "$MNT"
-	fd_mount_backing || return 1
-	mount "$(fault_dev "$FD_CACHE")" "$CACHE_DIR" || return 1
+  fault_wrap "$FD_BACK" "$FD_BACK_DEV" || return 1
+  fault_wrap "$FD_CACHE" "$FD_CACHE_DEV" || return 1
+  mkdir -p "$SRC" "$CACHE_DIR" "$MNT"
+  fd_mount_backing || return 1
+  mount "$(fault_dev "$FD_CACHE")" "$CACHE_DIR" || return 1
 }
 
 fd_start() {
-	fd_log=$1
-	shift
-	start_daemon "$fd_log" "$@"
+  fd_log=$1
+  shift
+  start_daemon "$fd_log" "$@"
 }
 
 fd_crash() {
-	kill -KILL "$DAEMON_PID" 2>/dev/null || true
-	wait "$DAEMON_PID" 2>/dev/null || true
-	DAEMON_PID=""
-	umount -l "$MNT" 2>/dev/null || true
-	MOUNTED=0
+  kill -KILL "$DAEMON_PID" 2>/dev/null || true
+  wait "$DAEMON_PID" 2>/dev/null || true
+  DAEMON_PID=""
+  umount -l "$MNT" 2>/dev/null || true
+  MOUNTED=0
 }
 
 fd_cut() {
-	fault_mode "$FD_BACK" drop-writes || return 1
-	fault_mode "$FD_CACHE" drop-writes || return 1
+  fault_mode "$FD_BACK" drop-writes || return 1
+  fault_mode "$FD_CACHE" drop-writes || return 1
 }
 
 # fd_umount_disks: both filesystems, however they are doing; the daemon must
 # be gone (it holds the backing filesystem's descriptors).
 fd_umount_disks() {
-	umount "$SRC" 2>/dev/null || umount -l "$SRC" 2>/dev/null || true
-	umount "$CACHE_DIR" 2>/dev/null || umount -l "$CACHE_DIR" 2>/dev/null || true
+  umount "$SRC" 2>/dev/null || umount -l "$SRC" 2>/dev/null || true
+  umount "$CACHE_DIR" 2>/dev/null || umount -l "$CACHE_DIR" 2>/dev/null || true
 }
 
 fd_restore() {
-	fd_umount_disks
-	fault_mode "$FD_BACK" healthy || return 1
-	fault_mode "$FD_CACHE" healthy || return 1
-	fd_mount_backing || return 1
-	mount "$(fault_dev "$FD_CACHE")" "$CACHE_DIR" || return 1
+  fd_umount_disks
+  fault_mode "$FD_BACK" healthy || return 1
+  fault_mode "$FD_CACHE" healthy || return 1
+  fd_mount_backing || return 1
+  mount "$(fault_dev "$FD_CACHE")" "$CACHE_DIR" || return 1
 }
 
 fd_freeze() {
-	case "$1" in
-	back) fd_dir=$SRC ;;
-	cache) fd_dir=$CACHE_DIR ;;
-	esac
-	"$TESTUTIL" fsfreeze "$fd_dir" freeze
+  case "$1" in
+  back) fd_dir=$SRC ;;
+  cache) fd_dir=$CACHE_DIR ;;
+  esac
+  "$TESTUTIL" fsfreeze "$fd_dir" freeze
 }
 
 fd_thaw() {
-	case "$1" in
-	back) fd_dir=$SRC ;;
-	cache) fd_dir=$CACHE_DIR ;;
-	esac
-	"$TESTUTIL" fsfreeze "$fd_dir" thaw
+  case "$1" in
+  back) fd_dir=$SRC ;;
+  cache) fd_dir=$CACHE_DIR ;;
+  esac
+  "$TESTUTIL" fsfreeze "$fd_dir" thaw
 }
 
 # fd_blocked PID [PREFIX]: the process PID (/proc/PID/status and syscall are
@@ -139,82 +139,82 @@ fd_thaw() {
 # milliseconds too). The 10 s it gives up after is a guard against a hang, not
 # a wait the test relies on: a held daemon is found within the first looks.
 fd_blocked() {
-	fb_n=0
-	fb_seen=0
-	while [ "$fb_n" -lt 50 ]; do
-		if grep -q '^State:.*D (disk sleep)' "/proc/$1/status" 2>/dev/null &&
-			case "$(fd_where "$1")" in
-			*"fd -> $2"*) true ;;
-			*) false ;;
-			esac; then
-			fb_seen=$((fb_seen + 1))
-			[ "$fb_seen" -ge 3 ] && return 0
-		else
-			fb_seen=0
-		fi
-		sleep 0.2
-		fb_n=$((fb_n + 1))
-	done
-	return 1
+  fb_n=0
+  fb_seen=0
+  while [ "$fb_n" -lt 50 ]; do
+    if grep -q '^State:.*D (disk sleep)' "/proc/$1/status" 2>/dev/null &&
+      case "$(fd_where "$1")" in
+      *"fd -> $2"*) true ;;
+      *) false ;;
+      esac; then
+      fb_seen=$((fb_seen + 1))
+      [ "$fb_seen" -ge 3 ] && return 0
+    else
+      fb_seen=0
+    fi
+    sleep 0.2
+    fb_n=$((fb_n + 1))
+  done
+  return 1
 }
 
 # fd_where PID: what PID is blocked in, "<syscall number> -> <path of the
 # descriptor it names>" (informational: which write a freeze is holding).
 fd_where() {
-	fw_sys=$(cut -d' ' -f1,2 "/proc/$1/syscall" 2>/dev/null)
-	fw_fd=$(echo "$fw_sys" | cut -d' ' -f2)
-	case "$fw_fd" in
-	0x*) fw_fd=$((fw_fd)) ;;
-	esac
-	echo "syscall ${fw_sys%% *}, fd -> $(readlink "/proc/$1/fd/$fw_fd" 2>/dev/null)"
+  fw_sys=$(cut -d' ' -f1,2 "/proc/$1/syscall" 2>/dev/null)
+  fw_fd=$(echo "$fw_sys" | cut -d' ' -f2)
+  case "$fw_fd" in
+  0x*) fw_fd=$((fw_fd)) ;;
+  esac
+  echo "syscall ${fw_sys%% *}, fd -> $(readlink "/proc/$1/fd/$fw_fd" 2>/dev/null)"
 }
 
 fd_recovered() {
-	fr_n=$(sed -n 's/.*recovered \([0-9][0-9]*\) dirty.*/\1/p' "$1" | tail -1)
-	echo "${fr_n:-0}"
+  fr_n=$(sed -n 's/.*recovered \([0-9][0-9]*\) dirty.*/\1/p' "$1" | tail -1)
+  echo "${fr_n:-0}"
 }
 
 # fd_snapshot DIR: one line per entry under DIR, "<path> <type> <size>
 # <mode>", sorted (steps 11.4, 11.5; fault_power.sh has its own copy).
 fd_snapshot() {
-	(cd "$1" && find . -path ./lost+found -prune -o -print | sort |
-		while read -r fs_p; do stat -c '%n %F %s %a' "$fs_p"; done)
+  (cd "$1" && find . -path ./lost+found -prune -o -print | sort |
+    while read -r fs_p; do stat -c '%n %F %s %a' "$fs_p"; done)
 }
 
 # fd_same_as_backing: success if what the daemon serves at $MNT is what the
 # backing filesystem holds at $SRC, entry by entry (the diff, served "<" and
 # backing ">", in /tmp/snap.diff if not).
 fd_same_as_backing() {
-	drop_caches
-	fd_snapshot "$SRC" >/tmp/backing.snap
-	fd_snapshot "$MNT" >/tmp/served.snap 2>&1
-	command diff /tmp/served.snap /tmp/backing.snap >/tmp/snap.diff 2>&1
+  drop_caches
+  fd_snapshot "$SRC" >/tmp/backing.snap
+  fd_snapshot "$MNT" >/tmp/served.snap 2>&1
+  command diff /tmp/served.snap /tmp/backing.snap >/tmp/snap.diff 2>&1
 }
 
 # fd_fill DIR: takes every free block of the filesystem DIR is on, with
 # files in DIR (an existing directory): fallocate, then blocks appended
 # until ENOSPC; as root, so ext4's reserved blocks go too (step 11.4).
 fd_fill() {
-	# Made first: a new file could fail for want of an inode later (xfs).
-	touch "$1/tail"
-	fl_n=0
-	fl_bs=$(stat -f -c %S "$1")
-	fl_len=$(($(stat -f -c %f "$1") * fl_bs))
-	while [ "$fl_len" -ge "$fl_bs" ] && [ "$fl_n" -lt 64 ]; do
-		touch "$1/f$fl_n" 2>/dev/null || break
-		if "$TESTUTIL" fallocate "$1/f$fl_n" 0 0 "$fl_len" >/dev/null; then
-			fl_n=$((fl_n + 1))
-		else
-			fl_len=$((fl_len / 2))
-		fi
-	done
-	# What fallocate could not take, a block at a time.
-	fl_n=0
-	while [ "$fl_n" -lt 4096 ] &&
-		dd if=/dev/zero of="$1/tail" bs="$fl_bs" count=1 seek="$fl_n" \
-			conv=notrunc 2>/dev/null; do
-		fl_n=$((fl_n + 1))
-	done
-	sync
-	echo "fd_fill: filled: $(stat -f -c '%f free blocks of %b, %d free inodes' "$1")"
+  # Made first: a new file could fail for want of an inode later (xfs).
+  touch "$1/tail"
+  fl_n=0
+  fl_bs=$(stat -f -c %S "$1")
+  fl_len=$(($(stat -f -c %f "$1") * fl_bs))
+  while [ "$fl_len" -ge "$fl_bs" ] && [ "$fl_n" -lt 64 ]; do
+    touch "$1/f$fl_n" 2>/dev/null || break
+    if "$TESTUTIL" fallocate "$1/f$fl_n" 0 0 "$fl_len" >/dev/null; then
+      fl_n=$((fl_n + 1))
+    else
+      fl_len=$((fl_len / 2))
+    fi
+  done
+  # What fallocate could not take, a block at a time.
+  fl_n=0
+  while [ "$fl_n" -lt 4096 ] &&
+    dd if=/dev/zero of="$1/tail" bs="$fl_bs" count=1 seek="$fl_n" \
+      conv=notrunc 2>/dev/null; do
+    fl_n=$((fl_n + 1))
+  done
+  sync
+  echo "fd_fill: filled: $(stat -f -c '%f free blocks of %b, %d free inodes' "$1")"
 }
