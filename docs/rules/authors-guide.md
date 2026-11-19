@@ -469,7 +469,6 @@ text on one page is [docs/style.md](/docs/style.md).
 ## Standing instructions from russ (as of 2026-10-05)
 
 - [Stop on denial](/docs/rules/process/stop-on-denial.md)
-- [Chesterton's fence](/docs/rules/process/chesterton-fence.md)
 - [Dont modify linux](/docs/rules/process/dont-modify-linux.md)
 - [Never push](/docs/rules/process/never-push.md)
 - [Confirm destructive](/docs/rules/process/confirm-destructive.md)
@@ -478,6 +477,7 @@ text on one page is [docs/style.md](/docs/style.md).
 
 - [Two failures stop](/docs/rules/process/two-failures-stop.md)
 - [Report only observed](/docs/rules/process/report-only-observed.md)
+- [Chesterton's fence](/docs/rules/process/chesterton-fence.md)
 - [Quoted evidence comes from a committed
   capture](/docs/rules/process/evidence-from-captures.md)
 - [Lane bazel server stays](/docs/rules/process/lane-bazel-server-stays.md)
