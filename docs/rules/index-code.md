@@ -61,14 +61,15 @@ indexes to read for which task.
   it."). [design](/docs/rules/design/link-time-fault-injection.md)
 - No intentional crashes: no `CHECK`, `LOG(FATAL)` or `abort()` in production
   (russ, 2026-10-09). [style 1.6b](/docs/rules/style/no-intentional-crashes.md)
-- A function that acquires a resource releases it on its own error paths, and a
-  fault that only today's callers mask is still a finding (russ, 2026-11-18:
-  "Add the rule"; its scope is Main's, message 677).
+- A function that acquires a resource releases it on its own error paths (russ,
+  2026-11-18: "Add the rule"; its scope, every resource in C++ and Python, is
+  Main's reading, message 677); a fault that only today's callers mask is still
+  a finding (Main's reading, message 677).
   [style 1.6a](/docs/rules/style/release-on-own-error-paths.md)
 - In Python a function releases what it acquired in a `with`, a `finally`, or a
-  handler that catches everything and re-raises; `except Exception` and any
-  narrower handler around a release are findings (Main's reading of russ's "Add
-  the rule", 2026-11-18, message 677).
+  handler that catches everything and re-raises; a release that only
+  `except Exception` or a narrower handler reaches is a finding (Main's reading
+  of russ's "Add the rule", 2026-11-18, message 677).
   [style 5](/docs/rules/style/python-release-on-error.md)
 - No timers in the codebase (russ, 2026-10-09: "Timers are inherently
   brittle."): wait on the event. [style 1.11](/docs/rules/style/no-timers.md)
