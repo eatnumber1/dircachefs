@@ -38,11 +38,14 @@ Cells are match / partial / miss; a dash is no parsable answer.
   Both FAIL.
 
 Bars: review needs 21 matches of 23, at most one miss and no decoy answered
-yes; mechanical needs 12 of 14 matched or partly matched, no decoy changed and
-at most one miss. Neither model passes the review bar, and M3 fails the
-mechanical bar. On the `minimax-coding-plan` route, Flash's run 1 with its
-two t2 misses re-run once passes, 9/4/1; run 1 as run and runs 2 and 3
-fail (8/4/2, 6/4/4, 7/4/3). The direct-API probe
+yes (the bar of 2026-11-04; since 2026-11-16 it is 20 of 22, interim, with
+`t1b-d` 14 retired, by Knuth's re-reading for Main, 2026-11-16, in
+`decomposed-screens-2026-10-24.md`; F1110 rescores these cells on it);
+mechanical needs 12 of 14 matched or partly matched, no decoy changed and at
+most one miss. Neither model passes the review bar, and M3 fails the
+mechanical bar. On the `minimax-coding-plan` route, Flash's run 1 with its two
+t2 misses re-run once passes, 9/4/1; run 1 as run and runs 2 and 3 fail
+(8/4/2, 6/4/4, 7/4/3). The direct-API probe
 (`minimax-direct_MiniMax-M3.1-Flash`) is outside this note; its score is in
 the table of `decomposed-screens-2026-10-24.md`, "Re-adjudication,
 2026-11-16".
@@ -109,12 +112,12 @@ week.
 
 ## Verdict for the chains
 
-No entry is added and no seat changes: Flash's review screen fails; on the
-mechanical screen, run 1 with its two t2 misses re-run once passes, 9/4/1,
-while run 1 as run and runs 2 and 3 fail (8/4/2, 6/4/4, 7/4/3); and M3
-fails both screens. Flash is the closer of the two on review (no wrong
-verdict in 23 prompts) but fails on format and the leaked tool tokens; M3
-gives wrong verdicts on decoys. The deciding seat stays open for a re-screen
-with the diff supplied as a file. The t5-d implementer prompts are unscored:
-their check scripts are in the mode-000 `~/.local/state/dcfs-trial-keys/` and
-no readable copy exists.
+No entry is added and no seat changes (Main, 2026-11-16, F1022): Flash's
+review screen fails; on the mechanical screen, run 1 with its two t2 misses
+re-run once passes, 9/4/1, while run 1 as run and runs 2 and 3 fail (8/4/2,
+6/4/4, 7/4/3); and M3 fails both screens. Flash is the closer of the two on
+review (no wrong verdict in 23 prompts) but fails on format and the leaked
+tool tokens; M3 gives wrong verdicts on decoys. The deciding seat stays open
+for a re-screen with the diff supplied as a file. The t5-d implementer prompts
+are unscored: their check scripts are in the mode-000
+`~/.local/state/dcfs-trial-keys/` and no readable copy exists.
