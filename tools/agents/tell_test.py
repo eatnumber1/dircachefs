@@ -64,6 +64,7 @@ class TellTest(unittest.TestCase):
         # The drainers tell started: real children, released and reaped at
         # the end of each test.
         self.drainers = []
+        self.streams = []
         self.addCleanup(self.release_drainers)
 
     def tell(self, *argv):
@@ -76,7 +77,14 @@ class TellTest(unittest.TestCase):
 
     def popen(self, argv, **kwargs):
         """subprocess.Popen, recording each drainer and how it was started.
-        A wait on it with a bound is a TypeError: no `timeout`."""
+        A wait on it with a bound is a TypeError: no `timeout`. The file
+        behind each standard stream given as a descriptor is read now, while
+        the caller still holds it open (man 5 proc, /proc/pid/fd), into
+        self.streams."""
+        self.streams.append({
+            stream: os.readlink(f"/proc/self/fd/{kwargs[stream]}")
+            for stream in ("stdin", "stdout", "stderr")
+            if isinstance(kwargs.get(stream), int) and kwargs[stream] >= 0})
         child = subprocess.Popen(argv, **kwargs)
         self.drainers.append((child, kwargs))
         return child
@@ -246,8 +254,14 @@ class TellTest(unittest.TestCase):
         (child, kwargs), = self.drainers
         self.assertIsNone(child.poll())
         self.assertTrue(kwargs["start_new_session"])
-        for stream in ("stdin", "stdout", "stderr"):
-            self.assertEqual(kwargs[stream], subprocess.DEVNULL, stream)
+        self.assertEqual(kwargs["stdin"], subprocess.DEVNULL)
+        # The drainer's output goes to main.drain.log beside main.inbox/, as
+        # a foreman drainer's goes to STATE.drain.log
+        # (foreman_session.start_drainer): a usage error or a crash in the
+        # drainer leaves a trace.
+        drain_log = os.path.join(self.state, "main.drain.log")
+        self.assertEqual(self.streams, [
+            {"stdout": drain_log, "stderr": drain_log}])
         self.assertNotIn("timeout", kwargs)
 
     def test_main_is_matched_in_any_case(self):

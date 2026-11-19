@@ -34,14 +34,21 @@ class FakeRunner:
 
 class FakePopen:
     """Stands for subprocess.Popen: records each start and starts nothing,
-    or raises `error`."""
+    or raises `error`. The file behind each standard stream given as a
+    descriptor is read at the start, while the caller holds it open (man 5
+    proc, /proc/pid/fd), into `streams`."""
 
     def __init__(self, error=None):
         self.starts = []
+        self.streams = []
         self.error = error
 
     def __call__(self, argv, **kwargs):
         self.starts.append((argv, kwargs))
+        self.streams.append({
+            stream: os.readlink(f"/proc/self/fd/{kwargs[stream]}")
+            for stream in ("stdin", "stdout", "stderr")
+            if isinstance(kwargs.get(stream), int) and kwargs[stream] >= 0})
         if self.error:
             raise self.error
 
@@ -264,13 +271,34 @@ class WakeTest(unittest.TestCase):
         self.assertTrue(argv[-3].isdigit())
         self.assertEqual(kwargs["pass_fds"], (int(argv[-3]),))
         self.assertTrue(kwargs["start_new_session"])
-        for stream in ("stdin", "stdout", "stderr"):
-            self.assertEqual(kwargs[stream], subprocess.DEVNULL, stream)
+        self.assertEqual(kwargs["stdin"], subprocess.DEVNULL)
+        # The drainer's output goes to main.drain.log beside main.inbox/, as
+        # a foreman drainer's goes to STATE.drain.log
+        # (foreman_session.start_drainer).
+        drain_log = os.path.join(os.path.dirname(self.log), "main.drain.log")
+        self.assertEqual(popen.streams, [
+            {"stdout": drain_log, "stderr": drain_log}])
         self.assertNotIn("timeout", kwargs)
         self.assertEqual(kwargs["env"], {
             "DCFS_ORCHESTRATOR_FILE": self.switch, "KEEP": "1"})
         # The call closed its copy of the lock: the drainer alone holds it.
         self.assertTrue(self.lock_is_free())
+
+    def test_the_drainer_starts_without_the_senders_job(self):
+        # The drainer runs Main's sends, not the sender's turn. It must scan
+        # (liveness_scan.SUPPRESS), and must not charge its work to the
+        # sender's job, reservation or origins, as a foreman drainer does not
+        # (foreman_session.start_drainer, which starts it without them).
+        self.write_switch("claude-code Main")
+        sender = {"DCFS_LIVENESS_SCAN": "1", "DCFS_JOB": "j-1",
+                  "DCFS_TURN_RESERVATION": "r-1", "DCFS_TURN_ORIGINS": "o-1"}
+        popen = FakePopen()
+        self.assertEqual(wake_orchestrator.main(
+            ["m"], {"DCFS_ORCHESTRATOR_FILE": self.switch, "KEEP": "1",
+                    **sender}, FakeRunner(), self.log, popen=popen), 0)
+        (_, kwargs), = popen.starts
+        self.assertEqual(kwargs["env"], {
+            "DCFS_ORCHESTRATOR_FILE": self.switch, "KEEP": "1"})
 
     def test_a_message_queued_while_a_drainer_holds_the_lock_starts_none(
             self):
