@@ -102,8 +102,9 @@ and includes. The handle layouts are kernel-internal: `FILEID_*` and
 `struct btrfs_fid` and `BTRFS_FID_SIZE_*`, and xfs's `struct xfs_fid64` and
 `XFS_FILEID_TYPE_64FLAG`, `fs/xfs/xfs_export.h:xfs_fid64` (not `xfs_fs.h`'s
 `xfs_fid_t`, which is the `XFS_IOC_PATH_TO_HANDLE` format), each read at Linux
-v6.18 (the kernel dcfs pins is 6.18.59); the step defines them itself and
-follows `docs/rules/style/no-uapi-copies.md` (row F1092). Before it defines
+v6.18, the release tag of the test kernel's 6.18 series, whose patch release
+floats; the step defines them itself and follows
+`docs/rules/style/no-uapi-copies.md` (row F1092). Before it defines
 `FILEID_BTRFS_WITH_PARENT`, it checks in the guest which `name_to_handle_at(2)`
 flags make btrfs return that type.
 
