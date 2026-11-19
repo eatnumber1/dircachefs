@@ -41,8 +41,10 @@ GATE = "python3 -I tools/agents/bazel_gate.py "
 REAL = {}
 
 
-def write_proc(root, pid, comm, cwd, ppid=4200, sid=None, cmdline=None):
-    """Writes the files of /proc/PID that bash_guard reads, under root."""
+def write_proc(root, pid, comm, cwd, ppid=4200, sid=None, cmdline=None,
+               environ=None):
+    """Writes the files of /proc/PID that bash_guard reads, under root;
+    `environ` (a dict) is its /proc/PID/environ."""
     directory = os.path.join(root, str(pid))
     os.makedirs(directory, exist_ok=True)
     with open(os.path.join(directory, "stat"), "w", encoding="utf-8") as f:
@@ -54,6 +56,10 @@ def write_proc(root, pid, comm, cwd, ppid=4200, sid=None, cmdline=None):
         f.write((cmdline or comm).replace(" ", "\0").encode() + b"\0")
     if cwd is not None:
         os.symlink(cwd, os.path.join(directory, "cwd"))
+    if environ is not None:
+        with open(os.path.join(directory, "environ"), "wb") as f:
+            f.write(b"".join(b"%s=%s\0" % (k.encode(), v.encode())
+                             for k, v in environ.items()))
 
 
 # The caller: Claude Code is process 50 (its own session), the hook 60.
@@ -440,6 +446,70 @@ class KillOwnerTest(unittest.TestCase):
         self.refused("kill %d" % FOREIGN, project=MAIN)
         write_proc(self.root, 340, "sleep", MAIN + "/docs", sid=340)
         self.allowed("kill 340", project=MAIN)
+
+    # F1108: a coordinator's runs belong to it in every lane. A foreman
+    # session puts its state file in DCFS_DISPATCHER_STATE of everything it
+    # starts (foreman_session.Turn), so the hook's own environment and the
+    # target's /proc/PID/environ name the same launcher.
+    STATE = "/home/russ/.cache/dcfs/foreman-5.session.json"
+    OTHER_STATE = "/home/russ/.cache/dcfs/foreman-9.session.json"
+
+    def as_coordinator(self, state=STATE):
+        """The caller's hook runs in a turn of the coordinator `state`."""
+        write_proc(self.root, CALLER_HOOK, "python3", LANE, ppid=CALLER_CLI,
+                   sid=CALLER_CLI, environ={"DCFS_DISPATCHER_STATE": state})
+
+    def test_a_run_the_coordinator_launched_into_another_lane_is_allowed(
+            self):
+        self.as_coordinator()
+        lane63 = MAIN + "/lanes/lane-63"
+        write_proc(self.root, 400, "python3", lane63, ppid=FOREIGN_CLI,
+                   sid=400, cmdline="python3 -I tools/agents/foreman.py x",
+                   environ={"DCFS_DISPATCHER_STATE": self.STATE})
+        # The run's children inherit the launcher: its worker CLI and what
+        # that started, whatever agent sits between.
+        write_proc(self.root, 401, "claude", lane63, ppid=400, sid=401,
+                   environ={"DCFS_DISPATCHER_STATE": self.STATE})
+        write_proc(self.root, 402, "bazel", lane63, ppid=401, sid=402,
+                   environ={"DCFS_DISPATCHER_STATE": self.STATE})
+        for pid in (400, 401, 402):
+            with self.subTest(pid=pid):
+                self.allowed("kill %d" % pid)
+
+    def test_a_detached_run_of_the_coordinator_is_allowed(self):
+        # Church, 2026-11-19: a land started with setsid is reparented to
+        # init and sits in another lane.
+        self.as_coordinator()
+        write_proc(self.root, 410, "python3", MAIN + "/lanes/lane-63",
+                   ppid=1, sid=410, cmdline="python3 -I tools/agents/land.py",
+                   environ={"DCFS_DISPATCHER_STATE": self.STATE})
+        self.allowed("kill 410")
+
+    def test_another_coordinators_run_is_refused_naming_its_lane(self):
+        self.as_coordinator()
+        write_proc(self.root, 420, "python3", MAIN + "/lanes/lane-64",
+                   ppid=1, sid=420,
+                   environ={"DCFS_DISPATCHER_STATE": self.OTHER_STATE})
+        (refusal,) = self.refused("kill 420")
+        self.assertIn("lane-64", refusal.message)
+
+    def test_a_process_with_no_recorded_launcher_is_not_the_coordinators(
+            self):
+        self.as_coordinator()
+        write_proc(self.root, 430, "python3", MAIN + "/lanes/lane-64",
+                   ppid=1, sid=430, environ={"HOME": "/home/russ"})
+        write_proc(self.root, 431, "python3", MAIN + "/lanes/lane-64",
+                   ppid=1, sid=431)  # no environ file: unreadable
+        self.refused("kill 430")
+        self.refused("kill 431")
+
+    def test_a_caller_with_no_launcher_owns_no_run_by_it(self):
+        write_proc(self.root, CALLER_HOOK, "python3", LANE, ppid=CALLER_CLI,
+                   sid=CALLER_CLI, environ={"HOME": "/home/russ"})
+        write_proc(self.root, 440, "python3", MAIN + "/lanes/lane-64",
+                   ppid=1, sid=440,
+                   environ={"DCFS_DISPATCHER_STATE": self.STATE})
+        self.refused("kill 440")
 
     def test_a_pid_that_does_not_exist_is_allowed(self):
         self.allowed("kill 999999")
