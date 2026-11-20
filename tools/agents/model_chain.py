@@ -1325,7 +1325,8 @@ def cmd_foreman_args(args, out, err, review_pick=None):
     foreman refuses an agy review of a claude or opencode worker with no
     --review-model, so a dispatch driven by the chain names the review too.
     foreman has no review effort, so the reviewer's variant of a `max` entry
-    is dropped.
+    is dropped. A pick of an `api/` entry is refused: foreman has no API
+    review backend.
     """
     try:
         entry = parse_entry(args.entry)
@@ -1338,7 +1339,15 @@ def cmd_foreman_args(args, out, err, review_pick=None):
         code = review_pick(args.review, picked)
         if code != EXIT_OK:
             return code
-        reviewer = parse_entry(picked.getvalue().splitlines()[0])
+        pick = picked.getvalue().splitlines()[0]
+        reviewer = parse_entry(pick)
+        if reviewer.backend == "api":
+            # foreman's --review-backend takes agy, claude or opencode: an
+            # API run's reviews do not run on the API (foreman.run_foreman).
+            err.write(f"foreman-args: {args.review} picks {pick!r}, and no "
+                      "review runs on the API; give the role a reviewer of "
+                      "another route\n")
+            return EXIT_ERROR
         review = (f"--review-backend {reviewer.backend}\n"
                   f"--review-model {reviewer.model}\n")
     out.write(foreman_flags(entry) + review)
