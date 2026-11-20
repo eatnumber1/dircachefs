@@ -1787,6 +1787,7 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":admission_lib",
+        ":foreman_lib",
         ":tell_lib",
     ],
 )
