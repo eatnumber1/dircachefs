@@ -10,7 +10,7 @@ layout: bullet
 title: Every foreman run of a deciding review carries --deciding-review
 index: process
 index_order: 647
-index_text: Every run of a deciding review that foreman starts, a second run of the same seat on the same tip included, carries `foreman.py --deciding-review`, which spares it the Go reserve unless the pool is closed and, while pacing is on and its coordinator is of class 1 or of none, the pace line, but not the ceiling; a reviewer subagent is deciding by its type and takes no flag (russ, 2026-11-20: "Yes, the second run of a deciding review is part of the deciding review, and may carry a --deciding-review.").
+index_text: Every run of a deciding review that foreman launches, a second run of the same seat on the same tip included, carries `foreman.py --deciding-review`, which spares it the Go reserve unless the pool is closed and, while pacing is on and its coordinator is of class 1 or of none, the pace line, but not the ceiling; a reviewer subagent is deciding by its type and takes no flag (russ, 2026-11-20: "Yes, the second run of a deciding review is part of the deciding review, and may carry a --deciding-review.").
 ---
 
 **Every foreman run of a deciding review carries `--deciding-review`.** A
@@ -35,7 +35,8 @@ the flag changes this list with it):
 - the OpenCode Go reserve does not refuse it; a closed pool still does
   (used up, a five-hour window at 95% or more, no reading of the pool, or
   a reading of a window that has ended: `cost_reserve.reserve`, refused in
-  `cost_reserve.gate`), and a reserve foreman cannot read does not;
+  `cost_reserve.gate`), and a reserve foreman cannot read does not refuse
+  it;
 - its ledger note says `deciding-review;`, so `cost_model.py` counts the row
   as a review.
 
