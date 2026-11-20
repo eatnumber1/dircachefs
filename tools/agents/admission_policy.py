@@ -134,6 +134,16 @@ def claims(value):
     return result
 
 
+def row_scoped(work):
+    """`work` claims with the scope of every outage claim dropped, so each
+    reaches only the runs launched for its row (ROW_SCOPE). A claim a turn
+    passes on unasked (its own DCFS_WORK_CLAIMS) must not carry a
+    coordinator scope to the next coordinator: only the sender who names
+    that scope (tell.py --outage-scope) gives it."""
+    return [{k: v for k, v in claim.items() if k != "scope"}
+            for claim in work]
+
+
 def read_claims(text):
     try:
         return claims(json.loads(text))

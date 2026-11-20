@@ -1320,6 +1320,9 @@ turn launches for ROW (F1001, `admission_policy.run_work_claims`, which also
 ranks a deferred launch); with `--outage-scope coordinator` it reaches every
 run of the turn, whatever row it works on, for an outage that covers a whole
 coordinator. The option is refused without `--outage`.
+A claim a turn passes on without `--work-claims` (its own `DCFS_WORK_CLAIMS`)
+arrives row-scoped: `admission_policy.row_scoped` drops the scope, so only
+`--outage-scope coordinator` on the sending command gives a coordinator scope.
 
 `tell.py Main MESSAGE` (any case; F972, Main 516) reaches Main's session
 unprompted, not a foreman's. It queues the message in Main's inbox

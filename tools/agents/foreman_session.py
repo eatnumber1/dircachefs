@@ -1542,11 +1542,15 @@ def main(argv, environ=os.environ):
     elif args.message is not None:
         try:
             configure(files, args.lane, args.model, args.backend)
+            if args.work_claims is not None:
+                claims = admission_policy.read_claims(args.work_claims)
+            else:
+                # A claim this turn passes on unasked arrives row-scoped.
+                claims = admission_policy.row_scoped(
+                    admission_policy.read_claims(
+                        environ.get("DCFS_WORK_CLAIMS", "[]")))
             queue(files, args.message, args.deciding,
-                  sender_of_environment(environ),
-                  claims=admission_policy.read_claims(
-                      args.work_claims if args.work_claims is not None else
-                      environ.get("DCFS_WORK_CLAIMS", "[]")),
+                  sender_of_environment(environ), claims=claims,
                   origin=environ)
         except (OSError, ValueError) as e:
             print(f"foreman_session: {args.message!r} not queued: {e}",
