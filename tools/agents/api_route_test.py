@@ -66,6 +66,16 @@ class ModelOfTest(unittest.TestCase):
         self.assertEqual(api_route.model_of(" api/claude-opus-5-5 "),
                          "claude-opus-5-5")
 
+    def test_an_effort_suffix_is_the_effort_not_part_of_the_model(self):
+        # F1152: chain entries name the effort as max/MODEL#EFFORT does;
+        # the forwarder prices MODEL, and the CLI takes the effort.
+        self.assertEqual(api_route.model_of("api/claude-opus-5-5#medium"),
+                         "claude-opus-5-5")
+        self.assertEqual(api_route.effort_of("api/claude-opus-5-5#medium"),
+                         "medium")
+        self.assertIsNone(api_route.effort_of("api/claude-opus-5-5"))
+        self.assertIsNone(api_route.effort_of("max/claude-opus-5-5#high"))
+
     def test_any_other_name_is_not_the_route(self):
         for name in ("claude-opus-5-5", "opencode-go/x", "api/", "api",
                      "API/claude-opus-5-5", "", None):

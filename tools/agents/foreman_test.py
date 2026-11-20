@@ -37,6 +37,7 @@ import codex_meter
 import cost_reserve
 import dashboard_lanes
 import foreman
+import model_chain
 import opencode_go
 import python_script
 import session_fixture
@@ -5645,7 +5646,7 @@ class ClaudeBackendTest(unittest.TestCase):
                     foreman.lane_sandbox_env_names(env, self.lane),
                     ["PATH"])
 
-    def _api_run(self, env=None, **kwargs):
+    def _api_run(self, env=None, model="api/claude-opus-5-5", **kwargs):
         self.api_log = os.path.join(self.root, "api.log")
         self.ledger = os.path.join(self.root, "api_ledger.jsonl")
         key = os.path.join(self.root, "anthropic.key")
@@ -5667,8 +5668,7 @@ class ClaudeBackendTest(unittest.TestCase):
         return self._run(
             env=dict({"FAKE_CLAUDE_API_LOG": self.api_log,
                       "FAKE_CLAUDE_API_CALL": "1"}, **(env or {})),
-            backend="auto", model="api/claude-opus-5-5",
-            api_options=options, **kwargs)
+            backend="auto", model=model, api_options=options, **kwargs)
 
     def _api_calls(self):
         with open(self.api_log, encoding="utf-8") as f:
@@ -5688,6 +5688,33 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertEqual(call["haiku"], "claude-haiku-5-5")
         self.assertEqual(call["model"], "claude-opus-5-5")
         self.assertEqual(threading.active_count(), threads)
+
+    def test_an_api_entrys_effort_reaches_the_cli_and_its_model_is_priced(
+            self):
+        # F1152: every chain entry names its effort as max/MODEL#EFFORT
+        # does (model_chain.parse_entry); on the API route the suffix is
+        # the CLI's --effort, and the model the forwarder prices is MODEL.
+        self.assertEqual(self._api_run(model="api/claude-opus-5-5#medium"),
+                         0)
+
+        (call,) = self._api_calls()
+        self.assertEqual(call["status"], 200)
+        self.assertEqual(call["model"], "claude-opus-5-5")
+        (argv,) = self._session_calls()
+        self.assertEqual(argv[argv.index("--effort") + 1], "medium")
+        self.assertEqual(argv[argv.index("--model") + 1], "claude-opus-5-5")
+
+    def test_an_api_entrys_effort_and_a_different_effort_flag_refuse(self):
+        err = io.StringIO()
+
+        with contextlib.redirect_stderr(err):
+            code = self._api_run(model="api/claude-opus-5-5#medium",
+                                 effort="high")
+
+        self.assertEqual(code, 2)
+        self.assertIn("medium", err.getvalue())
+        self.assertIn("high", err.getvalue())
+        self.assertFalse(os.path.exists(self.api_log))
 
     def test_an_api_run_drops_the_hosts_anthropic_credentials(self):
         # An unsandboxed claude child would otherwise keep a host key and
@@ -11283,6 +11310,22 @@ models = ["opencode-go/implementer-only"]
             code, err, run = self._main("--model", model)
             self.assertEqual(code, 0, (model, err))
             self.assertEqual(run.call_args.kwargs["model"], model)
+
+    def test_an_api_entry_with_an_effort_decides_by_its_model(self):
+        # F1152: a chain entry api/MODEL#EFFORT, given to foreman whole or
+        # as the flags model_chain.py foreman-args prints for it, is the
+        # reviewer MODEL, and its effort reaches run_foreman.
+        chain_flags = model_chain.foreman_flags(
+            model_chain.parse_entry("api/claude-opus-5-5#medium")).split()
+        for flags, model, effort in (
+                (("--model", "api/claude-haiku-5-5#medium"),
+                 "api/claude-haiku-5-5#medium", None),
+                (tuple(chain_flags), "api/claude-opus-5-5", "medium")):
+            code, err, run = self._main(*flags)
+            self.assertEqual(code, 0, (flags, err))
+            self.assertEqual(run.call_args.kwargs["model"], model)
+            self.assertEqual(run.call_args.kwargs["backend"], "api")
+            self.assertEqual(run.call_args.kwargs["effort"], effort)
 
     def test_an_api_entry_of_a_model_with_no_deciding_entry_is_refused(self):
         for model, why in (("api/claude-sonnet-5-5", "non_deciding"),

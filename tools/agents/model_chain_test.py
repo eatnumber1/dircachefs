@@ -987,6 +987,18 @@ class ModelChainTest(unittest.TestCase):
             "low, medium, high, xhigh, max",
         )
 
+    def test_api_entry_with_an_unknown_effort_is_refused_with_the_line(self):
+        # F1152: api/MODEL#EFFORT is the claude CLI on the API, so its
+        # effort is checked as max/'s is.
+        self.assert_chain_error(
+            '[survey]\nmodels = [\n  "pa/x#low",\n'
+            '  "api/claude-opus-5-5#bogus",\n]\n',
+            "PATH:4:",
+            "'api/claude-opus-5-5#bogus'",
+            "effort 'bogus'",
+            "low, medium, high, xhigh, max",
+        )
+
     def test_a_non_deciding_route_entry_is_checked_too(self):
         self.assert_chain_error(
             '[survey]\nmodels = ["pa/x#low"]\n'
@@ -1056,6 +1068,24 @@ class ModelChainTest(unittest.TestCase):
         code, out, _ = self.run_tool("foreman-args", "max/sonnet")
         self.assertEqual(
             (code, out), (0, "--backend claude\n--model sonnet\n")
+        )
+
+    def test_foreman_args_for_api_carries_the_effort(self):
+        # F1152: api/MODEL#EFFORT runs as max/MODEL#EFFORT does, with the
+        # effort as foreman's --effort; the model keeps its api/ prefix,
+        # which is what puts foreman on the API route (api_route.py).
+        code, out, err = self.run_tool(
+            "foreman-args", "api/claude-opus-5-5#medium"
+        )
+        self.assertEqual(
+            (code, out, err),
+            (0, "--backend api\n--model api/claude-opus-5-5\n"
+                "--effort medium\n", ""),
+        )
+        code, out, _ = self.run_tool("foreman-args", "api/claude-opus-5-5")
+        self.assertEqual(
+            (code, out),
+            (0, "--backend api\n--model api/claude-opus-5-5\n"),
         )
 
     def test_foreman_args_for_agy(self):
