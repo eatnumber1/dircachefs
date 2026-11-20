@@ -7,17 +7,19 @@ strength: rule
 section: pace-claude-quota
 order: 40
 layout: bullet
-title: Every foreman run of a deciding review carries --deciding-review
+title: A run of a deciding review may carry --deciding-review
 index: process
 index_order: 647
-index_text: Every run of a deciding review that foreman launches, a second run of the same seat on the same tip included, carries `foreman.py --deciding-review`, which spares it the Go reserve unless the pool is closed and, while pacing is on and its coordinator is of class 1 or of none, the pace line, but not the ceiling; a reviewer subagent is deciding by its type and takes no flag (russ, 2026-11-20: "Yes, the second run of a deciding review is part of the deciding review, and may carry a --deciding-review.").
+index_text: Any run of a deciding review that foreman launches, a second run of the same seat on the same tip included, may carry `foreman.py --deciding-review`, which spares it the Go reserve unless the pool is closed and, while pacing is on and its coordinator is of class 1 or of none, the pace line, but not the ceiling; a reviewer subagent is deciding by its type and takes no flag (russ, 2026-11-20: "Yes, the second run of a deciding review is part of the deciding review, and may carry a --deciding-review.").
 ---
 
-**Every foreman run of a deciding review carries `--deciding-review`.** A
-deciding review is a review by a model in the `models` list, not
-`non_deciding`, of the `dcfs-reviewer` or `dcfs-style-reviewer` chain in
-the model chains file, whose verdict gates a landing. Each run of it that
-foreman launches carries `foreman.py --deciding-review`. A reviewer
+**A foreman run of a deciding review may carry `--deciding-review`.** A
+deciding review is a review whose verdict gates a landing, run by a
+deciding entry (in a chain's `models` list, not `non_deciding`) of a
+reviewer chain foreman accepts for the flag (`tools/agents/README.md`, the
+foreman flags; today `dcfs-reviewer`, `dcfs-style-reviewer` and
+`dcfs-rules-reviewer`). Each run of it that foreman launches may carry
+`foreman.py --deciding-review`. A reviewer
 subagent of Claude Code's Agent tool (`dcfs-reviewer` or
 `dcfs-style-reviewer`) does not go through foreman and takes no flag:
 `tools/agents/agent_guard.py` makes it a deciding review by its
@@ -41,9 +43,10 @@ the flag changes this list with it):
   as a review.
 
 The ceiling of [Claude quota](/docs/rules/process/pace-claude-quota.md)
-(F941) still binds it, as do the physical checks. Foreman refuses the flag
+(F941) still binds it, as do the physical checks and the OpenRouter and
+DeepSeek money gates (`tools/agents/README.md`). Foreman refuses the flag
 (exit 2, nothing started) unless the run is `--read-only` and the resolved
-backend and `--model` are a deciding entry of one of those two chains.
+backend and `--model` are a deciding entry of one of those chains.
 
 A second run of the same seat on the same tip is part of the deciding
 review. The case (Main's question to russ, 2026-11-20): a stopgap in which
@@ -56,11 +59,12 @@ deciding review, and may carry a --deciding-review." Main's reading, not
 russ's words: "the second run" is a further run of the same seat on the
 same tip whose findings join that round's verdict; it is not a rerun after
 a failed run, and not the next round on a fixed tip. Those are runs of a
-deciding review as well and carry the flag; the reading only says which run
-russ's words name.
+deciding review as well and may carry the flag; the reading only says which
+run russ's words name.
 
-No check enforces the rule: foreman knows that a model is a deciding entry,
-but cannot tell whether a run belongs to a deciding review.
+No check enforces the rule: foreman accepts the flag on any read-only run
+of a deciding entry, a second on the same tip included; it cannot tell
+whether a run belongs to a deciding review.
 
 Why: each run's findings are part of the verdict that gates the landing, a
 second run's as much as the first's. Refused by the pace line, the Go
