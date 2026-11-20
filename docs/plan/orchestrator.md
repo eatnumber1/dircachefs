@@ -326,8 +326,9 @@ chooses: foreman refuses an agy review of a claude or opencode worker with no
 with a line on stderr, since foreman runs no review on the API (until F1163
 adds an api review backend). Exit 2 means the entry is not valid (with
 `--review`, also an unknown role, a role with no chain or an unreadable chain
-file); with `--review`, exit 3 means no entry of the reviewer chain is left:
-it is exhausted, or its entries are all `api/`.
+file); with `--review`, exit 3 means the reviewer chain is exhausted, or its
+`models` are all `api/` entries, even beside a `non_deciding` entry that is
+not.
 
 ### Claude Code features
 
