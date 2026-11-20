@@ -1,0 +1,49 @@
+command: python3 -I tools/agents/bazel_gate.py bazel run //tools:test_first_tool -- --first=0a5e70021 --last=HEAD
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+code: 2b9c00a90
+exit: 0
+date: 2026-11-20T22:18:37Z
+---
+INFO: Invocation ID: 9d75f126-6808-4319-95fd-8169a8eee23f
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools:test_first_tool (0 packages loaded, 0 targets configured)
+Analyzing: target //tools:test_first_tool (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools:test_first_tool (0 packages loaded, 0 targets configured).
+INFO: Found 1 target...
+Target //tools:test_first_tool up-to-date:
+  bazel-bin/tools/test_first_tool
+INFO: Elapsed time: 1.138s, Critical Path: 0.17s
+INFO: 4 processes: 16 action cache hit, 4 internal.
+INFO: Build completed successfully, 4 total actions
+test-first: ACCEPTED
+slice: 0a5e70021508..2b9c00a90d94
+targets: //formal/spec_check:spec_check_test, //formal:dcfs_modules_test, //tools/agents:api_route_test, //tools/agents:direct_invocation_test, //tools/agents:foreman_test, //tools/agents:model_chain_test, //tools/agents:premerge_set_test, //tools:gpl_link_test, //tools:style_checks_test
+at first (0a5e70021508): tests failed
+  failing: __main__.ModelChainTest.test_api_entry_with_an_unknown_effort_is_refused_with_the_line
+  failing: __main__.ModelChainTest.test_foreman_args_for_api_carries_the_effort
+  failing: __main__.ModelOfTest.test_an_effort_suffix_is_the_effort_not_part_of_the_model
+  failing: __main__.ClaudeBackendTest.test_an_api_entrys_effort_and_a_different_effort_flag_refuse
+  failing: __main__.ClaudeBackendTest.test_an_api_entrys_effort_reaches_the_cli_and_its_model_is_priced
+  failing: __main__.DecidingGuardTest.test_an_api_entry_with_an_effort_decides_by_its_model
+  failing: //tools/agents:api_route_test
+  failing: //tools/agents:foreman_test
+  failing: //tools/agents:model_chain_test
+  passed at first: //formal:dcfs_modules_test
+  passed at first: //formal/spec_check:spec_check_test
+  passed at first: //tools:style_checks_test
+  passed at first: //tools/agents:premerge_set_test
+  passed at first: //tools:gpl_link_test
+  passed at first: //tools/agents:direct_invocation_test
+at last (2b9c00a90d94): passed
+  passed at last: //tools:style_checks_test
+  passed at last: //tools/agents:api_route_test
+  passed at last: //tools/agents:foreman_test
+  passed at last: //tools/agents:model_chain_test
+  passed at last: //formal:dcfs_modules_test
+  passed at last: //formal/spec_check:spec_check_test
+  passed at last: //tools:gpl_link_test
+  passed at last: //tools/agents:direct_invocation_test
+  passed at last: //tools/agents:premerge_set_test

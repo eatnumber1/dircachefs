@@ -1,0 +1,50 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --test_summary=short //tools/agents:model_chain_test //tools/agents:api_route_test //tools/agents:admission_test //tools/agents:foreman_test //tools/agents:cost_model_test //tools/agents:quota_share_test //tools/agents:dashboard_test //tools:repo_shape_test //tools:style_checks_test //formal:admission_grant_pace_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+code: 2b9c00a90
+exit: 0
+date: 2026-11-20T22:08:05Z
+---
+INFO: Invocation ID: 5cbcb3b4-9b3c-4be1-bb56-907f0c675e6c
+INFO: Checking for file changes...
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 10 targets (2 packages loaded, 0 targets configured)
+Analyzing: 10 targets (2 packages loaded, 85 targets configured)
+
+INFO: Analyzed 10 targets (2 packages loaded, 336 targets configured, 54 aspect applications).
+[91 / 102] 1 / 9 tests; Creating runfiles tree bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles; 0s local ... (4 actions running)
+[369 / 382] 2 / 10 tests; Testing //tools:repo_shape_test; 1s linux-sandbox ... (3 actions, 2 running)
+[1,251 / 1,259] 2 / 10 tests; Testing //tools:repo_shape_test; 2s linux-sandbox ... (4 actions, 2 running)
+[1,251 / 1,259] 2 / 10 tests; Testing //tools:repo_shape_test; 13s linux-sandbox ... (4 actions, 2 running)
+[1,251 / 1,259] 2 / 10 tests; Testing //tools:repo_shape_test; 39s linux-sandbox ... (4 actions, 3 running)
+[1,252 / 1,259] 3 / 10 tests; Testing //tools/agents:foreman_test; 39s linux-sandbox, disk-cache ... (4 actions, 2 running)
+[1,252 / 1,259] 3 / 10 tests; Testing //tools/agents:foreman_test; 42s linux-sandbox, disk-cache ... (4 actions, 3 running)
+[1,254 / 1,259] 5 / 10 tests; Testing //tools/agents:foreman_test; 44s linux-sandbox, disk-cache ... (4 actions, 2 running)
+[1,254 / 1,259] 5 / 10 tests; Testing //tools/agents:foreman_test; 48s linux-sandbox, disk-cache ... (4 actions, 3 running)
+[1,256 / 1,259] 7 / 10 tests; Testing //tools/agents:foreman_test; 49s linux-sandbox, disk-cache ... (3 actions, 2 running)
+[1,256 / 1,259] 7 / 10 tests; Testing //tools/agents:foreman_test; 50s linux-sandbox, disk-cache ... (3 actions running)
+[1,257 / 1,259] 8 / 10 tests; Testing //tools/agents:foreman_test; 52s linux-sandbox, disk-cache ... (2 actions running)
+[1,258 / 1,259] 9 / 10 tests; Testing //tools/agents:foreman_test; 53s linux-sandbox, disk-cache
+[1,258 / 1,259] 9 / 10 tests; Testing //tools/agents:foreman_test; 64s linux-sandbox, disk-cache
+[1,258 / 1,259] 9 / 10 tests; Testing //tools/agents:foreman_test; 94s linux-sandbox, disk-cache
+[1,258 / 1,259] 9 / 10 tests; Testing //tools/agents:foreman_test; 154s linux-sandbox, disk-cache
+[1,258 / 1,259] 9 / 10 tests; Testing //tools/agents:foreman_test; 214s linux-sandbox, disk-cache
+[1,258 / 1,259] 9 / 10 tests; Testing //tools/agents:foreman_test; 274s linux-sandbox, disk-cache
+[1,258 / 1,259] 9 / 10 tests; Testing //tools/agents:foreman_test; 291s linux-sandbox, disk-cache
+INFO: Found 10 test targets...
+INFO: Elapsed time: 296.598s, Critical Path: 291.42s
+INFO: 24 processes: 296 action cache hit, 1 disk cache hit, 16 internal, 14 linux-sandbox.
+INFO: Build completed successfully, 24 total actions
+//formal:admission_grant_pace_test                              (cached) PASSED in 28.2s
+//tools:style_checks_test                                       (cached) PASSED in 11.8s
+//tools/agents:api_route_test                                   (cached) PASSED in 2.9s
+//tools:repo_shape_test                                                  PASSED in 37.6s
+//tools/agents:admission_test                                            PASSED in 4.8s
+//tools/agents:cost_model_test                                           PASSED in 1.7s
+//tools/agents:dashboard_test                                            PASSED in 5.0s
+//tools/agents:foreman_test                                              PASSED in 290.4s
+//tools/agents:model_chain_test                                          PASSED in 2.3s
+//tools/agents:quota_share_test                                          PASSED in 0.6s
+
+Executed 7 out of 10 tests: 10 tests pass.
