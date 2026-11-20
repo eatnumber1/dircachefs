@@ -4649,7 +4649,7 @@ def run_foreman(
                             f"--effort names {effort}")
         effort = effort or suffix
         api = api_route.ApiRoute(
-            api_route.model_of(model) or model.strip(),
+            api_route.model_of(model),
             f"foreman-{step}-{os.getpid()}-{secrets.token_hex(4)}",
             os.path.join(out_dir or default_out_dir(step, environ=environ),
                          "api_proxy.log"),
