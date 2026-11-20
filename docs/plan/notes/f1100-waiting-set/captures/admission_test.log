@@ -1,13 +1,22 @@
-command: python3 -I tools/agents/bazel_gate.py bazel test //tools/agents:admission_test --test_output=streamed --nocache_test_results
+command: python3 -I tools/agents/bazel_gate.py bazel test //tools/agents:admission_test --test_output=all --ui_event_filters=+info --nocache_test_results
 cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: 608a909aa
 exit: 0
-date: 2026-11-20T07:58:21Z
+date: 2026-11-20T17:11:40Z
 ---
-WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+INFO: Invocation ID: c4d8d104-2be7-42d3-bde0-2ff41a4d33e7
+INFO: Analyzed target //tools/agents:admission_test (0 packages loaded, 18 targets configured).
+INFO: From Testing //tools/agents:admission_test:
+==================== Test output for //tools/agents:admission_test:
 ...........................................................................................................................................................................................
 ----------------------------------------------------------------------
-Ran 187 tests in 3.103s
+Ran 187 tests in 2.517s
 
 OK
+================================================================================
+INFO: Found 1 test target...
+INFO: Elapsed time: 4.294s, Critical Path: 3.55s
+INFO: 2 processes: 9 action cache hit, 1 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 2 total actions
 
 Executed 1 out of 1 test: 1 test passes.

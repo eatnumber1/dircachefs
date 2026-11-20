@@ -1,19 +1,23 @@
-command: python3 -I tools/agents/bazel_gate.py bazel test //formal:known_bug_admission_waiting_set_keep_class_test --test_output=streamed --nocache_test_results
+command: python3 -I tools/agents/bazel_gate.py bazel test //formal:known_bug_admission_waiting_set_keep_class_test --test_output=all --ui_event_filters=+info --nocache_test_results
 cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: 17a934cca with captures/zero_meter_model.diff.log applied
 exit: 0
-date: 2026-11-20T13:26:27Z
+date: 2026-11-20T16:43:31Z
 ---
-WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+INFO: Invocation ID: 0df5d48a-1fca-4117-b7b8-05c204b52b13
+INFO: Analyzed target //formal:known_bug_admission_waiting_set_keep_class_test (0 packages loaded, 2 targets configured).
+INFO: From Testing //formal:known_bug_admission_waiting_set_keep_class_test:
+==================== Test output for //formal:known_bug_admission_waiting_set_keep_class_test:
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 47 and seed -6147114830728738304 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/89/execroot/_main/_tmp/af1de76750a7e949f5c0f8ede3900dcf/tlc/MC_admission_waiting_set_turns.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/89/execroot/_main/_tmp/af1de76750a7e949f5c0f8ede3900dcf/tlc/admission_waiting_set.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/89/execroot/_main/_tmp/af1de76750a7e949f5c0f8ede3900dcf/tmp/Naturals.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/89/execroot/_main/_tmp/af1de76750a7e949f5c0f8ede3900dcf/tmp/FiniteSets.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/89/execroot/_main/_tmp/af1de76750a7e949f5c0f8ede3900dcf/tmp/Sequences.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/89/execroot/_main/_tmp/af1de76750a7e949f5c0f8ede3900dcf/tlc/admission_combined.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/89/execroot/_main/_tmp/af1de76750a7e949f5c0f8ede3900dcf/tlc/admission_reservation_release.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/89/execroot/_main/_tmp/af1de76750a7e949f5c0f8ede3900dcf/tmp/Integers.tla
+Running breadth-first search Model-Checking with fp 89 and seed 6204784261676470350 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/25/execroot/_main/_tmp/af1de76750a7e949f5c0f8ede3900dcf/tlc/MC_admission_waiting_set_turns.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/25/execroot/_main/_tmp/af1de76750a7e949f5c0f8ede3900dcf/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/25/execroot/_main/_tmp/af1de76750a7e949f5c0f8ede3900dcf/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/25/execroot/_main/_tmp/af1de76750a7e949f5c0f8ede3900dcf/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/25/execroot/_main/_tmp/af1de76750a7e949f5c0f8ede3900dcf/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/25/execroot/_main/_tmp/af1de76750a7e949f5c0f8ede3900dcf/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/25/execroot/_main/_tmp/af1de76750a7e949f5c0f8ede3900dcf/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/25/execroot/_main/_tmp/af1de76750a7e949f5c0f8ede3900dcf/tmp/Integers.tla
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
@@ -22,9 +26,9 @@ Semantic processing of module Integers
 Semantic processing of module admission_combined
 Semantic processing of module admission_waiting_set
 Semantic processing of module MC_admission_waiting_set_turns
-Starting... (2026-11-20 13:26:31)
+Starting... (2026-11-20 16:43:30)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-11-20 13:26:32.
+Finished computing initial states: 1 distinct state generated at 2026-11-20 16:43:30.
 Error: Invariant InheritsBetterClass is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -41,7 +45,7 @@ State 1: <Initial predicate>
 /\ status = [t1 |-> "absent", f1 |-> "waiting", l2 |-> "absent"]
 /\ sent = [t1 |-> {}, f1 |-> {}, l2 |-> {}]
 
-State 2: <Request line 208, col 5 to line 216, col 51 of module admission_waiting_set>
+State 2: <Request line 213, col 5 to line 221, col 51 of module admission_waiting_set>
 /\ own = [t1 |-> "c1", f1 |-> "c1", l2 |-> "c2"]
 /\ meter = [pA |-> 0, pF |-> 0]
 /\ tick = 0
@@ -55,7 +59,7 @@ State 2: <Request line 208, col 5 to line 216, col 51 of module admission_waitin
 /\ status = [t1 |-> "waiting", f1 |-> "waiting", l2 |-> "absent"]
 /\ sent = [t1 |-> {}, f1 |-> {}, l2 |-> {}]
 
-State 3: <WalkStep line 234, col 5 to line 251, col 70 of module admission_waiting_set>
+State 3: <WalkStep line 239, col 5 to line 256, col 70 of module admission_waiting_set>
 /\ own = [t1 |-> "c1", f1 |-> "c1", l2 |-> "c2"]
 /\ meter = [pA |-> 0, pF |-> 0]
 /\ tick = 0
@@ -69,7 +73,7 @@ State 3: <WalkStep line 234, col 5 to line 251, col 70 of module admission_waiti
 /\ status = [t1 |-> "waiting", f1 |-> "reserved", l2 |-> "absent"]
 /\ sent = [t1 |-> {}, f1 |-> {}, l2 |-> {}]
 
-State 4: <WalkStep line 234, col 5 to line 251, col 70 of module admission_waiting_set>
+State 4: <WalkStep line 239, col 5 to line 256, col 70 of module admission_waiting_set>
 /\ own = [t1 |-> "c1", f1 |-> "c1", l2 |-> "c2"]
 /\ meter = [pA |-> 0, pF |-> 0]
 /\ tick = 0
@@ -83,7 +87,7 @@ State 4: <WalkStep line 234, col 5 to line 251, col 70 of module admission_waiti
 /\ status = [t1 |-> "waiting", f1 |-> "reserved", l2 |-> "absent"]
 /\ sent = [t1 |-> {}, f1 |-> {}, l2 |-> {}]
 
-State 5: <Message line 321, col 5 to line 327, col 75 of module admission_waiting_set>
+State 5: <Message line 330, col 5 to line 336, col 75 of module admission_waiting_set>
 /\ own = [t1 |-> "c1", f1 |-> "c1", l2 |-> "c2"]
 /\ meter = [pA |-> 0, pF |-> 0]
 /\ tick = 0
@@ -100,8 +104,13 @@ State 5: <Message line 321, col 5 to line 327, col 75 of module admission_waitin
 80 states generated, 60 distinct states found, 27 states left on queue.
 The depth of the complete state graph search is 5.
 The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 5 and the 95th percentile is 5).
-Finished in 03s at (2026-11-20 13:26:33)
+Finished in 02s at (2026-11-20 16:43:31)
 tlc_test: TLC exited with status 12
 tlc_test: PASS: found the expected violation: Invariant InheritsBetterClass is violated
+================================================================================
+INFO: Found 1 test target...
+INFO: Elapsed time: 3.374s, Critical Path: 2.92s
+INFO: 3 processes: 4 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 3 total actions
 
 Executed 1 out of 1 test: 1 test passes.

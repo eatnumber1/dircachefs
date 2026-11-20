@@ -1,7 +1,7 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test //formal:admission_waiting_set_test --test_output=streamed --nocache_test_results
 cwd: /home/russ/Sources/dircachefs/lanes/lane-29
 exit: 3
-date: 2026-11-20T12:57:50Z
+date: 2026-11-20T12:58:17ZZ
 ---
 WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
