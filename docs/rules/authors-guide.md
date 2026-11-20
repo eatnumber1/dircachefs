@@ -487,6 +487,7 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Report design decisions](/docs/rules/process/report-design-decisions.md)
 - [Foreground commands](/docs/rules/process/foreground-commands.md)
 - [Quiet output](/docs/rules/process/quiet-output.md)
+- [Edit tool not scripts](/docs/rules/process/edit-tool-not-scripts.md)
 
 ## The foreman is frozen (russ, 2026-10-28)
 
@@ -523,7 +524,6 @@ text on one page is [docs/style.md](/docs/style.md).
 
 ## How the orchestrator works with russ
 
-- [Edit tool not scripts](/docs/rules/process/edit-tool-not-scripts.md)
 - [Non-reproducible failures
   ratchet](/docs/rules/process/nonreproducible-failure-ratchet.md)
 - [Provider terms are russ's to
