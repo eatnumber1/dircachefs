@@ -2066,7 +2066,8 @@ its observability merged.
   holds `blocker` for a finding and `remark` for a remark, the only values
   `review_findings.py add` accepts besides `none`; the recorder maps a
   finding to `blocker`, and no reviewer writes it. Rows recorded before that
-  rule keep their grades as history.
+  rule hold the grades `should` and `nit`, which `add` refuses for a new row
+  (`review_findings.OLD_GRADES`).
 
   (Knuth's reading, 2026-11-16, F903, of every finding blocks' remark,
   which "never names a broken rule and needs no fix":) a remark's row leaves

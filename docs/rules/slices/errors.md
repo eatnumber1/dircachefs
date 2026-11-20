@@ -144,6 +144,22 @@ code causes unnecessary cognitive overhead in comprehension of the code."
 - **Reviewers ask the reachability question.** For every branch in a diff,
   name the input that reaches it; a branch the reviewer cannot reach is a
   finding, whatever the comment says.
+- **Delete what nothing uses any more; git history keeps it.** Rows, table
+  entries, cases and text kept only for history, for a model, tool or path
+  no longer in use, are code: an agent reads them and acts on them, so
+  unused ones are deleted as an unreachable branch is (russ, 2026-11-20, on
+  F1158's Argon rows: "You can delete historical things that aren't used
+  anymore; that's what the git history is for. Keeping it would violate
+  the combination of the two rules of 'no dead code' and 'English is code
+  for AIs'."; and, on reading that as a rule about data: "To reiterate,
+  this is not data. This is code that AIs read"). "No dead code" is this
+  rule; "english is code for AIs" is russ's words quoted in
+  [every finding blocks](/docs/rules/process/every-finding-blocks.md).
+  Mechanically (row F1179): `tools/repo_shape.py` will refuse the phrases
+  "as history", "for history" and "(History:" in `docs/rules/**`,
+  `tools/agents/config/**` and `docs/plan/notes/**` outside an allowlist
+  that only shrinks; text that is unused but carries no such phrase stays
+  the reviewer's judgement.
 
 ### Release on a function's own error paths (`rule-release-on-own-error-paths`)
 

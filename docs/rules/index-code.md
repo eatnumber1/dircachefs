@@ -88,7 +88,9 @@ indexes to read for which task.
 - Do not estimate what can be measured directly; before saying a thing has no
   meter, read the provider's documentation and try it (russ, 2026-11-01).
   [style 1.12](/docs/rules/style/measure-dont-estimate.md)
-- Every branch names its reachable cause (russ, 2026-10-10).
+- Every branch names its reachable cause, and code nothing uses any more,
+  including rows and text that agents read, is deleted, not kept for history
+  (russ, 2026-10-10 and 2026-11-20).
   [style 1.10a](/docs/rules/style/reachable-cause.md)
 - One way to do each thing (russ, 2026-10-10).
   [style 1.10](/docs/rules/style/one-way-to-do-each-thing.md)
