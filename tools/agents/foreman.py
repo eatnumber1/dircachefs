@@ -4699,7 +4699,7 @@ def run_foreman(
             ident = deferred_launch.defer(
                 deferred_dir, launch_argv or [], os.getcwd(),
                 [e for e in entries if e], why, notify_cmd, int(clock()),
-                environ=environ)
+                environ=environ, step=step, parent=parent)
         print(f"foreman: deferred as {ident}: {why}", file=sys.stderr)
         return end(deferred_launch.EXIT_DEFERRED, f"deferred: {why}")
 

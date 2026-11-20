@@ -92,24 +92,6 @@ def run_work_claims(step, parent, claims_json):
     return json.dumps(kept)
 
 
-def launch_labels(argv):
-    """The step and the --parent of a recorded foreman launch `argv`
-    (deferred_launch: [python, -I, foreman.py, STEP, ...]), each None when
-    the argv does not name one."""
-    scripts = [i for i, arg in enumerate(argv)
-               if os.path.basename(arg) == "foreman.py"]
-    step = None
-    if scripts and scripts[0] + 1 < len(argv):
-        step = argv[scripts[0] + 1]
-    parent = None
-    for i, arg in enumerate(argv):
-        if arg == "--parent" and i + 1 < len(argv):
-            parent = argv[i + 1]
-        elif arg.startswith("--parent="):
-            parent = arg[len("--parent="):]
-    return step, parent
-
-
 def claims(value):
     """Transportable work claims; message text is never parsed for these."""
     if not isinstance(value, list):
@@ -239,8 +221,10 @@ def blocked_launches(records, pools_of_model, blocking, measurements, now,
                 and now.timestamp() - tried < claim_seconds):
             continue
         argv = rec.get("argv") or []
+        # A record without labels (made before they were kept) reaches no
+        # row-scoped outage claim.
         work = read_claims(run_work_claims(
-            *launch_labels(argv),
+            rec.get("step"), rec.get("parent"),
             (rec.get("env") or {}).get("DCFS_WORK_CLAIMS")) or "[]")
         rank, _, live = inherited({"work_claims": work}, now)
         if not live:

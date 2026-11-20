@@ -173,8 +173,13 @@ def bucket_state(keys, pools, history, ledger, now):
 
 
 def defer(dir_, argv, cwd, entries, reason, notify, now, not_before=None,
-          environ=None, entry_gone=None, err=None):
+          environ=None, entry_gone=None, err=None, step=None, parent=None):
     """Records a deferred launch and returns its id.
+
+    `step` and `parent` are the run's labels (foreman's positional step and
+    --parent), kept so that a record is ranked by the work claims that
+    reach its run (admission_policy.blocked_launches, F1001): the step is
+    a positional of the argv, which only foreman's parser can find there.
 
     `environ` is the launcher's: its LAUNCHER_ENV is kept for the re-run.
     Each entry's source is kept too: "chain" when a role's chain lists it
@@ -197,6 +202,7 @@ def defer(dir_, argv, cwd, entries, reason, notify, now, not_before=None,
         "entries": list(entries), "pools": providers_of(entries),
         "reason": reason, "since": now, "not_before": not_before,
         "notify": list(notify or []), "sources": sources,
+        "step": step, "parent": parent,
         "env": {k: v for k, v in (environ or {}).items()
                 if k in LAUNCHER_ENV}})
     return ident
