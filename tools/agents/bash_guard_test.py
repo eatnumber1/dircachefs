@@ -1783,12 +1783,14 @@ class EntryPointTest(unittest.TestCase):
         self.assertEqual(done.returncode, 2)
         self.assertIn("rule-parallelism-and-budget", done.stderr)
 
+    # F1132: SystemExit at import is caught like any other failure.
     def test_a_module_that_exits_at_import_leaves_the_hook_judging(self):
         for command, code in (("git status", 0), ("pkill -f bazel", 2)):
             done = self.run_with_broken(
                 "gate_queue", command, "import sys\nsys.exit(0)\n")
             self.assertEqual(done.returncode, code, command)
 
+    # F1132: with no bazel_gate.py at all the refusal names the module.
     def test_without_bazel_gate_an_ungated_bazel_is_refused_naming_it(self):
         for module in ("bazel_gate", "gate_queue", "premerge"):
             done = self.run_with_broken(module, "bazel test //x")
