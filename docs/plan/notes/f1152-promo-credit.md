@@ -60,7 +60,9 @@ every reader refuses ("does not hold") until the Console stops listing it;
 the live tranche is unspendable meanwhile. Whether the Console lists expired
 tranches is not known. The "beside a live one" case of
 `test_an_expired_tranche_is_not_counted` pins that loss, the live $1.00
-refused, until F1165 lands; its assertions stay as they are until then.
+refused, until F1165 lands (the row to make `parse_balance` drop an expired
+tranche and take the earliest expiry among the live ones); its assertions
+stay as they are until then.
 
 ## Part 2: `api/MODEL#EFFORT`
 
@@ -124,19 +126,24 @@ Executed 1 out of 1 test: 1 test passes.
 printed `--review-backend api`, which foreman's `--review-backend` refuses
 (an API run's reviews do not run on the API, `foreman.run_foreman`); on
 main it printed `--review-backend opencode`, as wrong. Commit 7c7a0cc77
-made it refuse the pick by name, exit 2, which stopped a dispatch the chain
-drives:
+made it refuse the pick by name, exit 2; its test
+(`test_foreman_args_review_refuses_an_api_reviewer`) was red on main's
+code:
 
 ```capture=docs/plan/notes/f1152-promo-credit/captures/part2-red-review-model_chain_test.txt
 AssertionError: Tuples differ: (0, '--backend opencode\n--model pa/mid\n-[54 chars]5\n') != (2, '')
 ```
 
+That refusal would stop a dispatch the chain drives, a role whose reviewer
+pick is an `api/` entry; no such dispatch was run.
+
 The pick now passes over every `api/` entry of the reviewer chain before
 it reads availability and cost (`model_chain.review_skip`, given to
 `cmd_pick`), writes one stderr line naming the entries passed over, takes
 the next entry, and exits 3 when none is left (commit 5d7e394e9, tests
-db27d1e94). F1163 is to add an api review backend, which would end the
-skip. `model_chain_test.ModelChainTest.test_foreman_args_review_skips_an_api_reviewer`
+db27d1e94). F1163 is to add an api review backend (the row to run
+foreman's review rounds on the API credit, `--review-backend api`), which
+would end the skip. `model_chain_test.ModelChainTest.test_foreman_args_review_skips_an_api_reviewer`
 (the chain `api/claude-opus-5-5#medium`, `pa/big#high` prints
 `--review-backend opencode` and `--review-model pa/big#high`) and
 `test_foreman_args_review_of_api_entries_only_is_exhausted` replace the
@@ -149,6 +156,18 @@ AssertionError: Tuples differ: (2, '') != (0, '--backend opencode\n--model pa/mi
 ```capture=docs/plan/notes/f1152-promo-credit/captures/part4-red.txt
 AssertionError: Tuples differ: (2, '') != (3, '')
 ```
+
+A `non_deciding` `api/` entry of the reviewer chain is passed over too and
+gets no "non-deciding" line (`model_chain.pass_over`, commit 570e1360f).
+Its test, `test_review_pick_passes_over_a_non_deciding_api_entry` (commit
+1af3c0af1), was red on the code before, in a run of its own:
+
+```capture=docs/plan/notes/f1152-promo-credit/captures/part4-red-non-deciding.txt
+AssertionError: Tuples differ: (0, 'pa/big#high\nnon-deciding api/claude-haiku-5-5\n') != (0, 'pa/big#high\n')
+```
+
+`captures/part4-red.txt` is one run of the part-4 tests with the four
+fixes reverted; each tests-only commit's body quotes its own failure.
 
 Three more fixes of the API route, each test first, red in the same run:
 

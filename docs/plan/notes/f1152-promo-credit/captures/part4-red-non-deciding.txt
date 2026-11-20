@@ -1,0 +1,75 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:model_chain_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+code: test of the non-deciding api/ skip, before the fix
+exit: 3
+date: 2026-11-20T08:51:06-08:00
+---
+Starting local Bazel server (9.2.0) and connecting to it...
+INFO: Invocation ID: 7d294191-e85a-48b5-8d98-2882f99f59ce
+Computing main repo mapping: 
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+Loading: 
+Loading: 0 packages loaded
+Loading: 0 packages loaded
+    currently loading: tools/agents
+Analyzing: target //tools/agents:model_chain_test (1 packages loaded)
+Analyzing: target //tools/agents:model_chain_test (2 packages loaded)
+Analyzing: target //tools/agents:model_chain_test (5 packages loaded, 6 targets configured)
+Analyzing: target //tools/agents:model_chain_test (5 packages loaded, 6 targets configured)
+
+Analyzing: target //tools/agents:model_chain_test (5 packages loaded, 7 targets configured)
+
+Analyzing: target //tools/agents:model_chain_test (7 packages loaded, 10 targets configured)
+
+Analyzing: target //tools/agents:model_chain_test (76 packages loaded, 16 targets configured)
+
+Analyzing: target //tools/agents:model_chain_test (113 packages loaded, 672 targets configured)
+
+Analyzing: target //tools/agents:model_chain_test (132 packages loaded, 1907 targets configured)
+
+Analyzing: target //tools/agents:model_chain_test (136 packages loaded, 5459 targets configured)
+
+INFO: Analyzed target //tools/agents:model_chain_test (139 packages loaded, 5484 targets configured).
+[9 / 10] checking cached actions
+[9 / 10] [Prepa] runfiles for //tools/agents:model_chain_test
+[10 / 11] Testing //tools/agents:model_chain_test; 1s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:model_chain_test; 3s disk-cache, linux-sandbox
+FAIL: //tools/agents:model_chain_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/model_chain_test/test.log)
+INFO: From Testing //tools/agents:model_chain_test:
+==================== Test output for //tools/agents:model_chain_test:
+usage: model_chain_test.py [-h] [--chains CHAINS] [--state STATE]
+                           [--dashboard-state DASHBOARD_STATE]
+                           {pick,exhausted,clear,show,foreman-args,catalogue,from-error}
+                           ...
+model_chain_test.py: error: unrecognized arguments: --no-such-flag
+................................................................................................................................................................................................F................................................
+======================================================================
+FAIL: test_review_pick_passes_over_a_non_deciding_api_entry (__main__.ModelChainTest.test_review_pick_passes_over_a_non_deciding_api_entry)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1205, in test_review_pick_passes_over_a_non_deciding_api_entry
+    self.assertEqual((code, out.getvalue()), (0, "pa/big#high\n"))
+AssertionError: Tuples differ: (0, 'pa/big#high\nnon-deciding api/claude-haiku-5-5\n') != (0, 'pa/big#high\n')
+
+First differing element 1:
+'pa/big#high\nnon-deciding api/claude-haiku-5-5\n'
+'pa/big#high\n'
+
+- (0, 'pa/big#high\nnon-deciding api/claude-haiku-5-5\n')
++ (0, 'pa/big#high\n')
+
+----------------------------------------------------------------------
+Ran 241 tests in 1.669s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:model_chain_test up-to-date:
+  bazel-bin/tools/agents/model_chain_test
+INFO: Elapsed time: 23.091s, Critical Path: 3.94s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:model_chain_test                                          FAILED in 3.0s
+  /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/model_chain_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
