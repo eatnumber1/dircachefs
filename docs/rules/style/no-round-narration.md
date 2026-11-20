@@ -11,7 +11,7 @@ title: No review-round narration
 slice: [evidence]
 index: style
 index_order: 695
-index_text: Commit bodies, plan notes, rows and rule files do not narrate review rounds; their history lives in the review records (russ, 2026-11-20: "Neither"; the scope and the rest are Main's statement, row F1161).
+index_text: Commit bodies, plan notes, rows and rule files do not narrate review rounds; their history lives in the review records (russ, 2026-11-20: "Neither"; Main's statement of the ruling and its scope, row F1161).
 ---
 
 **Commit bodies, plan notes, rows and rule files do not narrate review
@@ -48,10 +48,10 @@ No check enforces the whole rule, because no pattern tells narration from
 fact: narration takes many forms ("round 3 found", "Opus suggested", "after
 review"), "round" has other meanings (a round trip, round-robin), and
 whether a sentence is a retaken measurement turns on what it says, not on
-its words. A narrow gate for the commonest form is cheap, though: "round"
-followed by a number, refused in new commit bodies by
-`.github/ci/commit_subjects.sh` and in the files in scope by
-`tools/repo_shape.py`, with the older files it matches (about 70 today,
-among the notes, the rows, the phase files and three rule files) in a
-counted, shrinking waiver list like `tools/repo_shape_first_person.txt`.
-Row F1168 builds it; until it lands the rule stays `mechanized: none`.
+its words. Row F1168 adds a narrow gate for the commonest form, "round"
+followed by a number: `.github/ci/commit_subjects.sh` refuses it in new
+commit bodies and `tools/repo_shape.py` in the files in scope, with the
+files that match (about 70 on 2026-11-20) in a counted, shrinking waiver
+list like `tools/repo_shape_first_person.txt`. The gate covers one form and
+reviewers enforce the rest, so the rule stays `mechanized: none` after it
+lands.
