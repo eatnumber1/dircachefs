@@ -5511,6 +5511,7 @@ tlc_test(
         ("stale_pass", "Invariant NoStaleApply is violated"),
         ("eject_batch", "Temporal properties were violated"),
         ("no_split", "Temporal properties were violated"),
+        ("half_lands_whole", "Invariant BadNeverLands is violated"),
     ]
 ]
 

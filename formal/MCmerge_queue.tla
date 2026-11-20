@@ -2,9 +2,12 @@
 ------------------------------ MODULE MCmerge_queue ------------------------------
 EXTENDS merge_queue
 (***************************************************************************)
-(* Finite scopes, not deployment limits: three branches with one bad (the *)
-(* control), four with two bad (bisection that meets a second failure),    *)
-(* and one move of main outside the queue.                                 *)
+(* Finite scopes, each the least that supports its witness, not deployment *)
+(* limits: three branches with one bad and batches of three (a batch of    *)
+(* two good and a bad to split on); four with two bad and batches of four  *)
+(* (a split that meets a second bad branch in the other half); one move of *)
+(* main outside the queue (the retest witness needs one; a second leaves   *)
+(* two stale runs beside the current and is not checked).                  *)
 (***************************************************************************)
 ThreeBranches == {"a", "b", "c"}
 FourBranches == {"a", "b", "c", "d"}

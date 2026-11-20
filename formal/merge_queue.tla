@@ -5,8 +5,9 @@
 (* its mapping to tools/agents/land.py and what is left out are in         *)
 (* formal/README-merge_queue.md). It is written before the code.           *)
 (*                                                                         *)
-(* Today a land holds a lock across its test, and main moving while it     *)
-(* waits forces a rebase and a rerun per branch. In the queue, branches    *)
+(* Today a land runs its presubmit outside the lock and regates under it   *)
+(* when main moved, so main moving forces a rebase and a rerun per branch. *)
+(* In the queue, branches                                                  *)
 (* that passed review wait in order. The queue tests a BATCH, the head k   *)
 (* branches merged onto the current main as one tree, and when it passes  *)
 (* it lands the whole batch by fast-forwarding main to exactly the tested  *)
@@ -21,8 +22,10 @@
 (* A test is a run (StartTest) of the tree base \o batch; its run goes on  *)
 (* when the queue stops waiting for it (a bazel test is not killed), and   *)
 (* its result arrives later (Finish) and is applied or dropped (Apply). A  *)
-(* run is named by its batch and its base: two runs of one batch on one    *)
-(* base never coexist, since only a move of main drops a current test.     *)
+(* run is named by its batch and its base, so two runs of one batch on one *)
+(* base are one record: after a Restart the old run answers the new test   *)
+(* of the same batch on the same main, which is safe (same tree). Runs     *)
+(* may overlap in time: a dropped run goes on beside a new test.           *)
 (* A tree passes when it holds no bad branch (Bad): a bad branch fails     *)
 (* every test it is part of, and nothing else fails.                       *)
 (*                                                                         *)
@@ -36,8 +39,9 @@
 (* sees main moved and stops waiting for the run; Move = a commit that     *)
 (* reaches main outside the queue.                                         *)
 (*                                                                         *)
-(* LandsTested: main only becomes a tree that passed a test, and only by  *)
-(* a fast-forward from exactly the base it was tested on. BadNeverLands:   *)
+(* LandsTested: the queue only moves main to a tree that passed a test, by *)
+(* fast-forward from exactly the main it was tested on (a Move is not the  *)
+(* queue's). BadNeverLands:                                                *)
 (* no bad branch is on main. NoStaleApply: no test result is applied to a *)
 (* main other than the one it was tested on. GoodLands, BadEjected: under *)
 (* weak fairness of the queue's steps (Move is bounded and not fair) every *)
@@ -47,14 +51,17 @@
 (* known_bugs/merge_queue_*.cfg, control MC_merge_queue.cfg):              *)
 (*   "noRetest":   the queue does not notice main moved; a pass of a test  *)
 (*                 on the old main lands by rebasing the batch onto the    *)
-(*                 new one (LandsTested);                                  *)
+(*                 new one, a rebase after the test with no regate         *)
+(*                 (LandsTested);                                          *)
 (*   "stalePass":  a result is matched to the test in flight by its batch  *)
 (*                 alone, so the pass of a run on an older main lands the  *)
 (*                 retest of that batch on the new main (NoStaleApply);    *)
 (*   "ejectBatch": a failing batch goes back to its authors whole, with no *)
 (*                 split (GoodLands);                                      *)
 (*   "noSplit":    a failing batch is tested again whole, so a bad branch  *)
-(*                 in a batch of two or more is never found (BadEjected).  *)
+(*                 in a batch of two or more is never found (BadEjected);  *)
+(*   "halfLandsWhole": after a split, the pass of the head half lands the  *)
+(*                 whole batch from before the split (BadNeverLands).      *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, FiniteSets
 
@@ -63,7 +70,8 @@ CONSTANTS
     Bad,        \* the branches that fail every test they are part of
     BatchSize,  \* the most branches one test holds
     MaxMoves,   \* how often main moves outside the queue
-    Bug         \* "none", "noRetest", "stalePass", "ejectBatch", "noSplit"
+    Bug         \* "none", "noRetest", "stalePass", "ejectBatch", "noSplit",
+                \* "halfLandsWhole"
 
 \* The commit a move outside the queue puts on main.
 Outside == "outside"
@@ -72,7 +80,8 @@ ASSUME Bad \subseteq Branches
 ASSUME Outside \notin Branches
 ASSUME BatchSize \in Nat \ {0}
 ASSUME MaxMoves \in Nat
-ASSUME Bug \in {"none", "noRetest", "stalePass", "ejectBatch", "noSplit"}
+ASSUME Bug \in {"none", "noRetest", "stalePass", "ejectBatch", "noSplit",
+                 "halfLandsWhole"}
 
 VARIABLES
     main,       \* main's history: the landed branches and outside commits
@@ -88,9 +97,9 @@ VARIABLES
     untested,   \* ghost: main became a tree not tested on the main it left
     stale,      \* ghost: a result was applied to a main it was not run on
     batchLand,  \* ghost witness: a batch of two or more landed
-    retestLand, \* ghost witness: a batch landed after a move dropped a test
+    retestLand, \* ghost witness: a batch landed after a move dropped its test
     splitLand,  \* ghost witness: a batch landed after a split
-    dropped     \* ghost: a move of main dropped a test in flight
+    dropped     \* ghost: the batches whose test a move of main dropped
 
 vars == <<main, moves, st, queue, limit, cur, runs, passed, untested, stale,
           batchLand, retestLand, splitLand, dropped>>
@@ -110,7 +119,7 @@ Passes(r) == Elems(Tree(r)) \cap Bad = {}
 
 Min(a, b) == IF a < b THEN a ELSE b
 
-\* The commits a history can hold, for TypeOK: each branch at most once.
+\* The commits a history can hold, for TypeOK.
 Commits == Branches \cup {Outside}
 
 TypeOK ==
@@ -123,7 +132,7 @@ TypeOK ==
     /\ \A r \in runs : r.state \in {"running", "pass", "fail"}
     /\ untested \in BOOLEAN /\ stale \in BOOLEAN
     /\ batchLand \in BOOLEAN /\ retestLand \in BOOLEAN
-    /\ splitLand \in BOOLEAN /\ dropped \in BOOLEAN
+    /\ splitLand \in BOOLEAN /\ \A d \in dropped : d \in Seq(Branches)
 
 Init ==
     /\ main = <<>>
@@ -139,7 +148,7 @@ Init ==
     /\ batchLand = FALSE
     /\ retestLand = FALSE
     /\ splitLand = FALSE
-    /\ dropped = FALSE
+    /\ dropped = {}
 
 Ghosts == <<passed, untested, stale, batchLand, retestLand, splitLand,
             dropped>>
@@ -200,7 +209,7 @@ Invalidate ==
     /\ cur.base # main
     /\ cur' = NoTest
     /\ Requeue
-    /\ dropped' = TRUE
+    /\ dropped' = dropped \cup {cur.batch}
     /\ UNCHANGED <<main, moves, queue, limit, runs, passed, untested, stale,
                    batchLand, retestLand, splitLand>>
 
@@ -215,17 +224,20 @@ Matches(r) ==
 \* guard), and the fast-forward makes main exactly the tested tree. In the
 \* bug "noRetest" the batch is rebased onto whatever main is.
 Land(r) ==
-    LET k == Len(cur.batch)
-        to == IF Bug = "noRetest" THEN main \o cur.batch
-              ELSE cur.base \o cur.batch
+    LET whole == Bug = "halfLandsWhole" /\ limit < BatchSize
+        landed == IF whole THEN SubSeq(queue, 1, Min(BatchSize, Len(queue)))
+                  ELSE cur.batch
+        k == Len(landed)
+        to == IF Bug = "noRetest" THEN main \o landed
+              ELSE cur.base \o landed
     IN /\ main' = to
        /\ st' = [b \in Branches |->
-                   IF b \in Elems(cur.batch) THEN "landed" ELSE st[b]]
+                   IF b \in Elems(landed) THEN "landed" ELSE st[b]]
        /\ queue' = SubSeq(queue, k + 1, Len(queue))
        /\ limit' = BatchSize
        /\ untested' = (untested \/ [base |-> main, tree |-> to] \notin passed)
        /\ batchLand' = (batchLand \/ k >= 2)
-       /\ retestLand' = (retestLand \/ dropped)
+       /\ retestLand' = (retestLand \/ cur.batch \in dropped)
        /\ splitLand' = (splitLand \/ limit < BatchSize)
 
 \* A failure. A batch of one is the failing branch: it goes back to its
@@ -261,17 +273,31 @@ Apply(r) ==
          ELSE IF Matches(r)
          THEN /\ cur' = NoTest
               /\ Requeue
-              /\ dropped' = TRUE
+              /\ dropped' = dropped \cup {cur.batch}
               /\ UNCHANGED <<main, moves, queue, limit, passed, untested,
                              stale, batchLand, retestLand, splitLand>>
          ELSE /\ UNCHANGED <<main, moves, st, queue, limit, cur>>
               /\ UNCHANGED Ghosts
+
+\* The runner is killed and starts again: the test in flight is forgotten and
+\* its batch waits again; the runs stay (a bazel test is not killed). The
+\* restarted runner may test the same batch on the same main, whose run is
+\* then the old one: the same tree, so the same result, and a set holds one
+\* record for two identical runs (Matches takes the old result for the new
+\* test, which is safe because batch and base are the same).
+Restart ==
+    /\ Testing
+    /\ cur' = NoTest
+    /\ Requeue
+    /\ UNCHANGED <<main, moves, queue, limit, runs>>
+    /\ UNCHANGED Ghosts
 
 Next ==
     \/ Move
     \/ \E b \in Branches : Enqueue(b)
     \/ StartTest
     \/ Invalidate
+    \/ Restart
     \/ \E r \in runs : Finish(r) \/ Apply(r)
 
 Spec == Init /\ [][Next]_vars
@@ -285,9 +311,13 @@ FairSpec ==
     /\ WF_vars(\E r \in runs : Finish(r))
     /\ WF_vars(\E r \in runs : Apply(r))
 
-\* Main only becomes a tree that passed a test, by a fast-forward from
-\* exactly the main that tree was tested on.
+\* The queue only moves main to a tree that passed a test, by fast-forward
+\* from exactly the main it was tested on.
 LandsTested == ~untested
+
+\* No branch is on main twice.
+NoRepeat == \A i, j \in 1..Len(main) :
+    (main[i] = main[j] /\ main[i] # Outside) => i = j
 
 \* No bad branch is on main.
 BadNeverLands == Elems(main) \cap Bad = {}
