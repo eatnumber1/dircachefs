@@ -1156,6 +1156,22 @@ def meter_blocking(gates, model):
     return next((w for w in (g.blocking(model) for g in gates) if w), None)
 
 
+def pass_over(role, skip, err):
+    """Returns (models, passed): the entries of `role.models` that `skip`
+    lets run, and {entry: why} for every entry of the role's models and
+    non_deciding that it passes over, named in one line on `err`. With no
+    `skip`, every model runs and none is passed over."""
+    if skip is None:
+        return role.models, {}
+    passed = {m: why for m in role.models + role.non_deciding
+              if (why := skip(m)) is not None}
+    if passed:
+        err.write("pick: passed over "
+                  + "; ".join(f"{m} ({why})" for m, why in passed.items())
+                  + "\n")
+    return [m for m in role.models if m not in passed], passed
+
+
 def cmd_pick(args, chains, avail, now, out, err, gates, cost_path,
              admission_view=None, skip=None):
     """Prints the entry `args.role` should run now, then its non-deciding
@@ -1178,18 +1194,11 @@ def cmd_pick(args, chains, avail, now, out, err, gates, cost_path,
     # entry, as it always did, and so reads neither the cost data nor, past
     # that entry, the Go meter.
     weighed = role.tiers is not None or args.explain
-    models = role.models
-    if skip is not None:
-        passed = {m: why for m in models if (why := skip(m)) is not None}
-        models = [m for m in models if m not in passed]
-        if passed:
-            err.write("pick: passed over "
-                      + "; ".join(f"{m} ({why})" for m, why in passed.items())
-                      + "\n")
-        if not models:
-            err.write(f"role {args.role}: no entry of its chain can run "
-                      "here; stop and report\n")
-            return EXIT_EXHAUSTED
+    models, passed = pass_over(role, skip, err)
+    if not models:
+        err.write(f"role {args.role}: no entry of its chain can run "
+                  "here; stop and report\n")
+        return EXIT_EXHAUSTED
     excluded = {}
     available = []
     deciding = args.role in DECIDING_ROLES
@@ -1256,7 +1265,8 @@ def cmd_pick(args, chains, avail, now, out, err, gates, cost_path,
         err.write(f"pick: {down}\n")
     out.write(choice.entry + "\n")
     for extra in role.non_deciding:
-        if (avail.blocking(extra, now, deciding=False) is None
+        if (extra not in passed
+                and avail.blocking(extra, now, deciding=False) is None
                 and meter_blocking(gates, extra) is None):
             out.write(f"non-deciding {extra}\n")
     if args.explain:
