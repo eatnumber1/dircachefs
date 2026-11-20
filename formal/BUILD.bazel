@@ -393,6 +393,36 @@ tlc_test(
     ]
 ]
 
+# F1152: the pace line of a pool whose window is a grant (the promotional
+# API credit) runs from the last reading to the target by the expiry; the
+# known bugs are main's two lines before it.
+tlc_test(
+    name = "admission_grant_pace_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_admission_grant_pace.cfg",
+    spec = "admission_grant_pace.tla",
+    srcs = ["admission_reservation_release.tla"],
+)
+
+[
+    tlc_test(
+        name = "known_bug_admission_grant_pace_%s_test" % mutation,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/admission_grant_pace_%s.cfg" % mutation,
+        spec = "admission_grant_pace.tla",
+        srcs = ["admission_reservation_release.tla"],
+        expect_violation = violation,
+    )
+    for mutation, violation in [
+        ("window", "Invariant NotHeldByWindowLine is violated"),
+        ("unpaced", "Invariant GrantPaced is violated"),
+    ]
+]
+
 # F972: the message path to Main's session (docs/plan/notes/f972-main-inbox.md).
 # Medium: with a crash at every step, the hang cfg alone took 42 s of the
 # short timeout's 60 for 102389 distinct states (2026-11-19), and the main cfg

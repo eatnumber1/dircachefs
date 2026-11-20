@@ -84,7 +84,8 @@ Contents:
     [quota, dependency and chain
     references](README-admission-quota-reference.md),
     [reservation ledger and measured
-    coverage](README-admission-reservation-ledger.md))
+    coverage](README-admission-reservation-ledger.md),
+    [grant pace](README-admission-grant-pace.md))
 31. [The gate-order model](README-gate-order.md)
 
 ## Running it

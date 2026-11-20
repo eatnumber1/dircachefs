@@ -1,0 +1,16 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --noshow_progress --test_output=errors //formal:admission_grant_pace_test //formal:known_bug_admission_grant_pace_window_test //formal:known_bug_admission_grant_pace_unpaced_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+exit: 0
+date: 2026-11-20T05:00:01-08:00
+---
+INFO: Invocation ID: 812b5a76-cae7-4a99-a9bf-4f3eb62a228f
+INFO: Analyzed 3 targets (4 packages loaded, 130 targets configured).
+INFO: Found 3 test targets...
+INFO: Elapsed time: 16.031s, Critical Path: 14.27s
+INFO: 19 processes: 16 internal, 6 linux-sandbox.
+INFO: Build completed successfully, 19 total actions
+//formal:admission_grant_pace_test                                       PASSED in 11.9s
+//formal:known_bug_admission_grant_pace_unpaced_test                     PASSED in 2.3s
+//formal:known_bug_admission_grant_pace_window_test                      PASSED in 2.8s
+
+Executed 3 out of 3 tests: 3 tests pass.
