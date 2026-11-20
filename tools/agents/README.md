@@ -4322,17 +4322,16 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   read. It is the one rule `from-error` and the gates use
   (`codex_meter.limit_reset`).
 - The Go reserve and the job cap (plan step 25.128), for an `opencode-go/*`
-  model. A pool that resets unspent is lost, but `opencode-go/deepseek-v4-pro`
-  and `opencode-go/kimi-k3` are deciding entries of the `[dcfs-reviewer]`
-  chain (`config/model_chains.toml`), the first its first entry and its only
-  one of tier 0; with the Go week spent, deciding reviews fall to the later
-  entries, all of a higher tier, so the Go plan keeps points for deciding
-  reviews until its reset
-  (`cost_model.py reserve`, above). Before the run foreman refuses, with
-  exit 4 (a deferred launch; 2 with
-  `--no-defer`), nothing started and the pool marked
-  for `model_chain.py`, so that the chain falls through instead of the run
-  failing:
+  model. A pool that resets unspent is lost, but the Go plan keeps points
+  for reviews until its reset (`cost_model.py reserve`, above):
+  `opencode-go/deepseek-v4-pro` and `opencode-go/kimi-k3` are entries of
+  the `[dcfs-reviewer]` chain (`config/model_chains.toml`), the first its
+  first entry and its only one of tier 0. Whether that still gives the
+  reserve a reason, now that `docs/rules/process/one-review-bar.md` refuses
+  their MERGE as a deciding round, is row F1186. Before the run foreman
+  refuses, with exit 4 (a deferred launch; 2 with `--no-defer`), nothing
+  started and the pool marked for `model_chain.py`, so that the chain falls
+  through instead of the run failing:
   - a third job: when two other foreman processes with an `opencode-go/*`
     `--model` or `--review-model` are running, counted from `/proc` (not the
     dashboard's `running.json`, which lists Claude subagents). The cap holds
@@ -5240,10 +5239,11 @@ python3 -I tools/agents/cost_model.py reserve POOL [--days N] [--state FILE] \
 
 A pool that resets unspent is lost, so it is spent fully and in bursts: the
 target line of `plan` is not the target. `opencode-go/deepseek-v4-pro` and
-`opencode-go/kimi-k3` are deciding entries of the `[dcfs-reviewer]` chain
+`opencode-go/kimi-k3` are entries of the `[dcfs-reviewer]` chain
 (`config/model_chains.toml`), the first its first entry and its only one of
-tier 0; with the Go week spent, deciding reviews fall to the later entries,
-all of a higher tier, so the pool keeps a reserve:
+tier 0, and the pool keeps a reserve for their reviews. Whether that still
+gives the reserve a reason, now that `docs/rules/process/one-review-bar.md`
+refuses their MERGE as a deciding round, is row F1186. The reserve:
 
 ```text
 reserve = min(queue steps, merge rate x days to reset) x points per review

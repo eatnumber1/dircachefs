@@ -4,10 +4,12 @@
     cost_model.py reserve POOL [--days N] [--state FILE] [--json]
 
 A weekly pool that resets unspent is lost, so it is spent fully, in bursts as
-the work comes. The Go plan's models are deciding entries of the
+the work comes. Two of the Go plan's models are entries of the
 [dcfs-reviewer] chain (config/model_chains.toml), one of them its first entry
-and its only one of tier 0; with the Go week spent, deciding reviews fall to
-the later entries, all of a higher tier, so the pool keeps a reserve:
+and its only one of tier 0, and the pool keeps a reserve for their reviews.
+Whether that still gives the reserve a reason, now that
+docs/rules/process/one-review-bar.md refuses their MERGE as a deciding round,
+is row F1186. The reserve:
 
     reserve = min(queue steps, merge rate x days to reset)
               x points per deciding review on the pool
