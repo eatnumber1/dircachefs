@@ -250,6 +250,15 @@ class ReservationTest(unittest.TestCase):
                 self.assertEqual(status, 1, why)
                 self.assertIn("deferred:dl-1-blocked", why)
 
+    def test_a_record_with_a_label_that_is_no_string_is_no_outage_work(self):
+        # A hand-edited record may hold anything in step and parent: such a
+        # label names no row, and the check still answers.
+        claim = {"owner": "outage:F1000", "priority": 1, "outage": "F1000"}
+        for step, parent in ((7, None), (None, ["F1000"]), (True, 1.5)):
+            with self.subTest(step=step, parent=parent):
+                self.assertEqual(self.outage_rank(claim, step, parent),
+                                 (0, ""))
+
     def test_a_coordinator_scoped_claim_ranks_every_deferred_launch(self):
         claim = {"owner": "outage:F1000", "priority": 1, "outage": "F1000",
                  "scope": "coordinator"}
