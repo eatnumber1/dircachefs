@@ -1033,15 +1033,28 @@ class TlcTimeoutBudgetTest(unittest.TestCase):
         self.assertEqual(1, len(problems))
         self.assertIn("names no `workers`", problems[0])
 
-    def test_each_measured_target_has_room_and_workers(self):
-        measured = {}
+    @staticmethod
+    def measured():
+        rows = {}
         for line in read_text(ARGS["measured"]).splitlines():
             if line.strip() and not line.startswith("#"):
                 name, states, seconds, workers, _ = line.split("\t", 4)
-                measured[name] = (int(states), float(seconds), int(workers))
+                rows[name] = (int(states), float(seconds), int(workers))
+        return rows
+
+    def test_each_measured_target_has_room_and_workers(self):
+        measured = self.measured()
         self.assertTrue(measured)
         problems = tlc_budget_problems(read_text(ARGS["build"]), measured)
         self.assertEqual([], problems)
+
+    def test_the_waiting_set_design_cell_is_measured(self):
+        """Its "long" timeout fired once with no hang, at load 24 on 8 CPUs
+        (docs/plan/notes/f1100-waiting-set.md, "The known bugs"), so its
+        guard is sized from its captured run: the table must list it."""
+        self.assertEqual(
+            (85678, 462.0, 1), self.measured().get("admission_waiting_set_test")
+        )
 
 
 if __name__ == "__main__":
