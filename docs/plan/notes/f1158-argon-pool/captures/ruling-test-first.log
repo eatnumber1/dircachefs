@@ -1,27 +1,23 @@
 command: python3 -I tools/agents/bazel_gate.py bazel run //tools:test_first_tool -- --first=d4783440a --last=HEAD
 cwd: /home/russ/Sources/dircachefs/lanes/lane-176
-code: 9c83529d78a104f9901907908a6b600054b8302f
+code: 5f9c5f9e82658c16f62f6959b0496507c3fbf2d3
 exit: 0
-date: 2026-11-20T10:13:28-08:00
+date: 2026-11-20T10:48:22-08:00
 ---
-INFO: Invocation ID: b8eeb382-5ea2-4dee-b43f-b63983e7cab5
+INFO: Invocation ID: 5e1421d1-6c67-4319-9a17-976c890d84b5
 Computing main repo mapping: 
 Loading: 
 Loading: 0 packages loaded
 Analyzing: target //tools:test_first_tool (0 packages loaded, 0 targets configured)
 Analyzing: target //tools:test_first_tool (0 packages loaded, 0 targets configured)
 
-Analyzing: target //tools:test_first_tool (23 packages loaded, 70 targets configured)
+Analyzing: target //tools:test_first_tool (31 packages loaded, 72 targets configured)
 
-Analyzing: target //tools:test_first_tool (86 packages loaded, 72 targets configured)
+Analyzing: target //tools:test_first_tool (91 packages loaded, 72 targets configured)
 
-Analyzing: target //tools:test_first_tool (132 packages loaded, 72 targets configured)
+Analyzing: target //tools:test_first_tool (185 packages loaded, 72 targets configured)
 
-Analyzing: target //tools:test_first_tool (200 packages loaded, 72 targets configured)
-
-Analyzing: target //tools:test_first_tool (282 packages loaded, 72 targets configured)
-
-Analyzing: target //tools:test_first_tool (287 packages loaded, 72 targets configured)
+Analyzing: target //tools:test_first_tool (285 packages loaded, 72 targets configured)
 
 Analyzing: target //tools:test_first_tool (289 packages loaded, 73 targets configured)
 
@@ -30,18 +26,18 @@ INFO: Analyzed target //tools:test_first_tool (289 packages loaded, 75 targets c
 INFO: Found 1 target...
 Target //tools:test_first_tool up-to-date:
   bazel-bin/tools/test_first_tool
-INFO: Elapsed time: 15.672s, Critical Path: 0.26s
+INFO: Elapsed time: 11.225s, Critical Path: 0.30s
 INFO: 1 process: 46 action cache hit, 1 internal.
 INFO: Build completed successfully, 1 total action
 test-first: ACCEPTED
-slice: d4783440a318..9c83529d78a1
+slice: d4783440a318..5f9c5f9e8265
 targets: //formal/spec_check:spec_check_test, //formal:dcfs_modules_test, //tools/agents:cost_model_test, //tools/agents:direct_invocation_test, //tools/agents:foreman_test, //tools/agents:harness_report_test, //tools/agents:pool_draws_test, //tools/agents:premerge_set_test, //tools/agents:quota_share_test, //tools:gpl_link_test, //tools:style_checks_test
 at first (d4783440a318): tests failed
   failing: __main__.PoolOfTest.test_gemini_models_draw_the_same_pool_at_every_date
-  failing: __main__.DrawsTest.test_gemini_runs_draw_the_same_pool_at_every_start_date
-  failing: __main__.EdgesTest.test_gemini_job_attribution_does_not_depend_on_dispatch_day
   failing: __main__.QuotaShareReportTest.test_each_merged_step_has_its_percent_of_each_pools_week
   failing: __main__.QuotaShareReportTest.test_the_weekly_table_is_the_charts_data
+  failing: __main__.EdgesTest.test_gemini_job_attribution_does_not_depend_on_dispatch_day
+  failing: __main__.DrawsTest.test_gemini_runs_draw_the_same_pool_at_every_start_date
   failing: __main__.ForemanTest.test_a_retired_group_does_not_refuse_a_gemini_job
   failing: __main__.ForemanTest.test_agy_pool_group_follows_the_model
   failing: __main__.ForemanTest.test_argon_is_judged_by_the_gemini_pool_when_usage_has_no_row
@@ -56,7 +52,7 @@ at first (d4783440a318): tests failed
   passed at first: //tools/agents:direct_invocation_test
   passed at first: //tools/agents:premerge_set_test
   passed at first: //tools:gpl_link_test
-at last (9c83529d78a1): passed
+at last (5f9c5f9e8265): passed
   passed at last: //formal:dcfs_modules_test
   passed at last: //formal/spec_check:spec_check_test
   passed at last: //tools:style_checks_test
