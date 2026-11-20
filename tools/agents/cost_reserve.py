@@ -4,10 +4,10 @@
     cost_model.py reserve POOL [--days N] [--state FILE] [--json]
 
 A weekly pool that resets unspent is lost, so it is spent fully, in bursts as
-the work comes. What must never happen is running out of what only that pool
-can do. The reserve stands while F1180 decides the deciding reviewer's
-family term (docs/rules/orchestrator/deciding-reviewer.md), so the pool keeps
-a reserve:
+the work comes. The Go plan's models are deciding entries of the
+[dcfs-reviewer] chain (config/model_chains.toml), one of them its first entry
+and its only one of tier 0; with the Go week spent, deciding reviews fall to
+the later entries, all of a higher tier, so the pool keeps a reserve:
 
     reserve = min(queue steps, merge rate x days to reset)
               x points per deciding review on the pool

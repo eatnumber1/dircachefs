@@ -4322,10 +4322,12 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   read. It is the one rule `from-error` and the gates use
   (`codex_meter.limit_reset`).
 - The Go reserve and the job cap (plan step 25.128), for an `opencode-go/*`
-  model. A pool that resets unspent is lost, but the reserve stands while
-  F1180 decides the deciding reviewer's family term
-  (`docs/rules/orchestrator/deciding-reviewer.md`), so the Go plan keeps
-  points for deciding reviews until its reset
+  model. A pool that resets unspent is lost, but `opencode-go/deepseek-v4-pro`
+  and `opencode-go/kimi-k3` are deciding entries of the `[dcfs-reviewer]`
+  chain (`config/model_chains.toml`), the first its first entry and its only
+  one of tier 0; with the Go week spent, deciding reviews fall to the later
+  entries, all of a higher tier, so the Go plan keeps points for deciding
+  reviews until its reset
   (`cost_model.py reserve`, above). Before the run foreman refuses, with
   exit 4 (a deferred launch; 2 with
   `--no-defer`), nothing started and the pool marked
@@ -5237,11 +5239,11 @@ python3 -I tools/agents/cost_model.py reserve POOL [--days N] [--state FILE] \
 ```
 
 A pool that resets unspent is lost, so it is spent fully and in bursts: the
-target line of `plan` is not the target. What must never happen is running out
-of what only that pool can do. The reserve stands while F1180 decides the
-deciding reviewer's family term
-(`docs/rules/orchestrator/deciding-reviewer.md`), so the pool keeps a
-reserve:
+target line of `plan` is not the target. `opencode-go/deepseek-v4-pro` and
+`opencode-go/kimi-k3` are deciding entries of the `[dcfs-reviewer]` chain
+(`config/model_chains.toml`), the first its first entry and its only one of
+tier 0; with the Go week spent, deciding reviews fall to the later entries,
+all of a higher tier, so the pool keeps a reserve:
 
 ```text
 reserve = min(queue steps, merge rate x days to reset) x points per review
