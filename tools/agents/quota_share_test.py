@@ -41,12 +41,10 @@ class PoolOfTest(unittest.TestCase):
                          quota_share.AGY_CLAUDE_WEEK)
 
     def test_argon_draws_its_own_week_until_agy_billed_it_as_gemini(self):
-        # agy's /usage dropped the Gemini 4 Argon group and Argon drew Gemini
-        # Models from F536 (2026-11-05, Main 546); a row from before stays in
-        # the Argon week its tokens were read against.
+        # F536's billing change does not make an older meter Gemini's.
         for dispatched, pool in (
-                ("2026-10-18", lanes.ARGON_WEEK),
-                ("2026-11-04T23:59:59Z", lanes.ARGON_WEEK),
+                ("2026-10-18", None),
+                ("2026-11-04T23:59:59Z", None),
                 ("2026-11-05", quota_share.GEMINI_WEEK),
                 ("2026-11-16T12:00:00Z", quota_share.GEMINI_WEEK),
                 ("", quota_share.GEMINI_WEEK)):
@@ -74,6 +72,11 @@ class PoolOfTest(unittest.TestCase):
 
 
 class PaidTest(unittest.TestCase):
+
+    def test_the_report_columns_name_only_current_weekly_pools(self):
+        self.assertEqual(quota_share.POOLS, (
+            "Claude week", "Gemini week", "agy Claude/GPT week",
+            "OpenCode Go week"))
 
     def test_a_paid_providers_use_is_named_by_it(self):
         self.assertEqual(quota_share.paid_label("google"), "paid:google")

@@ -677,7 +677,7 @@ class EdgesTest(unittest.TestCase):
         self.assertEqual(cost_data.pool_label("agy", "gemini-4-argon-high"),
                          quota_share.GEMINI_WEEK)
         for dispatched, pool in (("2026-10-18T10:00:00Z",
-                                  lanes.ARGON_WEEK),
+                                  "unpooled"),
                                  ("2026-11-10T10:00:00Z",
                                   quota_share.GEMINI_WEEK)):
             job = cost_data.row_job(ledger_row(

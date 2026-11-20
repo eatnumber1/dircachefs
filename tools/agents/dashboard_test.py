@@ -1171,6 +1171,10 @@ class QuotaListTest(unittest.TestCase):
     """Every reading dashboard_lanes.quota writes has a pool, and
     every pool has a reading or says why it has none (`no_reading`)."""
 
+    def test_the_seed_has_no_retired_argon_pool(self):
+        self.assertNotIn("Gemini 4 Argon week",
+                         [pool["name"] for pool in seed_pools()])
+
     def test_the_seed_pools_and_the_quota_readings_match(self):
         self.assertEqual(
             dashboard.quota_gaps(seed_pools(), dashboard.lanes.POOL_ORDER),
@@ -4127,7 +4131,7 @@ class ShareTest(Fixture):
         share = self.share(*self.rows())
         pools = {p["pool"]: p["weeks"] for p in share["pools"]}
         self.assertEqual(list(pools), [
-            "Claude week", "Gemini week", "Gemini 4 Argon week",
+            "Claude week", "Gemini week",
             "agy Claude/GPT week", "OpenCode Go week"])
         week = pools["Claude week"][0]
         self.assertEqual(week["resets"], "2026-10-23T08:00:00Z")
@@ -4135,7 +4139,7 @@ class ShareTest(Fixture):
         self.assertAlmostEqual(week["pct_per_mtok"], 20.0)
         self.assertEqual((week["measured"], week["unmeasured"]), (2, 0))
         self.assertAlmostEqual(week["mean_pct"], 20.0)
-        self.assertEqual(pools["Gemini 4 Argon week"], [])
+        self.assertNotIn("Gemini 4 Argon week", pools)
 
     def test_the_claude_figures_are_the_cost_panels(self):
         self.ledger_file(ledger_text(*self.rows()))

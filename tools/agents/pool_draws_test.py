@@ -119,8 +119,7 @@ class DrawsTest(unittest.TestCase):
         draws = pool_draws.draws(self.root, NOW, hours=200)
 
         self.assertEqual({d["run"]: d["pool"] for d in draws},
-                         {"before": "Gemini 4 Argon week",
-                          "after": "Gemini week"})
+                         {"after": "Gemini week"})
 
     def test_a_claude_session_draws_the_claude_pool(self):
         run(self.root, "3.1",

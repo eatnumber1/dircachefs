@@ -1390,23 +1390,24 @@ class UsageParsersTest(unittest.TestCase):
                 "used_pct": 100,
                 "resets": "2026-10-18T02:20:58Z",
             },
-            {
-                "pool": "Gemini 4 Argon week",
-                "used_pct": 72,
-                "resets": "2026-10-24T03:46:13Z",
-            },
         ]
-        # A saved panel from before agy billed Argon in Gemini Models (F536,
-        # Main 546) still reads its Argon week; only quota's live read
-        # drops it.
         self.assertEqual(rows, expected)
+
+    def test_the_retired_argon_pool_has_no_code_symbol(self):
+        self.assertFalse(hasattr(dashboard_lanes, "ARGON_WEEK"))
+
+    def test_an_argon_only_panel_is_not_a_gemini_reading(self):
+        text = "Gemini 4 Argon\tWeekly\t28%\t2026-10-24T03:46:13Z\n"
+        self.assertEqual(dashboard_lanes.parse_agy_usage(text), [])
+        self.assertEqual(dashboard_lanes.parse_agy_disabled(
+            text.replace("28%", "disabled")), [])
 
     def test_parse_agy_usage_skips_disabled(self):
         text = AGY_USAGE_FIXTURE + (
             "Other\tLimit\tdisabled\t2026-10-24T03:07:32Z\n"
         )
         rows = dashboard_lanes.parse_agy_usage(text)
-        self.assertEqual(len(rows), 5)
+        self.assertEqual(len(rows), 4)
 
     def test_parse_codex_usage(self):
         rows = dashboard_lanes.parse_codex_usage(CODEX_USAGE_FIXTURE)
@@ -2422,6 +2423,24 @@ class QuotaCommandTest(Fixture):
         pools = self.quota_pools()
         self.assertNotIn("Gemini 4 Argon week", pools)
         self.assertIn("Gemini week", pools)
+
+    def test_a_saved_argon_row_is_dropped_without_new_meter_readings(self):
+        current = {"pool": "Claude session", "used_pct": 27,
+                   "resets": "2099-01-01T00:00:00Z"}
+        os.makedirs(os.path.dirname(self.env.path("quota.json")),
+                    exist_ok=True)
+        with open(self.env.path("quota.json"), "w", encoding="utf-8") as f:
+            json.dump([{"pool": "Gemini 4 Argon week", "used_pct": 72,
+                        "resets": "2099-01-01T00:00:00Z"}, current], f)
+        self.claude_fail = True
+        self.agy_output = ""
+
+        dashboard_lanes.quota(self.env)
+
+        with open(self.env.path("quota.json"), encoding="utf-8") as f:
+            rows = {r["pool"]: r for r in json.load(f)}
+        self.assertNotIn("Gemini 4 Argon week", rows)
+        self.assertEqual(rows["Claude session"], current)
 
     def test_a_row_with_no_reset_is_a_window_not_begun_and_stays(self):
         # parse_go_usage gives the unstarted Go five-hour window no reset.
