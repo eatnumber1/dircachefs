@@ -15,12 +15,11 @@ index_with: commit-subject
 ---
 
 **Commit body**: wrapped at 72, says why. A bug fix or behavior change
-quotes the failing-first run under a "Failing first" heading (about 30
-bodies), then the model and test results. It ends with the model's
+quotes the failing-first run under a "Failing first" heading, then the
+model and test results. It ends with the model's
 `Co-Authored-By` trailer naming the model that actually wrote the commit
 (russ, 2026-10-18): a Haiku clerk writes `Co-Authored-By: Claude Haiku 5.5
-<noreply@anthropic.com>`, a Sonnet implementer `Claude Sonnet 5.5`. The
-Opus line in older bodies is an example, not a default.
+<noreply@anthropic.com>`, a Sonnet implementer `Claude Sonnet 5.5`.
 A commit that weakens a test carries a `Weakens:` trailer
 (docs/rules/process/test-weakening.md).
 The `Reviewed-By:` trailers of a step's tip are land's, built from the

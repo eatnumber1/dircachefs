@@ -24,7 +24,7 @@ for orchestrator edits, process and rule text, notes and agent
 instructions; `style:` and `warnings:` for a mechanical reformat or a
 warning batch (1.1); `audits:` for an audit; `R<n>:` or `R<n>.<m>:` for a
 fix step of `docs/plan/review-fixes.md` (never a finding label such as
-`N4:`). No trailing period; at most 72 columns (62 of 323 are longer).
+`N4:`). No trailing period; at most 72 columns.
 (Church's reading, 2026-11-07, not russ's words, under [principle settles
 question](/docs/rules/process/principle-settles-question.md): russ's
 2026-10-18 rule names the unit of work, and a row is that unit where no
