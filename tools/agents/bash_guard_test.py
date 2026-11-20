@@ -1680,6 +1680,29 @@ class RealDocsTest(unittest.TestCase):
         self.assertEqual(len(ours), 1)
         self.assertEqual(ours[0].get("onFailure"), "block")
 
+    def test_the_hooks_run_the_main_checkouts_guards(self):
+        # russ, 2026-11-19, on making the hooks run the main checkout's copy
+        # of the guards: "Go ahead and make the change yourself". A lane's
+        # copy can be stale (F1108 reached a session only after its checkout
+        # was rebased) or half edited (F1132), so the command reaches the
+        # main checkout, the directory above lanes/, from a lane, a lane's
+        # .gate tree or the main checkout itself. The shell's own parameter
+        # expansion runs; printf stands in for python3 -I.
+        groups = json.loads(self.read(".claude", "settings.json"))[
+            "hooks"]["PreToolUse"]
+        for script in ("bash_guard.py", "agent_guard.py"):
+            command = [h["command"] for g in groups for h in g["hooks"]
+                       if script in h["command"]][0]
+            shown = command.replace("python3 -I ", "printf %s ", 1)
+            for project in ("/r/dcfs", "/r/dcfs/lanes/lane-7",
+                            "/r/dcfs/lanes/lane-7.gate"):
+                with self.subTest(script=script, project=project):
+                    done = subprocess.run(
+                        ["sh", "-c", shown], capture_output=True, text=True,
+                        check=True, env={"CLAUDE_PROJECT_DIR": project})
+                    self.assertEqual(done.stdout,
+                                     "/r/dcfs/tools/agents/" + script)
+
 
 class EntryPointTest(unittest.TestCase):
     """The program settings.json runs, `python3 -I bash_guard.py`."""
