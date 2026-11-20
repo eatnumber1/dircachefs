@@ -92,9 +92,11 @@ Dijkstra reviewing.
 
 ### 2. One presubmit was almost all cache hits
 
-The presubmit of the land whose log is kept in lane-3, which wrote the
+An excerpt of the land log kept in lane-3 for the presubmit that wrote the
 record named in its last line (the tree, and so the run, is tied by that
-line):
+line). It is a land-log excerpt, not a Bazel test capture: the land's
+`--ui_event_filters` dropped Bazel's per-target lines, so it shows no
+per-target statuses, only the summary lines and the record line:
 
 ```capture=docs/plan/notes/test-efficiency-2026-11-19/captures/presubmit_log.txt
 $ python3 -I /home/russ/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel test --config=presubmit //... --ui_event_filters=+info,+stdout,+stderr,+fail --test_output=errors
@@ -308,9 +310,10 @@ about one land. Over the span from the oldest to the newest of them
 (2026-11-12T00:54 to 2026-11-18T17:20, 6.68 days) that is 18.0 and 16.3 a day;
 over the window from the `--since` bound to the capture time (2026-11-19T05:26,
 7.23 days, the capture's last line) it is 16.6 and 15.1 a day, so the rate
-depends on where the window ends. N = 100 is then between 5.6 and 6.6 days,
-about a week. N goes in config, not code. Row F1125 builds the trigger test
-first, with Hopper (land is his) and Hamming reviewing.
+depends on where the window ends. N = 100 is my starting value (not measured,
+not ruled by russ, who set no number): it is between 5.6 and 6.6 days at
+this rate, about a week. N goes in config, not code. Row F1125 builds the
+trigger test first, with Hopper (land is his) and Hamming reviewing.
 
 ## Rows
 
