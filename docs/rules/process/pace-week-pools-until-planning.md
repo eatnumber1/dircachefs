@@ -85,16 +85,18 @@ How to apply while `pace_week_pools` is on (Main's reading, 2026-11-14, of
   `admission_test.PacingSwitchTest` pins it; no rule or docstring restates
   it. Settings that cannot be read, or a value that is not a boolean, pace
   (Erlang's reading, as for `mark_chained`: no answer about the switch is
-  no exemption). Turning it on or off is russ's call, and Main does not
-  turn it off alone: it follows his availability, which only he knows
-  (russ, 2026-11-20: "The principle behind me turning off pacing is that
-  my schedule is variable and I may turn it off during periods when I will
-  be available and anticipate upcoming unavailability when it will be
-  on."). A change of the value sets `pace_week_pools` and changes that
-  test class to match. On `date:2026-12-15` (russ, relayed in Main 516:
-  "Dec 15th sounds good"), if `pace_week_pools` is `false`, F985 deletes
-  `admission.pace_refusal`, its setting, its tests (`PaceTest` and the
-  F976 cases in `AgyRoutesTest`), this file and whatever else row F985
+  no exemption). Turning pacing off is russ's call alone, and Main may
+  turn it on (russ, 2026-11-20, choosing between options: "Off is mine;
+  Main may turn it on"). russ's principle (2026-11-20): "The principle
+  behind me turning off pacing is that my schedule is variable and I may
+  turn it off during periods when I will be available and anticipate
+  upcoming unavailability when it will be on." The reading, not russ's
+  words: whether pacing is off follows russ's availability, which only
+  russ knows. A change of the value sets `pace_week_pools` and changes
+  that test class to match. On `date:2026-12-15` (russ, relayed in Main
+  516: "Dec 15th sounds good"), if `pace_week_pools` is `false`, F985
+  deletes `admission.pace_refusal`, its setting, its tests (`PaceTest` and
+  the F976 cases in `AgyRoutesTest`), this file and whatever else row F985
   lists; if it is anything else, F985 asks Main instead (row F985's
   condition, not russ's words). The one-screen limit, `chained_pools`,
   `mark_chained` and `check`'s `--chains` stay.
