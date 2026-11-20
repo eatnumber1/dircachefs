@@ -8,7 +8,9 @@
 (* bounded by its one slot). c2 (class 1) owns a launch l2 on pA, and may *)
 (* send t1 a deciding message. No claim is exempt. pA has one slot, a     *)
 (* target of 2 under a limit of 3, and two windows of two ticks: the pace *)
-(* line is 0, 1 and 2.                                                    *)
+(* line is 0, 1 and 2. CellClaimOutage gives l2 an outage claim, so       *)
+(* that once c2's message gives t1 c2's name, an exempt launch of t1's    *)
+(* name may pass it (OwnTurnFirst's exception).                           *)
 EXTENDS admission_waiting_set
 CellEntries == {"t1", "f1", "l2"}
 CellPools == {"pA", "pF"}
@@ -17,6 +19,8 @@ CellKind == [e \in CellEntries |-> IF e = "t1" THEN "turn" ELSE "launch"]
 CellClassTable == [c \in {"c2"} |-> 1]
 CellPriority == [e \in CellEntries |-> IF e = "t1" THEN 3 ELSE 1]
 CellClaim == [e \in CellEntries |-> "none"]
+CellClaimOutage == [e \in CellEntries |-> IF e = "l2" THEN "outage"
+                                          ELSE "none"]
 CellPoolsOf == [e \in CellEntries |-> IF e = "f1" THEN {"pF"} ELSE {"pA"}]
 CellCost == [e \in CellEntries |-> 1]
 CellSpend == [e \in CellEntries |-> 1]

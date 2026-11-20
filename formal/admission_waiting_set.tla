@@ -42,7 +42,7 @@ ASSUME /\ IsFiniteSet(Entries) /\ IsFiniteSet(Pools)
        /\ SetVariant \in {"design", "skip", "global", "startBeforeReserve",
                           "ownLaunchFirst", "hopelessBlocks", "dropHopeless",
                           "hopelessNow", "unclassed", "paceBlocksExempt",
-                          "keepClass", "turnDispatches"}
+                          "keepClass", "turnDispatches", "hopelessHeld"}
 (* An entry's owner is the --coordinator NAME its request carries, own[e] *)
 (* (Owner[e] when it asks), not a session: a turn that takes a deciding   *)
 (* sender's better class carries that sender's name                       *)
@@ -137,8 +137,11 @@ Nothing == [x \in Entries |-> "done"]
 (* zeroes the meter, and on a zero meter nothing that fits an empty pool  *)
 (* is hopeless, which is strict head of line (docs/plan/notes/            *)
 (* f1100-waiting-set.md, "Hopeless, made precise"). A pacing refusal      *)
-(* alone never makes an entry hopeless; it only waits.                    *)
-Hopeless(e) == ~AllowedAt(e, Nothing, WindowTicks, TRUE)
+(* alone never makes an entry hopeless; it only waits. hopelessHeld       *)
+(* judges it with the held charges and the slots counted, not as          *)
+(* released, so a release in the window can make it fit again.            *)
+HeldView == IF SetVariant = "hopelessHeld" THEN status ELSE Nothing
+Hopeless(e) == ~AllowedAt(e, HeldView, WindowTicks, TRUE)
 (* hopelessNow's looser judgement: on the pace line of this reading.      *)
 WalkHopeless(e) == IF SetVariant = "hopelessNow"
                    THEN ~AllowedAt(e, Nothing, tick, TRUE)
@@ -405,6 +408,18 @@ OwnTurnFirst ==
            /\ ~Passes(l, t))
           => arr'[l] < arr'[t]
       ]_vars
+(* OwnTurnFirst without its exception for an exempt launch. The design    *)
+(* breaks it where an exempt launch passes its name's turn                *)
+(* (formal/MC_admission_waiting_set_turns_witness_exempt.cfg), so the     *)
+(* exception is reached.                                                  *)
+OwnTurnNeverPassed ==
+    [][\A l, t \in Entries :
+          (/\ Kind[t] = "turn" /\ Kind[l] = "launch" /\ own[t] = own[l]
+           /\ status[l] \in {"absent", "waiting"}
+           /\ status'[l] \in {"admitted", "reserved"}
+           /\ status'[t] = "waiting" /\ Share(t, l) /\ ~Hopeless(t))
+          => arr'[l] < arr'[t]
+      ]_vars
 (* Decide is maximal: with no event pending and no walk under way, every *)
 (* waiting entry is refused, or a Blocker still waits (one held hard, for *)
 (* an exempt entry): what a walk would find, so a walk admits nothing     *)
@@ -459,6 +474,17 @@ PacedBlocks ==
 (* are already counted as released).                                      *)
 HopelessUntilReset ==
     [][\A e \in Entries : Hopeless(e) /\ window' = window => Hopeless(e)']_vars
+(* HopelessUntilReset for a waiting entry, the only one the walk and the  *)
+(* properties judge Hopeless of; HopelessUntilReset implies it. The       *)
+(* control formal/known_bugs/admission_waiting_set_hopeless_held.cfg      *)
+(* checks this form, so that its counterexample is a waiting entry, not   *)
+(* one hopeless only of the slot it holds itself.                         *)
+WaitingHopelessUntilReset ==
+    [][\A e \in Entries :
+          (/\ status[e] = "waiting" /\ status'[e] = "waiting"
+           /\ Hopeless(e) /\ window' = window)
+          => Hopeless(e)'
+      ]_vars
 (* Every job carrying one name, turn or launch, is in one class, the      *)
 (* table's or the one default, so that the order cannot put a name's      *)
 (* launches ahead of its waiting turn (docs/plan/notes/                   *)
