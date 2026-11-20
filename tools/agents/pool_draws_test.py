@@ -108,7 +108,7 @@ class DrawsTest(unittest.TestCase):
         self.assertEqual([d.get("coordinator") for d in draws],
                          ["knuth", None])
 
-    def test_an_argon_run_draws_the_pool_of_its_start(self):
+    def test_an_argon_run_before_the_gemini_billing_day_is_left_out(self):
         # F536 dates Gemini billing; older runs have no current pool
         # (F1158). A run is dated by its start, as a ledger row by dispatch.
         run(self.root, "before", [session("gemini-4-argon-high", 300)],

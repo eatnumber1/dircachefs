@@ -671,7 +671,7 @@ class EdgesTest(unittest.TestCase):
             self.assertEqual(cost_data.pool_label(agent, model), label,
                              model)
 
-    def test_an_argon_job_draws_the_pool_of_its_day(self):
+    def test_an_argon_job_before_the_gemini_billing_day_is_unpooled(self):
         # F536 dates the Gemini billing; the older pool is retired (F1158).
         self.assertEqual(cost_data.pool_label("agy", "gemini-4-argon-high"),
                          quota_share.GEMINI_WEEK)
