@@ -1074,12 +1074,14 @@ class TlcTimeoutBudgetTest(unittest.TestCase):
         its run and requires its `workers`.
         """
         measured = self.measured()
-        cell = "known_bug_admission_waiting_set_%s_test"
+        target_format = "known_bug_admission_waiting_set_%s_test"
         self.assertEqual(
-            (78336, 127.0, 1), measured.get(cell % "hopeless_blocks")
+            (78336, 127.0, 1),
+            measured.get(target_format % "hopeless_blocks"),
         )
         self.assertEqual(
-            (31737, 65.0, 1), measured.get(cell % "drop_hopeless")
+            (31737, 65.0, 1),
+            measured.get(target_format % "drop_hopeless"),
         )
 
 

@@ -1,17 +1,15 @@
-# Recorded cost of TLC tests whose timeout is sized from a measured run.
-# The timeout is a hang guard (docs/rules/style/load-agnostic-tests.md;
-# docs/plan/followups/F1143.tsv), so it is sized from a run, not from a
-# multiple of one. TlcTimeoutBudgetTest in formal/dcfs_modules_test.py
-# reads it: a listed target declares `workers` and a `timeout` of at least
-# MINIMUM_TIMEOUT and above its seconds. Each row's source says where its
-# figures come from: closeIdle's are relayed to Main, not measured in this
-# repository, and no capture is committed (F1143 asks for an uncached
-# re-run on a quiet host); the waiting set's are those of committed
-# captures.
+# Recorded cost of TLC tests: a timeout is checked against the recorded
+# run. The timeout is a hang guard (docs/rules/style/load-agnostic-tests.md;
+# docs/plan/followups/F1143.tsv). TlcTimeoutBudgetTest in
+# formal/dcfs_modules_test.py reads it: a listed target declares `workers`
+# and a `timeout` of at least MINIMUM_TIMEOUT and above its seconds. Each
+# row's source says whether its run was measured in this repository and
+# where its figures come from (F1143 asks for an uncached re-run of
+# closeIdle on a quiet host).
 # Run count: 1 uncached run per row.
 # FORMAT (tab-separated):
 # target	distinct_states	seconds	workers	source
-known_bug_foreman_inbox_closeIdle_test	51239	53.4	1	1 uncached run on main 6e3d6ce64, relayed to Main on 2026-11-19; no capture is committed
-admission_waiting_set_test	85678	462	1	1 uncached run at 17a934cca, docs/plan/notes/f1100-waiting-set/captures/admission_waiting_set_test.log ("Finished in 07min 42s")
-known_bug_admission_waiting_set_hopeless_blocks_test	78336	127	1	1 uncached run at 17a934cca, docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_hopeless_blocks_test.log ("Finished in 02min 07s")
-known_bug_admission_waiting_set_drop_hopeless_test	31737	65	1	1 uncached run at 17a934cca, docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_drop_hopeless_test.log ("Finished in 01min 05s")
+known_bug_foreman_inbox_closeIdle_test	51239	53.4	1	1 uncached run on main 6e3d6ce64, relayed to Main on 2026-11-19; not measured in this repository, no capture is committed
+admission_waiting_set_test	85678	462	1	measured in this repository: 1 uncached run at 17a934cca, docs/plan/notes/f1100-waiting-set/captures/admission_waiting_set_test.log ("Finished in 07min 42s")
+known_bug_admission_waiting_set_hopeless_blocks_test	78336	127	1	measured in this repository: 1 uncached run at 17a934cca, docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_hopeless_blocks_test.log ("Finished in 02min 07s")
+known_bug_admission_waiting_set_drop_hopeless_test	31737	65	1	measured in this repository: 1 uncached run at 17a934cca, docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_drop_hopeless_test.log ("Finished in 01min 05s")
