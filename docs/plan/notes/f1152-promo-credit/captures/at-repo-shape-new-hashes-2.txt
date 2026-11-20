@@ -1,6 +1,6 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools:repo_shape_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-175
-code: 7bb9ec249
+code: 31086cdfd (before the rebase onto 01bbff3cd: 7bb9ec249, on base abaf8c649)
 exit: 0
 date: 2026-11-20T10:42:00-08:00
 ---

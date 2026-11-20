@@ -1,6 +1,6 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools:repo_shape_test //tools:style_checks_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-175
-code: 69b131132 (run on its tree 3206cba62 staged, before the commit)
+code: 093b9974e (run on its tree 3206cba62 staged, before the commit) (before the rebase onto 01bbff3cd: 69b131132, on base abaf8c649)
 exit: 0
 date: 2026-11-20T10:36:35-08:00
 ---

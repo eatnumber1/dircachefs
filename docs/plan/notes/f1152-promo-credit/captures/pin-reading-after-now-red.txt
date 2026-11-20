@@ -1,6 +1,6 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:admission_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-175
-code: 69b131132 with the `<= now` filter removed (credit_pace_refusal, tools/agents/admission.py) and test_a_reading_after_now_is_ignored added, both uncommitted
+code: 093b9974e with the `<= now` filter removed (credit_pace_refusal, tools/agents/admission.py) and test_a_reading_after_now_is_ignored added, both uncommitted (before the rebase onto 01bbff3cd: 69b131132, on base abaf8c649)
 exit: 3
 date: 2026-11-20T10:37:15-08:00
 ---

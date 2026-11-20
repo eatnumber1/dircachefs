@@ -1,6 +1,6 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:api_route_test //tools/agents:model_chain_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-175
-code: 81605c651
+code: ec843b143 (before the rebase onto 01bbff3cd: 81605c651, on base abaf8c649)
 exit: 3
 date: 2026-11-20T06:40:25-08:00
 ---

@@ -1,6 +1,6 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --test_summary=short //tools/agents:model_chain_test //tools/agents:api_route_test //tools/agents:admission_test //tools/agents:foreman_test //tools/agents:cost_model_test //tools/agents:quota_share_test //tools/agents:dashboard_test //tools:repo_shape_test //tools:style_checks_test //formal:admission_grant_pace_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-175
-code: e89a685d8
+code: 59aa7bc74 (before the rebase onto 01bbff3cd: e89a685d8, on base abaf8c649)
 exit: 0
 date: 2026-11-20T19:50:50Z
 ---
