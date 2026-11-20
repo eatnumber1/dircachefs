@@ -49,7 +49,7 @@ docs/plan/notes/contract-audit-2026-10-17.md 2
 docs/plan/notes/disk-count-variance-2026-11-11.md 10
 docs/plan/notes/kernel-bugs-2026-10-09.md 15
 docs/plan/notes/kernel-cache-invalidation-2026-10-17.md 1
-docs/plan/notes/kernel-patches.md 3
+docs/plan/notes/kernel-patches.md 2
 docs/plan/notes/kernel-tracing-2026-10-31.md 11
 docs/plan/notes/lane-containment-model-2026-10-30.md 3
 docs/plan/notes/p6-rename-tests-design-2026-10-31.md 6
@@ -65,7 +65,7 @@ docs/plan/phases/22-cancellation.md 1
 docs/plan/phases/23-semantics-gaps.md 9
 docs/plan/phases/25-style-convergence.md 15
 docs/plan/phases/26-bumpers.md 4
-docs/rules/design/_sections.md 38
+docs/rules/design/_sections.md 34
 docs/rules/design/behave-like-backing.md 6
 docs/rules/design/bounded-memory.md 2
 docs/rules/design/design-cancellation.md 1
@@ -85,8 +85,7 @@ formal/known_bugs/sync_written_row_on_commit.tla 1
 test/qemu/cost_bpf.h 1
 test/qemu/flight_channel_pattern.h 1
 test/qemu/flight_decoder.cc 2
-test/qemu/guest/caller_capabilities_test.cc 8
-test/qemu/guest/credentials.sh 1
+test/qemu/guest/caller_capabilities_test.cc 5
 test/qemu/guest/fault_cache.sh 2
 test/qemu/guest/fault_recover.sh 1
 test/qemu/guest/fault_shutdown.sh 1
@@ -96,7 +95,7 @@ test/qemu/guest/flight_reader_test.cc 1
 test/qemu/guest/guest.cc 2
 test/qemu/guest/kernel_facts_test.cc 77
 test/qemu/guest/removed_test.cc 1
-test/qemu/guest/setid_diff.cc 2
+test/qemu/guest/setid_diff.cc 1
 test/qemu/guest/stacked_backing_test.cc 1
 test/qemu/guest/sync_point_cost_test.cc 17
 test/qemu/guest/sync_point_counts.cc 29
