@@ -24,15 +24,18 @@ Claude Code's Edit and Write, or OpenCode's tools under its `edit` permission
 rules, plan bookkeeping, memory notes) is changed by an edit-tool call on
 that file, one file per call; Bash is for commands (git, gh, bazel, grep).
 (Orchestrator's reading: this overrides any harness hint to prefer Bash for
-edits.) In the rules foreman's reading (2026-11-19, row F1142), a command's
-own output is not an edit: a generator that writes files, such as
-`//tools:rules_gen`, is a command, and so is a command whose output is
-redirected or `tee`'d to a capture or a log, as
-[evidence from captures](/docs/rules/process/evidence-from-captures.md)
-requires.
+edits.) In Main's reading (2026-11-19, row F1142), since the rule exists so
+that text an agent writes is reviewable as a diff: a command's own computed
+output is not an edit, whether a generator that writes files, such as
+`//tools:rules_gen`, or a run's output redirected or `tee`'d to a capture or a
+log, as [evidence from captures](/docs/rules/process/evidence-from-captures.md)
+requires. Text the agent authors stays an edit even when a shell writes it: a
+heredoc or `echo` or `printf` redirected into a file, `sed -i`, or a script
+that rewrites a source file goes through the edit tool.
 
 Why the reach widened: on 2026-11-19 a worker rewrote
-`tools/agents/gate_queue.py` with a Python heredoc, against russ's request,
+`tools/agents/gate_queue.py` with a Python heredoc, text it authored written
+by a shell, against russ's request,
 which the rule then read as the orchestrator's alone, and it stopped a lane;
 and the rules foreman reported editing rule files the same way (both Main's
 account, row F1142).
