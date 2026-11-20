@@ -1471,6 +1471,46 @@ class InboxTest(unittest.TestCase):
                     step, None, launched[0])
                 self.assertEqual(json.loads(asked), [outage])
 
+    def send_claims(self, argv_claims, environ_claims):
+        """The claims turn_claims reads off a message that main() queues to
+        another coordinator from a turn whose environment holds
+        `environ_claims` (a --work-claims flag when `argv_claims` is not
+        None)."""
+        recipient = self.role_environment("foreman-14.session.json")
+        environ = dict(self.environ, DCFS_WORK_CLAIMS=json.dumps(
+            environ_claims))
+        flags = ([] if argv_claims is None
+                 else ["--work-claims", json.dumps(argv_claims)])
+        with unittest.mock.patch.object(foreman_session, "kick"), \
+                unittest.mock.patch.object(liveness_scan, "after_event"):
+            status = foreman_session.main(
+                [*flags, recipient.state, "--", "status"], environ)
+        self.assertEqual(status, 0)
+        return foreman_session.turn_claims(
+            recipient, fixture.inbox_names(recipient.state))
+
+    def test_an_inherited_coordinator_scope_does_not_spread(self):
+        # F1001: tell.py NAME MSG without --outage queues the claims of the
+        # sender's own turn (DCFS_WORK_CLAIMS); a coordinator-scoped outage
+        # claim must arrive row-scoped, or every run of every coordinator
+        # its holder messages would be exempt from pacing.
+        outage = {"owner": "outage:F1107", "priority": 1,
+                  "outage": "F1107", "scope": "coordinator"}
+        carried = self.send_claims(None, [outage])
+        self.assertEqual(carried, [{"owner": "outage:F1107", "priority": 1,
+                                    "outage": "F1107"}])
+        asked = foreman.admission_policy.run_work_claims(
+            "F972", None, json.dumps(carried))
+        self.assertEqual(json.loads(asked), [])
+        kept = foreman.admission_policy.run_work_claims(
+            "F1107", None, json.dumps(carried))
+        self.assertEqual(json.loads(kept), carried)
+
+    def test_an_explicit_coordinator_scope_is_kept(self):
+        outage = {"owner": "outage:F1107", "priority": 1,
+                  "outage": "F1107", "scope": "coordinator"}
+        self.assertEqual(self.send_claims([outage], []), [outage])
+
     def test_a_turns_age_is_its_oldest_message_not_its_last_deferral(self):
         files = self.role_environment("foreman-23.session.json")
         names = self.queue_as(files, ("watch queued work", None))
