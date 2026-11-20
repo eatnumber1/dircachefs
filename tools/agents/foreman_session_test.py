@@ -1441,6 +1441,35 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(foreman_session.turn_claims(files, [name]),
                          [outage])
 
+    def test_a_coordinator_scoped_claim_reaches_the_launches_unretyped(self):
+        # The claim is stamped once, on the message (tell.py --outage ROW
+        # --outage-scope coordinator); the turn's environment carries it to
+        # every run the turn starts, and a launch for an unrelated step keeps
+        # it, with no claim typed on the launch.
+        files = self.role_environment("foreman-23.session.json")
+        outage = {"owner": "outage:F1107", "priority": 1,
+                  "outage": "F1107", "scope": "coordinator"}
+        name = foreman_session.queue(files, "fix the outage",
+                                     claims=[outage])
+        foreman_session.write_durably(files.mark, name + "\n")
+        launched = []
+
+        def run(turn, prompt, session, on_read, feed=None, on_end=None):
+            on_read()
+            launched.append(turn.env.get("DCFS_WORK_CLAIMS"))
+            result = foreman_session.Outcome()
+            result.read = True
+            return result
+
+        with unittest.mock.patch.object(foreman_session.Turn, "run", run):
+            self.assertTrue(foreman_session.run_batch(
+                files, self.environ, {}, [name], None, set(), set(), set()))
+        self.assertEqual(len(launched), 1)
+        for step in ("F972", "25.118"):
+            with self.subTest(step=step):
+                self.assertEqual(json.loads(foreman.run_work_claims(
+                    step, None, launched[0])), [outage])
+
     def test_a_turns_age_is_its_oldest_message_not_its_last_deferral(self):
         files = self.role_environment("foreman-23.session.json")
         names = self.queue_as(files, ("watch queued work", None))
