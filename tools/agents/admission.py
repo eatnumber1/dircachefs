@@ -722,11 +722,18 @@ def row_line(row, tools=TOOLS):
     the lane's own files, so a job launched with a lane's older tools still
     sees an outage opened on main since. OSError when git cannot run."""
     checkout = os.path.dirname(os.path.dirname(tools))
-    main = admission_policy.main_checkout_of(checkout) or checkout
+    main = os.path.realpath(
+        admission_policy.main_checkout_of(checkout) or checkout)
+    # git must find main's own repository, nowhere else: not above main (a
+    # plain directory below a home directory of dotfiles), not the one the
+    # caller's GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE name.
+    env = {name: value for name, value in os.environ.items()
+           if name not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
+    env["GIT_CEILING_DIRECTORIES"] = os.path.dirname(main)
     shown = subprocess.run(
         ["git", "-C", main, "show",
-         "main:docs/plan/followups/%s.tsv" % row],
-        capture_output=True, text=True, check=False)
+         "refs/heads/main:docs/plan/followups/%s.tsv" % row],
+        capture_output=True, text=True, check=False, env=env)
     if shown.returncode != 0:
         return None
     return shown.stdout.split("\n")[0]
