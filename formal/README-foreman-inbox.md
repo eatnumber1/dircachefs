@@ -257,7 +257,7 @@ second listing are enough.
 | Property | Says | Checked by |
 |---|---|---|
 | `NoLoss` | a linked message is in the inbox, read, or a live drainer's | all |
-| `NoDuplicate` | no message is read twice | the crash-free ones |
+| `NoDuplicate` | no message is read twice | `MC_foreman_inbox.cfg`, `MC_foreman_inbox_stream.cfg` |
 | `DuplicatesMarked` | a message read again is told it may repeat | all |
 | `PerSenderFifo` | a sender's messages are read in its order | all |
 | `RealTimeOrder` | a message whose send returned before another's began is read first | all |
@@ -271,6 +271,11 @@ second listing are enough.
 | `OneMessagePerName`, `TypeOK` | the shapes | all |
 | `DeferredIsWoken` | a batch admission refused (`Defer`: the messages stay queued, the drainer ends) is drained again once a Claude reading has come (`Reading`, then `WakeDeferred`); `NothingStranded` lets a deferred inbox stand | `MC_foreman_inbox.cfg`, `MC_foreman_inbox_crash_live.cfg`, `MC_foreman_inbox_view.cfg` |
 | `EveryMessageRead` | every linked message is read, if every process runs and, after a crash, a later call tries the lock; with `Timers` also while a turn never ends (a wakeup the CLI keeps) | `MC_foreman_inbox.cfg`, `MC_foreman_inbox_crash_live.cfg`, `MC_foreman_inbox_stream.cfg`, `MC_foreman_inbox_view.cfg`, `MC_foreman_inbox_stream_view.cfg` |
+
+In the table, "all" means every configuration with an `INVARIANT` line:
+`MC_foreman_inbox.cfg`, `MC_foreman_inbox_crash.cfg` and
+`MC_foreman_inbox_stream.cfg`. The configurations that name `VIEW LiveView`
+check properties only, no invariant.
 
 `got`, the sequence of what the coordinator read, is the total order per
 recipient; `OneTurnAtATime` keeps it one sequence.
@@ -292,14 +297,15 @@ From TLC, 2026-11-01:
   which must pass) and the property-only twins
   `foreman_inbox_<bug>_view.cfg` of the liveness known bugs and the
   `noRedrive` limitation. TLC makes one node of its graph for each value of
-  the view. Specifying Systems, 14.3.3, warns that a non-default view may
-  stop before it has found every state and may make TLC report a temporal
-  property wrongly; it does not say when a view is safe. What makes this one
-  safe is a congruence, argued here (`MCforemanInbox.tla` and `MC.tla` point
-  to this paragraph): states with the same view have the same enabled steps
-  and steps to states with the same view, and the two properties name only
-  kept variables. It leaves out `prior`, `returned`, `named` and the order,
-  the tags carried inside `got` and its repeats, which no guard reads; every
+  the view. Specifying Systems, section 14.3.3 (p. 244), warns that a
+  non-default view may stop before it has found every state and may make TLC
+  report a temporal property wrongly; it does not say when a view is safe.
+  What makes this one safe is a congruence, argued here (`MCforemanInbox.tla`
+  and `MC.tla` point to this file): states with the same view have the same
+  enabled steps and steps to states with the same view, and the two
+  properties name only kept variables. It leaves out `prior`, `returned`,
+  `named` and the order, the tag bit of each `got` entry and its repeats,
+  which no guard reads; every
   step that changes one of them also changes a kept variable (`spc` or
   `dpc`), so no fair step becomes a stutter. The rule for a new variable: it
   stays out of the view only if no guard reads it, no property names it,
@@ -313,7 +319,7 @@ From TLC, 2026-11-01:
   in `docs/plan/notes/f1146-view/captures/`): the crash liveness half takes
   188,318 distinct states with the view against 883,438 without it, 96 s at
   4 workers, at a one-minute load of 6.7 before the run and 6.8 after,
-  against 736 s without the view
+  against 736 s without the view, from F1123's capture on another date
   (`docs/plan/notes/f1123-crash-split/captures/measure4.txt`). Each twin
   ends in a violation of the same property as its original
   (`Temporal properties were violated`), with a counterexample of the same
@@ -323,11 +329,11 @@ From TLC, 2026-11-01:
   `noRedrive` twin has no control with `Redrive = FALSE` and a crash that
   passes, since that is the limitation; `MC_foreman_inbox_view.cfg` differs
   from it by the crash and `MC_foreman_inbox_crash_live.cfg` by `Redrive`.
-  TLC checks liveness on a timer (about 3 s after it starts, then each
-  minute) and stops at the first violation it finds, so three twins ended
-  with states still queued: `noReadingWake` (32 left), `noKill` (8,368 left,
-  2 workers) and `noRedrive` (725 left). `closeIdle` (16,201) and
-  `noStream` (9,635) searched the whole space, and their counts are
+  TLC stops at the first violation its liveness check finds, so three twins
+  ended with states still queued: `noReadingWake` (32 left), `noKill` (8,368
+  left, 2 workers) and `noRedrive` (725 left), as the "states left on queue"
+  line of each capture shows. `closeIdle_view` (16,201) and
+  `noStream_view` (9,635) searched the whole space, and their counts are
   those of the full graph.
 
 - `MC_foreman_inbox_stream.cfg`: `Timers`, a turn that may hold a wakeup for

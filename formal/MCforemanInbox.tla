@@ -12,8 +12,8 @@ TwoSenders == [s \in {"a", "b"} |-> IF s = "a" THEN 2 ELSE 1]
 
 (***************************************************************************)
 (* The view of the liveness checks (F1146): one TLC node for each value of *)
-(* it. It drops `prior`, `returned`, `named` and the order, the tags       *)
-(* carried inside `got` and its repeats, and keeps ReadMsgs. Why it is     *)
+(* it. It drops `prior`, `returned`, `named` and the order, the tag bit   *)
+(* of each `got` entry and its repeats, and keeps ReadMsgs. Why it is      *)
 (* sound, and the rule for a new variable, are only in                     *)
 (* formal/README-foreman-inbox.md.                                         *)
 (***************************************************************************)

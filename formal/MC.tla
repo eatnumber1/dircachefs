@@ -80,8 +80,9 @@ PlainRenameOnly == {"none"}
 (* makes of it, and its dirty and clean flags), so merging them loses no   *)
 (* behavior; it cuts the state space severalfold. Not used with liveness   *)
 (* checking: a view can hide or invent a cycle (Specifying Systems,        *)
-(* 14.3.3) unless it is a congruence for the specification and the         *)
-(* properties (formal/README-foreman-inbox.md argues it for one).          *)
+(* section 14.3.3, p. 244) unless it is a congruence for the               *)
+(* specification and the properties (formal/README-foreman-inbox.md        *)
+(* argues it for one).                                                     *)
 (***************************************************************************)
 CrashImageD(s) ==
     IF s.dirty THEN [RecoverD(s) EXCEPT !.dirty = TRUE, !.epoch = s.epoch]
