@@ -5645,6 +5645,17 @@ tlc_test(
 )
 
 tlc_test(
+    name = "known_bug_foreman_inbox_noKill_view_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",
+    config = "known_bugs/foreman_inbox_noKill_view.cfg",
+    expect_violation = "Temporal properties were violated",
+    spec = "MCforemanInbox.tla",
+    srcs = ["foreman_inbox.tla"],
+)
+
+tlc_test(
     name = "known_bug_foreman_inbox_noTurnLock_test",
     resources = "small",
     size = "small",
@@ -5743,11 +5754,33 @@ tlc_test(
 )
 
 tlc_test(
+    name = "known_bug_foreman_inbox_noStream_view_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/foreman_inbox_noStream_view.cfg",
+    expect_violation = "Temporal properties were violated",
+    spec = "MCforemanInbox.tla",
+    srcs = ["foreman_inbox.tla"],
+)
+
+tlc_test(
     name = "known_bug_foreman_inbox_noReadingWake_test",
     resources = "small",
     size = "small",
     timeout = "short",
     config = "known_bugs/foreman_inbox_noReadingWake.cfg",
+    expect_violation = "Temporal properties were violated",
+    spec = "MCforemanInbox.tla",
+    srcs = ["foreman_inbox.tla"],
+)
+
+tlc_test(
+    name = "known_bug_foreman_inbox_noReadingWake_view_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/foreman_inbox_noReadingWake_view.cfg",
     expect_violation = "Temporal properties were violated",
     spec = "MCforemanInbox.tla",
     srcs = ["foreman_inbox.tla"],
@@ -5765,6 +5798,23 @@ tlc_test(
     size = "medium",
     timeout = "moderate",
     config = "known_bugs/foreman_inbox_closeIdle.cfg",
+    expect_violation = "Temporal properties were violated",
+    spec = "MCforemanInbox.tla",
+    srcs = ["foreman_inbox.tla"],
+)
+
+tlc_test(
+    name = "known_bug_foreman_inbox_closeIdle_view_test",
+    # 51,239 distinct states, 53.4 s (relayed, formal/tlc_measured.tsv, no
+    # capture committed: the 300 s floor rests on an unmeasured relay, not
+    # a measurement in this repository): the timeout is a hang guard, at
+    # least moderate (300 s), and one worker is named, the count the target
+    # is sized at (F1143).
+    resources = "small",
+    workers = 1,
+    size = "medium",
+    timeout = "moderate",
+    config = "known_bugs/foreman_inbox_closeIdle_view.cfg",
     expect_violation = "Temporal properties were violated",
     spec = "MCforemanInbox.tla",
     srcs = ["foreman_inbox.tla"],
@@ -5823,6 +5873,17 @@ tlc_test(
     size = "small",
     timeout = "moderate",
     config = "limitations/foreman_inbox_noRedrive.cfg",
+    expect_violation = "Temporal properties were violated",
+    spec = "MCforemanInbox.tla",
+    srcs = ["foreman_inbox.tla"],
+)
+
+tlc_test(
+    name = "limitation_foreman_inbox_noRedrive_view_test",
+    resources = "small",
+    size = "small",
+    timeout = "moderate",
+    config = "limitations/foreman_inbox_noRedrive_view.cfg",
     expect_violation = "Temporal properties were violated",
     spec = "MCforemanInbox.tla",
     srcs = ["foreman_inbox.tla"],
