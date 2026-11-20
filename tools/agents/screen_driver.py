@@ -32,6 +32,7 @@ import time
 # As foreman.py does: run as a script with -I, the directory is not on
 # sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import admission  # noqa: E402
 import deferred_launch  # noqa: E402
 import model_chain  # noqa: E402
 import review_findings  # noqa: E402
@@ -1185,7 +1186,7 @@ def foreman_launcher(tools, entry, tag, flags):
         res = subprocess.run(
             [sys.executable, "-I", foreman, unit_step(tag, unit), tree,
              prompt, "--single", "--read-only", *flags, *extra,
-             "--parent", "F158", "--out", out, "--detach",
+             "--parent", admission.SCREEN_PARENT, "--out", out, "--detach",
              "--wake-cmd", "/bin/true"],
             stdin=subprocess.DEVNULL, capture_output=True, text=True,
             check=False)
@@ -1231,7 +1232,7 @@ def chain_launcher(tools, entry, tag, flags, wake_cmd, deferred_dir=None):
         not before `until`, the end of its hold, if it has one."""
         argv = [sys.executable, "-I", foreman, unit_step(tag, unit), tree,
                 prompt, "--single", "--read-only", *flags, *extra,
-                "--parent", "F158", "--out", out,
+                "--parent", admission.SCREEN_PARENT, "--out", out,
                 "--wake-cmd", shlex.join(wake_cmd)]
         # The sweep's key (F974): the quota buckets of admission's pools,
         # read now as the sweep reads them. Without them admission refuses
@@ -1260,7 +1261,8 @@ def chain_launcher(tools, entry, tag, flags, wake_cmd, deferred_dir=None):
                 not_before = None
             ident = deferred_launch.defer(
                 deferred_dir, argv, os.getcwd(), [entry], why, wake_cmd,
-                int(now), not_before=not_before, environ=os.environ)
+                int(now), not_before=not_before, environ=os.environ,
+                step=unit_step(tag, unit), parent=admission.SCREEN_PARENT)
             _write(os.path.join(out, "launch.log"),
                    f"screen_driver: deferred as {ident}: {why}\n".encode())
             return "deferred"
