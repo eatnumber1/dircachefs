@@ -1888,13 +1888,13 @@ code causes unnecessary cognitive overhead in comprehension of the code."
   entries, cases and text kept only for history are code: an agent reads
   them and acts on them, so unused ones are deleted, as an unreachable
   branch is. This covers text kept for a model, tool or path no longer in
-  use (russ, 2026-11-20, on
-  F1158's Argon rows: "You can delete historical things that aren't used
-  anymore; that's what the git history is for. Keeping it would violate
-  the combination of the two rules of 'no dead code' and 'English is code
-  for AIs'."; and, on reading that as a rule about data: "To reiterate,
-  this is not data. This is code that AIs read"). "No dead code" is this
-  rule; "english is code for AIs" is russ's words quoted in
+  use (russ, 2026-11-20, on F1158's Argon rows: "You can delete historical
+  things that aren't used anymore; that's what the git history is for.
+  Keeping it would violate the combination of the two rules of 'no dead
+  code' and 'English is code for AIs'."; and, on reading that as a rule
+  about data: "To reiterate, this is not data. This is code that AIs
+  read"). "No dead code" is this rule; "english is code for AIs" is russ's
+  words quoted in
   [every finding blocks](/docs/rules/process/every-finding-blocks.md).
   Mechanically (row F1179): `tools/repo_shape.py` will refuse the phrases
   "as history", "for history" and "(History:" in `docs/rules/**`,
