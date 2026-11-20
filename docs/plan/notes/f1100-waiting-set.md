@@ -1,8 +1,8 @@
 # F1100: admission owns the waiting set
 
-russ, 2026-11-18 (Main 665, `docs/plan/followups/F1100.tsv`): "If
+russ, 2026-11-18 (`docs/plan/followups/F1100.tsv`): "If
 admission correctly accounts, why have a held-launch queue at all?"
-Main's answer: admission owns the waiting set. A refused job is recorded
+The answer here: admission owns the waiting set. A refused job is recorded
 in admission's ledger, not as a relaunch record, and on an event
 admission decides over the whole set in one transaction. This note is
 the model and the design; no code under `tools/agents/` changes in this
@@ -67,7 +67,7 @@ class, then arrival:
 2. An entry that is not admitted blocks its pools for the rest of the
    walk (head of line per pool): a later entry that shares a pool with it
    waits, an entry on other pools goes on.
-3. **Except a hopeless entry** (Main, 2026-11-19): one that no release
+3. **Except a hopeless entry**: one that no release
    before the pool's reset lets in (below). It blocks nothing: capacity is
    not held idle behind work that cannot use it (work conservation,
    russ's one-perishable-pool model). It keeps its place: it is not
@@ -76,12 +76,11 @@ class, then arrival:
    Passing never starves it
    (`formal/admission_waiting_set.tla:PassedServedAtReset`,
    `formal/admission_waiting_set.tla:PriorityOrder`).
-4. **And an exempt entry passes the pace line's holds** (Main,
-   2026-11-20, below). An entry the pace line alone holds, at first hand
-   or behind such an entry, blocks the ordinary entries after it on its
-   pools, but not an exempt one (a duty's or an outage's claim). An entry
-   held hard (refused with pacing off, or behind such an entry) blocks
-   every entry after it.
+4. **And an exempt entry passes the pace line's holds** (below). An entry
+   the pace line alone holds, at first hand or behind such an entry,
+   blocks the ordinary entries after it on its pools, but not an exempt
+   one (a duty's or an outage's claim). An entry held hard (refused with
+   pacing off, or behind such an entry) blocks every entry after it.
 
 **Hopeless, made precise.** Hopeless means that no release before the
 pool's reset lets the entry in: it is refused under the whole predicate
@@ -109,13 +108,12 @@ entries on its pools
 this reading's pace line instead would let later entries take, while the
 line rises, the room it waits for (`hopelessNow`, below).
 
-**Not on a zero meter** (review S1, settled with TLC). The earlier text
-said "the reset's line, with nothing reserved or running", which reads
-as a zero meter, while the model judged the meter as read. Judged on a
+**Not on a zero meter.** The window's reading is not replaced by a zero
+meter, which "nothing reserved or running" might suggest. Judged on a
 zero meter (the diff below, not committed), nothing in these cells is
 ever hopeless, since every entry fits an empty pool:
 
-```capture=docs/plan/notes/f1100-waiting-set/captures/s1_zero_meter_model.diff.log
+```capture=docs/plan/notes/f1100-waiting-set/captures/zero_meter_model.diff.log
 diff --git a/formal/admission_waiting_set.tla b/formal/admission_waiting_set.tla
 index 2043790c9..20c6b665f 100644
 --- a/formal/admission_waiting_set.tla
@@ -154,7 +152,7 @@ it is not hopeless, so it waits for ever and holds pA for every entry
 after it, which is strict head of line (`hopelessBlocks`) in another
 form:
 
-```capture=docs/plan/notes/f1100-waiting-set/captures/s1_zero_meter_admission_waiting_set_test.log
+```capture=docs/plan/notes/f1100-waiting-set/captures/zero_meter_admission_waiting_set_test.log
 State 13: <WalkStep line 234, col 5 to line 251, col 70 of module admission_waiting_set>
 /\ own = [t1 |-> "c1", l1 |-> "c1", l2 |-> "c2", s1 |-> "c1"]
 /\ meter = [pA |-> 1, pB |-> 1]
@@ -172,7 +170,7 @@ State 13: <WalkStep line 234, col 5 to line 251, col 70 of module admission_wait
 State 14: Stuttering
 ```
 
-```capture=docs/plan/notes/f1100-waiting-set/captures/s1_zero_meter_admission_waiting_set_test.log
+```capture=docs/plan/notes/f1100-waiting-set/captures/zero_meter_admission_waiting_set_test.log
 Error: Temporal properties were violated.
 
 Error: The following behavior constitutes a counter-example:
@@ -182,22 +180,21 @@ Error: The following behavior constitutes a counter-example:
 is dropped), and the turns cell and the other eleven controls are
 unchanged:
 
-```capture=docs/plan/notes/f1100-waiting-set/captures/s1_zero_meter_known_bug_admission_waiting_set_drop_hopeless_test.log
+```capture=docs/plan/notes/f1100-waiting-set/captures/zero_meter_known_bug_admission_waiting_set_drop_hopeless_test.log
 tlc_test: TLC exited with status 0
 tlc_test: FAIL: expected TLC to report a violation (exit status 12 or 13), got 0
 ```
 
 So the definition stays on the window's reading, which is what admission
 refuses on, and the comment above
-`formal/admission_waiting_set.tla:Hopeless` and this note now say so.
+`formal/admission_waiting_set.tla:Hopeless` says so.
 `PriorityOrder`, `ServedWhenFits`, `EventuallyServed` and
 `PassedServedAtReset` are not weakened by it beyond what the exception
 means: they let pass, or let wait, only an entry that no release before
 the reset could serve.
 
-**An exempt entry and the pace line** (Main, 2026-11-20, review O1,
-ruling (a)). russ ratified F888's guarantee: a duty's turn that fits the
-physical meter is not refused for pacing
+**An exempt entry and the pace line.** russ ratified F888's guarantee: a
+duty's turn that fits the physical meter is not refused for pacing
 (`formal/admission_combined.tla:DutyAdmitted`). Head of line would
 break it by proxy: a duty behind an entry the pace line holds would wait
 for the line as surely as if it were paced itself. So the walk keeps two
@@ -214,11 +211,11 @@ their places and run as the line rises (`EventuallyServed`), but the
 exempt entry may take the room they were pacing toward.
 `PriorityOrder`, `OwnTurnFirst` and `ServedWhenFits` carry that one
 exception (`formal/admission_waiting_set.tla:Passes`); `paceBlocksExempt`
-is the round-2 walk, without it, and breaks `DutyAdmitted`.
+is the walk without it, and breaks `DutyAdmitted`.
 
 `formal/admission_combined.tla:Paced` exempts a deciding claim of every
 class from pacing; that is the combined model's abstraction, not the
-code's rule (review S5): `tools/agents/admission.py:pace_refusal` lets
+code's rule: `tools/agents/admission.py:pace_refusal` lets
 pass only `if job.get("deciding") and job.get("class") in (None, 1)`, a
 deciding review of class 1 or of no class. No entry in these cells has
 a deciding claim.
@@ -236,7 +233,7 @@ release is an event. Running work is never displaced.
 line has risen); the pool's reset; a failed start; a cancel; a message
 that joins a waiting turn. Never a timer.
 
-**A message to a waiting turn** (Main, 2026-11-19 and 2026-11-20). The
+**A message to a waiting turn.** The
 entry is in the ledger; the messages stay in the coordinator's inbox. A
 new message to a coordinator whose turn waits adds to that entry (its
 cost bound and its claims become the batch's) and keeps the entry's
@@ -244,10 +241,10 @@ arrival. Replacing the entry would give a busy coordinator a new arrival
 on every message, and a coordinator that is sent messages faster than
 the pool frees would never reach the head of its class. When the
 message is deciding and its recorded sender's class is better than the
-entry's, the entry takes the sender's name and so its class (review O4
-ii), as `tools/agents/foreman_session.py:turn_coordinator` chooses for a
-batch: its own name, or the deciding sender of the best class better
-than its own. That choice is pinned through the production function by
+entry's, the entry takes the sender's name and so its class, as
+`tools/agents/foreman_session.py:turn_coordinator` chooses for a batch:
+its own name, or the deciding sender of the best class better than its
+own. That choice is pinned through the production function by
 `tools/agents/foreman_session_test.py:test_a_class_1_senders_deciding_message_makes_the_turn_class_1`
 (a class-1 sender's deciding message makes the turn the sender's; a
 message that is not deciding, a sender of no better class, a sender in
@@ -258,7 +255,7 @@ turn and keeps its arrival;
 never in a worse class than a sender that joined it; `keepClass` keeps
 the old class and breaks it.
 
-**One class per name** (Main, 2026-11-19 and 2026-11-20, review O4 i).
+**One class per name.**
 An entry's owner is the `--coordinator` NAME its request carries, not a
 session. A turn and the launches that carry one name get one class, the
 class table's (`tools/agents/config/priority_classes.toml`) or, for a
@@ -327,7 +324,7 @@ class, come before it in the order and may take the pool it waits for.
 F1083 is then not given by the order, and no property of this model
 claims it.
 
-**A held turn and a free pool** (Main 770, 2026-11-20). At 04:3x PST
+**A held turn and a free pool.** On 2026-11-20 at 04:3x PST
 Yubaba (local, one slot) and the NVIDIA free tier sat idle while 15
 foremen were held at the Claude week's pace line: a worker on a free
 model starts only when a coordinator's turn dispatches it, and the turns
@@ -437,17 +434,17 @@ the design with every property, and the witness below).
 | `PriorityOrder` | no step admits an entry while an entry before it in the order (class, then arrival) that shares a pool with it, and that is not hopeless, still waits, unless the admitted entry is exempt and the pace line alone holds the other (`Passes`) |
 | `OwnTurnFirst` | F1083, per name: no step admits a launch that carries a name while a turn that carries it, asked before it and sharing a pool, still waits (with the same exception) |
 | `ServedWhenFits` | with no event pending and no walk under way, every waiting entry is refused, or an entry before it on a pool it shares, and that a release could serve (not hopeless), still waits (for an exempt entry, one held hard): a walk would admit nothing more (Decide is maximal) |
-| `DutyAdmitted` | ruling O1: with no event pending, an exempt entry that fits the physical meter waits only behind an earlier entry held hard, never behind the pace line or an entry it alone holds |
+| `DutyAdmitted` | F888's guarantee over the set: with no event pending, an exempt entry that fits the physical meter waits only behind an earlier entry held hard, never behind the pace line or an entry it alone holds |
 | `EventuallyServed` | every waiting entry is admitted, cancelled, or hopeless; under weak fairness of the walk, readings, time, the reset, starts and ends, with no fairness for requests, messages, failed starts or cancels |
-| `PassedServedAtReset` | answer 1: a hopeless entry waiting before the model's last window is admitted or cancelled, unless it is hopeless again in the last window; it is never refused for good |
-| `PacedNeverHopeless` | answer 2: an entry the pace line alone refuses (admitted with pacing off) is never hopeless to the walk |
-| `PacedBlocks` | answer 2: such an entry, reached unblocked by the walk, blocks its pools (for the ordinary entries at least) for the rest of the walk |
-| `HopelessUntilReset` | review S1: an entry hopeless in a window stays hopeless until the reset |
+| `PassedServedAtReset` | a hopeless entry waiting before the model's last window is admitted or cancelled, unless it is hopeless again in the last window; it is never refused for good |
+| `PacedNeverHopeless` | an entry the pace line alone refuses (admitted with pacing off) is never hopeless to the walk |
+| `PacedBlocks` | such an entry, reached unblocked by the walk, blocks its pools (for the ordinary entries at least) for the rest of the walk |
+| `HopelessUntilReset` | an entry hopeless in a window stays hopeless until the reset |
 | `WaitingHopelessUntilReset` | the same for an entry that waits in both states, the only one the walk and the properties judge `Hopeless` of; `HopelessUntilReset` implies it, and `hopelessHeld` breaks it |
 | `OwnTurnNeverPassed` | `OwnTurnFirst` without its exception; checked only by the witness, where the design must break it, so that the exception is shown to be reached |
-| `OneClassPerOwner` | answer 4: every job that carries one name and has asked, turn or launch, is in one class; it holds by the definition of the class in the design, so no control breaks it (`unclassed` is caught by `OwnTurnFirst`) |
-| `InheritsBetterClass` | ruling O4 ii: a waiting turn's entry is never in a worse class than a deciding sender whose message joined it |
-| `FreePoolNotIdle` | Main 770: with no event pending, while a coordinator's turn waits, the work it queued for a free pool with a free slot is not left unasked or waiting |
+| `OneClassPerOwner` | every job that carries one name and has asked, turn or launch, is in one class; it holds by the definition of the class in the design, so no control breaks it (`unclassed` is caught by `OwnTurnFirst`) |
+| `InheritsBetterClass` | a waiting turn's entry is never in a worse class than a deciding sender whose message joined it |
+| `FreePoolNotIdle` | with no event pending, while a coordinator's turn waits, the work it queued for a free pool with a free slot is not left unasked or waiting |
 
 Why `PacedNeverHopeless` holds: an entry admitted with pacing off in
 the present state is admitted with pacing off with nothing reserved or
@@ -533,12 +530,12 @@ and finds its counterexample:
 | `global` | a refused entry blocks every pool | `ServedWhenFits` | l1, held by the pace line on pA, blocks pB too; s1, on pB alone, waits though it fits |
 | `startBeforeReserve` | a decision charges nothing until the job starts: the `CLAIM_SECONDS` world | `NoOverAdmission` | t1 is decided, not started; the next request's walk sees pA's slot free and lets l2 in too: two on one slot |
 | `ownLaunchFirst` | a launch ranks before a turn of its class | `OwnTurnFirst` | t1 waits for pA's slot; l2 fails to start; l1, asked after t1, takes the slot |
-| `hopelessBlocks` | the brief's strict head of line: a hopeless entry still blocks | `EventuallyServed` | in the second window l2's spend leaves pA at 1, so l1 (cost 2, target 2) cannot fit; t1, the duty turn behind it, fits the limit (1 + 1 <= 3) and waits for ever |
+| `hopelessBlocks` | strict head of line: a hopeless entry still blocks | `EventuallyServed` | in the second window l2's spend leaves pA at 1, so l1 (cost 2, target 2) cannot fit; t1, the duty turn behind it, fits the limit (1 + 1 <= 3) and waits for ever |
 | `dropHopeless` | a hopeless entry is refused for good, out of the set | `PassedServedAtReset` | t1's spend leaves pA at 1 and l1 is dropped; the reset frees pA and l1 is never served |
 | `hopelessNow` | hopeless judged on this reading's pace line, not the reset's | `PacedNeverHopeless` | l1 asks at tick 0, where pA's pace line is 0; it fits on the reset's line, and the walk calls it hopeless |
 | `hopelessNow` (`hopeless_now_blocks.cfg`) | the same, checked against the walk | `PacedBlocks` | l1, paced at tick 0, is reached unblocked and blocks nothing; t1 is still to walk |
 | `unclassed` | a name in no list has no class: each job ranks by its own priority | `OwnTurnFirst` | t1 ranks 3 (the drainer's priority), l1 1; t1 waits for pA, l2 fails to start, and l1, asked after t1, takes the slot |
-| `paceBlocksExempt` | the round-2 walk: an entry the pace line alone holds blocks exempt entries too | `DutyAdmitted` | l1 waits at tick 0, held by the pace line alone; t1, the duty turn asked after it, fits the physical meter and waits behind it |
+| `paceBlocksExempt` | an entry the pace line alone holds blocks exempt entries too | `DutyAdmitted` | l1 waits at tick 0, held by the pace line alone; t1, the duty turn asked after it, fits the physical meter and waits behind it |
 | `turnDispatches` | today's: work for a free pool asks only while its coordinator's turn runs | `FreePoolNotIdle` | t1 waits at tick 0 on pA's pace line; f1 has not asked and pF is idle |
 | `keepClass` | a deciding message from a better class joins a waiting turn, which keeps its class | `InheritsBetterClass` | c2's deciding message joins t1, which stays in class 3 |
 | `hopelessHeld` | hopeless judged with the held charges and slots counted, not as released; held turn's cell | `WaitingHopelessUntilReset` | at tick 1 t1 is reserved on pA's one slot; l2 asks and waits, hopeless only because of t1's slot; t1 fails to start, and in the same window l2 fits |
@@ -838,7 +835,7 @@ min 30 s, is `medium` and `long`, and the held turn's cell, 4,742 in
 
 ## What the model rejected
 
-- **Strict head of line** (the brief's design, `hopelessBlocks`). An
+- **Strict head of line** (`hopelessBlocks`). An
   entry that cannot fit until the window resets holds its pools until
   the reset. Behind it can be a duty's turn, whose guarantee
   (`formal/admission_combined.tla:DutyEventuallyAdmitted`: admitted unless
@@ -846,7 +843,7 @@ min 30 s, is `medium` and `long`, and the held turn's cell, 4,742 in
   With the exception, an entry that a release could serve still holds
   its pools, so `PriorityOrder` holds for every entry the order can
   help.
-- **Hopeless on a zero meter** (review S1). Nothing that fits an empty
+- **Hopeless on a zero meter.** Nothing that fits an empty
   pool is ever hopeless, so the exception never applies and the design
   is strict head of line again; `EventuallyServed` fails (above).
 - **Refusing a hopeless entry for good** (`dropHopeless`). The exception
@@ -856,9 +853,8 @@ min 30 s, is `medium` and `long`, and the held turn's cell, 4,742 in
   the pace line refuses nearly every ordinary entry on a chained pool;
   calling those hopeless would let later entries take the room they wait
   for as the line rises.
-- **A paced entry holds an exempt one** (`paceBlocksExempt`, the round-2
-  design). It refuses a duty's turn for pacing by proxy, which F888's
-  guarantee rules out.
+- **A paced entry holds an exempt one** (`paceBlocksExempt`). It refuses
+  a duty's turn for pacing by proxy, which F888's guarantee rules out.
 - **Skip** (any fitting entry passes). Starves a large entry behind a
   stream of small ones, and lets a later entry take a pool an earlier
   one needs (`skip`).
@@ -867,7 +863,7 @@ min 30 s, is `medium` and `long`, and the held turn's cell, 4,742 in
 - **Decide, then charge at the start** (`startBeforeReserve`). Today's
   re-run checks admission again at its start, so production refuses
   rather than over-admits; the price is the 600 s claim and the repeated
-  refusals F974 recorded (`docs/plan/followups/F974.tsv`, Main 451: one
+  refusals F974 recorded (`docs/plan/followups/F974.tsv`: one
   head refused and tried again 24 times in a row). Once the decision
   is the only check, a decision that does not charge over-admits.
 - **Launches before turns** (`ownLaunchFirst`). F1083 as it happened:
@@ -897,7 +893,7 @@ Not modeled, and what each would add:
   `PaceLine` has no such floor, and at tick 0 it holds every ordinary
   entry on a chained pool. The traces above that start at tick 0 would,
   in the code, start one tick later. A contract the model leaves out is
-  a defect (Main, 2026-11-20): row F1159 gives `PaceLine` the floor,
+  a defect: row F1159 gives `PaceLine` the floor,
   after this lands.
 - **More than two windows.** One reset is enough to show a passed entry
   served at it; `PassedServedAtReset` lets an entry wait on in the last
@@ -934,8 +930,8 @@ Not modeled, and what each would add:
   which entry); `cancel ID` removes an entry, which is an event.
 - `idle_pools` (F971), reading the set instead of the records.
 - `launcher_class` and the notify command, as fields of the entry.
-- The start of queued free-pool work (Main 770, "A held turn and a free
-  pool"): an entry queued by a coordinator's turn, started by the
+- The start of queued free-pool work ("A held turn and a free pool",
+  above): an entry queued by a coordinator's turn, started by the
   starter when a decision admits it, with no turn.
 
 **foreman.py's exit 4** then means "your job is in admission's waiting
@@ -966,7 +962,7 @@ by a model mark until a time) is an entry whose `not_before` is part of
 the refusal. `formal/admission_quota_planning.tla:PreferredFunded` then
 reads its preferred work from the set rather than from two sources.
 
-## The plan (Main, 2026-11-19)
+## The plan
 
 One land each, model first:
 
@@ -976,71 +972,3 @@ One land each, model first:
 3. `tools/agents/deferred_launch.py` reduced to the starter and its
    views.
 4. The drainer's turns and the screens moved into the set.
-
-## Decided (Main, 2026-11-19)
-
-1. **The hopeless exception: taken** (work conservation: capacity is not
-   held idle behind work that cannot use it). Changed: the design keeps
-   a passed entry's place and serves it at the reset; the model has time
-   and a reset, and states `PassedServedAtReset`, red under
-   `dropHopeless`.
-2. **Hopeless against the whole predicate, on the reset's line.**
-   Changed: the model's `Hopeless` was judged with pacing off at one
-   reading; it is now `Allowed` at the reset's tick. The note states
-   why a pacing refusal alone never makes an entry hopeless; the model
-   states `PacedNeverHopeless` and `PacedBlocks`, red under the looser
-   `hopelessNow`.
-3. **A new message adds to the waiting entry and keeps its arrival.**
-   Changed: the design says so ("A message to a waiting turn"); the
-   model has no message event, and its arrivals never change.
-4. **A coordinator's class, from the code.** The code gives a
-   coordinator in no list one default, `UNKNOWN_CLASS`, for its turn and
-   its launches alike; no finding, no row. Changed: the design cites the
-   path; `tools/agents/admission_test.py` pins it (it passed on main);
-   the model's class is the table's or one default, and states
-   `OneClassPerOwner` (since 2026-11-20 it holds by construction, and
-   `unclassed` is red on `OwnTurnFirst`).
-5. **One land each, model first.** Changed: "The plan", above.
-
-## Decided (Main, 2026-11-20)
-
-The first full review of the model (Hamming, f1100b) and Main's
-rulings:
-
-1. **O1, ruling (a): an exempt entry is not blocked by an entry the
-   pace line alone holds.** Changed: the walk keeps `blk` and `pblk`;
-   `DutyAdmitted` states F888's guarantee over the set, red under
-   `paceBlocksExempt`; `PriorityOrder`, `OwnTurnFirst` and
-   `ServedWhenFits` carry the exception (`Passes`); `skip` runs with no
-   duty claim, since its old trace (a duty passing a paced entry) is
-   now the design. The trade-off is in "An exempt entry and the pace
-   line".
-2. **O4 (i): the owner is the `--coordinator` name.** Changed:
-   `OwnTurnFirst` and `OneClassPerOwner` are per name; "What
-   OwnTurnFirst guarantees" says what that leaves for a coordinator
-   whose jobs span names, and the note no longer says that F1083 falls
-   out of the order for one.
-3. **O4 (ii): a deciding message from a better class raises the
-   entry.** Changed: `Message`, `InheritsBetterClass`, red under
-   `keepClass`; `turn_coordinator`'s choice is already pinned by
-   `foreman_session_test.py`, cited above.
-4. **Main 770: a held turn must not idle a free pool.** Changed: the
-   starter launches queued free-pool work; `FreePoolNotIdle`, red under
-   `turnDispatches`, in the held turn's cell; the free pool is
-   abstract, after row F869.
-5. **S1: Hopeless on the window's reading, not a zero meter**, settled
-   with TLC (above); `HopelessUntilReset` states why it is sound.
-6. **O2, O3, O5, S3, S5.** `unclassed` checks `OwnTurnFirst`;
-   `OneClassPerOwner` stays in the design cell and holds by
-   construction; `hopeless_now_blocks.cfg` checks `PacedBlocks` alone;
-   the `ServedWhenFits` row says the earlier entry must not be hopeless;
-   the deciding exemption is the combined model's abstraction.
-7. **Round 3's two gaps, closed before review (Main, 2026-11-20).**
-   No control broke `HopelessUntilReset`, and no cell reached
-   `OwnTurnFirst`'s exception for an exempt launch. Changed:
-   `hopelessHeld` breaks `WaitingHopelessUntilReset`, which
-   `HopelessUntilReset` implies; the held turn's cell under
-   `CellClaimOutage` runs the design with every property, and the
-   witness `formal/MC_admission_waiting_set_turns_witness_exempt.cfg`
-   breaks `OwnTurnNeverPassed`, so the exception is reached. The pace
-   line's floor is row F1159.
