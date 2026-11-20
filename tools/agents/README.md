@@ -1810,7 +1810,8 @@ holds a record until a time and is set by no caller yet.
   `--pool` form of the credit pool checks it too. Any other model ignores the
   marker. Main's interim rule is that `api/` follows Max: it is taken only when
   Max refused (its ceiling) and the credit pool is under its line, any Claude
-  model. Admission enforces the line and the ledger, not the order: the order is
+  model. Admission enforces the line (below, the API credit's) and the
+  ledger, not the order: the order is
   by hand (a job asks for `api/MODEL` after Max refused) until the chains have
   an `api/` entry after `max/` (F755).
 - A pool with `concurrency` and `providers` keys in `pools.toml` starts a
@@ -1844,6 +1845,19 @@ holds a record until a time and is set by no caller yet.
   entry of the chain file draws (`admission.chained_pools`; russ,
   2026-11-15, Main 463). A pace refusal is a capacity refusal (exit 1)
   ([the rule](../../docs/rules/process/pace-week-pools-until-planning.md)).
+- The API credit (a pool that `admission.funds_api`: its `providers` list
+  `api` or a `routes` prefix takes `api/`) is a promotional grant that
+  expires, and is paced whatever `pace_week_pools` says (F1152; russ,
+  2026-11-20: "Spend promotional deliberately"):
+  `admission.credit_pace_refusal` refuses a job whose draw, the reading
+  plus the points held for other jobs plus its bound, would put the pool
+  ahead of a line from the reading at which its meter last moved
+  (`credit_anchor`) to its target at its expiry. Until the meter moves the
+  share of the time since that reading accrues; after it moves the line
+  starts again. A pool above a line from the window's start is not held
+  until that line catches up. A deciding review of class 1 or of no class
+  and a pool no chain entry draws are not paced, as above
+  (`formal/admission_grant_pace.tla`).
 - On a pool no entry of the chain file draws, screens run one at a time
   (Main 466), with or without pacing (Main 514): `check` reads the chain
   file each time (`--chains`, else as `model_chain.py`), and with

@@ -1,0 +1,125 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --noshow_progress --test_output=errors //tools/agents:admission_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+exit: 3
+date: 2026-11-20T05:04:18-08:00
+---
+INFO: Invocation ID: f2629c36-5699-408c-8420-3c1ff0d7c505
+INFO: Analyzed target //tools/agents:admission_test (0 packages loaded, 17 targets configured).
+FAIL: //tools/agents:admission_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log)
+INFO: From Testing //tools/agents:admission_test:
+==================== Test output for //tools/agents:admission_test:
+.......................................................FFFFFF.FF.FFF....................................................................................................................................
+======================================================================
+FAIL: test_a_day_after_the_meter_moved_the_days_share_is_earned (__main__.CreditPaceTest.test_a_day_after_the_meter_moved_the_days_share_is_earned) (form={'providers': ['api']})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/31/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1535, in test_a_day_after_the_meter_moved_the_days_share_is_earned
+    self.assertFalse(decision.admitted)
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_a_day_after_the_meter_moved_the_days_share_is_earned (__main__.CreditPaceTest.test_a_day_after_the_meter_moved_the_days_share_is_earned) (form={'routes': ['api/']})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/31/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1533, in test_a_day_after_the_meter_moved_the_days_share_is_earned
+    self.assertTrue(self.admit(1.0, form, history).admitted)
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_a_deciding_review_of_class_1_is_not_paced (__main__.CreditPaceTest.test_a_deciding_review_of_class_1_is_not_paced) (form={'providers': ['api']})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/31/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1545, in test_a_deciding_review_of_class_1_is_not_paced
+    self.assertFalse(self.admit(
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_a_job_far_above_its_share_is_refused (__main__.CreditPaceTest.test_a_job_far_above_its_share_is_refused) (form={'providers': ['api']})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/31/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1515, in test_a_job_far_above_its_share_is_refused
+    self.assertFalse(decision.admitted)
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_a_job_far_above_its_share_is_refused (__main__.CreditPaceTest.test_a_job_far_above_its_share_is_refused) (form={'routes': ['api/']})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/31/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1517, in test_a_job_far_above_its_share_is_refused
+    self.assertIn("pace line of 77.6%", decision.reason)
+AssertionError: 'pace line of 77.6%' not found in "Anthropic API credit at 70.2% plus 0.00 reserved and 20.00 job points would be ahead of its pace line of 34.6% (the target by the share of its period gone, at least the job's points; pace_week_pools is on): refused"
+
+======================================================================
+FAIL: test_a_job_of_a_few_dollars_is_admitted (__main__.CreditPaceTest.test_a_job_of_a_few_dollars_is_admitted) (form={'routes': ['api/']})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/31/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1507, in test_a_job_of_a_few_dollars_is_admitted
+    self.assertTrue(decision.admitted, decision.reason)
+AssertionError: False is not true : Anthropic API credit at 70.2% plus 0.00 reserved and 2.00 job points would be ahead of its pace line of 34.6% (the target by the share of its period gone, at least the job's points; pace_week_pools is on): refused
+
+======================================================================
+FAIL: test_check_admits_a_few_dollars_with_this_pools_numbers (__main__.CreditPaceTest.test_check_admits_a_few_dollars_with_this_pools_numbers) (form={'providers': ['api']})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/31/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1620, in test_check_admits_a_few_dollars_with_this_pools_numbers
+    self.assertEqual(code, 1)
+AssertionError: 0 != 1
+
+======================================================================
+FAIL: test_check_admits_a_few_dollars_with_this_pools_numbers (__main__.CreditPaceTest.test_check_admits_a_few_dollars_with_this_pools_numbers) (form={'routes': ['api/']})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/31/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1618, in test_check_admits_a_few_dollars_with_this_pools_numbers
+    self.assertEqual(check(2.0), (0, ""))
+AssertionError: Tuples differ: (1, "admission: Anthropic API credit at 70[186 chars]d\n") != (0, '')
+
+First differing element 0:
+1
+0
+
++ (0, '')
+- (1,
+-  'admission: Anthropic API credit at 70.2% plus 0.00 reserved and 2.00 job '
+-  'points would be ahead of its pace line of 34.6% (the target by the share of '
+-  "its period gone, at least the job's points; pace_week_pools is on): "
+-  'refused\n')
+
+======================================================================
+FAIL: test_points_held_for_other_jobs_are_counted (__main__.CreditPaceTest.test_points_held_for_other_jobs_are_counted) (form={'providers': ['api']})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/31/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1525, in test_points_held_for_other_jobs_are_counted
+    self.assertFalse(decision.admitted)
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_the_pace_switch_of_the_week_pools_does_not_unpace_it (__main__.CreditPaceTest.test_the_pace_switch_of_the_week_pools_does_not_unpace_it) (form={'providers': ['api']})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/31/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1567, in test_the_pace_switch_of_the_week_pools_does_not_unpace_it
+    self.assertFalse(self.admit(20.0, form).admitted)
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_the_pace_switch_of_the_week_pools_does_not_unpace_it (__main__.CreditPaceTest.test_the_pace_switch_of_the_week_pools_does_not_unpace_it) (form={'routes': ['api/']})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/31/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1567, in test_the_pace_switch_of_the_week_pools_does_not_unpace_it
+    self.assertFalse(self.admit(20.0, form).admitted)
+AssertionError: True is not false
+
+----------------------------------------------------------------------
+Ran 196 tests in 3.218s
+
+FAILED (failures=11)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:admission_test up-to-date:
+  bazel-bin/tools/agents/admission_test
+INFO: Elapsed time: 5.502s, Critical Path: 4.31s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:admission_test                                            FAILED in 3.9s
+  /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

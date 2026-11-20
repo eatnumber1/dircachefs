@@ -1,0 +1,16 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --noshow_progress --test_output=errors //tools/agents:foreman_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+exit: 0
+date: 2026-11-20T05:08:31-08:00
+---
+INFO: Invocation ID: aa8e065c-9420-497e-8de4-8bf9952e2634
+INFO: Analyzed target //tools/agents:foreman_test (1 packages loaded, 40 targets configured).
+INFO: Found 1 test target...
+Target //tools/agents:foreman_test up-to-date:
+  bazel-bin/tools/agents/foreman_test
+INFO: Elapsed time: 325.940s, Critical Path: 323.87s
+INFO: 3 processes: 29 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 3 total actions
+//tools/agents:foreman_test                                              PASSED in 323.2s
+
+Executed 1 out of 1 test: 1 test passes.

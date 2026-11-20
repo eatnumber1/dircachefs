@@ -1,0 +1,16 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --noshow_progress --test_output=errors //tools/agents:admission_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+exit: 0
+date: 2026-11-20T05:05:58-08:00
+---
+INFO: Invocation ID: 6aafb2d6-241f-4cf5-bdca-94171dc51939
+INFO: Analyzed target //tools/agents:admission_test (0 packages loaded, 0 targets configured).
+INFO: Found 1 test target...
+Target //tools/agents:admission_test up-to-date:
+  bazel-bin/tools/agents/admission_test
+INFO: Elapsed time: 5.245s, Critical Path: 4.53s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 3 total actions
+//tools/agents:admission_test                                            PASSED in 4.1s
+
+Executed 1 out of 1 test: 1 test passes.

@@ -43,6 +43,9 @@ F976 paced a pool with a window of a week or more (pace_refusal), on top of
 the ceiling and the holds, until quota planning (F971) landed; F971 switched
 it off in the tracked settings (config/admission.toml, pace_week_pools), and
 F985 deletes it (docs/rules/process/pace-week-pools-until-planning.md).
+The API credit, a promotional grant, is paced on its own line from its last
+reading to its target by its expiry (credit_pace_refusal, F1152), whatever
+that switch says.
 
 Metered admission reserves an explicit whole-job envelope under the shared
 lock, or the measured maximum for the pool and job kind. With neither,
@@ -526,8 +529,8 @@ def pace_refusal(pool, history, job, now):
     or None (F976). F971 switched it off (pacing_on), and F985 deletes it.
 
     Only a perishable pool with a window of a week or more is paced
-    (PACED_LINE_KINDS): not the bought API credit
-    (docs/rules/process/non-perishable-credits.md).
+    (PACED_LINE_KINDS), and not the API credit, a grant that
+    credit_pace_refusal paces from its last reading (F1152).
     The draw is the points held for other jobs and the job's bound, as the
     ceiling counts them. As before F941, a deciding review of class 1 (or of
     no class) is not paced: it gates a landing. The last ramp_hours before
@@ -539,8 +542,7 @@ def pace_refusal(pool, history, job, now):
     window, where the line and the reading are 0, one job fits and a
     second waits for the line (F1082). With no fresh reading
     budget_refusal has refused already, so there is nothing to pace here."""
-    if pool.get("kind") not in PACED_LINE_KINDS or API_PROVIDER in [
-            name.lower() for name in pool.get("providers", ())]:
+    if pool.get("kind") not in PACED_LINE_KINDS or funds_api(pool):
         return None
     if pool.get("chained") is False:
         return None
@@ -567,6 +569,78 @@ def pace_refusal(pool, history, job, now):
                 "share of its period gone, at least the job's points; "
                 "pace_week_pools is on): refused"
                 % (name, latest["used_pct"], reserved, bound or 0.0, line))
+    return None
+
+
+def funds_api(pool):
+    """Whether `pool` funds an `api/MODEL` job (pools_of, by `providers` or
+    by `routes`): the promotional Anthropic API credit, a grant from its
+    `granted_at` to its expiry (console_balance.py)."""
+    return bool(pools_of(API_PROVIDER + "/", [pool]))
+
+
+def credit_anchor(rows):
+    """The first of `rows` (a pool's readings, oldest first) in the run at
+    the latest one's level and reset: where its meter last moved. The
+    history's horizon bounds it, so an older one is taken as later, which
+    earns less."""
+    latest = rows[-1]
+    anchor = latest
+    for row in reversed(rows):
+        if (row["used_pct"] != latest["used_pct"]
+                or row.get("resets") != latest["resets"]):
+            break
+        anchor = row
+    return anchor
+
+
+def credit_line(pool, anchor, resets, now):
+    """The percent the credit may stand at now: from the `anchor` reading
+    to the pool's target at its expiry `resets`, by the share of that time
+    gone (formal/admission_grant_pace.tla, RebasedLine)."""
+    target = pool.get("target", DEFAULT_TARGET)
+    start = parse_time(anchor["when"])
+    span = (parse_time(resets) - start).total_seconds()
+    if span <= 0:
+        return target
+    gone = min(max((now - start).total_seconds() / span, 0.0), 1.0)
+    return anchor["used_pct"] + (target - anchor["used_pct"]) * gone
+
+
+def credit_pace_refusal(pool, history, job, now):
+    """The reason the job's draw would put the API credit ahead of its
+    pace line (credit_line), or None (F1152; russ, 2026-11-20: "Spend
+    promotional deliberately"). The credit is a grant that expires, so its
+    remainder is paced from the reading at which its meter last moved
+    (credit_anchor) to its target by the expiry, not from the window's
+    start: a pool above that line is not held off until it catches up, and
+    a job far above the share the time since that reading has earned is
+    refused. It is not pace_week_pools' to switch off, and as in
+    pace_refusal a deciding review of class 1 (or of no class) and a pool
+    no chain draws are not paced. With no fresh reading budget_refusal has
+    refused already."""
+    if not funds_api(pool) or pool.get("chained") is False:
+        return None
+    if job.get("deciding") and job.get("class") in (None, 1):
+        return None
+    name = pool["name"]
+    rows = [row for row in pool_readings(history, name)
+            if parse_time(row["when"]) <= now and row.get("resets")]
+    if not rows or now - parse_time(rows[-1]["when"]) > STALE:
+        return None
+    latest = rows[-1]
+    anchor = credit_anchor(rows)
+    reserved = job.get("reserved_points", {}).get(name, 0.0)
+    bound = job.get("cost_bounds", {}).get(name, job.get("cost_bound_points"))
+    line = credit_line(pool, anchor, latest["resets"], now)
+    if latest["used_pct"] + reserved + (bound or 0.0) > line:
+        return ("%s at %.1f%% plus %.2f reserved and %.2f job points would "
+                "be ahead of its pace line of %.1f%% (from its reading of "
+                "%.1f%% at %s to its target of %g%% by its expiry %s): "
+                "refused"
+                % (name, latest["used_pct"], reserved, bound or 0.0, line,
+                   anchor["used_pct"], anchor["when"],
+                   pool.get("target", DEFAULT_TARGET), latest["resets"]))
     return None
 
 
@@ -648,7 +722,8 @@ def admit(pool, history, job, running, queued, now):
     """Whether `job` may start in `pool` now: a Decision."""
     # No burn/share/age refusal: only physical constraints, one screen at a
     # time per pool (screen_refusal), the pace line (F976, when
-    # pace_week_pools is on) or an explicit before-expiry preferred-work
+    # pace_week_pools is on), the API credit's pace line from its last
+    # reading (F1152) or an explicit before-expiry preferred-work
     # witness, blocked planned work included (F971), can withhold
     # otherwise-fit work. An outage's work (F998) is held only by the
     # physical checks and the pool itself: no reserve ramp, pacing or
@@ -666,6 +741,7 @@ def admit(pool, history, job, running, queued, now):
               or screen_refusal(pool, job)
               or budget_refusal(pool, history, job, now)
               or pace_refusal(pool, history, job, now)
+              or credit_pace_refusal(pool, history, job, now)
               or priority_refusal(pool, job, queued, history, now))
     return Decision(reason is None, reason or "admitted")
 
