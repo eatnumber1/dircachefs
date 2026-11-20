@@ -1,0 +1,27 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools:repo_shape_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+code: 27553ed01
+exit: 0
+date: 2026-11-20T10:39:25-08:00
+---
+INFO: Invocation ID: 690480a2-eb26-4221-9255-e6f094b9fdc1
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools:repo_shape_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools:repo_shape_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools:repo_shape_test (0 packages loaded, 0 targets configured).
+[10 / 11] Testing //tools:repo_shape_test; 0s linux-sandbox
+[10 / 11] Testing //tools:repo_shape_test; 11s linux-sandbox
+[10 / 11] Testing //tools:repo_shape_test; 41s linux-sandbox
+[10 / 11] Testing //tools:repo_shape_test; 56s linux-sandbox, disk-cache
+INFO: Found 1 test target...
+Target //tools:repo_shape_test up-to-date:
+  bazel-bin/tools/repo_shape_test
+INFO: Elapsed time: 58.994s, Critical Path: 57.02s
+INFO: 2 processes: 1 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 2 total actions
+//tools:repo_shape_test                                                  PASSED in 56.7s
+
+Executed 1 out of 1 test: 1 test passes.

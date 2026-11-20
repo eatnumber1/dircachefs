@@ -1,6 +1,6 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:model_chain_test //tools/agents:foreman_test //tools/agents:api_route_test //tools/agents:quota_share_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-175
-code: tests of the F1152 fixes, fixes reverted
+code: cbba150a6 (tree 2a4d33029) with the tests later committed as d9c239150, 598548977, 4b2a7f7db and 21c51737f added, and none of the fixes 777fe78c8, 42c52e1f9, 78e048f18 and 9ca4fc368
 exit: 3
 date: 2026-11-20T08:06:50-08:00
 ---

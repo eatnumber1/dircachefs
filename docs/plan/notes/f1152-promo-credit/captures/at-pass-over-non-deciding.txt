@@ -1,0 +1,23 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:model_chain_test //tools/agents:admission_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+code: 7cdf6173f
+exit: 0
+date: 2026-11-20T10:11:30-08:00
+---
+INFO: Invocation ID: 7f4cb25a-c7a2-454f-b5c1-6857a5b746a9
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 2 targets (1 packages loaded, 0 targets configured)
+Analyzing: 2 targets (1 packages loaded, 0 targets configured)
+
+INFO: Analyzed 2 targets (1 packages loaded, 116 targets configured).
+[19 / 21] Testing //tools/agents:admission_test; 1s disk-cache, linux-sandbox ... (2 actions running)
+INFO: Found 2 test targets...
+INFO: Elapsed time: 3.036s, Critical Path: 2.52s
+INFO: 8 processes: 13 action cache hit, 6 internal, 4 linux-sandbox.
+INFO: Build completed successfully, 8 total actions
+//tools/agents:admission_test                                            PASSED in 2.3s
+//tools/agents:model_chain_test                                          PASSED in 1.7s
+
+Executed 2 out of 2 tests: 2 tests pass.

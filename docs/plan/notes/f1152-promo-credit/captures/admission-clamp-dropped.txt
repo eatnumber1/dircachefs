@@ -1,0 +1,24 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:admission_test //formal:admission_grant_pace_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+code: 1cee652ba
+exit: 0
+date: 2026-11-20T09:56:29-08:00
+---
+INFO: Invocation ID: b795a761-a816-4cf7-9648-626ebc19bec5
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+[0 / 1] checking cached actions
+INFO: Analyzed 2 targets (0 packages loaded, 0 targets configured).
+[3 / 4] 1 / 2 tests; Testing //tools/agents:admission_test; 0s disk-cache, linux-sandbox
+[3 / 4] 1 / 2 tests; Testing //tools/agents:admission_test; 6s disk-cache, linux-sandbox
+INFO: Found 2 test targets...
+INFO: Elapsed time: 8.764s, Critical Path: 6.81s
+INFO: 3 processes: 1 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 3 total actions
+//formal:admission_grant_pace_test                              (cached) PASSED in 28.2s
+//tools/agents:admission_test                                            PASSED in 6.1s
+
+Executed 1 out of 2 tests: 2 tests pass.

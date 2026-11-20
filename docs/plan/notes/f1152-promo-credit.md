@@ -248,6 +248,19 @@ credit: `funds_api` is the test, and no other pool's line moves
 (`CreditPaceTest.test_no_other_pools_line_moves`: an Ollama month with the
 same readings keeps its line of 34.6%).
 
+`credit_line` keeps no `max(..., 0.0)` clamp on the share of time gone
+(commit f535f77fe): `credit_pace_refusal`, its one caller, keeps only the
+readings at or before `now`, so the anchor is never after `now`. The pin
+of that filter is
+`CreditPaceTest.test_a_reading_after_now_is_ignored` (commit 55b0f72f2):
+a reading of 75.0% an hour after `now` leaves the line at 77.6%. It passes
+on the code; with the filter removed in the work tree it fails, the line
+falling below the later reading:
+
+```capture=docs/plan/notes/f1152-promo-credit/captures/pin-reading-after-now-red.txt
+AssertionError: False is not true : Anthropic API credit at 75.0% plus 0.00 reserved and 2.00 job points would be ahead of its pace line of 74.9% (from its reading of 75.0% at 2026-11-20T12:50:48Z to its target of 99% by its expiry 2026-12-10T00:00:00Z): refused
+```
+
 With this pool's numbers (70.2% since 2026-11-13T17:25:40Z, target 99,
 read 2026-11-20T11:50:48Z) the line is 77.6%: a $4.00 job (2 points) is
 admitted, a $40.00 job (20 points, under the target) is refused. A day
@@ -307,6 +320,48 @@ FAIL: test_foreman_args_review_refuses_an_api_reviewer (__main__.ModelChainTest.
 ```capture=docs/plan/notes/f1152-promo-credit/captures/part2-red-review-model_chain_test.txt
 //tools/agents:api_route_test                                            PASSED in 1.4s
 ```
+
+## The captures the commit bodies cite
+
+The commit bodies quote these captures. A capture's header is the run's
+own, so its `code:` field names the hash the commit had when the run was
+made. Rewording commit messages changed those hashes but kept every tree;
+`git rev-parse HASH^{tree}` on the branch commit gives the tree below.
+
+| Capture | `code:` names | Branch commit, tree |
+|---|---|---|
+| `at-cost-model-api-entry.txt` | 0030c6cf6 | b93871503, 32c652411 |
+| `at-credit-pace-tests-red.txt` | 19a8fe13e | 28c9c70e3, 6a33b1bf6 |
+| `at-api-route-purchased.txt` | 2cfe09fc3 | d4b3d6164, 3785c5cc5 |
+| `at-repo-shape-long-lines.txt` | 54b5c5ae2 | b20209bc0, ec6e6db12 |
+| `at-grant-pace-model.txt` | 5797be072 | 4bc26f91e, 65c97187f |
+| `at-grant-pace-known-bugs.txt` | 5797be072 | 4bc26f91e, 65c97187f |
+| `at-pass-over-non-deciding.txt` | 7cdf6173f | 5e0e5690a, 881f56848 |
+| `at-admission-api-effort.txt` | bbb53e062 | d9ea85861, e3a5a79fb |
+| `at-repo-shape-note.txt` | bbd98ee9a | 1386cb2d0, c26c8a829 |
+| `at-repo-shape-f1163-row.txt` | ccb6d2e7f | 73488d37d, 23a25f329 |
+| `at-repo-shape-row-done.txt` | f34da0dfd | b9ccf170f, 6e168e3c2 |
+| `admission-clamp-dropped.txt` | 1cee652ba | f535f77fe, a47574e9b |
+| `checks-requested-pattern.txt` | 85d102469 | 18fd6508a, 1a44d9251 |
+| `checks-split-span-red.txt` | 8d5ee2a95 | cdb5dca6a, aabfbf557 |
+| `checks-split-span-joined.txt` | bbede5533 | dc41ab8f6, bfd3cb16e |
+
+Four runs were of a work tree with edits not yet committed; the edits were
+committed right after each run, as the commits named here:
+
+- `model-chain-api-route.txt`: 044526f10's tree, with the edits committed
+  as 5e0e5690a and 8e4946b2b;
+- `checks-route-fixes-wt.txt`: 8e4946b2b's tree, with the edits committed
+  as e36e90877, dbaf7688b, 8b93a7cf6, 6dc95c41d and 53bf5b43a;
+- `checks-pick-docstring-wt.txt`: its `code:` 1ffff41a3 is 53bf5b43a
+  (tree bc546c89b), with the edits committed as 6d02e5ba3 and 6ecb5d182;
+- `checks-exit-3-readme-wt.txt`: its `code:` 9e008310f is 27553ed01
+  (tree 83726dddc), with the edits committed as 8ab6d98b1, 01ab1d60b,
+  a9c3689b3, f535f77fe and 4611a7f83. `at-api-route-constant.txt` is the
+  same ten targets run at 4611a7f83.
+
+`at-repo-shape-new-hashes.txt` and `at-repo-shape-new-hashes-2.txt` are
+runs of `//tools:repo_shape_test` at 27553ed01 and a4856e72c.
 
 ## Not done
 

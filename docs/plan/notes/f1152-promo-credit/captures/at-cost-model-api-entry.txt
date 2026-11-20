@@ -1,0 +1,23 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:cost_model_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+code: 0030c6cf6
+exit: 0
+date: 2026-11-20T09:57:47-08:00
+---
+INFO: Invocation ID: 0a847ab4-cfc0-46ad-86c9-7e43dba7afdf
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:cost_model_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:cost_model_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:cost_model_test (0 packages loaded, 38 targets configured).
+INFO: Found 1 test target...
+Target //tools/agents:cost_model_test up-to-date:
+  bazel-bin/tools/agents/cost_model_test
+INFO: Elapsed time: 1.123s, Critical Path: 0.21s
+INFO: 6 processes: 5 action cache hit, 2 disk cache hit, 5 internal.
+INFO: Build completed successfully, 6 total actions
+//tools/agents:cost_model_test                                  (cached) PASSED in 1.7s
+
+Executed 0 out of 1 test: 1 test passes.

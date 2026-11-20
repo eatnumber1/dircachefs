@@ -1,0 +1,27 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools:repo_shape_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+code: ccb6d2e7f
+exit: 0
+date: 2026-11-20T10:12:42-08:00
+---
+INFO: Invocation ID: 213e73b1-10a6-42ac-866b-6ad8549a5bef
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools:repo_shape_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools:repo_shape_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools:repo_shape_test (1 packages loaded, 4 targets configured).
+[10 / 11] Testing //tools:repo_shape_test; 1s linux-sandbox
+[10 / 11] Testing //tools:repo_shape_test; 11s linux-sandbox
+[10 / 11] Testing //tools:repo_shape_test; 25s disk-cache, linux-sandbox
+INFO: Found 1 test target...
+Target //tools:repo_shape_test up-to-date:
+  bazel-bin/tools/repo_shape_test
+INFO: Elapsed time: 26.292s, Critical Path: 25.55s
+INFO: 2 processes: 9 action cache hit, 1 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 2 total actions
+//tools:repo_shape_test                                                  PASSED in 25.4s
+
+Executed 1 out of 1 test: 1 test passes.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

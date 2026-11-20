@@ -1,0 +1,260 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=all //formal:known_bug_admission_grant_pace_window_test //formal:known_bug_admission_grant_pace_unpaced_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+code: 5797be072
+exit: 0
+date: 2026-11-20T10:08:29-08:00
+---
+INFO: Invocation ID: 0f5467a4-ba94-4a5a-9fbe-962a277bf8c0
+INFO: Checking for file changes...
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 2 targets (0 packages loaded, 0 targets configured).
+INFO: Found 2 test targets...
+INFO: Elapsed time: 1.744s, Critical Path: 0.01s
+INFO: 1 process: 2 action cache hit, 1 internal.
+INFO: Build completed successfully, 1 total action
+PASSED: //formal:known_bug_admission_grant_pace_unpaced_test (see /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/known_bug_admission_grant_pace_unpaced_test/test.log)
+INFO: From Testing //formal:known_bug_admission_grant_pace_unpaced_test
+==================== Test output for //formal:known_bug_admission_grant_pace_unpaced_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 67 and seed -8701968816319279749 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/25/execroot/_main/_tmp/fa65367b8fb6895ab6acb6de74ffc096/tlc/admission_grant_pace.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/25/execroot/_main/_tmp/fa65367b8fb6895ab6acb6de74ffc096/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/25/execroot/_main/_tmp/fa65367b8fb6895ab6acb6de74ffc096/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/25/execroot/_main/_tmp/fa65367b8fb6895ab6acb6de74ffc096/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/25/execroot/_main/_tmp/fa65367b8fb6895ab6acb6de74ffc096/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/25/execroot/_main/_tmp/fa65367b8fb6895ab6acb6de74ffc096/tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_grant_pace
+Starting... (2026-11-20 13:02:16)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-20 13:02:17.
+Error: Invariant GrantPaced is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ phase = (c1 :> "idle" @@ c2 :> "idle")
+/\ done = (c1 :> 0 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 0
+/\ aged = {}
+/\ held = {}
+/\ ended = {}
+
+State 2: <GRequest line 47, col 16 to line 47, col 44 of module admission_grant_pace>
+/\ phase = (c1 :> "idle" @@ c2 :> "waiting")
+/\ done = (c1 :> 0 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 0
+/\ aged = {}
+/\ held = {}
+/\ ended = {}
+
+5 states generated, 4 distinct states found, 2 states left on queue.
+The depth of the complete state graph search is 2.
+Finished in 01s at (2026-11-20 13:02:17)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant GrantPaced is violated
+================================================================================
+PASSED: //formal:known_bug_admission_grant_pace_window_test (see /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/known_bug_admission_grant_pace_window_test/test.log)
+INFO: From Testing //formal:known_bug_admission_grant_pace_window_test
+==================== Test output for //formal:known_bug_admission_grant_pace_window_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 118 and seed 8881256599013486302 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/1/execroot/_main/_tmp/b4e3628ec1b9a71bf8e1bc128f3c83d6/tlc/admission_grant_pace.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/1/execroot/_main/_tmp/b4e3628ec1b9a71bf8e1bc128f3c83d6/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/1/execroot/_main/_tmp/b4e3628ec1b9a71bf8e1bc128f3c83d6/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/1/execroot/_main/_tmp/b4e3628ec1b9a71bf8e1bc128f3c83d6/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/1/execroot/_main/_tmp/b4e3628ec1b9a71bf8e1bc128f3c83d6/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/1/execroot/_main/_tmp/b4e3628ec1b9a71bf8e1bc128f3c83d6/tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_grant_pace
+Starting... (2026-11-20 13:58:03)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-20 13:58:04.
+Error: Invariant NotHeldByWindowLine is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ phase = (c1 :> "idle" @@ c2 :> "idle")
+/\ done = (c1 :> 0 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 0
+/\ aged = {}
+/\ held = {}
+/\ ended = {}
+
+State 2: <GRequest line 47, col 16 to line 47, col 44 of module admission_grant_pace>
+/\ phase = (c1 :> "waiting" @@ c2 :> "idle")
+/\ done = (c1 :> 0 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 0
+/\ aged = {}
+/\ held = {}
+/\ ended = {}
+
+State 3: <Admit line 48, col 13 to line 48, col 55 of module admission_grant_pace>
+/\ phase = (c1 :> "running" @@ c2 :> "idle")
+/\ done = (c1 :> 1 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 2
+/\ aged = {}
+/\ held = {<<c1, 1>>}
+/\ ended = {}
+
+State 4: <GComplete line 62, col 17 to line 62, col 46 of module admission_grant_pace>
+/\ phase = (c1 :> "idle" @@ c2 :> "idle")
+/\ done = (c1 :> 1 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 2
+/\ aged = {}
+/\ held = {<<c1, 1>>}
+/\ ended = {<<c1, 1>>}
+
+State 5: <GRequest line 47, col 16 to line 47, col 44 of module admission_grant_pace>
+/\ phase = (c1 :> "waiting" @@ c2 :> "idle")
+/\ done = (c1 :> 1 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 2
+/\ aged = {}
+/\ held = {<<c1, 1>>}
+/\ ended = {<<c1, 1>>}
+
+State 6: <Admit line 48, col 13 to line 48, col 55 of module admission_grant_pace>
+/\ phase = (c1 :> "running" @@ c2 :> "idle")
+/\ done = (c1 :> 2 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 4
+/\ aged = {}
+/\ held = {<<c1, 1>>, <<c1, 2>>}
+/\ ended = {<<c1, 1>>}
+
+State 7: <GComplete line 62, col 17 to line 62, col 46 of module admission_grant_pace>
+/\ phase = (c1 :> "idle" @@ c2 :> "idle")
+/\ done = (c1 :> 2 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 4
+/\ aged = {}
+/\ held = {<<c1, 1>>, <<c1, 2>>}
+/\ ended = {<<c1, 1>>, <<c1, 2>>}
+
+State 8: <GRequest line 47, col 16 to line 47, col 44 of module admission_grant_pace>
+/\ phase = (c1 :> "idle" @@ c2 :> "waiting")
+/\ done = (c1 :> 2 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 4
+/\ aged = {}
+/\ held = {<<c1, 1>>, <<c1, 2>>}
+/\ ended = {<<c1, 1>>, <<c1, 2>>}
+
+State 9: <GAge line 63, col 12 to line 63, col 36 of module admission_grant_pace>
+/\ phase = (c1 :> "idle" @@ c2 :> "waiting")
+/\ done = (c1 :> 2 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 4
+/\ aged = {<<c1, 1>>}
+/\ held = {<<c1, 1>>, <<c1, 2>>}
+/\ ended = {<<c1, 1>>, <<c1, 2>>}
+
+State 10: <GAge line 63, col 12 to line 63, col 36 of module admission_grant_pace>
+/\ phase = (c1 :> "idle" @@ c2 :> "waiting")
+/\ done = (c1 :> 2 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 4
+/\ aged = {<<c1, 1>>, <<c1, 2>>}
+/\ held = {<<c1, 1>>, <<c1, 2>>}
+/\ ended = {<<c1, 1>>, <<c1, 2>>}
+
+State 11: <GRead line 53, col 5 to line 57, col 48 of module admission_grant_pace>
+/\ phase = (c1 :> "idle" @@ c2 :> "waiting")
+/\ done = (c1 :> 2 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 4
+/\ meter = 4
+/\ tick = 0
+/\ spent = 4
+/\ aged = {<<c1, 1>>, <<c1, 2>>}
+/\ held = {}
+/\ ended = {<<c1, 1>>, <<c1, 2>>}
+
+State 12: <Tick line 59, col 5 to line 61, col 43 of module admission_grant_pace>
+/\ phase = (c1 :> "idle" @@ c2 :> "waiting")
+/\ done = (c1 :> 2 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 4
+/\ meter = 4
+/\ tick = 1
+/\ spent = 4
+/\ aged = {<<c1, 1>>, <<c1, 2>>}
+/\ held = {}
+/\ ended = {<<c1, 1>>, <<c1, 2>>}
+
+State 13: <Tick line 59, col 5 to line 61, col 43 of module admission_grant_pace>
+/\ phase = (c1 :> "idle" @@ c2 :> "waiting")
+/\ done = (c1 :> 2 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 4
+/\ meter = 4
+/\ tick = 2
+/\ spent = 4
+/\ aged = {<<c1, 1>>, <<c1, 2>>}
+/\ held = {}
+/\ ended = {<<c1, 1>>, <<c1, 2>>}
+
+15144 states generated, 4197 distinct states found, 1313 states left on queue.
+The depth of the complete state graph search is 13.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 9 and the 95th percentile is 4).
+Finished in 01s at (2026-11-20 13:58:04)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant NotHeldByWindowLine is violated
+================================================================================
+//formal:known_bug_admission_grant_pace_unpaced_test            (cached) PASSED in 2.3s
+//formal:known_bug_admission_grant_pace_window_test             (cached) PASSED in 2.6s
+
+Executed 0 out of 2 tests: 2 tests pass.

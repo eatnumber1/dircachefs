@@ -1,0 +1,42 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:model_chain_test //tools/agents:api_route_test //tools/agents:admission_test //tools/agents:foreman_test //tools/agents:cost_model_test //tools:repo_shape_test //tools:style_checks_test //tools/agents:quota_share_test //tools/agents:dashboard_test //formal:admission_grant_pace_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+code: bbede5533
+exit: 0
+date: 2026-11-20T08:24:34-08:00
+---
+INFO: Invocation ID: 83bd9cdb-f546-4760-90a9-f45bb7c90893
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 10 targets (0 packages loaded, 0 targets configured)
+Analyzing: 10 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 10 targets (0 packages loaded, 126 targets configured).
+[105 / 109] 6 / 10 tests; Testing //tools:repo_shape_test; 1s linux-sandbox ... (2 actions running)
+[107 / 110] 7 / 10 tests; Testing //tools:repo_shape_test; 2s linux-sandbox ... (3 actions, 2 running)
+[107 / 110] 7 / 10 tests; Testing //tools:repo_shape_test; 13s linux-sandbox ... (3 actions, 2 running)
+[107 / 110] 7 / 10 tests; Testing //tools:repo_shape_test; 32s linux-sandbox ... (3 actions running)
+[108 / 110] 8 / 10 tests; Testing //tools/agents:foreman_test; 34s disk-cache, linux-sandbox ... (2 actions running)
+[109 / 110] 9 / 10 tests; Testing //tools/agents:foreman_test; 35s disk-cache, linux-sandbox
+[109 / 110] 9 / 10 tests; Testing //tools/agents:foreman_test; 46s disk-cache, linux-sandbox
+[109 / 110] 9 / 10 tests; Testing //tools/agents:foreman_test; 76s disk-cache, linux-sandbox
+[109 / 110] 9 / 10 tests; Testing //tools/agents:foreman_test; 136s disk-cache, linux-sandbox
+[109 / 110] 9 / 10 tests; Testing //tools/agents:foreman_test; 196s disk-cache, linux-sandbox
+[109 / 110] 9 / 10 tests; Testing //tools/agents:foreman_test; 256s disk-cache, linux-sandbox
+[109 / 110] 9 / 10 tests; Testing //tools/agents:foreman_test; 285s disk-cache, linux-sandbox
+INFO: Found 10 test targets...
+INFO: Elapsed time: 286.528s, Critical Path: 285.52s
+INFO: 6 processes: 22 action cache hit, 3 internal, 6 linux-sandbox.
+INFO: Build completed successfully, 6 total actions
+//formal:admission_grant_pace_test                              (cached) PASSED in 11.9s
+//tools:style_checks_test                                       (cached) PASSED in 11.8s
+//tools/agents:admission_test                                   (cached) PASSED in 4.3s
+//tools/agents:api_route_test                                   (cached) PASSED in 2.9s
+//tools/agents:cost_model_test                                  (cached) PASSED in 1.8s
+//tools/agents:dashboard_test                                   (cached) PASSED in 5.0s
+//tools/agents:quota_share_test                                 (cached) PASSED in 1.4s
+//tools:repo_shape_test                                                  PASSED in 32.6s
+//tools/agents:foreman_test                                              PASSED in 285.1s
+//tools/agents:model_chain_test                                          PASSED in 2.3s
+
+Executed 3 out of 10 tests: 10 tests pass.

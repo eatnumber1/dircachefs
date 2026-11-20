@@ -1,0 +1,40 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools:repo_shape_test //tools:style_checks_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+code: 42a2a388f (run on its tree 3206cba62 staged, before the commit)
+exit: 0
+date: 2026-11-20T10:36:35-08:00
+---
+INFO: Invocation ID: 43431722-1073-422e-9421-a877092010c8
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+
+Analyzing: 2 targets (55 packages loaded, 584 targets configured)
+
+Analyzing: 2 targets (126 packages loaded, 755 targets configured)
+
+Analyzing: 2 targets (246 packages loaded, 1578 targets configured)
+[9 / 10] checking cached actions
+Analyzing: 2 targets (322 packages loaded, 2118 targets configured)
+[10 / 11] Testing //tools:repo_shape_test; 0s linux-sandbox
+Analyzing: 2 targets (327 packages loaded, 2271 targets configured)
+[10 / 11] Testing //tools:repo_shape_test; 1s linux-sandbox
+INFO: Analyzed 2 targets (327 packages loaded, 2621 targets configured, 301 aspect applications).
+[10 / 11] Testing //tools:repo_shape_test; 5s linux-sandbox
+[14 / 24] Testing //tools:repo_shape_test; 7s linux-sandbox
+[14 / 24] Testing //tools:repo_shape_test; 17s linux-sandbox
+[474 / 1,947] Testing //tools:repo_shape_test; 21s linux-sandbox ... (2 actions, 1 running)
+[478 / 1,948] Testing //tools:repo_shape_test; 22s linux-sandbox
+[752 / 1,948] Testing //tools:repo_shape_test; 38s linux-sandbox, disk-cache
+[829 / 1,948] 1 / 2 tests; checking cached actions
+[1,948 / 1,949] 2 / 2 tests; checking cached actions
+INFO: Found 2 test targets...
+INFO: Elapsed time: 47.916s, Critical Path: 39.30s
+INFO: 3 processes: 1946 action cache hit, 1 disk cache hit, 1 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 3 total actions
+//tools:style_checks_test                                       (cached) PASSED in 11.8s
+//tools:repo_shape_test                                                  PASSED in 38.5s
+
+Executed 1 out of 2 tests: 2 tests pass.

@@ -1,0 +1,26 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:model_chain_test //tools/agents:admission_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+code: model_chain_test with the non-deciding skip, pass_over and the api_route import
+exit: 0
+date: 2026-11-20T08:51:53-08:00
+---
+INFO: Invocation ID: 66039ae6-733e-4e55-bfa7-ea1fb6dde2b0
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 2 targets (1 packages loaded, 0 targets configured)
+Analyzing: 2 targets (1 packages loaded, 0 targets configured)
+
+INFO: Analyzed 2 targets (1 packages loaded, 122 targets configured).
+[15 / 19] Creating runfiles tree bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles; 0s local ... (2 actions running)
+[19 / 21] Testing //tools/agents:admission_test; 0s disk-cache, linux-sandbox ... (2 actions running)
+[19 / 21] Testing //tools/agents:admission_test; 3s disk-cache, linux-sandbox ... (2 actions running)
+[20 / 21] 1 / 2 tests; Testing //tools/agents:admission_test; 5s disk-cache, linux-sandbox
+INFO: Found 2 test targets...
+INFO: Elapsed time: 8.217s, Critical Path: 6.39s
+INFO: 11 processes: 10 action cache hit, 9 internal, 4 linux-sandbox.
+INFO: Build completed successfully, 11 total actions
+//tools/agents:admission_test                                            PASSED in 4.9s
+//tools/agents:model_chain_test                                          PASSED in 3.2s
+
+Executed 2 out of 2 tests: 2 tests pass.

@@ -1,0 +1,45 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:model_chain_test //tools/agents:api_route_test //tools/agents:admission_test //tools/agents:foreman_test //tools/agents:cost_model_test //tools/agents:quota_share_test //tools/agents:dashboard_test //tools:repo_shape_test //tools:style_checks_test //formal:admission_grant_pace_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+code: 4611a7f83
+exit: 0
+date: 2026-11-20T10:40:35-08:00
+---
+INFO: Invocation ID: 1bdb1e33-3667-45a8-9224-03205d613e8e
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 10 targets (0 packages loaded, 0 targets configured)
+Analyzing: 10 targets (0 packages loaded, 0 targets configured)
+
+Analyzing: 10 targets (0 packages loaded, 482 targets configured, 1 aspect application)
+[54 / 62] 1 / 8 tests; Testing //tools:repo_shape_test; 0s linux-sandbox
+Analyzing: 10 targets (0 packages loaded, 711 targets configured, 1 aspect application)
+[57 / 64] 1 / 8 tests; Testing //tools:repo_shape_test; 2s linux-sandbox ... (2 actions, 1 running)
+Analyzing: 10 targets (0 packages loaded, 944 targets configured, 1 aspect application)
+[66 / 68] 7 / 8 tests; Testing //tools:repo_shape_test; 3s linux-sandbox
+Analyzing: 10 targets (0 packages loaded, 1096 targets configured, 301 aspect applications)
+[255 / 323] 7 / 9 tests; Testing //tools:repo_shape_test; 4s linux-sandbox
+INFO: Analyzed 10 targets (0 packages loaded, 1097 targets configured, 301 aspect applications).
+[333 / 341] 7 / 10 tests; Testing //tools:repo_shape_test; 5s linux-sandbox
+[1,447 / 1,833] 7 / 10 tests; Testing //tools:repo_shape_test; 7s linux-sandbox
+[2,057 / 2,250] 8 / 10 tests; Testing //tools:repo_shape_test; 10s linux-sandbox
+[2,251 / 2,252] 9 / 10 tests; Testing //tools:repo_shape_test; 11s linux-sandbox
+[2,251 / 2,252] 9 / 10 tests; Testing //tools:repo_shape_test; 23s linux-sandbox
+[2,251 / 2,252] 9 / 10 tests; Testing //tools:repo_shape_test; 53s linux-sandbox
+[2,251 / 2,252] 9 / 10 tests; Testing //tools:repo_shape_test; 61s linux-sandbox, disk-cache
+INFO: Found 10 test targets...
+INFO: Elapsed time: 63.884s, Critical Path: 61.27s
+INFO: 5 processes: 2247 action cache hit, 3 disk cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 5 total actions
+//formal:admission_grant_pace_test                              (cached) PASSED in 28.2s
+//tools:style_checks_test                                       (cached) PASSED in 11.8s
+//tools/agents:admission_test                                   (cached) PASSED in 4.9s
+//tools/agents:api_route_test                                   (cached) PASSED in 2.9s
+//tools/agents:cost_model_test                                  (cached) PASSED in 2.3s
+//tools/agents:dashboard_test                                   (cached) PASSED in 4.3s
+//tools/agents:foreman_test                                     (cached) PASSED in 217.8s
+//tools/agents:model_chain_test                                 (cached) PASSED in 3.2s
+//tools/agents:quota_share_test                                 (cached) PASSED in 0.6s
+//tools:repo_shape_test                                                  PASSED in 60.6s
+
+Executed 1 out of 10 tests: 10 tests pass.

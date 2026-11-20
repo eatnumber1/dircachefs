@@ -1,0 +1,24 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:admission_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+code: bbb53e062
+exit: 0
+date: 2026-11-20T09:57:40-08:00
+---
+INFO: Invocation ID: e1ca8ddb-5410-4566-ae48-8a01a627ed77
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:admission_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:admission_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:admission_test (0 packages loaded, 41 targets configured).
+[10 / 11] [Prepa] Testing //tools/agents:admission_test
+INFO: Found 1 test target...
+Target //tools/agents:admission_test up-to-date:
+  bazel-bin/tools/agents/admission_test
+INFO: Elapsed time: 2.232s, Critical Path: 0.40s
+INFO: 6 processes: 5 action cache hit, 2 disk cache hit, 5 internal.
+INFO: Build completed successfully, 6 total actions
+//tools/agents:admission_test                                   (cached) PASSED in 4.7s
+
+Executed 0 out of 1 test: 1 test passes.

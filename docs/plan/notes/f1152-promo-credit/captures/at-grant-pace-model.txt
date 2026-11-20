@@ -1,0 +1,24 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //formal:admission_grant_pace_test //formal:known_bug_admission_grant_pace_window_test //formal:known_bug_admission_grant_pace_unpaced_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+code: 5797be072
+exit: 0
+date: 2026-11-20T10:06:16-08:00
+---
+INFO: Invocation ID: 709dd021-bcec-401f-83d1-3758b7933fb5
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 3 targets (1 packages loaded)
+Analyzing: 3 targets (1 packages loaded, 0 targets configured)
+Analyzing: 3 targets (1 packages loaded, 0 targets configured)
+
+INFO: Analyzed 3 targets (2 packages loaded, 9 targets configured).
+INFO: Found 3 test targets...
+INFO: Elapsed time: 3.154s, Critical Path: 0.12s
+INFO: 3 processes: 16 action cache hit, 2 disk cache hit, 2 internal.
+INFO: Build completed successfully, 3 total actions
+//formal:admission_grant_pace_test                              (cached) PASSED in 11.9s
+//formal:known_bug_admission_grant_pace_unpaced_test            (cached) PASSED in 2.3s
+//formal:known_bug_admission_grant_pace_window_test             (cached) PASSED in 2.6s
+
+Executed 0 out of 3 tests: 3 tests pass.

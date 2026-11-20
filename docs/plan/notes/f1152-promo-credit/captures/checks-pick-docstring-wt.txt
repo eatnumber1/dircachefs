@@ -1,0 +1,83 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //tools/agents:model_chain_test //tools/agents:api_route_test //tools/agents:admission_test //tools/agents:foreman_test //tools/agents:cost_model_test //tools/agents:quota_share_test //tools/agents:dashboard_test //tools:repo_shape_test //tools:style_checks_test //formal:admission_grant_pace_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+code: 1ffff41a3 with the capture's code field and cmd_pick's docstring uncommitted
+exit: 0
+date: 2026-11-20T09:09:46-08:00
+---
+Starting local Bazel server (9.2.0) and connecting to it...
+INFO: Invocation ID: f86c1cad-9c8b-40f5-b162-e626e4f6f567
+Computing main repo mapping: 
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+Loading: 
+Loading: 0 packages loaded
+Loading: 2 packages loaded
+    currently loading: formal
+Analyzing: 10 targets (7 packages loaded)
+Analyzing: 10 targets (7 packages loaded, 6 targets configured)
+Analyzing: 10 targets (7 packages loaded, 6 targets configured)
+
+Analyzing: 10 targets (32 packages loaded, 11 targets configured)
+
+Analyzing: 10 targets (106 packages loaded, 417 targets configured)
+
+Analyzing: 10 targets (123 packages loaded, 1828 targets configured)
+
+Analyzing: 10 targets (208 packages loaded, 3070 targets configured)
+
+Analyzing: 10 targets (243 packages loaded, 5077 targets configured)
+
+Analyzing: 10 targets (328 packages loaded, 6574 targets configured)
+
+Analyzing: 10 targets (437 packages loaded, 7179 targets configured)
+[5 / 6] checking cached actions
+Analyzing: 10 targets (459 packages loaded, 7746 targets configured)
+[35 / 51] checking cached actions
+Analyzing: 10 targets (463 packages loaded, 7878 targets configured)
+[62 / 70] checking cached actions
+Analyzing: 10 targets (463 packages loaded, 8074 targets configured)
+[63 / 70] 1 / 8 tests; checking cached actions
+Analyzing: 10 targets (463 packages loaded, 8199 targets configured, 34 aspect applications)
+[81 / 222] 1 / 9 tests; checking cached actions
+Analyzing: 10 targets (463 packages loaded, 8254 targets configured, 227 aspect applications)
+[99 / 240] 1 / 9 tests; [Prepa] runfiles for //tools/agents:admission_test
+Analyzing: 10 targets (463 packages loaded, 8256 targets configured, 264 aspect applications)
+[136 / 277] 1 / 9 tests; checking cached actions
+Analyzing: 10 targets (463 packages loaded, 8256 targets configured, 264 aspect applications)
+[202 / 342] 2 / 9 tests; checking cached actions
+INFO: Analyzed 10 targets (463 packages loaded, 8260 targets configured, 301 aspect applications).
+[210 / 350] 2 / 10 tests; checking cached actions
+[210 / 350] 2 / 10 tests; [Prepa] Testing //tools/agents:admission_test ... (2 actions, 0 running)
+[210 / 350] 2 / 10 tests; Testing //tools/agents:model_chain_test; 0s disk-cache, linux-sandbox ... (3 actions, 2 running)
+[211 / 350] 2 / 10 tests; Testing //tools/agents:model_chain_test; 2s disk-cache, linux-sandbox ... (3 actions running)
+[216 / 363] 3 / 10 tests; Testing //tools/agents:admission_test; 3s disk-cache, linux-sandbox ... (2 actions running)
+[218 / 363] 5 / 10 tests; Testing //tools/agents:quota_share_test; 0s disk-cache, linux-sandbox
+[219 / 363] 6 / 10 tests; Testing //tools/agents:dashboard_test; 0s disk-cache, linux-sandbox ... (2 actions running)
+[680 / 2,286] 6 / 10 tests; Testing //tools/agents:dashboard_test; 4s disk-cache, linux-sandbox ... (3 actions, 2 running)
+[866 / 2,287] 7 / 10 tests; Testing //tools:repo_shape_test; 5s linux-sandbox
+[1,493 / 2,287] 7 / 10 tests; Testing //tools:repo_shape_test; 7s linux-sandbox ... (2 actions, 1 running)
+[2,287 / 2,289] 8 / 10 tests; Testing //tools:repo_shape_test; 9s linux-sandbox ... (2 actions running)
+[2,287 / 2,289] 8 / 10 tests; Testing //tools:repo_shape_test; 19s linux-sandbox ... (2 actions running)
+[2,287 / 2,289] 8 / 10 tests; Testing //tools:repo_shape_test; 26s disk-cache, linux-sandbox ... (2 actions running)
+[2,288 / 2,289] 9 / 10 tests; Testing //tools/agents:foreman_test; 19s disk-cache, linux-sandbox
+[2,288 / 2,289] 9 / 10 tests; Testing //tools/agents:foreman_test; 30s disk-cache, linux-sandbox
+[2,288 / 2,289] 9 / 10 tests; Testing //tools/agents:foreman_test; 60s disk-cache, linux-sandbox
+[2,288 / 2,289] 9 / 10 tests; Testing //tools/agents:foreman_test; 120s disk-cache, linux-sandbox
+[2,288 / 2,289] 9 / 10 tests; Testing //tools/agents:foreman_test; 180s disk-cache, linux-sandbox
+[2,288 / 2,289] 9 / 10 tests; Testing //tools/agents:foreman_test; 220s disk-cache, linux-sandbox
+INFO: Found 10 test targets...
+INFO: Elapsed time: 258.682s, Critical Path: 220.99s
+INFO: 15 processes: 2274 action cache hit, 1 disk cache hit, 7 internal, 14 linux-sandbox.
+INFO: Build completed successfully, 15 total actions
+//formal:admission_grant_pace_test                              (cached) PASSED in 28.2s
+//tools:style_checks_test                                       (cached) PASSED in 11.8s
+//tools/agents:api_route_test                                   (cached) PASSED in 2.9s
+//tools:repo_shape_test                                                  PASSED in 26.3s
+//tools/agents:admission_test                                            PASSED in 3.3s
+//tools/agents:cost_model_test                                           PASSED in 1.7s
+//tools/agents:dashboard_test                                            PASSED in 5.3s
+//tools/agents:foreman_test                                              PASSED in 220.7s
+//tools/agents:model_chain_test                                          PASSED in 2.1s
+//tools/agents:quota_share_test                                          PASSED in 0.6s
+
+Executed 7 out of 10 tests: 10 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

@@ -1,0 +1,114 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:model_chain_test //tools/agents:api_route_test //tools/agents:admission_test //tools/agents:foreman_test //tools/agents:cost_model_test //tools:repo_shape_test //tools:style_checks_test //tools/agents:quota_share_test //tools/agents:dashboard_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+code: 8d5ee2a95
+exit: 3
+date: 2026-11-20T08:18:17-08:00
+---
+INFO: Invocation ID: 4e75bf75-4d42-4a09-b7da-ff6a3716be55
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 9 targets (0 packages loaded, 0 targets configured)
+Analyzing: 9 targets (0 packages loaded, 0 targets configured)
+
+Analyzing: 9 targets (32 packages loaded, 1466 targets configured)
+
+Analyzing: 9 targets (74 packages loaded, 1731 targets configured)
+[62 / 64] [Prepa] runfiles for //tools/agents:dashboard_test
+Analyzing: 9 targets (98 packages loaded, 1845 targets configured)
+[64 / 64] no actions running
+Analyzing: 9 targets (148 packages loaded, 1935 targets configured)
+[64 / 64] no actions running
+Analyzing: 9 targets (233 packages loaded, 2064 targets configured)
+[64 / 71] Testing //tools/agents:api_route_test; 0s disk-cache, linux-sandbox ... (2 actions running)
+Analyzing: 9 targets (290 packages loaded, 2277 targets configured, 4 aspect applications)
+[64 / 71] Testing //tools/agents:api_route_test; 1s disk-cache, linux-sandbox ... (2 actions running)
+Analyzing: 9 targets (295 packages loaded, 2342 targets configured, 213 aspect applications)
+[97 / 228] 1 / 8 tests; Testing //tools/agents:api_route_test; 3s disk-cache, linux-sandbox
+Analyzing: 9 targets (295 packages loaded, 2361 targets configured, 264 aspect applications)
+[164 / 255] 2 / 8 tests; Testing //tools/agents:model_chain_test; 0s disk-cache, linux-sandbox
+Analyzing: 9 targets (295 packages loaded, 2361 targets configured, 264 aspect applications)
+[325 / 337] 2 / 8 tests; Testing //tools/agents:model_chain_test; 2s disk-cache, linux-sandbox ... (2 actions, 1 running)
+INFO: Analyzed 9 targets (295 packages loaded, 2365 targets configured, 301 aspect applications).
+[328 / 338] 2 / 8 tests; Testing //tools/agents:model_chain_test; 3s disk-cache, linux-sandbox ... (2 actions running)
+[329 / 338] 3 / 9 tests; Testing //tools/agents:admission_test; 1s disk-cache, linux-sandbox ... (2 actions running)
+[329 / 338] 3 / 9 tests; Testing //tools/agents:admission_test; 2s disk-cache, linux-sandbox ... (2 actions running)
+[330 / 338] 4 / 9 tests; Testing //tools/agents:admission_test; 4s disk-cache, linux-sandbox ... (2 actions running)
+[331 / 338] 5 / 9 tests; Testing //tools:repo_shape_test; 2s linux-sandbox ... (2 actions running)
+[331 / 338] 5 / 9 tests; Testing //tools:repo_shape_test; 6s linux-sandbox ... (2 actions running)
+[346 / 357] 6 / 9 tests; Testing //tools:repo_shape_test; 8s linux-sandbox
+[928 / 2,280] 6 / 9 tests; Testing //tools:repo_shape_test; 14s linux-sandbox ... (2 actions, 1 running)
+[932 / 2,281] 6 / 9 tests; Testing //tools:repo_shape_test; 16s linux-sandbox
+[1,026 / 2,281] 6 / 9 tests; Testing //tools:repo_shape_test; 19s linux-sandbox ... (2 actions, 1 running)
+[1,026 / 2,281] 6 / 9 tests; Testing //tools:repo_shape_test; 21s linux-sandbox ... (2 actions running)
+[1,026 / 2,281] 6 / 9 tests; Testing //tools:repo_shape_test; 31s linux-sandbox ... (2 actions running)
+[1,026 / 2,281] 6 / 9 tests; Testing //tools:repo_shape_test; 33s disk-cache, linux-sandbox ... (2 actions running)
+FAIL: //tools:repo_shape_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/repo_shape_test/test.log)
+INFO: From Testing //tools:repo_shape_test:
+==================== Test output for //tools:repo_shape_test:
+FF
+======================================================================
+FAIL: test_every_check_is_clean (__main__.RepoShapeTest.test_every_check_is_clean) (check='split_code_spans')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_test.runfiles/_main/tools/repo_shape_test.py", line 32, in test_every_check_is_clean
+    self.assertEqual([], problems)
+AssertionError: Lists differ: [] != ['formal/README-admission-grant-pace.md: h[167 chars].md']
+
+Second list contains 1 additional elements.
+First extra element 0:
+'formal/README-admission-grant-pace.md: has 1 split code span(s), 0 known (the list tools/repo_shape_split_spans.txt does not grow); fix: join each code span onto one line; see docs/rules/style/markdown-style.md'
+
+- []
++ ['formal/README-admission-grant-pace.md: has 1 split code span(s), 0 known '
++  '(the list tools/repo_shape_split_spans.txt does not grow); fix: join each '
++  'code span onto one line; see docs/rules/style/markdown-style.md']
+
+======================================================================
+FAIL: test_every_check_is_clean (__main__.RepoShapeTest.test_every_check_is_clean) (check='model_ids')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_test.runfiles/_main/tools/repo_shape_test.py", line 32, in test_every_check_is_clean
+    self.assertEqual([], problems)
+AssertionError: Lists differ: [] != ['tools/agents/foreman.py: has 7 model id([172 chars].md']
+
+Second list contains 1 additional elements.
+First extra element 0:
+'tools/agents/foreman.py: has 7 model id(s), 6 known; fix: route the job through model_chain.py pick, or list the names in tools/repo_shape_model_ids.txt with a reason; see docs/rules/process/route-before-dispatch.md'
+
+- []
++ ['tools/agents/foreman.py: has 7 model id(s), 6 known; fix: route the job '
++  'through model_chain.py pick, or list the names in '
++  'tools/repo_shape_model_ids.txt with a reason; see '
++  'docs/rules/process/route-before-dispatch.md']
+
+----------------------------------------------------------------------
+Ran 1 test in 32.482s
+
+FAILED (failures=2)
+================================================================================
+[1,245 / 2,281] 7 / 9 tests, 1 failed; Testing //tools/agents:foreman_test; 14s disk-cache, linux-sandbox
+[2,280 / 2,282] 8 / 9 tests, 1 failed; Testing //tools/agents:foreman_test; 22s disk-cache, linux-sandbox
+[2,281 / 2,282] 8 / 9 tests, 1 failed; Testing //tools/agents:foreman_test; 33s disk-cache, linux-sandbox
+[2,281 / 2,282] 8 / 9 tests, 1 failed; Testing //tools/agents:foreman_test; 63s disk-cache, linux-sandbox
+[2,281 / 2,282] 8 / 9 tests, 1 failed; Testing //tools/agents:foreman_test; 123s disk-cache, linux-sandbox
+[2,281 / 2,282] 8 / 9 tests, 1 failed; Testing //tools/agents:foreman_test; 183s disk-cache, linux-sandbox
+[2,281 / 2,282] 8 / 9 tests, 1 failed; Testing //tools/agents:foreman_test; 244s disk-cache, linux-sandbox
+[2,281 / 2,282] 8 / 9 tests, 1 failed; Testing //tools/agents:foreman_test; 304s disk-cache, linux-sandbox
+[2,281 / 2,282] 8 / 9 tests, 1 failed; Testing //tools/agents:foreman_test; 316s disk-cache, linux-sandbox
+INFO: Found 9 test targets...
+INFO: Elapsed time: 351.100s, Critical Path: 317.34s
+INFO: 20 processes: 2262 action cache hit, 1 disk cache hit, 11 internal, 16 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 20 total actions
+//tools:style_checks_test                                       (cached) PASSED in 11.8s
+//tools/agents:admission_test                                            PASSED in 4.3s
+//tools/agents:api_route_test                                            PASSED in 2.9s
+//tools/agents:cost_model_test                                           PASSED in 1.8s
+//tools/agents:dashboard_test                                            PASSED in 5.0s
+//tools/agents:foreman_test                                              PASSED in 316.4s
+//tools/agents:model_chain_test                                          PASSED in 3.7s
+//tools/agents:quota_share_test                                          PASSED in 1.4s
+//tools:repo_shape_test                                                  FAILED in 33.0s
+  /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/repo_shape_test/test.log
+
+Executed 8 out of 9 tests: 8 tests pass and 1 fails locally.
