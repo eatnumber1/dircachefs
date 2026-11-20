@@ -7,17 +7,21 @@ strength: rule
 section: pace-claude-quota
 order: 40
 layout: bullet
-title: Every run of a deciding review carries --deciding-review
+title: Every foreman run of a deciding review carries --deciding-review
 index: process
 index_order: 647
-index_text: Every run of a deciding review, a second run of the same seat on the same tip included, is started with `foreman.py --deciding-review`, which spares it the Go reserve unless the pool is closed and, while pacing is on and its coordinator is of class 1 or of none, the pace line, but not the ceiling (russ, 2026-11-20: "Yes, the second run of a deciding review is part of the deciding review, and may carry a --deciding-review.").
+index_text: Every run of a deciding review that foreman starts, a second run of the same seat on the same tip included, carries `foreman.py --deciding-review`, which spares it the Go reserve unless the pool is closed and, while pacing is on and its coordinator is of class 1 or of none, the pace line, but not the ceiling; a reviewer subagent is deciding by its type and takes no flag (russ, 2026-11-20: "Yes, the second run of a deciding review is part of the deciding review, and may carry a --deciding-review.").
 ---
 
-**Every run of a deciding review carries `--deciding-review`.** A deciding
-review is a review by a model in the `models` list, not `non_deciding`, of
-the `dcfs-reviewer` or `dcfs-style-reviewer` chain in the model chains
-file, whose verdict gates a landing. Each of its runs is started with
-`foreman.py --deciding-review`. What the flag does (`foreman.py` and
+**Every foreman run of a deciding review carries `--deciding-review`.** A
+deciding review is a review by a model in the `models` list, not
+`non_deciding`, of the `dcfs-reviewer` or `dcfs-style-reviewer` chain in
+the model chains file, whose verdict gates a landing. Each of its runs that
+foreman starts is started with `foreman.py --deciding-review`. A reviewer
+subagent of Claude Code's Agent tool (`dcfs-reviewer` or
+`dcfs-style-reviewer`) does not go through foreman and takes no flag:
+`tools/agents/agent_guard.py` makes it a deciding review by its
+`subagent_type`. What the flag does (`foreman.py` and
 `tools/agents/README.md`, the foreman flags, are its reference; a change to
 the flag changes this list with it):
 
@@ -34,12 +38,10 @@ the flag changes this list with it):
 - its ledger note says `deciding-review;`, so `cost_model.py` counts the row
   as a review.
 
-The ceiling still binds it (each pool's `target`, F941:
-[Claude quota](/docs/rules/process/pace-claude-quota.md)), as do the
-physical checks. Foreman refuses
-the flag (exit 2, nothing started) unless the run is `--read-only` and the
-resolved backend and `--model` are a deciding entry of one of those two
-chains.
+The ceiling of [Claude quota](/docs/rules/process/pace-claude-quota.md)
+(F941) still binds it, as do the physical checks. Foreman refuses the flag
+(exit 2, nothing started) unless the run is `--read-only` and the resolved
+backend and `--model` are a deciding entry of one of those two chains.
 
 A second run of the same seat on the same tip is part of the deciding
 review. The case (Main's question to russ, 2026-11-20): a stopgap in which
@@ -51,12 +53,15 @@ deciding review, so it may carry --deciding-review." russ answered
 deciding review, and may carry a --deciding-review." Main's reading, not
 russ's words: "the second run" is a further run of the same seat on the
 same tip whose findings join that round's verdict; it is not a rerun after
-a failed run, and not the next round on a fixed tip.
+a failed run, and not the next round on a fixed tip. Those are runs of a
+deciding review as well and carry the flag; the reading only says which run
+russ's words name.
 
 No check enforces the rule: foreman knows that a model is a deciding entry,
 not whether the run's findings will join a round's verdict.
 
 Why: the second run's findings are part of the verdict that gates the
-landing. Refused, the round has no verdict until the pace line admits the
-run, and the branch cannot land meanwhile: the delay to landings the
-exemption exists to avoid.
+landing. Refused by the pace line, the Go reserve or a provider's
+non-deciding mark, the round has no verdict until the run is admitted, and
+the branch cannot land meanwhile: the delay to landings the exemption
+exists to avoid.
