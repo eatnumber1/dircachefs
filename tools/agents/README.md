@@ -1827,12 +1827,13 @@ holds a record until a time and is set by no caller yet.
 - Whole-job cost uses an explicit envelope or measured pool/job-kind maximum,
   never a median rate of past runs. A pool's old `hold_over_pace` key
   changes nothing.
-- Week-pool pacing (F976) is on: `pace_week_pools` in the tracked
+- Week-pool pacing (F976): `pace_week_pools` in the tracked
   `config/admission.toml` switches it (F971 switched it off, russ, relayed
   in Main 503: "let's initially just disable it, with a future date to
   delete it"; russ, 2026-11-16: "Do it. Re-enable pacing"; 2026-11-17:
-  "Once I use the reset I want the protections re-enabled"), and F985
-  deletes it on its date if pacing is off, else asks Main.
+  "Once I use the reset I want the protections re-enabled"), and
+  `docs/rules/process/pace-week-pools-until-planning.md` says what F985
+  does on its date.
   Unreadable settings, or a value that is not a boolean, pace. On, a
   perishable pool with a window of a week or more (kind `weekly` or
   `monthly`, not the API credit) is paced: `admission.pace_refusal` refuses

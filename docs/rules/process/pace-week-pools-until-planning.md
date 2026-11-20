@@ -10,7 +10,7 @@ layout: bullet
 title: Week-pool pacing is one tracked setting until it is deleted
 index: process
 index_order: 645
-index_text: The week-pool pacing F976 added back sits behind one tracked setting, `pace_week_pools`, which is on (russ, 2026-11-16: "Do it. Re-enable pacing"; 2026-11-17: "Once I use the reset I want the protections re-enabled"), and on its date F985 deletes it if pacing is off (`pace_week_pools` is false), or asks Main otherwise (a setting that is true, or one that cannot be read or is not a boolean, paces) (russ, relayed in Main 503: "When we remove pacing, let's initially just disable it, with a future date to delete it. That way we don't have to build it again if it becomes needed.").
+index_text: The week-pool pacing F976 added back sits behind one tracked setting, `pace_week_pools` (russ re-enabled it, 2026-11-16: "Do it. Re-enable pacing"; 2026-11-17: "Once I use the reset I want the protections re-enabled"); on its date F985 deletes it (russ, relayed in Main 503: "When we remove pacing, let's initially just disable it, with a future date to delete it. That way we don't have to build it again if it becomes needed.") if the setting is `false`, and asks Main otherwise (row F985's condition, not russ's words).
 ---
 
 **Week-pool pacing is one tracked setting until it is deleted.**
@@ -27,8 +27,7 @@ pacing off behind one tracked setting, not deleted (russ, relayed in Main
 date to delete it. That way we don't have to build it again if it becomes
 needed."). russ turned it back on 2026-11-16 ("Do it. Re-enable
 pacing"), and again on 2026-11-17 after the Max weekly reset
-("Once I use the reset I want the protections re-enabled"): it is on as of
-2026-11-17.
+("Once I use the reset I want the protections re-enabled").
 
 How to apply while `pace_week_pools` is on (Main's reading, 2026-11-14, of
 "add back pacing": the pre-F941 pace line, not russ's words):
@@ -81,23 +80,18 @@ How to apply while `pace_week_pools` is on (Main's reading, 2026-11-14, of
   holds of [Claude quota](/docs/rules/process/pace-claude-quota.md) and the
   physical checks. Pacing is an extra refusal on top of them.
 - **It is a setting, then deleted.** `pace_week_pools` in the tracked
-  `tools/agents/config/admission.toml` switches it (`admission.pacing_on`)
-  and is `true`; settings that cannot be read, or a value that is not a
-  boolean, pace (Erlang's reading, as for `mark_chained`: no answer about
-  the switch is no exemption). Turning it off again is Main's or russ's call
-  (Erlang's reading of Main 503, not russ's words); it lands as one change
-  that sets `pace_week_pools = false`, changes
-  `test_the_tracked_setting_is_on_after_the_token` to match, and rewords
-  every line that states as a fact that pacing is on ("is on", or "on as of"
-  a date: this file's paragraph, this bullet and its index_text,
-  admission.py's module docstring, the tools/agents/README.md bullet, and
-  their generated copies); any other line, such as one that says "while" or
-  "when it is on" (a condition, not that kind), gives a date, or is only
-  printed while it is on (pace_refusal's reason), stays true and needs none.
-  On `date:2026-12-15` (russ, relayed in Main 516: "Dec 15th sounds good"),
-  if pacing is off (`pace_week_pools` is false), F985 deletes
-  `admission.pace_refusal`, its setting, its tests (`PaceTest` and the F976
-  cases in `AgyRoutesTest`), this file and whatever else row F985 lists;
-  otherwise (pacing on, a setting that is true, cannot be read or is not a
-  boolean), F985 asks Main instead of deleting. The one-screen limit,
-  `chained_pools`, `mark_chained` and `check`'s `--chains` stay.
+  `tools/agents/config/admission.toml` switches it (`admission.pacing_on`);
+  that file holds the value, and
+  `test_the_tracked_setting_is_on_after_the_token` pins it; no rule or
+  docstring restates it. Settings that cannot be read, or a value that is
+  not a boolean, pace (Erlang's reading, as for `mark_chained`: no answer
+  about the switch is no exemption). Turning it off again is Main's or
+  russ's call (Erlang's reading of Main 503, not russ's words). It lands
+  as one change that sets `pace_week_pools = false` and changes that test
+  to match. On `date:2026-12-15` (russ, relayed in Main 516: "Dec 15th
+  sounds good"), if `pace_week_pools` is `false`, F985 deletes
+  `admission.pace_refusal`, its setting, its tests (`PaceTest` and the
+  F976 cases in `AgyRoutesTest`), this file and whatever else row F985
+  lists; if it is anything else, F985 asks Main instead (row F985's
+  condition, not russ's words). The one-screen limit, `chained_pools`,
+  `mark_chained` and `check`'s `--chains` stay.

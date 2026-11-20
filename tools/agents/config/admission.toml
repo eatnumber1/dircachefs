@@ -10,5 +10,6 @@
 # leave no coordinator turns to feed the free pools until then.
 # Back on 2026-11-17 after the Max week reset (russ: "Once I use the reset I
 # want the protections re-enabled").
-# F985 deletes it on its date if pacing is off, else asks Main.
+# docs/rules/process/pace-week-pools-until-planning.md says what F985 does
+# on its date.
 pace_week_pools = true

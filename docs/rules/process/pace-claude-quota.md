@@ -55,8 +55,8 @@ back for three reasons, not by a daily budget:
 A fourth refusal,
 [week-pool pacing](/docs/rules/process/pace-week-pools-until-planning.md),
 stands on top of them while the tracked setting `pace_week_pools` is on
-(F976 added it until F971's quota planning landed); on its date F985
-deletes it if pacing is off, else asks Main.
+(F976 added it until F971's quota planning landed); its rule file says
+what F985 does on its date.
 
 Otherwise fit work is admitted (russ, 2026-11-14: "I view both free pools
 and paid pools as the same kind of perishable quotas, just with different

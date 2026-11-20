@@ -41,11 +41,11 @@ concurrency checks remain. See admission_policy.py and README.md, "admission".
 
 F976 paced a pool with a window of a week or more (pace_refusal), on top of
 the ceiling and the holds, until quota planning (F971) landed. The tracked
-setting pace_week_pools (config/admission.toml) switches it and is on as of
-2026-11-17 (russ, 2026-11-16: "Do it. Re-enable pacing"; 2026-11-17: "Once
-I use the reset I want the protections re-enabled"); F985 deletes it on its
-date if pacing is off, else asks Main
-(docs/rules/process/pace-week-pools-until-planning.md).
+setting pace_week_pools (config/admission.toml) switches it (russ turned it
+back on 2026-11-16: "Do it. Re-enable pacing"; 2026-11-17: "Once I use the
+reset I want the protections re-enabled");
+docs/rules/process/pace-week-pools-until-planning.md says what F985 does on
+its date.
 The API credit, a promotional grant, is paced on its own line from its last
 reading to its target by its expiry (credit_pace_refusal, F1152), whatever
 that switch says.
@@ -556,8 +556,9 @@ def job_draw(pool, job):
 
 def pace_refusal(pool, history, job, now):
     """The reason the job's draw would put `pool` ahead of its pace line,
-    or None (F976). pacing_on switches it; F985 deletes it on its date
-    if pacing is off, else asks Main.
+    or None (F976). pacing_on switches it; its rule file
+    (docs/rules/process/pace-week-pools-until-planning.md) says what F985
+    does on its date.
 
     Only a perishable pool with a window of a week or more is paced
     (PACED_LINE_KINDS), and not the API credit, a grant that

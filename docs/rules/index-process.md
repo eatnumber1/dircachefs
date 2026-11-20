@@ -307,13 +307,12 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   researcher-plus-fact-checker-split").
   [process](/docs/rules/process/research-notes-fact-checked.md)
 - The week-pool pacing F976 added back sits behind one tracked setting,
-  `pace_week_pools`, which is on (russ, 2026-11-16: "Do it. Re-enable pacing";
-  2026-11-17: "Once I use the reset I want the protections re-enabled"), and on
-  its date F985 deletes it if pacing is off (`pace_week_pools` is false), or
-  asks Main otherwise (a setting that is true, or one that cannot be read or is
-  not a boolean, paces) (russ, relayed in Main 503: "When we remove pacing,
-  let's initially just disable it, with a future date to delete it. That way we
-  don't have to build it again if it becomes needed.").
+  `pace_week_pools` (russ re-enabled it, 2026-11-16: "Do it. Re-enable pacing";
+  2026-11-17: "Once I use the reset I want the protections re-enabled"); on its
+  date F985 deletes it (russ, relayed in Main 503: "When we remove pacing, let's
+  initially just disable it, with a future date to delete it. That way we don't
+  have to build it again if it becomes needed.") if the setting is `false`, and
+  asks Main otherwise (row F985's condition, not russ's words).
   [process](/docs/rules/process/pace-week-pools-until-planning.md)
 - On a pool no model_chains entry draws, Knuth's screens run one at a time, with
   or without pacing (Main 514's ruling; russ, 2026-11-15: "Knuth should probably
