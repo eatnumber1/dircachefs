@@ -16,7 +16,8 @@ targets and the cache records. They could read files but not run commands, so
 their reports were partial. I (Claude Sonnet 5.5, Hoare's session, the model
 that wrote this note and its commit) took every measured number below from
 Bazel's output, git and the files named, each with the literal command its
-capture starts with, run on 2026-11-19; findings 1, 3 and 7 come from reading
+capture starts with (the presubmit capture is a land-log excerpt; its first line
+is the land's command), run on 2026-11-19; findings 1, 3 and 7 come from reading
 `bazel_gate.py`, `merge_lane.py`, the rule files and the survey, not from a
 captured command. Times are Pacific unless a log says UTC. TLC's own progress
 and start and finish stamps appear to be UTC, inferred from one progress line 53
@@ -94,9 +95,12 @@ Dijkstra reviewing.
 
 An excerpt of the land log kept in lane-3 for the presubmit that wrote the
 record named in its last line (the tree, and so the run, is tied by that
-line). It is a land-log excerpt, not a Bazel test capture: the land's
-`--ui_event_filters` dropped Bazel's per-target lines, so it shows no
-per-target statuses, only the summary lines and the record line:
+line). It is a land-log excerpt, not a Bazel test capture: it has no
+per-target lines, only the summary lines and the record line. The land's
+`--ui_event_filters` only add events (every entry has a `+`), so they are not
+the cause; lane-3's `user.bazelrc` sets `test --test_summary=terse`, which
+lists only failed and flaky tests, and no test failed. (I read that file now,
+not as it was when the log was written.)
 
 ```capture=docs/plan/notes/test-efficiency-2026-11-19/captures/presubmit_log.txt
 $ python3 -I /home/russ/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel test --config=presubmit //... --ui_event_filters=+info,+stdout,+stderr,+fail --test_output=errors
@@ -119,9 +123,10 @@ bazel_gate: premerge record written: /home/russ/.cache/dcfs-dashboard/premerge/e
 37:  "tree": "e202178d2ee70f76860ca4631b29503120542bd2"
 ```
 
-The log has no per-target lines (the land dropped them with
-`--ui_event_filters`), so the counts rest on the record line, not on captured
-per-target statuses. The record's counts, from the last line of the log capture
+The log has no per-target lines (see the cause above), so the counts rest on
+two lines, not on captured per-target statuses: the summary line "Executed 13
+out of 1814 tests" (1814 test targets, 13 executed) and the record line. The
+record's counts, from the last line of the log capture
 above ("bazel_gate: premerge record written"): 1776 results, of which 1763 (99.3
 %) were cached and 13 ran (small tests); the elapsed time was 101.739 s, the
 critical path 41.33 s. The log reports 1814 test targets and 13 executed; the 38
@@ -310,9 +315,9 @@ about one land. Over the span from the oldest to the newest of them
 (2026-11-12T00:54 to 2026-11-18T17:20, 6.68 days) that is 18.0 and 16.3 a day;
 over the window from the `--since` bound to the capture time (2026-11-19T05:26,
 7.23 days, the capture's last line) it is 16.6 and 15.1 a day, so the rate
-depends on where the window ends. N = 100 is my starting value (not measured,
-not ruled by russ, who set no number): it is between 5.6 and 6.6 days at
-this rate, about a week. N goes in config, not code. Row F1125 builds the
+depends on where the window ends. N awaits russ's ruling (he set no number, and
+none is measured): for scale, 100 lands would take 5.6 to 6.6 days at this
+rate. N goes in config, not code. Row F1125 builds the
 trigger test first, with Hopper (land is his) and Hamming reviewing.
 
 ## Rows
