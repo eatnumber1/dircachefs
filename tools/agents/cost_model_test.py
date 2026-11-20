@@ -670,6 +670,14 @@ class EdgesTest(unittest.TestCase):
             self.assertEqual(cost_data.pool_label(agent, model), label,
                              model)
 
+    def test_an_api_entry_draws_no_weekly_pool(self):
+        # F1152: model_chain.parse_entry gives an api/ entry foreman's api
+        # backend, the claude CLI on the API credit, which no weekly pool
+        # meters.
+        for entry in ("api/claude-opus-5-5#medium", "api/claude-opus-5-5"):
+            self.assertEqual(cost_data.entry_pool(entry)[1],
+                             cost_data.UNPOOLED, entry)
+
     def test_gemini_job_attribution_does_not_depend_on_dispatch_day(self):
         self.assertEqual(cost_data.pool_label("agy", "gemini-4-argon-high"),
                          quota_share.GEMINI_WEEK)
