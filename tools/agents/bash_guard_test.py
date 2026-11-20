@@ -1694,8 +1694,10 @@ class RealDocsTest(unittest.TestCase):
             command = [h["command"] for g in groups for h in g["hooks"]
                        if script in h["command"]][0]
             shown = command.replace("python3 -I ", "printf %s ", 1)
-            # A main checkout whose path has a space stays one argument:
-            # printf %s shows only its first argument.
+            # A main checkout whose path has a space stays one argument. If
+            # the quotes were lost, the shell would split the path at the
+            # space and printf would print the pieces joined with no space,
+            # so the expected path would not match.
             for main, project in (
                     ("/r/dcfs", "/r/dcfs"),
                     ("/r/dcfs", "/r/dcfs/lanes/lane-7"),
