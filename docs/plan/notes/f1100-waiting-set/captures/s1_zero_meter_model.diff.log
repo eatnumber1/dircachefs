@@ -1,0 +1,35 @@
+command: git diff formal/
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+exit: 0
+date: 2026-11-20T13:16:05Z
+---
+diff --git a/formal/admission_waiting_set.tla b/formal/admission_waiting_set.tla
+index 2043790c9..20c6b665f 100644
+--- a/formal/admission_waiting_set.tla
++++ b/formal/admission_waiting_set.tla
+@@ -69,6 +69,7 @@ SumOver(S) == IF S = {} THEN 0
+               ELSE LET x == CHOOSE x \in S : TRUE
+                    IN CostOf[x] + SumOver(S \ {x})
+ Max(a, b) == IF a >= b THEN a ELSE b
++ZeroNothing == [x \in Entries |-> "refused"]
+ 
+ (* An entry's life: "absent" (not yet asked), "waiting" (in the set),     *)
+ (* "reserved" (admitted and charged, not yet started), "running",         *)
+@@ -106,7 +107,7 @@ P(p, e, st, t, pacing) == INSTANCE admission_combined WITH
+     phase <- [x \in Entries |-> IF x \in Slot(st, p) THEN "running"
+                                 ELSE "idle"],
+     done <- [x \in Entries |-> 0], spent <- 0,
+-    meter <- meter[p] + SumOver(Held(st, p)),
++    meter <- (IF st = ZeroNothing THEN 0 ELSE meter[p]) + SumOver(Held(st, p)),
+     held <- {}, ended <- {}, aged <- {},
+     tick <- t, claim <- ClaimOf, chainHold <- 0, planned <- 0,
+     readSince <- [x \in Entries |-> FALSE]
+@@ -138,7 +139,7 @@ Nothing == [x \in Entries |-> "done"]
+ (* is hopeless, which is strict head of line (docs/plan/notes/            *)
+ (* f1100-waiting-set.md, "Hopeless, made precise"). A pacing refusal      *)
+ (* alone never makes an entry hopeless; it only waits.                    *)
+-Hopeless(e) == ~AllowedAt(e, Nothing, WindowTicks, TRUE)
++Hopeless(e) == ~AllowedAt(e, ZeroNothing, WindowTicks, TRUE)
+ (* hopelessNow's looser judgement: on the pace line of this reading.      *)
+ WalkHopeless(e) == IF SetVariant = "hopelessNow"
+                    THEN ~AllowedAt(e, Nothing, tick, TRUE)

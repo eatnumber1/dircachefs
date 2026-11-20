@@ -1,19 +1,19 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test //formal:known_bug_admission_waiting_set_own_launch_first_test --test_output=streamed --nocache_test_results
 cwd: /home/russ/Sources/dircachefs/lanes/lane-29
 exit: 0
-date: 2026-11-20T04:44:30Z
+date: 2026-11-20T13:07:52Z
 ---
 WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 129 and seed -8484588158678638329 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/19/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tlc/MC_admission_waiting_set.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/19/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tlc/admission_waiting_set.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/19/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tmp/Naturals.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/19/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tmp/FiniteSets.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/19/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tmp/Sequences.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/19/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tlc/admission_combined.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/19/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tlc/admission_reservation_release.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/19/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tmp/Integers.tla
+Running breadth-first search Model-Checking with fp 88 and seed 8675264821308685099 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/51/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tlc/MC_admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/51/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/51/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/51/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/51/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/51/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/51/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/51/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tmp/Integers.tla
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
@@ -22,125 +22,155 @@ Semantic processing of module Integers
 Semantic processing of module admission_combined
 Semantic processing of module admission_waiting_set
 Semantic processing of module MC_admission_waiting_set
-Starting... (2026-11-20 04:44:28)
+Starting... (2026-11-20 13:07:59)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-11-20 04:44:29.
+Finished computing initial states: 1 distinct state generated at 2026-11-20 13:08:00.
 Error: Action property OwnTurnFirst is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
-/\ seq = 1
-/\ window = 1
+/\ own = [t1 |-> "c1", l1 |-> "c1", l2 |-> "c2", s1 |-> "c1"]
 /\ meter = [pA |-> 0, pB |-> 0]
-/\ pending = FALSE
 /\ tick = 0
-/\ todo = <<>>
-/\ status = [t1 |-> "absent", l1 |-> "absent", l2 |-> "absent", s1 |-> "absent"]
 /\ arr = [t1 |-> 0, l1 |-> 0, l2 |-> 0, s1 |-> 0]
 /\ blk = {}
-
-State 2: <Tick line 217, col 5 to line 219, col 63 of module admission_waiting_set>
+/\ window = 1
 /\ seq = 1
-/\ window = 1
-/\ meter = [pA |-> 0, pB |-> 0]
-/\ pending = TRUE
-/\ tick = 1
-/\ todo = <<>>
-/\ status = [t1 |-> "absent", l1 |-> "absent", l2 |-> "absent", s1 |-> "absent"]
-/\ arr = [t1 |-> 0, l1 |-> 0, l2 |-> 0, s1 |-> 0]
-/\ blk = {}
-
-State 3: <Tick line 217, col 5 to line 219, col 63 of module admission_waiting_set>
-/\ seq = 1
-/\ window = 1
-/\ meter = [pA |-> 0, pB |-> 0]
-/\ pending = TRUE
-/\ tick = 2
-/\ todo = <<>>
-/\ status = [t1 |-> "absent", l1 |-> "absent", l2 |-> "absent", s1 |-> "absent"]
-/\ arr = [t1 |-> 0, l1 |-> 0, l2 |-> 0, s1 |-> 0]
-/\ blk = {}
-
-State 4: <Request line 154, col 5 to line 159, col 40 of module admission_waiting_set>
-/\ seq = 2
-/\ window = 1
-/\ meter = [pA |-> 0, pB |-> 0]
 /\ pending = FALSE
+/\ pblk = {}
+/\ todo = <<>>
+/\ status = [t1 |-> "absent", l1 |-> "absent", l2 |-> "absent", s1 |-> "absent"]
+/\ sent = [t1 |-> {}, l1 |-> {}, l2 |-> {}, s1 |-> {}]
+
+State 2: <Tick line 292, col 5 to line 295, col 25 of module admission_waiting_set>
+/\ own = [t1 |-> "c1", l1 |-> "c1", l2 |-> "c2", s1 |-> "c1"]
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ tick = 1
+/\ arr = [t1 |-> 0, l1 |-> 0, l2 |-> 0, s1 |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ seq = 1
+/\ pending = TRUE
+/\ pblk = {}
+/\ todo = <<>>
+/\ status = [t1 |-> "absent", l1 |-> "absent", l2 |-> "absent", s1 |-> "absent"]
+/\ sent = [t1 |-> {}, l1 |-> {}, l2 |-> {}, s1 |-> {}]
+
+State 3: <Tick line 292, col 5 to line 295, col 25 of module admission_waiting_set>
+/\ own = [t1 |-> "c1", l1 |-> "c1", l2 |-> "c2", s1 |-> "c1"]
+/\ meter = [pA |-> 0, pB |-> 0]
 /\ tick = 2
+/\ arr = [t1 |-> 0, l1 |-> 0, l2 |-> 0, s1 |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ seq = 1
+/\ pending = TRUE
+/\ pblk = {}
+/\ todo = <<>>
+/\ status = [t1 |-> "absent", l1 |-> "absent", l2 |-> "absent", s1 |-> "absent"]
+/\ sent = [t1 |-> {}, l1 |-> {}, l2 |-> {}, s1 |-> {}]
+
+State 4: <Request line 207, col 5 to line 215, col 51 of module admission_waiting_set>
+/\ own = [t1 |-> "c1", l1 |-> "c1", l2 |-> "c2", s1 |-> "c1"]
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ tick = 2
+/\ arr = [t1 |-> 0, l1 |-> 0, l2 |-> 1, s1 |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ seq = 2
+/\ pending = FALSE
+/\ pblk = {}
 /\ todo = <<"l2">>
 /\ status = [t1 |-> "absent", l1 |-> "absent", l2 |-> "waiting", s1 |-> "absent"]
+/\ sent = [t1 |-> {}, l1 |-> {}, l2 |-> {}, s1 |-> {}]
+
+State 5: <WalkStep line 233, col 5 to line 250, col 70 of module admission_waiting_set>
+/\ own = [t1 |-> "c1", l1 |-> "c1", l2 |-> "c2", s1 |-> "c1"]
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ tick = 2
 /\ arr = [t1 |-> 0, l1 |-> 0, l2 |-> 1, s1 |-> 0]
 /\ blk = {}
-
-State 5: <WalkStep line 170, col 5 to line 180, col 59 of module admission_waiting_set>
-/\ seq = 2
 /\ window = 1
-/\ meter = [pA |-> 0, pB |-> 0]
+/\ seq = 2
 /\ pending = FALSE
-/\ tick = 2
+/\ pblk = {}
 /\ todo = <<>>
 /\ status = [t1 |-> "absent", l1 |-> "absent", l2 |-> "reserved", s1 |-> "absent"]
-/\ arr = [t1 |-> 0, l1 |-> 0, l2 |-> 1, s1 |-> 0]
-/\ blk = {}
+/\ sent = [t1 |-> {}, l1 |-> {}, l2 |-> {}, s1 |-> {}]
 
-State 6: <Request line 154, col 5 to line 159, col 40 of module admission_waiting_set>
-/\ seq = 3
-/\ window = 1
+State 6: <Request line 207, col 5 to line 215, col 51 of module admission_waiting_set>
+/\ own = [t1 |-> "c1", l1 |-> "c1", l2 |-> "c2", s1 |-> "c1"]
 /\ meter = [pA |-> 0, pB |-> 0]
-/\ pending = FALSE
 /\ tick = 2
+/\ arr = [t1 |-> 2, l1 |-> 0, l2 |-> 1, s1 |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ seq = 3
+/\ pending = FALSE
+/\ pblk = {}
 /\ todo = <<"t1">>
 /\ status = [t1 |-> "waiting", l1 |-> "absent", l2 |-> "reserved", s1 |-> "absent"]
+/\ sent = [t1 |-> {}, l1 |-> {}, l2 |-> {}, s1 |-> {}]
+
+State 7: <WalkStep line 233, col 5 to line 250, col 70 of module admission_waiting_set>
+/\ own = [t1 |-> "c1", l1 |-> "c1", l2 |-> "c2", s1 |-> "c1"]
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ tick = 2
 /\ arr = [t1 |-> 2, l1 |-> 0, l2 |-> 1, s1 |-> 0]
 /\ blk = {}
-
-State 7: <WalkStep line 170, col 5 to line 180, col 59 of module admission_waiting_set>
-/\ seq = 3
 /\ window = 1
-/\ meter = [pA |-> 0, pB |-> 0]
+/\ seq = 3
 /\ pending = FALSE
-/\ tick = 2
+/\ pblk = {}
 /\ todo = <<>>
 /\ status = [t1 |-> "waiting", l1 |-> "absent", l2 |-> "reserved", s1 |-> "absent"]
+/\ sent = [t1 |-> {}, l1 |-> {}, l2 |-> {}, s1 |-> {}]
+
+State 8: <Fail line 259, col 5 to line 263, col 25 of module admission_waiting_set>
+/\ own = [t1 |-> "c1", l1 |-> "c1", l2 |-> "c2", s1 |-> "c1"]
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ tick = 2
 /\ arr = [t1 |-> 2, l1 |-> 0, l2 |-> 1, s1 |-> 0]
 /\ blk = {}
-
-State 8: <Fail line 188, col 5 to line 191, col 61 of module admission_waiting_set>
-/\ seq = 3
 /\ window = 1
-/\ meter = [pA |-> 0, pB |-> 0]
+/\ seq = 3
 /\ pending = TRUE
-/\ tick = 2
+/\ pblk = {}
 /\ todo = <<>>
 /\ status = [t1 |-> "waiting", l1 |-> "absent", l2 |-> "done", s1 |-> "absent"]
-/\ arr = [t1 |-> 2, l1 |-> 0, l2 |-> 1, s1 |-> 0]
-/\ blk = {}
+/\ sent = [t1 |-> {}, l1 |-> {}, l2 |-> {}, s1 |-> {}]
 
-State 9: <Request line 154, col 5 to line 159, col 40 of module admission_waiting_set>
-/\ seq = 4
-/\ window = 1
+State 9: <Request line 207, col 5 to line 215, col 51 of module admission_waiting_set>
+/\ own = [t1 |-> "c1", l1 |-> "c1", l2 |-> "c2", s1 |-> "c1"]
 /\ meter = [pA |-> 0, pB |-> 0]
-/\ pending = FALSE
 /\ tick = 2
+/\ arr = [t1 |-> 2, l1 |-> 3, l2 |-> 1, s1 |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ seq = 4
+/\ pending = FALSE
+/\ pblk = {}
 /\ todo = <<"l1", "t1">>
 /\ status = [t1 |-> "waiting", l1 |-> "waiting", l2 |-> "done", s1 |-> "absent"]
+/\ sent = [t1 |-> {}, l1 |-> {}, l2 |-> {}, s1 |-> {}]
+
+State 10: <WalkStep line 233, col 5 to line 250, col 70 of module admission_waiting_set>
+/\ own = [t1 |-> "c1", l1 |-> "c1", l2 |-> "c2", s1 |-> "c1"]
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ tick = 2
 /\ arr = [t1 |-> 2, l1 |-> 3, l2 |-> 1, s1 |-> 0]
 /\ blk = {}
-
-State 10: <WalkStep line 170, col 5 to line 180, col 59 of module admission_waiting_set>
-/\ seq = 4
 /\ window = 1
-/\ meter = [pA |-> 0, pB |-> 0]
+/\ seq = 4
 /\ pending = FALSE
-/\ tick = 2
+/\ pblk = {}
 /\ todo = <<"t1">>
 /\ status = [t1 |-> "waiting", l1 |-> "reserved", l2 |-> "done", s1 |-> "absent"]
-/\ arr = [t1 |-> 2, l1 |-> 3, l2 |-> 1, s1 |-> 0]
-/\ blk = {}
+/\ sent = [t1 |-> {}, l1 |-> {}, l2 |-> {}, s1 |-> {}]
 
-5321 states generated, 3023 distinct states found, 1435 states left on queue.
+5379 states generated, 3057 distinct states found, 1459 states left on queue.
 The depth of the complete state graph search is 10.
 The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 7 and the 95th percentile is 6).
-Finished in 02s at (2026-11-20 04:44:30)
+Finished in 04s at (2026-11-20 13:08:02)
 tlc_test: TLC exited with status 13
 tlc_test: PASS: found the expected violation: Action property OwnTurnFirst is violated
 
