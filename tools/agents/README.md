@@ -2950,14 +2950,18 @@ the hook entry (Claude Code 2.1.295 and later, as for `agent_guard`; the
 hooks reference, "Block the action when a hook fails"). Polling loops and
 Docker without `sg docker` are not
 refused (russ, 2026-10-20). Registered in the checked-in
-`.claude/settings.json`:
+`.claude/settings.json`, which runs the main checkout's copy from every lane
+(`${CLAUDE_PROJECT_DIR%%/lanes/*}`; russ, 2026-11-19: "Go ahead and make the
+change yourself"). So a lane's edit to `bash_guard.py` takes effect only after
+it lands, and a broken `bash_guard.py` on main refuses the guarded calls in
+every lane:
 
 Wrapped Bazel commands still get the existing lane, run-fast and pipeline
 checks. Mentioning the wrapper in an `echo` does not authorize another
 command; query-only invocations do not require the wrapper.
 
 ```json
-{"hooks": {"PreToolUse": [{"matcher": "Bash|Monitor", "hooks": [{"type": "command", "command": "python3 -I \"$CLAUDE_PROJECT_DIR\"/tools/agents/bash_guard.py", "timeout": 10, "onFailure": "block"}]}]}}
+{"hooks": {"PreToolUse": [{"matcher": "Bash|Monitor", "hooks": [{"type": "command", "command": "python3 -I \"${CLAUDE_PROJECT_DIR%%/lanes/*}\"/tools/agents/bash_guard.py", "timeout": 10, "onFailure": "block"}]}]}}
 ```
 
 Tests: `//tools/agents:bash_guard_test`.
@@ -3002,12 +3006,17 @@ Known gaps:
   pool over budget) passes through with its own reason.
 - Only the Agent tool is gated. A subagent resumed with `SendMessage`, a
   Workflow's agents and an agent team's teammates are not.
+- The hook runs the main checkout's `agent_guard.py` from every lane
+  (`${CLAUDE_PROJECT_DIR%%/lanes/*}` in `.claude/settings.json`; russ,
+  2026-11-19), so a lane's edit to it takes effect only after it lands, and a
+  broken `agent_guard.py` or admission on main refuses every subagent in every
+  lane.
 - Subagents launched in parallel each see the same reading, so they are
   admitted together; the reading catches up at the next refresh.
 - The hook does not count a subagent's own spend.
 
 ```json
-{"hooks": {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": "python3 -I \"$CLAUDE_PROJECT_DIR\"/tools/agents/agent_guard.py", "timeout": 10, "onFailure": "block"}]}]}}
+{"hooks": {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": "python3 -I \"${CLAUDE_PROJECT_DIR%%/lanes/*}\"/tools/agents/agent_guard.py", "timeout": 10, "onFailure": "block"}]}]}}
 ```
 
 Tests: `//tools/agents:agent_guard_test`.
