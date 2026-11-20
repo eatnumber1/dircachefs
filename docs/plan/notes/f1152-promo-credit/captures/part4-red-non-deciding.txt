@@ -1,6 +1,6 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:model_chain_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-175
-code: 1e990b031 (its tree: the test, not the fix of 7cdf6173f)
+code: 044526f10 (its tree: the test, not the fix of 5e0e5690a)
 exit: 3
 date: 2026-11-20T08:51:06-08:00
 ---

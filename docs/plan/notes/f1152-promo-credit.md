@@ -45,7 +45,7 @@ to the forwarder:
   the route, `remaining_micro` and the forwarder (503) refuse because the
   window recorded does not hold the time, and none names the $150.00.
 
-They pass on main's code, so commit 2cfe09fc3 is tests only:
+They pass on main's code, so commit d4b3d6164 is tests only:
 
 ```capture=docs/plan/notes/f1152-promo-credit/captures/part1-tests.txt
 //tools/agents:api_route_test                                            PASSED in 4.5s
@@ -91,10 +91,10 @@ AssertionError: Tuples differ: (0, '--backend opencode\n--model api/claude-opus-
 
 `admission.py check` already judged `api/claude-opus-5-5#medium` by the
 credit pool (`admission_test.ApiCreditTest.test_an_api_entry_with_an_effort_is_judged_by_the_credit_pool`
-passed on main; commit bbb53e062 pins it; its run on main is
+passed on main; commit d9ea85861 pins it; its run on main is
 `captures/part2-pin-on-main-admission_test.txt`).
 
-**Did** (commit 6c4a3ad44, tests 4b51220d3). As `max/` does it:
+**Did** (commit a30498a17, tests cf6aeb57b). As `max/` does it:
 `model_chain.parse_entry` makes `api/M#E` the Entry `("api", "api/M", E)`,
 its effort checked against `model_chain.CLAUDE_EFFORTS`, so `foreman-args`
 prints `--backend api`, `--model api/M`, `--effort E`; `foreman.py` takes
@@ -112,7 +112,7 @@ and `test_api_entry_with_an_unknown_effort_is_refused_with_the_line`;
 forwarder answers 200) and
 `test_an_api_entrys_effort_and_a_different_effort_flag_refuse`;
 `foreman_test.DecidingGuardTest.test_an_api_entry_with_an_effort_decides_by_its_model`;
-and, a guard green before and after (commit 0030c6cf6),
+and, a guard green before and after (commit b93871503),
 `cost_model_test.EdgesTest.test_an_api_entry_draws_no_weekly_pool`.
 Green:
 
@@ -125,10 +125,10 @@ Executed 1 out of 1 test: 1 test passes.
 `foreman-args ENTRY --review ROLE` whose pick is an `api/` reviewer
 printed `--review-backend api`, which foreman's `--review-backend` refuses
 (an API run's reviews do not run on the API, `foreman.run_foreman`); on
-main it printed `--review-backend opencode`, as wrong. Commit b3c52f8f5
+main it printed `--review-backend opencode`, as wrong. Commit 3436e67f8
 made it refuse the pick by name, exit 2; its test
 (`test_foreman_args_review_refuses_an_api_reviewer`) was red on the code
-before it, at 23f6de450, the tests' commit:
+before it, at 61da37715, the tests' commit:
 
 ```capture=docs/plan/notes/f1152-promo-credit/captures/part2-red-review-model_chain_test.txt
 AssertionError: Tuples differ: (0, '--backend opencode\n--model pa/mid\n-[54 chars]5\n') != (2, '')
@@ -140,8 +140,8 @@ pick is an `api/` entry; no such dispatch was run.
 The pick now passes over every `api/` entry of the reviewer chain before
 it reads availability and cost (`model_chain.review_skip`, given to
 `cmd_pick`), writes one stderr line naming the entries passed over, takes
-the next entry, and exits 3 when none is left (commit 94e01ae64, tests
-a59182e94). F1163 is to add an api review backend (the row to run
+the next entry, and exits 3 when none is left (commit 777fe78c8, tests
+d9c239150). F1163 is to add an api review backend (the row to run
 foreman's review rounds on the API credit, `--review-backend api`), which
 would end the skip. `model_chain_test.ModelChainTest.test_foreman_args_review_skips_an_api_reviewer`
 (the chain `api/claude-opus-5-5#medium`, `pa/big#high` prints
@@ -161,9 +161,9 @@ AssertionError: Tuples differ: (2, '') != (3, '')
 ```
 
 A `non_deciding` `api/` entry of the reviewer chain is passed over too and
-gets no "non-deciding" line (`model_chain.pass_over`, commit 7cdf6173f).
+gets no "non-deciding" line (`model_chain.pass_over`, commit 5e0e5690a).
 Its test, `test_review_pick_passes_over_a_non_deciding_api_entry` (commit
-1e990b031), was red on the code before, in a run of its own:
+044526f10), was red on the code before, in a run of its own:
 
 ```capture=docs/plan/notes/f1152-promo-credit/captures/part4-red-non-deciding.txt
 AssertionError: Tuples differ: (0, 'pa/big#high\nnon-deciding api/claude-haiku-5-5\n') != (0, 'pa/big#high\n')
@@ -175,8 +175,8 @@ fixes reverted; each tests-only commit's body quotes its own failure.
 Three more fixes of the API route, each test first, red in the same run:
 
 - `foreman.py --backend api` with a `--model` that is not
-  `api/MODEL[#EFFORT]` is a usage error (commit e79e438ee, tests
-  f6f54063b); `--deciding-review --model claude-opus-5-5` crashed in
+  `api/MODEL[#EFFORT]` is a usage error (commit 42c52e1f9, tests
+  598548977); `--deciding-review --model claude-opus-5-5` crashed in
   `same_reviewer`:
 
 ```capture=docs/plan/notes/f1152-promo-credit/captures/part4-red.txt
@@ -184,7 +184,7 @@ TypeError: can only concatenate str (not "NoneType") to str
 ```
 
 - `api_route.model_of('api/#medium')` is None, not `''` (commit
-  34d30de9a, tests 7addb1c6b):
+  78e048f18, tests 4b2a7f7db):
 
 ```capture=docs/plan/notes/f1152-promo-credit/captures/part4-red.txt
 AssertionError: '' is not None
@@ -192,8 +192,8 @@ AssertionError: '' is not None
 
 - `quota_share.pool_of` counted an api run's ledger row (agent
   `claude-cli`, the bare model, `requested=api/MODEL` in its notes) in the
-  Claude plan week; it now gives it no weekly pool (commit e1ac3d682, tests
-  1575a10a9):
+  Claude plan week; it now gives it no weekly pool (commit 9ca4fc368, tests
+  21c51737f):
 
 ```capture=docs/plan/notes/f1152-promo-credit/captures/part4-red.txt
 AssertionError: 'Claude week' is not None
@@ -224,7 +224,7 @@ AssertionError: False is not true : Anthropic API credit at 70.2% plus 0.00 rese
 lane and the trees a writing worker may read), so which form the local pool
 has is not confirmed. The new tests cover both.
 
-**The model first** (commit 5797be072). Pacing is modelled in
+**The model first** (commit 4bc26f91e). Pacing is modelled in
 `formal/admission_combined.tla`, for one generic pool. The credit's line is
 new, so `formal/admission_grant_pace.tla` models it
 ([README](../../../formal/README-admission-grant-pace.md)). Its design holds
@@ -237,7 +237,7 @@ lines are known bugs:
 //formal:known_bug_admission_grant_pace_window_test                      PASSED in 2.8s
 ```
 
-**Did** (commit e0a8f0904, tests 19a8fe13e). `admission.credit_pace_refusal`
+**Did** (commit d1c6d3b3b, tests 28c9c70e3). `admission.credit_pace_refusal`
 paces a pool that `admission.funds_api` (by `providers` or `routes`) on
 `admission.credit_line`: from `admission.credit_anchor`, the first reading
 at the meter's current level, to the pool's target at its expiry, by the
@@ -292,10 +292,10 @@ FAILED (failures=11)
 `bazel run //tools:test_first_tool` judges the branch as one slice, from
 its first commit: that commit changes only tests, and each test whose source
 it changes must fail there. Part 1's tests pass on main's code, which is its
-finding, so the branch starts with part 2's red tests (4b51220d3), and the
-green pins (2cfe09fc3, bbb53e062, 0030c6cf6) come after part 2's fix.
+finding, so the branch starts with part 2's red tests (cf6aeb57b), and the
+green pins (d4b3d6164, d9ea85861, b93871503) come after part 2's fix.
 
-Commit 23f6de450 holds two tests under one subject, one red and one a pin.
+Commit 61da37715 holds two tests under one subject, one red and one a pin.
 `model_chain_test.ModelChainTest.test_foreman_args_review_refuses_an_api_reviewer`
 was red, and `api_route_test.PurchasedBalanceTest.test_an_expired_tranche_is_not_counted`,
 whose assertions it tightened, passed on the code before it. The same run:
