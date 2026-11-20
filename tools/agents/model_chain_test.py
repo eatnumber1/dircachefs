@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Tests for model_chain.py (plan step 25.85)."""
 
+import argparse
 import contextlib
 import datetime
 import io
@@ -1195,6 +1196,20 @@ class ModelChainTest(unittest.TestCase):
         self.assertEqual((code, out), (3, ""))
         self.assertIn("api/claude-opus-5-5#medium", err)
         self.assertIn("api/claude-haiku-5-5", err)
+
+    def test_review_pick_passes_over_a_non_deciding_api_entry(self):
+        # The review skip covers a reviewer's non_deciding entries too: an
+        # api/ one gets no "non-deciding" line and is named on stderr.
+        chains = model_chain.load_chains(self.write_chains(
+            '[dcfs-reviewer]\nmodels = ["pa/big#high"]\n'
+            'non_deciding = ["api/claude-haiku-5-5"]\n'), {})
+        out, err = io.StringIO(), io.StringIO()
+        code = model_chain.cmd_pick(
+            argparse.Namespace(role="dcfs-reviewer", explain=False), chains,
+            model_chain.Availability(self.state), self.now, out, err, (),
+            None, None, model_chain.review_skip)
+        self.assertEqual((code, out.getvalue()), (0, "pa/big#high\n"))
+        self.assertIn("api/claude-haiku-5-5", err.getvalue())
 
     def test_foreman_args_review_with_the_chain_exhausted_prints_nothing(self):
         self.mark("pa")
