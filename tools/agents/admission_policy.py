@@ -46,7 +46,10 @@ def main_checkout_of(lane):
 def f_number(label):
     """The F number a step label dispatches on: the digits right after the
     label's first F ("F1000" of "F1000s3" and "F1000-decide2"), or None when
-    there is none (FIX-F5: no digits follow the first F)."""
+    there is none (FIX-F5: no digits follow the first F) or the label is no
+    string (a hand-edited record)."""
+    if not isinstance(label, str):
+        return None
     first = label.find("F")
     match = re.match(r"\d+", label[first + 1:]) if first >= 0 else None
     return "F" + match.group(0) if match else None
@@ -60,13 +63,12 @@ def run_work_claims(step, parent, claims_json):
     worker from pacing -- and the other claims are unchanged. A claim names
     its row in its outage field (a string; claims keeps it when it matches
     OUTAGE_ROW), a label names one as f_number does. An outage claim of
-    COORDINATOR_SCOPE (OUTAGE_SCOPES), an
-    outage that covers a whole coordinator, stays on every run;
-    admission.outage_row still refuses it once expired or when its row is
-    closed. Text admission.py cannot parse stays as it is: it carries no
-    claim there (read_claims). The one place a claim is dropped for a run:
-    foreman asks admission with it, and a deferred launch is ranked with it
-    (blocked_launches)."""
+    COORDINATOR_SCOPE (OUTAGE_SCOPES), an outage that covers a whole
+    coordinator, stays on every run; admission.outage_row still refuses it
+    once expired or when its row is closed. Text admission.py cannot parse
+    stays as it is: it carries no claim there (read_claims). The one place
+    a claim is dropped for a run: foreman asks admission with it, and a
+    deferred launch is ranked with it (blocked_launches)."""
     if not claims_json:
         return None
     try:
