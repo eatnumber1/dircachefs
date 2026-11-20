@@ -1,0 +1,6 @@
+command: bash .github/ci/commit_subjects.sh 33442819c..HEAD
+cwd: /home/russ/Sources/dircachefs/lanes/lane-176
+code: 05fc799c4ab2b7d7c76b80369905cfd35245ed0b
+exit: 0
+date: 2026-11-20T11:45:20-08:00
+---

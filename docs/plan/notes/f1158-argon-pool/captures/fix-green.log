@@ -1,0 +1,60 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:cost_model_test //tools/agents:dashboard_lanes_test //tools/agents:dashboard_test //tools/agents:harness_report_test //tools/agents:pool_draws_test //tools/agents:pool_price_test //tools/agents:quota_share_test //tools/agents:quota_reading_test //tools/agents:model_chain_test //tools:repo_shape_test //tools:style_checks_test //tools/agents:foreman_test //tools/agents:screen_driver_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-176
+code: 05fc799c4ab2b7d7c76b80369905cfd35245ed0b
+exit: 0
+date: 2026-11-20T11:33:46-08:00
+---
+INFO: Invocation ID: 1c9834f2-1ff1-433a-be2d-c095335b49b6
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 13 targets (0 packages loaded, 0 targets configured)
+Analyzing: 13 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 13 targets (0 packages loaded, 0 targets configured).
+[47 / 51] 1 / 13 tests; Testing //tools/agents:dashboard_lanes_test; 0s linux-sandbox, disk-cache ... (2 actions running)
+[48 / 51] 2 / 13 tests; Testing //tools/agents:dashboard_lanes_test; 1s linux-sandbox, disk-cache ... (2 actions running)
+[48 / 51] 2 / 13 tests; Testing //tools/agents:dashboard_lanes_test; 12s linux-sandbox, disk-cache ... (2 actions running)
+[68 / 71] 4 / 13 tests; Testing //tools/agents:dashboard_lanes_test; 13s linux-sandbox, disk-cache ... (2 actions running)
+[68 / 71] 4 / 13 tests; Testing //tools/agents:dashboard_lanes_test; 21s linux-sandbox, disk-cache ... (2 actions running)
+[69 / 71] 5 / 13 tests; Testing //tools/agents:dashboard_lanes_test; 22s linux-sandbox, disk-cache ... (2 actions running)
+[69 / 71] 5 / 13 tests; Testing //tools/agents:dashboard_lanes_test; 25s linux-sandbox, disk-cache ... (2 actions running)
+[291 / 676] 6 / 13 tests; Testing //tools/agents:dashboard_lanes_test; 26s linux-sandbox, disk-cache
+[837 / 1,960] 7 / 13 tests; checking cached actions
+[927 / 2,186] 7 / 13 tests; Testing //tools/agents:pool_price_test; 0s linux-sandbox, disk-cache
+[1,004 / 2,263] 7 / 13 tests; Testing //tools/agents:pool_price_test; 1s linux-sandbox, disk-cache
+[1,037 / 2,292] 8 / 13 tests; Testing //tools:repo_shape_test; 1s linux-sandbox ... (2 actions running)
+[1,037 / 2,292] 8 / 13 tests; Testing //tools:repo_shape_test; 10s linux-sandbox ... (2 actions running)
+[1,037 / 2,292] 8 / 13 tests; Testing //tools:repo_shape_test; 29s linux-sandbox ... (2 actions running)
+[1,038 / 2,292] 9 / 13 tests; Testing //tools:repo_shape_test; 31s linux-sandbox ... (2 actions running)
+[1,177 / 2,292] 10 / 13 tests; Testing //tools:repo_shape_test; 32s linux-sandbox
+[1,424 / 2,292] 10 / 13 tests; Testing //tools:repo_shape_test; 33s linux-sandbox ... (2 actions, 1 running)
+[2,240 / 2,293] 10 / 13 tests; Testing //tools:repo_shape_test; 35s linux-sandbox
+[2,291 / 2,294] 10 / 13 tests; Testing //tools:repo_shape_test; 37s linux-sandbox ... (2 actions running)
+[2,291 / 2,294] 10 / 13 tests; Testing //tools:repo_shape_test; 42s linux-sandbox, disk-cache ... (2 actions running)
+[2,293 / 2,294] 12 / 13 tests; Testing //tools/agents:foreman_test; 8s linux-sandbox, disk-cache
+[2,293 / 2,294] 12 / 13 tests; Testing //tools/agents:foreman_test; 18s linux-sandbox, disk-cache
+[2,293 / 2,294] 12 / 13 tests; Testing //tools/agents:foreman_test; 48s linux-sandbox, disk-cache
+[2,293 / 2,294] 12 / 13 tests; Testing //tools/agents:foreman_test; 108s linux-sandbox, disk-cache
+[2,293 / 2,294] 12 / 13 tests; Testing //tools/agents:foreman_test; 168s linux-sandbox, disk-cache
+[2,293 / 2,294] 12 / 13 tests; Testing //tools/agents:foreman_test; 228s linux-sandbox, disk-cache
+[2,293 / 2,294] 12 / 13 tests; Testing //tools/agents:foreman_test; 240s linux-sandbox, disk-cache
+INFO: Found 13 test targets...
+INFO: Elapsed time: 308.784s, Critical Path: 240.48s
+INFO: 12 processes: 1254 action cache hit, 2 internal, 20 linux-sandbox.
+INFO: Build completed successfully, 12 total actions
+//tools:style_checks_test                                       (cached) PASSED in 11.8s
+//tools/agents:pool_draws_test                                  (cached) PASSED in 2.0s
+//tools/agents:quota_share_test                                 (cached) PASSED in 1.1s
+//tools:repo_shape_test                                                  PASSED in 41.9s
+//tools/agents:cost_model_test                                           PASSED in 3.7s
+//tools/agents:dashboard_lanes_test                                      PASSED in 26.5s
+//tools/agents:dashboard_test                                            PASSED in 10.6s
+//tools/agents:foreman_test                                              PASSED in 240.3s
+//tools/agents:harness_report_test                                       PASSED in 8.6s
+//tools/agents:model_chain_test                                          PASSED in 1.9s
+//tools/agents:pool_price_test                                           PASSED in 1.8s
+//tools/agents:quota_reading_test                                        PASSED in 1.2s
+//tools/agents:screen_driver_test                                        PASSED in 28.8s
+
+Executed 10 out of 13 tests: 13 tests pass.
