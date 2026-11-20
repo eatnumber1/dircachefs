@@ -1,0 +1,31 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --test_summary=short //tools/agents:admission_test //tools:repo_shape_test //tools:style_checks_test //formal:admission_combined_screen_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-174
+code: 02782dbb4 (run as 104adcb32, the same tree before its message gained the quoted lines)
+exit: 0
+date: 2026-11-20T22:40:24Z
+---
+INFO: Invocation ID: 4ba89d53-dbe2-41df-8451-b68e0f1dcb26
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 4 targets (0 packages loaded, 0 targets configured)
+Analyzing: 4 targets (0 packages loaded, 0 targets configured)
+
+Analyzing: 4 targets (0 packages loaded, 660 targets configured, 1 aspect application)
+[26 / 27] 2 / 3 tests; Testing //tools:repo_shape_test; 1s linux-sandbox
+INFO: Analyzed 4 targets (0 packages loaded, 859 targets configured, 301 aspect applications).
+[26 / 27] 2 / 3 tests; Testing //tools:repo_shape_test; 2s linux-sandbox
+[1,571 / 1,871] 2 / 4 tests; Testing //tools:repo_shape_test; 4s linux-sandbox
+[1,936 / 1,937] 3 / 4 tests; Testing //tools:repo_shape_test; 5s linux-sandbox
+[1,936 / 1,937] 3 / 4 tests; Testing //tools:repo_shape_test; 16s linux-sandbox
+[1,936 / 1,937] 3 / 4 tests; Testing //tools:repo_shape_test; 31s linux-sandbox, disk-cache
+INFO: Found 4 test targets...
+INFO: Elapsed time: 32.686s, Critical Path: 31.37s
+INFO: 3 processes: 1934 action cache hit, 1 disk cache hit, 1 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 3 total actions
+//formal:admission_combined_screen_test                         (cached) PASSED in 27.8s
+//tools:style_checks_test                                       (cached) PASSED in 11.8s
+//tools/agents:admission_test                                   (cached) PASSED in 4.3s
+//tools:repo_shape_test                                                  PASSED in 31.1s
+
+Executed 1 out of 4 tests: 4 tests pass.
