@@ -1,20 +1,20 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test //formal:admission_waiting_set_witness_exempt_launch_test --test_output=streamed --nocache_test_results
 cwd: /home/russ/Sources/dircachefs/lanes/lane-29
-code: 059bb0619 plus the round-4 cfgs and targets, uncommitted
+code: 60d76a231
 exit: 3
-date: 2026-11-20T14:36:51Z
+date: 2026-11-20T14:51:54Z
 ---
 WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 102 and seed 4407629739810732670 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/17/execroot/_main/_tmp/2cdea332d6c5a7ba108dd2c536249e22/tlc/MC_admission_waiting_set_turns.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/17/execroot/_main/_tmp/2cdea332d6c5a7ba108dd2c536249e22/tlc/admission_waiting_set.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/17/execroot/_main/_tmp/2cdea332d6c5a7ba108dd2c536249e22/tmp/Naturals.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/17/execroot/_main/_tmp/2cdea332d6c5a7ba108dd2c536249e22/tmp/FiniteSets.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/17/execroot/_main/_tmp/2cdea332d6c5a7ba108dd2c536249e22/tmp/Sequences.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/17/execroot/_main/_tmp/2cdea332d6c5a7ba108dd2c536249e22/tlc/admission_combined.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/17/execroot/_main/_tmp/2cdea332d6c5a7ba108dd2c536249e22/tlc/admission_reservation_release.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/17/execroot/_main/_tmp/2cdea332d6c5a7ba108dd2c536249e22/tmp/Integers.tla
+Running breadth-first search Model-Checking with fp 94 and seed 3865315757043851854 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/81/execroot/_main/_tmp/2cdea332d6c5a7ba108dd2c536249e22/tlc/MC_admission_waiting_set_turns.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/81/execroot/_main/_tmp/2cdea332d6c5a7ba108dd2c536249e22/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/81/execroot/_main/_tmp/2cdea332d6c5a7ba108dd2c536249e22/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/81/execroot/_main/_tmp/2cdea332d6c5a7ba108dd2c536249e22/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/81/execroot/_main/_tmp/2cdea332d6c5a7ba108dd2c536249e22/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/81/execroot/_main/_tmp/2cdea332d6c5a7ba108dd2c536249e22/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/81/execroot/_main/_tmp/2cdea332d6c5a7ba108dd2c536249e22/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/81/execroot/_main/_tmp/2cdea332d6c5a7ba108dd2c536249e22/tmp/Integers.tla
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
@@ -23,13 +23,13 @@ Semantic processing of module Integers
 Semantic processing of module admission_combined
 Semantic processing of module admission_waiting_set
 Semantic processing of module MC_admission_waiting_set_turns
-Starting... (2026-11-20 14:36:51)
+Starting... (2026-11-20 14:51:54)
 Error: The configuration file substitutes for ClaimOf with the undefined identifier CellClaimOutage.
-Finished in 01s at (2026-11-20 14:36:51)
+Finished in 00s at (2026-11-20 14:51:54)
 tlc_test: TLC exited with status 151
 tlc_test: FAIL: expected TLC to report a violation (exit status 12 or 13), got 151
 FAIL: //formal:admission_waiting_set_witness_exempt_launch_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_waiting_set_witness_exempt_launch_test/test.log)
-//formal:admission_waiting_set_witness_exempt_launch_test                FAILED in 1.3s
+//formal:admission_waiting_set_witness_exempt_launch_test                FAILED in 1.2s
   /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_waiting_set_witness_exempt_launch_test/test.log
 
 Executed 1 out of 1 test: 1 fails locally.

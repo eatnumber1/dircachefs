@@ -426,6 +426,10 @@ Coordinator c1, in no list, owns a turn t1 on pA (no exempt claim) and
 has queued a launch f1 for the free pool pF (one slot, no meter); c2
 (class 1) owns a launch l2 on pA and may send t1 one deciding message.
 pA is as in the first cell; every cost and spend is 1.
+`CellClaimOutage` gives l2 an outage claim: once c2's message gives t1
+c2's name, l2 is an exempt launch of t1's name, so the cell reaches
+`OwnTurnFirst`'s exception (`formal/MC_admission_waiting_set_turns_exempt.cfg`,
+the design with every property, and the witness below).
 
 | Property | Says |
 |---|---|
@@ -439,6 +443,8 @@ pA is as in the first cell; every cost and spend is 1.
 | `PacedNeverHopeless` | answer 2: an entry the pace line alone refuses (admitted with pacing off) is never hopeless to the walk |
 | `PacedBlocks` | answer 2: such an entry, reached unblocked by the walk, blocks its pools (for the ordinary entries at least) for the rest of the walk |
 | `HopelessUntilReset` | review S1: an entry hopeless in a window stays hopeless until the reset |
+| `WaitingHopelessUntilReset` | the same for an entry that waits in both states, the only one the walk and the properties judge `Hopeless` of; `HopelessUntilReset` implies it, and `hopelessHeld` breaks it |
+| `OwnTurnNeverPassed` | `OwnTurnFirst` without its exception; checked only by the witness, where the design must break it, so that the exception is shown to be reached |
 | `OneClassPerOwner` | answer 4: every job that carries one name and has asked, turn or launch, is in one class; it holds by the definition of the class in the design, so no control breaks it (`unclassed` is caught by `OwnTurnFirst`) |
 | `InheritsBetterClass` | ruling O4 ii: a waiting turn's entry is never in a worse class than a deciding sender whose message joined it |
 | `FreePoolNotIdle` | Main 770: with no event pending, while a coordinator's turn waits, the work it queued for a free pool with a free slot is not left unasked or waiting |
@@ -535,6 +541,7 @@ and finds its counterexample:
 | `paceBlocksExempt` | the round-2 walk: an entry the pace line alone holds blocks exempt entries too | `DutyAdmitted` | l1 waits at tick 0, held by the pace line alone; t1, the duty turn asked after it, fits the physical meter and waits behind it |
 | `turnDispatches` | today's: work for a free pool asks only while its coordinator's turn runs | `FreePoolNotIdle` | t1 waits at tick 0 on pA's pace line; f1 has not asked and pF is idle |
 | `keepClass` | a deciding message from a better class joins a waiting turn, which keeps its class | `InheritsBetterClass` | c2's deciding message joins t1, which stays in class 3 |
+| `hopelessHeld` | hopeless judged with the held charges and slots counted, not as released; held turn's cell | `WaitingHopelessUntilReset` | at tick 1 t1 is reserved on pA's one slot; l2 asks and waits, hopeless only because of t1's slot; t1 fails to start, and in the same window l2 fits |
 
 These are the model's red: each failing run shows the property catching
 the mistake it names.
@@ -781,6 +788,42 @@ State 5: <Message line 320, col 5 to line 326, col 75 of module admission_waitin
 tlc_test: PASS: found the expected violation: Invariant InheritsBetterClass is violated
 ```
 
+`hopelessHeld`: l2 waits behind t1's reserved slot, and t1's failed
+start lets it in within the window:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_hopeless_held_test.log
+/\ status = [t1 |-> "reserved", f1 |-> "reserved", l2 |-> "waiting"]
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_hopeless_held_test.log
+/\ status = [t1 |-> "done", f1 |-> "reserved", l2 |-> "waiting"]
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_hopeless_held_test.log
+tlc_test: PASS: found the expected violation: Action property WaitingHopelessUntilReset is violated
+```
+
+The witness, not a bug: c2's message gives t1 c2's name, and l2, an
+exempt launch of that name asked after t1, is reserved while the pace
+line alone holds t1 at tick 0. The design with every property passes
+in the same cell (`admission_waiting_set_turns_exempt_test`).
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/admission_waiting_set_witness_exempt_launch_test.log
+/\ own = [t1 |-> "c2", f1 |-> "c1", l2 |-> "c2"]
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/admission_waiting_set_witness_exempt_launch_test.log
+/\ status = [t1 |-> "waiting", f1 |-> "reserved", l2 |-> "reserved"]
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/admission_waiting_set_witness_exempt_launch_test.log
+tlc_test: PASS: found the expected violation: Action property OwnTurnNeverPassed is violated
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/admission_waiting_set_turns_exempt_test.log
+tlc_test: PASS: no error found
+```
+
 A liveness counterexample needs much of the graph: before the pace
 line and the reset were modeled, `hopelessBlocks`' target timed out at
 the `short` timeout with 401 distinct states found. Now `hopelessBlocks`
@@ -853,7 +896,9 @@ Not modeled, and what each would add:
   so one job fits at a window's start (F1082); the combined model's
   `PaceLine` has no such floor, and at tick 0 it holds every ordinary
   entry on a chained pool. The traces above that start at tick 0 would,
-  in the code, start one tick later.
+  in the code, start one tick later. A contract the model leaves out is
+  a defect (Main, 2026-11-20): row F1159 gives `PaceLine` the floor,
+  after this lands.
 - **More than two windows.** One reset is enough to show a passed entry
   served at it; `PassedServedAtReset` lets an entry wait on in the last
   window only if it is hopeless there.
@@ -990,3 +1035,12 @@ rulings:
    construction; `hopeless_now_blocks.cfg` checks `PacedBlocks` alone;
    the `ServedWhenFits` row says the earlier entry must not be hopeless;
    the deciding exemption is the combined model's abstraction.
+7. **Round 3's two gaps, closed before review (Main, 2026-11-20).**
+   No control broke `HopelessUntilReset`, and no cell reached
+   `OwnTurnFirst`'s exception for an exempt launch. Changed:
+   `hopelessHeld` breaks `WaitingHopelessUntilReset`, which
+   `HopelessUntilReset` implies; the held turn's cell under
+   `CellClaimOutage` runs the design with every property, and the
+   witness `formal/MC_admission_waiting_set_turns_witness_exempt.cfg`
+   breaks `OwnTurnNeverPassed`, so the exception is reached. The pace
+   line's floor is row F1159.
