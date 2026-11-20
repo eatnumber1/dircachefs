@@ -34,11 +34,11 @@ the resulting table: 4,500,000 Gemini tokens, rather than 4,000,000.
 `tools/agents/foreman.py:AGY_POOL_GROUPS` contains only Gemini Models and
 Claude and GPT. `agy_pool_group` no longer accepts a panel or recognizes
 Argon: Claude/GPT names use their group, everything else uses Gemini.
-`ForemanTest`'s model-group and retired-group job cases exercise this
-ordinary path. The former conditional-group tests and unused panel
-constant are deleted. Screen driver's duplicate foreman meter remains
-disabled in favor of its own Gemini guard; its comment no longer claims
-an Argon workaround.
+`tools/agents/foreman_test.py:ForemanTest.test_agy_pool_group_follows_the_model`
+exercises this ordinary path. The former conditional-group tests and
+unused panel constant are deleted. Screen driver's duplicate foreman
+meter remains disabled in favor of its own Gemini guard; its comment no
+longer claims an Argon workaround.
 
 The README describes only current pools and general attribution. The
 older Argon and F1155 notes point here. Remaining Argon mentions under
@@ -51,8 +51,35 @@ exercise arbitrary names, not parsing, admission or pool configuration.
 ## Test-first slices and captures
 
 The original slice starts at tests-only `06d7c54f4` and ends at
-implementation `05ea06ed3`: `captures/red.log` backs seed, column, panel
-and saved-row deletion. The earlier `captures/green.log` ran 12 targets
+implementation `05ea06ed3`. `captures/red.log` records the seed-deletion
+test failing while the seed still contains the retired pool:
+
+```capture=docs/plan/notes/f1158-argon-pool/captures/red.log
+FAIL: test_the_seed_has_no_retired_argon_pool (__main__.QuotaListTest.test_the_seed_has_no_retired_argon_pool)
+```
+
+The same capture records the report-column deletion test failing while
+the old column is still present:
+
+```capture=docs/plan/notes/f1158-argon-pool/captures/red.log
+FAIL: test_the_report_columns_name_only_current_weekly_pools (__main__.PaidTest.test_the_report_columns_name_only_current_weekly_pools)
+```
+
+It also records the panel-mapping deletion test failing because an
+Argon-only panel still produces a reading:
+
+```capture=docs/plan/notes/f1158-argon-pool/captures/red.log
+FAIL: test_an_argon_only_panel_is_not_a_gemini_reading (__main__.UsageParsersTest.test_an_argon_only_panel_is_not_a_gemini_reading)
+```
+
+The saved-row deletion test fails there because a future-reset retired
+row survives without a new meter reading:
+
+```capture=docs/plan/notes/f1158-argon-pool/captures/red.log
+FAIL: test_a_saved_argon_row_is_dropped_without_new_meter_readings (__main__.QuotaCommandTest.test_a_saved_argon_row_is_dropped_without_new_meter_readings)
+```
+
+The earlier `captures/green.log` ran 12 targets
 before the test rename in `0d15468c2`; it is not evidence for the final
 tree. `captures/saved-row-green.log` records the later 13-target run.
 
@@ -67,15 +94,13 @@ AssertionError: None != 'Gemini week' : 2026-10-18
 ```
 
 `captures/ruling-green.log` records the required module and repo-shape
-targets at the revision named in its `code:` header, with Bazel's
-cached/executed results.
-`captures/ruling-test-first.log` records the history check from
-`d4783440a` through its header's revision. `captures/ruling-subjects.log`
-records the subject check from `33442819c` through its header's revision
-(exit zero, no output). Captures are taken at the committed fix tip;
-the subsequent evidence-only commit stores those outputs without
-changing executable code. Each header identifies the checked revision,
-not the commit that stores the capture.
+targets, with Bazel's cached/executed results, at the revision its
+`code:` header names: the last commit that changes code, this note or
+the follow-up row. `captures/ruling-test-first.log` records the history
+check from `d4783440a`, and `captures/ruling-subjects.log` the subject
+check from `33442819c` (exit zero, no output), each through that same
+revision. The commit after it stores only these captures, so the
+repo-shape result covers every file a reader checks against them.
 
 These pure host-tool checks require neither root nor a guest kernel.
 No filesystem protocol, concurrency mechanism or coverage baseline changes.

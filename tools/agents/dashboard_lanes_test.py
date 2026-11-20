@@ -2411,6 +2411,7 @@ class QuotaCommandTest(Fixture):
         self.assertIn("Gemini week", pools)
 
     def test_the_argon_week_is_retired_though_the_panel_lists_it(self):
+        # F1158: quota's r["pool"] in POOL_ORDER filter drops retired rows.
         os.makedirs(os.path.dirname(self.env.path("quota.json")),
                     exist_ok=True)
         with open(self.env.path("quota.json"), "w", encoding="utf-8") as f:

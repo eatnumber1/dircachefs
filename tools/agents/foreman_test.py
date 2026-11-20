@@ -2668,11 +2668,6 @@ else:
                          "Gemini Models")
         self.assertEqual(foreman.agy_pool_group(""), "Gemini Models")
 
-    def test_an_agy_argon_job_runs_when_usage_has_no_argon_row(self):
-        self.assertEqual(
-            self._run(single=True, model="gemini-4-argon-high",
-                      env={"FAKE_AGY_NO_ARGON": "1"}), 0)
-
     def test_an_agy_argon_job_refuses_on_an_empty_gemini_week_without_a_row(
             self):
         stderr = io.StringIO()
@@ -2735,11 +2730,6 @@ else:
         self.assertEqual(
             self._run(single=True, model="claude-opus-5-5-high",
                       backend="agy", env={"FAKE_AGY_WEEKLY_PCT": "0%"}), 0)
-
-    def test_a_retired_group_does_not_refuse_a_gemini_job(self):
-        self.assertEqual(
-            self._run(single=True, model="gemini-4-argon-high",
-                      env={"FAKE_AGY_ARGON_PCT": "0%"}), 0)
 
     def test_default_threshold_refuses_an_empty_pool(self):
         stderr = io.StringIO()
