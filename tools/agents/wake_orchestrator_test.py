@@ -320,6 +320,22 @@ class WakeTest(unittest.TestCase):
         self.assertIn("no drainer started", err.getvalue())
         self.assertTrue(self.lock_is_free())
 
+    def test_a_drain_log_that_cannot_be_opened_leaves_the_message_queued(
+            self):
+        # main.drain.log is opened before the drainer starts; a log that
+        # cannot be opened (here a directory: EISDIR, man 2 open) is a
+        # drainer that cannot start, said and left to the next call.
+        os.makedirs(os.path.join(os.path.dirname(self.log), "main.drain.log"))
+        popen = FakePopen()
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = self.queue(["m"], popen=popen)
+        self.assertEqual(rc, 0)
+        self.assertIn("no drainer started", err.getvalue())
+        self.assertEqual(self.queued(), ["m"])
+        self.assertEqual(popen.starts, [])
+        self.assertTrue(self.lock_is_free())
+
     def test_a_message_that_cannot_be_queued_exits_1(self):
         self.unwritable_log()
         err = io.StringIO()
