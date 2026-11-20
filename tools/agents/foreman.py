@@ -1419,10 +1419,7 @@ def main_checkout_of(lane):
     The layout of AGENTS.md ("Lane checkouts for agents"); a lane anywhere
     else has no main checkout to guard.
     """
-    parent = os.path.dirname(os.path.realpath(lane))
-    if os.path.basename(parent) != "lanes":
-        return None
-    return os.path.dirname(parent)
+    return admission_policy.main_checkout_of(lane)
 
 
 def brief_main_target(brief, lane):
@@ -1882,8 +1879,12 @@ def run_work_claims(step, parent, claims_json):
     of a row neither label names is dropped -- it exempted an unrelated
     worker from pacing -- and the other claims are unchanged. A claim names
     its row in its outage field (admission_policy.OUTAGE_ROW reads it), a
-    label names one as f_number does. Text admission.py cannot parse stays
-    as it is: it carries no claim there (admission_policy.read_claims)."""
+    label names one as f_number does. An outage claim of scope coordinator
+    (admission_policy.OUTAGE_SCOPES), an outage that covers a whole
+    coordinator, stays on every run; admission.outage_row still refuses it
+    once expired or when its row is closed. Text admission.py cannot parse
+    stays as it is: it carries no claim there
+    (admission_policy.read_claims)."""
     if not claims_json:
         return None
     try:
@@ -1902,6 +1903,7 @@ def run_work_claims(step, parent, claims_json):
     for claim in claims:
         if (isinstance(claim, dict)
                 and isinstance(claim.get("outage"), str)
+                and claim.get("scope") != "coordinator"
                 and claim["outage"] not in rows):
             continue
         kept.append(claim)

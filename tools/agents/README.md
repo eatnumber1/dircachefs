@@ -1298,7 +1298,8 @@ invokes all three gated steps through it.
 ## tell
 
 ```
-python3 -I tools/agents/tell.py [--deciding] NAME MESSAGE
+python3 -I tools/agents/tell.py [--deciding] [--outage ROW
+    [--outage-scope row|coordinator]] NAME MESSAGE
 python3 -I tools/agents/tell.py Main [MESSAGE]
 ```
 
@@ -1311,6 +1312,13 @@ cannot be read, is refused (exit 2) and the valid names are listed.
 coordinator's turn asks admission as a deciding job, so a burn-rate refusal
 cannot defer it and stall a land (F531). A run's end notice is a verdict and
 always goes that way (`foreman.py`'s wake command, `wake_orchestrator.py`).
+`--outage ROW` puts an outage claim naming the follow-up row ROW on the
+message's work (F998): admission exempts it from the quota burn controls while
+ROW is open and the claim has not expired. The claim reaches only the runs the
+turn launches for ROW (F1001, `foreman.run_work_claims`); with
+`--outage-scope coordinator` it reaches every run of the turn, whatever row it
+works on, for an outage that covers a whole coordinator. The option is
+refused without `--outage`.
 
 `tell.py Main MESSAGE` (any case; F972, Main 516) reaches Main's session
 unprompted, not a foreman's. It queues the message in Main's inbox

@@ -70,6 +70,7 @@ import copy
 import datetime
 import json
 import os
+import subprocess
 import sys
 import tomllib
 import uuid
@@ -103,9 +104,9 @@ TRACKED_SETTINGS = os.path.join(os.path.dirname(__file__), "config",
                                 "admission.toml")
 SETTINGS = TRACKED_SETTINGS
 # F998: the follow-up rows an outage claim names; a row whose status is open
-# makes its claimed work an outage's. A test may replace it.
-FOLLOWUPS = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                         os.pardir, os.pardir, "docs", "plan", "followups")
+# makes its claimed work an outage's. None (the default) reads a row from the
+# tip of main's branch (row_line); a test may name a directory instead.
+FOLLOWUPS = None
 # An outage's work is held only by the pool itself, not the reserve ramp.
 OUTAGE_CEILING = 100.0
 # The turn-log span measure reads: the pools' longest window, a week.
@@ -712,15 +713,38 @@ def screen_refusal(pool, job):
     return None
 
 
-def row_is_open(row):
-    """Whether follow-up row `row` (FOLLOWUPS/ROW.tsv) is open: its status,
-    the sixth field, starts with "open". A row that cannot be read is not
-    open: no answer is no exemption."""
-    try:
+def row_line(row):
+    """The first line of follow-up row `row`'s file: in FOLLOWUPS when a
+    test names one, else at the tip of main in the main checkout above these
+    tools (<main>/lanes/lane-N/tools/agents/admission.py), not in the lane's
+    own files: a job launched with a lane's older tools must still see an
+    outage opened on main since. OSError when it cannot be read, git's
+    failure included."""
+    if FOLLOWUPS is not None:
         with open(os.path.join(FOLLOWUPS, row + ".tsv"),
                   encoding="utf-8") as stream:
-            fields = stream.readline().rstrip("\n").split("\t")
-    except OSError:
+            return stream.readline()
+    tools = os.path.dirname(os.path.abspath(__file__))
+    main = admission_policy.main_checkout_of(
+        os.path.dirname(os.path.dirname(tools)))
+    if main is None:
+        raise FileNotFoundError("no main checkout above " + tools)
+    shown = subprocess.run(
+        ["git", "-C", main, "show",
+         "main:docs/plan/followups/%s.tsv" % row],
+        capture_output=True, text=True, check=False)
+    if shown.returncode != 0:
+        raise FileNotFoundError(shown.stderr.strip())
+    return shown.stdout.split("\n")[0]
+
+
+def row_is_open(row):
+    """Whether follow-up row `row` (row_line) is open: its status, the sixth
+    field, starts with "open". A row that cannot be read is not open: no
+    answer is no exemption."""
+    try:
+        fields = row_line(row).rstrip("\n").split("\t")
+    except (OSError, ValueError):
         return False
     return len(fields) >= 6 and fields[5].strip().startswith("open")
 

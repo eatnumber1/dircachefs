@@ -148,6 +148,11 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr, environ=None,
         "(an F-number): its turn and runs are exempt from the quota burn "
         "controls while the row is open (F998)")
     parser.add_argument(
+        "--outage-scope", choices=("row", "coordinator"), default=None,
+        help="with --outage: row (the default) exempts only the runs "
+        "launched for ROW; coordinator exempts every run of the turn, "
+        "whatever row it works on")
+    parser.add_argument(
         "--from", dest="sender", metavar="NAME",
         help="the sender's name in a message to Main, for a caller that is "
         "no foreman (the deferred sweep); default: the foreman of "
@@ -163,6 +168,8 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr, environ=None,
                         "that queues (default: python3 -I foreman_session.py "
                         "beside this file)")
     args = parser.parse_args(argv)
+    if args.outage_scope is not None and args.outage is None:
+        parser.error("--outage-scope needs --outage")
     if args.outage is not None and not re.fullmatch(r"F[0-9]+", args.outage):
         print("tell: --outage names a follow-up row such as F123, not %r: "
               "not sent" % args.outage, file=stderr)
@@ -205,9 +212,11 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr, environ=None,
             "foreman_session.py")])
     flags = ["--deciding"] if args.deciding else []
     if args.outage is not None:
-        flags += ["--work-claims", json.dumps(
-            [{"owner": "outage:" + args.outage, "priority": 1,
-              "outage": args.outage}])]
+        claim = {"owner": "outage:" + args.outage, "priority": 1,
+                 "outage": args.outage}
+        if args.outage_scope is not None:
+            claim["scope"] = args.outage_scope
+        flags += ["--work-claims", json.dumps([claim])]
     return subprocess.run(
         cmd + [*flags, state, "--", args.message]).returncode
 

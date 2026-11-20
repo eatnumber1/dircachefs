@@ -23,6 +23,22 @@ WAITING_TURN_KIND = "turn/cold"
 SESSION_SUFFIX = ".session.json"
 # A follow-up row id, as an outage claim names it (docs/plan/followups/).
 OUTAGE_ROW = re.compile(r"F[0-9]+")
+# Which runs of a turn an outage claim reaches (foreman.run_work_claims):
+# "row" only those launched for the claim's row, "coordinator" every run of
+# the turn that carries it.
+OUTAGE_SCOPES = ("row", "coordinator")
+
+
+def main_checkout_of(lane):
+    """Returns <main> when lane is <main>/lanes/lane-N, else None.
+
+    The layout of AGENTS.md ("Lane checkouts for agents"); a lane anywhere
+    else has no main checkout.
+    """
+    parent = os.path.dirname(os.path.realpath(lane))
+    if os.path.basename(parent) != "lanes":
+        return None
+    return os.path.dirname(parent)
 
 
 def claims(value):
@@ -52,9 +68,14 @@ def claims(value):
                 claim["pool"] = item["pool"]
             # F998: the follow-up row of an outage the work fixes; admission
             # exempts the work from the burn controls while the row is open.
+            # Its scope, "row" when it names none; a scope that is
+            # no known one is a malformed outage field, which drops it.
             if (isinstance(item.get("outage"), str)
-                    and OUTAGE_ROW.fullmatch(item["outage"])):
+                    and OUTAGE_ROW.fullmatch(item["outage"])
+                    and item.get("scope", "row") in OUTAGE_SCOPES):
                 claim["outage"] = item["outage"]
+                if "scope" in item:
+                    claim["scope"] = item["scope"]
             result.append(claim)
     return result
 
