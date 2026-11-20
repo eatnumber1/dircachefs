@@ -1,0 +1,30 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --nocache_test_results --test_output=errors //tools/agents:dashboard_lanes_test //tools/agents:dashboard_test //tools/agents:quota_reading_test //tools/agents:admission_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-176
+code: b2ff43e78 (the fix commit; tests of 59af56de5), clean tree
+exit: 0
+date: 2026-11-20T05:02:50-08:00
+---
+INFO: Invocation ID: 4adb7259-5240-47a0-b0ec-196762c57399
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 4 targets (0 packages loaded, 0 targets configured)
+Analyzing: 4 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 4 targets (0 packages loaded, 23 targets configured).
+[37 / 41] Testing //tools/agents:admission_test; 1s linux-sandbox ... (2 actions running)
+[37 / 41] Testing //tools/agents:admission_test; 3s linux-sandbox, disk-cache ... (2 actions running)
+[38 / 41] 1 / 4 tests; Testing //tools/agents:dashboard_lanes_test; 4s linux-sandbox ... (2 actions running)
+[38 / 41] 1 / 4 tests; Testing //tools/agents:dashboard_lanes_test; 8s linux-sandbox ... (2 actions running)
+[40 / 41] 3 / 4 tests; Testing //tools/agents:dashboard_lanes_test; 9s linux-sandbox
+[40 / 41] 3 / 4 tests; Testing //tools/agents:dashboard_lanes_test; 12s linux-sandbox, disk-cache
+INFO: Found 4 test targets...
+INFO: Elapsed time: 13.642s, Critical Path: 12.94s
+INFO: 8 processes: 33 action cache hit, 1 disk cache hit, 4 internal, 7 linux-sandbox.
+INFO: Build completed successfully, 8 total actions
+//tools/agents:admission_test                                            PASSED in 3.1s
+//tools/agents:dashboard_lanes_test                                      PASSED in 12.8s
+//tools/agents:dashboard_test                                            PASSED in 4.9s
+//tools/agents:quota_reading_test                                        PASSED in 0.5s
+
+Executed 4 out of 4 tests: 4 tests pass.

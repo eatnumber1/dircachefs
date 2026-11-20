@@ -1,0 +1,149 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:dashboard_lanes_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-176
+code: 59af56de5 (the tests commit; dashboard_lanes.py as on main, 2dac48ca7), clean tree
+exit: 3
+date: 2026-11-20T04:49:23-08:00
+---
+INFO: Invocation ID: cbf139f4-da85-4cf5-ab94-c1fe58d410da
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:dashboard_lanes_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:dashboard_lanes_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:dashboard_lanes_test (0 packages loaded, 0 targets configured).
+[2 / 3] Testing //tools/agents:dashboard_lanes_test; 1s linux-sandbox, disk-cache
+[2 / 3] Testing //tools/agents:dashboard_lanes_test; 11s linux-sandbox, disk-cache
+[2 / 3] Testing //tools/agents:dashboard_lanes_test; 15s linux-sandbox, disk-cache
+FAIL: //tools/agents:dashboard_lanes_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_test/test.log)
+INFO: From Testing //tools/agents:dashboard_lanes_test:
+==================== Test output for //tools/agents:dashboard_lanes_test:
+................................................................................................................................................................................................................................................F....F....................................................FFF.F.FF........................
+======================================================================
+FAIL: test_a_stale_panel_leaves_an_open_week_row (__main__.QuotaCommandTest.test_a_stale_panel_leaves_an_open_week_row)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/140/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2812, in test_a_stale_panel_leaves_an_open_week_row
+    self.assertIn("stale panel", err)
+AssertionError: 'stale panel' not found in ''
+
+======================================================================
+FAIL: test_a_week_rollover_needs_no_recorded_reset (__main__.QuotaCommandTest.test_a_week_rollover_needs_no_recorded_reset)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/140/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2785, in test_a_week_rollover_needs_no_recorded_reset
+    self.assertEqual([r["actual"] for r in budget], [91])
+AssertionError: Lists differ: [91, 91] != [91]
+
+First list contains 1 additional elements.
+First extra element 1:
+91
+
+- [91, 91]
++ [91]
+
+======================================================================
+FAIL: test_a_panel_still_showing_the_ended_week_is_stale (__main__.UsageParsersTest.test_a_panel_still_showing_the_ended_week_is_stale) (now='2026-11-20T08:01:01Z')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/140/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 1618, in test_a_panel_still_showing_the_ended_week_is_stale
+    self.assertEqual(rows, [])
+AssertionError: Lists differ: [('Claude week', 91, '2027-11-20T08:00:00Z')] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+('Claude week', 91, '2027-11-20T08:00:00Z')
+
+- [('Claude week', 91, '2027-11-20T08:00:00Z')]
++ []
+
+======================================================================
+FAIL: test_a_panel_still_showing_the_ended_week_is_stale (__main__.UsageParsersTest.test_a_panel_still_showing_the_ended_week_is_stale) (now='2026-11-20T08:00:00Z')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/140/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 1618, in test_a_panel_still_showing_the_ended_week_is_stale
+    self.assertEqual(rows, [])
+AssertionError: Lists differ: [('Claude week', 91, '2026-11-20T08:00:00Z')] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+('Claude week', 91, '2026-11-20T08:00:00Z')
+
+- [('Claude week', 91, '2026-11-20T08:00:00Z')]
++ []
+
+======================================================================
+FAIL: test_a_panel_still_showing_the_ended_week_is_stale (__main__.UsageParsersTest.test_a_panel_still_showing_the_ended_week_is_stale) (now='2026-11-27T07:59:59Z')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/140/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 1618, in test_a_panel_still_showing_the_ended_week_is_stale
+    self.assertEqual(rows, [])
+AssertionError: Lists differ: [('Claude week', 91, '2027-11-20T08:00:00Z')] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+('Claude week', 91, '2027-11-20T08:00:00Z')
+
+- [('Claude week', 91, '2027-11-20T08:00:00Z')]
++ []
+
+======================================================================
+FAIL: test_a_reset_a_week_back_is_not_a_stale_panel (__main__.UsageParsersTest.test_a_reset_a_week_back_is_not_a_stale_panel)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/140/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 1632, in test_a_reset_a_week_back_is_not_a_stale_panel
+    self.assertEqual(rows, [])
+AssertionError: Lists differ: [('Claude week', 91, '2027-11-20T08:00:00Z')] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+('Claude week', 91, '2027-11-20T08:00:00Z')
+
+- [('Claude week', 91, '2027-11-20T08:00:00Z')]
++ []
+
+======================================================================
+FAIL: test_a_reset_neither_a_week_nor_a_year_back_is_unreadable (__main__.UsageParsersTest.test_a_reset_neither_a_week_nor_a_year_back_is_unreadable)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/140/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 1658, in test_a_reset_neither_a_week_nor_a_year_back_is_unreadable
+    self.assertEqual(rows, [])
+AssertionError: Lists differ: [('Claude week', 40, '2027-10-01T07:00:00Z')] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+('Claude week', 40, '2027-10-01T07:00:00Z')
+
+- [('Claude week', 40, '2027-10-01T07:00:00Z')]
++ []
+
+======================================================================
+FAIL: test_a_stale_panel_at_the_turn_of_the_year_is_stale (__main__.UsageParsersTest.test_a_stale_panel_at_the_turn_of_the_year_is_stale)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/140/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 1642, in test_a_stale_panel_at_the_turn_of_the_year_is_stale
+    self.assertEqual(rows, [])
+AssertionError: Lists differ: [('Claude week', 91, '2027-12-31T08:00:00Z')] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+('Claude week', 91, '2027-12-31T08:00:00Z')
+
+- [('Claude week', 91, '2027-12-31T08:00:00Z')]
++ []
+
+----------------------------------------------------------------------
+Ran 328 tests in 14.785s
+
+FAILED (failures=8)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:dashboard_lanes_test up-to-date:
+  bazel-bin/tools/agents/dashboard_lanes_test
+INFO: Elapsed time: 16.734s, Critical Path: 15.62s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:dashboard_lanes_test                                      FAILED in 15.4s
+  /home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
