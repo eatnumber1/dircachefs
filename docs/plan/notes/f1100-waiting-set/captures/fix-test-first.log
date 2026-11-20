@@ -1,0 +1,21 @@
+command: python3 -I tools/agents/bazel_gate.py bazel run //tools:test_first_tool -- --first=49b9cf66d --last=HEAD
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: a59fa90b4
+exit: 0
+date: 2026-11-20T19:18:10Z
+---
+test-first: ACCEPTED
+slice: 49b9cf66da42..a59fa90b47bc
+targets: //formal/spec_check:spec_check_test, //formal:admission_waiting_set_test, //formal:dcfs_modules_test, //formal:known_bug_admission_waiting_set_drop_hopeless_test, //formal:known_bug_admission_waiting_set_global_test, //formal:known_bug_admission_waiting_set_hopeless_blocks_test, //formal:known_bug_admission_waiting_set_hopeless_now_test, //formal:known_bug_admission_waiting_set_own_launch_first_test, //formal:known_bug_admission_waiting_set_skip_test, //formal:known_bug_admission_waiting_set_start_before_reserve_test, //formal:known_bug_admission_waiting_set_unclassed_test, //tools/agents:premerge_set_test, //tools:gpl_link_test, //tools:style_checks_test
+at first (49b9cf66da42): tests failed
+  failing: //formal:admission_waiting_set_test
+  failing: //formal:known_bug_admission_waiting_set_drop_hopeless_test
+  failing: //formal:known_bug_admission_waiting_set_global_test
+  failing: //formal:known_bug_admission_waiting_set_hopeless_blocks_test
+  failing: //formal:known_bug_admission_waiting_set_hopeless_now_test
+  failing: //formal:known_bug_admission_waiting_set_own_launch_first_test
+  failing: //formal:known_bug_admission_waiting_set_skip_test
+  failing: //formal:known_bug_admission_waiting_set_start_before_reserve_test
+  failing: //formal:known_bug_admission_waiting_set_unclassed_test
+  failing: //formal/spec_check:spec_check_test
+at last (a59fa90b47bc): passed
