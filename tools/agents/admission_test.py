@@ -1565,6 +1565,22 @@ class CreditPaceTest(unittest.TestCase):
                 self.assertIn("pace line of 77.6%", decision.reason)
                 self.assertIn("2026-11-13T17:25:40Z", decision.reason)
 
+    def test_a_reading_after_now_is_ignored(self):
+        # A reading of 75.0% dated an hour after CREDIT_NOW moves neither
+        # the anchor nor the latest reading: the line stays 77.6 from the
+        # reading of 2026-11-13T17:25:40Z, as with no such reading.
+        history = credit_history() + [
+            {"pool": CREDIT, "when": "2026-11-20T12:50:48Z",
+             "used_pct": 75.0, "resets": CREDIT_EXPIRY}]
+        for form in self.FORMS:
+            with self.subTest(form=form):
+                decision = self.admit(2.0, form, history)
+                self.assertTrue(decision.admitted, decision.reason)
+                decision = self.admit(20.0, form, history)
+                self.assertFalse(decision.admitted)
+                self.assertIn("pace line of 77.6%", decision.reason)
+                self.assertIn("2026-11-13T17:25:40Z", decision.reason)
+
     def test_points_held_for_other_jobs_are_counted(self):
         for form in self.FORMS:
             with self.subTest(form=form):
