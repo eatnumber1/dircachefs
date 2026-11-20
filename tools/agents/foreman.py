@@ -5882,6 +5882,11 @@ def main(argv, environ=os.environ):
         "refused; needed with --lane-sandbox on outside a sandbox",
     )
     args = parser.parse_args(argv)
+    if args.backend == "api" and api_route.model_of(args.model) is None:
+        # Every reader of an api run's model (same_reviewer, run_foreman)
+        # takes it through api_route.model_of.
+        parser.error("--backend api needs --model api/MODEL[#EFFORT], for "
+                     "example api/claude-opus-5-5#medium")
 
     def early_refusal(message):
         """Exit 2 for a refusal before the run starts. A run a sweep started
