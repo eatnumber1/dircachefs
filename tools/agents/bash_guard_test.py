@@ -1762,6 +1762,21 @@ class EntryPointTest(unittest.TestCase):
             self.assertIn(PKILL, refused.stderr, module)
             self.assertNotIn("Traceback", refused.stderr, module)
 
+    def test_a_wrapped_call_under_the_stand_in_is_judged_by_its_rules(self):
+        # A wrapped call is not refused for the missing gate (it cannot
+        # start Bazel without bazel_gate.py), but its other rules hold.
+        gated = "python3 -I tools/agents/bazel_gate.py bazel "
+        done = self.run_with_broken("bazel_gate", gated + "test //x")
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        done = self.run_with_broken(
+            "bazel_gate", gated + "run --config=fast //x")
+        self.assertEqual(done.returncode, 2)
+        self.assertIn(RUN_FAST, done.stderr)
+        self.assertNotIn("rule-parallelism-and-budget", done.stderr)
+        done = self.run_with_broken("bazel_gate", "bazel shutdown")
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("rule-parallelism-and-budget", done.stderr)
+
     def test_a_module_that_exits_at_import_leaves_the_hook_judging(self):
         for command, code in (("git status", 0), ("pkill -f bazel", 2)):
             done = self.run_with_broken(

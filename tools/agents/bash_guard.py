@@ -1001,10 +1001,12 @@ def is_bazel(simple):
 def check_bazel_run_fast(simple):
     command, args = bazel_command(simple)
     if command is None:
-        # None means ambiguous startup syntax or no bazel_gate; decide
-        # refuses both in the same pass. For the
-        # no-bazel-run-fast rule's diagnostic only, flag a possible run before
-        # `--` rather than guessing startup arities or granting admission.
+        # None means ambiguous startup syntax or no bazel_gate: decide
+        # refuses an unwrapped call for either; a wrapped call reaches
+        # bazel_gate.py, which denies the first and cannot start without the
+        # second. For the no-bazel-run-fast rule's diagnostic only, flag a
+        # possible run before `--` rather than guessing startup arities or
+        # granting admission.
         words = args_of(simple)
         if "--" in words:
             words = words[:words.index("--")]
