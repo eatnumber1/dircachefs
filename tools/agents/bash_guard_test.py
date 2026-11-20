@@ -525,6 +525,44 @@ class KillOwnerTest(unittest.TestCase):
                    environ={"DCFS_DISPATCHER_STATE": self.STATE})
         self.refused("kill 440")
 
+    SESSION = "968b38c9-f102-4f46-9875-6beafd8dff8e"
+    OTHER_SESSION = "11111111-2222-3333-4444-555555555555"
+
+    def as_interactive(self, session=SESSION):
+        """An interactive session sets no DCFS_DISPATCHER_STATE (Brooks,
+        2026-11-19): only its CLI's session id and a display name."""
+        write_proc(self.root, CALLER_HOOK, "python3", LANE, ppid=CALLER_CLI,
+                   sid=CALLER_CLI, environ={
+                       "CLAUDE_CODE_SESSION_ID": session,
+                       "DCFS_DISPATCHER": "claude-code Dircachefs Brooks"})
+
+    def test_an_interactive_coordinator_stops_its_own_run_in_another_lane(
+            self):
+        self.as_interactive()
+        write_proc(self.root, 460, "python3", MAIN + "/lanes/lane-16",
+                   ppid=FOREIGN_CLI, sid=460, environ={
+                       "CLAUDE_CODE_SESSION_ID": self.SESSION,
+                       "DCFS_DISPATCHER": "claude-code Dircachefs Brooks"})
+        self.allowed("kill 460")
+
+    def test_an_interactive_coordinator_is_refused_another_sessions_run(
+            self):
+        self.as_interactive()
+        # The same display name is not the same session.
+        write_proc(self.root, 461, "python3", MAIN + "/lanes/lane-64",
+                   ppid=FOREIGN_CLI, sid=461, environ={
+                       "CLAUDE_CODE_SESSION_ID": self.OTHER_SESSION,
+                       "DCFS_DISPATCHER": "claude-code Dircachefs Brooks"})
+        (refusal,) = self.refused("kill 461")
+        self.assertIn("lane-64", refusal.message)
+
+    def test_a_session_id_never_matches_a_state_file_run(self):
+        self.as_interactive()
+        write_proc(self.root, 462, "python3", MAIN + "/lanes/lane-64",
+                   ppid=FOREIGN_CLI, sid=462,
+                   environ={"DCFS_DISPATCHER_STATE": self.SESSION})
+        self.refused("kill 462")
+
     def test_a_pid_that_does_not_exist_is_allowed(self):
         self.allowed("kill 999999")
 

@@ -465,18 +465,27 @@ class Procs:
             pid == top or top in self.ancestors(pid))
 
     def launcher(self, pid):
-        """Returns the foreman session state file that started pid, which a
-        foreman session puts in DCFS_DISPATCHER_STATE of everything it
-        starts (foreman_session.Turn), or None when pid has none or its
-        environment cannot be read (F1108)."""
+        """Returns who started pid, or None when that is not recorded or
+        the environment cannot be read (F1108). A foreman session puts its
+        state file in DCFS_DISPATCHER_STATE of everything it starts
+        (foreman_session.Turn): ("state", file). An interactive session
+        sets only its CLI's CLAUDE_CODE_SESSION_ID, which its runs inherit
+        (Brooks, 2026-11-19): ("session", id). DCFS_DISPATCHER is a display
+        name that can collide, so it is never the key."""
         try:
             raw = self._read(pid, "environ", binary=True)
         except ProcUnreadable:
             return None
-        prefix = b"DCFS_DISPATCHER_STATE="
+        found = {}
         for entry in (raw or b"").split(b"\0"):
-            if entry.startswith(prefix) and len(entry) > len(prefix):
-                return entry[len(prefix):].decode("utf-8", "replace")
+            for kind, name in (("state", b"DCFS_DISPATCHER_STATE="),
+                               ("session", b"CLAUDE_CODE_SESSION_ID=")):
+                if entry.startswith(name) and len(entry) > len(name):
+                    found[kind] = entry[len(name):].decode("utf-8",
+                                                           "replace")
+        for kind in ("state", "session"):
+            if kind in found:
+                return (kind, found[kind])
         return None
 
     def same_launcher(self, pid):
