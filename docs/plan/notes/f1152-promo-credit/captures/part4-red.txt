@@ -1,0 +1,411 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:model_chain_test //tools/agents:foreman_test //tools/agents:api_route_test //tools/agents:quota_share_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+code: tests of the F1152 fixes, fixes reverted
+exit: 3
+date: 2026-11-20T08:06:50-08:00
+---
+Starting local Bazel server (9.2.0) and connecting to it...
+INFO: Invocation ID: a61be4f8-217d-454d-bcad-f4365438d768
+Computing main repo mapping: 
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+Loading: 
+Loading: 0 packages loaded
+Loading: 0 packages loaded
+    currently loading: tools/agents
+Analyzing: 4 targets (1 packages loaded)
+Analyzing: 4 targets (2 packages loaded)
+Analyzing: 4 targets (5 packages loaded, 6 targets configured)
+Analyzing: 4 targets (5 packages loaded, 6 targets configured)
+
+Analyzing: 4 targets (6 packages loaded, 10 targets configured)
+
+Analyzing: 4 targets (27 packages loaded, 16 targets configured)
+
+Analyzing: 4 targets (88 packages loaded, 19 targets configured)
+
+Analyzing: 4 targets (113 packages loaded, 785 targets configured)
+
+Analyzing: 4 targets (130 packages loaded, 1764 targets configured)
+
+Analyzing: 4 targets (151 packages loaded, 3035 targets configured)
+
+Analyzing: 4 targets (154 packages loaded, 5549 targets configured)
+
+Analyzing: 4 targets (169 packages loaded, 6015 targets configured)
+[1 / 1] no actions running
+Analyzing: 4 targets (169 packages loaded, 6084 targets configured)
+[25 / 28] checking cached actions
+INFO: Analyzed 4 targets (169 packages loaded, 6088 targets configured).
+[29 / 37] checking cached actions
+[168 / 304] [Prepa] Testing //tools/agents:quota_share_test
+[168 / 304] Testing //tools/agents:quota_share_test; 0s disk-cache, linux-sandbox ... (2 actions, 1 running)
+FAIL: //tools/agents:quota_share_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/quota_share_test/test.log)
+INFO: From Testing //tools/agents:quota_share_test:
+==================== Test output for //tools/agents:quota_share_test:
+..................F.............
+======================================================================
+FAIL: test_an_api_run_draws_no_weekly_pool (__main__.PoolOfTest.test_an_api_run_draws_no_weekly_pool)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/quota_share_test.runfiles/_main/tools/agents/quota_share_test.py", line 74, in test_an_api_run_draws_no_weekly_pool
+    self.assertIsNone(quota_share.pool_of(found))
+AssertionError: 'Claude week' is not None
+
+----------------------------------------------------------------------
+Ran 32 tests in 0.004s
+
+FAILED (failures=1)
+================================================================================
+[169 / 304] 1 / 4 tests, 1 failed; Testing //tools/agents:api_route_test; 1s disk-cache, linux-sandbox ... (2 actions running)
+FAIL: //tools/agents:api_route_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/api_route_test/test.log)
+INFO: From Testing //tools/agents:api_route_test:
+==================== Test output for //tools/agents:api_route_test:
+...........F.........................
+======================================================================
+FAIL: test_an_effort_with_no_model_is_not_the_route (__main__.ModelOfTest.test_an_effort_with_no_model_is_not_the_route)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/api_route_test.runfiles/_main/tools/agents/api_route_test.py", line 83, in test_an_effort_with_no_model_is_not_the_route
+    self.assertIsNone(api_route.model_of("api/#medium"))
+AssertionError: '' is not None
+
+----------------------------------------------------------------------
+Ran 37 tests in 1.160s
+
+FAILED (failures=1)
+================================================================================
+[170 / 304] 2 / 4 tests, 2 failed; Testing //tools/agents:model_chain_test; 1s disk-cache, linux-sandbox
+[185 / 304] 2 / 4 tests, 2 failed; Testing //tools/agents:model_chain_test; 3s disk-cache, linux-sandbox
+FAIL: //tools/agents:model_chain_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/model_chain_test/test.log)
+INFO: From Testing //tools/agents:model_chain_test:
+==================== Test output for //tools/agents:model_chain_test:
+usage: model_chain_test.py [-h] [--chains CHAINS] [--state STATE]
+                           [--dashboard-state DASHBOARD_STATE]
+                           {pick,exhausted,clear,show,foreman-args,catalogue,from-error}
+                           ...
+model_chain_test.py: error: unrecognized arguments: --no-such-flag
+..............................................................................................................................F...F.............................................................................................................
+======================================================================
+FAIL: test_foreman_args_review_of_api_entries_only_is_exhausted (__main__.ModelChainTest.test_foreman_args_review_of_api_entries_only_is_exhausted)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1189, in test_foreman_args_review_of_api_entries_only_is_exhausted
+    self.assertEqual((code, out), (3, ""))
+AssertionError: Tuples differ: (2, '') != (3, '')
+
+First differing element 0:
+2
+3
+
+- (2, '')
+?  ^
+
++ (3, '')
+?  ^
+
+
+======================================================================
+FAIL: test_foreman_args_review_skips_an_api_reviewer (__main__.ModelChainTest.test_foreman_args_review_skips_an_api_reviewer)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1174, in test_foreman_args_review_skips_an_api_reviewer
+    self.assertEqual(
+AssertionError: Tuples differ: (2, '') != (0, '--backend opencode\n--model pa/mid\n-[51 chars]h\n')
+
+First differing element 0:
+2
+0
+
+- (2, '')
++ (0,
++  '--backend opencode\n'
++  '--model pa/mid\n'
++  '--review-backend opencode\n'
++  '--review-model pa/big#high\n')
+
+----------------------------------------------------------------------
+Ran 240 tests in 1.999s
+
+FAILED (failures=2)
+================================================================================
+[304 / 305] 3 / 4 tests, 3 failed; Testing //tools/agents:foreman_test; 0s disk-cache, linux-sandbox
+[304 / 305] 3 / 4 tests, 3 failed; Testing //tools/agents:foreman_test; 11s disk-cache, linux-sandbox
+[304 / 305] 3 / 4 tests, 3 failed; Testing //tools/agents:foreman_test; 41s disk-cache, linux-sandbox
+[304 / 305] 3 / 4 tests, 3 failed; Testing //tools/agents:foreman_test; 101s disk-cache, linux-sandbox
+[304 / 305] 3 / 4 tests, 3 failed; Testing //tools/agents:foreman_test; 161s disk-cache, linux-sandbox
+[304 / 305] 3 / 4 tests, 3 failed; Testing //tools/agents:foreman_test; 221s disk-cache, linux-sandbox
+[304 / 305] 3 / 4 tests, 3 failed; Testing //tools/agents:foreman_test; 281s disk-cache, linux-sandbox
+[304 / 305] 3 / 4 tests, 3 failed; Testing //tools/agents:foreman_test; 322s disk-cache, linux-sandbox
+FAIL: //tools/agents:foreman_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/foreman_test/test.log)
+INFO: From Testing //tools/agents:foreman_test:
+==================== Test output for //tools/agents:foreman_test:
+...................foreman: claude refused a call: Bash {"command": "cat docs/rules/process/bazel-kvm.md | sed -n 1,40p; pgrep -af 'bazel' | cut -c1-160 | head"}
+...foreman: claude refused a call: Bash {}
+.......................................foreman: cannot audit
+...................foreman: claude output at exit: {"type": "system", "subtype": "background_tasks_changed", "tasks": []}
+...........foreman: login expired
+......foreman: cannot audit
+...............................foreman: this run's CLIs are not in the lane sandbox (--lane-sandbox off): the main checkout and the other lanes are writable to them; only F293's checks of main before and after the run and the CLIs' edit rules guard them
+foreman: wake orchestrator: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-175/.review/tmp/tmpdqnus8qk/.config/dcfs/wake-orchestrator.sh'
+.foreman: this run's CLIs are not in the lane sandbox (--lane-sandbox off): the main checkout and the other lanes are writable to them; only F293's checks of main before and after the run and the CLIs' edit rules guard them
+foreman: wake orchestrator: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-175/.review/tmp/tmpdqnus8qk/.config/dcfs/wake-orchestrator.sh'
+.foreman: this run's CLIs are not in the lane sandbox (--lane-sandbox off): the main checkout and the other lanes are writable to them; only F293's checks of main before and after the run and the CLIs' edit rules guard them
+foreman: wake orchestrator: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-175/.review/tmp/tmpdqnus8qk/.config/dcfs/wake-orchestrator.sh'
+.foreman: this run's CLIs are not in the lane sandbox (--lane-sandbox off): the main checkout and the other lanes are writable to them; only F293's checks of main before and after the run and the CLIs' edit rules guard them
+foreman: wake orchestrator: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-175/.review/tmp/tmpdqnus8qk/.config/dcfs/wake-orchestrator.sh'
+.foreman: this run's CLIs are not in the lane sandbox (--lane-sandbox off): the main checkout and the other lanes are writable to them; only F293's checks of main before and after the run and the CLIs' edit rules guard them
+foreman: wake orchestrator: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-175/.review/tmp/tmpdqnus8qk/.config/dcfs/wake-orchestrator.sh'
+.foreman: this run's CLIs are not in the lane sandbox (--lane-sandbox off): the main checkout and the other lanes are writable to them; only F293's checks of main before and after the run and the CLIs' edit rules guard them
+foreman: wake orchestrator: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-175/.review/tmp/tmpdqnus8qk/.config/dcfs/wake-orchestrator.sh'
+..foreman: this run's CLIs are not in the lane sandbox (--lane-sandbox off): the main checkout and the other lanes are writable to them; only F293's checks of main before and after the run and the CLIs' edit rules guard them
+foreman: wake orchestrator: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-175/.review/tmp/tmpdqnus8qk/.config/dcfs/wake-orchestrator.sh'
+.foreman: this run's CLIs are not in the lane sandbox (--lane-sandbox off): the main checkout and the other lanes are writable to them; only F293's checks of main before and after the run and the CLIs' edit rules guard them
+foreman: Claude weekly quota has 60% left, under --min-weekly-pct 90: the quota is too low for this job; not starting.
+foreman: deferred as dl-1795190947-57d35e: Claude weekly quota has 60% left, under --min-weekly-pct 90: the quota is too low for this job; not starting.
+foreman: wake orchestrator: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-175/.review/tmp/tmpdqnus8qk/.config/dcfs/wake-orchestrator.sh'
+..........................F............................................E.......................foreman: pool low:
+  3% left
+....................foreman: undecodable agy event: error: Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4h45m45s. (response may be truncated)
+foreman: availability: cannot write state file /.cache/dcfs/model_availability.json: [Errno 30] Read-only file system: '/.cache'
+.foreman: undecodable agy event: error: Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4h45m45s. (response may be truncated)
+........../home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 5731 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 5736 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.............foreman: undecodable agy event: AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429)","status":"RESOURCE_EXHAUSTED","error_code":429}
+foreman: availability: cannot write state file /.cache/dcfs/model_availability.json: [Errno 30] Read-only file system: '/.cache'
+......../home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6112 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6116 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6121 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6125 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6130 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6134 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6139 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6143 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+..../home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6239 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6249 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+........../home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6485 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6507 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6533 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+....../home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6656 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6664 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6670 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6676 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6682 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6688 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6694 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6700 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6707 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6712 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6716 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6720 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6724 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6728 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6732 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6736 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.../home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6798 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6806 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+./home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6825 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6829 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.............foreman: this run's CLIs are not in the lane sandbox (--lane-sandbox off): the main checkout and the other lanes are writable to them; only F293's checks of main before and after the run and the CLIs' edit rules guard them
+foreman: wake orchestrator: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-175/.review/tmp/tmpdqnus8qk/.config/dcfs/wake-orchestrator.sh'
+..../home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7195 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+......../home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7322 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7328 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+./home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7345 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7350 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+...........foreman: this run's CLIs are not in the lane sandbox (--lane-sandbox off): the main checkout and the other lanes are writable to them; only F293's checks of main before and after the run and the CLIs' edit rules guard them
+./home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7580 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7595 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+./home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7620 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7627 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7648 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7656 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7681 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7688 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+../home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7748 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7752 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7756 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7760 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7766 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7770 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7774 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7778 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7782 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.....................foreman: this run's CLIs are not in the lane sandbox (--lane-sandbox off): the main checkout and the other lanes are writable to them; only F293's checks of main before and after the run and the CLIs' edit rules guard them
+...../home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 8504 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+..........................................................................................................................................................................foreman: opencode session export: exit 1: Traceback (most recent call last):
+  File "/home/russ/Sources/dircachefs/lanes/lane-175/.review/tmp/tmphiz7zu4j/fake_opencode.py", line 41, in <module>
+    with open(os.environ["FAKE_OPENCODE_EXPORT_FILE"], "r",
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/nonexistent/export.json'
+........................................................................................................................usage: foreman_test.py [-h] [--db DB] [--provider {openrouter,deepseek}]
+                       [--json] [--free]
+foreman_test.py: error: unrecognized arguments: --bad-flag
+..
+======================================================================
+ERROR: test_the_api_backend_with_a_bare_model_is_a_usage_error (__main__.DecidingGuardTest.test_the_api_backend_with_a_bare_model_is_a_usage_error)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/7/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_test.runfiles/_main/tools/agents/foreman_test.py", line 11375, in test_the_api_backend_with_a_bare_model_is_a_usage_error
+    main_with_model(
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/7/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_test.runfiles/_main/tools/agents/foreman_test.py", line 216, in main_with_model
+    return foreman.main(argv, environ)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/7/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_test.runfiles/_main/tools/agents/foreman.py", line 5932, in main
+    refusal = deciding_refusal(args.backend, args.model, environ)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/7/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_test.runfiles/_main/tools/agents/foreman.py", line 437, in deciding_refusal
+    if same_reviewer(entry, resolved, model):
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/7/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_test.runfiles/_main/tools/agents/foreman.py", line 414, in same_reviewer
+    ("claude", name), ("api", api_route.API_PREFIX + name))
+                              ~~~~~~~~~~~~~~~~~~~~~^~~~~~
+TypeError: can only concatenate str (not "NoneType") to str
+
+======================================================================
+FAIL: test_the_api_backend_needs_an_api_model (__main__.ClaudeBackendTest.test_the_api_backend_needs_an_api_model)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/7/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_test.runfiles/_main/tools/agents/foreman_test.py", line 7568, in test_the_api_backend_needs_an_api_model
+    err = self._parse_error([
+          ^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/7/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_test.runfiles/_main/tools/agents/foreman_test.py", line 7556, in _parse_error
+    with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit):
+                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: SystemExit not raised
+
+----------------------------------------------------------------------
+Ran 666 tests in 320.504s
+
+FAILED (failures=1, errors=1)
+sys:1: ResourceWarning: unclosed file <_io.TextIOWrapper name=6 encoding='UTF-8'>
+================================================================================
+INFO: Found 4 test targets...
+INFO: Elapsed time: 364.307s, Critical Path: 322.30s
+INFO: 5 processes: 300 action cache hit, 1 internal, 8 linux-sandbox.
+INFO: Build completed, 4 tests FAILED, 5 total actions
+//tools/agents:api_route_test                                            FAILED in 1.7s
+  /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/api_route_test/test.log
+//tools/agents:foreman_test                                              FAILED in 322.0s
+  /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/foreman_test/test.log
+//tools/agents:model_chain_test                                          FAILED in 3.0s
+  /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/model_chain_test/test.log
+//tools/agents:quota_share_test                                          FAILED in 0.7s
+  /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/quota_share_test/test.log
+
+Executed 4 out of 4 tests: 4 fail locally.

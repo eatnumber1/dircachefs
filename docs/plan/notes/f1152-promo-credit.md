@@ -58,7 +58,9 @@ tranches that expire first, expired or not. If the Console listed an expired
 tranche beside a live one, the window recorded is the expired one's, and
 every reader refuses ("does not hold") until the Console stops listing it;
 the live tranche is unspendable meanwhile. Whether the Console lists expired
-tranches is not known.
+tranches is not known. The "beside a live one" case of
+`test_an_expired_tranche_is_not_counted` pins that loss, the live $1.00
+refused, until F1165 lands; its assertions stay as they are until then.
 
 ## Part 2: `api/MODEL#EFFORT`
 
@@ -103,7 +105,7 @@ prints `--backend api`, `--model api/M`, `--effort E`; `foreman.py` takes
 Tests: `api_route_test.ModelOfTest.test_an_effort_suffix_is_the_effort_not_part_of_the_model`;
 `model_chain_test.ModelChainTest.test_foreman_args_for_api_carries_the_effort`
 and `test_api_entry_with_an_unknown_effort_is_refused_with_the_line`;
-`foreman_test.ClaudeBackendTest.test_an_api_entrys_effort_reaches_the_cli_and_its_model_is_priced`
+`foreman_test.ClaudeBackendTest.test_an_api_entry_gives_the_cli_its_effort_and_model`
 (the CLI gets `--effort medium` and `--model claude-opus-5-5`, the
 forwarder answers 200) and
 `test_an_api_entrys_effort_and_a_different_effort_flag_refuse`;
@@ -121,12 +123,58 @@ Executed 1 out of 1 test: 1 test passes.
 `foreman-args ENTRY --review ROLE` whose pick is an `api/` reviewer
 printed `--review-backend api`, which foreman's `--review-backend` refuses
 (an API run's reviews do not run on the API, `foreman.run_foreman`); on
-main it printed `--review-backend opencode`, as wrong. It now refuses the
-pick by name (`model_chain_test.ModelChainTest.test_foreman_args_review_refuses_an_api_reviewer`,
-red on the code before it):
+main it printed `--review-backend opencode`, as wrong. Commit 7c7a0cc77
+made it refuse the pick by name, exit 2, which stopped a dispatch the chain
+drives:
 
 ```capture=docs/plan/notes/f1152-promo-credit/captures/part2-red-review-model_chain_test.txt
 AssertionError: Tuples differ: (0, '--backend opencode\n--model pa/mid\n-[54 chars]5\n') != (2, '')
+```
+
+The pick now passes over every `api/` entry of the reviewer chain before
+it reads availability and cost (`model_chain.review_skip`, given to
+`cmd_pick`), writes one stderr line naming the entries passed over, takes
+the next entry, and exits 3 when none is left (commit 5d7e394e9, tests
+db27d1e94). F1163 is to add an api review backend, which would end the
+skip. `model_chain_test.ModelChainTest.test_foreman_args_review_skips_an_api_reviewer`
+(the chain `api/claude-opus-5-5#medium`, `pa/big#high` prints
+`--review-backend opencode` and `--review-model pa/big#high`) and
+`test_foreman_args_review_of_api_entries_only_is_exhausted` replace the
+refusal's test; red on the code before:
+
+```capture=docs/plan/notes/f1152-promo-credit/captures/part4-red.txt
+AssertionError: Tuples differ: (2, '') != (0, '--backend opencode\n--model pa/mid\n-[51 chars]h\n')
+```
+
+```capture=docs/plan/notes/f1152-promo-credit/captures/part4-red.txt
+AssertionError: Tuples differ: (2, '') != (3, '')
+```
+
+Three more fixes of the API route, each test first, red in the same run:
+
+- `foreman.py --backend api` with a `--model` that is not
+  `api/MODEL[#EFFORT]` is a usage error (commit c569e7982, tests
+  9aa105606); `--deciding-review --model claude-opus-5-5` crashed in
+  `same_reviewer`:
+
+```capture=docs/plan/notes/f1152-promo-credit/captures/part4-red.txt
+TypeError: can only concatenate str (not "NoneType") to str
+```
+
+- `api_route.model_of('api/#medium')` is None, not `''` (commit
+  dc79e53dd, tests b150e4064):
+
+```capture=docs/plan/notes/f1152-promo-credit/captures/part4-red.txt
+AssertionError: '' is not None
+```
+
+- `quota_share.pool_of` counted an api run's ledger row (agent
+  `claude-cli`, the bare model, `requested=api/MODEL` in its notes) in the
+  Claude plan week; it now gives it no weekly pool (commit 2f030589f, tests
+  ec24b1675):
+
+```capture=docs/plan/notes/f1152-promo-credit/captures/part4-red.txt
+AssertionError: 'Claude week' is not None
 ```
 
 ## Part 3: the credit paced from its last reading
@@ -224,6 +272,19 @@ its first commit: that commit changes only tests, and each test whose source
 it changes must fail there. Part 1's tests pass on main's code, which is its
 finding, so the branch starts with part 2's red tests (4b51220d3), and the
 green pins (2cfe09fc3, bbb53e062, 0030c6cf6) come after part 2's fix.
+
+Commit 86e25e10f holds two tests under one subject, one red and one a pin.
+`model_chain_test.ModelChainTest.test_foreman_args_review_refuses_an_api_reviewer`
+was red, and `api_route_test.PurchasedBalanceTest.test_an_expired_tranche_is_not_counted`,
+whose assertions it tightened, passed on the code before it. The same run:
+
+```capture=docs/plan/notes/f1152-promo-credit/captures/part2-red-review-model_chain_test.txt
+FAIL: test_foreman_args_review_refuses_an_api_reviewer (__main__.ModelChainTest.test_foreman_args_review_refuses_an_api_reviewer)
+```
+
+```capture=docs/plan/notes/f1152-promo-credit/captures/part2-red-review-model_chain_test.txt
+//tools/agents:api_route_test                                            PASSED in 1.4s
+```
 
 ## Not done
 
