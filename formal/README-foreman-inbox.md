@@ -257,7 +257,7 @@ second listing are enough.
 | Property | Says | Checked by |
 |---|---|---|
 | `NoLoss` | a linked message is in the inbox, read, or a live drainer's | all |
-| `NoDuplicate` | no message is read twice | `MC_foreman_inbox.cfg`, `MC_foreman_inbox_stream.cfg` |
+| `NoDuplicate` | no message is read twice | `MC_foreman_inbox.cfg`, `MC_foreman_inbox_stream.cfg`, and the two `_nocrash` controls |
 | `DuplicatesMarked` | a message read again is told it may repeat | all |
 | `PerSenderFifo` | a sender's messages are read in its order | all |
 | `RealTimeOrder` | a message whose send returned before another's began is read first | all |
@@ -272,10 +272,15 @@ second listing are enough.
 | `DeferredIsWoken` | a batch admission refused (`Defer`: the messages stay queued, the drainer ends) is drained again once a Claude reading has come (`Reading`, then `WakeDeferred`); `NothingStranded` lets a deferred inbox stand | `MC_foreman_inbox.cfg`, `MC_foreman_inbox_crash_live.cfg`, `MC_foreman_inbox_view.cfg` |
 | `EveryMessageRead` | every linked message is read, if every process runs and, after a crash, a later call tries the lock; with `Timers` also while a turn never ends (a wakeup the CLI keeps) | `MC_foreman_inbox.cfg`, `MC_foreman_inbox_crash_live.cfg`, `MC_foreman_inbox_stream.cfg`, `MC_foreman_inbox_view.cfg`, `MC_foreman_inbox_stream_view.cfg` |
 
-In the table, "all" means every configuration with an `INVARIANT` line:
-`MC_foreman_inbox.cfg`, `MC_foreman_inbox_crash.cfg` and
-`MC_foreman_inbox_stream.cfg`. The configurations that name `VIEW LiveView`
-check properties only, no invariant.
+In the table, "all" means the three configurations `MC_foreman_inbox.cfg`,
+`MC_foreman_inbox_crash.cfg` and `MC_foreman_inbox_stream.cfg`. The others
+check less: the `_nocrash` controls
+(`MC_foreman_inbox_ackfirst_nocrash.cfg`,
+`MC_foreman_inbox_rename_nocrash.cfg`) the same list; the
+`MC_foreman_inbox_trace*.cfg` that list without `NoDuplicate`; the
+`MC_foreman_inbox_reach_*.cfg` only `TypeOK` and their witness. The
+configurations that name `VIEW LiveView` check properties only, no
+invariant.
 
 `got`, the sequence of what the coordinator read, is the total order per
 recipient; `OneTurnAtATime` keeps it one sequence.
@@ -305,22 +310,22 @@ From TLC, 2026-11-01:
   enabled steps and steps to states with the same view, and the two
   properties name only kept variables. It leaves out `prior`, `returned`,
   `named` and the order, the tag bit of each `got` entry and its repeats,
-  which no guard reads; every
-  step that changes one of them also changes a kept variable (`spc` or
-  `dpc`), so no fair step becomes a stutter. The rule for a new variable: it
-  stays out of the view only if no guard reads it, no property names it,
-  every step that changes it changes a kept variable, and no update of a
-  kept variable reads it; a variable that only an invariant reads may stay
-  out only where that invariant is not checked under the view. The safety
-  half, `MC_foreman_inbox_crash.cfg`, and the original known-bug
-  configurations have no view and check every invariant on every state,
-  because TLC checks an invariant on the first state of each view class.
+  which no guard reads; every step that changes one of them also changes a
+  kept variable (`spc` or `dpc`), so no fair step becomes a stutter. The
+  rule for a new variable: it stays out of the view only if no guard reads
+  it, no property names it, every step that changes it changes a kept
+  variable, and no update of a kept variable reads it; a variable that only
+  an invariant reads may stay out only where that invariant is not checked
+  under the view. The safety half, `MC_foreman_inbox_crash.cfg`, and the
+  original known-bug configurations have no view and check every invariant
+  on every state, because TLC checks an invariant on the first state of each
+  view class.
   Measured through Bazel, uncached, on 2026-11-20 (one file for each target
   in `docs/plan/notes/f1146-view/captures/`): the crash liveness half takes
   188,318 distinct states with the view against 883,438 without it, 96 s at
   4 workers, at a one-minute load of 6.7 before the run and 6.8 after,
-  against 736 s without the view, from F1123's capture on another date
-  (`docs/plan/notes/f1123-crash-split/captures/measure4.txt`). Each twin
+  against 736 s without the view, from a separate run about nine hours
+  earlier (`docs/plan/notes/f1123-crash-split/captures/measure4.txt`). Each twin
   ends in a violation of the same property as its original
   (`Temporal properties were violated`), with a counterexample of the same
   shape: a behavior that stutters for ever (`closeIdle`, `noKill`,
@@ -330,11 +335,11 @@ From TLC, 2026-11-01:
   passes, since that is the limitation; `MC_foreman_inbox_view.cfg` differs
   from it by the crash and `MC_foreman_inbox_crash_live.cfg` by `Redrive`.
   TLC stops at the first violation its liveness check finds, so three twins
-  ended with states still queued: `noReadingWake` (32 left), `noKill` (8,368
-  left, 2 workers) and `noRedrive` (725 left), as the "states left on queue"
-  line of each capture shows. `closeIdle_view` (16,201) and
-  `noStream_view` (9,635) searched the whole space, and their counts are
-  those of the full graph.
+  ended with states still queued: `noReadingWake_view` (32 left),
+  `noKill_view` (8,368 left, 2 workers) and `noRedrive_view` (725 left), as
+  the "states left on queue" line of each capture shows. `closeIdle_view`
+  (16,201) and `noStream_view` (9,635) searched the whole space, and their
+  counts are those of the full graph.
 
 - `MC_foreman_inbox_stream.cfg`: `Timers`, a turn that may hold a wakeup for
   ever (`Schedule`; `Wake` is not fair), no crash. The drainer lists the
