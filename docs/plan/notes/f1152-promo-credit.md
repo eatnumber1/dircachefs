@@ -326,11 +326,14 @@ FAIL: test_foreman_args_review_refuses_an_api_reviewer (__main__.ModelChainTest.
 The commit bodies quote these captures. A capture's header is the run's
 own, so its `code:` field names the hash the commit had when the run was
 made. Rewording commit messages changed those hashes but kept every tree.
-Every run was made on base abaf8c649; the branch was then rebased onto
-main 01bbff3cd, which changed every hash and tree. Hashes in this note
-name the rebased commits; the trees named here are the commits' trees on
-base abaf8c649. A capture header that names a branch commit says, in
-parentheses, the hash the commit had before the rebase.
+Every run before the rebase was made on base abaf8c649; the branch was
+then rebased onto main 01bbff3cd, which changed every hash and tree.
+Hashes in this note name the rebased commits; the trees named here are
+the commits' trees on base abaf8c649. The header of such a run, where it
+names a branch commit, says in parentheses the hash the commit had
+before the rebase. `rebase-checks.txt`, `rebase-test-first.txt` and
+`rebase-subjects.txt` were run at 2b9c00a90, the branch rebased onto
+01bbff3cd.
 
 | Capture | `code:` names | Branch commit, tree on abaf8c649 |
 |---|---|---|
