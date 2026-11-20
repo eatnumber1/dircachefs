@@ -20,6 +20,15 @@ import model_chain
 
 NOW = datetime.datetime(2026, 11, 4, 12, 0, 0, tzinfo=datetime.timezone.utc)
 RESETS = "2026-11-06T12:00:00Z"  # 48 hours after NOW.
+# F1152 (russ, 2026-11-20: "Spend promotional deliberately"): the
+# promotional API credit, granted 2026-11-07 and expiring 2026-12-10, read
+# at 70.0% on 2026-11-13 and 70.2% from that evening (the one deciding
+# review, $0.4066) until 2026-11-20T11:50:48Z. The local target is 99. A
+# point is $2.00 of the $200 grant.
+CREDIT = "Anthropic API credit"
+CREDIT_NOW = datetime.datetime(2026, 11, 20, 11, 50, 48,
+                               tzinfo=datetime.timezone.utc)
+CREDIT_EXPIRY = "2026-12-10T00:00:00Z"
 
 
 def setUpModule():
@@ -1503,17 +1512,6 @@ class ApiCreditTest(unittest.TestCase):
         self.assertEqual(self.run_main("ollama-cloud/kimi-k3")[0], 0)
 
 
-# F1152 (Erlang, 2026-11-20): the promotional API credit, granted
-# 2026-11-07 and expiring 2026-12-10, read at 70.0% on 2026-11-13 and
-# 70.2% from that evening (the one deciding review, $0.4066) until
-# 2026-11-20T11:50:48Z. Main set the local target to 99. A point is
-# $2.00 of the $200 grant.
-CREDIT = "Anthropic API credit"
-CREDIT_NOW = datetime.datetime(2026, 11, 20, 11, 50, 48,
-                               tzinfo=datetime.timezone.utc)
-CREDIT_EXPIRY = "2026-12-10T00:00:00Z"
-
-
 def credit_history(moved_at="2026-11-13T17:25:40Z"):
     """The credit's readings: 70.0% before `moved_at`, 70.2% from it to
     CREDIT_NOW, one reading an hour or so as the dashboard takes them."""
@@ -1630,43 +1628,46 @@ class CreditPaceTest(unittest.TestCase):
         self.assertIn("pace line of 34.6%", decision.reason)
         self.assertIn("share of its period gone", decision.reason)
 
+    @staticmethod
+    def check(root, points):
+        """`admission check` of an api/ job of `points` on the files under
+        `root`: its exit code and stderr."""
+        err = io.StringIO()
+        code = admission.main(
+            ["check", "--model", "api/claude-opus-5-5#medium",
+             "--priority", "3", "--cost-bound-points", str(points),
+             "--pools", os.path.join(root, "pools.toml"),
+             "--history", os.path.join(root, "history.json"),
+             "--chains", os.path.join(root, "chains.toml"),
+             "--api-ledger", os.path.join(root, "ledger.jsonl"),
+             "--availability", os.path.join(root, "marks.json"),
+             "--reservations", os.path.join(root, "reservations.json"),
+             "--now", "2026-11-20T11:50:48Z"],
+            io.StringIO(), err)
+        return code, err.getvalue()
+
     def test_check_admits_a_few_dollars_with_this_pools_numbers(self):
         # Through `check` (the production path): the chain file draws the
         # pool, as it will once Main adds an api/ entry.
         for form in self.FORMS:
-            with self.subTest(form=form), \
-                    tempfile.TemporaryDirectory() as root:
+            with (self.subTest(form=form),
+                  tempfile.TemporaryDirectory() as root):
                 key, value = next(iter(form.items()))
-                pools = os.path.join(root, "pools.toml")
-                with open(pools, "w", encoding="utf-8") as f:
+                with open(os.path.join(root, "pools.toml"), "w",
+                          encoding="utf-8") as f:
                     f.write('[[pool]]\nname = "%s"\nkind = "monthly"\n'
                             'target = 99\nmeter = "console_balance"\n'
                             '%s = %s\n' % (CREDIT, key, json.dumps(value)))
-                history = os.path.join(root, "history.json")
-                with open(history, "w", encoding="utf-8") as f:
+                with open(os.path.join(root, "history.json"), "w",
+                          encoding="utf-8") as f:
                     json.dump(credit_history(), f)
-                chains = os.path.join(root, "chains.toml")
-                with open(chains, "w", encoding="utf-8") as f:
+                with open(os.path.join(root, "chains.toml"), "w",
+                          encoding="utf-8") as f:
                     f.write('[dcfs-implementer]\n'
                             'models = ["api/claude-opus-5-5#medium"]\n')
 
-                def check(points):
-                    err = io.StringIO()
-                    code = admission.main(
-                        ["check", "--model", "api/claude-opus-5-5#medium",
-                         "--priority", "3", "--cost-bound-points",
-                         str(points), "--pools", pools, "--history",
-                         history, "--chains", chains,
-                         "--api-ledger", os.path.join(root, "ledger.jsonl"),
-                         "--availability", os.path.join(root, "marks.json"),
-                         "--reservations",
-                         os.path.join(root, "reservations.json"),
-                         "--now", "2026-11-20T11:50:48Z"],
-                        io.StringIO(), err)
-                    return code, err.getvalue()
-
-                self.assertEqual(check(2.0), (0, ""))
-                code, err = check(20.0)
+                self.assertEqual(self.check(root, 2.0), (0, ""))
+                code, err = self.check(root, 20.0)
                 self.assertEqual(code, 1)
                 self.assertIn("pace line of 77.6%", err)
 
