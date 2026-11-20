@@ -1,6 +1,6 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:admission_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-175
-code: 55b0f72f2 (run on its tree 84cafd44b staged, before the commit)
+code: aa21d4ff6 (run on its tree 84cafd44b staged, before the commit)
 exit: 0
 date: 2026-11-20T10:37:40-08:00
 ---

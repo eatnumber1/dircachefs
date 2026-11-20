@@ -1,6 +1,6 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools:repo_shape_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-175
-code: 27553ed01
+code: 03503da3c
 exit: 0
 date: 2026-11-20T10:39:25-08:00
 ---
