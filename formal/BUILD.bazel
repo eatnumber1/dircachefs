@@ -430,9 +430,9 @@ tlc_test(
 # Admission's waiting set, over the combined model's predicate.
 # Timeouts are hang guards sized from the captures in
 # docs/plan/notes/f1100-waiting-set/captures/ (the note's "The known
-# bugs"). The design cell took 7 min 42 s (admission_waiting_set_test.log)
-# and "long" fired once at load 24 on 8 CPUs, so "eternal"
-# (tlc_measured.tsv). "moderate": hopelessBlocks 2 min 7 s
+# bugs", which states the margin). tlc_measured.tsv lists the three cells
+# below: the design cell took 7 min 42 s (admission_waiting_set_test.log),
+# so "eternal"; "moderate": hopelessBlocks 2 min 7 s
 # (known_bug_admission_waiting_set_hopeless_blocks_test.log), dropHopeless
 # 1 min 5 s (known_bug_admission_waiting_set_drop_hopeless_test.log).
 tlc_test(
@@ -513,6 +513,7 @@ tlc_test(
 tlc_test(
     name = "known_bug_admission_waiting_set_hopeless_blocks_test",
     resources = "small",
+    workers = 1,
     size = "medium",
     timeout = "moderate",
     config = "known_bugs/admission_waiting_set_hopeless_blocks.cfg",
@@ -528,6 +529,7 @@ tlc_test(
 tlc_test(
     name = "known_bug_admission_waiting_set_drop_hopeless_test",
     resources = "small",
+    workers = 1,
     size = "medium",
     timeout = "moderate",
     config = "known_bugs/admission_waiting_set_drop_hopeless.cfg",
