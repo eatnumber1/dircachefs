@@ -1102,7 +1102,7 @@ class ChainLauncherTest(unittest.TestCase):
                          ["daily limit: neurons"])
 
     def test_a_deferred_unit_keeps_its_step_and_parent(self):
-        # F1001: a row-scoped outage claim ranks the record by its step and
+        # A row-scoped outage claim ranks the record by its step and
         # --parent (admission_policy.run_work_claims); the argv's
         # positional step is found there only by foreman's own parser.
         record = self.held(None)
