@@ -79,7 +79,9 @@ PlainRenameOnly == {"none"}
 (* rest of the specification reads of such a state (what RecoverDirty      *)
 (* makes of it, and its dirty and clean flags), so merging them loses no   *)
 (* behavior; it cuts the state space severalfold. Not used with liveness   *)
-(* checking (TLC does not support a VIEW there).                           *)
+(* checking: a view can hide or invent a cycle unless it is a congruence   *)
+(* for the specification and the properties (Specifying Systems, 14.3.3;   *)
+(* MCforemanInbox.tla, LiveView, argues it for one).                       *)
 (***************************************************************************)
 CrashImageD(s) ==
     IF s.dirty THEN [RecoverD(s) EXCEPT !.dirty = TRUE, !.epoch = s.epoch]
