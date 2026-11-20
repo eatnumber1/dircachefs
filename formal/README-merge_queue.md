@@ -42,12 +42,12 @@ outside the queue) and `Bug`.
 The variables: `main` (main's history: the landed branches in order and the
 outside commits), `queue` (the waiting and testing branches, in order; the
 batch is its head), `st` (each branch: `new`, `waiting`, `testing`, `landed`,
-`ejected`), `limit` (the size of the next batch, halved by a split), `cur`
-(the test in flight: its batch and the main it was based on) and `runs` (the
-runs not yet applied, each with its batch, its base and its state). The
-ghosts `passed`, `untested` and `stale` are the history the safety
-properties read; `batchLand`, `retestLand`, `splitLand` and `dropped` feed the
-witnesses.
+`ejected`), `limit` (the size of the next batch, halved by a split),
+`restarts` (how often the runner was killed, at most one), `cur` (the test in
+flight: its batch and the main it was based on) and `runs` (the runs not yet
+applied, each with its batch, its base and its state). The ghosts `passed`,
+`untested` and `stale` are the history the safety properties read;
+`batchLand`, `retestLand`, `splitLand` and `dropped` feed the witnesses.
 
 A run is named by its batch and its base. After a `Restart` of the runner,
 the old run and the new test of the same batch on the same main share that
@@ -67,7 +67,7 @@ runner must not assume one `bazel` process at a time.
 | `Apply(r)`, main moved | as `Invalidate` |
 | `Invalidate` | the runner's fetch sees main is no longer the base: it stops waiting for the run and starts the batch again on the new main |
 | `Move` | a commit that reaches main outside the queue |
-| `Restart` | the runner is killed and starts again: it forgets the test in flight and reads the queue; a run it left goes on |
+| `Restart` | the runner is killed and starts again: it forgets the test in flight and the split level (the next batch is of full size) and reads the queue; a run it left goes on |
 
 The review verdicts are recorded per tree, so a branch rebased into a batch
 carries its verdicts as the regate does today
@@ -99,9 +99,10 @@ Each property is a definition in `formal/merge_queue.tla`, checked by
   step; `Move` is bounded by `MaxMoves` and not fair): every good branch
   lands, even with bad branches queued and main moving, and every bad branch
   is ejected. Liveness assumes main stops moving for the length of one
-presubmit: with `MaxMoves` finite every test eventually runs undisturbed, but
-if main moved once per presubmit every test would be dropped and nothing
-would land (no row yet).
+  presubmit and that the runner is not killed during every test: with
+  `MaxMoves` and the one restart finite every test eventually runs
+  undisturbed, but if main moved once per presubmit every test would be
+  dropped and nothing would land (no row yet).
 
 ## Configurations
 
@@ -118,7 +119,7 @@ would land (no row yet).
 | `stale_pass` | a result is matched to the test in flight by its batch alone, so the pass of a run on the main before a move lands the retest of that batch | `NoStaleApply` |
 | `eject_batch` | a failing batch goes back to its authors whole, with no split | `GoodLands` |
 | `no_split` | a failing batch is tested again whole | `BadEjected` |
-| `half_lands_whole` | after a split, the pass of the head half lands the whole batch from before the split | `BadNeverLands` |
+| `half_lands_whole` | after a split, the pass of the head half lands the head `BatchSize` of the queue, the bad branch among them | `BadNeverLands` |
 
 Three witnesses (`MC_merge_queue_reach_*.cfg`) are expected violated: a batch
 of two or more lands, a batch lands after a move of main dropped a test, and a

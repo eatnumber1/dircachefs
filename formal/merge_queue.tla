@@ -1,67 +1,15 @@
 \* SPDX-License-Identifier: MIT
 ------------------------------ MODULE merge_queue ------------------------------
 (***************************************************************************)
-(* A merge queue that tests queued branches together (F1080; the design,  *)
-(* its mapping to tools/agents/land.py and what is left out are in         *)
-(* formal/README-merge_queue.md). It is written before the code.           *)
+(* A merge queue that tests queued branches together (F1080). The design,  *)
+(* the properties, the known bugs, how each action maps to                 *)
+(* tools/agents/land.py and what the model leaves out are in               *)
+(* formal/README-merge_queue.md. It is written before the code.            *)
 (*                                                                         *)
-(* Today a land runs its presubmit outside the lock and regates under it   *)
-(* when main moved, so main moving forces a rebase and a rerun per branch. *)
-(* In the queue, branches                                                  *)
-(* that passed review wait in order. The queue tests a BATCH, the head k   *)
-(* branches merged onto the current main as one tree, and when it passes  *)
-(* it lands the whole batch by fast-forwarding main to exactly the tested  *)
-(* tree: no rebase after the test. A failing batch of more than one is     *)
-(* split (the head half is tested next); a failing batch of one is the     *)
-(* failing branch, which goes back to its author (ejected). Anyone else    *)
-(* moving main (Move: russ's own commits, a direct merge_lane run) leaves  *)
-(* the test in flight on a main that is gone: its tree is no longer main's *)
-(* child, and the batch is tested again on the new main (Invalidate, or    *)
-(* Apply when the result comes first), never landed.                       *)
-(*                                                                         *)
-(* A test is a run (StartTest) of the tree base \o batch; its run goes on  *)
-(* when the queue stops waiting for it (a bazel test is not killed), and   *)
-(* its result arrives later (Finish) and is applied or dropped (Apply). A  *)
-(* run is named by its batch and its base, so two runs of one batch on one *)
-(* base are one record: after a Restart the old run answers the new test   *)
-(* of the same batch on the same main, which is safe (same tree). Runs     *)
-(* may overlap in time: a dropped run goes on beside a new test.           *)
-(* A tree passes when it holds no bad branch (Bad): a bad branch fails     *)
-(* every test it is part of, and nothing else fails.                       *)
-(*                                                                         *)
-(* The actions stand for the queue runner to be built in land.py          *)
-(* (formal/README-merge_queue.md, "From the model to land.py"): Enqueue = *)
-(* a branch whose review passed joins the queue; StartTest = the runner    *)
-(* merges the head batch onto main's tip in a scratch checkout and starts  *)
-(* the presubmit on it; Finish = the presubmit's exit status; Apply = the  *)
-(* runner reads it: on a pass `git merge --ff-only` to the tested commit,  *)
-(* on a failure the split or the ejection; Invalidate = the runner's fetch *)
-(* sees main moved and stops waiting for the run; Move = a commit that     *)
-(* reaches main outside the queue.                                         *)
-(*                                                                         *)
-(* LandsTested: the queue only moves main to a tree that passed a test, by *)
-(* fast-forward from exactly the main it was tested on (a Move is not the  *)
-(* queue's). BadNeverLands:                                                *)
-(* no bad branch is on main. NoStaleApply: no test result is applied to a *)
-(* main other than the one it was tested on. GoodLands, BadEjected: under *)
-(* weak fairness of the queue's steps (Move is bounded and not fair) every *)
-(* good branch lands and every bad one is ejected.                         *)
-(*                                                                         *)
-(* Bug says which code is not there (each fails one property; the cfgs of  *)
-(* known_bugs/merge_queue_*.cfg, control MC_merge_queue.cfg):              *)
-(*   "noRetest":   the queue does not notice main moved; a pass of a test  *)
-(*                 on the old main lands by rebasing the batch onto the    *)
-(*                 new one, a rebase after the test with no regate         *)
-(*                 (LandsTested);                                          *)
-(*   "stalePass":  a result is matched to the test in flight by its batch  *)
-(*                 alone, so the pass of a run on an older main lands the  *)
-(*                 retest of that batch on the new main (NoStaleApply);    *)
-(*   "ejectBatch": a failing batch goes back to its authors whole, with no *)
-(*                 split (GoodLands);                                      *)
-(*   "noSplit":    a failing batch is tested again whole, so a bad branch  *)
-(*                 in a batch of two or more is never found (BadEjected);  *)
-(*   "halfLandsWhole": after a split, the pass of the head half lands the  *)
-(*                 whole batch from before the split (BadNeverLands).      *)
+(* A batch (the head k queued branches merged onto main as one tree) is    *)
+(* tested and, on a pass, landed by fast-forwarding main to the tested     *)
+(* tree; a failing batch is split; a move of main under a test sends the   *)
+(* batch to be tested again. Bug names the code that is not there.         *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, FiniteSets
 
@@ -283,8 +231,9 @@ Apply(r) ==
          ELSE /\ UNCHANGED <<main, moves, st, queue, limit, cur>>
               /\ UNCHANGED Ghosts
 
-\* The runner is killed and starts again: the test in flight is forgotten and
-\* its batch waits again; the runs stay (a bazel test is not killed). The
+\* The runner is killed and starts again: the test in flight and the split
+\* level are forgotten (the next batch is of full size) and its batch waits
+\* again; the runs stay (a bazel test is not killed). The
 \* restarted runner may test the same batch on the same main, whose run is
 \* then the old one: the same tree, so the same result, and a set holds one
 \* record for two identical runs (Matches takes the old result for the new
@@ -297,7 +246,8 @@ Restart ==
     /\ restarts' = restarts + 1
     /\ cur' = NoTest
     /\ Requeue
-    /\ UNCHANGED <<main, moves, queue, limit, runs, passed, untested, stale,
+    /\ limit' = BatchSize
+    /\ UNCHANGED <<main, moves, queue, runs, passed, untested, stale,
                    batchLand, retestLand, splitLand, dropped>>
 
 Next ==

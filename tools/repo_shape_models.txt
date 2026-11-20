@@ -92,7 +92,7 @@ gap: land_queue | land.py has the smaller design, a host-wide flock held from st
 # reviewed branches on main as one tree and fast-forwards main to it.
 # merge_queue.tla models it (formal/README-merge_queue.md); no code yet.
 merge_queue | tools/agents/land.py | formal/merge_queue.tla | -
-gap: merge_queue | the queue is not built yet (F1080): land.py still tests each branch alone under the land lock; when it is built it emits no events a *Trace.tla replays until a trace slice adds them
+gap: merge_queue | the queue is not built yet (F1080): land.py still runs a presubmit per branch outside the lock and regates under it when main moved; when it is built it emits no events a *Trace.tla replays until a trace slice adds them
 
 # gate_queue.py: the order in which bazel_gate.py's claims reach admission
 # (the ticket queue and lands-waiting). formal/gate_order.tla models it; the

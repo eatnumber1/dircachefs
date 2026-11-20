@@ -7,7 +7,9 @@ EXTENDS merge_queue
 (* two good and a bad to split on); four with two bad and batches of four  *)
 (* (a split that meets a second bad branch in the other half); one move of *)
 (* main outside the queue (the retest witness needs one; a second leaves   *)
-(* two stale runs beside the current and is not checked).                  *)
+(* two stale runs beside the current and is not checked); one restart of   *)
+(* the runner (unbounded, a runner that never finishes a test breaks       *)
+(* liveness: TLC finds the loop).                                          *)
 (***************************************************************************)
 ThreeBranches == {"a", "b", "c"}
 FourBranches == {"a", "b", "c", "d"}
