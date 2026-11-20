@@ -271,8 +271,11 @@ class PaceTest(unittest.TestCase):
         self.assertTrue(self.admit(60.0, pool=pool, hours_left=12).admitted)
 
     def test_a_purchased_credit_is_not_paced(self):
-        # docs/rules/process/non-perishable-credits.md: the API credit is
-        # bought, not perishable; its ceiling still binds.
+        # F1152: the API credit is a promotional grant, paced from its last
+        # reading to its target by its expiry (CreditPaceTest), not by the
+        # line from the window's start (47.5 here); its ceiling still binds.
+        # The name, from before F1152, calls the grant purchased; it is kept
+        # so that the case is not deleted (tools/weakens.cc).
         pool = {"name": "Anthropic API credit", "kind": "monthly",
                 "target": 95, "providers": ["api"]}
         self.assertTrue(self.admit(50.0, pool=pool,
@@ -1500,6 +1503,174 @@ class ApiCreditTest(unittest.TestCase):
             f.write("a reply was lost\n")
 
         self.assertEqual(self.run_main("ollama-cloud/kimi-k3")[0], 0)
+
+
+# F1152 (Erlang, 2026-11-20): the promotional API credit, granted
+# 2026-11-07 and expiring 2026-12-10, read at 70.0% on 2026-11-13 and
+# 70.2% from that evening (the one deciding review, $0.4066) until
+# 2026-11-20T11:50:48Z. Main set the local target to 99. A point is
+# $2.00 of the $200 grant.
+CREDIT = "Anthropic API credit"
+CREDIT_NOW = datetime.datetime(2026, 11, 20, 11, 50, 48,
+                               tzinfo=datetime.timezone.utc)
+CREDIT_EXPIRY = "2026-12-10T00:00:00Z"
+
+
+def credit_history(moved_at="2026-11-13T17:25:40Z"):
+    """The credit's readings: 70.0% before `moved_at`, 70.2% from it to
+    CREDIT_NOW, one reading an hour or so as the dashboard takes them."""
+    rows = [{"pool": CREDIT, "when": "2026-11-13T12:38:38Z",
+             "used_pct": 70.0, "resets": CREDIT_EXPIRY}]
+    when = admission.parse_time(moved_at)
+    while when <= CREDIT_NOW:
+        rows.append({"pool": CREDIT,
+                     "when": when.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                     "used_pct": 70.2, "resets": CREDIT_EXPIRY})
+        when += datetime.timedelta(minutes=67)
+    rows.append({"pool": CREDIT, "when": "2026-11-20T11:50:48Z",
+                 "used_pct": 70.2, "resets": CREDIT_EXPIRY})
+    return rows
+
+
+class CreditPaceTest(unittest.TestCase):
+    """F1152 (russ, 2026-11-20: "Spend promotional deliberately"): the
+    API credit's remainder is paced from the reading at which its meter
+    last moved to its target by its expiry, not from the window's start,
+    whether the pool is reached by `providers` or by `routes`. A job of a
+    few dollars is admitted; one far above the share the time since that
+    reading has earned is refused (formal/admission_grant_pace.tla)."""
+
+    FORMS = ({"providers": ["api"]}, {"routes": ["api/"]})
+
+    def admit(self, points, form, history=None, **job):
+        pool = dict({"name": CREDIT, "kind": "monthly", "target": 99,
+                     "meter": "console_balance"}, **form)
+        return admission.admit(
+            pool, history or credit_history(),
+            dict({"priority": 3, "cost_bound_points": points}, **job),
+            [], [], CREDIT_NOW)
+
+    def test_a_job_of_a_few_dollars_is_admitted(self):
+        # A week at 70.2% has earned 28.8 x 162.4 / 630.6 = 7.4 points:
+        # the line is 77.6, and a $4.00 job is 2 points.
+        for form in self.FORMS:
+            with self.subTest(form=form):
+                decision = self.admit(2.0, form)
+                self.assertTrue(decision.admitted, decision.reason)
+
+    def test_a_job_far_above_its_share_is_refused(self):
+        # $40.00 is 20 points: 90.2 is under the target of 99, but ahead
+        # of the line.
+        for form in self.FORMS:
+            with self.subTest(form=form):
+                decision = self.admit(20.0, form)
+                self.assertFalse(decision.admitted)
+                self.assertIn("Anthropic API credit", decision.reason)
+                self.assertIn("pace line of 77.6%", decision.reason)
+                self.assertIn("2026-11-13T17:25:40Z", decision.reason)
+
+    def test_points_held_for_other_jobs_are_counted(self):
+        for form in self.FORMS:
+            with self.subTest(form=form):
+                decision = self.admit(
+                    2.0, form, reserved_points={CREDIT: 6.0})
+                self.assertFalse(decision.admitted)
+                self.assertIn("6.00 reserved", decision.reason)
+
+    def test_a_day_after_the_meter_moved_the_days_share_is_earned(self):
+        # 28.8 x 24 / 492.2 = 1.40 points: $2.00 fits, $4.00 waits.
+        history = credit_history(moved_at="2026-11-19T11:50:48Z")
+        for form in self.FORMS:
+            with self.subTest(form=form):
+                self.assertTrue(self.admit(1.0, form, history).admitted)
+                decision = self.admit(2.0, form, history)
+                self.assertFalse(decision.admitted)
+                self.assertIn("pace line of 71.6%", decision.reason)
+
+    def test_a_deciding_review_of_class_1_is_not_paced(self):
+        # As pace_refusal: a deciding review gates a landing.
+        history = credit_history(moved_at="2026-11-20T11:50:48Z")
+        for form in self.FORMS:
+            with self.subTest(form=form):
+                self.assertTrue(self.admit(
+                    2.0, form, history, deciding=True).admitted)
+                self.assertFalse(self.admit(
+                    2.0, form, history, deciding=True, **{"class": 2}
+                ).admitted)
+
+    def test_a_pool_no_chain_entry_draws_is_not_paced(self):
+        # As pace_refusal (russ, 2026-11-15, Main 463); the ceiling binds.
+        for form in self.FORMS:
+            with self.subTest(form=form):
+                pool = dict({"name": CREDIT, "kind": "monthly",
+                             "target": 99, "chained": False}, **form)
+                decision = admission.admit(
+                    pool, credit_history(),
+                    {"priority": 3, "cost_bound_points": 20.0}, [], [],
+                    CREDIT_NOW)
+                self.assertTrue(decision.admitted, decision.reason)
+
+    def test_the_pace_switch_of_the_week_pools_does_not_unpace_it(self):
+        # pace_week_pools is the week pools' switch (F971, F985); the
+        # credit is paced either way.
+        with mock.patch.object(admission, "SETTINGS", PACING_OFF):
+            for form in self.FORMS:
+                with self.subTest(form=form):
+                    self.assertFalse(self.admit(20.0, form).admitted)
+
+    def test_no_other_pools_line_moves(self):
+        # The same readings on a monthly pool that is not the credit: its
+        # line is still the target by the share of its 30 days gone,
+        # 99 x (1 - 468.1 / 720) = 34.6.
+        pool = {"name": "Ollama Pro month", "kind": "monthly", "target": 99,
+                "providers": ["ollama-cloud"]}
+        history = [dict(row, pool=pool["name"]) for row in credit_history()]
+        decision = admission.admit(
+            pool, history, {"priority": 3, "cost_bound_points": 2.0}, [],
+            [], CREDIT_NOW)
+        self.assertFalse(decision.admitted)
+        self.assertIn("pace line of 34.6%", decision.reason)
+        self.assertIn("share of its period gone", decision.reason)
+
+    def test_check_admits_a_few_dollars_with_this_pools_numbers(self):
+        # Through `check` (the production path): the chain file draws the
+        # pool, as it will once Main adds an api/ entry.
+        for form in self.FORMS:
+            with self.subTest(form=form), \
+                    tempfile.TemporaryDirectory() as root:
+                key, value = next(iter(form.items()))
+                pools = os.path.join(root, "pools.toml")
+                with open(pools, "w", encoding="utf-8") as f:
+                    f.write('[[pool]]\nname = "%s"\nkind = "monthly"\n'
+                            'target = 99\nmeter = "console_balance"\n'
+                            '%s = %s\n' % (CREDIT, key, json.dumps(value)))
+                history = os.path.join(root, "history.json")
+                with open(history, "w", encoding="utf-8") as f:
+                    json.dump(credit_history(), f)
+                chains = os.path.join(root, "chains.toml")
+                with open(chains, "w", encoding="utf-8") as f:
+                    f.write('[dcfs-implementer]\n'
+                            'models = ["api/claude-opus-5-5#medium"]\n')
+
+                def check(points):
+                    err = io.StringIO()
+                    code = admission.main(
+                        ["check", "--model", "api/claude-opus-5-5#medium",
+                         "--priority", "3", "--cost-bound-points",
+                         str(points), "--pools", pools, "--history",
+                         history, "--chains", chains,
+                         "--api-ledger", os.path.join(root, "ledger.jsonl"),
+                         "--availability", os.path.join(root, "marks.json"),
+                         "--reservations",
+                         os.path.join(root, "reservations.json"),
+                         "--now", "2026-11-20T11:50:48Z"],
+                        io.StringIO(), err)
+                    return code, err.getvalue()
+
+                self.assertEqual(check(2.0), (0, ""))
+                code, err = check(20.0)
+                self.assertEqual(code, 1)
+                self.assertIn("pace line of 77.6%", err)
 
 
 class PickViewTest(unittest.TestCase):
