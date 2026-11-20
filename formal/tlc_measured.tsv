@@ -5,6 +5,7 @@
 # above its seconds. The seconds are figures relayed to Main, not measured in
 # this repository: no capture is committed (F1143 asks for an uncached re-run
 # on a quiet host).
+# Run count: 1 uncached run, relayed (no capture).
 # FORMAT (tab-separated):
 # target	distinct_states	seconds	workers	source
-known_bug_foreman_inbox_closeIdle_test	51239	53.4	1	a figure relayed to Main on 2026-11-19, uncached on main 6e3d6ce64; no capture is committed
+known_bug_foreman_inbox_closeIdle_test	51239	53.4	1	1 uncached run on main 6e3d6ce64, relayed to Main on 2026-11-19; no capture is committed

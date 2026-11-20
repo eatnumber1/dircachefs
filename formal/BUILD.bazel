@@ -5385,9 +5385,10 @@ tlc_test(
 tlc_test(
     name = "known_bug_foreman_inbox_closeIdle_test",
     # 51,239 distinct states, 53.4 s (relayed, formal/tlc_measured.tsv, no
-    # capture committed): the timeout is a hang guard, at least moderate
-    # (300 s), and one worker is named, the count the target is sized at
-    # (F1143).
+    # capture committed: the 300 s floor rests on an unmeasured relay, not
+    # a measurement in this repository): the timeout is a hang guard, at
+    # least moderate (300 s), and one worker is named, the count the target
+    # is sized at (F1143).
     resources = "small",
     workers = 1,
     size = "medium",
