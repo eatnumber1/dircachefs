@@ -11,16 +11,11 @@ EXTENDS foreman_inbox
 TwoSenders == [s \in {"a", "b"} |-> IF s = "a" THEN 2 ELSE 1]
 
 (***************************************************************************)
-(* The view of the liveness checks (F1146). TLC has one graph node for    *)
-(* each value of the VIEW (Specifying Systems, 14.3.3). LiveView drops    *)
-(* `prior`, `returned` and `named`, ghosts, and the order, tags and       *)
-(* repeats of `got`: it keeps ReadMsgs. They are read only to update      *)
-(* dropped variables, by TypeOK and by the order and duplicate            *)
-(* invariants, and by no guard; every step that changes one changes a     *)
-(* kept variable (spc or dpc). So the view is a congruence for Next and   *)
-(* FairSpec, and the two properties name only kept variables. The         *)
-(* argument, the rule for a new variable and the checks are in            *)
-(* formal/README-foreman-inbox.md.                                        *)
+(* The view of the liveness checks (F1146): one TLC node for each value of *)
+(* it. It drops `prior`, `returned`, `named` and the order, tags and       *)
+(* repeats of `got`, and keeps ReadMsgs. The rule for a new variable, and  *)
+(* why the view is a congruence for Next and FairSpec, are in              *)
+(* formal/README-foreman-inbox.md.                                         *)
 (***************************************************************************)
 LiveView == <<inbox, mark, ReadMsgs, counter, seqHold, spc, sidx, spick,
               dpc, batch, tags, ai, live, closed, timer, orphans, stray,
