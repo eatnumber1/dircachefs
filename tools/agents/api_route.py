@@ -5,10 +5,11 @@ the model-routes effort).
 
 `--model api/MODEL[#EFFORT]` runs the claude backend on MODEL, a model that
 api_prices.py prices, at the CLI's effort EFFORT (the form of a chain entry,
-as max/MODEL#EFFORT; F1152). It differs from a subscription run in three ways, all
-here: the CLI's environment names the forwarder, so its requests are priced
-and charged to the credit ledger (api_credit.py); the forwarder lives for the
-run (start, stop); and the run's cost is what the ledger says the run spent.
+as max/MODEL#EFFORT; F1152). It differs from a subscription run in three
+ways, all here: the CLI's environment names the forwarder, so its requests
+are priced and charged to the credit ledger (api_credit.py); the forwarder
+lives for the run (start, stop); and the run's cost is what the ledger says
+the run spent.
 
 The forwarder's token is spendable by any local user who has it, so it is in
 neither argv nor an environment variable: a sandbox passes a variable by

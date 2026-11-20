@@ -5765,8 +5765,8 @@ Commands:
   chain is exhausted, nothing on stdout; 2: an unknown or empty role, a role
   with no chain, an unreadable chain or state file). An entry that is not
   `provider/model[#variant]`, an `agy` entry with a variant, a `max` or
-  `api` entry with an unknown effort or a reserved name in another case exits 2 with
-  `foreman-args: 'ENTRY' why` on stderr and prints nothing.
+  `api` entry with an unknown effort or a reserved name in another case
+  exits 2 with `foreman-args: 'ENTRY' why` on stderr and prints nothing.
 - `exhausted TARGET --until WHEN --reason TEXT`: TARGET is a provider name or
   `provider/model[#variant]`. WHEN is an ISO 8601 time (UTC if no offset),
   `next-utc-midnight`, `+N` with `m`, `h` or `d`, or `cleared` (until
