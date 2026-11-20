@@ -1,38 +1,50 @@
-command: python3 -I tools/agents/bazel_gate.py bazel run //tools:test_first_tool -- --first=2abf66e04 --last=HEAD
+command: python3 -I tools/agents/bazel_gate.py bazel run //tools:test_first_tool -- --first=06d7c54f4 --last=HEAD
 cwd: /home/russ/Sources/dircachefs/lanes/lane-176
-code: b9c95e058241f796d2d0a5da21c9a0519d701482
+code: a44bedc65f142bd43be044704c3a56132a0773f2
 exit: 0
-date: 2026-11-20T08:28:00-08:00
+date: 2026-11-20T08:44:15-08:00
 ---
-INFO: Invocation ID: 67248786-bd58-4255-9209-883431e5b154
+INFO: Invocation ID: 3828bd8e-80d2-4f4a-b011-f89b37a1b2a7
 Computing main repo mapping: 
 Loading: 
 Loading: 0 packages loaded
 Analyzing: target //tools:test_first_tool (0 packages loaded, 0 targets configured)
 Analyzing: target //tools:test_first_tool (0 packages loaded, 0 targets configured)
 
-INFO: Analyzed target //tools:test_first_tool (0 packages loaded, 0 targets configured).
+Analyzing: target //tools:test_first_tool (71 packages loaded, 468 targets configured)
+
+Analyzing: target //tools:test_first_tool (137 packages loaded, 522 targets configured)
+
+Analyzing: target //tools:test_first_tool (224 packages loaded, 610 targets configured)
+
+Analyzing: target //tools:test_first_tool (315 packages loaded, 628 targets configured)
+
+Analyzing: target //tools:test_first_tool (319 packages loaded, 629 targets configured)
+
+INFO: Analyzed target //tools:test_first_tool (319 packages loaded, 631 targets configured).
+[20 / 168] checking cached actions
 INFO: Found 1 target...
 Target //tools:test_first_tool up-to-date:
   bazel-bin/tools/test_first_tool
-INFO: Elapsed time: 0.901s, Critical Path: 0.01s
-INFO: 1 process: 299 action cache hit, 1 internal.
+INFO: Elapsed time: 16.597s, Critical Path: 0.16s
+INFO: 1 process: 302 action cache hit, 1 internal.
 INFO: Build completed successfully, 1 total action
 test-first: ACCEPTED
-slice: 2abf66e04039..b9c95e058241
+slice: 06d7c54f4bcb..a44bedc65f14
 targets: //tools/agents:cost_model_test, //tools/agents:dashboard_lanes_test, //tools/agents:dashboard_test, //tools/agents:direct_invocation_test, //tools/agents:harness_report_test, //tools/agents:pool_draws_test, //tools/agents:premerge_set_test, //tools/agents:quota_share_test, //tools:gpl_link_test, //tools:style_checks_test
-at first (2abf66e04039): tests failed
+at first (06d7c54f4bcb): tests failed
   failing: __main__.PaidTest.test_the_report_columns_name_only_current_weekly_pools
   failing: __main__.PoolOfTest.test_argon_draws_its_own_week_until_agy_billed_it_as_gemini
-  failing: __main__.DrawsTest.test_an_argon_run_draws_the_pool_of_its_start
+  failing: __main__.QuotaShareReportTest.test_each_merged_step_has_its_percent_of_each_pools_week
   failing: __main__.QuotaListTest.test_the_seed_has_no_retired_argon_pool
   failing: __main__.ShareTest.test_each_pool_lists_its_weeks_for_the_chart
-  failing: __main__.QuotaShareReportTest.test_each_merged_step_has_its_percent_of_each_pools_week
+  failing: __main__.DrawsTest.test_an_argon_run_draws_the_pool_of_its_start
+  failing: __main__.EdgesTest.test_an_argon_job_draws_the_pool_of_its_day
+  failing: __main__.QuotaCommandTest.test_a_saved_argon_row_is_dropped_without_new_meter_readings
   failing: __main__.UsageParsersTest.test_an_argon_only_panel_is_not_a_gemini_reading
   failing: __main__.UsageParsersTest.test_parse_agy_usage
   failing: __main__.UsageParsersTest.test_parse_agy_usage_skips_disabled
   failing: __main__.UsageParsersTest.test_the_retired_argon_pool_has_no_code_symbol
-  failing: __main__.EdgesTest.test_an_argon_job_draws_the_pool_of_its_day
   failing: //tools/agents:cost_model_test
   failing: //tools/agents:dashboard_lanes_test
   failing: //tools/agents:dashboard_test
@@ -40,17 +52,17 @@ at first (2abf66e04039): tests failed
   failing: //tools/agents:pool_draws_test
   failing: //tools/agents:quota_share_test
   passed at first: //tools:style_checks_test
-  passed at first: //tools/agents:direct_invocation_test
   passed at first: //tools/agents:premerge_set_test
   passed at first: //tools:gpl_link_test
-at last (b9c95e058241): passed
+  passed at first: //tools/agents:direct_invocation_test
+at last (a44bedc65f14): passed
   passed at last: //tools:style_checks_test
   passed at last: //tools/agents:cost_model_test
   passed at last: //tools/agents:dashboard_lanes_test
   passed at last: //tools/agents:dashboard_test
   passed at last: //tools/agents:harness_report_test
   passed at last: //tools/agents:pool_draws_test
+  passed at last: //tools/agents:premerge_set_test
   passed at last: //tools/agents:quota_share_test
   passed at last: //tools:gpl_link_test
   passed at last: //tools/agents:direct_invocation_test
-  passed at last: //tools/agents:premerge_set_test

@@ -93,6 +93,13 @@ with the implementation. The commit-subject check exits zero
 test-first: ACCEPTED
 ```
 
+The same capture includes the saved-row case among the failures at the
+tests-only commit and records the implementation tip passing:
+
+```capture=docs/plan/notes/f1158-argon-pool/captures/test-first.log
+  failing: __main__.QuotaCommandTest.test_a_saved_argon_row_is_dropped_without_new_meter_readings
+```
+
 The tests-only commit's `Weakens:` reason replaces retired-pool
 expectations with omission checks. The implementation commit's reason
 retires the column while retaining checks of the remaining table cells;
