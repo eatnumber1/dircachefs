@@ -1,6 +1,6 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --test_summary=short //tools/agents:dashboard_lanes_test //tools/agents:dashboard_test //tools:repo_shape_test //tools:style_checks_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-176
-code: 095c83828
+code: c5efdfbd6 (run as 095c83828, the same tree before its message was reworded)
 exit: 0
 date: 2026-11-20T19:55:53Z
 ---
