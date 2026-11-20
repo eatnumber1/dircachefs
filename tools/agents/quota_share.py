@@ -36,8 +36,8 @@ PAID_PREFIX = "paid:"
 CLAUDE_PLAN_MODEL = re.compile(r"claude-|haiku|sonnet|opus")
 # agy's "Claude and GPT" group (dashboard_lanes.parse_agy_usage).
 AGY_CLAUDE_MODEL = re.compile(r"claude-|gpt")
-# What --model asked for, in a foreman row's notes (foreman.record_ledger_row;
-# dashboard.REQUESTED reads it the same way).
+# What --model asked for, in a foreman row's notes (foreman.record_ledger_row);
+# pool_of and dashboard.collect_ledger read it through this one pattern.
 REQUESTED = re.compile(r"(?:^|[;\s])requested=([^;\s]+)")
 
 

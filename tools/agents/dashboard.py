@@ -1967,9 +1967,6 @@ def model_matches(requested, ran):
     return a == b or a in b or b in a
 
 
-REQUESTED = re.compile(r"(?:^|[;\s])requested=([^;\s]+)")
-
-
 def read_ledger(env):
     path = env.ledger_path()
     try:
@@ -1984,7 +1981,7 @@ def collect_ledger(env, state):
     rows = read_ledger(env)
     anomalies = []
     for row in rows:
-        found = REQUESTED.search(row["notes"])
+        found = quota_share.REQUESTED.search(row["notes"])
         if found and row["model"] and not model_matches(found.group(1),
                                                         row["model"]):
             anomalies.append({
