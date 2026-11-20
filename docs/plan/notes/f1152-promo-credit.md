@@ -125,7 +125,7 @@ Executed 1 out of 1 test: 1 test passes.
 `foreman-args ENTRY --review ROLE` whose pick is an `api/` reviewer
 printed `--review-backend api`, which foreman's `--review-backend` refuses
 (an API run's reviews do not run on the API, `foreman.run_foreman`); on
-main it printed `--review-backend opencode`, as wrong. Commit 7c7a0cc77
+main it printed `--review-backend opencode`, as wrong. Commit b3c52f8f5
 made it refuse the pick by name, exit 2; its test
 (`test_foreman_args_review_refuses_an_api_reviewer`) was red on main's
 code:
@@ -140,8 +140,8 @@ pick is an `api/` entry; no such dispatch was run.
 The pick now passes over every `api/` entry of the reviewer chain before
 it reads availability and cost (`model_chain.review_skip`, given to
 `cmd_pick`), writes one stderr line naming the entries passed over, takes
-the next entry, and exits 3 when none is left (commit 5d7e394e9, tests
-db27d1e94). F1163 is to add an api review backend (the row to run
+the next entry, and exits 3 when none is left (commit 94e01ae64, tests
+a59182e94). F1163 is to add an api review backend (the row to run
 foreman's review rounds on the API credit, `--review-backend api`), which
 would end the skip. `model_chain_test.ModelChainTest.test_foreman_args_review_skips_an_api_reviewer`
 (the chain `api/claude-opus-5-5#medium`, `pa/big#high` prints
@@ -158,9 +158,9 @@ AssertionError: Tuples differ: (2, '') != (3, '')
 ```
 
 A `non_deciding` `api/` entry of the reviewer chain is passed over too and
-gets no "non-deciding" line (`model_chain.pass_over`, commit 570e1360f).
+gets no "non-deciding" line (`model_chain.pass_over`, commit 7cdf6173f).
 Its test, `test_review_pick_passes_over_a_non_deciding_api_entry` (commit
-1af3c0af1), was red on the code before, in a run of its own:
+1e990b031), was red on the code before, in a run of its own:
 
 ```capture=docs/plan/notes/f1152-promo-credit/captures/part4-red-non-deciding.txt
 AssertionError: Tuples differ: (0, 'pa/big#high\nnon-deciding api/claude-haiku-5-5\n') != (0, 'pa/big#high\n')
@@ -172,8 +172,8 @@ fixes reverted; each tests-only commit's body quotes its own failure.
 Three more fixes of the API route, each test first, red in the same run:
 
 - `foreman.py --backend api` with a `--model` that is not
-  `api/MODEL[#EFFORT]` is a usage error (commit c569e7982, tests
-  9aa105606); `--deciding-review --model claude-opus-5-5` crashed in
+  `api/MODEL[#EFFORT]` is a usage error (commit e79e438ee, tests
+  f6f54063b); `--deciding-review --model claude-opus-5-5` crashed in
   `same_reviewer`:
 
 ```capture=docs/plan/notes/f1152-promo-credit/captures/part4-red.txt
@@ -181,7 +181,7 @@ TypeError: can only concatenate str (not "NoneType") to str
 ```
 
 - `api_route.model_of('api/#medium')` is None, not `''` (commit
-  dc79e53dd, tests b150e4064):
+  34d30de9a, tests 7addb1c6b):
 
 ```capture=docs/plan/notes/f1152-promo-credit/captures/part4-red.txt
 AssertionError: '' is not None
@@ -189,8 +189,8 @@ AssertionError: '' is not None
 
 - `quota_share.pool_of` counted an api run's ledger row (agent
   `claude-cli`, the bare model, `requested=api/MODEL` in its notes) in the
-  Claude plan week; it now gives it no weekly pool (commit 2f030589f, tests
-  ec24b1675):
+  Claude plan week; it now gives it no weekly pool (commit e1ac3d682, tests
+  1575a10a9):
 
 ```capture=docs/plan/notes/f1152-promo-credit/captures/part4-red.txt
 AssertionError: 'Claude week' is not None
@@ -292,7 +292,7 @@ it changes must fail there. Part 1's tests pass on main's code, which is its
 finding, so the branch starts with part 2's red tests (4b51220d3), and the
 green pins (2cfe09fc3, bbb53e062, 0030c6cf6) come after part 2's fix.
 
-Commit 86e25e10f holds two tests under one subject, one red and one a pin.
+Commit 23f6de450 holds two tests under one subject, one red and one a pin.
 `model_chain_test.ModelChainTest.test_foreman_args_review_refuses_an_api_reviewer`
 was red, and `api_route_test.PurchasedBalanceTest.test_an_expired_tranche_is_not_counted`,
 whose assertions it tightened, passed on the code before it. The same run:
