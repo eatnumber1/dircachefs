@@ -4320,8 +4320,8 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   and the meter.
 - `--deciding-review` is refused, exit 2 with nothing started or changed and
   the reason on stderr, unless the resolved backend and `--model` are a
-  deciding entry (`models`) of the `dcfs-reviewer` or `dcfs-style-reviewer`
-  chain in the chain file (`$DCFS_MODEL_CHAINS`, else
+  deciding entry (`models`) of the `dcfs-reviewer`, `dcfs-style-reviewer` or
+  `dcfs-rules-reviewer` chain in the chain file (`$DCFS_MODEL_CHAINS`, else
   `~/.config/dcfs/model_chains.toml`, parsed by `model_chain.py`'s
   `load_chains`). A `non_deciding` entry, a model in no chain, a chain file
   that cannot be read and a missing `--model` are refused alike: under
@@ -5628,8 +5628,9 @@ python3 -I tools/agents/model_chain.py [--chains PATH] [--state PATH] \
 - The chain overlay is TOML (stdlib `tomllib`): `--chains PATH`, else
   `$DCFS_MODEL_CHAINS`, else `~/.config/dcfs/model_chains.toml`. Each role
   table (`dcfs-mechanical`, `dcfs-implementer`, `dcfs-investigator`,
-  `dcfs-protocol`, `dcfs-reviewer`, `dcfs-style-reviewer`, `dcfs-researcher`,
-  `dcfs-fact-checker`, `clerk`, `survey`)
+  `dcfs-protocol`, `dcfs-reviewer`, `dcfs-style-reviewer`,
+  `dcfs-rules-reviewer`, `dcfs-researcher`, `dcfs-fact-checker`, `clerk`,
+  `survey`)
   has `models` (first choice first) and optionally `non_deciding`, and may
   declare `tiers` and `tier_penalty` ("Cost-based pick", below).
   `[providers]` maps a provider to `free`, `local`, `subscription` (a weekly
@@ -5750,10 +5751,11 @@ Commands:
   `next-utc-midnight`, `+N` with `m`, `h` or `d`, or `cleared` (until
   `clear`). With `--non-deciding-only` (TARGET must be a provider) the mark
   is `PROVIDER@non-deciding`: it blocks the provider for every job but a
-  deciding review, that is for every role but `dcfs-reviewer` and
-  `dcfs-style-reviewer` (`DECIDING_ROLES`), and for a reviewer's
-  `non_deciding` extras. foreman sets it when the Go reserve refuses a job
-  (below, "OpenCode backend"); `clear PROVIDER@non-deciding` removes it.
+  deciding review, that is for every role but `dcfs-reviewer`,
+  `dcfs-style-reviewer` and `dcfs-rules-reviewer` (`DECIDING_ROLES`), and
+  for a reviewer's `non_deciding` extras. foreman sets it when the Go
+  reserve refuses a job (below, "OpenCode backend");
+  `clear PROVIDER@non-deciding` removes it.
 - `clear TARGET`: removes the mark.
 - `show`: every role's chain with `available` or `exhausted` and the mark
   (key, time, reason), and the provider kind.
@@ -5827,7 +5829,8 @@ total = loss + tier_penalty x (tier - best available tier)
   for a paid provider (a dollar costs the exchange rate's points, so a paid
   entry's cost is also in points). The role is the job's role: the four worker
   roles of the chain (`dcfs-mechanical`, `-implementer`, `-investigator`,
-  `-protocol`) share `worker`, the two reviewers `review`. A step that did not
+  `-protocol`) share `worker`, the three reviewers (`dcfs-reviewer`,
+  `-style-reviewer`, `-rules-reviewer`) `review`. A step that did not
   merge is not counted, and a merged step with a job that has no figure is left
   out of the mean and counted as unmeasured.
 - A model that draws no weekly pool (the provider is `free` or `local` in
