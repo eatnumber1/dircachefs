@@ -108,9 +108,16 @@ same tree before its message was reworded).
 `captures/fix-test-first.log` records the history check from `b71ded50f`;
 `captures/fix-subjects.log` records the subject check from `33442819c`.
 Their `code:` headers name the committed cleanup of tests and notes.
-Each set is committed alone after the revision it covers. The remap
-captures are the last set; the commit after them, the last on the
-branch, completes the row, and the tip's repo-shape check covers it.
+
+`captures/test-first.log` records the saved-row history check from
+`8c8fab894`; its header names `1bfec2db8`, and `4dc3f6f79` committed
+that run in place of the one `1fabf1ab9` first committed.
+`captures/saved-row-shape.log` records the repo-shape check of the
+saved-row evidence; its header names `34d04ea87` with the updated
+evidence staged, and `4dc3f6f79` committed it.
+
+The commits after the remap captures change only the row and this
+note; the tip's repo-shape check covers them.
 
 These pure host-tool checks require neither root nor a guest kernel.
 No filesystem protocol, concurrency mechanism or coverage baseline changes.
