@@ -79,9 +79,7 @@ row survives without a new meter reading:
 FAIL: test_a_saved_argon_row_is_dropped_without_new_meter_readings (__main__.QuotaCommandTest.test_a_saved_argon_row_is_dropped_without_new_meter_readings)
 ```
 
-The earlier `captures/green.log` ran 12 targets
-before the test rename in `34d04ea87`; it is not evidence for the final
-tree. `captures/saved-row-green.log` records the later 13-target run.
+`captures/saved-row-green.log` records the 13-target saved-row run.
 
 The general-attribution slice starts at tests-only `b71ded50f` and ends
 at implementation `3d7401491`. `captures/ruling-red.log`
@@ -93,14 +91,17 @@ group.
 AssertionError: None != 'Gemini week' : 2026-10-18
 ```
 
-`captures/ruling-green.log` records the required module and repo-shape
-targets, with Bazel's cached/executed results, at the revision its
-`code:` header names: the last commit that changes code, this note or
-the follow-up row. `captures/ruling-test-first.log` records the history
-check from `b71ded50f`, and `captures/ruling-subjects.log` the subject
-check from `33442819c` (exit zero, no output), each through that same
-revision. The commit after it stores only these captures, so the
-repo-shape result covers every file a reader checks against them.
+`captures/ruling-green.log`, `captures/ruling-test-first.log` and
+`captures/ruling-subjects.log` cover `c77f39821`.
+`captures/reword-green.log`, `captures/reword-test-first.log` and
+`captures/reword-subjects.log` cover `e8555f02b`.
+
+`captures/fix-green.log` records the required 13-target check;
+`captures/fix-test-first.log` records the history check from `b71ded50f`;
+`captures/fix-subjects.log` records the subject check from `33442819c`.
+Their `code:` headers name the committed cleanup of tests and notes.
+The captures-only commit follows that revision, and the final row-only
+commit records completion. The tip's repo-shape check covers that row.
 
 These pure host-tool checks require neither root nor a guest kernel.
 No filesystem protocol, concurrency mechanism or coverage baseline changes.
