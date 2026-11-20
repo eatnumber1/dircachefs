@@ -732,10 +732,11 @@ def row_line(row, tools=TOOLS):
     return shown.stdout.split("\n")[0]
 
 
-def row_is_open(row, tools=TOOLS):
-    """Whether follow-up row `row` (row_line) is open: its status, the sixth
-    field, starts with "open". A row that cannot be read is not open: no
-    answer is no exemption."""
+def row_is_open_outage(row, tools=TOOLS):
+    """Whether follow-up row `row` (row_line) is an open outage: its status,
+    the sixth field, starts with "open" and its trigger, the fourth, starts
+    with "OUTAGE". A row that cannot be read is not one: no answer is no
+    exemption."""
     try:
         line = row_line(row, tools)
     except (OSError, ValueError):
@@ -745,13 +746,14 @@ def row_is_open(row, tools=TOOLS):
     if line is None:
         return False
     fields = line.rstrip("\n").split("\t")
-    return len(fields) >= 6 and fields[5].strip().startswith("open")
+    return (len(fields) >= 6 and fields[3].strip().startswith("OUTAGE")
+            and fields[5].strip().startswith("open"))
 
 
 def outage_row(job, now, tools=TOOLS):
     """The open follow-up row of an outage that `job`'s live work claims
-    name (F998), else None. An expired claim, or one naming a closed or
-    unreadable row, exempts nothing."""
+    name (F998), else None. An expired claim, or one naming a closed,
+    unreadable or non-outage row, exempts nothing."""
     for claim in admission_policy.claims(job.get("work_claims", [])):
         row = claim.get("outage")
         if row is None:
@@ -759,7 +761,7 @@ def outage_row(job, now, tools=TOOLS):
         if ("expires_at" in claim and admission_reservations.instant(
                 claim["expires_at"]) <= now):
             continue
-        if row_is_open(row, tools):
+        if row_is_open_outage(row, tools):
             return row
     return None
 
