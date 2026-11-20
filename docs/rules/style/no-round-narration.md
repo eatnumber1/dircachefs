@@ -44,14 +44,14 @@ came from ("raised by the style seat on F1155"): that is provenance, not a
 narrative of rounds. Text written before the rule stays until it is next
 edited.
 
-No check enforces the rule, because no pattern tells narration from fact:
-narration takes many forms ("round 3 found", "Opus suggested", "after
+No check enforces the whole rule, because no pattern tells narration from
+fact: narration takes many forms ("round 3 found", "Opus suggested", "after
 review"), "round" has other meanings (a round trip, round-robin), and
 whether a sentence is a retaken measurement turns on what it says, not on
-its words. The nearest gate, a grep for "round" and a number over commit
-bodies and the files in scope, is not built. The older files it matches
-(about 70 today, among the notes, the rows, the phase files and three rule
-files) could sit in a counted, shrinking waiver list like
-`tools/repo_shape_first_person.txt`; what tells against the gate is that it
-would catch one form of narration of many ("Opus suggested" and "after
-review" pass it).
+its words. A narrow gate for the commonest form is cheap, though: "round"
+followed by a number, refused in new commit bodies by
+`.github/ci/commit_subjects.sh` and in the files in scope by
+`tools/repo_shape.py`, with the older files it matches (about 70 today,
+among the notes, the rows, the phase files and three rule files) in a
+counted, shrinking waiver list like `tools/repo_shape_first_person.txt`.
+Row F1168 builds it; until it lands the rule stays `mechanized: none`.
