@@ -14,7 +14,8 @@ index_order: 695
 index_text: Commit bodies, plan notes, rows and rule files do not narrate review rounds; their history lives in the review records (russ, 2026-11-20: "Neither"; the scope and the rest are Main's statement, row F1161).
 ---
 
-**Plan notes and commit bodies do not narrate review rounds.** Asked on
+**Commit bodies, plan notes, rows and rule files do not narrate review
+rounds.** Asked on
 2026-11-20 "May plan notes and commit bodies narrate review rounds?",
 russ answered: "Neither". In Main's statement of the ruling (row F1161): a
 commit body says what the change is and why, with its evidence; a note
@@ -23,7 +24,14 @@ rounds ("round 3 found X, round 4 fixed Y") lives in the review records,
 the findings files under `docs/plan/review-findings/` and the recorded
 verdicts (`tools/agents/README.md`, "review_verdict"), not in the text.
 Also Main's statement: what may stay is a fact that a measurement was
-retaken, with the commit it was retaken at.
+retaken, with the commit it was retaken at. That fact is evidence about the
+measurement; a round's story is not. So a change a review asked for is
+described like any other change, by what it changes and why ("the bound's
+condition is per arm"), not by the round that asked for it.
+
+Why: a narrative of rounds repeats what the review records already hold,
+each finding and its verdict, and goes stale as rounds pass, while what a
+change is and why it was made stays true of the change.
 
 The scope, in Main's reading (2026-11-20, row F1161): the rule covers
 commit bodies, the notes under `docs/plan/notes/`, a phase file's "As
@@ -39,4 +47,10 @@ No check enforces the rule, because no pattern tells narration from fact:
 narration takes many forms ("round 3 found", "Opus suggested", "after
 review"), "round" has other meanings (a round trip, round-robin), and
 whether a sentence is a retaken measurement turns on what it says, not on
-its words.
+its words. The nearest gate, a grep for "round" and a number over commit
+bodies and the files in scope with a counted waiver list like
+`tools/repo_shape_*.txt`, is not built: it would catch one form of many
+("Opus suggested" and "after review" pass it), and it would refuse a
+retaken measurement that names its round and every file written before
+the rule, so its waiver list would hold true text and old text alike and
+check little.
