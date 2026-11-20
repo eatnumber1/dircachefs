@@ -1,0 +1,1 @@
+2026-11-20	F1182	1	dcfs-reviewer/claude-opus-5-5/default	blocker	docs		docs/plan/followups/F1182.tsv:1	the row names run_one, which screen_driver.py does not have; the meter gate and the cost recording are in chain_step (screen_driver.py:644)	no	fixed 7c012947b

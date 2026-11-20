@@ -1,0 +1,1 @@
+2026-11-20	F1182	1	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	docs		docs/plan/followups/F1182.tsv:1	the source column reads "Main 1165", with no date and no quoted words (review-scope-of-a-row.md)	no	fixed 7c012947b
