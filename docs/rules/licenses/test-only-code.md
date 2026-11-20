@@ -51,11 +51,12 @@ link check below.
 Mechanized: none. The linking condition is
 [GPL is never linked](/docs/rules/licenses/gpl-no-linking.md)'s, and
 `//tools:gpl_link_test` checks it. `tools/repo_shape.py`'s `spdx_licenses`
-requires an SPDX header on every file we wrote and holds each headed file's
-licence to `tools/licenses_allowed.txt`, a GPL or LGPL one only with role
-test-only; but it skips the unmodified copies of `tools/carried_copies.txt`,
-which is what a checked-in pin is, and the manifest requires a row only for C
-and C++ sources (`CARRIED_INVENTORIED`). So review checks that a checked-in
-file is used only by tests and, until row F1140 checks them, that its licence
-allows distribution and matches its `decl` entry. Test-only code links into no
-shipped binary, so the rule adds nothing to the static-linking ledger.
+requires an SPDX header on every file written for dcfs and holds each headed
+file's licence to `tools/licenses_allowed.txt`, a GPL or LGPL one only with
+role test-only; but it skips the unmodified copies of
+`tools/carried_copies.txt`, which is what a checked-in pin is, and the manifest
+requires a row only for C and C++ sources (`CARRIED_INVENTORIED`). So review
+checks that a checked-in file is used only by tests and, until row F1140 checks
+them, that its licence allows distribution and matches its `decl` entry.
+Test-only code links into no shipped binary, so the rule adds nothing to the
+static-linking ledger.
