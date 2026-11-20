@@ -74,6 +74,7 @@ ROLES = (
     "dcfs-protocol",
     "dcfs-reviewer",
     "dcfs-style-reviewer",
+    "dcfs-rules-reviewer",
     "dcfs-researcher",
     "dcfs-fact-checker",
     "clerk",
@@ -83,11 +84,12 @@ ROLES = (
 # The keys of a role's table.
 ROLE_KEYS = ("models", "non_deciding", "tiers", "tier_penalty")
 
-# The roles whose chain `models` are the deciding reviewers: the reviewer is
-# of another family than the author, so these are the jobs a perishable pool
+# The roles whose chain `models` are the deciding reviewers: the reviewers
+# whose verdict gates a landing, so these are the jobs a perishable pool
 # keeps a reserve for (cost_reserve.py). A reviewer's `non_deciding` models
 # are not.
-DECIDING_ROLES = ("dcfs-reviewer", "dcfs-style-reviewer")
+DECIDING_ROLES = ("dcfs-reviewer", "dcfs-style-reviewer",
+                  "dcfs-rules-reviewer")
 
 # The provider of the OpenCode Go plan, whose windows the console reports.
 GO_PROVIDER = "opencode-go"
@@ -1625,8 +1627,8 @@ def build_parser():
         "--non-deciding-only",
         action="store_true",
         help="mark the provider for every job but a deciding review: the "
-        "roles dcfs-reviewer and dcfs-style-reviewer keep it (its key is "
-        "PROVIDER@non-deciding)",
+        "roles dcfs-reviewer, dcfs-style-reviewer and dcfs-rules-reviewer "
+        "keep it (its key is PROVIDER@non-deciding)",
     )
     clear = sub.add_parser("clear", help="unmark a provider or model")
     clear.add_argument("target")

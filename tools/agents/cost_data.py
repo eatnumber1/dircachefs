@@ -107,6 +107,7 @@ CHAIN_WORK = {
     "dcfs-mechanical": "worker", "dcfs-implementer": "worker",
     "dcfs-investigator": "worker", "dcfs-protocol": "worker",
     "dcfs-reviewer": "review", "dcfs-style-reviewer": "review",
+    "dcfs-rules-reviewer": "review",
     "clerk": "clerk", "survey": "survey"}
 # The agent column foreman writes for each backend, which tells the pool an
 # entry draws (foreman.LEDGER_AGENTS).

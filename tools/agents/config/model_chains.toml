@@ -146,6 +146,14 @@ models = [
 tiers = [0, 0, 0, 0, 0, 1, 1]
 tier_penalty = 0.5
 
+[dcfs-rules-reviewer]
+# A rules review gates a rule change's landing, so it is a deciding review.
+# Opus until another family's model passes the model-quality screens
+# (docs/rules/process/rules-review.md; Main relaying russ, 2026-11-05).
+models = [
+  "max/claude-opus-5-5#medium",
+]
+
 [dcfs-style-reviewer]
 # NVIDIA's DeepSeek v4.1 flash graduated (F24) on feeder-1's chunked,
 # non-agentic reviews, but through foreman's opencode backend it emits raw

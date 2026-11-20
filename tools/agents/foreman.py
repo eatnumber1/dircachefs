@@ -57,10 +57,11 @@ the chain falls through.
 
 --deciding-review is itself refused (exit 2, nothing started, the reason on
 stderr) unless the resolved backend and --model are a deciding entry of the
-[dcfs-reviewer] or [dcfs-style-reviewer] chain in the model chains file
-($DCFS_MODEL_CHAINS, else ~/.config/dcfs/model_chains.toml, read by
-model_chain.py): a non_deciding entry, a model in no chain and a missing
---model (a deciding review has no default model) are all refused.
+[dcfs-reviewer], [dcfs-style-reviewer] or [dcfs-rules-reviewer] chain in
+the model chains file ($DCFS_MODEL_CHAINS, else
+~/.config/dcfs/model_chains.toml, read by model_chain.py): a non_deciding
+entry, a model in no chain and a missing --model (a deciding review has no
+default model) are all refused.
 
 A step label with an F number (F187s3, F257-decide2: the digits after the
 first F) is refused too, exit 2 with nothing started, unless the number was
@@ -417,11 +418,11 @@ def same_reviewer(entry, resolved, model):
 
 def deciding_refusal(backend, model, environ):
     """Returns why a deciding review may not run on backend and model, or
-    None when it may. Only a deciding entry of the dcfs-reviewer or
-    dcfs-style-reviewer chain (the chain file model_chain.py reads) is a
-    deciding reviewer: a non_deciding entry, a model in no chain and the
-    default model are not. A missing model (None) is a refusal: there is no
-    default."""
+    None when it may. Only a deciding entry of the dcfs-reviewer,
+    dcfs-style-reviewer or dcfs-rules-reviewer chain (the chain file
+    model_chain.py reads) is a deciding reviewer: a non_deciding entry, a
+    model in no chain and the default model are not. A missing model (None)
+    is a refusal: there is no default."""
     path = model_chain.chains_path(None, environ)
     try:
         chains = model_chain.load_chains(path, environ)
@@ -5764,8 +5765,9 @@ def main(argv, environ=os.environ):
         action="store_true",
         help="The job is a deciding review (read-only only). It is refused "
         "(exit 2, nothing started) unless --backend/--model is a deciding "
-        "entry of the dcfs-reviewer or dcfs-style-reviewer chain in the model "
-        "chains file ($DCFS_MODEL_CHAINS, else "
+        "entry of the dcfs-reviewer, dcfs-style-reviewer or "
+        "dcfs-rules-reviewer chain in the model chains file "
+        "($DCFS_MODEL_CHAINS, else "
         "~/.config/dcfs/model_chains.toml): a non_deciding entry, a model in "
         "no chain and a missing --model are all refused. The Go reserve "
         "does not refuse it, only an empty pool or a five-hour window at 95%% "
