@@ -1,6 +1,6 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:model_chain_test //tools/agents:foreman_test //tools/agents:api_route_test //tools/agents:quota_share_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-175
-code: ef6dadca4 (tree 2a4d33029) with the tests later committed as 1b9c72eb2, c7775b3d3, 13b76dc7b and f82cbfd87 added, and none of the fixes 92fa49aa0, 56d92413f, a418d5d97 and 2216feb2d
+code: 74e273dc6 (tree 2a4d33029) with the tests later committed as be515b672, f409a6198, 2076854cd and a9500be35 added, and none of the fixes 8fc716264, 519a1ecec, 8d0fffe6c and 356cfa4b4
 exit: 3
 date: 2026-11-20T08:06:50-08:00
 ---

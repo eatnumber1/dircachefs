@@ -140,8 +140,8 @@ pick is an `api/` entry; no such dispatch was run.
 The pick now passes over every `api/` entry of the reviewer chain before
 it reads availability and cost (`model_chain.review_skip`, given to
 `cmd_pick`), writes one stderr line naming the entries passed over, takes
-the next entry, and exits 3 when none is left (commit 92fa49aa0, tests
-1b9c72eb2). F1163 is to add an api review backend (the row to run
+the next entry, and exits 3 when none is left (commit 8fc716264, tests
+be515b672). F1163 is to add an api review backend (the row to run
 foreman's review rounds on the API credit, `--review-backend api`), which
 would end the skip. `model_chain_test.ModelChainTest.test_foreman_args_review_skips_an_api_reviewer`
 (the chain `api/claude-opus-5-5#medium`, `pa/big#high` prints
@@ -161,9 +161,9 @@ AssertionError: Tuples differ: (2, '') != (3, '')
 ```
 
 A `non_deciding` `api/` entry of the reviewer chain is passed over too and
-gets no "non-deciding" line (`model_chain.pass_over`, commit e47bcb906).
+gets no "non-deciding" line (`model_chain.pass_over`, commit e8a0fcf33).
 Its test, `test_review_pick_passes_over_a_non_deciding_api_entry` (commit
-4f3d6abde), was red on the code before, in a run of its own:
+2449c6069), was red on the code before, in a run of its own:
 
 ```capture=docs/plan/notes/f1152-promo-credit/captures/part4-red-non-deciding.txt
 AssertionError: Tuples differ: (0, 'pa/big#high\nnon-deciding api/claude-haiku-5-5\n') != (0, 'pa/big#high\n')
@@ -175,8 +175,8 @@ fixes reverted; each tests-only commit's body quotes its own failure.
 Three more fixes of the API route, each test first, red in the same run:
 
 - `foreman.py --backend api` with a `--model` that is not
-  `api/MODEL[#EFFORT]` is a usage error (commit 56d92413f, tests
-  c7775b3d3); `--deciding-review --model claude-opus-5-5` crashed in
+  `api/MODEL[#EFFORT]` is a usage error (commit 519a1ecec, tests
+  f409a6198); `--deciding-review --model claude-opus-5-5` crashed in
   `same_reviewer`:
 
 ```capture=docs/plan/notes/f1152-promo-credit/captures/part4-red.txt
@@ -184,7 +184,7 @@ TypeError: can only concatenate str (not "NoneType") to str
 ```
 
 - `api_route.model_of('api/#medium')` is None, not `''` (commit
-  a418d5d97, tests 13b76dc7b):
+  8d0fffe6c, tests 2076854cd):
 
 ```capture=docs/plan/notes/f1152-promo-credit/captures/part4-red.txt
 AssertionError: '' is not None
@@ -192,8 +192,8 @@ AssertionError: '' is not None
 
 - `quota_share.pool_of` counted an api run's ledger row (agent
   `claude-cli`, the bare model, `requested=api/MODEL` in its notes) in the
-  Claude plan week; it now gives it no weekly pool (commit 2216feb2d, tests
-  f82cbfd87):
+  Claude plan week; it now gives it no weekly pool (commit 356cfa4b4, tests
+  a9500be35):
 
 ```capture=docs/plan/notes/f1152-promo-credit/captures/part4-red.txt
 AssertionError: 'Claude week' is not None
@@ -249,10 +249,10 @@ credit: `funds_api` is the test, and no other pool's line moves
 same readings keeps its line of 34.6%).
 
 `credit_line` keeps no `max(..., 0.0)` clamp on the share of time gone
-(commit 37a3d9106): `credit_pace_refusal`, its one caller, keeps only the
+(commit 73c051505): `credit_pace_refusal`, its one caller, keeps only the
 readings at or before `now`, so the anchor is never after `now`. The pin
 of that filter is
-`CreditPaceTest.test_a_reading_after_now_is_ignored` (commit aa21d4ff6):
+`CreditPaceTest.test_a_reading_after_now_is_ignored` (commit 985b67b24):
 a reading of 75.0% an hour after `now` leaves the line at 77.6%. It passes
 on the code; with the filter removed in the work tree it fails, the line
 falling below the later reading:
@@ -336,32 +336,32 @@ made. Rewording commit messages changed those hashes but kept every tree;
 | `at-repo-shape-long-lines.txt` | 54b5c5ae2 | f4eecef2a, ec6e6db12 |
 | `at-grant-pace-model.txt` | 5797be072 | 6dd9a7e77, 65c97187f |
 | `at-grant-pace-known-bugs.txt` | 5797be072 | 6dd9a7e77, 65c97187f |
-| `at-pass-over-non-deciding.txt` | 7cdf6173f | e47bcb906, 881f56848 |
+| `at-pass-over-non-deciding.txt` | 7cdf6173f | e8a0fcf33, 881f56848 |
 | `at-admission-api-effort.txt` | bbb53e062 | dc33e52ea, e3a5a79fb |
 | `at-repo-shape-note.txt` | bbd98ee9a | 5d6a6781f, c26c8a829 |
-| `at-repo-shape-f1163-row.txt` | ccb6d2e7f | 5b9a3992a, 23a25f329 |
+| `at-repo-shape-f1163-row.txt` | ccb6d2e7f | f418b5bfb, 23a25f329 |
 | `at-repo-shape-row-done.txt` | f34da0dfd | 233f7c68e, 6e168e3c2 |
-| `admission-clamp-dropped.txt` | 1cee652ba | 37a3d9106, a47574e9b |
-| `checks-requested-pattern.txt` | 85d102469 | 63dff0419, 1a44d9251 |
-| `checks-split-span-red.txt` | 8d5ee2a95 | 02b8c9aa8, aabfbf557 |
-| `checks-split-span-joined.txt` | bbede5533 | 33bba8821, bfd3cb16e |
+| `admission-clamp-dropped.txt` | 1cee652ba | 73c051505, a47574e9b |
+| `checks-requested-pattern.txt` | 85d102469 | 6c417eba1, 1a44d9251 |
+| `checks-split-span-red.txt` | 8d5ee2a95 | 32d2cbea5, aabfbf557 |
+| `checks-split-span-joined.txt` | bbede5533 | 2a5e75907, bfd3cb16e |
 
 Four runs were of a work tree with edits not yet committed; the edits were
 committed right after each run, as the commits named here:
 
-- `model-chain-api-route.txt`: 4f3d6abde's tree, with the edits committed
-  as e47bcb906 and cd8f017c2;
-- `checks-route-fixes-wt.txt`: cd8f017c2's tree, with the edits committed
-  as b34b9bdc0, e50f4733a, 9d14ecc1f, dda57a987 and 47f63fe79;
-- `checks-pick-docstring-wt.txt`: its `code:` 1ffff41a3 is 47f63fe79
-  (tree bc546c89b), with the edits committed as 86ee8dc04 and 912f192dd;
-- `checks-exit-3-readme-wt.txt`: its `code:` 9e008310f is 03503da3c
-  (tree 83726dddc), with the edits committed as ced943864, e53a0a8bd,
-  0c1fe2868, 37a3d9106 and a1412bedf. `at-api-route-constant.txt` is the
-  same ten targets run at a1412bedf.
+- `model-chain-api-route.txt`: 2449c6069's tree, with the edits committed
+  as e8a0fcf33 and ec9185488;
+- `checks-route-fixes-wt.txt`: ec9185488's tree, with the edits committed
+  as 7c327e05e, df71684f2, 0472ae608, f68546682 and 9f0a49ffd;
+- `checks-pick-docstring-wt.txt`: its `code:` 1ffff41a3 is 9f0a49ffd
+  (tree bc546c89b), with the edits committed as f178bac63 and 8c801ce5f;
+- `checks-exit-3-readme-wt.txt`: its `code:` 9e008310f is 15fdb9239
+  (tree 83726dddc), with the edits committed as b855e2200, 31139028f,
+  4b0a4f763, 73c051505 and b2a460dd2. `at-api-route-constant.txt` is the
+  same ten targets run at b2a460dd2.
 
 `at-repo-shape-new-hashes.txt` and `at-repo-shape-new-hashes-2.txt` are
-runs of `//tools:repo_shape_test` at 03503da3c and 2ae5346bb.
+runs of `//tools:repo_shape_test` at 15fdb9239 and 7bb9ec249.
 
 ## Not done
 
