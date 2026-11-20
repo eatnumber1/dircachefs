@@ -401,13 +401,13 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   accepted when he asked for the tool ("with fallback logic in case we run out
   of credits?").
   [orchestrator](/docs/rules/orchestrator/chain-exhausted-stops.md)
-- The deciding reviewer is a deciding entry of its role's chain, with that
-  chain's family term; for correctness, whether it must be of another family
-  than the author is Knuth's call on data and is suspended until Knuth has
-  enough (russ, 2026-11-20: "Knuth decides based on data, not precedent"; row
-  F1180), style has none, rules is the model rules-review.md names (Main,
-  2026-11-20, row F1178).
-  [orchestrator](/docs/rules/orchestrator/deciding-reviewer.md)
+- The deciding reviewer is a model not marked non-deciding in its role's chain,
+  with that chain's family term, and who may decide, grants included, is
+  one-review-bar.md; for correctness, whether it must be of another family than
+  the author is Knuth's call on data and is suspended until Knuth has enough
+  (russ, 2026-11-20: "Knuth decides based on data, not precedent"; row F1180),
+  style has none, rules is the model rules-review.md names (Main, 2026-11-20,
+  row F1178). [orchestrator](/docs/rules/orchestrator/deciding-reviewer.md)
 - Model chains: a model may be non-deciding, an extra reviewer whose findings
   are triaged but who decides nothing. The orchestrator's proposal, 2026-10-21,
   which russ accepted when he asked for the tool ("with fallback logic in case
