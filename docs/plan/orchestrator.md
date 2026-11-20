@@ -186,10 +186,10 @@ scores about as much as tier did.
 
 #### The deciding reviewer
 
-A review that decides whether a change lands comes from a deciding entry
-of its role's chain in `tools/agents/config/model_chains.toml` (the
-`models` list, not `non_deciding`), and the model meets that chain's
-family term:
+A review that decides whether a change lands comes from an entry of its
+role's chain in `tools/agents/config/model_chains.toml`, not one
+[chain non deciding](/docs/rules/orchestrator/chain-non-deciding.md)
+marks, and the model meets that chain's family term:
 
 - **Correctness** (`dcfs-reviewer`): whether the model must be of another
   family than the author is Knuth's call on measured data, and is
@@ -198,17 +198,18 @@ family term:
   family requirement is provisionally suspended pending Knuth's data
   collection"). Row F1180 collects the data: same-family and other-family
   deciding verdicts against the findings that came later.
-- **Style** (`dcfs-style-reviewer`): no family term is stated. Which model
-  holds the seat is a seat choice, not a family term.
-- **Rules** (`dcfs-rules-reviewer`): the term of
+- **Style** (`dcfs-style-reviewer`): no family term is stated.
+- **Rules** (`dcfs-rules-reviewer`): another family than the author once
+  one passes the screens, Opus until then, per
   [rules review](/docs/rules/process/rules-review.md).
 
 Why one file for the three chains: their family terms differ, so a
 single "another family" fits only correctness (Main, 2026-11-20, row
-F1178). Who decides is its own subject, apart from what `non_deciding`
-means ([chain non deciding](/docs/rules/orchestrator/chain-non-deciding.md)).
+F1178). Who decides is its own subject.
 
-No check enforces it.
+Row F1181 queues a check: `review_findings.py add` will refuse a deciding
+review whose reviewer model is not in its role's `models` list in
+`model_chains.toml`. The family term stays the reviewer's judgement.
 
 #### A second reviewer
 
