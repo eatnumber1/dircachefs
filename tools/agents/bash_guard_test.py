@@ -1694,14 +1694,19 @@ class RealDocsTest(unittest.TestCase):
             command = [h["command"] for g in groups for h in g["hooks"]
                        if script in h["command"]][0]
             shown = command.replace("python3 -I ", "printf %s ", 1)
-            for project in ("/r/dcfs", "/r/dcfs/lanes/lane-7",
-                            "/r/dcfs/lanes/lane-7.gate"):
+            # A main checkout whose path has a space stays one argument:
+            # printf %s shows only its first argument.
+            for main, project in (
+                    ("/r/dcfs", "/r/dcfs"),
+                    ("/r/dcfs", "/r/dcfs/lanes/lane-7"),
+                    ("/r/dcfs", "/r/dcfs/lanes/lane-7.gate"),
+                    ("/r/dc fs", "/r/dc fs/lanes/lane-7")):
                 with self.subTest(script=script, project=project):
                     done = subprocess.run(
                         ["sh", "-c", shown], capture_output=True, text=True,
                         check=True, env={"CLAUDE_PROJECT_DIR": project})
                     self.assertEqual(done.stdout,
-                                     "/r/dcfs/tools/agents/" + script)
+                                     main + "/tools/agents/" + script)
 
 
 class EntryPointTest(unittest.TestCase):
