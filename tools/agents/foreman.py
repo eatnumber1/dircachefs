@@ -91,6 +91,7 @@ import time
 
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import admission_policy  # noqa: E402
 import api_credit  # noqa: E402
 import api_route  # noqa: E402
 import bash_guard  # noqa: E402
@@ -1472,21 +1473,28 @@ def main_checkout_dirt(main, git_bin):
             + "; ".join(listing.splitlines()))
 
 
+def f_number(label):
+    """The F number a step label dispatches on: the digits right after the
+    label's first F ("F1000" of "F1000s3" and "F1000-decide2"), or None when
+    there is none (FIX-F5: no digits follow the first F)."""
+    first = label.find("F")
+    match = re.match(r"\d+", label[first + 1:]) if first >= 0 else None
+    return "F" + match.group(0) if match else None
+
+
 def f_number_problem(step, environ):
     """Why a step label may not be dispatched on its F number, else "".
 
-    The number is the digits right after the first F of the label (F187s3,
-    F257-decide2; FIX-F5 has none, so it is not checked). It is issued when
-    dashboard_lanes.py says so: the allocator handed it out, or main has a
+    The number is the one f_number returns (F187s3, F257-decide2; FIX-F5
+    has none, so it is not checked). It is issued when dashboard_lanes.py
+    says so: the allocator handed it out, or main has a
     followups row or merged work for it. When the check gives no answer, the
     problem says so and carries its stderr: nothing was established about
     the number.
     """
-    first = step.find("F")
-    match = re.match(r"\d+", step[first + 1:]) if first >= 0 else None
-    if not match:
+    number = f_number(step)
+    if not number:
         return ""
-    number = "F" + match.group(0)
     res = subprocess.run(
         [sys.executable, "-I", os.path.join(
             os.path.dirname(os.path.abspath(__file__)), "dashboard_lanes.py"),
@@ -1867,8 +1875,41 @@ class CapacityRefusal(str):
     (admission.NOT_CAPACITY, a timeout, a missing command)."""
 
 
+def run_work_claims(step, parent, claims_json):
+    """The work claims the run named `step` (delegated on `parent`) asks
+    admission with, as JSON, or None for none (F1001): a turn's work claims
+    reach every run the turn starts (DCFS_WORK_CLAIMS), so an outage claim
+    of a row neither label names is dropped -- it exempted an unrelated
+    worker from pacing -- and the other claims are unchanged. A claim names
+    its row in its outage field (admission_policy.OUTAGE_ROW reads it), a
+    label names one as f_number does. Text admission.py cannot parse stays
+    as it is: it carries no claim there (admission_policy.read_claims)."""
+    if not claims_json:
+        return None
+    try:
+        claims = json.loads(claims_json)
+    except ValueError:
+        return claims_json
+    if not isinstance(claims, list):
+        return claims_json
+    rows = set()
+    for label in (step, parent):
+        if label:
+            row = f_number(label)
+            if row:
+                rows.add(row)
+    kept = []
+    for claim in claims:
+        if (isinstance(claim, dict)
+                and isinstance(claim.get("outage"), str)
+                and claim["outage"] not in rows):
+            continue
+        kept.append(claim)
+    return json.dumps(kept)
+
+
 def admission_refusal(admission_cmd, entries, priority, proc_root, environ,
-                      deciding=False):
+                      deciding=False, step=None, parent=None):
     """Why admission.py refuses the job, or None: `check --model` for each
     of the job's model_chain `entries` (route_entry; the worker's and the
     review's when it differs): the F430 ceilings and marks, the F494
@@ -1877,7 +1918,9 @@ def admission_refusal(admission_cmd, entries, priority, proc_root, environ,
     not answer in time, or exits 0 without `admitted: ENTRY` is no answer, and
     refuses. Under a coordinator's session (DCFS_DISPATCHER_STATE) the check
     is made as that coordinator: `--coordinator NAME`, `unknown` where the
-    roster does not name it."""
+    roster does not name it. The turn's work claims it carries are the
+    run's own (run_work_claims of `step` and `parent`)."""
+    claims = run_work_claims(step, parent, environ.get("DCFS_WORK_CLAIMS"))
     for name in dict.fromkeys(e for e in entries if e):
         cmd = list(admission_cmd) + [
             "check", "--model", name, "--priority", str(priority),
@@ -1886,8 +1929,8 @@ def admission_refusal(admission_cmd, entries, priority, proc_root, environ,
             "--exclude-pid", str(os.getppid())]
         if deciding:
             cmd.append("--deciding")
-        if environ.get("DCFS_WORK_CLAIMS"):
-            cmd += ["--work-claims", environ["DCFS_WORK_CLAIMS"]]
+        if claims:
+            cmd += ["--work-claims", claims]
         state = environ.get("DCFS_DISPATCHER_STATE")
         if state:
             # The class of the coordinator that launched the job is its
@@ -4909,7 +4952,8 @@ def run_foreman(
             entries.append(route_entry(review_backend, review_model))
         why = admission_refusal(admission_cmd, entries,
                                 1 if deciding_review else 3, proc_root,
-                                environ, deciding=deciding_review)
+                                environ, deciding=deciding_review,
+                                step=step, parent=parent)
         if why:
             print(f"foreman: {why}; not starting.", file=sys.stderr)
             return refuse_capacity(why, entries,

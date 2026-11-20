@@ -10478,8 +10478,10 @@ class OpencodeBackendTest(unittest.TestCase):
                 if "--work-claims" in argv else [])
 
     def test_an_unrelated_run_of_an_outage_turn_is_paced(self):
-        self.assertEqual(self._claims_asked("F972"),
-                         [{"owner": "queue", "priority": 3}])
+        for step in ("F972", "25.118"):
+            with self.subTest(step=step):
+                self.assertEqual(self._claims_asked(step),
+                                 [{"owner": "queue", "priority": 3}])
 
     def test_a_run_for_the_outages_row_keeps_the_outage_claim(self):
         for step, parent in (("F1000", None), ("F1000s3", None),
@@ -10487,6 +10489,24 @@ class OpencodeBackendTest(unittest.TestCase):
             with self.subTest(step=step, parent=parent):
                 self.assertEqual(self._claims_asked(step, parent),
                                  self.OUTAGE_CLAIMS)
+
+    def test_text_admission_cannot_parse_is_passed_and_names_no_claim(self):
+        # admission_policy.read_claims turns text it cannot parse into no
+        # claims, so run_work_claims passes it on unchanged and the flag
+        # says what the turn said.
+        for text in ("{", "5", None, "[]"):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    foreman.run_work_claims("F972", None, text), text)
+
+    def test_a_claim_without_a_row_string_is_not_an_outage_claim(self):
+        # admission_policy.claims keeps an outage field only when it is a
+        # row id, so a claim with anything else there is no outage claim
+        # and is unchanged.
+        claims = [{"owner": "x", "priority": 1, "outage": 7}]
+        self.assertEqual(
+            json.loads(foreman.run_work_claims("F972", None,
+                                               json.dumps(claims))), claims)
 
     def test_a_rerun_whose_record_is_gone_is_cancelled_not_recreated(self):
         _, _, (first,) = self._deferring(
