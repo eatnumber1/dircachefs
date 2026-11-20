@@ -83,10 +83,12 @@ more than a table of last runs.
 Proposed change: one append-only record per invocation (tree, invocation id,
 lane, enqueue, start and end times, admission wait apart from Bazel time, and
 each target's status, cached or executed, with seconds). Risk to test quality:
-none; it changes no selection, caching or verdict. Row F1121 is closed into
-F1084 (Main msg 370/372): the record is built under F1084's row, in its gate
-record (one gate record, not two), Hoare building it test first with Dijkstra
-reviewing.
+none; it changes no selection, caching or verdict. Row F1121 is folded into
+F1084 (Main msg 370/372) and stays open for what F1084's row lacks (the tree,
+the invocation id, per-target seconds, O_APPEND under flock, and that a
+failed write must not fail the run); the record is built in F1084's gate
+record (one gate record, not two), Hoare building it test first with
+Dijkstra reviewing.
 
 ### 2. One presubmit was almost all cache hits
 
@@ -314,7 +316,7 @@ first, with Hopper (land is his) and Hamming reviewing.
 
 | Row | Change | Risk to test quality |
 |---|---|---|
-| F1121 | Per-invocation record, closed into F1084 (built there) | None |
+| F1121 | Per-invocation record, folded into F1084; open for five items | None |
 | F1122 | Reword the large-test text of the merge rule | None |
 | F1123 | Why large_test took 24 then 45 minutes | None |
 | F1124 | Tell the owner of lane-16's 900 s targets | None |
