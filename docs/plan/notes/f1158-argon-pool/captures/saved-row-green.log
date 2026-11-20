@@ -1,0 +1,40 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:dashboard_lanes_test //tools/agents:dashboard_test //tools/agents:cost_model_test //tools/agents:quota_share_test //tools/agents:harness_report_test //tools/agents:pool_draws_test //tools/agents:pool_price_test //tools/agents:quota_reading_test //tools/agents:model_chain_test //tools/agents:admission_test //tools/agents:cold_boot_test //tools/agents:deferred_launch_test //tools/agents:dashboard_docs_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-176
+code: 0d15468c28b0e2ddd7fd149fb24fdbd6293c7946 (note and red capture updated)
+exit: 0
+date: 2026-11-20T08:42:28-08:00
+---
+INFO: Invocation ID: b941da1c-9929-48c7-888b-31c65ab26559
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 13 targets (0 packages loaded, 0 targets configured)
+Analyzing: 13 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 13 targets (0 packages loaded, 26 targets configured).
+[69 / 79] 4 / 13 tests; Testing //tools/agents:dashboard_lanes_test; 0s disk-cache, linux-sandbox
+[71 / 80] 4 / 13 tests; Testing //tools/agents:dashboard_lanes_test; 2s disk-cache, linux-sandbox ... (2 actions running)
+[71 / 80] 4 / 13 tests; Testing //tools/agents:dashboard_lanes_test; 3s disk-cache, linux-sandbox ... (2 actions running)
+[73 / 80] 6 / 13 tests; Testing //tools/agents:dashboard_lanes_test; 4s disk-cache, linux-sandbox ... (2 actions running)
+[82 / 83] 12 / 13 tests; Testing //tools/agents:dashboard_lanes_test; 6s disk-cache, linux-sandbox
+[82 / 83] 12 / 13 tests; Testing //tools/agents:dashboard_lanes_test; 12s disk-cache, linux-sandbox
+INFO: Found 13 test targets...
+INFO: Elapsed time: 13.890s, Critical Path: 13.11s
+INFO: 15 processes: 68 action cache hit, 11 disk cache hit, 7 internal, 3 linux-sandbox, 2 local.
+INFO: Build completed successfully, 15 total actions
+//tools/agents:admission_test                                   (cached) PASSED in 3.8s
+//tools/agents:cost_model_test                                  (cached) PASSED in 1.5s
+//tools/agents:dashboard_test                                   (cached) PASSED in 9.3s
+//tools/agents:deferred_launch_test                             (cached) PASSED in 2.2s
+//tools/agents:harness_report_test                              (cached) PASSED in 3.5s
+//tools/agents:model_chain_test                                 (cached) PASSED in 3.6s
+//tools/agents:pool_draws_test                                  (cached) PASSED in 0.8s
+//tools/agents:pool_price_test                                  (cached) PASSED in 1.9s
+//tools/agents:quota_reading_test                               (cached) PASSED in 0.4s
+//tools/agents:quota_share_test                                 (cached) PASSED in 0.4s
+//tools/agents:cold_boot_test                                            PASSED in 3.2s
+//tools/agents:dashboard_docs_test                                       PASSED in 0.9s
+//tools/agents:dashboard_lanes_test                                      PASSED in 12.5s
+
+Executed 3 out of 13 tests: 13 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

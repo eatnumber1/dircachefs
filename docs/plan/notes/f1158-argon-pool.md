@@ -33,7 +33,7 @@ left it; its README description now calls it a group, not a weekly pool.
 
 ## Test-first evidence
 
-The tests-only commit is `2abf66e04`; `captures/red.log` records that
+The tests-only commit is `06d7c54f4`; `captures/red.log` records that
 commit before implementation. Its six affected targets fail. In particular:
 
 ```capture=docs/plan/notes/f1158-argon-pool/captures/red.log
@@ -42,6 +42,17 @@ AssertionError: True is not false
 
 ```capture=docs/plan/notes/f1158-argon-pool/captures/red.log
 AssertionError: 'Gemini 4 Argon week' != None : 2026-10-18
+```
+
+`tools/agents/dashboard_lanes_test.py:QuotaCommandTest.test_a_saved_argon_row_is_dropped_without_new_meter_readings`
+writes a future-reset Argon row alongside a current Claude session row,
+then calls `quota` with a failed Claude meter and no agy readings. This
+isolates retirement from the vanished-window and expired-reset paths;
+it asserts the Argon row is absent and the current row is unchanged.
+On the tests-only tree, the saved Argon row survives:
+
+```capture=docs/plan/notes/f1158-argon-pool/captures/red.log
+FAIL: test_a_saved_argon_row_is_dropped_without_new_meter_readings (__main__.QuotaCommandTest.test_a_saved_argon_row_is_dropped_without_new_meter_readings)
 ```
 
 The removal is pinned by
@@ -59,6 +70,12 @@ the cached-versus-executed result for each target. The fast tools suite was
 not run: the 2026-11-19 Lands-first ruling suspends it until F1084 lands.
 The coverage baseline and filesystem protocol are unchanged; these pure
 host-tool checks need neither root nor a QEMU guest.
+
+`captures/saved-row-green.log` includes the saved-row retirement case:
+
+```capture=docs/plan/notes/f1158-argon-pool/captures/saved-row-green.log
+Executed 3 out of 13 tests: 13 tests pass.
+```
 
 ```capture=docs/plan/notes/f1158-argon-pool/captures/green.log
 Executed 10 out of 12 tests: 12 tests pass.
