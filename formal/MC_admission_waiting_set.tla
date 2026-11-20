@@ -9,7 +9,9 @@
 (* the launches and the screen with 1. Pool pA is chained, one slot, a    *)
 (* target of 2 under a limit of 3; pB is a pool no chain draws (the       *)
 (* screen rule: one job), target and limit 2. Two windows of two ticks:   *)
-(* the pace line is 0, 1 and 2 at ticks 0, 1 and 2.                       *)
+(* the pace line is 0, 1 and 2 at ticks 0, 1 and 2. No free pool, no     *)
+(* queued work and no messages: formal/MC_admission_waiting_set_turns.tla *)
+(* has those. CellClaimNone takes the duty away, for the skip control.    *)
 EXTENDS admission_waiting_set
 CellEntries == {"t1", "l1", "l2", "s1"}
 CellPools == {"pA", "pB"}
@@ -27,4 +29,8 @@ CellCap == [p \in CellPools |-> IF p = "pA" THEN 3 ELSE 2]
 CellTarget == [p \in CellPools |-> 2]
 CellConc == [p \in CellPools |-> IF p = "pA" THEN 1 ELSE 2]
 CellChained == [p \in CellPools |-> p = "pA"]
+CellFree == [p \in CellPools |-> FALSE]
+CellQueued == <<>>
+CellSenders == [e \in CellEntries |-> {}]
+CellClaimNone == [e \in CellEntries |-> "none"]
 =======================================================================

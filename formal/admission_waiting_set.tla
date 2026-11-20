@@ -7,17 +7,20 @@
 (* in one transaction, by class then arrival, and reserves each entry     *)
 (* that formal/admission_combined.tla:Allowed admits on every pool it     *)
 (* charges, counting the reservations the walk has made. A refused entry  *)
-(* blocks the later entries on its pools, unless it cannot fit even on    *)
-(* the line at the pool's reset (Hopeless): then it keeps its place and   *)
-(* runs at the reset. Variant "design" is that; each other puts one       *)
-(* mistake back. The design, the cells and the results:                   *)
+(* blocks the later entries on its pools, unless it cannot fit before    *)
+(* the pool's reset (Hopeless): then it keeps its place and runs at the   *)
+(* reset. Variant "design" is that; each other puts one mistake back.    *)
+(* The design, the cells and the results:                                 *)
 (* docs/plan/notes/f1100-waiting-set.md.                                  *)
 EXTENDS Naturals, FiniteSets, Sequences
 CONSTANTS Entries, Pools, Owner, Kind, ClassTable, DefaultClass, PriorityOf,
           ClaimOf, PoolsOf, CostOf, SpendOf, CapOf, TargetOf, ConcOf,
-          ChainedOf, WindowTicks, Windows, SetVariant
-VARIABLES status, arr, seq, meter, pending, todo, blk, tick, window
-vars == <<status, arr, seq, meter, pending, todo, blk, tick, window>>
+          ChainedOf, FreeOf, Queued, SendersOf, WindowTicks, Windows,
+          SetVariant
+VARIABLES status, arr, seq, meter, pending, todo, blk, pblk, tick, window,
+          own, sent
+vars == <<status, arr, seq, meter, pending, todo, blk, pblk, tick, window,
+          own, sent>>
 Range(f) == {f[x] : x \in DOMAIN f}
 ASSUME /\ IsFiniteSet(Entries) /\ IsFiniteSet(Pools)
        /\ Kind \in [Entries -> {"launch", "turn", "screen"}]
@@ -30,21 +33,36 @@ ASSUME /\ IsFiniteSet(Entries) /\ IsFiniteSet(Pools)
        /\ \A e \in Entries : SpendOf[e] <= CostOf[e]
        /\ CapOf \in [Pools -> Nat] /\ TargetOf \in [Pools -> Nat]
        /\ ConcOf \in [Pools -> Nat] /\ ChainedOf \in [Pools -> BOOLEAN]
+       /\ FreeOf \in [Pools -> BOOLEAN]
+       /\ Queued \in Seq(Entries)
+       /\ \A i, j \in 1..Len(Queued) : Queued[i] = Queued[j] => i = j
+       /\ SendersOf \in [Entries -> SUBSET Range(Owner)]
        /\ WindowTicks \in Nat \ {0} /\ Windows \in Nat \ {0}
        /\ SetVariant \in {"design", "skip", "global", "startBeforeReserve",
                           "ownLaunchFirst", "hopelessBlocks", "dropHopeless",
-                          "hopelessNow", "unclassed"}
-(* An entry's class is its owner's in the class table                     *)
-(* (tools/agents/priority_class.py:class_of, which admission reads for    *)
-(* --coordinator NAME on a turn and on a launch alike), and one default   *)
-(* for an owner the table does not name                                   *)
+                          "hopelessNow", "unclassed", "paceBlocksExempt",
+                          "keepClass", "turnDispatches"}
+(* An entry's owner is the --coordinator NAME its request carries, own[e] *)
+(* (Owner[e] when it asks), not a session: a turn that takes a deciding   *)
+(* sender's better class carries that sender's name                       *)
+(* (tools/agents/foreman_session.py:turn_coordinator), and so do the      *)
+(* launches it starts (DCFS_COORDINATOR,                                  *)
+(* tools/agents/foreman_session.py:run_batch). Its class is that name's   *)
+(* in the class table (tools/agents/priority_class.py:class_of, which     *)
+(* admission reads for a turn and a launch alike), and one default for a  *)
+(* name the table does not name                                           *)
 (* (tools/agents/priority_class.py:UNKNOWN_CLASS). "unclassed" gives such *)
-(* an owner no class, so each job ranks by the priority it asked with     *)
+(* a name no class, so each job ranks by the priority it asked with       *)
 (* (tools/agents/admission_policy.py:inherited): a turn by the drainer's  *)
 (* --priority 3, a launch by its launcher's.                              *)
-Class(e) == IF Owner[e] \in DOMAIN ClassTable THEN ClassTable[Owner[e]]
+NameClass(n) == IF n \in DOMAIN ClassTable THEN ClassTable[n]
+                ELSE DefaultClass
+Class(e) == IF own[e] \in DOMAIN ClassTable THEN ClassTable[own[e]]
             ELSE IF SetVariant = "unclassed" THEN PriorityOf[e]
             ELSE DefaultClass
+(* An exempt claim, as formal/admission_combined.tla:Exempt in its        *)
+(* design: a duty's or an outage's.                                       *)
+Exempt(e) == ClaimOf[e] \in {"duty", "outage"}
 RECURSIVE SumOver(_)
 SumOver(S) == IF S = {} THEN 0
               ELSE LET x == CHOOSE x \in S : TRUE
@@ -89,16 +107,32 @@ P(p, e, st, t, pacing) == INSTANCE admission_combined WITH
     held <- {}, ended <- {}, aged <- {},
     tick <- t, claim <- ClaimOf, chainHold <- 0, planned <- 0,
     readSince <- [x \in Entries |-> FALSE]
+FreeSlot(p, st) == Cardinality(Slot(st, p)) < ConcOf[p]
 (* x ranges over Entries so that the instance's constant Cost is          *)
 (* substituted by a constant-level expression.                            *)
 AllowedAt(e, st, t, pacing) ==
     \A x \in Entries :
-        x = e => \A p \in PoolsOf[x] : P(p, x, st, t, pacing)!Allowed(x)
+        x = e => \A p \in PoolsOf[x] :
+                     P(p, x, st, t, pacing)!Allowed(x)
 AllowedIn(e, st) == AllowedAt(e, st, tick, TRUE)
+(* Fits the physical meter on every pool it charges                       *)
+(* (formal/admission_combined.tla:Fits): a free slot, no screen in the    *)
+(* way, and the reading and the held charges leave room under the pool's  *)
+(* own limit.                                                             *)
+FitsPhysical(e, st) ==
+    \A x \in Entries :
+        x = e => \A p \in PoolsOf[x] :
+                     IF FreeOf[p] THEN FreeSlot(p, st)
+                     ELSE P(p, x, st, tick, TRUE)!Fits
 Nothing == [x \in Entries |-> "done"]
-(* Hopeless: it cannot fit even on the line at the pool's reset, with     *)
-(* nothing reserved or running. The pace line rises to the target by the  *)
-(* reset (tools/agents/admission.py:pace_line), so a pacing refusal       *)
+(* Hopeless: no release before the pool's reset lets it in. It is judged  *)
+(* on this window's reading of the pool (the spend counted so far, which  *)
+(* only grows until the reset: HopelessUntilReset), with nothing reserved *)
+(* or running and the pace line where it stands at the reset, the target  *)
+(* (tools/agents/admission.py:pace_line). Not on a zero meter: the reset  *)
+(* zeroes the meter, and on a zero meter nothing that fits an empty pool  *)
+(* is hopeless, which is strict head of line (docs/plan/notes/            *)
+(* f1100-waiting-set.md, "Hopeless, made precise"). A pacing refusal      *)
 (* alone never makes an entry hopeless; it only waits.                    *)
 Hopeless(e) == ~AllowedAt(e, Nothing, WindowTicks, TRUE)
 (* hopelessNow's looser judgement: on the pace line of this reading.      *)
@@ -108,6 +142,9 @@ WalkHopeless(e) == IF SetVariant = "hopelessNow"
 (* Refused by the pace line alone: admitted with pacing off.              *)
 PaceOnly(e, st) ==
     ~AllowedAt(e, st, tick, TRUE) /\ AllowedAt(e, st, tick, FALSE)
+(* The work for a free pool that a coordinator has queued in the set      *)
+(* ahead (Queued, in the order it was queued).                            *)
+FreeWork == {e \in Range(Queued) : \A p \in PoolsOf[e] : FreeOf[p]}
 
 (* The order of the set over arrivals a: class, then arrival.             *)
 (* ownLaunchFirst ranks a launch before a turn of its class.              *)
@@ -127,7 +164,9 @@ Sorted(S, a) ==
          IN <<m>> \o Sorted(S \ {m}, a)
 Share(x, y) == PoolsOf[x] \cap PoolsOf[y] # {}
 
-(* The pools a refused entry blocks for the rest of the walk.             *)
+(* The pools a refused entry blocks for the rest of the walk: for every   *)
+(* entry after it (blk), or, when the pace line alone holds it, for the   *)
+(* ordinary entries after it (pblk; WalkStep).                            *)
 Blocks(e) ==
     CASE SetVariant = "skip" -> {}
       [] SetVariant = "global" -> Pools
@@ -142,53 +181,70 @@ Order(st, a) == Sorted({x \in Entries : st[x] = "waiting"}, a)
 (* TLC from evaluating the whole walk as one nested expression.           *)
 Walking == todo # <<>>
 
-Init == /\ status = [e \in Entries |-> "absent"]
-        /\ arr = [e \in Entries |-> 0] /\ seq = 1
-        /\ meter = [p \in Pools |-> 0] /\ pending = FALSE
-        /\ todo = <<>> /\ blk = {}
+(* The queued work is not in the set yet: it asks as any request does.   *)
+QueuedIdx(e) == CHOOSE i \in 1..Len(Queued) : Queued[i] = e
+InSet == {}
+Init == /\ status = [e \in Entries |->
+                        IF e \in InSet THEN "waiting" ELSE "absent"]
+        /\ arr = [e \in Entries |-> IF e \in InSet THEN QueuedIdx(e) ELSE 0]
+        /\ seq = Cardinality(InSet) + 1
+        /\ meter = [p \in Pools |-> 0] /\ pending = (InSet # {})
+        /\ todo = <<>> /\ blk = {} /\ pblk = {}
         /\ tick = 0 /\ window = 1
+        /\ own = Owner /\ sent = [e \in Entries |-> {}]
 (* A request: admission's check and the refusal's record are one ledger   *)
 (* transaction, so a request joins the set and the set is decided in the  *)
 (* same transaction.                                                      *)
 Request(e) ==
     /\ ~Walking /\ status[e] = "absent"
+    /\ SetVariant = "turnDispatches" /\ e \in Range(Queued)
+       => \E t \in Entries : /\ Kind[t] = "turn" /\ Owner[t] = Owner[e]
+                             /\ status[t] = "running"
     /\ arr' = [arr EXCEPT ![e] = seq] /\ seq' = seq + 1
     /\ status' = [status EXCEPT ![e] = "waiting"]
-    /\ todo' = Order(status', arr') /\ blk' = {}
+    /\ todo' = Order(status', arr') /\ blk' = {} /\ pblk' = {}
     /\ pending' = FALSE
-    /\ UNCHANGED <<meter, tick, window>>
+    /\ UNCHANGED <<meter, tick, window, own, sent>>
 (* The event-driven decision over the whole set.                          *)
 Decide ==
     /\ ~Walking /\ pending
-    /\ todo' = Order(status, arr) /\ blk' = {}
+    /\ todo' = Order(status, arr) /\ blk' = {} /\ pblk' = {}
     /\ pending' = FALSE
-    /\ UNCHANGED <<status, arr, seq, meter, tick, window>>
+    /\ UNCHANGED <<status, arr, seq, meter, tick, window, own, sent>>
 (* The walk's next entry: reserved when it is unblocked and allowed,      *)
-(* counting this walk's reservations; else it blocks its pools.           *)
-(* dropHopeless refuses a hopeless entry for good instead of keeping it.  *)
+(* counting this walk's reservations; else it blocks its pools for every  *)
+(* entry after it (blk; pblk stays empty). dropHopeless refuses a         *)
+(* hopeless entry for good instead of keeping it.                         *)
 WalkStep ==
     /\ Walking
     /\ LET e == Head(todo)
-           ok == PoolsOf[e] \cap blk = {} /\ AllowedIn(e, status)
+           bar == IF Exempt(e) THEN blk ELSE blk \cup pblk
+           ok == PoolsOf[e] \cap bar = {} /\ AllowedIn(e, status)
+           hard == TRUE
+           last == Tail(todo) = <<>>
        IN /\ status' = IF ok THEN [status EXCEPT ![e] = Admits]
                        ELSE IF SetVariant = "dropHopeless" /\ WalkHopeless(e)
                        THEN [status EXCEPT ![e] = "refused"]
                        ELSE status
-          /\ blk' = IF Tail(todo) = <<>> THEN {}
-                    ELSE IF ok THEN blk ELSE blk \cup Blocks(e)
+          /\ blk' = IF last THEN {}
+                    ELSE IF ok \/ ~hard THEN blk ELSE blk \cup Blocks(e)
+          /\ pblk' = IF last THEN {}
+                     ELSE IF ok \/ hard THEN pblk ELSE pblk \cup Blocks(e)
     /\ todo' = Tail(todo)
-    /\ UNCHANGED <<arr, seq, meter, pending, tick, window>>
+    /\ UNCHANGED <<arr, seq, meter, pending, tick, window, own, sent>>
 (* The starter runs an admitted entry. Its charge is already held.        *)
 Start(e) ==
     /\ ~Walking /\ status[e] \in {"reserved", "admitted"}
     /\ status' = [status EXCEPT ![e] = "running"]
-    /\ UNCHANGED <<arr, seq, meter, pending, todo, blk, tick, window>>
+    /\ UNCHANGED <<arr, seq, meter, pending, todo, blk, pblk, tick, window,
+                   own, sent>>
 (* A start that fails or crashes releases the charge: an event.           *)
 Fail(e) ==
     /\ ~Walking /\ status[e] \in {"reserved", "admitted"}
     /\ status' = [status EXCEPT ![e] = "done"]
     /\ pending' = TRUE
-    /\ UNCHANGED <<arr, seq, meter, todo, blk, tick, window>>
+    /\ UNCHANGED <<arr, seq, meter, todo, blk, pblk, tick, window, own,
+                   sent>>
 (* A run's end frees its slot (an event); its charge is held until a      *)
 (* reading counts its spend, as formal/admission_reservation_release.tla  *)
 (* releases on a reading after the lag.                                   *)
@@ -196,7 +252,8 @@ End(e) ==
     /\ ~Walking /\ status[e] = "running"
     /\ status' = [status EXCEPT ![e] = "ended"]
     /\ pending' = TRUE
-    /\ UNCHANGED <<arr, seq, meter, todo, blk, tick, window>>
+    /\ UNCHANGED <<arr, seq, meter, todo, blk, pblk, tick, window, own,
+                   sent>>
 RECURSIVE SpendSum(_)
 SpendSum(S) == IF S = {} THEN 0
                ELSE LET x == CHOOSE x \in S : TRUE
@@ -210,13 +267,14 @@ Read ==
     /\ status' = [x \in Entries |-> IF status[x] = "ended" THEN "done"
                                     ELSE status[x]]
     /\ pending' = TRUE
-    /\ UNCHANGED <<arr, seq, todo, blk, tick, window>>
+    /\ UNCHANGED <<arr, seq, todo, blk, pblk, tick, window, own, sent>>
 (* The refresh unit's reading at a later time of the window: the pace     *)
 (* line has risen, which is an event.                                     *)
 Tick ==
     /\ ~Walking /\ tick < WindowTicks /\ tick' = tick + 1
     /\ pending' = TRUE
-    /\ UNCHANGED <<status, arr, seq, meter, todo, blk, window>>
+    /\ UNCHANGED <<status, arr, seq, meter, todo, blk, pblk, window, own,
+                   sent>>
 (* The pool's reset, at the window's end: a reading that counts nothing   *)
 (* and releases the ended runs' charges; the reserved and running keep    *)
 (* theirs into the new window. The model has Windows windows.             *)
@@ -227,18 +285,31 @@ Reset ==
     /\ status' = [x \in Entries |-> IF status[x] = "ended" THEN "done"
                                     ELSE status[x]]
     /\ pending' = TRUE
-    /\ UNCHANGED <<arr, seq, todo, blk>>
+    /\ UNCHANGED <<arr, seq, todo, blk, pblk, own, sent>>
 Cancel(e) ==
     /\ ~Walking /\ status[e] = "waiting"
     /\ status' = [status EXCEPT ![e] = "done"]
     /\ pending' = TRUE
-    /\ UNCHANGED <<arr, seq, meter, todo, blk, tick, window>>
+    /\ UNCHANGED <<arr, seq, meter, todo, blk, pblk, tick, window, own,
+                   sent>>
+(* A deciding message from sender s joins turn t's waiting entry. It      *)
+(* keeps the entry's arrival (docs/plan/notes/f1100-waiting-set.md, "A    *)
+(* message to a waiting turn") and its class. The entry changed, which   *)
+(* is an event.                                                           *)
+Message(t, s) ==
+    /\ ~Walking /\ Kind[t] = "turn" /\ status[t] = "waiting"
+    /\ s \in SendersOf[t] \ sent[t]
+    /\ sent' = [sent EXCEPT ![t] = @ \cup {s}]
+    /\ own' = own
+    /\ pending' = TRUE
+    /\ UNCHANGED <<status, arr, seq, meter, todo, blk, pblk, tick, window>>
 Next == \/ Decide \/ WalkStep \/ Read \/ Tick \/ Reset
         \/ \E e \in Entries : \/ Request(e) \/ Start(e) \/ Fail(e)
                               \/ End(e) \/ Cancel(e)
-(* No fairness for requests, failed starts or cancels; a decision with an *)
-(* event pending, the walk, readings, time, the reset, starts and ends    *)
-(* come.                                                                  *)
+                              \/ \E s \in SendersOf[e] : Message(e, s)
+(* No fairness for requests, messages, failed starts or cancels; a        *)
+(* decision with an event pending, the walk, readings, time, the reset,   *)
+(* starts and ends come.                                                  *)
 Spec == /\ Init /\ [][Next]_vars
         /\ WF_vars(Decide) /\ WF_vars(WalkStep) /\ WF_vars(Read)
         /\ WF_vars(Tick) /\ WF_vars(Reset)
@@ -249,8 +320,10 @@ TypeOK == /\ status \in [Entries -> Statuses]
           /\ seq \in 1..(Cardinality(Entries) + 1)
           /\ meter \in [Pools -> Nat] /\ pending \in BOOLEAN
           /\ \A i \in 1..Len(todo) : todo[i] \in Entries
-          /\ blk \subseteq Pools
+          /\ blk \subseteq Pools /\ pblk \subseteq Pools
           /\ tick \in 0..WindowTicks /\ window \in 1..Windows
+          /\ own \in [Entries -> Range(Owner)]
+          /\ \A e \in Entries : sent[e] \subseteq SendersOf[e]
 (* What admission has let in on p: decided, reserved or running.         *)
 In(p) == {x \in Entries : status[x] \in {"admitted", "reserved", "running"}
                           /\ p \in PoolsOf[x]}
@@ -262,41 +335,75 @@ NoOverAdmission ==
     \A p \in Pools :
         /\ Cardinality(In(p)) <= ConcOf[p]
         /\ ~ChainedOf[p] => Cardinality(In(p)) <= 1
-        /\ meter[p] + SumOver(In(p) \cup Held(status, p))
-               <= Max(CapOf[p], TargetOf[p])
+        /\ ~FreeOf[p] => meter[p] + SumOver(In(p) \cup Held(status, p))
+                             <= Max(CapOf[p], TargetOf[p])
+(* f waits before e in the design's order, shares a pool with it, and a   *)
+(* release before the reset could serve it.                               *)
+Blocker(f, e) == /\ status[f] = "waiting" /\ f # e /\ Share(f, e)
+                 /\ Earlier(f, e, arr) /\ ~Hopeless(f)
+(* f is held hard: the predicate with pacing off refuses it, or an entry  *)
+(* held hard waits before it on a pool they share. Else a waiting entry   *)
+(* is held by the pace line alone, at first hand or behind such an entry. *)
+(* The recursion ends: each step goes to an entry earlier in the order.   *)
+RECURSIVE HardHeld(_)
+HardHeld(f) ==
+    /\ status[f] = "waiting" /\ ~Hopeless(f)
+    /\ \/ ~AllowedAt(f, status, tick, FALSE)
+       \/ \E g \in Entries : Blocker(g, f) /\ HardHeld(g)
+(* An exempt entry may pass an entry the pace line alone holds (Main,     *)
+(* 2026-11-20); judged in the state before the step, which counts the     *)
+(* reservations the walk has made. With two exempt entries on one pool    *)
+(* the second would judge f with the first's reservation, which can only  *)
+(* make f hard and the property stricter; the cells have one.             *)
+Passes(e, f) == Exempt(e) /\ ~HardHeld(f)
 (* No entry is admitted while an entry before it in the design's order,  *)
-(* sharing a pool, still waits and could be served by a release. A step  *)
-(* that admits e (it was absent or waiting) leaves no such entry waiting. *)
+(* sharing a pool, still waits and could be served by a release, unless   *)
+(* e is exempt and the pace line alone holds f. A step that admits e (it  *)
+(* was absent or waiting) leaves no such entry waiting.                   *)
 PriorityOrder ==
     [][\A e, f \in Entries :
           (/\ status[e] \in {"absent", "waiting"}
            /\ status'[e] \in {"admitted", "reserved"}
            /\ f # e /\ status'[f] = "waiting" /\ Share(f, e)
-           /\ ~Hopeless(f))
+           /\ ~Hopeless(f) /\ ~Passes(e, f))
           => ~Earlier(f, e, arr')
       ]_vars
-(* A coordinator's waiting turn holds its pools ahead of the launches it  *)
-(* asks for after it (docs/plan/notes/f1100-waiting-set.md). Stated by    *)
-(* arrival alone: the order must give a turn its owner's class.           *)
+(* A waiting turn holds its pools ahead of the launches that carry its    *)
+(* --coordinator name and ask after it (docs/plan/notes/                  *)
+(* f1100-waiting-set.md, "One class per name"). Per name, not per         *)
+(* session: a turn that took a deciding sender's name ranks with that     *)
+(* sender's jobs, and the launches its coordinator started under its own  *)
+(* name are another name's. Stated by arrival alone: the order must give  *)
+(* a turn its name's class.                                               *)
 OwnTurnFirst ==
     [][\A l, t \in Entries :
-          (/\ Kind[t] = "turn" /\ Kind[l] = "launch" /\ Owner[t] = Owner[l]
+          (/\ Kind[t] = "turn" /\ Kind[l] = "launch" /\ own[t] = own[l]
            /\ status[l] \in {"absent", "waiting"}
            /\ status'[l] \in {"admitted", "reserved"}
-           /\ status'[t] = "waiting" /\ Share(t, l) /\ ~Hopeless(t))
+           /\ status'[t] = "waiting" /\ Share(t, l) /\ ~Hopeless(t)
+           /\ ~Passes(l, t))
           => arr'[l] < arr'[t]
       ]_vars
 (* Decide is maximal: with no event pending and no walk under way, every *)
-(* waiting entry is refused, or an entry before it in the design's order  *)
-(* that shares a pool and that a release could serve still waits (what   *)
-(* a walk would find: a walk admits nothing more).                       *)
-Blocker(f, e) == /\ status[f] = "waiting" /\ f # e /\ Share(f, e)
-                 /\ Earlier(f, e, arr) /\ ~Hopeless(f)
+(* waiting entry is refused, or a Blocker still waits (one held hard, for *)
+(* an exempt entry): what a walk would find, so a walk admits nothing     *)
+(* more.                                                                  *)
 ServedWhenFits ==
     ~pending /\ ~Walking
     => \A e \in Entries :
            status[e] = "waiting"
-           => ~AllowedIn(e, status) \/ \E f \in Entries : Blocker(f, e)
+           => \/ ~AllowedIn(e, status)
+              \/ \E f \in Entries : Blocker(f, e) /\ ~Passes(e, f)
+(* F888's guarantee over the set, as formal/admission_combined.tla:       *)
+(* DutyAdmitted states it for one turn: with no event pending and no walk *)
+(* under way, an exempt entry that fits the physical meter is not held    *)
+(* back by the pace line, nor by an earlier entry the pace line alone     *)
+(* holds; only an earlier entry held hard holds it.                       *)
+DutyAdmitted ==
+    ~pending /\ ~Walking
+    => \A e \in Entries :
+           (status[e] = "waiting" /\ Exempt(e) /\ FitsPhysical(e, status))
+           => \E f \in Entries : Blocker(f, e) /\ HardHeld(f)
 (* Every waiting entry is served, unless it cannot fit at the reset.     *)
 EventuallyServed ==
     \A e \in Entries : status[e] = "waiting"
@@ -323,17 +430,40 @@ PacedBlocks ==
        => LET e == Head(todo)
           IN (/\ PoolsOf[e] \cap blk = {} /\ PaceOnly(e, status)
               /\ Tail(todo) # <<>>)
-             => PoolsOf[e] \subseteq blk'
+             => PoolsOf[e] \subseteq blk' \cup pblk'
       ]_vars
-(* Every job of one owner, its turns and its launches, is in one class,  *)
-(* the table's or the one default, so that the order of the set cannot    *)
-(* put a coordinator's launches ahead of its waiting turn                 *)
-(* (docs/plan/notes/f1100-waiting-set.md, "Decided"). Stated over         *)
-(* the jobs that have asked (TLC takes a constant invariant that is false *)
-(* for an error, not a violation).                                        *)
+(* Why judging Hopeless on this window's reading is sound: within a       *)
+(* window an entry once hopeless stays hopeless, so no release before the *)
+(* reset could serve it (the reading only grows; held charges and slots   *)
+(* are already counted as released).                                      *)
+HopelessUntilReset ==
+    [][\A e \in Entries : Hopeless(e) /\ window' = window => Hopeless(e)']_vars
+(* Every job carrying one name, turn or launch, is in one class, the      *)
+(* table's or the one default, so that the order cannot put a name's      *)
+(* launches ahead of its waiting turn (docs/plan/notes/                   *)
+(* f1100-waiting-set.md, "Decided"). It holds by the definition of Class  *)
+(* in every variant but unclassed, which no cell checks it under          *)
+(* (unclassed is caught by OwnTurnFirst). Stated over the jobs that have  *)
+(* asked (TLC takes a constant invariant that is false for an error, not  *)
+(* a violation).                                                          *)
 OneClassPerOwner ==
     \A x, y \in Entries :
-        (/\ status[x] # "absent" /\ status[y] # "absent"
-         /\ Owner[x] = Owner[y])
+        (/\ status[x] # "absent" /\ status[y] # "absent" /\ own[x] = own[y])
         => Class(x) = Class(y)
+(* A deciding message from a better class raises the turn's entry to that *)
+(* class: an entry is never in a worse class than a sender whose message  *)
+(* joined it.                                                             *)
+InheritsBetterClass ==
+    \A t \in Entries : \A s \in sent[t] : Class(t) <= NameClass(s)
+(* A held turn leaves no free pool idle (Main 770): with no event pending *)
+(* and no walk under way, while a turn of a coordinator waits, the work   *)
+(* it queued for a free pool with a free slot is not left unasked or      *)
+(* waiting.                                                               *)
+FreePoolNotIdle ==
+    ~pending /\ ~Walking
+    => \A f \in FreeWork, t \in Entries :
+           (/\ Kind[t] = "turn" /\ Owner[t] = Owner[f]
+            /\ status[t] = "waiting"
+            /\ \A p \in PoolsOf[f] : FreeSlot(p, status))
+           => status[f] \notin {"absent", "waiting"}
 =======================================================================
