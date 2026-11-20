@@ -5566,9 +5566,21 @@ tlc_test(
 tlc_test(
     name = "foreman_inbox_crash_test",
     resources = "default",
+    workers = 2,
     size = "medium",
-    timeout = "long",
+    timeout = "moderate",
     config = "MC_foreman_inbox_crash.cfg",
+    spec = "MCforemanInbox.tla",
+    srcs = ["foreman_inbox.tla"],
+)
+
+tlc_test(
+    name = "foreman_inbox_crash_live_test",
+    resources = "default",
+    workers = 4,
+    size = "medium",
+    timeout = "eternal",
+    config = "MC_foreman_inbox_crash_live.cfg",
     spec = "MCforemanInbox.tla",
     srcs = ["foreman_inbox.tla"],
 )

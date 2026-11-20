@@ -281,9 +281,11 @@ From TLC, 2026-11-01:
 
 - `MC_foreman_inbox.cfg`: no crash. 7,478 distinct states (18,581 generated,
   depth 44), 12 s on one worker.
-- `MC_foreman_inbox_crash.cfg`: one crash at any step, with the sweep.
-  176,910 distinct states (580,281 generated, depth 64), 2 minutes on one
-  worker.
+- `MC_foreman_inbox_crash.cfg` (invariants) and
+  `MC_foreman_inbox_crash_live.cfg` (properties): one crash at any step,
+  with the sweep. 176,910 distinct states (580,281 generated, depth 64),
+  2 minutes on one worker, on 2026-11-01; 883,438 distinct states
+  (3,028,902 generated) by 2026-11-20 (F1146 attributes the growth).
 
 - `MC_foreman_inbox_stream.cfg`: `Timers`, a turn that may hold a wakeup for
   ever (`Schedule`; `Wake` is not fair), no crash. The drainer lists the
