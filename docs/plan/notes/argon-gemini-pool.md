@@ -25,7 +25,11 @@ charged today's Argon use to a "Gemini 4 Argon week" with no meter:
   printed "Gemini 4 Argon week: unreadable" and called a reading of today's
   panel incomplete. The week is no longer listed.
 
-Left as they are: `quota_share.POOLS` keeps the Argon week, whose column in
+Superseded by [F1158](f1158-argon-pool.md): the seed pool, report column
+and all Argon-specific row handling, including historical handling, are
+deleted. The following describes the earlier implementation only.
+
+Left as they were: `quota_share.POOLS` kept the Argon week, whose column in
 the harness report and the cost charts holds the Argon rows from before
 2026-11-05; `foreman.agy_pool_group` still checks an Argon row if /usage
 ever prints one again (F536); `config/pools.toml` still has the Argon pool,

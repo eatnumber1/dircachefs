@@ -1,106 +1,80 @@
-# F1158: retire the separate Argon pool
+# F1158: delete the Argon pool and row handling
 
-## Decision and scope
+## Decision and production path
 
-Drop an Argon /usage row, including one in a saved panel; do not read it
-as Gemini. F536's measurement (recorded in
-`docs/plan/notes/argon-gemini-pool.md`) found no Argon row from
-2026-11-05 and found an Argon call drawing Gemini's five-hour meter.
-It establishes the new billing, not equivalence of the old meters.
-F1155's `no_reading` described a pool no current route reaches; the seed
-and example pool are now deleted. No local configuration was read or changed.
+russ, 2026-11-20: "You can delete historical things that aren't used
+anymore; that's what the git history is for. Keeping it would violate
+the combination of the two rules of 'no dead code' and 'English is code
+for AIs'." Delete the separate pool, column and model-specific handling,
+not just the current meter. The alternative, retaining pre-2026-11-05
+attribution and an optional foreman group, is rejected by this ruling.
+F536's observation explains why the pool became unused; it does not
+require retaining historical billing logic. Git history holds that logic.
+No local configuration was read or changed.
 
-`tools/agents/dashboard_lanes.py:agy_pool` no longer maps the separate
-group. `quota` keeps only names in `POOL_ORDER`, clearing a saved retired
-row even if its reset is in the future. `ARGON_WEEK` is gone.
+The seed and example pools, `dashboard_lanes.ARGON_WEEK`, the panel
+mapping and the `quota_share.POOLS` column were removed in `05ea06ed3`.
+That commit also adds `r["pool"] in POOL_ORDER` in
+`tools/agents/dashboard_lanes.py:quota`: saved rows outside the current
+pool list are dropped even without a fresh reading or an expired reset.
+`QuotaCommandTest.test_a_saved_argon_row_is_dropped_without_new_meter_readings`
+in `tools/agents/dashboard_lanes_test.py` exercises that path.
 
-`tools/agents/quota_share.py:POOLS` loses the historical Argon column.
-Its `pool_of` returns no pool for an Argon dispatch before 2026-11-05;
-on or after that date (or without a date), it still returns Gemini.
-Thus an October report has no Argon column or Argon weekly conversion,
-and Gemini's October token denominator does not gain those tokens.
-The jobs still exist in the ledger and cost data, with an `unpooled`
-label. Run draws likewise omit older Argon runs, dated by their start.
-This intentionally removes F1019's historical weekly attribution rather
-than inventing a conversion between unrelated meters.
+`tools/agents/quota_share.py:pool_of` now uses only the general agy rule:
+any model starting with `gemini` draws Gemini week at any date, including
+before 2026-11-05 and with no date. Thus `gemini-4-argon-high` draws Gemini
+week; a bare `argon` model has no weekly pool under this rule. An agy
+Claude/GPT model draws its existing week. `cost_data.row_job` and
+`pool_draws.run_draws` inherit this classification without a date exception.
+October reports include those Gemini-model tokens in the Gemini
+denominator; old separate meter readings are still ignored, not converted
+to Gemini readings. `harness_report_test.py:QuotaShareReportTest` checks
+the resulting table: 4,500,000 Gemini tokens, rather than 4,000,000.
 
-The price fixture now uses the existing agy Claude/GPT week for its
-exhausted-pool cases. Legacy Argon names remain only as regression inputs
-and in saved-state renderer fixtures: rendering an arbitrary old state
-does not configure, parse or restore its pool. Foreman's independent
-check of an Argon group if the provider prints one again remains as F536
-left it; its README description now calls it a group, not a weekly pool.
+`tools/agents/foreman.py:AGY_POOL_GROUPS` contains only Gemini Models and
+Claude and GPT. `agy_pool_group` no longer accepts a panel or recognizes
+Argon: Claude/GPT names use their group, everything else uses Gemini.
+`ForemanTest`'s model-group and retired-group job cases exercise this
+ordinary path. The former conditional-group tests and unused panel
+constant are deleted. Screen driver's duplicate foreman meter remains
+disabled in favor of its own Gemini guard; its comment no longer claims
+an Argon workaround.
 
-## Test-first evidence
+The README describes only current pools and general attribution. The
+older Argon and F1155 notes point here. Remaining Argon mentions under
+tools are model identities, model routes, model-name examples, historical
+review provenance, regression inputs for rejected meter rows, or generic
+saved-state rendering fixtures. None defines a pool or special row path.
+`cost_data.py`'s model-name example stays. Saved-state renderer fixtures
+exercise arbitrary names, not parsing, admission or pool configuration.
 
-The tests-only commit is `06d7c54f4`; `captures/red.log` records that
-commit before implementation. Its six affected targets fail. In particular:
+## Test-first slices and captures
 
-```capture=docs/plan/notes/f1158-argon-pool/captures/red.log
-AssertionError: True is not false
+The original slice starts at tests-only `06d7c54f4` and ends at
+implementation `05ea06ed3`: `captures/red.log` backs seed, column, panel
+and saved-row deletion. The earlier `captures/green.log` ran 12 targets
+before the test rename in `0d15468c2`; it is not evidence for the final
+tree. `captures/saved-row-green.log` records the later 13-target run.
+
+The general-attribution slice starts at tests-only `d4783440a` and ends
+at implementation `92996bb73`. `captures/ruling-red.log`
+was captured at that tests-only commit: all five affected targets fail,
+including historical attribution, report totals and foreman's separate
+group. The first exploratory run was interrupted at 120 seconds; this
+complete run supersedes it.
+
+```capture=docs/plan/notes/f1158-argon-pool/captures/ruling-red.log
+AssertionError: None != 'Gemini week' : 2026-10-18
 ```
 
-```capture=docs/plan/notes/f1158-argon-pool/captures/red.log
-AssertionError: 'Gemini 4 Argon week' != None : 2026-10-18
-```
+`captures/ruling-green.log` records the required module and repo-shape
+targets on the completed tree, with Bazel's cached/executed results.
+`captures/ruling-test-first.log` records the history check from
+`d4783440a` through the completed tip. `captures/ruling-subjects.log`
+records the subject check from `33442819c` through that tip. Each header
+names its exact code revision; evidence-only commits preserve that code.
 
-`tools/agents/dashboard_lanes_test.py:QuotaCommandTest.test_a_saved_argon_row_is_dropped_without_new_meter_readings`
-writes a future-reset Argon row alongside a current Claude session row,
-then calls `quota` with a failed Claude meter and no agy readings. This
-isolates retirement from the vanished-window and expired-reset paths;
-it asserts the Argon row is absent and the current row is unchanged.
-On the tests-only tree, the saved Argon row survives:
-
-```capture=docs/plan/notes/f1158-argon-pool/captures/red.log
-FAIL: test_a_saved_argon_row_is_dropped_without_new_meter_readings (__main__.QuotaCommandTest.test_a_saved_argon_row_is_dropped_without_new_meter_readings)
-```
-
-The removal is pinned by
-`tools/agents/dashboard_lanes_test.py:UsageParsersTest`,
-`tools/agents/dashboard_test.py:QuotaListTest.test_the_seed_has_no_retired_argon_pool`
-and `tools/agents/quota_share_test.py:PaidTest.test_the_report_columns_name_only_current_weekly_pools`.
-`tools/agents/harness_report_test.py:QuotaShareReportTest` exercises an
-October ledger, saved panel, quota row and dashboard-history row, retaining
-Gemini's original figures while omitting the Argon column.
-
-## Checks
-
-`captures/green.log` records the module tests and seed consumers, including
-the cached-versus-executed result for each target. The fast tools suite was
-not run: the 2026-11-19 Lands-first ruling suspends it until F1084 lands.
-The coverage baseline and filesystem protocol are unchanged; these pure
-host-tool checks need neither root nor a QEMU guest.
-
-`captures/saved-row-green.log` includes the saved-row retirement case:
-
-```capture=docs/plan/notes/f1158-argon-pool/captures/saved-row-green.log
-Executed 3 out of 13 tests: 13 tests pass.
-```
-
-```capture=docs/plan/notes/f1158-argon-pool/captures/green.log
-Executed 10 out of 12 tests: 12 tests pass.
-```
-
-```capture=docs/plan/notes/f1158-argon-pool/captures/repo-shape.log
-//tools:repo_shape_test                                                  PASSED in 29.8s
-```
-
-The history check confirms the tests fail at the first commit and pass
-with the implementation. The commit-subject check exits zero
-(`captures/commit-subjects.log`). Both captures identify their checked tip.
-
-```capture=docs/plan/notes/f1158-argon-pool/captures/test-first.log
-test-first: ACCEPTED
-```
-
-The same capture includes the saved-row case among the failures at the
-tests-only commit and records the implementation tip passing:
-
-```capture=docs/plan/notes/f1158-argon-pool/captures/test-first.log
-  failing: __main__.QuotaCommandTest.test_a_saved_argon_row_is_dropped_without_new_meter_readings
-```
-
-The tests-only commit's `Weakens:` reason replaces retired-pool
-expectations with omission checks. The implementation commit's reason
-retires the column while retaining checks of the remaining table cells;
-it also renames the exhausted price fixture to an existing pool.
+These pure host-tool checks require neither root nor a guest kernel.
+No filesystem protocol, concurrency mechanism or coverage baseline changes.
+The fast tools suite is not run under the 2026-11-19 Lands-first ruling
+until F1084 lands; land's presubmit owns the suite.

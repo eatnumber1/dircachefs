@@ -52,7 +52,7 @@ A row of `quota.json` is therefore matched to a pool by `reading`, or by the
 
 | Pool with no quota.json row | Meter | Result |
 |---|---|---|
-| Gemini 4 Argon week (seed) | agy | No reading since agy began billing Argon in Gemini Models (F536). `no_reading` is set in the seed |
+| Gemini 4 Argon week (seed) | agy | Deleted by [F1158](f1158-argon-pool.md), together with all Argon-specific row handling |
 | OpenCode free tier | availability_mark | No meter exists. `no_reading` is set in the seed; the local file needs it too |
 | DeepSeek credit | deepseek_balance | A meter exists and is wired, as a credit, outside quota.json (finding 3) |
 | Yubaba (local only) | availability_mark (the row's list) | No allowance to meter. The local file needs a `no_reading` |
@@ -313,7 +313,7 @@ It runs in two places, and proves a different thing in each:
 | `QuotaListTest.test_the_go_month_pool_is_judged_by_the_go_month_reading` | finding 2 |
 | `QuotaListTest.test_a_pool_no_meter_reads_says_why` | finding 3 (free tier, Yubaba) |
 | `QuotaListTest.test_a_credit_is_read_by_its_own_meter` | finding 3 (DeepSeek) |
-| `QuotaListTest.test_a_pool_judged_by_a_reading_no_meter_writes_is_named` | the Argon week |
+| `QuotaListTest.test_a_pool_judged_by_a_reading_no_meter_writes_is_named` | a reading no meter writes; [F1158](f1158-argon-pool.md) deletes the seed's Argon pool and handling |
 | `QuotaListTest.test_the_workers_ai_target_is_foremans_ceiling` | the seed's Workers AI target stays `foreman.CLOUDFLARE_CEILING_PCT` |
 | `QuotaListRefreshTest.test_a_reading_with_no_pool_is_an_error_of_the_refresh` | the local file's drift is reported |
 | `QuotaListRefreshTest.test_a_cloudflare_pool_reads_the_workers_ai_day` | the `cloudflare` meter and the daily window |
@@ -449,9 +449,8 @@ whole table to add.
      is busy"""
    ```
 
-5. Gemini 4 Argon week, if the local file still has it: add the seed's
-   `no_reading` (agy bills Argon in Gemini Models since 2026-11-05, F536),
-   or delete the pool.
+5. Gemini 4 Argon week: delete the pool, as
+   [F1158](f1158-argon-pool.md) deletes the seed pool and Argon handling.
 6. DeepSeek credit, OpenCode Go and the ChatGPT Plus pools: no edit.
 
 After the refresh that follows these edits, the dashboard's errors should

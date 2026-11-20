@@ -1,0 +1,383 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:quota_share_test //tools/agents:cost_model_test //tools/agents:pool_draws_test //tools/agents:foreman_test //tools/agents:harness_report_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-176
+code: d4783440a318230600b09eed7a08b0100513aecb
+exit: 3
+date: 2026-11-20T09:18:04-08:00
+---
+INFO: Invocation ID: 037a95ef-9a28-44a7-8221-018ee3c3b838
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 5 targets (0 packages loaded, 0 targets configured)
+Analyzing: 5 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 5 targets (0 packages loaded, 0 targets configured).
+[1 / 6] Testing //tools/agents:harness_report_test; 1s disk-cache, linux-sandbox ... (2 actions running)
+FAIL: //tools/agents:pool_draws_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/pool_draws_test/test.log)
+INFO: From Testing //tools/agents:pool_draws_test:
+==================== Test output for //tools/agents:pool_draws_test:
+.............F.....
+======================================================================
+FAIL: test_gemini_runs_draw_the_same_pool_at_every_start_date (__main__.DrawsTest.test_gemini_runs_draw_the_same_pool_at_every_start_date)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pool_draws_test.runfiles/_main/tools/agents/pool_draws_test.py", line 118, in test_gemini_runs_draw_the_same_pool_at_every_start_date
+    self.assertEqual({d["run"]: d["pool"] for d in draws},
+AssertionError: {'after': 'Gemini week'} != {'before': 'Gemini week', 'after': 'Gemini week'}
+- {'after': 'Gemini week'}
++ {'after': 'Gemini week', 'before': 'Gemini week'}
+
+----------------------------------------------------------------------
+Ran 19 tests in 0.027s
+
+FAILED (failures=1)
+================================================================================
+[2 / 6] 1 / 5 tests, 1 failed; Testing //tools/agents:harness_report_test; 2s disk-cache, linux-sandbox ... (2 actions running)
+[2 / 6] 1 / 5 tests, 1 failed; Testing //tools/agents:harness_report_test; 5s disk-cache, linux-sandbox ... (2 actions running)
+FAIL: //tools/agents:harness_report_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/harness_report_test/test.log)
+INFO: From Testing //tools/agents:harness_report_test:
+==================== Test output for //tools/agents:harness_report_test:
+........FF..
+======================================================================
+FAIL: test_each_merged_step_has_its_percent_of_each_pools_week (__main__.QuotaShareReportTest.test_each_merged_step_has_its_percent_of_each_pools_week)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/10/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/harness_report_test.runfiles/_main/tools/agents/harness_report_test.py", line 423, in test_each_merged_step_has_its_percent_of_each_pools_week
+    self.assertIn("| 25.1 | 12.0 | 46.7 | - | unmeasured |",
+AssertionError: '| 25.1 | 12.0 | 46.7 | - | unmeasured |' not found in "## 4. Quota percent per merged step\n\nA pool or week with no reading is unmeasured, never 0; a step with no row in a pool shows `-` there. A merged step is one with a ledger row whose verdict says merged, or that has a commit on main whose subject starts with its number; its rows are its own and those that name it as `parent=`. A step belongs to the week of its newest row in the pool.\n\n### Per merged step\n\n| Step | Claude week | Gemini week | agy Claude/GPT week | OpenCode Go week |\n|:---|---:|---:|---:|---:|\n| 25.1 | 12.0 | 45.0 | - | unmeasured |\n| 25.2 | 6.0 | 15.0 (+1 row unmeasured) | - | 8.0 |\n\n### Weekly\n\n| Pool | Week to | Peak % | Tokens | % per million tokens | Measured steps | Unmeasured steps | Mean % per measured step |\n|:---|:---|---:|---:|---:|---:|---:|---:|\n| Claude week | 2026-10-23T08:00:00Z | 40 | 2000000 | 20.0 | 2 | 0 | 9.0 |\n| Gemini week | 2026-10-10T03:07:32Z | unmeasured | 500000 | unmeasured | 0 | 0 | - |\n| Gemini week | 2026-10-24T03:07:32Z | 60 | 4000000 | 15.0 | 1 | 1 | 45.0 |\n| OpenCode Go week | 2026-10-19T00:00:00Z | unmeasured | 1000000 | unmeasured | 0 | 1 | - |\n| OpenCode Go week | 2026-10-26T00:00:00Z | 8 | 2000000 | 4.0 | 1 | 0 | 8.0 |\n\n- % of week: each Claude week's meter peak shared among the tokens the ledger logged in it, cache reads included; the meter reads whole percents\n- the ledger has the orchestrator's own sessions only from the Stop hook that logs them, so earlier weeks have none; the meter also moves for sessions the ledger lacks, so each step's figure includes a share of them\n- readings of the agy pools come from the panels foreman saved and the dashboard's history, which keeps one week, and Go's from that history alone: an older week of theirs has no reading and is unmeasured\n- OpenCode Go: ledger rows carry no cost, so its week is shared by tokens, across models of different price\n\n"
+
+======================================================================
+FAIL: test_the_weekly_table_is_the_charts_data (__main__.QuotaShareReportTest.test_the_weekly_table_is_the_charts_data)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/10/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/harness_report_test.runfiles/_main/tools/agents/harness_report_test.py", line 449, in test_the_weekly_table_is_the_charts_data
+    self.assertIn(row, section)
+AssertionError: '| Gemini week | 2026-10-24T03:07:32Z | 60 | 4500000 | 13.3 | 1 | 1 | 46.7 |' not found in "## 4. Quota percent per merged step\n\nA pool or week with no reading is unmeasured, never 0; a step with no row in a pool shows `-` there. A merged step is one with a ledger row whose verdict says merged, or that has a commit on main whose subject starts with its number; its rows are its own and those that name it as `parent=`. A step belongs to the week of its newest row in the pool.\n\n### Per merged step\n\n| Step | Claude week | Gemini week | agy Claude/GPT week | OpenCode Go week |\n|:---|---:|---:|---:|---:|\n| 25.1 | 12.0 | 45.0 | - | unmeasured |\n| 25.2 | 6.0 | 15.0 (+1 row unmeasured) | - | 8.0 |\n\n### Weekly\n\n| Pool | Week to | Peak % | Tokens | % per million tokens | Measured steps | Unmeasured steps | Mean % per measured step |\n|:---|:---|---:|---:|---:|---:|---:|---:|\n| Claude week | 2026-10-23T08:00:00Z | 40 | 2000000 | 20.0 | 2 | 0 | 9.0 |\n| Gemini week | 2026-10-10T03:07:32Z | unmeasured | 500000 | unmeasured | 0 | 0 | - |\n| Gemini week | 2026-10-24T03:07:32Z | 60 | 4000000 | 15.0 | 1 | 1 | 45.0 |\n| OpenCode Go week | 2026-10-19T00:00:00Z | unmeasured | 1000000 | unmeasured | 0 | 1 | - |\n| OpenCode Go week | 2026-10-26T00:00:00Z | 8 | 2000000 | 4.0 | 1 | 0 | 8.0 |\n\n- % of week: each Claude week's meter peak shared among the tokens the ledger logged in it, cache reads included; the meter reads whole percents\n- the ledger has the orchestrator's own sessions only from the Stop hook that logs them, so earlier weeks have none; the meter also moves for sessions the ledger lacks, so each step's figure includes a share of them\n- readings of the agy pools come from the panels foreman saved and the dashboard's history, which keeps one week, and Go's from that history alone: an older week of theirs has no reading and is unmeasured\n- OpenCode Go: ledger rows carry no cost, so its week is shared by tokens, across models of different price\n\n"
+
+----------------------------------------------------------------------
+Ran 12 tests in 4.219s
+
+FAILED (failures=2)
+================================================================================
+FAIL: //tools/agents:quota_share_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/quota_share_test/test.log)
+[3 / 6] 3 / 5 tests, 3 failed; Testing //tools/agents:foreman_test; 5s disk-cache, linux-sandbox ... (2 actions running)
+INFO: From Testing //tools/agents:quota_share_test:
+==================== Test output for //tools/agents:quota_share_test:
+...................F............
+======================================================================
+FAIL: test_gemini_models_draw_the_same_pool_at_every_date (__main__.PoolOfTest.test_gemini_models_draw_the_same_pool_at_every_date)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/15/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/quota_share_test.runfiles/_main/tools/agents/quota_share_test.py", line 51, in test_gemini_models_draw_the_same_pool_at_every_date
+    self.assertEqual(quota_share.pool_of(
+AssertionError: None != 'Gemini week' : 2026-10-18
+
+----------------------------------------------------------------------
+Ran 32 tests in 0.003s
+
+FAILED (failures=1)
+================================================================================
+[4 / 6] 3 / 5 tests, 3 failed; Testing //tools/agents:foreman_test; 6s disk-cache, linux-sandbox ... (2 actions running)
+FAIL: //tools/agents:cost_model_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/cost_model_test/test.log)
+INFO: From Testing //tools/agents:cost_model_test:
+==================== Test output for //tools/agents:cost_model_test:
+....usage: cost_model_test.py [-h] {data,price,plan,reserve} ...
+cost_model_test.py: error: unrecognized arguments: --bogus
+.......................F.......................................................................................................................................
+======================================================================
+FAIL: test_gemini_job_attribution_does_not_depend_on_dispatch_day (__main__.EdgesTest.test_gemini_job_attribution_does_not_depend_on_dispatch_day)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/17/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/cost_model_test.runfiles/_main/tools/agents/cost_model_test.py", line 684, in test_gemini_job_attribution_does_not_depend_on_dispatch_day
+    self.assertEqual(job.pool, pool, dispatched)
+AssertionError: 'unpooled' != 'Gemini week'
+- unpooled
++ Gemini week
+ : 2026-10-18T10:00:00Z
+
+----------------------------------------------------------------------
+Ran 163 tests in 0.732s
+
+FAILED (failures=1)
+================================================================================
+[5 / 6] 4 / 5 tests, 4 failed; Testing //tools/agents:foreman_test; 8s disk-cache, linux-sandbox
+[5 / 6] 4 / 5 tests, 4 failed; Testing //tools/agents:foreman_test; 18s disk-cache, linux-sandbox
+[5 / 6] 4 / 5 tests, 4 failed; Testing //tools/agents:foreman_test; 48s disk-cache, linux-sandbox
+[5 / 6] 4 / 5 tests, 4 failed; Testing //tools/agents:foreman_test; 108s disk-cache, linux-sandbox
+[5 / 6] 4 / 5 tests, 4 failed; Testing //tools/agents:foreman_test; 168s disk-cache, linux-sandbox
+[5 / 6] 4 / 5 tests, 4 failed; Testing //tools/agents:foreman_test; 228s disk-cache, linux-sandbox
+[5 / 6] 4 / 5 tests, 4 failed; Testing //tools/agents:foreman_test; 234s disk-cache, linux-sandbox
+FAIL: //tools/agents:foreman_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/foreman_test/test.log)
+INFO: From Testing //tools/agents:foreman_test:
+==================== Test output for //tools/agents:foreman_test:
+...................foreman: claude refused a call: Bash {"command": "cat docs/rules/process/bazel-kvm.md | sed -n 1,40p; pgrep -af 'bazel' | cut -c1-160 | head"}
+...foreman: claude refused a call: Bash {}
+.......................................foreman: cannot audit
+...................foreman: claude output at exit: {"type": "system", "subtype": "background_tasks_changed", "tasks": []}
+.........foreman: login expired
+......foreman: cannot audit
+...............................foreman: this run's CLIs are not in the lane sandbox (--lane-sandbox off): the main checkout and the other lanes are writable to them; only F293's checks of main before and after the run and the CLIs' edit rules guard them
+foreman: wake orchestrator: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-176/.review/tmp/tmp42wgoyqf/.config/dcfs/wake-orchestrator.sh'
+.foreman: this run's CLIs are not in the lane sandbox (--lane-sandbox off): the main checkout and the other lanes are writable to them; only F293's checks of main before and after the run and the CLIs' edit rules guard them
+foreman: wake orchestrator: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-176/.review/tmp/tmp42wgoyqf/.config/dcfs/wake-orchestrator.sh'
+.foreman: this run's CLIs are not in the lane sandbox (--lane-sandbox off): the main checkout and the other lanes are writable to them; only F293's checks of main before and after the run and the CLIs' edit rules guard them
+foreman: wake orchestrator: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-176/.review/tmp/tmp42wgoyqf/.config/dcfs/wake-orchestrator.sh'
+.foreman: this run's CLIs are not in the lane sandbox (--lane-sandbox off): the main checkout and the other lanes are writable to them; only F293's checks of main before and after the run and the CLIs' edit rules guard them
+foreman: wake orchestrator: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-176/.review/tmp/tmp42wgoyqf/.config/dcfs/wake-orchestrator.sh'
+.foreman: this run's CLIs are not in the lane sandbox (--lane-sandbox off): the main checkout and the other lanes are writable to them; only F293's checks of main before and after the run and the CLIs' edit rules guard them
+foreman: wake orchestrator: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-176/.review/tmp/tmp42wgoyqf/.config/dcfs/wake-orchestrator.sh'
+.foreman: this run's CLIs are not in the lane sandbox (--lane-sandbox off): the main checkout and the other lanes are writable to them; only F293's checks of main before and after the run and the CLIs' edit rules guard them
+foreman: wake orchestrator: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-176/.review/tmp/tmp42wgoyqf/.config/dcfs/wake-orchestrator.sh'
+..foreman: this run's CLIs are not in the lane sandbox (--lane-sandbox off): the main checkout and the other lanes are writable to them; only F293's checks of main before and after the run and the CLIs' edit rules guard them
+foreman: wake orchestrator: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-176/.review/tmp/tmp42wgoyqf/.config/dcfs/wake-orchestrator.sh'
+.foreman: this run's CLIs are not in the lane sandbox (--lane-sandbox off): the main checkout and the other lanes are writable to them; only F293's checks of main before and after the run and the CLIs' edit rules guard them
+foreman: Claude weekly quota has 60% left, under --min-weekly-pct 90: the quota is too low for this job; not starting.
+foreman: deferred as dl-1795194920-f66cc9: Claude weekly quota has 60% left, under --min-weekly-pct 90: the quota is too low for this job; not starting.
+foreman: wake orchestrator: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-176/.review/tmp/tmp42wgoyqf/.config/dcfs/wake-orchestrator.sh'
+............................................................................................foreman: pool low:
+  3% left
+..............foreman: Gemini 4 Argon weekly pool has 0% left, under --min-weekly-pct 1: the pool is too low for this job; not starting.
+F......foreman: undecodable agy event: error: Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4h45m45s. (response may be truncated)
+foreman: availability: cannot write state file /.cache/dcfs/model_availability.json: [Errno 30] Read-only file system: '/.cache'
+.foreman: undecodable agy event: error: Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4h45m45s. (response may be truncated)
+........../home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 5706 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 5711 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.F..........foreman: undecodable agy event: AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429)","status":"RESOURCE_EXHAUSTED","error_code":429}
+foreman: availability: cannot write state file /.cache/dcfs/model_availability.json: [Errno 30] Read-only file system: '/.cache'
+......F./home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6071 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6075 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6080 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6084 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6089 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6093 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6098 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6104 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+..../home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6200 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6208 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+........../home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6444 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6466 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6492 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+....../home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6613 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6621 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6627 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6633 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6639 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6645 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6651 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6657 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6662 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6667 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6671 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6675 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6679 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6685 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6689 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6693 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.../home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6755 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6763 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+./home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6782 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 6786 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.............foreman: this run's CLIs are not in the lane sandbox (--lane-sandbox off): the main checkout and the other lanes are writable to them; only F293's checks of main before and after the run and the CLIs' edit rules guard them
+foreman: wake orchestrator: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-176/.review/tmp/tmp42wgoyqf/.config/dcfs/wake-orchestrator.sh'
+..../home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7150 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+......../home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7277 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7283 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+./home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7300 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7305 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+...........foreman: this run's CLIs are not in the lane sandbox (--lane-sandbox off): the main checkout and the other lanes are writable to them; only F293's checks of main before and after the run and the CLIs' edit rules guard them
+./home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7535 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7550 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+./home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7573 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7580 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7603 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7611 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7634 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7641 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+../home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7701 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7705 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7709 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7715 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7719 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7723 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7727 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7731 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 7735 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.....................foreman: this run's CLIs are not in the lane sandbox (--lane-sandbox off): the main checkout and the other lanes are writable to them; only F293's checks of main before and after the run and the CLIs' edit rules guard them
+...../home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py:1127: ResourceWarning: subprocess 8457 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+..........................................................................................................................................................................foreman: opencode session export: exit 1: Traceback (most recent call last):
+  File "/home/russ/Sources/dircachefs/lanes/lane-176/.review/tmp/tmps88wmwdd/fake_opencode.py", line 41, in <module>
+    with open(os.environ["FAKE_OPENCODE_EXPORT_FILE"], "r",
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/nonexistent/export.json'
+........................................................................................................................usage: foreman_test.py [-h] [--db DB] [--provider {openrouter,deepseek}]
+                       [--json] [--free]
+foreman_test.py: error: unrecognized arguments: --bad-flag
+..
+======================================================================
+FAIL: test_a_retired_group_does_not_refuse_a_gemini_job (__main__.ForemanTest.test_a_retired_group_does_not_refuse_a_gemini_job)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/13/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_test.runfiles/_main/tools/agents/foreman_test.py", line 2765, in test_a_retired_group_does_not_refuse_a_gemini_job
+    self.assertEqual(
+AssertionError: 2 != 0
+
+======================================================================
+FAIL: test_agy_pool_group_follows_the_model (__main__.ForemanTest.test_agy_pool_group_follows_the_model)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/13/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_test.runfiles/_main/tools/agents/foreman_test.py", line 2665, in test_agy_pool_group_follows_the_model
+    self.assertEqual(foreman.agy_pool_group("gemini-4-argon-high"),
+AssertionError: 'Gemini 4 Argon' != 'Gemini Models'
+- Gemini 4 Argon
++ Gemini Models
+
+
+======================================================================
+FAIL: test_argon_is_judged_by_the_gemini_pool_when_usage_has_no_row (__main__.ForemanTest.test_argon_is_judged_by_the_gemini_pool_when_usage_has_no_row)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/13/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_test.runfiles/_main/tools/agents/foreman_test.py", line 2681, in test_argon_is_judged_by_the_gemini_pool_when_usage_has_no_row
+    self.assertEqual(
+AssertionError: 'Gemini 4 Argon' != 'Gemini Models'
+- Gemini 4 Argon
++ Gemini Models
+
+
+----------------------------------------------------------------------
+Ran 661 tests in 232.851s
+
+FAILED (failures=3)
+sys:1: ResourceWarning: unclosed file <_io.TextIOWrapper name=6 encoding='UTF-8'>
+================================================================================
+INFO: Found 5 test targets...
+INFO: Elapsed time: 237.630s, Critical Path: 234.91s
+INFO: 6 processes: 1 internal, 10 linux-sandbox.
+INFO: Build completed, 5 tests FAILED, 6 total actions
+//tools/agents:cost_model_test                                           FAILED in 1.6s
+  /home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/cost_model_test/test.log
+//tools/agents:foreman_test                                              FAILED in 234.7s
+  /home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/foreman_test/test.log
+//tools/agents:harness_report_test                                       FAILED in 5.5s
+  /home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/harness_report_test/test.log
+//tools/agents:pool_draws_test                                           FAILED in 1.3s
+  /home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/pool_draws_test/test.log
+//tools/agents:quota_share_test                                          FAILED in 0.7s
+  /home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/quota_share_test/test.log
+
+Executed 5 out of 5 tests: 5 fail locally.
