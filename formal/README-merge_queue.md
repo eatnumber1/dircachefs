@@ -5,13 +5,13 @@ queue that tests queued branches together. It is written before the code, as
 the plan asks of a change to the land protocol, and it stands for the queue
 runner to be built in `tools/agents/land.py`.
 
-The problem: today a land holds the land lock (`lanes/.land.lock`) from step 4
-to the merge, with a regate under it when main moved during the wait
-(`formal/README-land-lock.md`, "What land.py does today"). Each land runs its
-own presubmit, and main moving while a land waits forces a rebase and a rerun
-for that branch ("no passing pre-merge record for its tree", 2026-11-18). On
-2026-11-18, 81 `bazel_gate` processes were waiting and lands waited behind
-ordinary test runs.
+The problem: today each land runs its own presubmit outside the land lock
+(`lanes/.land.lock`, taken at step 4 and held to the merge), and a land whose
+gate went stale while main moved is regated under the lock
+(`formal/README-land-lock.md`, "What land.py does today"). Main moving forces
+a rerun for that branch ("no passing pre-merge record for its tree",
+2026-11-18). On 2026-11-18, 81 `bazel_gate` processes were waiting and lands
+waited behind ordinary test runs.
 
 ## The design
 
