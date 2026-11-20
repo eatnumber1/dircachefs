@@ -48,11 +48,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 try:
     import bazel_gate  # noqa: E402
     BAZEL_GATE_FAILURE = None
-except Exception as error:  # F1132: a lane's half-edited module
-    # bazel_gate (and gate_queue, which it imports) is the lane's own copy,
-    # so an edit in progress must not stop the hook judging its own Bash
-    # calls: every rule that needs no import stays in force, and an
-    # ungated Bazel is refused naming this failure.
+except (Exception, SystemExit) as error:  # F1132: a half-edited module
+    # bazel_gate or a module it imports (gate_queue, premerge) is the
+    # lane's own copy, so an edit in progress must not stop the hook
+    # judging its own Bash calls: every rule that needs no import stays in
+    # force, and an ungated Bazel is refused naming this failure.
     bazel_gate = None
     BAZEL_GATE_FAILURE = "%s: %s" % (type(error).__name__, error)
 
@@ -1275,7 +1275,11 @@ def decide(hook, project_dir, home, tree_is_dirty, procs=None):
                     + ("" if bazel_gate else
                        " (bazel_gate did not import: %s)"
                        % BAZEL_GATE_FAILURE),
-                    "use `python3 -I %s bazel ...`." % BAZEL_GATE))
+                    "use `python3 -I %s bazel ...`." % BAZEL_GATE
+                    if bazel_gate else
+                    "repair the module that did not import (%s) first, "
+                    "then use `python3 -I %s bazel ...`."
+                    % (BAZEL_GATE_FAILURE, BAZEL_GATE)))
             refusals.append(check_bazel_run_fast(logical))
             if lane_agent and cwd is not None and in_main_checkout(cwd, main):
                 refusals.append(check_main_checkout(cwd, main, lane))
