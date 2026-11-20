@@ -39,9 +39,12 @@ commit bodies, the notes under `docs/plan/notes/`, a phase file's "As
 built" notes, the rows under `docs/plan/followups/` and the rule files. It
 does not cover `docs/plan/log.md`, the record of what happened, whose job
 is to narrate events; a note whose subject is the review process itself;
-or the review records. A row's source column may still say where a request
-came from ("raised by the style seat on F1155"): that is provenance, not a
-narrative of rounds. Text written before the rule stays until it is next
+or the review records. Where a request or a ruling came from may still be
+said, in a row's source column or in a rule file's attribution ("raised by
+the style seat on F1155"; "from the 25.34 style review"): that is
+provenance, not a narrative of rounds; it names the review by its step and
+reviewer, whose record holds the rest, and does not retell what each round
+found. Text written before the rule stays until it is next
 edited.
 
 No check enforces the whole rule, because no pattern tells narration from
