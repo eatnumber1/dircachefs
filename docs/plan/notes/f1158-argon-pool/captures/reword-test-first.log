@@ -1,0 +1,55 @@
+command: python3 -I tools/agents/bazel_gate.py bazel run //tools:test_first_tool -- --first=b71ded50f --last=HEAD
+cwd: /home/russ/Sources/dircachefs/lanes/lane-176
+code: e8555f02b4d51636d0d4a74925fe4f7360b01988
+exit: 0
+date: 2026-11-20T10:57:25-08:00
+---
+INFO: Invocation ID: e171727c-8403-48f3-8e56-715924952e77
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools:test_first_tool (0 packages loaded, 0 targets configured)
+Analyzing: target //tools:test_first_tool (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools:test_first_tool (0 packages loaded, 0 targets configured).
+INFO: Found 1 target...
+Target //tools:test_first_tool up-to-date:
+  bazel-bin/tools/test_first_tool
+INFO: Elapsed time: 1.227s, Critical Path: 0.01s
+INFO: 1 process: 299 action cache hit, 1 internal.
+INFO: Build completed successfully, 1 total action
+test-first: ACCEPTED
+slice: b71ded50fec5..e8555f02b4d5
+targets: //formal/spec_check:spec_check_test, //formal:dcfs_modules_test, //tools/agents:cost_model_test, //tools/agents:direct_invocation_test, //tools/agents:foreman_test, //tools/agents:harness_report_test, //tools/agents:pool_draws_test, //tools/agents:premerge_set_test, //tools/agents:quota_share_test, //tools:gpl_link_test, //tools:style_checks_test
+at first (b71ded50fec5): tests failed
+  failing: __main__.PoolOfTest.test_gemini_models_draw_the_same_pool_at_every_date
+  failing: __main__.DrawsTest.test_gemini_runs_draw_the_same_pool_at_every_start_date
+  failing: __main__.EdgesTest.test_gemini_job_attribution_does_not_depend_on_dispatch_day
+  failing: __main__.QuotaShareReportTest.test_each_merged_step_has_its_percent_of_each_pools_week
+  failing: __main__.QuotaShareReportTest.test_the_weekly_table_is_the_charts_data
+  failing: __main__.ForemanTest.test_a_retired_group_does_not_refuse_a_gemini_job
+  failing: __main__.ForemanTest.test_agy_pool_group_follows_the_model
+  failing: __main__.ForemanTest.test_argon_is_judged_by_the_gemini_pool_when_usage_has_no_row
+  failing: //tools/agents:cost_model_test
+  failing: //tools/agents:foreman_test
+  failing: //tools/agents:harness_report_test
+  failing: //tools/agents:pool_draws_test
+  failing: //tools/agents:quota_share_test
+  passed at first: //formal:dcfs_modules_test
+  passed at first: //formal/spec_check:spec_check_test
+  passed at first: //tools:style_checks_test
+  passed at first: //tools/agents:direct_invocation_test
+  passed at first: //tools/agents:premerge_set_test
+  passed at first: //tools:gpl_link_test
+at last (e8555f02b4d5): passed
+  passed at last: //formal:dcfs_modules_test
+  passed at last: //formal/spec_check:spec_check_test
+  passed at last: //tools:style_checks_test
+  passed at last: //tools/agents:cost_model_test
+  passed at last: //tools/agents:direct_invocation_test
+  passed at last: //tools/agents:foreman_test
+  passed at last: //tools/agents:harness_report_test
+  passed at last: //tools/agents:pool_draws_test
+  passed at last: //tools/agents:premerge_set_test
+  passed at last: //tools/agents:quota_share_test
+  passed at last: //tools:gpl_link_test
