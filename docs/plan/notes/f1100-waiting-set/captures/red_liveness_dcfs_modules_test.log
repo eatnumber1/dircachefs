@@ -1,0 +1,36 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //formal:dcfs_modules_test --test_output=all --ui_event_filters=+info --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: 3c334674c
+exit: 3
+date: 2026-11-20T18:15:34Z
+---
+Starting local Bazel server (9.2.0) and connecting to it...
+INFO: Invocation ID: 1102bfce-cdd8-4e49-bcbf-e2856b23de95
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+INFO: Analyzed target //formal:dcfs_modules_test (203 packages loaded, 8649 targets configured, 17 aspect applications).
+FAIL: //formal:dcfs_modules_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/dcfs_modules_test/test.log)
+INFO: From Testing //formal:dcfs_modules_test:
+==================== Test output for //formal:dcfs_modules_test:
+.....F..............
+======================================================================
+FAIL: test_the_waiting_set_liveness_cells_are_measured (__main__.TlcTimeoutBudgetTest.test_the_waiting_set_liveness_cells_are_measured)
+hopelessBlocks and dropHopeless are in tlc_measured.tsv.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/formal/dcfs_modules_test.runfiles/_main/formal/dcfs_modules_test.py", line 1078, in test_the_waiting_set_liveness_cells_are_measured
+    self.assertEqual(
+AssertionError: (78336, 127.0, 1) != None
+
+----------------------------------------------------------------------
+Ran 20 tests in 0.570s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 1 test target...
+INFO: Elapsed time: 32.626s, Critical Path: 1.62s
+INFO: 3 processes: 1908 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//formal:dcfs_modules_test                                               FAILED in 0.8s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/dcfs_modules_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

@@ -843,27 +843,42 @@ A liveness counterexample needs much of the graph: before the pace
 line and the reset were modeled, `hopelessBlocks`' target timed out at
 the `short` timeout with 401 distinct states found. The run times below
 are the captures' (`docs/plan/notes/f1100-waiting-set/captures/`), and
-`formal/BUILD.bazel` sizes each target from them. `hopelessBlocks` took
-2 min 7 s (`known_bug_admission_waiting_set_hopeless_blocks_test.log`)
-and `dropHopeless` 1 min 5 s
+`formal/BUILD.bazel` sizes each target from them (the margin is below).
+`hopelessBlocks` took 2 min 7 s
+(`known_bug_admission_waiting_set_hopeless_blocks_test.log`) and
+`dropHopeless` 1 min 5 s
 (`known_bug_admission_waiting_set_drop_hopeless_test.log`), and both are
-`medium` and `moderate`. The held turn's cell, 4,742 distinct states in
-12 s (`admission_waiting_set_turns_test.log`, above), is `small` and
-`short`. The design's cell, 85,678 distinct states in 7 min 42 s with
-one worker (`admission_waiting_set_test.log`, above), is `medium` and
-`eternal` (3600 s), and `formal/tlc_measured.tsv` lists it, so
-`formal/dcfs_modules_test.py:TlcTimeoutBudgetTest` checks that its
-timeout is above that run. Its timeout is a hang guard
-(`docs/rules/style/load-agnostic-tests.md`), and `long` (900 s) fired
-once with no hang: run beside 15 other targets on a machine at load 24
-on 8 CPUs, it timed out at 900 s, and alone it passed with the same
-85,678 distinct states (the body of commit 615fa8d4b records the run; no
-capture of it is committed).
-`formal/dcfs_modules_test.py:TlcTimeoutBudgetTest.test_the_waiting_set_design_cell_is_measured`
-came first, and fails before the table lists the cell:
+`medium` and `moderate` (300 s). The held turn's cell, 4,742 distinct
+states in 12 s (`admission_waiting_set_turns_test.log`, above), is
+`small` and `short`. The design's cell, 85,678 distinct states in
+7 min 42 s with one worker (`admission_waiting_set_test.log`, above), is
+`medium` and `eternal` (3600 s).
+
+The margin: each of these three cells is listed in
+`formal/tlc_measured.tsv` with its captured run, and
+`formal/dcfs_modules_test.py:TlcTimeoutBudgetTest` holds its timeout to
+at least `moderate` and above that run, with its `workers` named. That
+is the TLC budget rule: a timeout is only a hang guard, sized from a
+measured run and not from a multiple of it
+(`docs/rules/style/load-agnostic-tests.md`;
+`docs/plan/followups/F1143.tsv`), and the table is where the check reads
+the run, so listing the cells puts their sizing under the check instead
+of in a comment. The design cell keeps `eternal`, the most room on a
+loaded host, where a guard that fires on a slow run would say a test
+hung that did not.
+`TlcTimeoutBudgetTest.test_the_waiting_set_design_cell_is_measured`
+came first for the design cell, and fails before the table lists it:
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/red_dcfs_modules_test.log
 AssertionError: (85678, 462.0, 1) != None
+```
+
+`TlcTimeoutBudgetTest.test_the_waiting_set_liveness_cells_are_measured`
+came first for `hopelessBlocks` and `dropHopeless`, and fails before the
+table lists them:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/red_liveness_dcfs_modules_test.log
+AssertionError: (78336, 127.0, 1) != None
 ```
 
 A capture's `date:` is when its run ended. Where a header was written
@@ -945,25 +960,39 @@ Not modeled, and what each would add:
   a defect: row F1159 gives `PaceLine` the floor,
   after this lands.
 - **More than one exempt entry.** Both cells assume
-  `formal/admission_waiting_set.tla:OneExemptEntry`. `ServedWhenFits`
-  and `DutyAdmitted` judge the set after the walk, where a reservation
-  the walk made for one exempt entry can make an entry the pace line
-  alone held look held hard, and so excuse a second exempt entry that
-  still waits (the comment above
-  `formal/admission_waiting_set.tla:Passes`). The limit is not sound for
-  the code; it hides several exempt entries on one pool. An outage's
-  claim exempts every job whose work claims name its open row
+  `formal/admission_waiting_set.tla:OneExemptEntry`. `HardHeld` judges
+  an entry f on the state it is evaluated in, not on the walk's `blk`,
+  so a reservation the walk made after it reached f can make f held
+  hard. In the action properties `PriorityOrder` and `OwnTurnFirst` that
+  state is the one before the step that admits e, so such a reservation
+  makes f hard only where the walk passed it, and the property is
+  stricter: it reports a pass the walk was allowed to make and never
+  hides one. `ServedWhenFits` and `DutyAdmitted` judge the set after the
+  walk, on every reservation it made: a later exempt entry's reservation
+  can make f hard there, and `HardHeld` carries that to every entry
+  behind f, through an entry drawing two pools to another pool, so a
+  second exempt entry still waiting would be excused by a blocker the
+  walk saw as paced alone. With one exempt entry no other entry is
+  reserved past a paced f on its pools (`pblk` blocks the ordinary
+  ones), so after the walk only that entry's reservation can make f
+  hard, and it no longer waits (the comment above
+  `formal/admission_waiting_set.tla:Passes` points here). The limit is
+  not sound for the code; it hides several exempt entries on one pool.
+  An outage's claim exempts every job whose work claims name its open row
   (`tools/agents/admission.py:outage_row`): F1156 covers Erlang's turns
   and every worker he launches for its rows, so a turn and its workers
   are exempt entries at once; and a duty's turn can wait beside them.
   Unchecked are the order among such entries and whether the second is
-  held only by entries held hard.
+  held only by entries held hard. Row F1174
+  (`docs/plan/followups/F1174.tsv`) removes the cells' ASSUME and closes
+  this.
 - **A reset token mid-window.** The model's `Reset` comes at tick
   `WindowTicks` and starts the next window. A recorded token
   (`tools/agents/dashboard_lanes.py:meter_reset`, F1057) zeroes the
   meter with the time and the pace line unmoved; the design re-judges
   every hopeless entry on it ("Hopeless, made precise"), but no cell
-  takes a zeroed meter at a tick before the window's end.
+  takes a zeroed meter at a tick before the window's end. Row F1175
+  (`docs/plan/followups/F1175.tsv`) adds that event and closes this.
 - **More than two windows.** One reset is enough to show a passed entry
   served at it; `PassedServedAtReset` lets an entry wait on in the last
   window only if it is hopeless there.
