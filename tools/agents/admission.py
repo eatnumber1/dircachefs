@@ -104,9 +104,9 @@ TRACKED_SETTINGS = os.path.join(os.path.dirname(__file__), "config",
                                 "admission.toml")
 SETTINGS = TRACKED_SETTINGS
 # F998: the follow-up rows an outage claim names; a row whose status is open
-# makes its claimed work an outage's. None (the default) reads a row from the
-# tip of main's branch (row_line); a test may name a directory instead.
-FOLLOWUPS = None
+# makes its claimed work an outage's, read from the tip of main's branch
+# (row_line) by the checkout whose tools run.
+TOOLS = os.path.dirname(os.path.abspath(__file__))
 # An outage's work is held only by the pool itself, not the reserve ramp.
 OUTAGE_CEILING = 100.0
 # The turn-log span measure reads: the pools' longest window, a week.
@@ -713,43 +713,42 @@ def screen_refusal(pool, job):
     return None
 
 
-def row_line(row):
-    """The first line of follow-up row `row`'s file: in FOLLOWUPS when a
-    test names one, else at the tip of main in the main checkout above these
-    tools (<main>/lanes/lane-N/tools/agents/admission.py), not in the lane's
-    own files: a job launched with a lane's older tools must still see an
-    outage opened on main since. OSError when it cannot be read, git's
-    failure included."""
-    if FOLLOWUPS is not None:
-        with open(os.path.join(FOLLOWUPS, row + ".tsv"),
-                  encoding="utf-8") as stream:
-            return stream.readline()
-    tools = os.path.dirname(os.path.abspath(__file__))
-    main = admission_policy.main_checkout_of(
-        os.path.dirname(os.path.dirname(tools)))
-    if main is None:
-        raise FileNotFoundError("no main checkout above " + tools)
+def row_line(row, tools=TOOLS):
+    """The first line of follow-up row `row`'s file at the tip of main, or
+    None when it cannot be read (no repository, no such row, git's failure).
+    Main is the checkout above lanes/ for the tools of a lane
+    (<main>/lanes/lane-N/tools/agents), else the checkout that holds
+    `tools` (main's own: <main>/tools/agents, which the drainer runs): not
+    the lane's own files, so a job launched with a lane's older tools still
+    sees an outage opened on main since. OSError when git cannot run."""
+    checkout = os.path.dirname(os.path.dirname(tools))
+    main = admission_policy.main_checkout_of(checkout) or checkout
     shown = subprocess.run(
         ["git", "-C", main, "show",
          "main:docs/plan/followups/%s.tsv" % row],
         capture_output=True, text=True, check=False)
     if shown.returncode != 0:
-        raise FileNotFoundError(shown.stderr.strip())
+        return None
     return shown.stdout.split("\n")[0]
 
 
-def row_is_open(row):
+def row_is_open(row, tools=TOOLS):
     """Whether follow-up row `row` (row_line) is open: its status, the sixth
     field, starts with "open". A row that cannot be read is not open: no
     answer is no exemption."""
     try:
-        fields = row_line(row).rstrip("\n").split("\t")
+        line = row_line(row, tools)
     except (OSError, ValueError):
+        # OSError: git cannot run; ValueError: its output is not UTF-8
+        # (UnicodeDecodeError, text=True).
         return False
+    if line is None:
+        return False
+    fields = line.rstrip("\n").split("\t")
     return len(fields) >= 6 and fields[5].strip().startswith("open")
 
 
-def outage_row(job, now):
+def outage_row(job, now, tools=TOOLS):
     """The open follow-up row of an outage that `job`'s live work claims
     name (F998), else None. An expired claim, or one naming a closed or
     unreadable row, exempts nothing."""
@@ -760,7 +759,7 @@ def outage_row(job, now):
         if ("expires_at" in claim and admission_reservations.instant(
                 claim["expires_at"]) <= now):
             continue
-        if row_is_open(row):
+        if row_is_open(row, tools):
             return row
     return None
 

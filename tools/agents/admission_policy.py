@@ -23,10 +23,12 @@ WAITING_TURN_KIND = "turn/cold"
 SESSION_SUFFIX = ".session.json"
 # A follow-up row id, as an outage claim names it (docs/plan/followups/).
 OUTAGE_ROW = re.compile(r"F[0-9]+")
-# Which runs of a turn an outage claim reaches (foreman.run_work_claims):
+# Which runs of a turn an outage claim reaches (run_work_claims):
 # "row" only those launched for the claim's row, "coordinator" every run of
 # the turn that carries it.
-OUTAGE_SCOPES = ("row", "coordinator")
+ROW_SCOPE = "row"
+COORDINATOR_SCOPE = "coordinator"
+OUTAGE_SCOPES = (ROW_SCOPE, COORDINATOR_SCOPE)
 
 
 def main_checkout_of(lane):
@@ -39,6 +41,73 @@ def main_checkout_of(lane):
     if os.path.basename(parent) != "lanes":
         return None
     return os.path.dirname(parent)
+
+
+def f_number(label):
+    """The F number a step label dispatches on: the digits right after the
+    label's first F ("F1000" of "F1000s3" and "F1000-decide2"), or None when
+    there is none (FIX-F5: no digits follow the first F)."""
+    first = label.find("F")
+    match = re.match(r"\d+", label[first + 1:]) if first >= 0 else None
+    return "F" + match.group(0) if match else None
+
+
+def run_work_claims(step, parent, claims_json):
+    """The work claims the run named `step` (delegated on `parent`) asks
+    admission with, as JSON, or None for none (F1001): a turn's work claims
+    reach every run the turn starts (DCFS_WORK_CLAIMS), so an outage claim
+    of a row neither label names is dropped -- it exempted an unrelated
+    worker from pacing -- and the other claims are unchanged. A claim names
+    its row in its outage field (a string; claims keeps it when it matches
+    OUTAGE_ROW), a label names one as f_number does. An outage claim of
+    COORDINATOR_SCOPE (OUTAGE_SCOPES), an
+    outage that covers a whole coordinator, stays on every run;
+    admission.outage_row still refuses it once expired or when its row is
+    closed. Text admission.py cannot parse stays as it is: it carries no
+    claim there (read_claims). The one place a claim is dropped for a run:
+    foreman asks admission with it, and a deferred launch is ranked with it
+    (blocked_launches)."""
+    if not claims_json:
+        return None
+    try:
+        parsed = json.loads(claims_json)
+    except ValueError:
+        return claims_json
+    if not isinstance(parsed, list):
+        return claims_json
+    rows = set()
+    for label in (step, parent):
+        if label:
+            row = f_number(label)
+            if row:
+                rows.add(row)
+    kept = []
+    for claim in parsed:
+        if (isinstance(claim, dict)
+                and isinstance(claim.get("outage"), str)
+                and claim.get("scope") != COORDINATOR_SCOPE
+                and claim["outage"] not in rows):
+            continue
+        kept.append(claim)
+    return json.dumps(kept)
+
+
+def launch_labels(argv):
+    """The step and the --parent of a recorded foreman launch `argv`
+    (deferred_launch: [python, -I, foreman.py, STEP, ...]), each None when
+    the argv does not name one."""
+    scripts = [i for i, arg in enumerate(argv)
+               if os.path.basename(arg) == "foreman.py"]
+    step = None
+    if scripts and scripts[0] + 1 < len(argv):
+        step = argv[scripts[0] + 1]
+    parent = None
+    for i, arg in enumerate(argv):
+        if arg == "--parent" and i + 1 < len(argv):
+            parent = argv[i + 1]
+        elif arg.startswith("--parent="):
+            parent = arg[len("--parent="):]
+    return step, parent
 
 
 def claims(value):
@@ -72,7 +141,7 @@ def claims(value):
             # no known one is a malformed outage field, which drops it.
             if (isinstance(item.get("outage"), str)
                     and OUTAGE_ROW.fullmatch(item["outage"])
-                    and item.get("scope", "row") in OUTAGE_SCOPES):
+                    and item.get("scope", ROW_SCOPE) in OUTAGE_SCOPES):
                 claim["outage"] = item["outage"]
                 if "scope" in item:
                     claim["scope"] = item["scope"]
@@ -161,7 +230,8 @@ def blocked_launches(records, pools_of_model, blocking, measurements, now,
     before its reset, so it holds nothing; nor does a record a sweep is
     relaunching (tried within `claim_seconds`), whose run is the job
     being judged. The rank is the best of the launcher's live work
-    claims (inherited), else `rank_of(record)`, its launcher class."""
+    claims that reach the record's run (run_work_claims of its step and
+    --parent; inherited), else `rank_of(record)`, its launcher class."""
     result = []
     for rec in records:
         tried = rec.get("tried_at")
@@ -169,8 +239,9 @@ def blocked_launches(records, pools_of_model, blocking, measurements, now,
                 and now.timestamp() - tried < claim_seconds):
             continue
         argv = rec.get("argv") or []
-        work = read_claims((rec.get("env") or {}).get(
-            "DCFS_WORK_CLAIMS") or "[]")
+        work = read_claims(run_work_claims(
+            *launch_labels(argv),
+            (rec.get("env") or {}).get("DCFS_WORK_CLAIMS")) or "[]")
         rank, _, live = inherited({"work_claims": work}, now)
         if not live:
             rank = rank_of(rec)

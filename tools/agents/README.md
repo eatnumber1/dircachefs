@@ -1315,10 +1315,10 @@ always goes that way (`foreman.py`'s wake command, `wake_orchestrator.py`).
 `--outage ROW` puts an outage claim naming the follow-up row ROW on the
 message's work (F998): admission exempts it from the quota burn controls while
 ROW is open and the claim has not expired. The claim reaches only the runs the
-turn launches for ROW (F1001, `foreman.run_work_claims`); with
-`--outage-scope coordinator` it reaches every run of the turn, whatever row it
-works on, for an outage that covers a whole coordinator. The option is
-refused without `--outage`.
+turn launches for ROW (F1001, `admission_policy.run_work_claims`, which also
+ranks a deferred launch); with `--outage-scope coordinator` it reaches every
+run of the turn, whatever row it works on, for an outage that covers a whole
+coordinator. The option is refused without `--outage`.
 
 `tell.py Main MESSAGE` (any case; F972, Main 516) reaches Main's session
 unprompted, not a foreman's. It queues the message in Main's inbox

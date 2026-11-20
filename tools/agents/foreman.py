@@ -1471,12 +1471,8 @@ def main_checkout_dirt(main, git_bin):
 
 
 def f_number(label):
-    """The F number a step label dispatches on: the digits right after the
-    label's first F ("F1000" of "F1000s3" and "F1000-decide2"), or None when
-    there is none (FIX-F5: no digits follow the first F)."""
-    first = label.find("F")
-    match = re.match(r"\d+", label[first + 1:]) if first >= 0 else None
-    return "F" + match.group(0) if match else None
+    """The F number a step label dispatches on (admission_policy.f_number)."""
+    return admission_policy.f_number(label)
 
 
 def f_number_problem(step, environ):
@@ -1874,40 +1870,8 @@ class CapacityRefusal(str):
 
 def run_work_claims(step, parent, claims_json):
     """The work claims the run named `step` (delegated on `parent`) asks
-    admission with, as JSON, or None for none (F1001): a turn's work claims
-    reach every run the turn starts (DCFS_WORK_CLAIMS), so an outage claim
-    of a row neither label names is dropped -- it exempted an unrelated
-    worker from pacing -- and the other claims are unchanged. A claim names
-    its row in its outage field (admission_policy.OUTAGE_ROW reads it), a
-    label names one as f_number does. An outage claim of scope coordinator
-    (admission_policy.OUTAGE_SCOPES), an outage that covers a whole
-    coordinator, stays on every run; admission.outage_row still refuses it
-    once expired or when its row is closed. Text admission.py cannot parse
-    stays as it is: it carries no claim there
-    (admission_policy.read_claims)."""
-    if not claims_json:
-        return None
-    try:
-        claims = json.loads(claims_json)
-    except ValueError:
-        return claims_json
-    if not isinstance(claims, list):
-        return claims_json
-    rows = set()
-    for label in (step, parent):
-        if label:
-            row = f_number(label)
-            if row:
-                rows.add(row)
-    kept = []
-    for claim in claims:
-        if (isinstance(claim, dict)
-                and isinstance(claim.get("outage"), str)
-                and claim.get("scope") != "coordinator"
-                and claim["outage"] not in rows):
-            continue
-        kept.append(claim)
-    return json.dumps(kept)
+    admission with (admission_policy.run_work_claims, F1001)."""
+    return admission_policy.run_work_claims(step, parent, claims_json)
 
 
 def admission_refusal(admission_cmd, entries, priority, proc_root, environ,
