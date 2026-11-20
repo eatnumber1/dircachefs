@@ -108,9 +108,7 @@ class DrawsTest(unittest.TestCase):
         self.assertEqual([d.get("coordinator") for d in draws],
                          ["knuth", None])
 
-    def test_an_argon_run_before_the_gemini_billing_day_is_left_out(self):
-        # F536 dates Gemini billing; older runs have no current pool
-        # (F1158). A run is dated by its start, as a ledger row by dispatch.
+    def test_gemini_runs_draw_the_same_pool_at_every_start_date(self):
         run(self.root, "before", [session("gemini-4-argon-high", 300)],
             99, 100)
         run(self.root, "after", [session("gemini-4-argon-high", 200)], 1, 2)
@@ -118,7 +116,7 @@ class DrawsTest(unittest.TestCase):
         draws = pool_draws.draws(self.root, NOW, hours=200)
 
         self.assertEqual({d["run"]: d["pool"] for d in draws},
-                         {"after": "Gemini week"})
+                         {"before": "Gemini week", "after": "Gemini week"})
 
     def test_a_claude_session_draws_the_claude_pool(self):
         run(self.root, "3.1",

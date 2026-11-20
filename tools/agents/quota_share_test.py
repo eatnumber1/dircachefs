@@ -40,11 +40,11 @@ class PoolOfTest(unittest.TestCase):
         self.assertEqual(quota_share.pool_of(row("agy", "claude-opus-5-5")),
                          quota_share.AGY_CLAUDE_WEEK)
 
-    def test_argon_before_the_gemini_billing_day_draws_no_pool(self):
-        # F536's billing change does not make an older meter Gemini's.
+    def test_gemini_models_draw_the_same_pool_at_every_date(self):
+        # F1158 deletes historical model-specific attribution.
         for dispatched, pool in (
-                ("2026-10-18", None),
-                ("2026-11-04T23:59:59Z", None),
+                ("2026-10-18", quota_share.GEMINI_WEEK),
+                ("2026-11-04T23:59:59Z", quota_share.GEMINI_WEEK),
                 ("2026-11-05", quota_share.GEMINI_WEEK),
                 ("2026-11-16T12:00:00Z", quota_share.GEMINI_WEEK),
                 ("", quota_share.GEMINI_WEEK)):

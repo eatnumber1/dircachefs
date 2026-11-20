@@ -418,12 +418,11 @@ class QuotaShareReportTest(unittest.TestCase):
             "| Step | Claude week | Gemini week | "
             "agy Claude/GPT week | OpenCode Go week |", section)
         # Claude: 2,000,000 tokens moved the meter to 40%, 20% per million.
-        # Gemini: 4,000,000 tokens to 60% used (40% remaining), 15% per
-        # million. Retired Argon use is omitted, not added to Gemini. Go:
+        # Gemini: 4,500,000 tokens to 60% used (40% remaining). Go:
         # 2,000,000 tokens to 8%, 4% per million.
-        self.assertIn("| 25.1 | 12.0 | 45.0 | - | unmeasured |",
+        self.assertIn("| 25.1 | 12.0 | 46.7 | - | unmeasured |",
                       section)
-        self.assertIn("| 25.2 | 6.0 | 15.0 (+1 row unmeasured) | - | 8.0 |",
+        self.assertIn("| 25.2 | 6.0 | 13.3 (+1 row unmeasured) | - | 8.0 |",
                       section)
         self.assertNotIn("| 25.3 |", section)
         self.assertNotIn("Gemini 4 Argon week", section)
@@ -441,8 +440,8 @@ class QuotaShareReportTest(unittest.TestCase):
                 "| 2 | 0 | 9.0 |",
                 "| Gemini week | 2026-10-10T03:07:32Z | unmeasured | 500000 "
                 "| unmeasured | 0 | 0 | - |",
-                "| Gemini week | 2026-10-24T03:07:32Z | 60 | 4000000 | 15.0 "
-                "| 1 | 1 | 45.0 |",
+                "| Gemini week | 2026-10-24T03:07:32Z | 60 | 4500000 | 13.3 "
+                "| 1 | 1 | 46.7 |",
                 "| OpenCode Go week | 2026-10-19T00:00:00Z | unmeasured "
                 "| 1000000 | unmeasured | 0 | 1 | - |",
                 "| OpenCode Go week | 2026-10-26T00:00:00Z | 8 | 2000000 "
