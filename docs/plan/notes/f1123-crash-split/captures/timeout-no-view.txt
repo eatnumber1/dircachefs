@@ -1,0 +1,12 @@
+command: grep -a -E 'PASSED|FAILED|TIMEOUT|Executed' /tmp/f1151-green2.out  (bazel test of the four targets on the split without the view, load average 11 to 12; the test's own log was overwritten by the next run of the same target, so TLC's lines are not kept)
+cwd: /home/russ/Sources/dircachefs/lanes/lane-38
+exit: 0
+date: 2026-11-20T05:02:09-08:00
+---
+TIMEOUT: //formal:foreman_inbox_crash_live_test (Summary)
+INFO: Build completed, 1 test FAILED, 8 total actions
+//formal:dcfs_modules_test                                               PASSED in 1.0s
+//formal:foreman_inbox_crash_test                                        PASSED in 59.6s
+//tools:repo_shape_test                                                  PASSED in 35.9s
+//formal:foreman_inbox_crash_live_test                                  TIMEOUT in 3600.3s
+Executed 4 out of 4 tests: 3 tests pass and 1 fails locally.
