@@ -1396,6 +1396,17 @@ class ApiCreditTest(unittest.TestCase):
         self.assertIn("Anthropic API credit", err)
         self.assertIn("ceiling", err)
 
+    def test_an_api_entry_with_an_effort_is_judged_by_the_credit_pool(self):
+        # F1152: a chain entry names its effort (api/MODEL#EFFORT); the
+        # job is still the credit pool's, and its ceiling binds.
+        self.assertEqual(self.run_main("api/claude-opus-5-5#medium")[0], 0)
+        self.rows([reading(POOL, 0, 96.0, NEXT_MONTH)])
+
+        code, _, err = self.run_main("api/claude-opus-5-5#medium")
+
+        self.assertEqual(code, 1)
+        self.assertIn("ceiling", err)
+
     def test_a_poisoned_ledger_refuses_every_api_job(self):
         with open(self.ledger + ".poisoned", "w", encoding="utf-8") as f:
             f.write("a reply was lost\n")
