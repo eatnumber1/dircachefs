@@ -50,7 +50,7 @@ and nothing that happens by the clock can create one.
 
    A table that cannot be read, or an entry that does not parse, names no
    duty: no answer is no exemption, as
-   `tools/agents/admission.py:row_is_open` and
+   `tools/agents/admission.py:row_is_open_outage` and
    `tools/agents/admission.py:pacing_on` already read it. The owners of
    load balancing and of admission are F1029's and F1030's own words; the
    owners of the pool meters are an open question below.
@@ -703,7 +703,7 @@ controls named and no others, the physical limits kept.
   `outage100` back) and the outage special case of
   `tools/agents/foreman_session.py:turn_claims`.
   `tools/agents/admission.py:outage_row` and
-  `tools/agents/admission.py:row_is_open` stay: an outage claim still
+  `tools/agents/admission.py:row_is_open_outage` stay: an outage claim still
   needs its row open.
 - `--deciding` is explained, not replaced: its pace skip is a claim of
   pacing only whose event is the deciding message. Pacing is a setting
