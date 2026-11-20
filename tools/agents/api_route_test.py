@@ -35,6 +35,10 @@ SSE = (
 # 1000 * 4 + 500 * 20 = 14000 per million tokens.
 SSE_COST = 0.014
 BODY = {"model": "claude-opus-5-5", "messages": [], "max_tokens": 100}
+ORG = "00000000-0000-4000-8000-0000000000aa"
+# The shape of the Console's prepaid/credits reply (console_balance.py),
+# every id and amount made up: $100,000.00 purchased beside the promotion.
+PURCHASED_CENTS = 10_000_000
 
 setUpModule = hermetic_home.set_up_module
 tearDownModule = hermetic_home.tear_down_module
@@ -91,12 +95,17 @@ class ModelOfTest(unittest.TestCase):
 
 class RouteCase(unittest.TestCase):
 
+    # The Console's reading set_credit records before each test, or None
+    # for none.
+    CREDIT_USD = 100.0
+
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
         self.key = os.path.join(self.dir.name, "anthropic.key")
         self.ledger = os.path.join(self.dir.name, "ledger.jsonl")
-        self.set_credit(100.0)
+        if self.CREDIT_USD is not None:
+            self.set_credit(self.CREDIT_USD)
         with open(self.key, "w", encoding="utf-8") as f:
             f.write(SENTINEL + "\n")
         # The settle time is measured, for these tests (the gate has its
@@ -292,12 +301,6 @@ class RefusalTest(RouteCase):
         self.assertIn("key file", self.route().refusal())
 
 
-ORG = "00000000-0000-4000-8000-0000000000aa"
-# The shape of the Console's prepaid/credits reply (console_balance.py),
-# every id and amount made up: $100,000.00 purchased beside the promotion.
-PURCHASED_CENTS = 10_000_000
-
-
 def console_reply(*tranches):
     return {"amount": PURCHASED_CENTS + sum(
                 t["remaining_amount_minor_units"] for t in tranches),
@@ -329,28 +332,22 @@ class FakeConsole(io.BytesIO):
         return False
 
 
-class PurchasedBalanceTest(unittest.TestCase):
+class PurchasedBalanceTest(RouteCase):
     """F1152 (russ, 2026-10-27, docs/rules/process/non-perishable-credits.md;
     2026-11-20: "Spend promotional deliberately"): the production path from
     the Console's reply (console_balance.py read --record) to the route's
     refusal and the forwarder's admission never counts the purchased
     balance, however large, nor an expired promotional tranche."""
 
+    # The ledger's reading is the one record() takes from the Console.
+    CREDIT_USD = None
+
     def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
-        self.addCleanup(self.dir.cleanup)
-        self.key = os.path.join(self.dir.name, "anthropic.key")
-        self.ledger = os.path.join(self.dir.name, "ledger.jsonl")
+        super().setUp()
         self.cookies = os.path.join(self.dir.name, "cookies")
-        with open(self.key, "w", encoding="utf-8") as f:
-            f.write(SENTINEL + "\n")
         with open(self.cookies, "w", encoding="utf-8") as f:
             f.write("sessionKey=SECRETVALUE; lastActiveOrg=%s\n" % ORG)
         os.chmod(self.cookies, 0o600)
-        patch = mock.patch.object(api_credit, "LAG_SETTLE_MEASURED",
-                                  "2026-11-09")
-        patch.start()
-        self.addCleanup(patch.stop)
 
     def record(self, reply):
         """console_balance.py read --record on `reply`, read at NOW."""
@@ -362,26 +359,6 @@ class PurchasedBalanceTest(unittest.TestCase):
                 json.dumps(reply), request.full_url),
             stdout=out, stderr=err, now=NOW)
         return code, out.getvalue(), err.getvalue()
-
-    def route(self):
-        return api_route.ApiRoute(
-            "claude-opus-5-5", "run-1",
-            os.path.join(self.dir.name, "proxy.log"), ledger=self.ledger,
-            key_file=self.key, upstream=fake_upstream, now=lambda: NOW)
-
-    def post(self, route):
-        port = int(route.env()["ANTHROPIC_BASE_URL"].rsplit(":", 1)[1])
-        helper = json.loads(route.settings())["apiKeyHelper"]
-        key = subprocess.run(helper, shell=True, capture_output=True,
-                             text=True, check=True).stdout.strip()
-        conn = http.client.HTTPConnection("127.0.0.1", port)
-        conn.request("POST", "/v1/messages", body=json.dumps(BODY),
-                     headers={"content-type": "application/json",
-                              "x-api-key": key})
-        reply = conn.getresponse()
-        text = reply.read().decode()
-        conn.close()
-        return reply.status, text
 
     def test_a_large_purchased_balance_beside_a_small_promotion_refuses(self):
         # $1.00 of the promotion is left, under the margin kept back.
@@ -395,9 +372,8 @@ class PurchasedBalanceTest(unittest.TestCase):
         route = self.route()
         route.start()
         self.addCleanup(route.stop)
-        status, text = self.post(route)
-        self.assertEqual(status, 403)
-        self.assertIn("exhausted", text)
+        self.assertEqual(self.post(route), 403)
+        self.assertIn("exhausted", self.reply_text)
 
     def test_the_forwarder_admits_up_to_the_promotion_alone(self):
         # The control: $50.00 of the promotion left, so a $0.014 call is
@@ -409,7 +385,7 @@ class PurchasedBalanceTest(unittest.TestCase):
         route.start()
         self.addCleanup(route.stop)
 
-        self.assertEqual(self.post(route)[0], 200)
+        self.assertEqual(self.post(route), 200)
         route.stop()
         self.assertEqual(api_credit.remaining_micro(self.ledger, NOW),
                          50_000_000 - round(SSE_COST * 1e6))
@@ -427,8 +403,9 @@ class PurchasedBalanceTest(unittest.TestCase):
         # against is never the expired tranche's remainder. parse_balance
         # records the tranches that expire first, so in both cases the
         # window recorded is the expired one's, and the route and the
-        # forwarder refuse because it does not hold the time (the note's
-        # "one loss": the live $1.00 is refused too).
+        # forwarder refuse because it does not hold the time. The "beside
+        # a live one" case pins a loss, the live $1.00 refused too, until
+        # F1165 lands (docs/plan/notes/f1152-promo-credit.md).
         expired = tranche(15000, granted_at="2026-10-01T00:00:00.5Z",
                           expires_at="2026-11-05T00:00:00Z")
         for name, tranches in (("alone", (expired,)),
@@ -451,11 +428,11 @@ class PurchasedBalanceTest(unittest.TestCase):
                 route = self.route()
                 route.start()
                 self.addCleanup(route.stop)
-                status, text = self.post(route)
+                status = self.post(route)
                 route.stop()
                 self.assertEqual(status, 503)
-                self.assertIn("does not hold", text)
-                self.assertNotIn("150.00", text)
+                self.assertIn("does not hold", self.reply_text)
+                self.assertNotIn("150.00", self.reply_text)
 
 
 class AuditTest(RouteCase):
