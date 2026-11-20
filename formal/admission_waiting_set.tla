@@ -9,9 +9,10 @@
 (* charges, counting the reservations the walk has made. A refused entry  *)
 (* blocks the later entries on its pools, unless it cannot fit before    *)
 (* the pool's reset (Hopeless): then it keeps its place and runs at the   *)
-(* reset. Variant "design" is that; each other puts one mistake back.    *)
-(* The design, the cells and the results:                                 *)
-(* docs/plan/notes/f1100-waiting-set.md.                                  *)
+(* reset. An entry the pace line alone holds blocks the ordinary entries  *)
+(* after it, not an exempt one (a duty's or an outage's). Variant         *)
+(* "design" is that; each other puts one mistake back. The design, the    *)
+(* cells and the results: docs/plan/notes/f1100-waiting-set.md.           *)
 EXTENDS Naturals, FiniteSets, Sequences
 CONSTANTS Entries, Pools, Owner, Kind, ClassTable, DefaultClass, PriorityOf,
           ClaimOf, PoolsOf, CostOf, SpendOf, CapOf, TargetOf, ConcOf,
@@ -89,7 +90,9 @@ Held(st, p) == {x \in Entries : st[x] \in {"reserved", "running", "ended"}
 (* or off (the pace line paces a chained pool only). The ramp, the        *)
 (* reserve, the chain holds and planning's preferred work are fixed at    *)
 (* nothing: the combined model checks those terms; this one checks the    *)
-(* order of the set.                                                      *)
+(* order of the set. A free pool (FreeOf: Yubaba, the NVIDIA free tier)   *)
+(* has no meter and is bounded by its slots alone; row F869 gives such a  *)
+(* pool admission's semantics, which this model takes as given.           *)
 P(p, e, st, t, pacing) == INSTANCE admission_combined WITH
     Coordinators <- Entries, Paused <- {}, MaxTurns <- 1,
     Cost <- CostOf[e], Spend <- 0, Ceiling <- CapOf[p] + TargetOf[p] + 1,
@@ -113,7 +116,8 @@ FreeSlot(p, st) == Cardinality(Slot(st, p)) < ConcOf[p]
 AllowedAt(e, st, t, pacing) ==
     \A x \in Entries :
         x = e => \A p \in PoolsOf[x] :
-                     P(p, x, st, t, pacing)!Allowed(x)
+                     IF FreeOf[p] THEN FreeSlot(p, st)
+                     ELSE P(p, x, st, t, pacing)!Allowed(x)
 AllowedIn(e, st) == AllowedAt(e, st, tick, TRUE)
 (* Fits the physical meter on every pool it charges                       *)
 (* (formal/admission_combined.tla:Fits): a free slot, no screen in the    *)
@@ -181,9 +185,13 @@ Order(st, a) == Sorted({x \in Entries : st[x] = "waiting"}, a)
 (* TLC from evaluating the whole walk as one nested expression.           *)
 Walking == todo # <<>>
 
-(* The queued work is not in the set yet: it asks as any request does.   *)
+(* The queued work is in the set from the start, an event pending: the   *)
+(* starter of the set launches it when a decision admits it, with no turn *)
+(* of its coordinator (docs/plan/notes/f1100-waiting-set.md, "A held turn *)
+(* and a free pool"). turnDispatches is today's: such a job asks only     *)
+(* while a turn of its coordinator runs and dispatches it.                *)
 QueuedIdx(e) == CHOOSE i \in 1..Len(Queued) : Queued[i] = e
-InSet == {}
+InSet == IF SetVariant = "turnDispatches" THEN {} ELSE Range(Queued)
 Init == /\ status = [e \in Entries |->
                         IF e \in InSet THEN "waiting" ELSE "absent"]
         /\ arr = [e \in Entries |-> IF e \in InSet THEN QueuedIdx(e) ELSE 0]
@@ -212,15 +220,23 @@ Decide ==
     /\ pending' = FALSE
     /\ UNCHANGED <<status, arr, seq, meter, tick, window, own, sent>>
 (* The walk's next entry: reserved when it is unblocked and allowed,      *)
-(* counting this walk's reservations; else it blocks its pools for every  *)
-(* entry after it (blk; pblk stays empty). dropHopeless refuses a         *)
-(* hopeless entry for good instead of keeping it.                         *)
+(* counting this walk's reservations; else it blocks its pools. It is     *)
+(* held hard when a blocked pool or the predicate with pacing off refuses *)
+(* it, and its pools go to blk; else the pace line alone holds it, at     *)
+(* first hand or behind such an entry, and they go to pblk, which an      *)
+(* exempt entry passes (Main, 2026-11-20: F888's guarantee,               *)
+(* DutyAdmitted).                                                         *)
+(* paceBlocksExempt is the design before that ruling: a paced entry       *)
+(* blocks the exempt entries too. dropHopeless refuses a hopeless entry   *)
+(* for good instead of keeping it.                                        *)
 WalkStep ==
     /\ Walking
     /\ LET e == Head(todo)
            bar == IF Exempt(e) THEN blk ELSE blk \cup pblk
            ok == PoolsOf[e] \cap bar = {} /\ AllowedIn(e, status)
-           hard == TRUE
+           hard == \/ PoolsOf[e] \cap blk # {}
+                   \/ ~AllowedAt(e, status, tick, FALSE)
+                   \/ SetVariant = "paceBlocksExempt"
            last == Tail(todo) = <<>>
        IN /\ status' = IF ok THEN [status EXCEPT ![e] = Admits]
                        ELSE IF SetVariant = "dropHopeless" /\ WalkHopeless(e)
@@ -260,10 +276,12 @@ SpendSum(S) == IF S = {} THEN 0
                     IN SpendOf[x] + SpendSum(S \ {x})
 SumOverSpend(p) ==
     SpendSum({x \in Entries : status[x] = "ended" /\ p \in PoolsOf[x]})
-(* A reading counts the ended runs' spend and releases their charges.     *)
+(* A reading counts the ended runs' spend and releases their charges. A   *)
+(* free pool has no meter.                                                *)
 Read ==
     /\ ~Walking /\ \E x \in Entries : status[x] = "ended"
-    /\ meter' = [p \in Pools |-> meter[p] + SumOverSpend(p)]
+    /\ meter' = [p \in Pools |-> IF FreeOf[p] THEN 0
+                                 ELSE meter[p] + SumOverSpend(p)]
     /\ status' = [x \in Entries |-> IF status[x] = "ended" THEN "done"
                                     ELSE status[x]]
     /\ pending' = TRUE
@@ -294,13 +312,16 @@ Cancel(e) ==
                    sent>>
 (* A deciding message from sender s joins turn t's waiting entry. It      *)
 (* keeps the entry's arrival (docs/plan/notes/f1100-waiting-set.md, "A    *)
-(* message to a waiting turn") and its class. The entry changed, which   *)
-(* is an event.                                                           *)
+(* message to a waiting turn"), and the entry takes the better of the two *)
+(* classes, by carrying the sender's name, as                             *)
+(* tools/agents/foreman_session.py:turn_coordinator does for a batch. The *)
+(* entry changed, which is an event. keepClass keeps the entry's class.   *)
 Message(t, s) ==
     /\ ~Walking /\ Kind[t] = "turn" /\ status[t] = "waiting"
     /\ s \in SendersOf[t] \ sent[t]
     /\ sent' = [sent EXCEPT ![t] = @ \cup {s}]
-    /\ own' = own
+    /\ own' = IF SetVariant # "keepClass" /\ NameClass(s) < Class(t)
+              THEN [own EXCEPT ![t] = s] ELSE own
     /\ pending' = TRUE
     /\ UNCHANGED <<status, arr, seq, meter, todo, blk, pblk, tick, window>>
 Next == \/ Decide \/ WalkStep \/ Read \/ Tick \/ Reset
