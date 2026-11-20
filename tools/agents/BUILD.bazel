@@ -725,6 +725,7 @@ py_test(
         ":api_audit_lib",
         ":api_credit_lib",
         ":api_route_lib",
+        ":console_balance_lib",
         ":hermetic_home_lib",
     ],
 )
