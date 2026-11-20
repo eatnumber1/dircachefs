@@ -653,7 +653,7 @@ class PriorityClassTest(unittest.TestCase):
     def test_a_coordinator_in_no_list_runs_turns_and_launches_as_one(self):
         # A coordinator the roster does not name runs its turns and its
         # workers' launches as one name in no class list, so with one class
-        # (docs/plan/notes/f1100-waiting-set.md, "A coordinator's class").
+        # (docs/plan/notes/f1100-waiting-set.md, "One class per name").
         # The argv comes from the two callers, with the runner faked.
         with tempfile.TemporaryDirectory() as tmp:
             files = foreman_session.Files(
@@ -670,6 +670,8 @@ class PriorityClassTest(unittest.TestCase):
                 return subprocess.CompletedProcess(
                     cmd, 0, "admitted: claude\n", ""), None
 
+            # foreman_session.admission_refusal takes no runner: it calls
+            # subprocess.run itself.
             with mock.patch.object(subprocess, "run", turn_runner):
                 self.assertIsNone(foreman_session.admission_refusal(
                     files, {"backend": "opencode", "model": "m"}, [],
@@ -678,6 +680,8 @@ class PriorityClassTest(unittest.TestCase):
             environ = {"DCFS_DISPATCHER_STATE": files.state,
                        "DCFS_COORDINATOR":
                        foreman_session.turn_coordinator(files, [])}
+            # foreman.admission_refusal takes no runner: it calls the
+            # module's run_external itself.
             with mock.patch.object(foreman, "run_external", launch_runner):
                 self.assertIsNone(foreman.admission_refusal(
                     ["admission"], ["claude"], 1, tmp, environ))

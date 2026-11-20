@@ -938,17 +938,29 @@ class UnitChecksTest(unittest.TestCase):
 # version: https://bazel.build/versions/9.2.0/reference/test-encyclopedia).
 TIMEOUT_SECONDS = {"short": 60, "moderate": 300, "long": 900, "eternal": 3600}
 
-# A listed target's timeout is at least "moderate" (300 s): Main's ruling of
-# 2026-11-19 (F1143), because a TLC test's verdict is its state count and its
-# result, and the timeout is only a hang guard. closeIdle's 300 s rests on its
-# recorded 53.4 s (formal/tlc_measured.tsv), not on a multiple of it.
+# A listed target's timeout is at least "moderate" (300 s)
+# (docs/rules/style/load-agnostic-tests.md: time is only a hang guard; the row
+# docs/plan/followups/F1143.tsv), because a TLC test's verdict is its state
+# count and its result. closeIdle's 300 s rests on its recorded 53.4 s
+# (formal/tlc_measured.tsv), not on a multiple of it.
 MINIMUM_TIMEOUT = "moderate"
 
 
 def tlc_budget_problems(build_text, measured):
     """What is wrong with the timeouts and workers of the `tlc_test` targets
-    in `measured` (name -> (distinct states, seconds, workers)), in the text of
-    a BUILD file."""
+    in `measured`, in the text of a BUILD file.
+
+    Args:
+        build_text: the text of a BUILD file that declares `tlc_test`
+            targets.
+        measured: target name -> (distinct states, seconds, workers), as
+            `tlc_measured.tsv` records them.
+
+    Returns:
+        A list of problems, one string each; empty when every measured
+        target is a `tlc_test` with a timeout of at least MINIMUM_TIMEOUT
+        and above its seconds, and names the recorded `workers`.
+    """
     blocks = {}
     for m in re.finditer(r"^tlc_test\(\n(.*?)^\)\n", build_text, re.S | re.M):
         n = re.search(r'name = "([^"]+)"', m.group(1))
