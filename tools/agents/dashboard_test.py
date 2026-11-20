@@ -4139,7 +4139,6 @@ class ShareTest(Fixture):
         self.assertAlmostEqual(week["pct_per_mtok"], 20.0)
         self.assertEqual((week["measured"], week["unmeasured"]), (2, 0))
         self.assertAlmostEqual(week["mean_pct"], 20.0)
-        self.assertNotIn("Gemini 4 Argon week", pools)
 
     def test_the_claude_figures_are_the_cost_panels(self):
         self.ledger_file(ledger_text(*self.rows()))

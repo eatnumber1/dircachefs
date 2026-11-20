@@ -2428,9 +2428,14 @@ class QuotaCommandTest(Fixture):
         self.assertNotIn("Gemini 4 Argon week", rows)
         self.assertEqual(rows["Claude session"], current)
 
+    def test_a_saved_argon_row_is_dropped_with_fresh_gemini_readings(self):
+        # Pins quota()'s r["pool"] in POOL_ORDER filter in dashboard_lanes.py.
+        os.makedirs(os.path.dirname(self.env.path("quota.json")),
+                    exist_ok=True)
         with open(self.env.path("quota.json"), "w", encoding="utf-8") as f:
             json.dump([{"pool": "Gemini 4 Argon week", "used_pct": 72,
                         "resets": "2099-01-01T00:00:00Z"}], f)
+        self.claude_fail = True
         self.agy_output = AGY_USAGE_FIXTURE
         pools = self.quota_pools()
         self.assertNotIn("Gemini 4 Argon week", pools)
