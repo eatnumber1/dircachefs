@@ -1,6 +1,6 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test //formal:dcfs_modules_test --test_output=all --ui_event_filters=+info --nocache_test_results
 cwd: /home/russ/Sources/dircachefs/lanes/lane-29
-code: 3c334674c
+code: 472719423
 exit: 3
 date: 2026-11-20T18:15:34Z
 ---
