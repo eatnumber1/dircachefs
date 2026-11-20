@@ -25,10 +25,10 @@ and the recorded verdicts (`tools/agents/README.md`, "review_verdict"), not
 in the text. Main's statement also says what may stay: a fact that a
 measurement was retaken, with the commit it was retaken at.
 
-The rule reads this as: a retaken measurement is evidence about the
-measurement, and a round's story is not. So a change a review asked for is
-described like any other change, by what it changes and why ("the bound's
-condition is per arm"), not by the round that asked for it.
+This rule's own reading, not Main's: a retaken measurement is evidence
+about the measurement, and a round's story is not. So a change a review
+asked for is described like any other change, by what it changes and why
+("the bound's condition is per arm"), not by the round that asked for it.
 
 Why: a narrative of rounds repeats what the review records already hold,
 each finding and its verdict, and goes stale as rounds pass, while what a
