@@ -5384,9 +5384,14 @@ tlc_test(
 
 tlc_test(
     name = "known_bug_foreman_inbox_closeIdle_test",
+    # 51,239 distinct states, 53.4 s (relayed, formal/tlc_measured.tsv, no
+    # capture committed): the timeout is a hang guard, at least moderate
+    # (300 s), and one worker is named, the count the target is sized at
+    # (F1143).
     resources = "small",
-    size = "small",
-    timeout = "short",
+    workers = 1,
+    size = "medium",
+    timeout = "moderate",
     config = "known_bugs/foreman_inbox_closeIdle.cfg",
     expect_violation = "Temporal properties were violated",
     spec = "MCforemanInbox.tla",
