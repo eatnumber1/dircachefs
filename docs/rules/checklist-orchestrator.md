@@ -49,8 +49,8 @@ identify subjects still awaiting a rule file, not additional ratified rules.
 
 ## before-merge
 
-1. Is the deciding reviewer a deciding entry of its role's chain that meets
-   that chain's family term?
+1. Is the deciding reviewer a model not marked non-deciding in its role's
+   chain, that meets that chain's family term?
    [deciding reviewer](/docs/rules/orchestrator/deciding-reviewer.md)
 2. Did the foreman's history check pass?
    [test first](/docs/rules/style/test-first.md),
