@@ -35,6 +35,6 @@ that rewrites a source file goes through the edit tool.
 
 Why the reach widened (Main's account, row F1142): on 2026-11-19 a worker
 rewrote `tools/agents/gate_queue.py` with a Python heredoc, text it authored,
-written by a shell, against russ's request. The rule then read as the
+which a shell wrote, against russ's request. The rule then read as the
 orchestrator's alone, and the rewrite stopped a lane. The rules foreman
 reported editing rule files the same way.
