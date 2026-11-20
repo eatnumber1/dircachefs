@@ -68,11 +68,13 @@ AssertionError: None != 'Gemini week' : 2026-10-18
 ```
 
 `captures/ruling-green.log` records the required module and repo-shape
-targets on the completed tree, with Bazel's cached/executed results.
+targets at `fd81567b4`, with Bazel's cached/executed results.
 `captures/ruling-test-first.log` records the history check from
-`d4783440a` through the completed tip. `captures/ruling-subjects.log`
-records the subject check from `33442819c` through that tip. Each header
-names its exact code revision; evidence-only commits preserve that code.
+`d4783440a` through `fd81567b4`. `captures/ruling-subjects.log`
+records the subject check from `33442819c` through that revision (exit
+zero, no output). Each header names its exact revision. The final row
+and capture commit changes no executable code; checks are repeated at
+that tip in `.review/ruling-final-*.log`.
 
 These pure host-tool checks require neither root nor a guest kernel.
 No filesystem protocol, concurrency mechanism or coverage baseline changes.
