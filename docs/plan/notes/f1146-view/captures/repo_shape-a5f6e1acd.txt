@@ -1,0 +1,40 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=presubmit --nocache_test_results --test_output=errors --ui_event_filters=+info //tools:repo_shape_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-101
+head: a5f6e1acd960554a91f825bf2853f7f73484930e
+exit: 0
+date: 2026-11-20T14:46:55Z (run start; the run took about 62s)
+load: before 5.75 7.08 10.91 (/proc/loadavg 1/5/15 min); after 14.97 9.65 11.55
+---
+INFO: Invocation ID: ba997d8f-0f68-4a90-90f6-11707735af46
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools:repo_shape_test (4 packages loaded, 6 targets configured)
+Analyzing: target //tools:repo_shape_test (4 packages loaded, 6 targets configured)
+
+Analyzing: target //tools:repo_shape_test (6 packages loaded, 10 targets configured)
+
+Analyzing: target //tools:repo_shape_test (86 packages loaded, 16 targets configured)
+
+Analyzing: target //tools:repo_shape_test (112 packages loaded, 736 targets configured)
+
+Analyzing: target //tools:repo_shape_test (134 packages loaded, 1818 targets configured)
+
+Analyzing: target //tools:repo_shape_test (138 packages loaded, 5359 targets configured)
+
+INFO: Analyzed target //tools:repo_shape_test (141 packages loaded, 5379 targets configured).
+[5 / 10] checking cached actions
+[10 / 11] [Prepa] Testing //tools:repo_shape_test
+[10 / 11] Testing //tools:repo_shape_test; 1s linux-sandbox
+[10 / 11] Testing //tools:repo_shape_test; 10s linux-sandbox
+[10 / 11] Testing //tools:repo_shape_test; 41s linux-sandbox
+[10 / 11] Testing //tools:repo_shape_test; 44s linux-sandbox, disk-cache
+INFO: Found 1 test target...
+Target //tools:repo_shape_test up-to-date:
+  bazel-bin/tools/repo_shape_test
+INFO: Elapsed time: 55.074s, Critical Path: 44.69s
+INFO: 2 processes: 9 action cache hit, 1 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 2 total actions
+//tools:repo_shape_test                                                  PASSED in 44.0s
+
+Executed 1 out of 1 test: 1 test passes.
