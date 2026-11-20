@@ -858,14 +858,13 @@ The margin: each of these three cells is listed in
 `formal/tlc_measured.tsv` with its captured run, and
 `formal/dcfs_modules_test.py:TlcTimeoutBudgetTest` holds its timeout to
 at least `moderate` and above that run, with its `workers` named. That
-is the TLC budget rule: a timeout is only a hang guard, sized from a
-measured run and not from a multiple of it
-(`docs/rules/style/load-agnostic-tests.md`;
+is the TLC budget rule: a timeout is only a hang guard, checked against
+a measured run (`docs/rules/style/load-agnostic-tests.md`;
 `docs/plan/followups/F1143.tsv`), and the table is where the check reads
 the run, so listing the cells puts their sizing under the check instead
-of in a comment. The design cell keeps `eternal`, the most room on a
-loaded host, where a guard that fires on a slow run would say a test
-hung that did not.
+of in a comment. The design cell keeps `eternal` for headroom: on a
+loaded host a guard that fires on a slow run would say a test hung that
+did not.
 `TlcTimeoutBudgetTest.test_the_waiting_set_design_cell_is_measured`
 came first for the design cell, and fails before the table lists it:
 

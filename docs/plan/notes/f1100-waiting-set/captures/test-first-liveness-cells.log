@@ -1,8 +1,8 @@
 command: python3 -I tools/agents/bazel_gate.py bazel run //tools:test_first_tool -- --first=49b9cf66d --last=HEAD
 cwd: /home/russ/Sources/dircachefs/lanes/lane-29
-code: a1c163df5f470345a50819fa47071631d1c8a68f
+code: a1c163df5 (run as 8f5b79b98, the same tree before its message was reworded)
 exit: 0
-date: 2026-11-20T10:57:10-08:00
+date: 2026-11-20T18:57:10Z
 ---
 test-first: ACCEPTED
 slice: 49b9cf66da42..8f5b79b98a23

@@ -1,8 +1,8 @@
 command: python3 -I tools/agents/bazel_gate.py bazel run //tools:test_first_tool -- --first=49b9cf66d --last=HEAD
 cwd: /home/russ/Sources/dircachefs/lanes/lane-29
-code: dd6ee4d7125e52c98c1383763227e3b53c7f3404
+code: dd6ee4d71
 exit: 0
-date: 2026-11-20T11:05:50-08:00
+date: 2026-11-20T19:05:50Z
 ---
 test-first: ACCEPTED
 slice: 49b9cf66da42..dd6ee4d7125e
