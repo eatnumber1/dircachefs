@@ -2746,12 +2746,13 @@ protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
   does not cover `docs/plan/log.md`, the record of what happened, whose job
   is to narrate events; a note whose subject is the review process itself;
   or the review records. Where a request or a ruling came from may still be
-  said, in a row's source column or in a rule file's attribution ("raised by
-  the style seat on F1155"; "from the 25.34 style review"): that is
-  provenance, not a narrative of rounds; it names the review by its step and
-  reviewer, whose record holds the rest, and does not retell what each round
-  found. Text written before the rule stays until it is next
-  edited.
+  said in a row's source column ("raised by the style seat on F1155"): that
+  is provenance, not a narrative of rounds. This rule's own reading, from
+  the rules review of F1161 and not Main's: a rule file's attribution may
+  name the review the same way ("from the 25.34 style review"); it names the
+  review by its step and reviewer, whose record holds the rest, and does not
+  retell what each round found. Text written before the rule stays until it
+  is next edited.
 
   No check enforces the whole rule, because no pattern tells narration from
   fact: narration takes many forms ("round 3 found", "Opus suggested", "after
