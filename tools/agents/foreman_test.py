@@ -10457,6 +10457,37 @@ class OpencodeBackendTest(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertEqual(records, [])
 
+    # A turn's work claims (DCFS_WORK_CLAIMS) reach every run the turn
+    # starts, so an outage claim exempted an unrelated worker (F1001: the
+    # Concierge found F972 running with outage:F1000). A run keeps an
+    # outage claim only when its step or its --parent names the claim's
+    # row; its other claims are unchanged.
+
+    OUTAGE_CLAIMS = [
+        {"owner": "outage:F1000", "priority": 1, "outage": "F1000"},
+        {"owner": "queue", "priority": 3}]
+
+    def _claims_asked(self, step, parent=None):
+        """The work claims a run of `step` (delegated on `parent`) asks
+        admission with, [] for none."""
+        self._gated(admission_cmd=self._admission(0), env={
+            "DCFS_WORK_CLAIMS": json.dumps(self.OUTAGE_CLAIMS)},
+            step=step, parent=parent)
+        (argv,) = self._admission_calls()[-1:]
+        return (json.loads(argv[argv.index("--work-claims") + 1])
+                if "--work-claims" in argv else [])
+
+    def test_an_unrelated_run_of_an_outage_turn_is_paced(self):
+        self.assertEqual(self._claims_asked("F972"),
+                         [{"owner": "queue", "priority": 3}])
+
+    def test_a_run_for_the_outages_row_keeps_the_outage_claim(self):
+        for step, parent in (("F1000", None), ("F1000s3", None),
+                             ("F972", "F1000-decide2")):
+            with self.subTest(step=step, parent=parent):
+                self.assertEqual(self._claims_asked(step, parent),
+                                 self.OUTAGE_CLAIMS)
+
     def test_a_rerun_whose_record_is_gone_is_cancelled_not_recreated(self):
         _, _, (first,) = self._deferring(
             reserve_entry(10.0),
