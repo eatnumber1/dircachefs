@@ -311,10 +311,12 @@ From TLC, 2026-11-01:
   each target in `docs/plan/notes/f1146-view/captures/`): the crash liveness
   half takes 188,318 distinct states with the view against 883,438 without
   it, 112 s at a load of 11 to 16. Each twin ends in a violation of the same
-  property as its original (`Temporal properties were violated`); the
-  captures of the originals and the twins are there to compare the last step
-  of each trace. TLC stops at its first violation, so the counts of those
-  five vary with the order of its workers.
+  property as its original (`Temporal properties were violated`); the last
+  step of each pair matches: `Try` then a stutter for `closeIdle` and
+  `noKill`, `Defer` then a stutter for `noReadingWake`, `CrashSender` then a
+  stutter for `noRedrive`, and a `Schedule`/`Wake` loop for `noStream`. TLC
+  stops at its first violation, so the counts of those five vary with the
+  order of its workers.
 
 - `MC_foreman_inbox_stream.cfg`: `Timers`, a turn that may hold a wakeup for
   ever (`Schedule`; `Wake` is not fair), no crash. The drainer lists the

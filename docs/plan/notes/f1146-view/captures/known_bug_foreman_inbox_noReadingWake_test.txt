@@ -1,0 +1,727 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=presubmit --nocache_test_results --test_output=all --ui_event_filters=+info //formal:known_bug_foreman_inbox_noReadingWake_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-101
+exit: 0
+date: Fri Nov 20 01:57:33 PM UTC 2026
+load: 12.16 10.40 14.20 25/2432 4110 / 14.75 11.12 14.36 9/2329 4531
+
+INFO: Invocation ID: 753b3350-daa5-4c30-bc5e-4972939944fc
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //formal:known_bug_foreman_inbox_noReadingWake_test (0 packages loaded, 0 targets configured)
+Analyzing: target //formal:known_bug_foreman_inbox_noReadingWake_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //formal:known_bug_foreman_inbox_noReadingWake_test (0 packages loaded, 2 targets configured).
+[6 / 7] Testing //formal:known_bug_foreman_inbox_noReadingWake_test; 1s linux-sandbox
+[6 / 7] Testing //formal:known_bug_foreman_inbox_noReadingWake_test; 5s linux-sandbox, disk-cache
+INFO: From Testing //formal:known_bug_foreman_inbox_noReadingWake_test:
+==================== Test output for //formal:known_bug_foreman_inbox_noReadingWake_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 17 and seed -5537636448885797385 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/97ce5b7e14b0c569ec6e4e84811c6a25/sandbox/linux-sandbox/19/execroot/_main/_tmp/3c592be404ebc8704bf87f4edb08782c/tlc/MCforemanInbox.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/97ce5b7e14b0c569ec6e4e84811c6a25/sandbox/linux-sandbox/19/execroot/_main/_tmp/3c592be404ebc8704bf87f4edb08782c/tlc/foreman_inbox.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/97ce5b7e14b0c569ec6e4e84811c6a25/sandbox/linux-sandbox/19/execroot/_main/_tmp/3c592be404ebc8704bf87f4edb08782c/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/97ce5b7e14b0c569ec6e4e84811c6a25/sandbox/linux-sandbox/19/execroot/_main/_tmp/3c592be404ebc8704bf87f4edb08782c/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/97ce5b7e14b0c569ec6e4e84811c6a25/sandbox/linux-sandbox/19/execroot/_main/_tmp/3c592be404ebc8704bf87f4edb08782c/tmp/FiniteSets.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module foreman_inbox
+Semantic processing of module MCforemanInbox
+Starting... (2026-11-20 13:57:51)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-20 13:57:52.
+Checking temporal properties for the current state space with 2637 total distinct states at (2026-11-20 13:57:55)
+Error: Temporal properties were violated.
+
+Error: The following behavior constitutes a counter-example:
+
+State 1: <Initial predicate>
+/\ ai = <<0>>
+/\ drainHold = {}
+/\ deferred = FALSE
+/\ dpc = <<"off">>
+/\ wakeHold = "idle"
+/\ rechecks = 0
+/\ mark = {}
+/\ seqHold = {}
+/\ counter = 0
+/\ woken = FALSE
+/\ sendHold = {}
+/\ retries = 0
+/\ stray = FALSE
+/\ defers = 0
+/\ prior = (<<"a", 1>> :> {} @@ <<"a", 2>> :> {} @@ <<"b", 1>> :> {})
+/\ crashes = 0
+/\ got = <<>>
+/\ published = {}
+/\ orphans = 0
+/\ returned = {}
+/\ live = <<FALSE>>
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ closed = <<FALSE>>
+/\ tags = <<{}>>
+/\ spick = [a |-> 0, b |-> 0]
+/\ timer = <<FALSE>>
+/\ named = (<<"a", 1>> :> 0 @@ <<"a", 2>> :> 0 @@ <<"b", 1>> :> 0)
+/\ sidx = [a |-> 1, b |-> 1]
+/\ batch = <<<<>>>>
+/\ inbox = {}
+
+State 2: <Begin line 191, col 5 to line 196, col 47 of module foreman_inbox>
+/\ ai = <<0>>
+/\ drainHold = {}
+/\ deferred = FALSE
+/\ dpc = <<"off">>
+/\ wakeHold = "idle"
+/\ rechecks = 0
+/\ mark = {}
+/\ seqHold = {}
+/\ counter = 0
+/\ woken = FALSE
+/\ sendHold = {}
+/\ retries = 0
+/\ stray = FALSE
+/\ defers = 0
+/\ prior = (<<"a", 1>> :> {} @@ <<"a", 2>> :> {} @@ <<"b", 1>> :> {})
+/\ crashes = 0
+/\ got = <<>>
+/\ published = {}
+/\ orphans = 0
+/\ returned = {}
+/\ live = <<FALSE>>
+/\ spc = [a |-> "seq", b |-> "idle"]
+/\ closed = <<FALSE>>
+/\ tags = <<{}>>
+/\ spick = [a |-> 0, b |-> 0]
+/\ timer = <<FALSE>>
+/\ named = (<<"a", 1>> :> 0 @@ <<"a", 2>> :> 0 @@ <<"b", 1>> :> 0)
+/\ sidx = [a |-> 1, b |-> 1]
+/\ batch = <<<<>>>>
+/\ inbox = {}
+
+State 3: <SeqLock line 201, col 5 to line 207, col 75 of module foreman_inbox>
+/\ ai = <<0>>
+/\ drainHold = {}
+/\ deferred = FALSE
+/\ dpc = <<"off">>
+/\ wakeHold = "idle"
+/\ rechecks = 0
+/\ mark = {}
+/\ seqHold = {"a"}
+/\ counter = 0
+/\ woken = FALSE
+/\ sendHold = {}
+/\ retries = 0
+/\ stray = FALSE
+/\ defers = 0
+/\ prior = (<<"a", 1>> :> {} @@ <<"a", 2>> :> {} @@ <<"b", 1>> :> {})
+/\ crashes = 0
+/\ got = <<>>
+/\ published = {}
+/\ orphans = 0
+/\ returned = {}
+/\ live = <<FALSE>>
+/\ spc = [a |-> "count", b |-> "idle"]
+/\ closed = <<FALSE>>
+/\ tags = <<{}>>
+/\ spick = [a |-> 0, b |-> 0]
+/\ timer = <<FALSE>>
+/\ named = (<<"a", 1>> :> 0 @@ <<"a", 2>> :> 0 @@ <<"b", 1>> :> 0)
+/\ sidx = [a |-> 1, b |-> 1]
+/\ batch = <<<<>>>>
+/\ inbox = {}
+
+State 4: <Claim line 211, col 5 to line 216, col 77 of module foreman_inbox>
+/\ ai = <<0>>
+/\ drainHold = {}
+/\ deferred = FALSE
+/\ dpc = <<"off">>
+/\ wakeHold = "idle"
+/\ rechecks = 0
+/\ mark = {}
+/\ seqHold = {"a"}
+/\ counter = 0
+/\ woken = FALSE
+/\ sendHold = {}
+/\ retries = 0
+/\ stray = FALSE
+/\ defers = 0
+/\ prior = (<<"a", 1>> :> {} @@ <<"a", 2>> :> {} @@ <<"b", 1>> :> {})
+/\ crashes = 0
+/\ got = <<>>
+/\ published = {}
+/\ orphans = 0
+/\ returned = {}
+/\ live = <<FALSE>>
+/\ spc = [a |-> "store", b |-> "idle"]
+/\ closed = <<FALSE>>
+/\ tags = <<{}>>
+/\ spick = [a |-> 1, b |-> 0]
+/\ timer = <<FALSE>>
+/\ named = (<<"a", 1>> :> 0 @@ <<"a", 2>> :> 0 @@ <<"b", 1>> :> 0)
+/\ sidx = [a |-> 1, b |-> 1]
+/\ batch = <<<<>>>>
+/\ inbox = {}
+
+State 5: <Store line 225, col 5 to line 230, col 66 of module foreman_inbox>
+/\ ai = <<0>>
+/\ drainHold = {}
+/\ deferred = FALSE
+/\ dpc = <<"off">>
+/\ wakeHold = "idle"
+/\ rechecks = 0
+/\ mark = {}
+/\ seqHold = {"a"}
+/\ counter = 1
+/\ woken = FALSE
+/\ sendHold = {}
+/\ retries = 0
+/\ stray = FALSE
+/\ defers = 0
+/\ prior = (<<"a", 1>> :> {} @@ <<"a", 2>> :> {} @@ <<"b", 1>> :> {})
+/\ crashes = 0
+/\ got = <<>>
+/\ published = {}
+/\ orphans = 0
+/\ returned = {}
+/\ live = <<FALSE>>
+/\ spc = [a |-> "link", b |-> "idle"]
+/\ closed = <<FALSE>>
+/\ tags = <<{}>>
+/\ spick = [a |-> 1, b |-> 0]
+/\ timer = <<FALSE>>
+/\ named = (<<"a", 1>> :> 0 @@ <<"a", 2>> :> 0 @@ <<"b", 1>> :> 0)
+/\ sidx = [a |-> 1, b |-> 1]
+/\ batch = <<<<>>>>
+/\ inbox = {}
+
+State 6: <Link line 237, col 5 to line 250, col 75 of module foreman_inbox>
+/\ ai = <<0>>
+/\ drainHold = {}
+/\ deferred = FALSE
+/\ dpc = <<"off">>
+/\ wakeHold = "idle"
+/\ rechecks = 0
+/\ mark = {}
+/\ seqHold = {}
+/\ counter = 1
+/\ woken = FALSE
+/\ sendHold = {}
+/\ retries = 0
+/\ stray = FALSE
+/\ defers = 0
+/\ prior = (<<"a", 1>> :> {} @@ <<"a", 2>> :> {} @@ <<"b", 1>> :> {})
+/\ crashes = 0
+/\ got = <<>>
+/\ published = {<<"a", 1>>}
+/\ orphans = 0
+/\ returned = {}
+/\ live = <<FALSE>>
+/\ spc = [a |-> "try", b |-> "idle"]
+/\ closed = <<FALSE>>
+/\ tags = <<{}>>
+/\ spick = [a |-> 1, b |-> 0]
+/\ timer = <<FALSE>>
+/\ named = (<<"a", 1>> :> 1 @@ <<"a", 2>> :> 0 @@ <<"b", 1>> :> 0)
+/\ sidx = [a |-> 1, b |-> 1]
+/\ batch = <<<<>>>>
+/\ inbox = {<<1, <<"a", 1>>>>}
+
+State 7: <Try line 266, col 5 to line 276, col 44 of module foreman_inbox>
+/\ ai = <<0>>
+/\ drainHold = {}
+/\ deferred = FALSE
+/\ dpc = <<"off">>
+/\ wakeHold = "idle"
+/\ rechecks = 0
+/\ mark = {}
+/\ seqHold = {}
+/\ counter = 1
+/\ woken = FALSE
+/\ sendHold = {"a"}
+/\ retries = 0
+/\ stray = FALSE
+/\ defers = 0
+/\ prior = (<<"a", 1>> :> {} @@ <<"a", 2>> :> {} @@ <<"b", 1>> :> {})
+/\ crashes = 0
+/\ got = <<>>
+/\ published = {<<"a", 1>>}
+/\ orphans = 0
+/\ returned = {}
+/\ live = <<FALSE>>
+/\ spc = [a |-> "spawn", b |-> "idle"]
+/\ closed = <<FALSE>>
+/\ tags = <<{}>>
+/\ spick = [a |-> 1, b |-> 0]
+/\ timer = <<FALSE>>
+/\ named = (<<"a", 1>> :> 1 @@ <<"a", 2>> :> 0 @@ <<"b", 1>> :> 0)
+/\ sidx = [a |-> 1, b |-> 1]
+/\ batch = <<<<>>>>
+/\ inbox = {<<1, <<"a", 1>>>>}
+
+State 8: <Spawn line 284, col 5 to line 295, col 61 of module foreman_inbox>
+/\ ai = <<0>>
+/\ drainHold = {1}
+/\ deferred = FALSE
+/\ dpc = <<"list">>
+/\ wakeHold = "idle"
+/\ rechecks = 0
+/\ mark = {}
+/\ seqHold = {}
+/\ counter = 1
+/\ woken = FALSE
+/\ sendHold = {}
+/\ retries = 0
+/\ stray = FALSE
+/\ defers = 0
+/\ prior = (<<"a", 1>> :> {} @@ <<"a", 2>> :> {} @@ <<"b", 1>> :> {})
+/\ crashes = 0
+/\ got = <<>>
+/\ published = {<<"a", 1>>}
+/\ orphans = 0
+/\ returned = {<<"a", 1>>}
+/\ live = <<FALSE>>
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ closed = <<FALSE>>
+/\ tags = <<{}>>
+/\ spick = [a |-> 1, b |-> 0]
+/\ timer = <<FALSE>>
+/\ named = (<<"a", 1>> :> 1 @@ <<"a", 2>> :> 0 @@ <<"b", 1>> :> 0)
+/\ sidx = [a |-> 2, b |-> 1]
+/\ batch = <<<<>>>>
+/\ inbox = {<<1, <<"a", 1>>>>}
+
+State 9: <Begin line 191, col 5 to line 196, col 47 of module foreman_inbox>
+/\ ai = <<0>>
+/\ drainHold = {1}
+/\ deferred = FALSE
+/\ dpc = <<"list">>
+/\ wakeHold = "idle"
+/\ rechecks = 0
+/\ mark = {}
+/\ seqHold = {}
+/\ counter = 1
+/\ woken = FALSE
+/\ sendHold = {}
+/\ retries = 0
+/\ stray = FALSE
+/\ defers = 0
+/\ prior = (<<"a", 1>> :> {} @@ <<"a", 2>> :> {} @@ <<"b", 1>> :> {<<"a", 1>>})
+/\ crashes = 0
+/\ got = <<>>
+/\ published = {<<"a", 1>>}
+/\ orphans = 0
+/\ returned = {<<"a", 1>>}
+/\ live = <<FALSE>>
+/\ spc = [a |-> "idle", b |-> "seq"]
+/\ closed = <<FALSE>>
+/\ tags = <<{}>>
+/\ spick = [a |-> 1, b |-> 0]
+/\ timer = <<FALSE>>
+/\ named = (<<"a", 1>> :> 1 @@ <<"a", 2>> :> 0 @@ <<"b", 1>> :> 0)
+/\ sidx = [a |-> 2, b |-> 1]
+/\ batch = <<<<>>>>
+/\ inbox = {<<1, <<"a", 1>>>>}
+
+State 10: <Begin line 191, col 5 to line 196, col 47 of module foreman_inbox>
+/\ ai = <<0>>
+/\ drainHold = {1}
+/\ deferred = FALSE
+/\ dpc = <<"list">>
+/\ wakeHold = "idle"
+/\ rechecks = 0
+/\ mark = {}
+/\ seqHold = {}
+/\ counter = 1
+/\ woken = FALSE
+/\ sendHold = {}
+/\ retries = 0
+/\ stray = FALSE
+/\ defers = 0
+/\ prior = (<<"a", 1>> :> {} @@ <<"a", 2>> :> {<<"a", 1>>} @@ <<"b", 1>> :> {<<"a", 1>>})
+/\ crashes = 0
+/\ got = <<>>
+/\ published = {<<"a", 1>>}
+/\ orphans = 0
+/\ returned = {<<"a", 1>>}
+/\ live = <<FALSE>>
+/\ spc = [a |-> "seq", b |-> "seq"]
+/\ closed = <<FALSE>>
+/\ tags = <<{}>>
+/\ spick = [a |-> 1, b |-> 0]
+/\ timer = <<FALSE>>
+/\ named = (<<"a", 1>> :> 1 @@ <<"a", 2>> :> 0 @@ <<"b", 1>> :> 0)
+/\ sidx = [a |-> 2, b |-> 1]
+/\ batch = <<<<>>>>
+/\ inbox = {<<1, <<"a", 1>>>>}
+
+State 11: <SeqLock line 201, col 5 to line 207, col 75 of module foreman_inbox>
+/\ ai = <<0>>
+/\ drainHold = {1}
+/\ deferred = FALSE
+/\ dpc = <<"list">>
+/\ wakeHold = "idle"
+/\ rechecks = 0
+/\ mark = {}
+/\ seqHold = {"a"}
+/\ counter = 1
+/\ woken = FALSE
+/\ sendHold = {}
+/\ retries = 0
+/\ stray = FALSE
+/\ defers = 0
+/\ prior = (<<"a", 1>> :> {} @@ <<"a", 2>> :> {<<"a", 1>>} @@ <<"b", 1>> :> {<<"a", 1>>})
+/\ crashes = 0
+/\ got = <<>>
+/\ published = {<<"a", 1>>}
+/\ orphans = 0
+/\ returned = {<<"a", 1>>}
+/\ live = <<FALSE>>
+/\ spc = [a |-> "count", b |-> "seq"]
+/\ closed = <<FALSE>>
+/\ tags = <<{}>>
+/\ spick = [a |-> 1, b |-> 0]
+/\ timer = <<FALSE>>
+/\ named = (<<"a", 1>> :> 1 @@ <<"a", 2>> :> 0 @@ <<"b", 1>> :> 0)
+/\ sidx = [a |-> 2, b |-> 1]
+/\ batch = <<<<>>>>
+/\ inbox = {<<1, <<"a", 1>>>>}
+
+State 12: <Claim line 211, col 5 to line 216, col 77 of module foreman_inbox>
+/\ ai = <<0>>
+/\ drainHold = {1}
+/\ deferred = FALSE
+/\ dpc = <<"list">>
+/\ wakeHold = "idle"
+/\ rechecks = 0
+/\ mark = {}
+/\ seqHold = {"a"}
+/\ counter = 1
+/\ woken = FALSE
+/\ sendHold = {}
+/\ retries = 0
+/\ stray = FALSE
+/\ defers = 0
+/\ prior = (<<"a", 1>> :> {} @@ <<"a", 2>> :> {<<"a", 1>>} @@ <<"b", 1>> :> {<<"a", 1>>})
+/\ crashes = 0
+/\ got = <<>>
+/\ published = {<<"a", 1>>}
+/\ orphans = 0
+/\ returned = {<<"a", 1>>}
+/\ live = <<FALSE>>
+/\ spc = [a |-> "store", b |-> "seq"]
+/\ closed = <<FALSE>>
+/\ tags = <<{}>>
+/\ spick = [a |-> 2, b |-> 0]
+/\ timer = <<FALSE>>
+/\ named = (<<"a", 1>> :> 1 @@ <<"a", 2>> :> 0 @@ <<"b", 1>> :> 0)
+/\ sidx = [a |-> 2, b |-> 1]
+/\ batch = <<<<>>>>
+/\ inbox = {<<1, <<"a", 1>>>>}
+
+State 13: <Store line 225, col 5 to line 230, col 66 of module foreman_inbox>
+/\ ai = <<0>>
+/\ drainHold = {1}
+/\ deferred = FALSE
+/\ dpc = <<"list">>
+/\ wakeHold = "idle"
+/\ rechecks = 0
+/\ mark = {}
+/\ seqHold = {"a"}
+/\ counter = 2
+/\ woken = FALSE
+/\ sendHold = {}
+/\ retries = 0
+/\ stray = FALSE
+/\ defers = 0
+/\ prior = (<<"a", 1>> :> {} @@ <<"a", 2>> :> {<<"a", 1>>} @@ <<"b", 1>> :> {<<"a", 1>>})
+/\ crashes = 0
+/\ got = <<>>
+/\ published = {<<"a", 1>>}
+/\ orphans = 0
+/\ returned = {<<"a", 1>>}
+/\ live = <<FALSE>>
+/\ spc = [a |-> "link", b |-> "seq"]
+/\ closed = <<FALSE>>
+/\ tags = <<{}>>
+/\ spick = [a |-> 2, b |-> 0]
+/\ timer = <<FALSE>>
+/\ named = (<<"a", 1>> :> 1 @@ <<"a", 2>> :> 0 @@ <<"b", 1>> :> 0)
+/\ sidx = [a |-> 2, b |-> 1]
+/\ batch = <<<<>>>>
+/\ inbox = {<<1, <<"a", 1>>>>}
+
+State 14: <Link line 237, col 5 to line 250, col 75 of module foreman_inbox>
+/\ ai = <<0>>
+/\ drainHold = {1}
+/\ deferred = FALSE
+/\ dpc = <<"list">>
+/\ wakeHold = "idle"
+/\ rechecks = 0
+/\ mark = {}
+/\ seqHold = {}
+/\ counter = 2
+/\ woken = FALSE
+/\ sendHold = {}
+/\ retries = 0
+/\ stray = FALSE
+/\ defers = 0
+/\ prior = (<<"a", 1>> :> {} @@ <<"a", 2>> :> {<<"a", 1>>} @@ <<"b", 1>> :> {<<"a", 1>>})
+/\ crashes = 0
+/\ got = <<>>
+/\ published = {<<"a", 1>>, <<"a", 2>>}
+/\ orphans = 0
+/\ returned = {<<"a", 1>>}
+/\ live = <<FALSE>>
+/\ spc = [a |-> "try", b |-> "seq"]
+/\ closed = <<FALSE>>
+/\ tags = <<{}>>
+/\ spick = [a |-> 2, b |-> 0]
+/\ timer = <<FALSE>>
+/\ named = (<<"a", 1>> :> 1 @@ <<"a", 2>> :> 2 @@ <<"b", 1>> :> 0)
+/\ sidx = [a |-> 2, b |-> 1]
+/\ batch = <<<<>>>>
+/\ inbox = {<<1, <<"a", 1>>>>, <<2, <<"a", 2>>>>}
+
+State 15: <Try line 266, col 5 to line 276, col 44 of module foreman_inbox>
+/\ ai = <<0>>
+/\ drainHold = {1}
+/\ deferred = FALSE
+/\ dpc = <<"list">>
+/\ wakeHold = "idle"
+/\ rechecks = 0
+/\ mark = {}
+/\ seqHold = {}
+/\ counter = 2
+/\ woken = FALSE
+/\ sendHold = {}
+/\ retries = 0
+/\ stray = FALSE
+/\ defers = 0
+/\ prior = (<<"a", 1>> :> {} @@ <<"a", 2>> :> {<<"a", 1>>} @@ <<"b", 1>> :> {<<"a", 1>>})
+/\ crashes = 0
+/\ got = <<>>
+/\ published = {<<"a", 1>>, <<"a", 2>>}
+/\ orphans = 0
+/\ returned = {<<"a", 1>>, <<"a", 2>>}
+/\ live = <<FALSE>>
+/\ spc = [a |-> "idle", b |-> "seq"]
+/\ closed = <<FALSE>>
+/\ tags = <<{}>>
+/\ spick = [a |-> 2, b |-> 0]
+/\ timer = <<FALSE>>
+/\ named = (<<"a", 1>> :> 1 @@ <<"a", 2>> :> 2 @@ <<"b", 1>> :> 0)
+/\ sidx = [a |-> 3, b |-> 1]
+/\ batch = <<<<>>>>
+/\ inbox = {<<1, <<"a", 1>>>>, <<2, <<"a", 2>>>>}
+
+State 16: <SeqLock line 201, col 5 to line 207, col 75 of module foreman_inbox>
+/\ ai = <<0>>
+/\ drainHold = {1}
+/\ deferred = FALSE
+/\ dpc = <<"list">>
+/\ wakeHold = "idle"
+/\ rechecks = 0
+/\ mark = {}
+/\ seqHold = {"b"}
+/\ counter = 2
+/\ woken = FALSE
+/\ sendHold = {}
+/\ retries = 0
+/\ stray = FALSE
+/\ defers = 0
+/\ prior = (<<"a", 1>> :> {} @@ <<"a", 2>> :> {<<"a", 1>>} @@ <<"b", 1>> :> {<<"a", 1>>})
+/\ crashes = 0
+/\ got = <<>>
+/\ published = {<<"a", 1>>, <<"a", 2>>}
+/\ orphans = 0
+/\ returned = {<<"a", 1>>, <<"a", 2>>}
+/\ live = <<FALSE>>
+/\ spc = [a |-> "idle", b |-> "count"]
+/\ closed = <<FALSE>>
+/\ tags = <<{}>>
+/\ spick = [a |-> 2, b |-> 0]
+/\ timer = <<FALSE>>
+/\ named = (<<"a", 1>> :> 1 @@ <<"a", 2>> :> 2 @@ <<"b", 1>> :> 0)
+/\ sidx = [a |-> 3, b |-> 1]
+/\ batch = <<<<>>>>
+/\ inbox = {<<1, <<"a", 1>>>>, <<2, <<"a", 2>>>>}
+
+State 17: <Claim line 211, col 5 to line 216, col 77 of module foreman_inbox>
+/\ ai = <<0>>
+/\ drainHold = {1}
+/\ deferred = FALSE
+/\ dpc = <<"list">>
+/\ wakeHold = "idle"
+/\ rechecks = 0
+/\ mark = {}
+/\ seqHold = {"b"}
+/\ counter = 2
+/\ woken = FALSE
+/\ sendHold = {}
+/\ retries = 0
+/\ stray = FALSE
+/\ defers = 0
+/\ prior = (<<"a", 1>> :> {} @@ <<"a", 2>> :> {<<"a", 1>>} @@ <<"b", 1>> :> {<<"a", 1>>})
+/\ crashes = 0
+/\ got = <<>>
+/\ published = {<<"a", 1>>, <<"a", 2>>}
+/\ orphans = 0
+/\ returned = {<<"a", 1>>, <<"a", 2>>}
+/\ live = <<FALSE>>
+/\ spc = [a |-> "idle", b |-> "store"]
+/\ closed = <<FALSE>>
+/\ tags = <<{}>>
+/\ spick = [a |-> 2, b |-> 3]
+/\ timer = <<FALSE>>
+/\ named = (<<"a", 1>> :> 1 @@ <<"a", 2>> :> 2 @@ <<"b", 1>> :> 0)
+/\ sidx = [a |-> 3, b |-> 1]
+/\ batch = <<<<>>>>
+/\ inbox = {<<1, <<"a", 1>>>>, <<2, <<"a", 2>>>>}
+
+State 18: <Store line 225, col 5 to line 230, col 66 of module foreman_inbox>
+/\ ai = <<0>>
+/\ drainHold = {1}
+/\ deferred = FALSE
+/\ dpc = <<"list">>
+/\ wakeHold = "idle"
+/\ rechecks = 0
+/\ mark = {}
+/\ seqHold = {"b"}
+/\ counter = 3
+/\ woken = FALSE
+/\ sendHold = {}
+/\ retries = 0
+/\ stray = FALSE
+/\ defers = 0
+/\ prior = (<<"a", 1>> :> {} @@ <<"a", 2>> :> {<<"a", 1>>} @@ <<"b", 1>> :> {<<"a", 1>>})
+/\ crashes = 0
+/\ got = <<>>
+/\ published = {<<"a", 1>>, <<"a", 2>>}
+/\ orphans = 0
+/\ returned = {<<"a", 1>>, <<"a", 2>>}
+/\ live = <<FALSE>>
+/\ spc = [a |-> "idle", b |-> "link"]
+/\ closed = <<FALSE>>
+/\ tags = <<{}>>
+/\ spick = [a |-> 2, b |-> 3]
+/\ timer = <<FALSE>>
+/\ named = (<<"a", 1>> :> 1 @@ <<"a", 2>> :> 2 @@ <<"b", 1>> :> 0)
+/\ sidx = [a |-> 3, b |-> 1]
+/\ batch = <<<<>>>>
+/\ inbox = {<<1, <<"a", 1>>>>, <<2, <<"a", 2>>>>}
+
+State 19: <Link line 237, col 5 to line 250, col 75 of module foreman_inbox>
+/\ ai = <<0>>
+/\ drainHold = {1}
+/\ deferred = FALSE
+/\ dpc = <<"list">>
+/\ wakeHold = "idle"
+/\ rechecks = 0
+/\ mark = {}
+/\ seqHold = {}
+/\ counter = 3
+/\ woken = FALSE
+/\ sendHold = {}
+/\ retries = 0
+/\ stray = FALSE
+/\ defers = 0
+/\ prior = (<<"a", 1>> :> {} @@ <<"a", 2>> :> {<<"a", 1>>} @@ <<"b", 1>> :> {<<"a", 1>>})
+/\ crashes = 0
+/\ got = <<>>
+/\ published = {<<"a", 1>>, <<"a", 2>>, <<"b", 1>>}
+/\ orphans = 0
+/\ returned = {<<"a", 1>>, <<"a", 2>>}
+/\ live = <<FALSE>>
+/\ spc = [a |-> "idle", b |-> "try"]
+/\ closed = <<FALSE>>
+/\ tags = <<{}>>
+/\ spick = [a |-> 2, b |-> 3]
+/\ timer = <<FALSE>>
+/\ named = (<<"a", 1>> :> 1 @@ <<"a", 2>> :> 2 @@ <<"b", 1>> :> 3)
+/\ sidx = [a |-> 3, b |-> 1]
+/\ batch = <<<<>>>>
+/\ inbox = {<<1, <<"a", 1>>>>, <<2, <<"a", 2>>>>, <<3, <<"b", 1>>>>}
+
+State 20: <Try line 266, col 5 to line 276, col 44 of module foreman_inbox>
+/\ ai = <<0>>
+/\ drainHold = {1}
+/\ deferred = FALSE
+/\ dpc = <<"list">>
+/\ wakeHold = "idle"
+/\ rechecks = 0
+/\ mark = {}
+/\ seqHold = {}
+/\ counter = 3
+/\ woken = FALSE
+/\ sendHold = {}
+/\ retries = 0
+/\ stray = FALSE
+/\ defers = 0
+/\ prior = (<<"a", 1>> :> {} @@ <<"a", 2>> :> {<<"a", 1>>} @@ <<"b", 1>> :> {<<"a", 1>>})
+/\ crashes = 0
+/\ got = <<>>
+/\ published = {<<"a", 1>>, <<"a", 2>>, <<"b", 1>>}
+/\ orphans = 0
+/\ returned = {<<"a", 1>>, <<"a", 2>>, <<"b", 1>>}
+/\ live = <<FALSE>>
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ closed = <<FALSE>>
+/\ tags = <<{}>>
+/\ spick = [a |-> 2, b |-> 3]
+/\ timer = <<FALSE>>
+/\ named = (<<"a", 1>> :> 1 @@ <<"a", 2>> :> 2 @@ <<"b", 1>> :> 3)
+/\ sidx = [a |-> 3, b |-> 2]
+/\ batch = <<<<>>>>
+/\ inbox = {<<1, <<"a", 1>>>>, <<2, <<"a", 2>>>>, <<3, <<"b", 1>>>>}
+
+State 21: <Defer line 348, col 5 to line 355, col 50 of module foreman_inbox>
+/\ ai = <<0>>
+/\ drainHold = {}
+/\ deferred = TRUE
+/\ dpc = <<"off">>
+/\ wakeHold = "idle"
+/\ rechecks = 0
+/\ mark = {}
+/\ seqHold = {}
+/\ counter = 3
+/\ woken = FALSE
+/\ sendHold = {}
+/\ retries = 0
+/\ stray = FALSE
+/\ defers = 1
+/\ prior = (<<"a", 1>> :> {} @@ <<"a", 2>> :> {<<"a", 1>>} @@ <<"b", 1>> :> {<<"a", 1>>})
+/\ crashes = 0
+/\ got = <<>>
+/\ published = {<<"a", 1>>, <<"a", 2>>, <<"b", 1>>}
+/\ orphans = 0
+/\ returned = {<<"a", 1>>, <<"a", 2>>, <<"b", 1>>}
+/\ live = <<FALSE>>
+/\ spc = [a |-> "idle", b |-> "idle"]
+/\ closed = <<FALSE>>
+/\ tags = <<{}>>
+/\ spick = [a |-> 2, b |-> 3]
+/\ timer = <<FALSE>>
+/\ named = (<<"a", 1>> :> 1 @@ <<"a", 2>> :> 2 @@ <<"b", 1>> :> 3)
+/\ sidx = [a |-> 3, b |-> 2]
+/\ batch = <<<<>>>>
+/\ inbox = {<<1, <<"a", 1>>>>, <<2, <<"a", 2>>>>, <<3, <<"b", 1>>>>}
+
+State 22: Stuttering
+Finished checking temporal properties in 00s at 2026-11-20 13:57:55
+5563 states generated, 2637 distinct states found, 554 states left on queue.
+Finished in 05s at (2026-11-20 13:57:55)
+tlc_test: TLC exited with status 13
+tlc_test: PASS: found the expected violation: Temporal properties were violated
+================================================================================
+INFO: Found 1 test target...
+Target //formal:known_bug_foreman_inbox_noReadingWake_test up-to-date:
+  bazel-bin/formal/known_bug_foreman_inbox_noReadingWake_test.sh
+INFO: Elapsed time: 6.038s, Critical Path: 5.73s
+INFO: 7 processes: 6 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 7 total actions
+//formal:known_bug_foreman_inbox_noReadingWake_test                      PASSED in 5.6s
+
+Executed 1 out of 1 test: 1 test passes.

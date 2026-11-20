@@ -5808,10 +5808,11 @@ tlc_test(
 
 tlc_test(
     name = "known_bug_foreman_inbox_closeIdle_test",
-    # 16,201 distinct states, 33.5 s, one uncached run with the view
-    # (docs/plan/notes/f1146-view/captures/closeIdle_view.txt): the
-    # timeout is a hang guard, at least moderate (300 s), and one worker
-    # is named, the count the target is sized at (F1143).
+    # 51,239 distinct states, 38.7 s, one uncached run
+    # (docs/plan/notes/f1146-view/captures/
+    # known_bug_foreman_inbox_closeIdle_test.txt): the timeout is a
+    # hang guard, at least moderate (300 s), and one worker is named,
+    # the count the target is sized at (F1143).
     resources = "small",
     workers = 1,
     size = "medium",
@@ -5824,10 +5825,11 @@ tlc_test(
 
 tlc_test(
     name = "known_bug_foreman_inbox_closeIdle_view_test",
-    # 16,201 distinct states, 33.5 s, one uncached run with the view
-    # (docs/plan/notes/f1146-view/captures/closeIdle_view.txt): the
-    # timeout is a hang guard, at least moderate (300 s), and one worker
-    # is named, the count the target is sized at (F1143).
+    # 16,201 distinct states, 13 s, one uncached run with the view
+    # (docs/plan/notes/f1146-view/captures/
+    # known_bug_foreman_inbox_closeIdle_view_test.txt): the timeout is a
+    # hang guard, at least moderate (300 s), and one worker is named,
+    # the count the target is sized at (F1143).
     resources = "small",
     workers = 1,
     size = "medium",
