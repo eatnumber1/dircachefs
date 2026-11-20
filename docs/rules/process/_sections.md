@@ -165,6 +165,7 @@ What every agent that works a step does, wherever its brief is silent:
 <!-- rules: foreground-commands -->
 <!-- rules: quiet-output -->
 <!-- rules: edit-tool-not-scripts -->
+<!-- rules: russ-pronouns -->
 
 ## The orchestrator's context is the expensive one (russ, 2026-10-17)
 
