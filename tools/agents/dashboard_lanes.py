@@ -415,7 +415,122 @@ def local_timezone(env=None):
     return datetime.datetime.now().astimezone().tzinfo
 
 
+# The /usage panel's longest window: its "Current week" meter resets every
+# seven days (docs/plan/notes/f1149-stale-panel.md).
+WEEK = datetime.timedelta(days=7)
+
+
+class StalePanel(ValueError):
+    """The panel shows a reset that has passed: a window that ended."""
+
+
+def utc_stamp(when):
+    """`when` as the UTC text a quota row holds."""
+    return when.astimezone(datetime.timezone.utc).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
+
+
+def reset_clock(m):
+    """The 24-hour (hour, minute) of the reset time matched as `m`."""
+    hour = int(m.group("hour"))
+    minute = int(m.group("minute") or 0)
+    ampm = m.group("ampm").lower()
+    if ampm == "pm" and hour < 12:
+        hour += 12
+    elif ampm == "am" and hour == 12:
+        hour = 0
+    return hour, minute
+
+
+def dated_candidates(m, raw_time, tz, now_local, env):
+    """The times a dated reset `raw_time` (matched as `m`) may name.
+
+    A date has no year, so they are last, this and next year's in `tz`.
+    None if there is none, said on stderr.
+    """
+    month_name = m.group("month").lower()[:3]
+    if month_name not in MONTHS:
+        env.stderr.write(
+            "dashboard_lanes: unparseable month in reset time: %r\n"
+            % raw_time
+        )
+        return None
+    month, day = MONTHS[month_name], int(m.group("day"))
+    hour, minute = reset_clock(m)
+    candidates, errors = [], []
+    for year in (now_local.year - 1, now_local.year, now_local.year + 1):
+        try:
+            candidates.append(datetime.datetime(
+                year, month, day, hour, minute, tzinfo=tz))
+        except ValueError as e:
+            errors.append(e)
+    if not candidates:
+        env.stderr.write(
+            "dashboard_lanes: invalid date in reset time %r: %s\n"
+            % (raw_time, errors[0])
+        )
+        return None
+    return candidates
+
+
+def undated_reset(m, raw_time, tz, now_local, env):
+    """The time an undated reset `raw_time` (matched as `m`) names.
+
+    Today's, or tomorrow's when today's is before now; one at now stays
+    today's: its window has ended, and window_open drops the row. None if
+    it is no time, said on stderr.
+    """
+    hour, minute = reset_clock(m)
+    try:
+        today = datetime.datetime(
+            now_local.year, now_local.month, now_local.day, hour, minute,
+            tzinfo=tz
+        )
+    except ValueError as e:
+        env.stderr.write(
+            "dashboard_lanes: invalid date in reset time %r: %s\n"
+            % (raw_time, e)
+        )
+        return None
+    if today < now_local:
+        return today + datetime.timedelta(days=1)
+    return today
+
+
+def pick_reset(candidates, raw_time, now_local, env):
+    """The dated `candidates`' reset after now and at most a WEEK ahead.
+
+    One at or before now and less than a WEEK ago raises StalePanel; with
+    neither, None, said on stderr.
+    """
+    ahead = [c for c in candidates if now_local < c <= now_local + WEEK]
+    if ahead:
+        return utc_stamp(min(ahead))
+    if any(now_local - WEEK < c <= now_local for c in candidates):
+        raise StalePanel(
+            "stale panel: reset %r has passed at %s: the panel still "
+            "shows the window that ended" % (raw_time, env.current_time())
+        )
+    env.stderr.write(
+        "dashboard_lanes: reset time %r is not within a week of %s\n"
+        % (raw_time, env.current_time())
+    )
+    return None
+
+
 def resolve_claude_reset(raw_time, tz_str, env):
+    """The UTC time of the panel's reset `raw_time`, None if unreadable.
+
+    An unreadable reset is said on stderr and gives None; a stale one
+    raises StalePanel, so the caller can keep the pool's previous row. A
+    dated reset is the one after now and at most a WEEK, the panel's
+    longest window, ahead; one at or before now and less than a WEEK ago
+    is stale: the panel still shows the week that ended
+    (docs/plan/notes/f1149-stale-panel.md). A date has no year, so a Dec
+    28 reading of "Jan 3" is next year's. A time without a date is
+    today's or tomorrow's (undated_reset), never stale.
+    """
     if not tz_str:
         env.stderr.write(
             "dashboard_lanes: missing timezone in reset time %r\n" % raw_time
@@ -428,77 +543,28 @@ def resolve_claude_reset(raw_time, tz_str, env):
             "dashboard_lanes: unknown timezone %r: %s\n" % (tz_str, e)
         )
         return None
-
-    now_dt = get_current_datetime(env)
-    now_local = now_dt.astimezone(tz)
-
+    now_local = get_current_datetime(env).astimezone(tz)
     m = RESET_TIME_RE.match(raw_time.strip())
     if not m:
         env.stderr.write(
             "dashboard_lanes: unparseable reset time: %r\n" % raw_time
         )
         return None
-
-    hour = int(m.group("hour"))
-    minute = int(m.group("minute") or 0)
-    ampm = m.group("ampm").lower()
-    if ampm == "pm" and hour < 12:
-        hour += 12
-    elif ampm == "am" and hour == 12:
-        hour = 0
-
-    if m.group("month"):
-        month_name = m.group("month").lower()[:3]
-        if month_name not in MONTHS:
-            env.stderr.write(
-                "dashboard_lanes: unparseable month in reset time: %r\n"
-                % raw_time
-            )
-            return None
-        month = MONTHS[month_name]
-        day = int(m.group("day"))
-        try:
-            candidate = datetime.datetime(
-                now_local.year, month, day, hour, minute, tzinfo=tz
-            )
-        except ValueError as e:
-            env.stderr.write(
-                "dashboard_lanes: invalid date in reset time %r: %s\n"
-                % (raw_time, e)
-            )
-            return None
-        if candidate < now_local:
-            try:
-                candidate = datetime.datetime(
-                    now_local.year + 1, month, day, hour, minute, tzinfo=tz
-                )
-            except ValueError as e:
-                env.stderr.write(
-                    "dashboard_lanes: invalid date in reset time %r: %s\n"
-                    % (raw_time, e)
-                )
-                return None
-    else:
-        try:
-            candidate = datetime.datetime(
-                now_local.year, now_local.month, now_local.day, hour, minute,
-                tzinfo=tz
-            )
-        except ValueError as e:
-            env.stderr.write(
-                "dashboard_lanes: invalid date in reset time %r: %s\n"
-                % (raw_time, e)
-            )
-            return None
-        if candidate < now_local:
-            candidate += datetime.timedelta(days=1)
-
-    return candidate.astimezone(datetime.timezone.utc).strftime(
-        "%Y-%m-%dT%H:%M:%SZ"
-    )
+    if not m.group("month"):
+        when = undated_reset(m, raw_time, tz, now_local, env)
+        return None if when is None else utc_stamp(when)
+    candidates = dated_candidates(m, raw_time, tz, now_local, env)
+    if candidates is None:
+        return None
+    return pick_reset(candidates, raw_time, now_local, env)
 
 
-def parse_claude_usage(text, env=None):
+def parse_claude_usage(text, env=None, stale=None):
+    """Parses the /usage panel `text` into its rows.
+
+    A pool whose panel is stale (StalePanel) has no row; it is said on
+    stderr and appended to `stale` when given.
+    """
     if env is None:
         env = Env.from_environ(os.environ)
     rows = []
@@ -525,7 +591,14 @@ def parse_claude_usage(text, env=None):
         if reset_match and current_pool and used_pct is not None:
             raw_time = reset_match.group(1).strip()
             tz_str = reset_match.group(2)
-            resets = resolve_claude_reset(raw_time, tz_str, env)
+            try:
+                resets = resolve_claude_reset(raw_time, tz_str, env)
+            except StalePanel as e:
+                env.stderr.write("dashboard_lanes: %s %d%% refused: %s\n"
+                                 % (current_pool, used_pct, e))
+                if stale is not None:
+                    stale.append(current_pool)
+                resets = None
             if resets is not None:
                 rows.append({
                     "pool": current_pool,
@@ -770,9 +843,6 @@ def run_meter(cmd, runner, env, **kwargs):
             % (cmd_name, e)
         )
         return None
-
-
-WEEK = datetime.timedelta(days=7)
 
 
 def week_window(when, resets):
@@ -1119,14 +1189,16 @@ AGY_WINDOWS = ("Gemini week", "Gemini five-hour", "agy Claude/GPT week",
                "agy Claude/GPT five-hour", ARGON_WEEK)
 
 
-def drop_unreported(by_pool, windows, rows):
-    """Drops from `by_pool` each of the meter's `windows` its parsed
-    `rows` leave out, when they hold any: a meter that read nothing (a
-    failed or changed panel) keeps its rows."""
-    reported = {r["pool"] for r in rows}
-    if reported:
+def drop_unreported(by_pool, windows, reported):
+    """Drops from `by_pool` each of the meter's `windows` not reported.
+
+    `reported` holds the pool names the meter showed. When it names none,
+    a meter that read nothing (a failed or changed panel) keeps its rows.
+    """
+    names = set(reported)
+    if names:
         for name in windows:
-            if name not in reported:
+            if name not in names:
                 by_pool.pop(name, None)
 
 
@@ -1182,8 +1254,12 @@ def quota(env):
     if claude_out is not None:
         reset_times = recorded_resets(env, "Claude week")
         try:
-            rows = parse_claude_usage(claude_out, env)
-            drop_unreported(by_pool, CLAUDE_WINDOWS, rows)
+            stale = []
+            rows = parse_claude_usage(claude_out, env, stale=stale)
+            # A stale panel showed its pool, so its row is not dropped as
+            # unreported; window_open still drops it once its reset passed.
+            drop_unreported(by_pool, CLAUDE_WINDOWS,
+                            [r["pool"] for r in rows] + stale)
             for r in rows:
                 if r["pool"] == "Claude week":
                     budget = drop_regressions(budget, r["resets"], env,
@@ -1208,7 +1284,8 @@ def quota(env):
             # before still reads it (parse_agy_usage).
             rows = [r for r in parse_agy_usage(agy_out)
                     if r["pool"] != ARGON_WEEK]
-            drop_unreported(by_pool, AGY_WINDOWS, rows)
+            drop_unreported(by_pool, AGY_WINDOWS,
+                            [r["pool"] for r in rows])
             for r in rows:
                 by_pool[r["pool"]] = r
         except (ValueError, KeyError, IndexError) as e:
