@@ -65,7 +65,7 @@ def model_of(name):
     name = name.strip()
     if not name.startswith(API_PREFIX) or name == API_PREFIX:
         return None
-    return name[len(API_PREFIX):].partition("#")[0]
+    return name[len(API_PREFIX):].partition("#")[0] or None
 
 
 def effort_of(name):
