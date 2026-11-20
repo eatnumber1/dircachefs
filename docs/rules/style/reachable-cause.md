@@ -8,7 +8,7 @@ section: 1.10a
 order: 10
 layout: block
 title: Every branch names its reachable cause
-slice: [errors]
+slice: [errors, facts]
 index: code
 index_order: 270
 index_text: Every branch names its reachable cause, and code nothing uses any more, including rows and text that agents read, is deleted, not kept for history (russ, 2026-10-10 and 2026-11-20).
@@ -57,5 +57,10 @@ code causes unnecessary cognitive overhead in comprehension of the code."
   the combination of the two rules of 'no dead code' and 'English is code
   for AIs'."; and, on reading that as a rule about data: "To reiterate,
   this is not data. This is code that AIs read"). "No dead code" is this
-  rule; "english is code for AIs" is russ's word quoted in
+  rule; "english is code for AIs" is russ's words quoted in
   [every finding blocks](/docs/rules/process/every-finding-blocks.md).
+  Mechanically (row F1179): `tools/repo_shape.py` will refuse the phrases
+  "as history", "for history" and "(History:" in `docs/rules/**`,
+  `tools/agents/config/**` and `docs/plan/notes/**` outside an allowlist
+  that only shrinks; text that is unused but carries no such phrase stays
+  the reviewer's judgement.
