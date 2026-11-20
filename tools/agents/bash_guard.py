@@ -455,6 +455,29 @@ class Procs:
         return (session is not None and entry[1] == session) or (
             pid == top or top in self.ancestors(pid))
 
+    def launcher(self, pid):
+        """Returns the foreman session state file that started pid, which a
+        foreman session puts in DCFS_DISPATCHER_STATE of everything it
+        starts (foreman_session.Turn), or None when pid has none or its
+        environment cannot be read (F1108)."""
+        try:
+            raw = self._read(pid, "environ", binary=True)
+        except ProcUnreadable:
+            return None
+        prefix = b"DCFS_DISPATCHER_STATE="
+        for entry in (raw or b"").split(b"\0"):
+            if entry.startswith(prefix) and len(entry) > len(prefix):
+                return entry[len(prefix):].decode("utf-8", "replace")
+        return None
+
+    def same_launcher(self, pid):
+        """Whether pid was started by the same foreman session as the
+        caller: a coordinator's runs, and their children, are its own in
+        every lane (F1108; the cwd of the process and of its ancestors is
+        not read)."""
+        mine = self.launcher(self.pid)
+        return mine is not None and self.launcher(pid) == mine
+
     def uid_of(self, pid):
         path = os.path.join(self.root, str(pid))
         try:
@@ -894,7 +917,8 @@ def check_kill(simple, procs, project_dir):
             pids += procs.matching(*spec)
         foreign = []
         for pid in dict.fromkeys(pids):
-            if procs.stat(pid) is None or procs.is_callers(pid):
+            if procs.stat(pid) is None or procs.same_launcher(pid) \
+                    or procs.is_callers(pid):
                 continue
             cwd = procs.attributed_cwd(pid, procs.cwd(pid), repository)
             if in_own_lane(cwd, project_dir):

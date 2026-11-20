@@ -491,7 +491,7 @@ class KillOwnerTest(unittest.TestCase):
     def test_another_coordinators_run_is_refused_naming_its_lane(self):
         self.as_coordinator()
         write_proc(self.root, 420, "python3", MAIN + "/lanes/lane-64",
-                   ppid=1, sid=420,
+                   ppid=FOREIGN_CLI, sid=420,
                    environ={"DCFS_DISPATCHER_STATE": self.OTHER_STATE})
         (refusal,) = self.refused("kill 420")
         self.assertIn("lane-64", refusal.message)
@@ -500,9 +500,9 @@ class KillOwnerTest(unittest.TestCase):
             self):
         self.as_coordinator()
         write_proc(self.root, 430, "python3", MAIN + "/lanes/lane-64",
-                   ppid=1, sid=430, environ={"HOME": "/home/russ"})
+                   ppid=FOREIGN_CLI, sid=430, environ={"HOME": "/home/russ"})
         write_proc(self.root, 431, "python3", MAIN + "/lanes/lane-64",
-                   ppid=1, sid=431)  # no environ file: unreadable
+                   ppid=FOREIGN_CLI, sid=431)  # no environ file: unreadable
         self.refused("kill 430")
         self.refused("kill 431")
 
@@ -521,7 +521,7 @@ class KillOwnerTest(unittest.TestCase):
         write_proc(self.root, CALLER_HOOK, "python3", LANE, ppid=CALLER_CLI,
                    sid=CALLER_CLI, environ={"HOME": "/home/russ"})
         write_proc(self.root, 440, "python3", MAIN + "/lanes/lane-64",
-                   ppid=1, sid=440,
+                   ppid=FOREIGN_CLI, sid=440,
                    environ={"DCFS_DISPATCHER_STATE": self.STATE})
         self.refused("kill 440")
 

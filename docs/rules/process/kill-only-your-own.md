@@ -10,7 +10,7 @@ layout: block
 title: Kill only your own processes
 index: process
 index_order: 159
-index_text: Signal only a process your own agent started (the nearest agent CLI above the hook, or its descendants) or one whose working directory is under your own lane; `tools/agents/bash_guard.py` refuses a `kill`, `pkill` or `killall` of anyone else's and names the owner's lane (Main's ruling in F838, 2026-11-10).
+index_text: Signal only a process your own agent started (the nearest agent CLI above the hook, or its descendants), a run your coordinator session launched (its `DCFS_DISPATCHER_STATE`, in any lane) or one whose working directory is under your own lane; `tools/agents/bash_guard.py` refuses a `kill`, `pkill` or `killall` of anyone else's and names the owner's lane (Main's ruling in F838, 2026-11-10).
 ---
 
 **Kill only your own processes** (Main's ruling of 2026-11-10 in
@@ -39,6 +39,20 @@ own lane or an orphan is yours. A process whose
 directory is outside every lane (a Bazel test runs in the output base)
 belongs to the lane of the nearest ancestor that has one (its Bazel server).
 The refusal names the process and the lane that owns it.
+
+A coordinator's runs are also its own, in every lane (russ, 2026-11-19: "I ran
+the kill, but I want to stop doing that. How can we make it so you can safely
+do it until the fix actually gets in?";
+[F1108](/docs/plan/followups/F1108.tsv)): a foreman session puts its state
+file in `DCFS_DISPATCHER_STATE` of everything it starts, so a process whose
+`/proc/PID/environ` names the same state file as the hook's own environment
+was started by the caller's session, however deep in the run's tree, in
+whatever lane, detached by `setsid` or not, and the guard reads no working
+directory of it or of an ancestor. A process with no such entry, or an
+unreadable environment, is judged as before. Gap (Main,
+2026-11-19): a worker inside a coordinator's run inherits that state file, so
+its hook may stop the coordinator's other runs too; a follow-up row narrows it
+to the run's own descendants.
 
 What is checked: `kill [-SIG] PID...` (plain numbers; a variable, a command
 substitution, `0` or a process group cannot be checked and is refused, and so is
