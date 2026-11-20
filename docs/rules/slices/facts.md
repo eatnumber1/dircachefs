@@ -132,9 +132,10 @@ code causes unnecessary cognitive overhead in comprehension of the code."
   name the input that reaches it; a branch the reviewer cannot reach is a
   finding, whatever the comment says.
 - **Delete what nothing uses any more; git history keeps it.** Rows, table
-  entries, cases and text kept only for history, for a model, tool or path
-  no longer in use, are code: an agent reads them and acts on them, so
-  unused ones are deleted as an unreachable branch is (russ, 2026-11-20, on
+  entries, cases and text kept only for history are code: an agent reads
+  them and acts on them, so unused ones are deleted, as an unreachable
+  branch is. This covers text kept for a model, tool or path no longer in
+  use (russ, 2026-11-20, on
   F1158's Argon rows: "You can delete historical things that aren't used
   anymore; that's what the git history is for. Keeping it would violate
   the combination of the two rules of 'no dead code' and 'English is code
