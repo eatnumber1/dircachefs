@@ -270,12 +270,10 @@ class PaceTest(unittest.TestCase):
                 "period_hours": 24}
         self.assertTrue(self.admit(60.0, pool=pool, hours_left=12).admitted)
 
-    def test_a_purchased_credit_is_not_paced(self):
+    def test_the_credit_is_not_paced_by_the_window_line(self):
         # F1152: the API credit is a promotional grant, paced from its last
         # reading to its target by its expiry (CreditPaceTest), not by the
         # line from the window's start (47.5 here); its ceiling still binds.
-        # The name, from before F1152, calls the grant purchased; it is kept
-        # so that the case is not deleted (tools/weakens.cc).
         pool = {"name": "Anthropic API credit", "kind": "monthly",
                 "target": 95, "providers": ["api"]}
         self.assertTrue(self.admit(50.0, pool=pool,
