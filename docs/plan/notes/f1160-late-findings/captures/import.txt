@@ -1,0 +1,10 @@
+command: cd ~/Sources/dircachefs/lanes/lane-14/.review && f=docs/plan/notes/f1155-quota-list/captures/five_hour.py.txt; for x in a b c d e; do printf 'f1155%s-tip: %s; uses of datetime.: %s\n' $x "$(grep -n -x 'import collections, datetime, json, sys' f1155$x-tip/$f)" "$(grep -c 'datetime\.' f1155$x-tip/$f)"; done
+cwd: /home/russ/Sources/dircachefs/lanes/lane-41/docs/plan/notes/f1160-late-findings/captures
+exit: 0
+date: 2026-11-20T08:18:42-08:00
+---
+f1155a-tip: 3:import collections, datetime, json, sys; uses of datetime.: 0
+f1155b-tip: 3:import collections, datetime, json, sys; uses of datetime.: 0
+f1155c-tip: 3:import collections, datetime, json, sys; uses of datetime.: 0
+f1155d-tip: 3:import collections, datetime, json, sys; uses of datetime.: 0
+f1155e-tip: 3:import collections, datetime, json, sys; uses of datetime.: 0

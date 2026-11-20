@@ -1,0 +1,7 @@
+command: cd ~/.cache/dcfs/foreman-runs && grep -n -E 'in sections|glob timed out' hamming-f1146c-style-haiku/worker.out hamming-f1146g-style-haiku/worker.out
+cwd: /home/russ/Sources/dircachefs/lanes/lane-41/docs/plan/notes/f1160-late-findings/captures
+exit: 0
+date: 2026-11-20T07:39:28-08:00
+---
+hamming-f1146c-style-haiku/worker.out:3:The diff is 296 KB, so I'll locate the file boundaries first and then read it in sections.
+hamming-f1146g-style-haiku/worker.out:2:The glob timed out, so I'll read the export files by their known names.

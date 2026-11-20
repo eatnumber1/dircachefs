@@ -1,0 +1,7 @@
+command: wc -l ../lane-14/.review/f1146c-rules/docs/rules/reviewer-style-review.md; wc -c ../lane-14/.review/f1146c.diff
+cwd: /home/russ/Sources/dircachefs/lanes/lane-41
+exit: 0
+date: 2026-11-20T07:24:19-08:00
+---
+608 ../lane-14/.review/f1146c-rules/docs/rules/reviewer-style-review.md
+302801 ../lane-14/.review/f1146c.diff

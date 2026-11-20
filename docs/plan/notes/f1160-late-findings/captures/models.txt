@@ -1,0 +1,89 @@
+command: cd ~/.cache/dcfs/foreman-runs && for d in hamming-f1085?-* hamming-f1146?-* hamming-f1149?-* hamming-f1155?-* hamming-f1157?-*; do printf '%s %s\n' ${d#hamming-} "$(grep -ohE '"model": *"claude-[a-z0-9-]+"' $d/worker.jsonl 2>/dev/null | sort -u | grep -oE 'claude-[a-z0-9-]+' | tr '\n' ' ')"; done
+cwd: /home/russ/Sources/dircachefs/lanes/lane-41/docs/plan/notes/f1160-late-findings/captures
+exit: 0
+date: 2026-11-20T07:39:28-08:00
+---
+f1085a-opus claude-opus-5-5 
+f1085a-rules claude-opus-5-5 
+f1085a-style-haiku claude-haiku-5-5 
+f1085b-opus claude-opus-5-5 
+f1085b-rules claude-opus-5-5 
+f1085b-style-haiku claude-haiku-5-5 
+f1085c-opus claude-opus-5-5 
+f1085c-rules claude-opus-5-5 
+f1085c-style-haiku claude-haiku-5-5 
+f1085d-opus claude-opus-5-5 
+f1085d-rules claude-opus-5-5 
+f1085d-style-haiku claude-haiku-5-5 
+f1085e-opus claude-opus-5-5 
+f1085e-rules claude-opus-5-5 
+f1085e-style-haiku claude-haiku-5-5 
+f1085f-opus claude-opus-5-5 
+f1085f-rules 
+f1085f-style-haiku claude-haiku-5-5 
+f1085g-opus claude-opus-5-5 
+f1085g-rules 
+f1085g-style-haiku claude-haiku-5-5 
+f1085h-opus claude-opus-5-5 
+f1085h-rules 
+f1085h-style-haiku claude-haiku-5-5 
+f1085i-opus claude-opus-5-5 
+f1085i-style-haiku claude-haiku-5-5 
+f1085j-opus claude-opus-5-5 
+f1085j-style-haiku claude-haiku-5-5 
+f1085k-opus claude-opus-5-5 
+f1085k-style-haiku claude-haiku-5-5 
+f1146a-opus claude-opus-5-5 
+f1146a-style-haiku claude-haiku-5-5 
+f1146b-opus claude-opus-5-5 
+f1146b-style-haiku claude-haiku-5-5 
+f1146c-opus claude-opus-5-5 
+f1146c-style-haiku claude-haiku-5-5 
+f1146d-opus claude-opus-5-5 
+f1146d-style-haiku 
+f1146e-opus claude-opus-5-5 
+f1146e-style-haiku claude-haiku-5-5 
+f1146f-opus 
+f1146f-style-haiku 
+f1146g-opus claude-opus-5-5 
+f1146g-style-haiku claude-haiku-5-5 
+f1146h-opus claude-opus-5-5 
+f1146h-style-haiku claude-haiku-5-5 
+f1149a-opus claude-opus-5-5 
+f1149a-style-haiku claude-haiku-5-5 
+f1149b-opus claude-opus-5-5 
+f1149b-style-haiku claude-haiku-5-5 
+f1149c-style-haiku claude-haiku-5-5 
+f1149d-opus claude-opus-5-5 
+f1149d-style-haiku claude-haiku-5-5 
+f1149e-opus claude-opus-5-5 
+f1149e-style-haiku claude-haiku-5-5 
+f1149f-opus claude-opus-5-5 
+f1155a-opus claude-opus-5-5 
+f1155a-style-haiku claude-haiku-5-5 
+f1155b-opus claude-opus-5-5 
+f1155b-style-haiku claude-haiku-5-5 
+f1155c-opus claude-opus-5-5 
+f1155c-style-haiku claude-haiku-5-5 
+f1155d-opus claude-opus-5-5 
+f1155d-style-haiku claude-haiku-5-5 
+f1155e-opus claude-opus-5-5 
+f1155e-style-haiku claude-haiku-5-5 
+f1155f-opus claude-opus-5-5 
+f1155f-style-haiku claude-haiku-5-5 
+f1155g-style-sonnet claude-sonnet-5-5 
+f1157a-opus claude-opus-5-5 
+f1157a-rules 
+f1157a-style-haiku claude-haiku-5-5 
+f1157b-opus claude-opus-5-5 
+f1157b-style-haiku claude-haiku-5-5 
+f1157c-opus claude-opus-5-5 
+f1157c-style-haiku claude-haiku-5-5 
+f1157d-opus claude-opus-5-5 
+f1157d-style-haiku claude-haiku-5-5 
+f1157e-opus claude-opus-5-5 
+f1157e-style-haiku claude-haiku-5-5 
+f1157f-opus claude-opus-5-5 
+f1157f-style-haiku claude-haiku-5-5 
+f1157g-opus claude-opus-5-5 
+f1157g-style-haiku claude-haiku-5-5 

@@ -1,0 +1,10 @@
+command: cd ~/.cache/dcfs/foreman-prompts && B=$(ls hamming-f1085?-*.md hamming-f1146?-*.md hamming-f1149?-*.md hamming-f1155?-*.md hamming-f1157?-*.md); echo briefs searched: $(echo "$B" | wc -l); grep -oiE '(stop after|at most|up to|no more than|first|top|max(imum)?|limit|cap)[^.]{0,30}[0-9]+[^.]{0,20}(findings|items|issues)|[0-9]+ most important|(limit|cap) (on|of) (the )?(number of )?(findings|items)|(findings|items) (limit|cap)' $B; echo briefs grep exit $?; cd ~/Sources/dircachefs/lanes/lane-14/.review && D=$(ls -d f1085?-rules f1146?-rules f1149?-rules f1155?-rules f1157?-rules); echo exports searched: $(echo "$D" | wc -l), files: $(for d in $D; do find $d/AGENTS.md $d/docs/rules -type f; done | wc -l); rc=0; for d in $D; do grep -roiE '(stop after|at most|up to|no more than|first|top|max(imum)?|limit|cap)[^.]{0,30}[0-9]+[^.]{0,20}(findings|items|issues)|[0-9]+ most important|(limit|cap) (on|of) (the )?(number of )?(findings|items)|(findings|items) (limit|cap)' $d/AGENTS.md $d/docs/rules; s=$?; [ $s -gt $rc ] && rc=$s; done; echo exports grep worst exit $rc; echo end
+cwd: /home/russ/Sources/dircachefs/lanes/lane-41/docs/plan/notes/f1160-late-findings/captures
+exit: 0
+date: 2026-11-20T08:24:46-08:00
+---
+briefs searched: 93
+briefs grep exit 1
+exports searched: 42, files: 26519
+exports grep worst exit 1
+end

@@ -1,0 +1,76 @@
+command: cd ~/.cache/dcfs/foreman-prompts && grep -oiE '.{0,30}(every finding|whole change|one pass).{0,30}' hamming-f1085?-*.md hamming-f1146?-*.md hamming-f1149?-*.md hamming-f1155?-*.md hamming-f1157?-*.md
+cwd: /home/russ/Sources/dircachefs/lanes/lane-41/docs/plan/notes/f1160-late-findings/captures
+exit: 0
+date: 2026-11-20T07:39:25-08:00
+---
+hamming-f1085k-review.md:clause wording fix, so REPORT EVERY FINDING YOU WOULD EVER RAISE ON THIS 
+hamming-f1085k-review.md:WHOLE CHANGE IN THIS ONE PASS, not only on the delta: read 
+hamming-f1085k-style.md:clause wording fix, so REPORT EVERY FINDING YOU WOULD EVER RAISE ON THIS 
+hamming-f1085k-style.md:WHOLE CHANGE IN THIS ONE PASS, not only on the delta: read 
+hamming-f1146b-review.md:s against the capture. Report every finding on the whole change in one pa
+hamming-f1146b-style.md:s against the capture. Report every finding on the whole change in one pa
+hamming-f1146c-review.md:veView comment length. Report every finding on the whole change in one pa
+hamming-f1146c-style.md:veView comment length. Report every finding on the whole change in one pa
+hamming-f1146d-review.md:bbcc5bd1 load figure). Report EVERY finding you would ever raise on the w
+hamming-f1146d-review.md:hole change in one pass; if it could have been raised
+hamming-f1146d-style.md:bbcc5bd1 load figure). Report EVERY finding you would ever raise on the w
+hamming-f1146d-style.md:hole change in one pass; if it could have been raised
+hamming-f1146e-review.md:bbcc5bd1 load figure). Report EVERY finding you would ever raise on the w
+hamming-f1146e-review.md:hole change in one pass; if it could have been raised
+hamming-f1146e-style.md:bbcc5bd1 load figure). Report EVERY finding you would ever raise on the w
+hamming-f1146e-style.md:hole change in one pass; if it could have been raised
+hamming-f1146f-review.md:thing you would ever raise in one pass; mark any you could have rais
+hamming-f1146f-style.md:thing you would ever raise in one pass; mark any you could have rais
+hamming-f1146g-review.md:thing you would ever raise in one pass; mark any you could have rais
+hamming-f1146g-style.md:thing you would ever raise in one pass; mark any you could have rais
+hamming-f1146h-review.md:thing you would ever raise in one pass; mark any you could have rais
+hamming-f1146h-style.md:thing you would ever raise in one pass; mark any you could have rais
+hamming-f1146h-style.md: you would ever raise in this one pass.
+hamming-f1149b-review.md:worded; new row F1154. Report every finding on the whole change in one pa
+hamming-f1149b-style.md:worded; new row F1154. Report every finding on the whole change in one pa
+hamming-f1149c-review.md:the note and captures. Report every finding on the whole change in one pa
+hamming-f1149c-style.md:the note and captures. Report every finding on the whole change in one pa
+hamming-f1149d-review.md:actor keeps behaviour. Report every finding on the whole change in one pa
+hamming-f1149d-style.md:actor keeps behaviour. Report every finding on the whole change in one pa
+hamming-f1149e-review.md:nd 5 of an outage fix: report EVERY finding you would ever raise on this 
+hamming-f1149e-review.md:change in one pass, nothing held back. Exports u
+hamming-f1149e-style.md:nd 5 of an outage fix: report EVERY finding you would ever raise on this 
+hamming-f1149e-style.md:change in one pass, nothing held back. Exports u
+hamming-f1149f-review.md:ose reset has passed). Report every finding on the whole change in one pa
+hamming-f1149f-style.md:ose reset has passed). Report every finding on the whole change in one pa
+hamming-f1155a-review.md:cts pass. Outage work. Report every finding on the whole change in one pa
+hamming-f1155a-style.md:cts pass. Outage work. Report every finding on the whole change in one pa
+hamming-f1155b-review.md:2 is a collected pass: report EVERY finding you would ever raise on the w
+hamming-f1155b-review.md:hole change, in one pass; if a finding could have been
+hamming-f1155b-style.md:2 is a collected pass: report EVERY finding you would ever raise on the w
+hamming-f1155b-style.md:hole change, in one pass; if a finding could have been
+hamming-f1155c-review.md:w tests are red first. Report EVERY finding you would ever raise on the w
+hamming-f1155c-review.md:hole change in one pass; if it could have been raised
+hamming-f1155c-style.md:w tests are red first. Report EVERY finding you would ever raise on the w
+hamming-f1155c-style.md:hole change in one pass; if it could have been raised
+hamming-f1155d-review.md:eason. Collected pass: report EVERY finding you would ever raise on the w
+hamming-f1155d-review.md:hole change in one pass; say if it could have been ra
+hamming-f1155d-style.md:eason. Collected pass: report EVERY finding you would ever raise on the w
+hamming-f1155d-style.md:hole change in one pass; say if it could have been ra
+hamming-f1155e-review.md:thing you would ever raise in one pass; mark any you could have rais
+hamming-f1155e-style.md:thing you would ever raise in one pass; mark any you could have rais
+hamming-f1155f-review.md:thing you would ever raise in one pass; mark any you could have rais
+hamming-f1155f-style.md:thing you would ever raise in one pass; mark any you could have rais
+hamming-f1155f-style.md: you would ever raise in this one pass.
+hamming-f1155g-review.md:thing you would ever raise in one pass. Exports under /home/russ/Sou
+hamming-f1155g-style.md:thing you would ever raise in one pass. Exports under /home/russ/Sou
+hamming-f1155g-style.md: you would ever raise in this one pass.
+hamming-f1157a-review.md:not run (lands first). Report every finding on the whole change in one pa
+hamming-f1157a-style.md:not run (lands first). Report every finding on the whole change in one pa
+hamming-f1157b-review.md:ays deferred to F1150. Report every finding on the whole change in one pa
+hamming-f1157b-style.md:ays deferred to F1150. Report every finding on the whole change in one pa
+hamming-f1157c-review.md:ays deferred to F1150. Report every finding on the whole change in one pa
+hamming-f1157c-style.md:ays deferred to F1150. Report every finding on the whole change in one pa
+hamming-f1157d-review.md:ays deferred to F1150. Report every finding on the whole change in one pa
+hamming-f1157d-style.md:ays deferred to F1150. Report every finding on the whole change in one pa
+hamming-f1157e-review.md:ays deferred to F1150. Report every finding on the whole change in one pa
+hamming-f1157e-style.md:ays deferred to F1150. Report every finding on the whole change in one pa
+hamming-f1157f-review.md: 'keep' unconditional. Report EVERY finding you would ever raise on the w
+hamming-f1157f-review.md:hole change in one pass, nothing held back. Rules sea
+hamming-f1157f-style.md: 'keep' unconditional. Report EVERY finding you would ever raise on the w
+hamming-f1157f-style.md:hole change in one pass, nothing held back. Rules sea

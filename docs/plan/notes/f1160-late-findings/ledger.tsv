@@ -1,0 +1,147 @@
+change	run	round	seat	model	finding	cites	class	why
+F1085	b	2	rules	claude-opus-5-5	1	docs/rules/process/pace-week-pools-until-planning.md:91	new	bullet added in round 2
+F1085	b	2	rules	claude-opus-5-5	2	docs/rules/process/pace-week-pools-until-planning.md:87	new	text of round 2
+F1085	b	2	style	claude-haiku-5-5	1	tools/agents/admission_test.py:182	late	docstring in the round-1 tip
+F1085	b	2	style	claude-haiku-5-5	2	tools/agents/admission_test.py:39	late	lines in the round-1 tip
+F1085	b	2	style	claude-haiku-5-5	3	commit bodies cite .review	re	round-1 style 6
+F1085	b	2	style	claude-haiku-5-5	4	commit 78e8ea3a9 body: --config=fast not run	new	"Not run: bazel test --config=fast" absent from the round-1 log (f1085a.log); the report numbers it 4
+F1085	c	3	correctness	claude-opus-5-5	F1	docs/rules/process/pace-week-pools-until-planning.md:91	re	round-2 rules 2
+F1085	c	3	rules	claude-opus-5-5	1	docs/rules/process/pace-week-pools-until-planning.md:91	re	round-2 rules 2
+F1085	c	3	style	claude-haiku-5-5	1	docs/rules/process/pace-week-pools-until-planning.md:13	new	index_text of round 3
+F1085	c	3	style	claude-haiku-5-5	2	docs/rules/process/one-screen-per-unchained-pool.md:27	late	line in an earlier tip
+F1085	d	4	correctness	claude-opus-5-5	1	docs/plan/notes/f1030-quota-duty.md:709	re	round-1 correctness 3
+F1085	d	4	style	claude-haiku-5-5	1	docs/rules/process/pace-week-pools-until-planning.md:28	late	line in the round-3 tip
+F1085	d	4	style	claude-haiku-5-5	2	tools/agents/admission_test.py:349	new	wrap of round 4
+F1085	e	5	correctness	claude-opus-5-5	1	docs/plan/notes/f1030-quota-duty.md:710	new	round-4 fix
+F1085	e	5	style	claude-haiku-5-5	1	docs/rules/process/pace-claude-quota.md:57	late	line in the round-1 tip; outside the diff, and this round's brief matches none of the three whole-change phrases (docs/plan/notes/f1160-late-findings/captures/briefs.txt)
+F1085	e	5	style	claude-haiku-5-5	2	formal/MC_admission_combined_screen.cfg:2	late	line in the round-1 tip; outside the diff, and this round's brief matches none of the three whole-change phrases (docs/plan/notes/f1160-late-findings/captures/briefs.txt)
+F1085	e	5	style	claude-haiku-5-5	3	docs/plan/notes/f1030-quota-duty.md:712	new	text of round 5
+F1085	e	5	style	claude-haiku-5-5	4	docs/rules/process/pace-week-pools-until-planning.md:28	late	line in rounds 3-4
+F1085	e	5	style	claude-haiku-5-5	5	docs/rules/process/pace-week-pools-until-planning.md:95	late	line in the round-3 and round-4 tips
+F1085	f	6	correctness	claude-opus-5-5	A	docs/rules/process/pace-claude-quota.md:55	re	round-5 style 1
+F1085	f	6	correctness	claude-opus-5-5	B	docs/plan/notes/f971-quota-planning.md:33	late	line in the round-1 tip; outside the diff, and this round's brief matches none of the three whole-change phrases (docs/plan/notes/f1160-late-findings/captures/briefs.txt)
+F1085	f	6	correctness	claude-opus-5-5	C	f1085f.log, commits 638a1dbdd and 37affdad1	late	"stays as history" in every log from round 1, and the round-4 tip rewords that comment, so the half on 37affdad1 was false from round 4; the half on 638a1dbdd ("No 'now' stays in the text" against "now sits" at pace-claude-quota.md:57) is of round 6
+F1085	f	6	correctness	claude-opus-5-5	D	tools/agents/admission_test.py:39	re	round-2 style 2
+F1085	f	6	style	claude-haiku-5-5	1	docs/rules/process/spend-perishable-quota.md:60	new	"now sits" written in round 6, in a file the change first touches in round 6 (f1085f.files); the body's claim over this file is of round 6 (f1085f.log)
+F1085	f	6	style	claude-haiku-5-5	2	docs/plan/notes/f1030-quota-duty.md:712 and the other dates the report lists	late	dates in earlier tips
+F1085	f	6	style	claude-haiku-5-5	3	docs/rules/process/pace-week-pools-until-planning.md:86	re	round-2 rules 2
+F1085	f	6	style	claude-haiku-5-5	4	commit 2 body	late	as correctness C, the 37affdad1 half: false from the round-4 tip
+F1085	f	6	style	claude-haiku-5-5	5	docs/plan/notes/f971-quota-planning.md:33	late	line in the round-1 tip; outside the diff, and this round's brief matches none of the three whole-change phrases (docs/plan/notes/f1160-late-findings/captures/briefs.txt)
+F1085	g	7	correctness	claude-opus-5-5	C1	commit 7ff276d5e body	new	"what F985 does on its date" first in the round-7 log (f1085g.log)
+F1085	g	7	correctness	claude-opus-5-5	C2	commit 02ae33f11 body	late	"still said F971 switched pacing off" in the round-1 log (f1085a.log), and the old f1030 note never named F971; not raised
+F1085	g	7	correctness	claude-opus-5-5	C3	commit 02ae33f11 body	late	"F985 deletes it on its date" in every log from round 2, and the round-2 tip's setUpModule comment names no F985; not raised
+F1085	g	7	style	claude-haiku-5-5	1	docs/rules/process/pace-week-pools-until-planning.md:91	re	round-2 rules 2
+F1085	g	7	style	claude-haiku-5-5	2	tools/agents/README.md:1831	late	line in the round-1 tip; file in the diff (docs/plan/notes/f1160-late-findings/captures/in-diff.txt)
+F1085	g	7	style	claude-haiku-5-5	3	docs/rules/process/pace-week-pools-until-planning.md:96	re	round-5 style 5
+F1085	g	7	style	claude-haiku-5-5	4	commit 7ff276d5e body	late	"lose one ... line each" in every log from round 2, and the round-2 diff rewords both sentences; not raised
+F1085	h	8	correctness	claude-opus-5-5	1	docs/rules/process/pace-week-pools-until-planning.md:91	new	clause added in round 8 (briefs hamming-f1085h and f1085i)
+F1085	h	8	correctness	claude-opus-5-5	2	tools/agents/admission.py:572	late	line in the round-1 tip; file in the diff (docs/plan/notes/f1160-late-findings/captures/in-diff.txt)
+F1085	h	8	style	claude-haiku-5-5	1	docs/rules/process/pace-week-pools-until-planning.md:91	new	clause added in round 8 (briefs hamming-f1085h and f1085i)
+F1085	h	8	style	claude-haiku-5-5	2	docs/rules/process/pace-week-pools-until-planning.md:28	re	round-6 style 2
+F1085	i	9	correctness	claude-opus-5-5	1	tools/agents/admission_test.py:350	new	against the clause of round 9
+F1085	i	9	style	claude-haiku-5-5	1	turn-off bullet of pace-week-pools-until-planning.md (by reviewer label, no line)	new	clause of round 9
+F1085	j	10	correctness	claude-opus-5-5	1	docs/rules/process/pace-week-pools-until-planning.md:91	new	clause reworded in round 10
+F1085	j	10	style	claude-haiku-5-5	1	turn-off bullet of pace-week-pools-until-planning.md (by reviewer label, no line)	new	clause reworded in round 10
+F1146	b	2	correctness	claude-opus-5-5	1	formal/BUILD.bazel:5449	new	closeIdle_view twin added in round 2
+F1146	b	2	correctness	claude-opus-5-5	2	formal/limitations/foreman_inbox_noRedrive_view.cfg:12	new	file added in round 2
+F1146	b	2	correctness	claude-opus-5-5	3	formal/tlc_measured.tsv:17	new	row added in round 2
+F1146	b	2	correctness	claude-opus-5-5	4	formal/README-foreman-inbox.md:306	re	round-1 style 6 raised the uncaptured counts
+F1146	b	2	correctness	claude-opus-5-5	5	view controls for three twins	new	twins added in round 2
+F1146	b	2	correctness	claude-opus-5-5	6	formal/MC.tla:82	new	lines absent from the round-1 tip
+F1146	b	2	correctness	claude-opus-5-5	7	formal/MCforemanInbox.tla:18	new	LiveView comment rewritten in round 2
+F1146	b	2	style	claude-haiku-5-5	1	formal/MCforemanInbox.tla:14	late	round-1 LiveView comment was already about 15 lines; not raised
+F1146	b	2	style	claude-haiku-5-5	2	docs/plan/notes/f1146-view/captures/measure-view.txt:7	new	capture added in round 2
+F1146	b	2	style	claude-haiku-5-5	3	formal/BUILD.bazel closeIdle_view	new	added in round 2
+F1146	b	2	style	claude-haiku-5-5	4	formal/tlc_measured.tsv	new	row added in round 2
+F1146	b	2	style	claude-haiku-5-5	5	twin cfg headers	new	twins added in round 2
+F1146	b	2	style	claude-haiku-5-5	6	commit e28af3999 body, the "Failing first:" label	new	the same commit is in the round-1 log as 1f5816a1d, without the "Failing first:" label (f1146a.log); the trailer half of the finding is a verify item, not counted
+F1146	c	3	correctness	claude-opus-5-5	1	formal/README-foreman-inbox.md:303	late	rule text of round 2 lacked the condition; not raised in round 2
+F1146	c	3	correctness	claude-opus-5-5	2	formal/README-foreman-inbox.md:310	new	per-target captures added in round 3
+F1146	c	3	correctness	claude-opus-5-5	3	formal/tlc_measured.tsv:1	new	header made stale by the round-3 capture
+F1146	c	3	correctness	claude-opus-5-5	4	formal/BUILD.bazel:5469	new	line absent from earlier tips
+F1146	c	3	correctness	claude-opus-5-5	5	control cfg headers	new	controls added in round 3
+F1146	c	3	correctness	claude-opus-5-5	6	commit fef32de2b body	late	"in about 2 s" in the round-2 log (f1146b.log); not raised
+F1146	c	3	correctness	claude-opus-5-5	7	docs/plan/notes/f1146-view/captures/*.txt headers	new	captures added in round 3
+F1146	c	3	style	claude-haiku-5-5	F1	formal/limitations/foreman_inbox_noRedrive_view.cfg:8	new	control line added in round 3
+F1146	c	3	style	claude-haiku-5-5	F2	formal/README-foreman-inbox.md view bullet	new	as correctness 2
+F1146	c	3	style	claude-haiku-5-5	F3	docs/plan/notes/f1146-view/captures/measure-view.txt:1	re	round-2 style 2
+F1146	c	3	style	claude-haiku-5-5	F4	twin cfg headers	re	round-2 style 5
+F1146	c	3	style	claude-haiku-5-5	F5	formal/MCforemanInbox.tla:13	re	round-2 style 1
+F1146	c	3	style	claude-haiku-5-5	F6	commit 1bbcc5bd1 body	late	"a load of 11 to 12" and "Hoare's run" in the round-2 log (f1146b.log); not raised
+F1146	e	4	correctness	claude-opus-5-5	F1	formal/README-foreman-inbox.md:318	new	capture re-run in round 4 (reviewer says so)
+F1146	e	4	correctness	claude-opus-5-5	F2	formal/README-foreman-inbox.md:315	new	line absent from rounds 1-3
+F1146	e	4	correctness	claude-opus-5-5	F3	formal/view_bisect/MC_atime_view.cfg:1	new	edit in the round-4 delta
+F1146	e	4	correctness	claude-opus-5-5	F4	docs/plan/notes/f1146-view/captures/repo_shape-tip.txt	new	capture of round 4
+F1146	e	4	style	claude-haiku-5-5	F1	formal/MCforemanInbox.tla:17	late	round-3 tip: comment points to README, README:298 points back
+F1146	e	4	style	claude-haiku-5-5	F2	formal/MCforemanInbox.tla:15	late	round-3 tip says the view drops the tags of got; LiveView keeps tags
+F1146	e	4	style	claude-haiku-5-5	F3	formal/view_bisect/MC_atime_view.cfg:1	new	edit in the round-4 delta
+F1146	e	4	style	claude-haiku-5-5	F4	formal/tlc_measured.tsv:2	new	header lines new in round 4
+F1146	e	4	style	claude-haiku-5-5	F5	formal/BUILD.bazel:5453	late	both lines in the round-3 tip
+F1146	e	4	style	claude-haiku-5-5	F6	commits without a body	late	three of the four commits had no body in the round-3 log (f1146c.log); 0e8be246b is of round 4
+F1146	e	4	style	claude-haiku-5-5	F7	commit fa9671b2a body	new	labelled earlier, but quotes a round-3 capture, so written after round 3
+F1146	e	4	style	claude-haiku-5-5	F8	commit 33a858013 body	new	labelled earlier, but the commit is of round 4
+F1146	g	5	correctness	claude-opus-5-5	F1	formal/README-foreman-inbox.md:322	new	text written in round 5
+F1146	g	5	correctness	claude-opus-5-5	F2	docs/plan/followups/F1143.tsv:1	late	a file the change does not touch; row and tsv line in the round-2, round-3 and round-4 tips; the F1146 brief asked for the whole change
+F1146	g	5	correctness	claude-opus-5-5	F3	docs/plan/notes/f1146-view/captures/repo_shape-03e795d48.txt	new	capture renamed in round 5
+F1146	g	5	correctness	claude-opus-5-5	F4	commit 84ca77b37 message	new	the round-4 log (f1146e.log) holds 33a858013 itself, so the id went stale only with round 5's reword
+F1146	g	5	correctness	claude-opus-5-5	F5	formal/MCforemanInbox.tla:17	new	path split by the round-5 edit
+F1146	g	5	style	claude-haiku-5-5	1	formal/BUILD.bazel:5453	new	line joined in round 5
+F1146	g	5	style	claude-haiku-5-5	2	formal/BUILD.bazel:5470	new	line joined in round 5
+F1146	g	5	style	claude-haiku-5-5	3	commit 3f7ea80b8 body, the "Failing first:" label	re	round-2 style 6 raised the same label
+F1149	b	2	style	claude-haiku-5-5	1	tools/agents/dashboard_lanes_test.py:1608	late	same line in the round-1 tip
+F1149	b	2	style	claude-haiku-5-5	2	tools/agents/dashboard_lanes.py:521	re	round-1 style 5
+F1149	b	2	style	claude-haiku-5-5	3	tools/agents/dashboard_lanes.py:1148	new	docstring rewritten in round 2
+F1149	b	2	style	claude-haiku-5-5	4	tools/agents/dashboard_lanes.py:418	late	same line in the round-1 tip
+F1149	c	3	style	claude-haiku-5-5	1	tools/agents/dashboard_lanes.py:427 (a 93-line function)	late	all 93 lines (87 not blank) in the round-1 tip
+F1149	c	3	style	claude-haiku-5-5	2	tools/agents/dashboard_lanes.py:512 (paren style)	late	same lines in the round-1 tip
+F1149	c	3	style	claude-haiku-5-5	3	tools/agents/dashboard_lanes.py:522	late	out-argument in the round-1 tip
+F1149	c	3	style	claude-haiku-5-5	4	tools/agents/dashboard_lanes.py:1155	new	docstring new in round 3
+F1149	c	3	style	claude-haiku-5-5	5	tools/agents/dashboard_lanes.py:1158 (rebound parameter)	late	same line in the round-2 tip
+F1149	c	3	style	claude-haiku-5-5	6	tools/agents/dashboard_lanes_test.py:1661	late	same line in the round-1 tip
+F1149	c	3	style	claude-haiku-5-5	7	test_a_stale_row_recorded_before_the_fix	late	test name in the round-1 tip
+F1149	d	4	style	claude-haiku-5-5	1	tools/agents/dashboard_lanes.py:519	new	reset_candidates split out in round 4
+F1149	d	4	style	claude-haiku-5-5	2	tools/agents/dashboard_lanes.py:1232	late	same line in rounds 1-3
+F1149	d	4	style	claude-haiku-5-5	3	tools/agents/dashboard_lanes.py:427	new	refactor of round 4
+F1149	d	4	style	claude-haiku-5-5	4	tools/agents/dashboard_lanes.py:425	re	round-3 style 3
+F1149	d	4	style	claude-haiku-5-5	5	tools/agents/dashboard_lanes_test.py:1661	new	rename of round 4
+F1149	e	5	correctness	claude-opus-5-5	F1	tools/agents/dashboard_lanes.py:480	new	comment new in round 5
+F1149	e	5	correctness	claude-opus-5-5	F2	docs/plan/followups/F1154.tsv:1	late	same line in rounds 2-4
+F1155	b	2	correctness	claude-opus-5-5	F1	docs/plan/notes/f1155-quota-list.md:192	new	sentence absent from the round-1 tip, present in round 2
+F1155	b	2	style	claude-haiku-5-5	1	docs/plan/notes/f1155-quota-list/captures/five_hour.py.txt:3	late	same line in the round-1 tip
+F1155	b	2	style	claude-haiku-5-5	2	docs/plan/notes/f1155-quota-list/captures/five_hour.py.txt:7	late	same lines in the round-1 tip
+F1155	b	2	style	claude-haiku-5-5	3	docs/plan/notes/f1155-quota-list/captures/five_hour.py.txt:32	late	same lines in the round-1 tip
+F1155	b	2	style	claude-haiku-5-5	4	docs/plan/notes/f1155-quota-list/captures/five_hour.py.txt	late	file in the round-1 tip
+F1155	b	2	style	claude-haiku-5-5	5	tools/agents/dashboard.py:1074	late	same line in the round-1 tip
+F1155	b	2	style	claude-haiku-5-5	6	tools/agents/dashboard.py:487	new	judge_pool changed by the round-1 fix
+F1155	c	3	correctness	claude-opus-5-5	F1	tools/agents/dashboard_test.py:1234	late	line in the round-2 tip
+F1155	c	3	style	claude-haiku-5-5	1	docs/plan/notes/f1155-quota-list/captures/round3-red.log:2	new	capture of round 3
+F1155	c	3	style	claude-haiku-5-5	2	commit dae8ec18b body	new	the commit and its test 476d830a2 are absent from the round-1 and round-2 logs
+F1155	c	3	style	claude-haiku-5-5	3	tools/agents/dashboard_test.py	new	test added in round 3
+F1155	d	4	correctness	claude-opus-5-5	F1	tools/agents/dashboard.py:753	new	guard added in round 4
+F1155	d	4	correctness	claude-opus-5-5	F2	tools/agents/dashboard_test.py:1234, docs/plan/notes/f1155-quota-list.md:265 and the body of d0b1bd4ff	new	claim added in round 4
+F1155	d	4	correctness	claude-opus-5-5	F3	tools/agents/dashboard_lanes.py:1167-1168	late	a line in a file the change does not touch, in every earlier tip; the F1155 brief asked for the whole change
+F1155	d	4	correctness	claude-opus-5-5	F4	docs/plan/notes/f1155-quota-list.md:274	new	quote of round 4
+F1155	d	4	correctness	claude-opus-5-5	F5	tools/agents/dashboard_test.py:1247	new	comment reworded in round 4
+F1155	d	4	style	claude-haiku-5-5	1	tools/agents/dashboard_lanes.py:1167-1168	late	a line in a file the change does not touch, in every earlier tip; the F1155 brief asked for the whole change (as correctness F3)
+F1155	e	5	style	claude-haiku-5-5	1	docs/plan/notes/f1155-quota-list/captures/five_hour.py.txt:1	re	round-2 style 1; unused import in every tip
+F1155	e	5	style	claude-haiku-5-5	2	tools/agents/dashboard_test.py:1153	late	model_chain reach in the round-1 tip
+F1155	e	5	style	claude-haiku-5-5	3	dashboard_test.py list named pool	late	in the round-1 tip
+F1155	e	5	style	claude-haiku-5-5	4	round-2 capture hashes	late	captures in tips from round 2
+F1155	e	5	style	claude-haiku-5-5	5	review narrative in the note	late	present before round 5
+F1155	f	6	style	claude-haiku-5-5	1	docs/plan/notes/f1155-quota-list/captures/quota.json.txt	late	file in the round-1 tip
+F1155	f	6	style	claude-haiku-5-5	2	commits 6cec61e4d and 8c12fa0b4 bodies	new	quoted text absent from every earlier log
+F1155	f	6	style	claude-haiku-5-5	3	docs/plan/notes/f1155-quota-list.md:131	late	line in the round-2 tip
+F1155	f	6	style	claude-haiku-5-5	4	docs/plan/notes/f1155-quota-list.md:171	late	line and the capture's +0.6 in the round-1 tip
+F1155	f	6	style	claude-haiku-5-5	5	docs/plan/notes/f1155-quota-list.md:127	late	line in the round-1 tip
+F1155	f	6	style	claude-haiku-5-5	6	docs/plan/notes/f1155-quota-list.md:6	late	"This lane cannot" in the round-1 tip
+F1155	f	6	style	claude-haiku-5-5	7	tools/agents/dashboard.py collect_pools comment	late	comment in the round-1 tip
+F1155	f	6	style	claude-haiku-5-5	8	dashboard_test.py target=95	late	in the round-1 tip
+F1155	f	6	style	claude-haiku-5-5	9	quota_gaps in README, pools.toml and docstring	late	all three in the round-1 tip
+F1157	c	3	correctness	claude-opus-5-5	1	docs/rules/design/no-bounded-delay.md:37	new	word changed in round 3
+F1157	c	3	style	claude-haiku-5-5	1	docs/rules/design/no-bounded-delay.md:36	new	word changed in round 3
+F1157	d	4	correctness	claude-opus-5-5	F1	docs/rules/design/no-bounded-delay.md	new	clause reworded in round 4
+F1157	d	4	style	claude-haiku-5-5	1	docs/rules/design/no-bounded-delay.md:39	new	clause reworded in round 4
+F1157	d	4	style	claude-haiku-5-5	2	kernel version v6.18	late	same citation since round 1
+F1157	e	5	style	claude-haiku-5-5	1	docs/rules/design/no-bounded-delay.md:41	new	clause of round 5
+F1157	e	5	style	claude-haiku-5-5	2	docs/rules/design/no-bounded-delay.md:21	new	tag added in round 5
+F1157	f	6	style	claude-haiku-5-5	1	docs/rules/design/no-bounded-delay.md:41	new	clause of round 6

@@ -1,0 +1,88 @@
+command: cd ~/.cache/dcfs/foreman-runs && for d in hamming-f1085?-* hamming-f1146?-* hamming-f1149?-* hamming-f1155?-* hamming-f1157?-*; do f=$d/worker.out; if [ -s $f ]; then printf '%s %s %s\n' ${d#hamming-} $(wc -c < $f) $(grep -oE 'VERDICT: *[*]*(MERGE|FIX)' $f | tail -1 | grep -oE 'MERGE|FIX' || echo no-verdict); else echo "${d#hamming-} no-output"; fi; done
+cwd: /home/russ/Sources/dircachefs/lanes/lane-41
+exit: 0
+date: 2026-11-20T07:24:20-08:00
+---
+f1085a-opus 3898 FIX
+f1085a-rules 5668 FIX
+f1085a-style-haiku 5148 FIX
+f1085b-opus 4620 MERGE
+f1085b-rules 5209 FIX
+f1085b-style-haiku 4436 FIX
+f1085c-opus 3970 FIX
+f1085c-rules 4405 FIX
+f1085c-style-haiku 3715 FIX
+f1085d-opus 3484 FIX
+f1085d-rules 3342 MERGE
+f1085d-style-haiku 2711 FIX
+f1085e-opus 4673 FIX
+f1085e-rules 4474 MERGE
+f1085e-style-haiku 3459 FIX
+f1085f-opus 5616 FIX
+f1085f-rules no-output
+f1085f-style-haiku 4313 FIX
+f1085g-opus 4324 FIX
+f1085g-rules no-output
+f1085g-style-haiku 3933 FIX
+f1085h-opus 4173 FIX
+f1085h-rules no-output
+f1085h-style-haiku 4045 FIX
+f1085i-opus 3632 FIX
+f1085i-style-haiku 3730 FIX
+f1085j-opus 3300 FIX
+f1085j-style-haiku 3474 FIX
+f1085k-opus 4338 MERGE
+f1085k-style-haiku 2637 MERGE
+f1146a-opus 9277 FIX
+f1146a-style-haiku 7172 FIX
+f1146b-opus 6730 FIX
+f1146b-style-haiku 6454 FIX
+f1146c-opus 9125 FIX
+f1146c-style-haiku 8375 FIX
+f1146d-opus no-output
+f1146d-style-haiku no-output
+f1146e-opus 6959 FIX
+f1146e-style-haiku 7026 FIX
+f1146f-opus no-output
+f1146f-style-haiku no-output
+f1146g-opus 7696 FIX
+f1146g-style-haiku 5663 FIX
+f1146h-opus 4744 FIX
+f1146h-style-haiku 3333 no-verdict
+f1149a-opus 5247 FIX
+f1149a-style-haiku 7253 FIX
+f1149b-opus 4105 MERGE
+f1149b-style-haiku 2933 FIX
+f1149c-style-haiku 5457 FIX
+f1149d-opus 3637 MERGE
+f1149d-style-haiku 4222 FIX
+f1149e-opus 4820 FIX
+f1149e-style-haiku 2732 MERGE
+f1149f-opus 3309 MERGE
+f1155a-opus 4920 FIX
+f1155a-style-haiku 5647 FIX
+f1155b-opus 4589 FIX
+f1155b-style-haiku 5472 FIX
+f1155c-opus 4581 FIX
+f1155c-style-haiku 5465 FIX
+f1155d-opus 5863 FIX
+f1155d-style-haiku 5018 FIX
+f1155e-opus 5083 MERGE
+f1155e-style-haiku 6038 FIX
+f1155f-opus 4226 MERGE
+f1155f-style-haiku 9102 FIX
+f1157a-opus 3016 FIX
+f1157a-rules no-output
+f1157a-style-haiku 4769 FIX
+f1157b-opus 4339 MERGE
+f1157b-style-haiku 4708 MERGE
+f1157c-opus 5369 FIX
+f1157c-style-haiku 4465 FIX
+f1157d-opus 3461 FIX
+f1157d-style-haiku 4471 FIX
+f1157e-opus 2935 MERGE
+f1157e-style-haiku 3897 FIX
+f1157f-opus 3920 MERGE
+f1157f-style-haiku 4138 FIX
+f1157g-opus 2223 MERGE
+f1157g-style-haiku 4596 MERGE

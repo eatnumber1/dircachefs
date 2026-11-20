@@ -1,0 +1,86 @@
+change	run	round	seat	verdict	ledger rows (late/re/new)	note
+F1085	a	1	correctness	FIX	-	round 1, cannot be late; not in the ledger
+F1085	a	1	rules	FIX	-	round 1, cannot be late; not in the ledger
+F1085	a	1	style	FIX	-	round 1, cannot be late; not in the ledger
+F1085	b	2	correctness	MERGE	0/0/0	no findings
+F1085	b	2	rules	FIX	0/0/2	
+F1085	b	2	style	FIX	2/1/1	
+F1085	c	3	correctness	FIX	0/1/0	
+F1085	c	3	rules	FIX	0/1/0	
+F1085	c	3	style	FIX	1/0/1	
+F1085	d	4	correctness	FIX	0/1/0	
+F1085	d	4	rules	MERGE	0/0/0	no findings
+F1085	d	4	style	FIX	1/0/1	
+F1085	e	5	correctness	FIX	0/0/1	
+F1085	e	5	rules	MERGE	0/0/0	no findings
+F1085	e	5	style	FIX	4/0/1	
+F1085	f	6	correctness	FIX	2/2/0	
+F1085	f	6	rules	no-output	-	no output; the seat did not report
+F1085	f	6	style	FIX	3/1/1	
+F1085	g	7	correctness	FIX	2/0/1	
+F1085	g	7	rules	no-output	-	no output; the seat did not report
+F1085	g	7	style	FIX	2/2/0	
+F1085	h	8	correctness	FIX	1/0/1	
+F1085	h	8	rules	no-output	-	no output; the seat did not report
+F1085	h	8	style	FIX	0/1/1	
+F1085	i	9	correctness	FIX	0/0/1	
+F1085	i	9	style	FIX	0/0/1	
+F1085	j	10	correctness	FIX	0/0/1	
+F1085	j	10	style	FIX	0/0/1	
+F1085	k	11	correctness	MERGE	0/0/0	no findings
+F1085	k	11	style	MERGE	0/0/0	no findings
+F1146	a	1	correctness	FIX	-	round 1, cannot be late; not in the ledger
+F1146	a	1	style	FIX	-	round 1, cannot be late; not in the ledger
+F1146	b	2	correctness	FIX	0/1/6	
+F1146	b	2	style	FIX	1/0/5	
+F1146	c	3	correctness	FIX	2/0/5	
+F1146	c	3	style	FIX	1/3/2	
+F1146	d	-	correctness	no-output	-	no output; not a round
+F1146	d	-	style	no-output	-	no output; not a round
+F1146	e	4	correctness	FIX	0/0/4	
+F1146	e	4	style	FIX	4/0/4	
+F1146	f	-	correctness	no-output	-	no output; not a round
+F1146	f	-	style	no-output	-	no output; not a round
+F1146	g	5	correctness	FIX	1/0/4	
+F1146	g	5	style	FIX	0/1/2	
+F1146	h	6	correctness	FIX	-	round 6; its style seat had no verdict at the cutoff, so the round is left out
+F1146	h	6	style	no-verdict	-	round 6; its style seat had no verdict at the cutoff, so the round is left out
+F1149	a	1	correctness	FIX	-	round 1, cannot be late; not in the ledger
+F1149	a	1	style	FIX	-	round 1, cannot be late; not in the ledger
+F1149	b	2	correctness	MERGE	0/0/0	no findings
+F1149	b	2	style	FIX	2/1/1	
+F1149	c	3	correctness	no-run	-	brief written, never run
+F1149	c	3	style	FIX	6/0/1	
+F1149	d	4	correctness	MERGE	0/0/0	no findings
+F1149	d	4	style	FIX	1/1/3	
+F1149	e	5	correctness	FIX	1/0/1	
+F1149	e	5	style	MERGE	0/0/0	no findings
+F1149	f	6	correctness	MERGE	0/0/0	no findings
+F1149	f	6	style	no-run	-	brief written, never run
+F1155	a	1	correctness	FIX	-	round 1, cannot be late; not in the ledger
+F1155	a	1	style	FIX	-	round 1, cannot be late; not in the ledger
+F1155	b	2	correctness	FIX	0/0/1	
+F1155	b	2	style	FIX	5/0/1	
+F1155	c	3	correctness	FIX	1/0/0	
+F1155	c	3	style	FIX	0/0/3	
+F1155	d	4	correctness	FIX	1/0/4	
+F1155	d	4	style	FIX	1/0/0	
+F1155	e	5	correctness	MERGE	0/0/0	no findings
+F1155	e	5	style	FIX	4/1/0	
+F1155	f	6	correctness	MERGE	0/0/0	no findings
+F1155	f	6	style	FIX	8/0/1	
+F1157	a	1	correctness	FIX	-	round 1, cannot be late; not in the ledger
+F1157	a	1	rules	no-output	-	round 1, cannot be late; not in the ledger
+F1157	a	1	style	FIX	-	round 1, cannot be late; not in the ledger
+F1157	b	2	correctness	MERGE	0/0/0	no findings
+F1157	b	2	style	MERGE	0/0/0	no findings
+F1157	c	3	correctness	FIX	0/0/1	
+F1157	c	3	style	FIX	0/0/1	
+F1157	d	4	correctness	FIX	0/0/1	
+F1157	d	4	style	FIX	1/0/1	
+F1157	e	5	correctness	MERGE	0/0/0	no findings
+F1157	e	5	style	FIX	0/0/2	
+F1157	f	6	correctness	MERGE	0/0/0	no findings
+F1157	f	6	style	FIX	0/0/1	
+F1157	g	7	correctness	MERGE	0/0/0	no findings
+F1157	g	7	style	MERGE	0/0/0	no findings

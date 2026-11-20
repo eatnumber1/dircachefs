@@ -1,0 +1,12 @@
+command: cd ~/Sources/dircachefs/lanes/lane-14/.review && for x in 'f1085e docs/rules/process/pace-claude-quota.md' 'f1085e formal/MC_admission_combined_screen.cfg' 'f1085f docs/plan/notes/f971-quota-planning.md' 'f1085g tools/agents/README.md' 'f1085h tools/agents/admission.py' 'f1146g docs/plan/followups/F1143.tsv' 'f1155d tools/agents/dashboard_lanes.py'; do set -- $x; printf '%s %s in %s.diff: %s\n' $1 $2 $1 $(grep -c -F "diff --git a/$2 " $1.diff); done
+cwd: /home/russ/Sources/dircachefs/lanes/lane-41/docs/plan/notes/f1160-late-findings/captures
+exit: 0
+date: 2026-11-20T08:11:51-08:00
+---
+f1085e docs/rules/process/pace-claude-quota.md in f1085e.diff: 0
+f1085e formal/MC_admission_combined_screen.cfg in f1085e.diff: 0
+f1085f docs/plan/notes/f971-quota-planning.md in f1085f.diff: 0
+f1085g tools/agents/README.md in f1085g.diff: 1
+f1085h tools/agents/admission.py in f1085h.diff: 1
+f1146g docs/plan/followups/F1143.tsv in f1146g.diff: 0
+f1155d tools/agents/dashboard_lanes.py in f1155d.diff: 0

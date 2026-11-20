@@ -1,0 +1,11 @@
+command: cd ~/.cache/dcfs/foreman-13/runs && grep -h 'stop-now' s1d-max-haiku-low/run.log s1d-max-haiku-medium/run.log s1d-max-haiku-medium-rep2/run.log | sed -E 's/^([^ ]+) stop-now after (s[0-9]+): ([^ ]+) .*\(scorer ([0-9a-f]+)\): (.*)$/\1 \2 \3 scorer \4\n  \5/'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-41
+exit: 0
+date: 2026-11-20T07:25:24-08:00
+---
+2026-11-18T11:33:27Z s11 max/claude-haiku-5-5#low scorer 448303e9e9af
+  style: recall: at best 35 of 39 proves 0.7805, under 0.81; chain stopped
+2026-11-18T13:25:46Z s10 max/claude-haiku-5-5#medium scorer 448303e9e9af
+  style: recall: at best 35 of 39 proves 0.7805, under 0.81; chain stopped
+2026-11-18T21:04:09Z s17 max/claude-haiku-5-5#medium scorer 448303e9e9af
+  style: recall: at best 35 of 39 proves 0.7805, under 0.81; chain stopped
