@@ -1314,7 +1314,8 @@ cannot defer it and stall a land (F531). A run's end notice is a verdict and
 always goes that way (`foreman.py`'s wake command, `wake_orchestrator.py`).
 `--outage ROW` puts an outage claim naming the follow-up row ROW on the
 message's work (F998): admission exempts it from the quota burn controls while
-ROW is open and the claim has not expired. The claim reaches only the runs the
+ROW is open on main's tip and its trigger starts with `OUTAGE`, and the claim
+has not expired. The claim reaches only the runs the
 turn launches for ROW (F1001, `admission_policy.run_work_claims`, which also
 ranks a deferred launch); with `--outage-scope coordinator` it reaches every
 run of the turn, whatever row it works on, for an outage that covers a whole

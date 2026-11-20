@@ -426,7 +426,10 @@ py_library(
     ],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":liveness_scan_lib"],
+    deps = [
+        ":admission_policy_lib",
+        ":liveness_scan_lib",
+    ],
 )
 
 py_test(

@@ -120,7 +120,8 @@ def claims(value):
             if isinstance(item.get("pool"), str):
                 claim["pool"] = item["pool"]
             # F998: the follow-up row of an outage the work fixes; admission
-            # exempts the work from the burn controls while the row is open.
+            # exempts the work from the burn controls while the row is open
+            # on main's tip and an OUTAGE row (admission.row_is_open_outage).
             # Its scope, "row" when it names none; a scope that is
             # no known one is a malformed outage field, which drops it.
             if (isinstance(item.get("outage"), str)

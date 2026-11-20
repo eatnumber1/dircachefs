@@ -38,6 +38,7 @@ import sys
 # python3 -I leaves the script's directory off sys.path:
 # https://docs.python.org/3/using/cmdline.html#cmdoption-I
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import admission_policy  # noqa: E402
 import main_inbox  # noqa: E402
 
 # `Hopper (was foreman-5)` or `Church (foreman-14; ...)`.
@@ -144,11 +145,13 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr, environ=None,
         "turn asks admission as a deciding job (F531)")
     parser.add_argument(
         "--outage", metavar="ROW",
-        help="the message's work fixes the outage of open follow-up row ROW "
-        "(an F-number): its turn and runs are exempt from the quota burn "
-        "controls while the row is open (F998)")
+        help="the message's work fixes the outage of follow-up row ROW (an "
+        "F-number): its turn and runs are exempt from the quota burn "
+        "controls while ROW is open on main's tip and its trigger starts "
+        "with OUTAGE (F998)")
     parser.add_argument(
-        "--outage-scope", choices=("row", "coordinator"), default=None,
+        "--outage-scope", choices=admission_policy.OUTAGE_SCOPES,
+        default=None,
         help="with --outage: row (the default) exempts only the runs "
         "launched for ROW; coordinator exempts every run of the turn, "
         "whatever row it works on")
