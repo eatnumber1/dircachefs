@@ -1,11 +1,12 @@
-# Recorded cost of TLC tests whose time limit has failed a land (the seconds
-# are relayed figures, see below).
+# Recorded cost of TLC tests whose time limit has failed a land or a run.
 # TlcTimeoutBudgetTest in formal/dcfs_modules_test.py reads it: a listed
 # target declares `workers` and a `timeout` of at least MINIMUM_TIMEOUT and
-# above its seconds. The seconds are figures relayed to Main, not measured in
-# this repository: no capture is committed (F1143 asks for an uncached re-run
-# on a quiet host).
-# Run count: 1 uncached run, relayed (no capture).
+# above its seconds. Each row's source says where its figures come from:
+# closeIdle's are relayed to Main, not measured in this repository, and no
+# capture is committed (F1143 asks for an uncached re-run on a quiet host);
+# admission_waiting_set_test's are those of a committed capture.
+# Run count: 1 uncached run per row.
 # FORMAT (tab-separated):
 # target	distinct_states	seconds	workers	source
 known_bug_foreman_inbox_closeIdle_test	51239	53.4	1	1 uncached run on main 6e3d6ce64, relayed to Main on 2026-11-19; no capture is committed
+admission_waiting_set_test	85678	462	1	1 uncached run at 17a934cca, docs/plan/notes/f1100-waiting-set/captures/admission_waiting_set_test.log ("Finished in 07min 42s")
