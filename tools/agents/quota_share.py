@@ -36,6 +36,9 @@ PAID_PREFIX = "paid:"
 CLAUDE_PLAN_MODEL = re.compile(r"claude-|haiku|sonnet|opus")
 # agy's "Claude and GPT" group (dashboard_lanes.parse_agy_usage).
 AGY_CLAUDE_MODEL = re.compile(r"claude-|gpt")
+# What --model asked for, in a foreman row's notes (foreman.record_ledger_row;
+# dashboard.REQUESTED reads it the same way).
+REQUESTED = re.compile(r"(?:^|[;\s])requested=([^;\s]+)")
 
 
 def pool_of(row):
@@ -45,7 +48,10 @@ def pool_of(row):
     or the Claude and GPT group. Any other model named with a provider
     prefix ran through OpenCode: `opencode-go/` is the Go plan, and the
     rest (the paid credit, a free tier or a local server) has no weekly
-    pool. A bare Claude model ran on the Claude plan.
+    pool. A bare Claude model ran on the Claude plan, unless the row's
+    notes say it was requested as api/MODEL: foreman's api backend writes
+    the claude CLI's row with the model that answered, and the API credit
+    paid for it (F1152).
     """
     model = row["model"].strip().lower()
     if row["agent"] == "agy":
@@ -56,6 +62,10 @@ def pool_of(row):
         return None
     if model.startswith(model_chain.GO_PROVIDER + "/"):
         return GO_WEEK
+    requested = REQUESTED.search(row.get("notes") or "")
+    if requested and (model_chain.provider_of(requested.group(1))
+                      == model_chain.API_ROUTE):
+        return None
     if "/" not in model and CLAUDE_PLAN_MODEL.match(model):
         return CLAUDE_WEEK
     return None

@@ -111,8 +111,10 @@ CHAIN_WORK = {
     "clerk": "clerk", "survey": "survey"}
 # The agent column foreman writes for each backend, which tells the pool an
 # entry draws (foreman.LEDGER_AGENTS).
-# foreman's api backend is the claude CLI on the API credit, which draws no
-# weekly pool (quota_share.pool_of).
+# foreman's api backend is the claude CLI on the API credit: its entry
+# api/MODEL names a provider, so pool_label gives it no weekly pool, and its
+# ledger row, which notes requested=api/MODEL, draws none either
+# (quota_share.pool_of).
 BACKEND_AGENTS = {"agy": "agy", "claude": CLAUDE_AGENT, "opencode": "opencode",
                   "api": CLAUDE_AGENT}
 # Providers that draw no weekly pool and are not billed per token.
