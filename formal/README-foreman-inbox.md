@@ -286,6 +286,31 @@ From TLC, 2026-11-01:
   with the sweep. 176,910 distinct states (580,281 generated, depth 64),
   2 minutes on one worker, on 2026-11-01; 883,438 distinct states
   (3,028,902 generated) by 2026-11-20 (F1146 attributes the growth).
+- The liveness checks name `VIEW LiveView` (`MCforemanInbox.tla`, F1146):
+  `MC_foreman_inbox_crash_live.cfg` and the property-only twins
+  `foreman_inbox_<bug>_view.cfg` of the liveness known bugs and the
+  `noRedrive` limitation. TLC makes the nodes of its graph of the view
+  (Specifying Systems, 14.3.3), which says that a non-default view may make
+  it check a temporal property wrongly. What makes this one sound is that it
+  is a congruence, argued at `LiveView`: it leaves out `prior`, `returned`,
+  `named` and the order, tags and repeats of `got`, which no guard reads;
+  every step that changes one changes a kept variable too; the two
+  properties name only kept variables. So the merging cannot hide or invent
+  a cycle. The safety half, `MC_foreman_inbox_crash.cfg`, and the original
+  known-bug configurations have no view and check every invariant on every
+  state, because TLC checks an invariant on one state of each view class.
+  A new variable may stay out of the view only on those terms. Through
+  Bazel, uncached, on 2026-11-20 (captures/measure-view.txt of
+  `docs/plan/notes/f1146-view/`): the crash liveness half 188,318 distinct
+  states (708,801 generated) with the view against 883,438 without it, 112 s
+  at a load of 11 to 16; each twin ends in the same violation of a property
+  as its original (TLC's `Temporal properties were violated`), with a trace
+  that ends in the same kind of step: `noReadingWake` in `Defer` with no
+  `Reading`, `closeIdle` after `CloseStdin` with a wakeup held, `noStream` in
+  a turn that never ends (`Schedule`, back to `Wake`), `noKill` after
+  `CrashDrainer` and the sweep, and `noRedrive` (no sweep) in `CrashSender`, a
+  send that dies after its link. TLC stops at its first violation, so the
+  counts of those five vary with the order of its workers.
 
 - `MC_foreman_inbox_stream.cfg`: `Timers`, a turn that may hold a wakeup for
   ever (`Schedule`; `Wake` is not fair), no crash. The drainer lists the
