@@ -10467,11 +10467,11 @@ class OpencodeBackendTest(unittest.TestCase):
         {"owner": "outage:F1000", "priority": 1, "outage": "F1000"},
         {"owner": "queue", "priority": 3}]
 
-    def _claims_asked(self, step, parent=None):
+    def _claims_asked(self, step, parent=None, claims=None):
         """The work claims a run of `step` (delegated on `parent`) asks
         admission with, [] for none."""
         self._gated(admission_cmd=self._admission(0), env={
-            "DCFS_WORK_CLAIMS": json.dumps(self.OUTAGE_CLAIMS)},
+            "DCFS_WORK_CLAIMS": json.dumps(claims or self.OUTAGE_CLAIMS)},
             step=step, parent=parent)
         (argv,) = self._admission_calls()[-1:]
         return (json.loads(argv[argv.index("--work-claims") + 1])
@@ -10482,6 +10482,31 @@ class OpencodeBackendTest(unittest.TestCase):
             with self.subTest(step=step):
                 self.assertEqual(self._claims_asked(step),
                                  [{"owner": "queue", "priority": 3}])
+
+    # F1107 (russ, 2026-11-18: "Open an outage for Erlang that only closes
+    # when the Max quota resets. I want none of his work blocked by
+    # quota"): a claim of scope coordinator is honoured for every run of
+    # the turn that carries it, whatever row the run works on.
+
+    def _scoped(self, **extra):
+        return [dict({"owner": "outage:F1107", "priority": 1,
+                      "outage": "F1107"}, **extra),
+                {"owner": "queue", "priority": 3}]
+
+    def test_a_coordinator_scoped_outage_reaches_an_unrelated_run(self):
+        claims = self._scoped(scope="coordinator")
+        for step, parent in (("F972", None), ("25.118", None),
+                             ("F972", "F973-decide2")):
+            with self.subTest(step=step, parent=parent):
+                self.assertEqual(
+                    self._claims_asked(step, parent, claims), claims)
+
+    def test_a_row_scoped_or_unscoped_outage_does_not(self):
+        for extra in ({"scope": "row"}, {}):
+            with self.subTest(extra=extra):
+                self.assertEqual(
+                    self._claims_asked("F972", None, self._scoped(**extra)),
+                    [{"owner": "queue", "priority": 3}])
 
     def test_a_run_for_the_outages_row_keeps_the_outage_claim(self):
         for step, parent in (("F1000", None), ("F1000s3", None),

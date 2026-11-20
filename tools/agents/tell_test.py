@@ -2,6 +2,7 @@
 """Tests for tell: a foreman's name to its inbox, from the table of
 docs/plan/efforts/README.md."""
 
+import contextlib
 import io
 import json
 import os
@@ -174,6 +175,31 @@ class TellTest(unittest.TestCase):
         self.assertEqual(json.loads(parsed.work_claims),
                          [{"owner": "outage:F995", "priority": 1,
                            "outage": "F995"}])
+
+    def test_outage_scope_is_written_into_the_claim(self):
+        # F1107: a coordinator-scoped outage covers every run of the turn.
+        for scope in ("row", "coordinator"):
+            with self.subTest(scope=scope):
+                self.assertEqual(self.tell(
+                    "Lamport", "--outage", "F995", "--outage-scope", scope,
+                    "fix it")[0], 0)
+                parsed = foreman_session.parse_args(
+                    json.loads(self.calls()[-1]))
+                self.assertEqual(
+                    json.loads(parsed.work_claims)[0]["scope"], scope)
+
+    def test_outage_scope_needs_an_outage_and_a_known_scope(self):
+        for argv, why in (
+                (("--outage-scope", "coordinator"), "needs --outage"),
+                (("--outage", "F995", "--outage-scope", "lane"),
+                 "invalid choice")):
+            with self.subTest(argv=argv):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), \
+                        self.assertRaises(SystemExit):
+                    self.tell("Lamport", *argv, "fix it")
+                self.assertIn(why, err.getvalue())
+                self.assertEqual(self.calls(), [])
 
     def test_outage_must_name_a_row(self):
         code, _, err = self.tell("Lamport", "--outage", "soon", "fix it")

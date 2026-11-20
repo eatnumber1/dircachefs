@@ -1870,6 +1870,72 @@ class MarkTest(unittest.TestCase):
         self.assertIn("no answer", err)
 
 
+def git(repo, *args):
+    subprocess.run(["git", "-C", repo, *args], check=True,
+                   capture_output=True, text=True)
+
+
+class OutageMainTest(unittest.TestCase):
+    """F1107/F1109 (Main, 2026-11-19): admission reads an outage's row from
+    main's tip, not from the checkout whose admission.py runs, so a job
+    launched with a lane's older tools still honours an outage opened on
+    main since: <main>/lanes/lane-1/tools/agents/admission.py asks
+    `git -C <main> show main:docs/plan/followups/ROW.tsv`."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.main = os.path.join(tmp.name, "main")
+        agents = os.path.join(self.main, "lanes", "lane-1", "tools", "agents")
+        os.makedirs(agents)
+        rows = os.path.join(self.main, "docs", "plan", "followups")
+        os.makedirs(rows)
+        git(self.main, "init", "-q", "-b", "main")
+        git(self.main, "config", "user.email", "t@example.com")
+        git(self.main, "config", "user.name", "T")
+        git(self.main, "config", "commit.gpgsign", "false")
+        for row, status in (("F1500", "open"), ("F1501", "done: abc")):
+            with open(os.path.join(rows, row + ".tsv"), "w",
+                      encoding="utf-8") as f:
+                f.write("\t".join([row, "2026-11-19", "Erlang", "-",
+                                   "an outage", status]) + "\n")
+        git(self.main, "add", "docs")
+        git(self.main, "commit", "-q", "-m", "rows")
+        self.at = os.path.join(agents, "admission.py")
+        for patcher in (mock.patch.object(admission, "__file__", self.at),
+                        mock.patch.object(admission, "FOLLOWUPS", None)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def outage(self, row):
+        claim = {"owner": "outage:" + row, "priority": 1, "outage": row}
+        return admission.outage_row({"work_claims": [claim]}, NOW)
+
+    def test_a_row_only_main_has_is_honoured_from_a_lane_without_it(self):
+        self.assertFalse(os.path.exists(os.path.join(
+            self.main, "lanes", "lane-1", "docs")))
+        self.assertEqual(self.outage("F1500"), "F1500")
+
+    def test_a_closed_or_missing_row_on_main_exempts_nothing(self):
+        self.assertIsNone(self.outage("F1501"))
+        self.assertIsNone(self.outage("F1502"))
+
+    def test_the_lanes_own_file_is_no_fallback(self):
+        lane_rows = os.path.join(self.main, "lanes", "lane-1", "docs", "plan",
+                                 "followups")
+        os.makedirs(lane_rows)
+        with open(os.path.join(lane_rows, "F1502.tsv"), "w",
+                  encoding="utf-8") as f:
+            f.write("\t".join(["F1502", "d", "o", "-", "w", "open"]) + "\n")
+        self.assertIsNone(self.outage("F1502"))
+
+    def test_no_main_checkout_above_the_tools_is_no_exemption(self):
+        elsewhere = os.path.join(os.path.dirname(self.main), "x", "tools",
+                                 "agents", "admission.py")
+        with mock.patch.object(admission, "__file__", elsewhere):
+            self.assertIsNone(self.outage("F1500"))
+
+
 class OutageTest(unittest.TestCase):
     """F998: work for an outage is exempt from the quota burn controls
     (russ, 2026-11-16: "Should outages be quota-burn-rate-exempt? If so,
@@ -1912,6 +1978,33 @@ class OutageTest(unittest.TestCase):
                 ([{"owner": "x", "priority": 1}], None),
                 ([], None)):
             with self.subTest(claims=claims):
+                self.assertEqual(
+                    admission.outage_row({"work_claims": claims}, NOW), want)
+
+    def test_a_claim_keeps_a_known_scope_and_drops_an_unknown_one(self):
+        kept = admission.admission_policy.claims(
+            [self.claim("F995", scope="coordinator"),
+             self.claim("F995", scope="row"), self.claim("F995"),
+             self.claim("F995", scope="lane"),
+             self.claim("F995", scope=3)])
+        self.assertEqual([c.get("scope") for c in kept],
+                         ["coordinator", "row", None, None, None])
+        self.assertEqual([c.get("outage") for c in kept],
+                         ["F995", "F995", "F995", None, None])
+
+    def test_a_coordinator_scoped_claim_is_exempt_only_while_live(self):
+        # The scope widens the runs a claim reaches (foreman.run_work_claims),
+        # not its life: expiry and a closed row still exempt nothing.
+        later = (NOW + datetime.timedelta(hours=1)).isoformat()
+        earlier = (NOW - datetime.timedelta(hours=1)).isoformat()
+        for row, extra, want in (
+                ("F995", {}, "F995"),
+                ("F995", {"expires_at": later}, "F995"),
+                ("F995", {"expires_at": earlier}, None),
+                ("F996", {}, None),
+                ("F997", {}, None)):
+            with self.subTest(row=row, extra=extra):
+                claims = [self.claim(row, scope="coordinator", **extra)]
                 self.assertEqual(
                     admission.outage_row({"work_claims": claims}, NOW), want)
 
