@@ -524,6 +524,33 @@ def pacing_on():
     return value if isinstance(value, bool) else True
 
 
+def pace_exempt(pool, job):
+    """Whether no pace line holds `job` on `pool` (pace_refusal,
+    credit_pace_refusal): a pool no model_chains entry draws (`chained`
+    False, set by `check` from chained_pools), or a deciding review of
+    class 1 (or of no class), which gates a landing."""
+    return (pool.get("chained") is False
+            or bool(job.get("deciding") and job.get("class") in (None, 1)))
+
+
+def paced_reading(rows, now):
+    """The last of `rows` (a pool's readings with a reset, oldest first),
+    or None when there is none or it is older than STALE: budget_refusal
+    has refused such a job already, so there is nothing to pace."""
+    if not rows or now - parse_time(rows[-1]["when"]) > STALE:
+        return None
+    return rows[-1]
+
+
+def job_draw(pool, job):
+    """The points held for other jobs on `pool` and the job's own bound
+    (None when it has none), as the ceiling counts them."""
+    name = pool["name"]
+    return (job.get("reserved_points", {}).get(name, 0.0),
+            job.get("cost_bounds", {}).get(name,
+                                           job.get("cost_bound_points")))
+
+
 def pace_refusal(pool, history, job, now):
     """The reason the job's draw would put `pool` ahead of its pace line,
     or None (F976). F971 switched it off (pacing_on), and F985 deletes it.
@@ -531,37 +558,30 @@ def pace_refusal(pool, history, job, now):
     Only a perishable pool with a window of a week or more is paced
     (PACED_LINE_KINDS), and not the API credit, a grant that
     credit_pace_refusal paces from its last reading (F1152).
-    The draw is the points held for other jobs and the job's bound, as the
-    ceiling counts them. As before F941, a deciding review of class 1 (or of
-    no class) is not paced: it gates a landing. The last ramp_hours before
-    the reset are not paced: the ceiling is the ramp's (russ, 2026-10-18:
-    "ramp up spend on Thursday"). A pool no model_chains entry draws
-    (`chained` False, set by `check` from chained_pools) is not paced until
-    one does (russ, 2026-11-15, Main 463). The draw is compared with the
-    larger of that line and the job's own bound, so at the start of a
-    window, where the line and the reading are 0, one job fits and a
-    second waits for the line (F1082). With no fresh reading
-    budget_refusal has refused already, so there is nothing to pace here."""
+    The draw is the points held for other jobs and the job's bound
+    (job_draw). As before F941, a deciding review of class 1 (or of no
+    class) is not paced (pace_exempt). The last ramp_hours before the reset
+    are not paced: the ceiling is the ramp's (russ, 2026-10-18: "ramp up
+    spend on Thursday"). A pool no model_chains entry draws is not paced
+    until one does (pace_exempt; russ, 2026-11-15, Main 463). The draw is
+    compared with the larger of that line and the job's own bound, so at
+    the start of a window, where the line and the reading are 0, one job
+    fits and a second waits for the line (F1082). With no fresh reading
+    there is nothing to pace (paced_reading)."""
     if pool.get("kind") not in PACED_LINE_KINDS or funds_api(pool):
         return None
-    if pool.get("chained") is False:
-        return None
-    if job.get("deciding") and job.get("class") in (None, 1):
-        return None
-    if not pacing_on():
+    if pace_exempt(pool, job) or not pacing_on():
         return None
     name = pool["name"]
-    readings = [row for row in pool_readings(history, name)
-                if now - parse_time(row["when"]) <= STALE
-                and row.get("resets")]
-    if not readings:
+    latest = paced_reading(
+        [row for row in pool_readings(history, name) if row.get("resets")],
+        now)
+    if latest is None:
         return None
-    latest = readings[-1]
     hours = (parse_time(latest["resets"]) - now).total_seconds() / 3600.0
     if pool.get("ramp_hours") and hours <= pool["ramp_hours"]:
         return None
-    reserved = job.get("reserved_points", {}).get(name, 0.0)
-    bound = job.get("cost_bounds", {}).get(name, job.get("cost_bound_points"))
+    reserved, bound = job_draw(pool, job)
     line = max(pace_line(pool, latest["resets"], now), bound or 0.0)
     if latest["used_pct"] + reserved + (bound or 0.0) > line:
         return ("%s at %.1f%% plus %.2f reserved and %.2f job points would "
@@ -574,8 +594,8 @@ def pace_refusal(pool, history, job, now):
 
 def funds_api(pool):
     """Whether `pool` funds an `api/MODEL` job (pools_of, by `providers` or
-    by `routes`): the promotional Anthropic API credit, a grant from its
-    `granted_at` to its expiry (console_balance.py)."""
+    by `routes`): the promotional Anthropic API credit. It reads only the
+    pool's `providers` and `routes` keys."""
     return bool(pools_of(API_PROVIDER + "/", [pool]))
 
 
@@ -616,22 +636,18 @@ def credit_pace_refusal(pool, history, job, now):
     start: a pool above that line is not held off until it catches up, and
     a job far above the share the time since that reading has earned is
     refused. It is not pace_week_pools' to switch off, and as in
-    pace_refusal a deciding review of class 1 (or of no class) and a pool
-    no chain draws are not paced. With no fresh reading budget_refusal has
-    refused already."""
-    if not funds_api(pool) or pool.get("chained") is False:
-        return None
-    if job.get("deciding") and job.get("class") in (None, 1):
+    pace_refusal the jobs pace_exempt names are not paced, nor is a job
+    with no fresh reading (paced_reading)."""
+    if not funds_api(pool) or pace_exempt(pool, job):
         return None
     name = pool["name"]
     rows = [row for row in pool_readings(history, name)
             if parse_time(row["when"]) <= now and row.get("resets")]
-    if not rows or now - parse_time(rows[-1]["when"]) > STALE:
+    latest = paced_reading(rows, now)
+    if latest is None:
         return None
-    latest = rows[-1]
     anchor = credit_anchor(rows)
-    reserved = job.get("reserved_points", {}).get(name, 0.0)
-    bound = job.get("cost_bounds", {}).get(name, job.get("cost_bound_points"))
+    reserved, bound = job_draw(pool, job)
     line = credit_line(pool, anchor, latest["resets"], now)
     if latest["used_pct"] + reserved + (bound or 0.0) > line:
         return ("%s at %.1f%% plus %.2f reserved and %.2f job points would "
