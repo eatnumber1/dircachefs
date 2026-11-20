@@ -41,7 +41,9 @@ to the forwarder:
   promotion, what is left after a call is the promotion less the call;
 - `test_a_reply_with_no_promotional_tranche_refuses`;
 - `test_an_expired_tranche_is_not_counted`: a tranche that expired with
-  $150.00 on it, alone or beside a live one, is never admitted against.
+  $150.00 on it, alone or beside a live one, is never admitted against:
+  the route, `remaining_micro` and the forwarder (503) refuse because the
+  window recorded does not hold the time, and none names the $150.00.
 
 They pass on main's code, so commit 2cfe09fc3 is tests only:
 
@@ -85,7 +87,8 @@ AssertionError: Tuples differ: (0, '--backend opencode\n--model api/claude-opus-
 
 `admission.py check` already judged `api/claude-opus-5-5#medium` by the
 credit pool (`admission_test.ApiCreditTest.test_an_api_entry_with_an_effort_is_judged_by_the_credit_pool`
-passed on main; commit bbb53e062 pins it).
+passed on main; commit bbb53e062 pins it; its run on main is
+`captures/part2-pin-on-main-admission_test.txt`).
 
 **Did** (commit 6c4a3ad44, tests 4b51220d3). As `max/` does it:
 `model_chain.parse_entry` makes `api/M#E` the Entry `("api", "api/M", E)`,
@@ -115,9 +118,16 @@ Green:
 Executed 1 out of 1 test: 1 test passes.
 ```
 
-Left as it was: `foreman-args ENTRY --review ROLE` whose pick is an `api/`
-reviewer prints `--review-backend api`, which foreman refuses; an API run's
-reviews do not run on the API (`foreman.run_foreman`).
+`foreman-args ENTRY --review ROLE` whose pick is an `api/` reviewer
+printed `--review-backend api`, which foreman's `--review-backend` refuses
+(an API run's reviews do not run on the API, `foreman.run_foreman`); on
+main it printed `--review-backend opencode`, as wrong. It now refuses the
+pick by name (`model_chain_test.ModelChainTest.test_foreman_args_review_refuses_an_api_reviewer`,
+red on the code before it):
+
+```capture=docs/plan/notes/f1152-promo-credit/captures/part2-red-review-model_chain_test.txt
+AssertionError: Tuples differ: (0, '--backend opencode\n--model pa/mid\n-[54 chars]5\n') != (2, '')
+```
 
 ## Part 3: the credit paced from its last reading
 
@@ -191,11 +201,11 @@ How it behaves, for Main:
 
 Tests: `admission_test.CreditPaceTest` (both pool forms, through
 `admission.admit` and through `admission.main` `check`) and
-`admission_test.PaceTest.test_a_purchased_credit_is_not_paced`, whose
-comment now says why the credit is not paced by its window's line (its name's
-premise, a bought credit, is wrong, but the name is kept: `weakens_tool`
-counts a renamed case as a deleted one; its assertion is unchanged). Red, 11
-failures on main's code; green after:
+`admission_test.PaceTest.test_the_credit_is_not_paced_by_the_window_line`,
+named `test_a_purchased_credit_is_not_paced` before F1152, whose premise, a
+bought credit, was wrong; its assertion is unchanged, and the rename's
+commit carries a `Weakens:` trailer, since `weakens_tool` counts a renamed
+case as a deleted one. Red, 11 failures on main's code; green after:
 
 ```capture=docs/plan/notes/f1152-promo-credit/captures/part3-red-admission_test.txt
 Ran 196 tests in 3.218s

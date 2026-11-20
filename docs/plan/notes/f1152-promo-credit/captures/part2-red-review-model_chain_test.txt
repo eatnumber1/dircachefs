@@ -1,0 +1,77 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:api_route_test //tools/agents:model_chain_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+exit: 3
+date: 2026-11-20T06:40:25-08:00
+---
+Starting local Bazel server (9.2.0) and connecting to it...
+INFO: Invocation ID: e85fd00d-5c62-4128-98ed-eaa641f43699
+Computing main repo mapping: 
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+Loading: 
+Loading: 0 packages loaded
+Loading: 0 packages loaded
+    currently loading: tools/agents
+Analyzing: 2 targets (1 packages loaded)
+Analyzing: 2 targets (5 packages loaded)
+Analyzing: 2 targets (5 packages loaded, 6 targets configured)
+Analyzing: 2 targets (5 packages loaded, 6 targets configured)
+
+Analyzing: 2 targets (8 packages loaded, 10 targets configured)
+
+Analyzing: 2 targets (87 packages loaded, 16 targets configured)
+
+Analyzing: 2 targets (111 packages loaded, 544 targets configured)
+
+Analyzing: 2 targets (126 packages loaded, 1775 targets configured)
+
+Analyzing: 2 targets (136 packages loaded, 3432 targets configured)
+
+Analyzing: 2 targets (139 packages loaded, 5493 targets configured)
+[1 / 1] no actions running
+INFO: Analyzed 2 targets (139 packages loaded, 5493 targets configured).
+[8 / 10] checking cached actions
+[17 / 19] [Prepa] runfiles for //tools/agents:api_route_test
+[19 / 21] Testing //tools/agents:api_route_test; 0s disk-cache, linux-sandbox ... (2 actions running)
+[20 / 21] 1 / 2 tests; Testing //tools/agents:model_chain_test; 1s disk-cache, linux-sandbox
+FAIL: //tools/agents:model_chain_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/model_chain_test/test.log)
+INFO: From Testing //tools/agents:model_chain_test:
+==================== Test output for //tools/agents:model_chain_test:
+usage: model_chain_test.py [-h] [--chains CHAINS] [--state STATE]
+                           [--dashboard-state DASHBOARD_STATE]
+                           {pick,exhausted,clear,show,foreman-args,catalogue,from-error}
+                           ...
+model_chain_test.py: error: unrecognized arguments: --no-such-flag
+...............................................................................................................................F...............................................................................................................
+======================================================================
+FAIL: test_foreman_args_review_refuses_an_api_reviewer (__main__.ModelChainTest.test_foreman_args_review_refuses_an_api_reviewer)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1173, in test_foreman_args_review_refuses_an_api_reviewer
+    self.assertEqual((code, out), (2, ""))
+AssertionError: Tuples differ: (0, '--backend opencode\n--model pa/mid\n-[54 chars]5\n') != (2, '')
+
+First differing element 0:
+0
+2
+
++ (2, '')
+- (0,
+-  '--backend opencode\n'
+-  '--model pa/mid\n'
+-  '--review-backend api\n'
+-  '--review-model api/claude-opus-5-5\n')
+
+----------------------------------------------------------------------
+Ran 239 tests in 1.319s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 2 test targets...
+INFO: Elapsed time: 21.297s, Critical Path: 3.21s
+INFO: 5 processes: 16 action cache hit, 3 internal, 4 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 5 total actions
+//tools/agents:api_route_test                                            PASSED in 1.4s
+//tools/agents:model_chain_test                                          FAILED in 2.2s
+  /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/model_chain_test/test.log
+
+Executed 2 out of 2 tests: 1 test passes and 1 fails locally.
