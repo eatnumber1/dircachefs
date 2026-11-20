@@ -617,13 +617,15 @@ def credit_anchor(rows):
 def credit_line(pool, anchor, resets, now):
     """The percent the credit may stand at now: from the `anchor` reading
     to the pool's target at its expiry `resets`, by the share of that time
-    gone (formal/admission_grant_pace.tla, RebasedLine)."""
+    gone (formal/admission_grant_pace.tla, RebasedLine). The anchor is
+    never after `now`: credit_pace_refusal, its one caller, takes it from
+    the readings at or before `now`."""
     target = pool.get("target", DEFAULT_TARGET)
     start = parse_time(anchor["when"])
     span = (parse_time(resets) - start).total_seconds()
     if span <= 0:
         return target
-    gone = min(max((now - start).total_seconds() / span, 0.0), 1.0)
+    gone = min((now - start).total_seconds() / span, 1.0)
     return anchor["used_pct"] + (target - anchor["used_pct"]) * gone
 
 
