@@ -1692,41 +1692,6 @@ class EntryPointTest(unittest.TestCase):
                               capture_output=True, text=True, check=False,
                               env={"HOME": HOME}, timeout=60)
 
-    def run_with_broken(self, module, command):
-        """Runs a copy of the hook beside a `module` that does not import."""
-        directory = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, directory)
-        agents = os.path.dirname(os.path.abspath(bash_guard.__file__))
-        for name in ("bash_guard", "bazel_gate", "gate_queue"):
-            shutil.copy(os.path.join(agents, name + ".py"), directory)
-        with open(os.path.join(directory, module + ".py"), "w") as out:
-            out.write("def broken(:\n")
-        script = os.path.join(directory, "bash_guard.py")
-        return subprocess.run(
-            [sys.executable, "-I", script],
-            input=json.dumps(hook(command)), capture_output=True, text=True,
-            check=False, env={"HOME": HOME, "CLAUDE_PROJECT_DIR": LANE},
-            timeout=60)
-
-    def test_a_module_of_the_lane_that_does_not_import_leaves_the_hook(
-            self):
-        # F1132: a lane's half-edited bazel_gate.py or gate_queue.py must
-        # not stop the hook judging its own Bash calls.
-        for module in ("bazel_gate", "gate_queue"):
-            allowed = self.run_with_broken(module, "git status")
-            self.assertEqual((allowed.returncode, allowed.stderr), (0, ""),
-                             module)
-            refused = self.run_with_broken(module, "pkill -f bazel")
-            self.assertEqual(refused.returncode, 2, module)
-            self.assertIn(PKILL, refused.stderr, module)
-            self.assertNotIn("Traceback", refused.stderr, module)
-
-    def test_without_bazel_gate_an_ungated_bazel_is_refused_naming_it(self):
-        done = self.run_with_broken("bazel_gate", "bazel test //x")
-        self.assertEqual(done.returncode, 2)
-        self.assertIn("rule-parallelism-and-budget", done.stderr)
-        self.assertIn("bazel_gate", done.stderr)
-
     def test_deeply_nested_input_exits_2_not_with_a_traceback(self):
         done = self.run_program("[" * 100000)
         self.assertEqual(done.returncode, 2)

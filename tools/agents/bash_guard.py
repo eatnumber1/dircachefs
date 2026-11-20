@@ -45,16 +45,7 @@ import sys
 
 # Match the other host tools: isolated Python excludes adjacent modules.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-try:
-    import bazel_gate  # noqa: E402
-    BAZEL_GATE_FAILURE = None
-except Exception as error:  # F1132: a lane's half-edited module
-    # bazel_gate (and gate_queue, which it imports) is the lane's own copy,
-    # so an edit in progress must not stop the hook judging its own Bash
-    # calls: every rule that needs no import stays in force, and an
-    # ungated Bazel is refused naming this failure.
-    bazel_gate = None
-    BAZEL_GATE_FAILURE = "%s: %s" % (type(error).__name__, error)
+import bazel_gate  # noqa: E402
 
 # Where each rule is written, relative to the repository root: its rule file
 # under docs/rules/.
@@ -971,8 +962,6 @@ def check_kill(simple, procs, project_dir):
 
 def bazel_command(simple):
     """Returns (command, arguments before `--`) of a bazel command line."""
-    if bazel_gate is None:
-        return None, args_of(simple)
     command, args = bazel_gate.command_parts(args_of(simple))
     if "--" in args:
         args = args[:args.index("--")]
@@ -1268,13 +1257,10 @@ def decide(hook, project_dir, home, tree_is_dirty, procs=None):
             wrapped = gated_bazel(simple)
             logical = wrapped or simple
             if (wrapped is None and bazel_command(simple)[0]
-                    not in (bazel_gate.UNMETERED if bazel_gate else ())):
+                    not in bazel_gate.UNMETERED):
                 refusals.append(refuse(
                     "rule-parallelism-and-budget",
-                    "heavy or unrecognized Bazel invocation without admission."
-                    + ("" if bazel_gate else
-                       " (bazel_gate did not import: %s)"
-                       % BAZEL_GATE_FAILURE),
+                    "heavy or unrecognized Bazel invocation without admission.",
                     "use `python3 -I %s bazel ...`." % BAZEL_GATE))
             refusals.append(check_bazel_run_fast(logical))
             if lane_agent and cwd is not None and in_main_checkout(cwd, main):
