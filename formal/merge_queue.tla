@@ -99,10 +99,11 @@ VARIABLES
     batchLand,  \* ghost witness: a batch of two or more landed
     retestLand, \* ghost witness: a batch landed after a move dropped its test
     splitLand,  \* ghost witness: a batch landed after a split
-    dropped     \* ghost: the batches whose test a move of main dropped
+    dropped,    \* ghost: the batches whose test a move of main dropped
+    restarts    \* how often the runner was killed and started again
 
 vars == <<main, moves, st, queue, limit, cur, runs, passed, untested, stale,
-          batchLand, retestLand, splitLand, dropped>>
+          batchLand, retestLand, splitLand, dropped, restarts>>
 
 NoTest == [batch |-> <<>>, base |-> <<>>]
 Testing == cur # NoTest
@@ -133,6 +134,7 @@ TypeOK ==
     /\ untested \in BOOLEAN /\ stale \in BOOLEAN
     /\ batchLand \in BOOLEAN /\ retestLand \in BOOLEAN
     /\ splitLand \in BOOLEAN /\ \A d \in dropped : d \in Seq(Branches)
+    /\ restarts \in 0..1
 
 Init ==
     /\ main = <<>>
@@ -149,9 +151,10 @@ Init ==
     /\ retestLand = FALSE
     /\ splitLand = FALSE
     /\ dropped = {}
+    /\ restarts = 0
 
 Ghosts == <<passed, untested, stale, batchLand, retestLand, splitLand,
-            dropped>>
+            dropped, restarts>>
 
 \* A commit reaches main outside the queue.
 Move ==
@@ -198,7 +201,7 @@ Finish(r) ==
                    THEN passed \cup {[base |-> r.base, tree |-> Tree(r)]}
                    ELSE passed
     /\ UNCHANGED <<main, moves, st, queue, limit, cur, untested, stale,
-                   batchLand, retestLand, splitLand, dropped>>
+                   batchLand, retestLand, splitLand, dropped, restarts>>
 
 \* Main moved under the test in flight: its tree is no longer main's child.
 \* The queue stops waiting for the run (which goes on) and the batch is
@@ -211,7 +214,7 @@ Invalidate ==
     /\ Requeue
     /\ dropped' = dropped \cup {cur.batch}
     /\ UNCHANGED <<main, moves, queue, limit, runs, passed, untested, stale,
-                   batchLand, retestLand, splitLand>>
+                   batchLand, retestLand, splitLand, restarts>>
 
 \* The result is the current test's: the same batch on the same base. Bug
 \* "stalePass" compares the batch alone.
@@ -269,13 +272,14 @@ Apply(r) ==
          THEN /\ cur' = NoTest
               /\ stale' = (stale \/ r.base # main)
               /\ IF r.state = "pass" THEN Land(r) ELSE Reject(r)
-              /\ UNCHANGED <<moves, passed, dropped>>
+              /\ UNCHANGED <<moves, passed, dropped, restarts>>
          ELSE IF Matches(r)
          THEN /\ cur' = NoTest
               /\ Requeue
               /\ dropped' = dropped \cup {cur.batch}
               /\ UNCHANGED <<main, moves, queue, limit, passed, untested,
-                             stale, batchLand, retestLand, splitLand>>
+                             stale, batchLand, retestLand, splitLand,
+                             restarts>>
          ELSE /\ UNCHANGED <<main, moves, st, queue, limit, cur>>
               /\ UNCHANGED Ghosts
 
@@ -284,13 +288,17 @@ Apply(r) ==
 \* restarted runner may test the same batch on the same main, whose run is
 \* then the old one: the same tree, so the same result, and a set holds one
 \* record for two identical runs (Matches takes the old result for the new
-\* test, which is safe because batch and base are the same).
+\* test, which is safe because batch and base are the same). One restart
+\* is the scope, as one move is: an unbounded loop of restarts is a runner
+\* that never gets to finish a test.
 Restart ==
     /\ Testing
+    /\ restarts < 1
+    /\ restarts' = restarts + 1
     /\ cur' = NoTest
     /\ Requeue
-    /\ UNCHANGED <<main, moves, queue, limit, runs>>
-    /\ UNCHANGED Ghosts
+    /\ UNCHANGED <<main, moves, queue, limit, runs, passed, untested, stale,
+                   batchLand, retestLand, splitLand, dropped>>
 
 Next ==
     \/ Move
