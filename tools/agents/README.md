@@ -3082,7 +3082,14 @@ with no command string (a Monitor WebSocket watch, which has `ws` instead of
 `command`, runs no shell and is allowed), or an exception of its own, is
 refused with a message naming the cause (F813): the harness's contract
 changed or the guard broke, and an allow would leave every rule off
-silently. What the program cannot report itself (an import failure,
+silently. A failed import of `bazel_gate` or of a module it imports
+(`gate_queue`, `premerge`; an exception or a `SystemExit` at import, as a
+dirty main checkout can cause since the hook runs its copy) is caught: every
+rule that needs no import stays in force, an unwrapped Bazel command is
+refused naming the failure (the stand-in has no free command, so
+`bazel shutdown` too), and a wrapped one is judged by the other rules only,
+since `bazel_gate.py` cannot start when its imports fail (F1132). What the
+program cannot report itself (a failed import of `bash_guard.py` itself,
 `python3` not starting, the timeout) is blocked by `"onFailure": "block"` in
 the hook entry (Claude Code 2.1.295 and later, as for `agent_guard`; the
 hooks reference, "Block the action when a hook fails"). Polling loops and

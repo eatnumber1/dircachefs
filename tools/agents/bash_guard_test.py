@@ -1749,10 +1749,12 @@ class EntryPointTest(unittest.TestCase):
         done = self.run_with_broken(None, "bazel version")
         self.assertEqual((done.returncode, done.stderr), (0, ""))
 
-    def test_a_module_of_the_lane_that_does_not_import_leaves_the_hook(
+    def test_a_module_the_hook_imports_that_does_not_import_leaves_it(
             self):
-        # F1132: a lane's half-edited module bazel_gate imports must not
-        # stop the hook judging its own Bash calls.
+        # F1132: the hook runs the main checkout's copy, so a dirty or
+        # half-edited bazel_gate, gate_queue or premerge there must not
+        # make every Bash call in every lane refuse: the rules that need no
+        # import stay in force.
         for module in ("bazel_gate", "gate_queue", "premerge"):
             allowed = self.run_with_broken(module, "git status")
             self.assertEqual((allowed.returncode, allowed.stderr), (0, ""),
@@ -1773,6 +1775,10 @@ class EntryPointTest(unittest.TestCase):
         self.assertEqual(done.returncode, 2)
         self.assertIn(RUN_FAST, done.stderr)
         self.assertNotIn("rule-parallelism-and-budget", done.stderr)
+
+    def test_under_the_stand_in_no_bazel_command_is_free(self):
+        # The stand-in has no UNMETERED set, so even `bazel shutdown`, which
+        # the real gate lets through unwrapped, is refused.
         done = self.run_with_broken("bazel_gate", "bazel shutdown")
         self.assertEqual(done.returncode, 2)
         self.assertIn("rule-parallelism-and-budget", done.stderr)

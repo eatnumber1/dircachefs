@@ -49,12 +49,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 try:
     import bazel_gate  # noqa: E402
     BAZEL_GATE_FAILURE = None
-except (Exception, SystemExit) as error:  # F1132: a half-edited module
-    # bazel_gate or a module it imports (gate_queue, premerge) is the
-    # lane's own copy, so an edit in progress must not stop the hook
-    # judging its own Bash calls: every rule that needs no import stays in
-    # force, and a Bazel command with no admission is refused naming this
-    # failure. The stand-in knows no startup syntax and no free command.
+except (Exception, SystemExit) as error:  # F1132: a broken module
+    # The hook runs the main checkout's copy, so a dirty or half-edited
+    # main checkout whose bazel_gate or a module it imports (gate_queue,
+    # premerge) does not import would make the hook fail, and with
+    # onFailure block every Bash call in every lane is refused. Every rule
+    # that needs no import stays in force instead, and a Bazel command
+    # with no admission is refused naming this failure. The stand-in knows
+    # no startup syntax and no free command.
     bazel_gate = types.SimpleNamespace(
         UNMETERED=(), command_parts=lambda argv: (None, list(argv)))
     BAZEL_GATE_FAILURE = "%s: %s" % (type(error).__name__, error)
@@ -1003,10 +1005,10 @@ def check_bazel_run_fast(simple):
     if command is None:
         # None means ambiguous startup syntax or no bazel_gate: decide
         # refuses an unwrapped call for either; a wrapped call reaches
-        # bazel_gate.py, which denies the first and cannot start without the
-        # second. For the no-bazel-run-fast rule's diagnostic only, flag a
-        # possible run before `--` rather than guessing startup arities or
-        # granting admission.
+        # bazel_gate.py, which denies ambiguous syntax and cannot start when
+        # its imports fail. For the no-bazel-run-fast rule's diagnostic
+        # only, flag a possible run before `--` rather than guessing startup
+        # arities or granting admission.
         words = args_of(simple)
         if "--" in words:
             words = words[:words.index("--")]
