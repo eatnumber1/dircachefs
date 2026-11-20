@@ -190,8 +190,7 @@ A review that decides whether a change lands comes from an entry of its
 role's chain in `tools/agents/config/model_chains.toml`, not one marked
 non-deciding, and the model meets that chain's family term (Main,
 2026-11-20, row F1178, applying
-[chain non deciding](/docs/rules/orchestrator/chain-non-deciding.md),
-which russ accepted):
+[chain non deciding](/docs/rules/orchestrator/chain-non-deciding.md)):
 
 - **Correctness** (`dcfs-reviewer`): whether the model must be of another
   family than the author is Knuth's call on measured data, and is
