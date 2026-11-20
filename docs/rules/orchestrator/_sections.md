@@ -105,6 +105,10 @@ frontier models caught the most real findings in reviews, small and
 "flash" models often answered "merge" with no findings, and effort moved
 scores about as much as tier did.
 
+#### The deciding reviewer
+
+<!-- rules: deciding-reviewer -->
+
 #### A second reviewer
 
 <!-- rules: second-reviewer -->
