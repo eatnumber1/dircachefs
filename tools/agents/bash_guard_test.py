@@ -1790,7 +1790,8 @@ class EntryPointTest(unittest.TestCase):
                 "gate_queue", command, "import sys\nsys.exit(0)\n")
             self.assertEqual(done.returncode, code, command)
 
-    # F1132: with no bazel_gate.py at all the refusal names the module.
+    # F1132: when bazel_gate, gate_queue or premerge fails to import, the
+    # refusal names the module.
     def test_without_bazel_gate_an_ungated_bazel_is_refused_naming_it(self):
         for module in ("bazel_gate", "gate_queue", "premerge"):
             done = self.run_with_broken(module, "bazel test //x")
