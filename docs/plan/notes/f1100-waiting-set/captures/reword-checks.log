@@ -1,0 +1,9 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools:repo_shape_test //tools:style_checks_test //formal:dcfs_modules_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: dd6ee4d7125e52c98c1383763227e3b53c7f3404
+exit: 0
+date: 2026-11-20T10:58:32-08:00
+---
+
+Executed 1 out of 3 tests: 3 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
