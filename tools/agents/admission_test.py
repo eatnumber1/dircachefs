@@ -1959,6 +1959,33 @@ class OutageMainTest(unittest.TestCase):
         os.makedirs(tools)
         self.assertIsNone(outage_of("F1500", tools))
 
+    def test_tools_in_a_plain_directory_below_a_repository_read_none(self):
+        # The enclosing repository (here root/main, with F1500 open on its
+        # branch main) is not the tools' main: git must not search above
+        # the checkout the tools belong to (a plain directory such as
+        # Bazel's runfiles, below a repository such as a home directory
+        # of dotfiles).
+        tools = os.path.join(self.main, "plain", "tools", "agents")
+        os.makedirs(tools)
+        self.assertIsNone(outage_of("F1500", tools))
+        self.assertIsNone(admission.row_line("F1500", tools))
+
+    def test_the_callers_git_environment_does_not_pick_the_repository(self):
+        other, _ = main_repo(os.path.join(self.root, "other"),
+                             (("F1500", "done: abc"),))
+        with mock.patch.dict(os.environ, {
+                "GIT_DIR": os.path.join(other, ".git"),
+                "GIT_WORK_TREE": other,
+                "GIT_INDEX_FILE": os.path.join(other, ".git", "index")}):
+            self.assertEqual(outage_of("F1500", self.tools), "F1500")
+
+    def test_a_tag_named_main_does_not_win_over_the_branch(self):
+        git(self.main, "tag", "main")
+        git(self.main, "rm", "-q", os.path.join(
+            "docs", "plan", "followups", "F1500.tsv"))
+        git(self.main, "commit", "-q", "-m", "row gone")
+        self.assertIsNone(outage_of("F1500", self.tools))
+
     def test_a_failing_git_is_no_exemption(self):
         with open(os.path.join(self.main, ".git", "HEAD"), "w",
                   encoding="utf-8") as f:
