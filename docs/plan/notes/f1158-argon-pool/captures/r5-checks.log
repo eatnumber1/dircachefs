@@ -1,0 +1,59 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --test_summary=short //tools/agents:dashboard_lanes_test //tools/agents:dashboard_test //tools:repo_shape_test //tools:style_checks_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-176
+code: 095c83828
+exit: 0
+date: 2026-11-20T19:55:53Z
+---
+INFO: Invocation ID: 15a1c61d-a7a2-4568-a649-b48638152cdd
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 4 targets (4 packages loaded, 6 targets configured)
+Analyzing: 4 targets (4 packages loaded, 6 targets configured)
+
+Analyzing: 4 targets (16 packages loaded, 16 targets configured)
+
+Analyzing: 4 targets (93 packages loaded, 95 targets configured)
+
+Analyzing: 4 targets (112 packages loaded, 1456 targets configured)
+
+Analyzing: 4 targets (145 packages loaded, 2171 targets configured)
+
+Analyzing: 4 targets (188 packages loaded, 3186 targets configured)
+
+Analyzing: 4 targets (233 packages loaded, 5241 targets configured)
+
+Analyzing: 4 targets (292 packages loaded, 6145 targets configured)
+
+Analyzing: 4 targets (424 packages loaded, 7294 targets configured)
+
+Analyzing: 4 targets (456 packages loaded, 7579 targets configured)
+[5 / 18] checking cached actions
+Analyzing: 4 targets (457 packages loaded, 7788 targets configured)
+[17 / 19] checking cached actions
+Analyzing: 4 targets (461 packages loaded, 8044 targets configured, 147 aspect applications)
+[17 / 19] checking cached actions
+Analyzing: 4 targets (461 packages loaded, 8079 targets configured, 264 aspect applications)
+[27 / 30] [Prepa] runfiles for //tools/agents:dashboard_test
+Analyzing: 4 targets (461 packages loaded, 8079 targets configured, 264 aspect applications)
+[28 / 31] Testing //tools:repo_shape_test; 0s linux-sandbox ... (2 actions running)
+INFO: Analyzed 4 targets (461 packages loaded, 8083 targets configured, 301 aspect applications).
+[28 / 31] Testing //tools:repo_shape_test; 1s linux-sandbox ... (2 actions running)
+[28 / 31] Testing //tools:repo_shape_test; 8s linux-sandbox ... (2 actions running)
+[29 / 31] 1 / 4 tests; Testing //tools:repo_shape_test; 9s linux-sandbox ... (2 actions running)
+[29 / 31] 1 / 4 tests; Testing //tools:repo_shape_test; 11s linux-sandbox ... (2 actions running)
+[34 / 44] 2 / 4 tests; Testing //tools:repo_shape_test; 13s linux-sandbox
+[494 / 1,967] 2 / 4 tests; Testing //tools:repo_shape_test; 23s linux-sandbox ... (2 actions, 1 running)
+[500 / 1,968] 3 / 4 tests; checking cached actions
+[1,968 / 1,969] 4 / 4 tests; checking cached actions
+INFO: Found 4 test targets...
+INFO: Elapsed time: 47.797s, Critical Path: 24.37s
+INFO: 7 processes: 1962 action cache hit, 1 disk cache hit, 3 internal, 6 linux-sandbox.
+INFO: Build completed successfully, 7 total actions
+//tools:style_checks_test                                       (cached) PASSED in 11.8s
+//tools:repo_shape_test                                                  PASSED in 24.0s
+//tools/agents:dashboard_lanes_test                                      PASSED in 7.9s
+//tools/agents:dashboard_test                                            PASSED in 3.3s
+
+Executed 3 out of 4 tests: 4 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
