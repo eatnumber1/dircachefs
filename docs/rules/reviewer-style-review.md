@@ -600,6 +600,7 @@ the guide. A rule a check enforces is in
 - [Markdown style](/docs/rules/style/markdown-style.md)
 - [Commit subject](/docs/rules/style/commit-subject.md)
 - [Commit body](/docs/rules/style/commit-body.md)
+- [No review-round narration](/docs/rules/style/no-round-narration.md)
 
 ## 8. No test-only things in production code
 

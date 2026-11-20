@@ -184,6 +184,10 @@ the whole guide on one page.
   ends with the Co-Authored-By trailer of the model that wrote the commit (russ,
   2026-10-18). [style 7](/docs/rules/style/commit-subject.md),
   [style 7](/docs/rules/style/commit-body.md)
+- Commit bodies, plan notes, rows and rule files do not narrate review rounds;
+  their history lives in the review records (russ, 2026-11-20: "Neither"; Main's
+  statement of the ruling and its scope, row F1161).
+  [style 7](/docs/rules/style/no-round-narration.md)
 - No test-only things in production code (russ, 2026-10-09), and no test peers.
   [style 8](/docs/rules/style/no-test-only-things.md),
   [style 8](/docs/rules/style/no-test-peers.md)
