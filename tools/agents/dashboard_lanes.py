@@ -1237,7 +1237,9 @@ def quota(env):
     console_out = read_console_balance(env, runner)
 
     existing = load_json(env.path("quota.json"), [])
-    by_pool = {r["pool"]: r for r in existing if "pool" in r}
+    # A row that is not an object is no reading: dropped, not kept.
+    by_pool = {r["pool"]: r for r in existing
+               if isinstance(r, dict) and "pool" in r}
     kept_week = by_pool.get("Claude week")
     if kept_week is not None and "read_at" not in kept_week:
         # Written before rows said when they were read: the file's time

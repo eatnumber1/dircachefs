@@ -59,8 +59,10 @@ QUESTION_COLUMNS = ["id", "date", "kind", "text", "provisional", "status"]
 QUESTION_KINDS = {"question", "approval", "review", "denial"}
 
 POOL_KINDS = {"weekly", "monthly", "session", "daily", "credit"}
+# The meters whose pools are judged by a row of quota.json, named by the
+# pool's `reading`; cloudflare is cloudflare_meter.py's Workers AI day.
 USAGE_METERS = {"claude_usage", "agy", "minimax", "ollama", "codex",
-                "console_balance"}
+                "console_balance", "cloudflare"}
 # The meters of a `credit` pool: OpenCode's per-model cost against a ceiling,
 # and a provider's own prepaid balance (DeepSeek).
 CREDIT_METERS = {"opencode_cost", "deepseek_balance"}
@@ -346,6 +348,10 @@ def load_pools(path, home=None):
         if pool["meter"] in USAGE_METERS and not pool.get("reading"):
             raise ValueError("pool %r: %s needs `reading`, the panel row"
                              % (name, pool["meter"]))
+        if "no_reading" in pool and (not isinstance(pool["no_reading"], str)
+                                     or not pool["no_reading"]):
+            raise ValueError("pool %r: no_reading must be the reason in "
+                             "words, a non-empty string" % name)
         if pool["meter"] == "availability_mark" and not pool.get("mark"):
             raise ValueError("pool %r: availability_mark needs `mark`" % name)
         if (pool["meter"] == "opencode_go"
@@ -478,7 +484,11 @@ def judge_pool(pool, reading, history, mark, now):
         judge_balance(out, reading, mark if marked else None)
     elif pool["kind"] == "credit":
         judge_credit(out, pool, reading, mark if marked else None, now)
-    elif pool["kind"] == "daily":
+    elif pool["kind"] == "daily" and pool["meter"] not in USAGE_METERS:
+        # A daily pool no meter reads (a free tier's availability_mark) is
+        # judged by its mark; a metered one (Workers AI) as any other: paused
+        # while marked, else by its window, or "no reading" when nothing
+        # read it.
         judge_daily(out, mark if marked else None, now)
     elif marked:
         out.update(status="paused", note="%s, until %s"
@@ -658,6 +668,9 @@ def meter_candidates(env, state):
         # rewritten with the file (F1057).
         undated = []
         for row in lanes.load_json(quota, []):
+            # A row that is not an object is no reading.
+            if not isinstance(row, dict):
+                continue
             try:
                 found.append((base.parse_time(row["read_at"]), "quota.json",
                               [row]))
@@ -1021,8 +1034,57 @@ def openrouter_line(state):
                 section['mix_jobs'], section['read_at']))
 
 
+def pool_reading(pool):
+    """The quota.json row `pool` is judged by: its `reading` for a usage
+    meter, its window's line for the OpenCode Go meter (parse_go_usage names
+    it by opencode_go.WINDOW_LABELS), or None for a pool its own meter reads
+    (a credit) or no meter reads (availability marks)."""
+    if pool["meter"] in USAGE_METERS:
+        return pool.get("reading")
+    if pool["meter"] == "opencode_go":
+        return "OpenCode Go %s" % opencode_go.WINDOW_LABELS[pool["window"]]
+    return None
+
+
+def quota_gaps(pools, readings):
+    """The gaps between pools and readings (`readings`, the reading names
+    quota.json writes): each reading no pool is judged by; each pool judged
+    by a quota.json row (a usage meter's) that is not among them, and each
+    pool no meter reads, unless its `no_reading` says why. A credit is read
+    by its own meter, and an OpenCode Go window from the console."""
+    gaps = []
+    judged = set()
+    for pool in pools:
+        name = pool_reading(pool)
+        judged.add(name)
+        if pool.get("no_reading"):
+            continue
+        if pool["meter"] in USAGE_METERS and name not in readings:
+            gaps.append("the pool %r is judged by the reading %r, which no "
+                        "meter writes" % (pool["name"], name))
+        elif name is None and pool["meter"] not in CREDIT_METERS:
+            gaps.append("the pool %r has no meter reading and no no_reading "
+                        "to say why" % pool["name"])
+    gaps.extend("the reading %r has no [[pool]]" % name
+                for name in readings if name not in judged)
+    return gaps
+
+
 def collect_pools(env, state):
     config = load_pools(env.pools_path, env_home(env))
+    # The local pools file is machine-local, so it is checked where it is
+    # read: each refresh says how it and the rows the meters last wrote
+    # differ. Before the first quota run there are no rows, and every
+    # metered pool already shows no reading.
+    quota = env.path("quota.json")
+    if os.path.isfile(quota):
+        # A row that is not an object, or names no pool, names no reading,
+        # so no pool is judged by it.
+        written = [row["pool"] for row in lanes.load_json(quota, [])
+                   if isinstance(row, dict)
+                   and isinstance(row.get("pool"), str)]
+        for gap in quota_gaps(config["pools"], written):
+            add_error(state, "pools", gap)
     now = now_of(env)
     marks = {}
     marks_read = None

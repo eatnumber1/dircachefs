@@ -3148,8 +3148,20 @@ liveness, merged and CI.
   day (`pools_history.json`), else its mean over the window. A weekly reading
   lower than an earlier one in its window is refused as a misread meter and
   the last good one stands. `session` pools (five-hour windows) are
-  `available` or `exhausted`; `daily` pools are `spent` while their mark in
-  `~/.cache/dcfs/model_availability.json` stands, else `unused`.
+  `available` or `exhausted`; a `daily` pool no meter reads (a free tier) is
+  `spent` while its mark in `~/.cache/dcfs/model_availability.json` stands,
+  else `unused`, and one a meter reads (`meter = "cloudflare"`, the Workers
+  AI day of `cloudflare_meter.py`) is judged by its window, as a weekly one
+  is, over one day, or shows `no reading` when nothing read it.
+  `quota_gaps` names three gaps: a `quota.json` row no pool is judged by, a
+  pool of a usage meter whose row is not among the rows it is given, and a
+  pool no meter reads (not a credit or an OpenCode Go window, which their own
+  meters read); a pool with a `no_reading`, the reason in words, is not
+  named. `//tools/agents:dashboard_test` runs it on the tracked config against
+  every row a meter can write (`dashboard_lanes.POOL_ORDER`). Each refresh
+  runs it on the pools file in use against the rows `quota.json` holds, once
+  the file exists, one `pools:` error for each gap: a meter that has stopped
+  writing a pool's row is named there, and only there.
   A pool with `meter = "opencode_go"` and `window = "fiveHour"`, `"week"` or
   `"month"` shows one window of the OpenCode Go plan, read from the console at
   each refresh (see `opencode_go`, below); the example config has the three.

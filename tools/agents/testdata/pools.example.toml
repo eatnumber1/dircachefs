@@ -106,6 +106,8 @@ plan_usd = 0
 meter = "agy"
 reading = "Gemini 4 Argon week"
 target = 95
+# no_reading: why no meter reads the pool (dashboard.quota_gaps).
+no_reading = "agy's /usage lists no Argon week"
 
 [[pool]]
 name = "OpenCode free tier"
@@ -114,6 +116,7 @@ plan = "Example plan"
 plan_usd = 0
 meter = "availability_mark"
 mark = "opencode"
+no_reading = "OpenCode names no usage reading for the free models"
 
 # OpenCode Go's three windows, each from the console's meter (tools/agents
 # README.md, "opencode_go"). The windows are read, so the caps of a capped

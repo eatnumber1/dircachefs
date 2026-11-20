@@ -36,6 +36,11 @@
 #            the length of the window (weekly 7, monthly 30) and, for a
 #            capped plan, the most it lets you spend in 5 hours and in a
 #            week, as a percent of the whole window's allowance.
+#   no_reading
+#            why no meter reads the pool, where none does (an
+#            availability mark, or a window its meter no longer reports),
+#            in words (tools/agents/README.md, "dashboard", the Pools item,
+#            says which pools need one).
 
 lane_roots = ["~/Sources/dircachefs/lanes"]
 
@@ -56,6 +61,9 @@ plan_usd = 0
 kind = "session"
 meter = "claude_usage"
 reading = "Claude session"
+no_reading = """\
+  Claude Code has reported no five-hour window since 2026-11-01, so \
+  quota.json has no Claude session row"""
 
 # The Anthropic API promotional credit (api/MODEL routes, spent through the
 # local forwarder): the Console's balance, read by console_balance.py. The
@@ -132,6 +140,9 @@ kind = "weekly"
 meter = "agy"
 reading = "Gemini 4 Argon week"
 target = 95
+no_reading = """\
+  agy bills Argon in Gemini Models since 2026-11-05 and its /usage lists \
+  no Argon week"""
 
 [[pool]]
 name = "OpenCode free tier"
@@ -140,6 +151,43 @@ plan_usd = 0
 kind = "daily"
 meter = "availability_mark"
 mark = "opencode"
+no_reading = """\
+  OpenCode's Zen docs name no usage reading for the free models \
+  (opencode.ai/docs/zen/, "Free models"); foreman marks the provider when a \
+  job meets the cap (model_availability.json)"""
+
+# ChatGPT Plus's two windows, read by codex_meter.py through
+# `dashboard_lanes.py quota` (tools/agents/README.md, "ChatGPT Plus guard").
+[[pool]]
+name = "ChatGPT Plus five-hour"
+plan = "set in ~/.config/dcfs/pools.toml"
+plan_usd = 0
+kind = "session"
+meter = "codex"
+reading = "ChatGPT Plus five-hour"
+
+[[pool]]
+name = "ChatGPT Plus week"
+plan = "set in ~/.config/dcfs/pools.toml"
+plan_usd = 0
+kind = "weekly"
+meter = "codex"
+reading = "ChatGPT Plus week"
+target = 95
+
+# Cloudflare Workers AI: 10,000 neurons a day free, reset at 00:00 UTC
+# (developers.cloudflare.com/workers-ai/platform/pricing/), read by
+# cloudflare_meter.py through `dashboard_lanes.py quota`. foreman refuses a
+# Workers AI job at 95% of the day (foreman.CLOUDFLARE_CEILING_PCT), and
+# dashboard_test keeps the target equal to it.
+[[pool]]
+name = "Cloudflare Workers AI daily"
+plan = "set in ~/.config/dcfs/pools.toml"
+plan_usd = 0
+kind = "daily"
+meter = "cloudflare"
+reading = "Cloudflare Workers AI daily"
+target = 95
 
 # OpenCode Go's three windows, each from the console's meter (tools/agents
 # README.md, "opencode_go"). The windows are read, so the caps of a capped

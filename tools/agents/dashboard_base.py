@@ -21,8 +21,10 @@ import review_findings  # noqa: E402
 
 UTC = datetime.timezone.utc
 
-# The days of a weekly and a monthly pool's window.
-DEFAULT_WINDOW_DAYS = {"weekly": 7, "monthly": 30}
+# The days of a weekly, a monthly and a daily pool's window. A daily pool's
+# day is Cloudflare's UTC day (tools/agents/config/pools.toml, the Workers AI
+# pool's citation).
+DEFAULT_WINDOW_DAYS = {"weekly": 7, "monthly": 30, "daily": 1}
 # The most steps a range such as "25.72 to 25.74" is taken to name: a chosen
 # limit with no outside source.
 MAX_RANGE = 50
