@@ -1875,50 +1875,64 @@ def git(repo, *args):
                    capture_output=True, text=True)
 
 
+def main_repo(root, rows, layout=("lanes", "lane-1")):
+    """A git repo <root>/main with `rows` (id, status) committed on its
+    branch main, and the tools directory of a checkout at `layout` in it
+    (empty: main itself); returns (main, tools)."""
+    main = os.path.join(root, "main")
+    tools = os.path.join(main, *layout, "tools", "agents")
+    os.makedirs(tools)
+    directory = os.path.join(main, "docs", "plan", "followups")
+    os.makedirs(directory)
+    git(main, "init", "-q", "-b", "main")
+    git(main, "config", "user.email", "t@example.com")
+    git(main, "config", "user.name", "T")
+    git(main, "config", "commit.gpgsign", "false")
+    for row, status in rows:
+        with open(os.path.join(directory, row + ".tsv"), "w",
+                  encoding="utf-8") as f:
+            f.write("\t".join([row, "2026-11-19", "Erlang", "-",
+                               "an outage", status]) + "\n")
+    git(main, "add", "docs")
+    git(main, "commit", "-q", "-m", "rows")
+    return main, tools
+
+
+def outage_of(row, tools):
+    claim = {"owner": "outage:" + row, "priority": 1, "outage": row}
+    return admission.outage_row({"work_claims": [claim]}, NOW, tools)
+
+
 class OutageMainTest(unittest.TestCase):
     """F1107/F1109 (Main, 2026-11-19): admission reads an outage's row from
     main's tip, not from the checkout whose admission.py runs, so a job
     launched with a lane's older tools still honours an outage opened on
-    main since: <main>/lanes/lane-1/tools/agents/admission.py asks
-    `git -C <main> show main:docs/plan/followups/ROW.tsv`."""
+    main since: `git -C <main> show main:docs/plan/followups/ROW.tsv`, <main>
+    being the checkout above lanes/ for a lane's tools and the checkout
+    itself for main's own (the production path: the drainer runs
+    <main>/tools/agents/admission.py)."""
+
+    ROWS = (("F1500", "open"), ("F1501", "done: abc"))
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.main = os.path.join(tmp.name, "main")
-        agents = os.path.join(self.main, "lanes", "lane-1", "tools", "agents")
-        os.makedirs(agents)
-        rows = os.path.join(self.main, "docs", "plan", "followups")
-        os.makedirs(rows)
-        git(self.main, "init", "-q", "-b", "main")
-        git(self.main, "config", "user.email", "t@example.com")
-        git(self.main, "config", "user.name", "T")
-        git(self.main, "config", "commit.gpgsign", "false")
-        for row, status in (("F1500", "open"), ("F1501", "done: abc")):
-            with open(os.path.join(rows, row + ".tsv"), "w",
-                      encoding="utf-8") as f:
-                f.write("\t".join([row, "2026-11-19", "Erlang", "-",
-                                   "an outage", status]) + "\n")
-        git(self.main, "add", "docs")
-        git(self.main, "commit", "-q", "-m", "rows")
-        self.at = os.path.join(agents, "admission.py")
-        for patcher in (mock.patch.object(admission, "__file__", self.at),
-                        mock.patch.object(admission, "FOLLOWUPS", None)):
-            patcher.start()
-            self.addCleanup(patcher.stop)
-
-    def outage(self, row):
-        claim = {"owner": "outage:" + row, "priority": 1, "outage": row}
-        return admission.outage_row({"work_claims": [claim]}, NOW)
+        self.root = tmp.name
+        self.main, self.tools = main_repo(self.root, self.ROWS)
 
     def test_a_row_only_main_has_is_honoured_from_a_lane_without_it(self):
         self.assertFalse(os.path.exists(os.path.join(
             self.main, "lanes", "lane-1", "docs")))
-        self.assertEqual(self.outage("F1500"), "F1500")
+        self.assertEqual(outage_of("F1500", self.tools), "F1500")
+
+    def test_the_tools_of_main_itself_read_main(self):
+        _, tools = main_repo(os.path.join(self.root, "again"), self.ROWS, ())
+        self.assertEqual(outage_of("F1500", tools), "F1500")
+        self.assertIsNone(outage_of("F1501", tools))
 
     def test_a_closed_or_missing_row_on_main_exempts_nothing(self):
-        self.assertIsNone(self.outage("F1501"))
-        self.assertIsNone(self.outage("F1502"))
+        self.assertIsNone(outage_of("F1501", self.tools))
+        self.assertIsNone(outage_of("F1502", self.tools))
 
     def test_the_lanes_own_file_is_no_fallback(self):
         lane_rows = os.path.join(self.main, "lanes", "lane-1", "docs", "plan",
@@ -1927,13 +1941,31 @@ class OutageMainTest(unittest.TestCase):
         with open(os.path.join(lane_rows, "F1502.tsv"), "w",
                   encoding="utf-8") as f:
             f.write("\t".join(["F1502", "d", "o", "-", "w", "open"]) + "\n")
-        self.assertIsNone(self.outage("F1502"))
+        self.assertIsNone(outage_of("F1502", self.tools))
 
-    def test_no_main_checkout_above_the_tools_is_no_exemption(self):
-        elsewhere = os.path.join(os.path.dirname(self.main), "x", "tools",
-                                 "agents", "admission.py")
-        with mock.patch.object(admission, "__file__", elsewhere):
-            self.assertIsNone(self.outage("F1500"))
+    def test_a_directory_that_is_no_git_repository_is_no_exemption(self):
+        # Bazel's runfiles hold the tools outside any checkout.
+        tools = os.path.join(self.root, "runfiles", "tools", "agents")
+        os.makedirs(tools)
+        self.assertIsNone(outage_of("F1500", tools))
+
+    def test_a_lane_whose_main_is_no_git_repository_is_no_exemption(self):
+        tools = os.path.join(self.root, "plain", "lanes", "lane-1", "tools",
+                             "agents")
+        os.makedirs(tools)
+        self.assertIsNone(outage_of("F1500", tools))
+
+    def test_a_failing_git_is_no_exemption(self):
+        with open(os.path.join(self.main, ".git", "HEAD"), "w",
+                  encoding="utf-8") as f:
+            f.write("garbage\n")
+        self.assertIsNone(outage_of("F1500", self.tools))
+        self.assertIsNone(admission.row_line("F1500", self.tools))
+
+    def test_a_row_line_is_the_first_line_of_the_row(self):
+        self.assertTrue(admission.row_line("F1500", self.tools).startswith(
+            "F1500\t"))
+        self.assertIsNone(admission.row_line("F1502", self.tools))
 
 
 class OutageTest(unittest.TestCase):
@@ -1945,16 +1977,10 @@ class OutageTest(unittest.TestCase):
     pacing; the physical checks and other jobs' reservations still apply."""
 
     def setUp(self):
-        self.rows = tempfile.TemporaryDirectory()
-        self.addCleanup(self.rows.cleanup)
-        for row, status in (("F995", "open"), ("F996", "done: abc123")):
-            with open(os.path.join(self.rows.name, row + ".tsv"), "w",
-                      encoding="utf-8") as f:
-                f.write("\t".join([row, "2026-11-16", "Erlang", "-",
-                                   "an outage", status]) + "\n")
-        patcher = mock.patch.object(admission, "FOLLOWUPS", self.rows.name)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        _, self.tools = main_repo(tmp.name, (("F995", "open"),
+                                             ("F996", "done: abc123")))
 
     def claim(self, row, **extra):
         return dict({"owner": "outage:" + row, "priority": 1,
@@ -1979,7 +2005,8 @@ class OutageTest(unittest.TestCase):
                 ([], None)):
             with self.subTest(claims=claims):
                 self.assertEqual(
-                    admission.outage_row({"work_claims": claims}, NOW), want)
+                    admission.outage_row({"work_claims": claims}, NOW,
+                                     self.tools), want)
 
     def test_a_claim_keeps_a_known_scope_and_drops_an_unknown_one(self):
         kept = admission.admission_policy.claims(
@@ -2006,7 +2033,8 @@ class OutageTest(unittest.TestCase):
             with self.subTest(row=row, extra=extra):
                 claims = [self.claim(row, scope="coordinator", **extra)]
                 self.assertEqual(
-                    admission.outage_row({"work_claims": claims}, NOW), want)
+                    admission.outage_row({"work_claims": claims}, NOW,
+                                     self.tools), want)
 
     def admit(self, used, queued=(), outage=None, **extra):
         pool = weekly(reserve=10)

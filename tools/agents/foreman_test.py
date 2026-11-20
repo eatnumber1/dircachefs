@@ -10473,7 +10473,7 @@ class OpencodeBackendTest(unittest.TestCase):
         self._gated(admission_cmd=self._admission(0), env={
             "DCFS_WORK_CLAIMS": json.dumps(claims or self.OUTAGE_CLAIMS)},
             step=step, parent=parent)
-        (argv,) = self._admission_calls()[-1:]
+        argv = self._admission_calls()[-1]
         return (json.loads(argv[argv.index("--work-claims") + 1])
                 if "--work-claims" in argv else [])
 
