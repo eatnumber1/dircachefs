@@ -147,21 +147,21 @@ the 2026-10-30 "D1 (foreman-5)" bullet of `docs/plan/log.md`, which has "limit
 (`docs/plan/log.md`, D1: "the large-tier merge bound is deleted (russ,
 2026-10-30)", merged as 748efc5d, the log's eight-character form; in
 full 748efc5d84824cf3f2705a976e04466c9ed67e2f). What was deleted is a
-bound on how many code merges could pass since main's last full
-large-tier pass (MAX_UNVERIFIED, "limit 16"). F295 (merge_lane refusing a large-tier pass with no large test, F297's
-exit item 2) is recorded as: "superseded by D1: merged under F298 (52f028f65),
-then its consumer was deleted with the large-tier merge bound and
-tools/agents/large_tier.py (748efc5d8, process cut 2026-10-30); not rebuilt
-(Main, 2026-11-04); the ongoing detection is the nightly act run (F412)". F412
-is open. No record I found takes out the per-step run of directly affected large
-tests that the rule's "At merge" sentence asks for; deleting the bound is no
-evidence either way. The question for Main or russ was whether that sentence
-still holds now that the bound is gone. Main ruled on 2026-11-19, on russ's own
-words (D1, and `docs/rules/process/red-ci-until-ship.md`, 2026-10-17: "No. Until
-we ship, a red CI is not a problem."), that the code stands and the rule text is
-stale: the rule files are reworded (branch `f1122-merge-large`, lane-125), and
-the rules review checks that D1 covers the 2026-10-26 words; if it does not, the
-question returns to Main for russ.
+bound on how many code merges could pass since main's last full large-tier pass
+(MAX_UNVERIFIED, "limit 16"). F295 (merge_lane refusing a large-tier pass with
+no large test, F297's exit item 2) is recorded as: "superseded by D1: merged
+under F298 (52f028f65), then its consumer was deleted with the large-tier merge
+bound and tools/agents/large_tier.py (748efc5d8, process cut 2026-10-30); not
+rebuilt (Main, 2026-11-04); the ongoing detection is the nightly act run
+(F412)". F412 is open. No record I found takes out the per-step run of directly
+affected large tests that the rule's "At merge" sentence asks for; deleting the
+bound is no evidence either way. The question for Main or russ was whether that
+sentence still holds now that the bound is gone. Main ruled on 2026-11-19, on
+russ's own words (D1, and `docs/rules/process/red-ci-until-ship.md`, 2026-10-17:
+"No. Until we ship, a red CI is not a problem."), that the code stands and the
+rule text is stale: the rule files are reworded (branch `f1122-merge-large`,
+lane-125), and the rules review checks that D1 covers the 2026-10-26 words; if
+it does not, the question returns to Main for russ.
 
 ### 4. The slowest targets are mostly TLC model checks
 
