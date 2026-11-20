@@ -1,0 +1,84 @@
+command: cat ~/.cache/dcfs-dashboard/quota.json
+cwd: /home/russ/Sources/dircachefs/lanes/lane-173
+exit: 0
+date: 2026-11-20T04:44:01-08:00
+---
+[
+  {
+    "pool": "Claude week",
+    "used_pct": 4,
+    "resets": "2026-11-27T08:00:00Z",
+    "read_at": "2026-11-20T12:38:45Z"
+  },
+  {
+    "pool": "Gemini week",
+    "used_pct": 34,
+    "resets": "2026-11-25T02:50:49Z"
+  },
+  {
+    "pool": "Gemini five-hour",
+    "used_pct": 3,
+    "resets": "2026-11-20T16:03:23Z"
+  },
+  {
+    "pool": "agy Claude/GPT week",
+    "used_pct": 46,
+    "resets": "2026-11-26T05:31:13Z"
+  },
+  {
+    "pool": "agy Claude/GPT five-hour",
+    "used_pct": 0,
+    "resets": "2026-11-20T17:38:33Z"
+  },
+  {
+    "pool": "ChatGPT Plus five-hour",
+    "used_pct": 0.0,
+    "resets": "2026-11-20T17:38:34Z"
+  },
+  {
+    "pool": "ChatGPT Plus week",
+    "used_pct": 23.0,
+    "resets": "2026-11-25T18:55:59Z"
+  },
+  {
+    "pool": "OpenCode Go five-hour",
+    "used_pct": 0.0,
+    "resets": null
+  },
+  {
+    "pool": "OpenCode Go week",
+    "used_pct": 0.0,
+    "resets": "2026-11-23T00:00:00Z"
+  },
+  {
+    "pool": "OpenCode Go month",
+    "used_pct": 100.0,
+    "resets": "2026-11-24T07:20:38Z"
+  },
+  {
+    "pool": "Cloudflare Workers AI daily",
+    "used_pct": 29.5,
+    "resets": "2026-11-21T00:00:00Z"
+  },
+  {
+    "pool": "MiniMax five-hour",
+    "used_pct": 0.0,
+    "resets": "2026-11-20T17:38:36Z"
+  },
+  {
+    "pool": "MiniMax week",
+    "used_pct": 17.0,
+    "resets": "2026-11-25T18:42:51Z"
+  },
+  {
+    "pool": "Ollama Pro month",
+    "used_pct": 100.0,
+    "resets": "2026-12-04T17:17:55Z"
+  },
+  {
+    "pool": "Anthropic API credit",
+    "used_pct": 70.2,
+    "resets": "2026-12-10T00:00:00Z",
+    "starts": "2026-11-07T01:46:14Z"
+  }
+]

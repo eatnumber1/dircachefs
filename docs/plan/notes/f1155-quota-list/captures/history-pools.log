@@ -1,0 +1,19 @@
+command: python3 -I -c 'import collections,json,os;h=json.load(open(os.path.expanduser("~/.cache/dcfs-dashboard/pools_history.json")));c=collections.Counter(r["pool"] for r in h);last={r["pool"]:r for r in sorted(h,key=lambda r:r["when"])};[print("%-28s %5d rows, last %s %s%% resets %s" % (k,n,last[k]["when"],last[k]["used_pct"],last[k]["resets"])) for k,n in c.items()]'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-173
+exit: 0
+date: 2026-11-20T04:44:02-08:00
+---
+OpenCode Go week              3802 rows, last 2026-11-20T12:43:56Z 0.0% resets 2026-11-23T00:00:00Z
+OpenCode Go                   3802 rows, last 2026-11-20T12:43:56Z 100.0% resets 2026-11-24T07:20:38Z
+Claude week                   1987 rows, last 2026-11-20T12:43:18Z 4% resets 2026-11-27T08:00:00Z
+Claude session                 250 rows, last 2026-11-15T23:53:27Z 27% resets 2026-11-01T02:00:00Z
+Gemini week                    874 rows, last 2026-11-20T12:38:45Z 34% resets 2026-11-25T02:50:49Z
+Gemini five-hour               873 rows, last 2026-11-20T12:38:45Z 3% resets 2026-11-20T16:03:23Z
+agy Claude/GPT week            874 rows, last 2026-11-20T12:38:45Z 46% resets 2026-11-26T05:31:13Z
+agy Claude/GPT five-hour       874 rows, last 2026-11-20T12:38:45Z 0% resets 2026-11-20T17:38:33Z
+MiniMax five-hour              696 rows, last 2026-11-20T12:38:45Z 0.0% resets 2026-11-20T17:38:36Z
+MiniMax week                   697 rows, last 2026-11-20T12:38:45Z 17.0% resets 2026-11-25T18:42:51Z
+Ollama Pro month               697 rows, last 2026-11-20T12:38:45Z 100.0% resets 2026-12-04T17:17:55Z
+ChatGPT Plus five-hour         697 rows, last 2026-11-20T12:38:45Z 0.0% resets 2026-11-20T17:38:34Z
+ChatGPT Plus week              697 rows, last 2026-11-20T12:38:45Z 23.0% resets 2026-11-25T18:55:59Z
+Anthropic API credit           697 rows, last 2026-11-20T12:38:45Z 70.2% resets 2026-12-10T00:00:00Z

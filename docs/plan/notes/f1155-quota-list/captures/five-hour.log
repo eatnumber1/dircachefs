@@ -1,0 +1,17 @@
+command: python3 -I -c 'import re,sys;print(re.search(r"```python\n(.*?)```", open(sys.argv[1]).read(), re.S).group(1), end="")' docs/plan/notes/f1155-quota-list.md | python3 -I - docs/plan/notes/f1155-quota-list/captures/quota-json.log ~/.cache/dcfs-dashboard/pools_history.json 2026-11-20T12:38:45Z
+cwd: /home/russ/Sources/dircachefs/lanes/lane-173
+code: 22163bfc8, with the note of the commit after it
+exit: 0
+date: 2026-11-20T15:29:44Z
+---
+now 2026-11-20T12:38:45+00:00
+Claude week            used   4.0  resets 2026-11-27T08:00:00Z  163.4 h left  line   2.6  room   -1.4
+Gemini week            used  34.0  resets 2026-11-25T02:50:49Z  110.2 h left  line  32.7  room   -1.3
+agy Claude/GPT week    used  46.0  resets 2026-11-26T05:31:13Z  136.9 h left  line  17.6  room  -28.4
+ChatGPT Plus week      used  23.0  resets 2026-11-25T18:55:59Z  126.3 h left  line  23.6  room   +0.6
+MiniMax week           used  17.0  resets 2026-11-25T18:42:51Z  126.1 h left  line  23.7  room   +6.7
+OpenCode Go week       used   0.0  resets 2026-11-23T00:00:00Z   59.4 h left  line  61.4  room  +61.4
+Gemini week             874 paired readings: week +161.0 over five-hour +553.0: a full five-hour window = 29.1 week points
+agy Claude/GPT week     874 paired readings: week +92.0 over five-hour +179.0: a full five-hour window = 51.4 week points
+ChatGPT Plus week       698 paired readings: week +77.0 over five-hour +492.0: a full five-hour window = 15.7 week points
+MiniMax week            697 paired readings: week +63.0 over five-hour +640.0: a full five-hour window = 9.8 week points

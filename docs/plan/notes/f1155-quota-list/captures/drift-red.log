@@ -1,0 +1,50 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //tools/agents:dashboard_test --test_output=errors
+cwd: /home/russ/Sources/dircachefs/lanes/lane-173
+code: 22163bfc8 with the seed Workers AI pool's target set to 94, uncommitted
+exit: 3
+date: 2026-11-20T15:29:19Z
+---
+INFO: Invocation ID: 944e10e1-289a-4fe9-9652-a82d058ad3bb
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:dashboard_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:dashboard_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:dashboard_test (0 packages loaded, 8 targets configured).
+[10 / 11] Testing //tools/agents:dashboard_test; 1s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:dashboard_test; 5s disk-cache, linux-sandbox
+FAIL: //tools/agents:dashboard_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_test/test.log)
+INFO: From Testing //tools/agents:dashboard_test:
+==================== Test output for //tools/agents:dashboard_test:
+.............................................................................................................................................................................................................................................................................................................................F.....................................................................................................................................................................................
+======================================================================
+FAIL: test_the_workers_ai_target_is_foremans_ceiling (__main__.QuotaListTest.test_the_workers_ai_target_is_foremans_ceiling)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/sandbox/linux-sandbox/168/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 1228, in test_the_workers_ai_target_is_foremans_ceiling
+    self.assertEqual([p["target"] for p in pools],
+AssertionError: Lists differ: [94] != [95.0]
+
+First differing element 0:
+94
+95.0
+
+- [94]
++ [95.0]
+
+----------------------------------------------------------------------
+Ran 499 tests in 4.745s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:dashboard_test up-to-date:
+  bazel-bin/tools/agents/dashboard_test
+INFO: Elapsed time: 7.216s, Critical Path: 6.07s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:dashboard_test                                            FAILED in 5.9s
+  /home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

@@ -1,0 +1,36 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //tools/agents:dashboard_test //tools/agents:dashboard_lanes_test //tools/agents:admission_test //tools/agents:cold_boot_test //tools/agents:deferred_launch_test //tools/agents:model_chain_test --test_output=errors --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-173
+code: 22163bfc8
+exit: 0
+date: 2026-11-20T15:29:11Z
+---
+INFO: Invocation ID: dd5f517f-6eba-4973-a914-3fecc38a2efb
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 6 targets (0 packages loaded, 0 targets configured)
+Analyzing: 6 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 6 targets (0 packages loaded, 5 targets configured).
+[21 / 25] Testing //tools/agents:dashboard_test; 1s linux-sandbox ... (2 actions running)
+[21 / 25] Testing //tools/agents:dashboard_test; 5s disk-cache, linux-sandbox ... (2 actions running)
+[22 / 25] 1 / 6 tests; Testing //tools/agents:dashboard_lanes_test; 6s linux-sandbox ... (2 actions running)
+[23 / 25] 2 / 6 tests; Testing //tools/agents:dashboard_lanes_test; 7s linux-sandbox ... (2 actions running)
+[23 / 25] 2 / 6 tests; Testing //tools/agents:dashboard_lanes_test; 9s linux-sandbox ... (2 actions running)
+[42 / 45] 3 / 6 tests; Testing //tools/agents:dashboard_lanes_test; 11s linux-sandbox ... (2 actions running)
+[42 / 45] 3 / 6 tests; Testing //tools/agents:dashboard_lanes_test; 13s disk-cache, linux-sandbox ... (2 actions running)
+[44 / 45] 5 / 6 tests; Testing //tools/agents:cold_boot_test; 1s local
+[44 / 45] 5 / 6 tests; Testing //tools/agents:cold_boot_test; 4s local
+INFO: Found 6 test targets...
+INFO: Elapsed time: 18.530s, Critical Path: 13.18s
+INFO: 12 processes: 33 action cache hit, 6 internal, 10 linux-sandbox, 2 local.
+INFO: Build completed successfully, 12 total actions
+//tools/agents:admission_test                                            PASSED in 3.3s
+//tools/agents:cold_boot_test                                            PASSED in 4.2s
+//tools/agents:dashboard_lanes_test                                      PASSED in 13.0s
+//tools/agents:dashboard_test                                            PASSED in 5.4s
+//tools/agents:deferred_launch_test                                      PASSED in 1.9s
+//tools/agents:model_chain_test                                          PASSED in 2.3s
+
+Executed 6 out of 6 tests: 6 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

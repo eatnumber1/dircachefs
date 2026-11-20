@@ -1,0 +1,215 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //tools/agents:dashboard_test //tools/agents:dashboard_lanes_test --test_output=errors --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-173
+code: 322098a1a
+exit: 3
+date: 2026-11-20T15:28:53Z
+---
+INFO: Invocation ID: f4f88ff3-1bf9-49bf-a61a-52fc80546230
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 2 targets (0 packages loaded, 9 targets configured).
+[19 / 21] Testing //tools/agents:dashboard_test; 1s linux-sandbox ... (2 actions running)
+[19 / 21] Testing //tools/agents:dashboard_test; 5s disk-cache, linux-sandbox ... (2 actions running)
+FAIL: //tools/agents:dashboard_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_test/test.log)
+INFO: From Testing //tools/agents:dashboard_test:
+==================== Test output for //tools/agents:dashboard_test:
+............................................................................................................................................................FF.........................................................................F.........................................................................EFF.FEEEEEEEF.....................................................................................................................................................................................
+======================================================================
+ERROR: test_a_cloudflare_pool_reads_the_workers_ai_day (__main__.QuotaListRefreshTest.test_a_cloudflare_pool_reads_the_workers_ai_day)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/sandbox/linux-sandbox/152/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 1297, in test_a_cloudflare_pool_reads_the_workers_ai_day
+    pool = self.pool(state, "Cloudflare Workers AI daily")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/sandbox/linux-sandbox/152/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 315, in pool
+    return {p["name"]: p for p in state["pools"]}[name]
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+KeyError: 'Cloudflare Workers AI daily'
+
+======================================================================
+ERROR: test_a_credit_is_read_by_its_own_meter (__main__.QuotaListTest.test_a_credit_is_read_by_its_own_meter)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/sandbox/linux-sandbox/152/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 1221, in test_a_credit_is_read_by_its_own_meter
+    self.assertEqual(dashboard.quota_gaps([deepseek], []), [])
+                     ^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'dashboard' has no attribute 'quota_gaps'. Did you mean: 'quota_share'?
+
+======================================================================
+ERROR: test_a_pool_judged_by_a_reading_no_meter_writes_is_named (__main__.QuotaListTest.test_a_pool_judged_by_a_reading_no_meter_writes_is_named)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/sandbox/linux-sandbox/152/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 1203, in test_a_pool_judged_by_a_reading_no_meter_writes_is_named
+    self.assertEqual(dashboard.quota_gaps([argon], []), [
+                     ^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'dashboard' has no attribute 'quota_gaps'. Did you mean: 'quota_share'?
+
+======================================================================
+ERROR: test_a_pool_no_meter_reads_says_why (__main__.QuotaListTest.test_a_pool_no_meter_reads_says_why)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/sandbox/linux-sandbox/152/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 1212, in test_a_pool_no_meter_reads_says_why
+    self.assertEqual(dashboard.quota_gaps([free_tier()], []), [
+                     ^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'dashboard' has no attribute 'quota_gaps'. Did you mean: 'quota_share'?
+
+======================================================================
+ERROR: test_a_reading_with_no_pool_is_named (__main__.QuotaListTest.test_a_reading_with_no_pool_is_named)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/sandbox/linux-sandbox/152/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 1189, in test_a_reading_with_no_pool_is_named
+    dashboard.quota_gaps([weekly()], [
+    ^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'dashboard' has no attribute 'quota_gaps'. Did you mean: 'quota_share'?
+
+======================================================================
+ERROR: test_the_go_month_pool_is_judged_by_the_go_month_reading (__main__.QuotaListTest.test_the_go_month_pool_is_judged_by_the_go_month_reading)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/sandbox/linux-sandbox/152/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 1196, in test_the_go_month_pool_is_judged_by_the_go_month_reading
+    self.assertEqual(dashboard.quota_gaps(go_pools(), [
+                     ^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'dashboard' has no attribute 'quota_gaps'. Did you mean: 'quota_share'?
+
+======================================================================
+ERROR: test_the_seed_pools_and_the_quota_readings_match (__main__.QuotaListTest.test_the_seed_pools_and_the_quota_readings_match)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/sandbox/linux-sandbox/152/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 1176, in test_the_seed_pools_and_the_quota_readings_match
+    dashboard.quota_gaps(seed_pools(), dashboard.lanes.POOL_ORDER),
+    ^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'dashboard' has no attribute 'quota_gaps'. Did you mean: 'quota_share'?
+
+======================================================================
+ERROR: test_the_seed_says_why_the_claude_session_has_no_row (__main__.QuotaListTest.test_the_seed_says_why_the_claude_session_has_no_row)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/sandbox/linux-sandbox/152/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 1184, in test_the_seed_says_why_the_claude_session_has_no_row
+    self.assertEqual(dashboard.quota_gaps(seed_pools(), rows), [])
+                     ^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'dashboard' has no attribute 'quota_gaps'. Did you mean: 'quota_share'?
+
+======================================================================
+FAIL: test_a_marked_metered_daily_pool_is_paused (__main__.JudgePoolTest.test_a_marked_metered_daily_pool_is_paused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/sandbox/linux-sandbox/152/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 577, in test_a_marked_metered_daily_pool_is_paused
+    self.assertEqual((got["status"], got["note"]),
+AssertionError: Tuples differ: ('spent', 'out of neurons, until cleared') != ('paused', 'out of neurons, until cleared')
+
+First differing element 0:
+'spent'
+'paused'
+
+- ('spent', 'out of neurons, until cleared')
+?    - ^^
+
++ ('paused', 'out of neurons, until cleared')
+?   +++  ^
+
+
+======================================================================
+FAIL: test_a_metered_daily_pool_without_a_reading_says_so (__main__.JudgePoolTest.test_a_metered_daily_pool_without_a_reading_says_so)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/sandbox/linux-sandbox/152/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 571, in test_a_metered_daily_pool_without_a_reading_says_so
+    self.assertEqual(got["status"], "no reading")
+AssertionError: 'unused' != 'no reading'
+- unused
++ no reading
+
+
+======================================================================
+FAIL: test_no_reading_is_a_reason_in_words (__main__.LoadPoolsTest.test_no_reading_is_a_reason_in_words)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/sandbox/linux-sandbox/152/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 636, in test_no_reading_is_a_reason_in_words
+    with self.assertRaisesRegex(ValueError, "no_reading"):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_a_pool_whose_reading_quota_json_lacks_is_an_error (__main__.QuotaListRefreshTest.test_a_pool_whose_reading_quota_json_lacks_is_an_error)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/sandbox/linux-sandbox/152/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 1280, in test_a_pool_whose_reading_quota_json_lacks_is_an_error
+    self.assertEqual([e for e in state["errors"]
+AssertionError: Lists differ: [] != ["pools: the pool 'Claude session' is judg[54 chars]tes"]
+
+Second list contains 1 additional elements.
+First extra element 0:
+"pools: the pool 'Claude session' is judged by the reading 'Claude session', which no meter writes"
+
+- []
++ ["pools: the pool 'Claude session' is judged by the reading 'Claude session', "
++  'which no meter writes']
+
+======================================================================
+FAIL: test_a_quota_row_that_is_not_an_object_is_skipped (__main__.QuotaListRefreshTest.test_a_quota_row_that_is_not_an_object_is_skipped)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/sandbox/linux-sandbox/152/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 1243, in test_a_quota_row_that_is_not_an_object_is_skipped
+    self.assertNotIn("pools", state["stale"])
+AssertionError: 'pools' unexpectedly found in ['openrouter', 'opencode', 'pools', 'servers', 'questions', 'followups', 'main', 'liveness', 'findings', 'ledger', 'chains', 'fit', 'cost', 'share', 'landed', 'plan', 'milestones', 'next']
+
+======================================================================
+FAIL: test_a_reading_with_no_pool_is_an_error_of_the_refresh (__main__.QuotaListRefreshTest.test_a_reading_with_no_pool_is_an_error_of_the_refresh)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/sandbox/linux-sandbox/152/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 1267, in test_a_reading_with_no_pool_is_an_error_of_the_refresh
+    self.assertIn("pools: the reading 'Cloudflare Workers AI daily' has "
+AssertionError: "pools: the reading 'Cloudflare Workers AI daily' has no [[pool]]" not found in ['openrouter: no ledger at /home/russ/Sources/dircachefs/lanes/lane-173/.review/tmp/tmpq3__tz6v/dash/dispatch_ledger.tsv', 'opencode: dashboard_lanes: opencode api get /api/session exited 127: no rule for opencode api get /api/session', 'servers: the OpenCode sessions could not be read', "waiting: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-173/.review/tmp/tmpq3__tz6v/main/docs/plan/questions.tsv'", "questions: [Errno 2] No such directory: '/home/russ/Sources/dircachefs/lanes/lane-173/.review/tmp/tmpq3__tz6v/main/docs/plan/followups'", "followups: [Errno 2] No such directory: '/home/russ/Sources/dircachefs/lanes/lane-173/.review/tmp/tmpq3__tz6v/main/docs/plan/followups'", 'main: dashboard_lanes: git -C /home/russ/Sources/dircachefs/lanes/lane-173/.review/tmp/tmpq3__tz6v/main rev-list --count origin/main..main exited 127: no rule for git -C /home/russ/Sources/dircachefs/lanes/lane-173/.review/tmp/tmpq3__tz6v/main rev-list --count origin/main..main', 'liveness: no liveness check has written liveness.json yet', "findings: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-173/.review/tmp/tmpq3__tz6v/main/docs/plan/review-findings'", 'ledger: no ledger at /home/russ/Sources/dircachefs/lanes/lane-173/.review/tmp/tmpq3__tz6v/dash/dispatch_ledger.tsv', "chains: cannot read chain file /home/russ/Sources/dircachefs/lanes/lane-173/.review/tmp/tmpq3__tz6v/model_chains.toml: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-173/.review/tmp/tmpq3__tz6v/model_chains.toml'", "fit: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-173/.review/tmp/tmpq3__tz6v/main/docs/plan/review-findings'", 'cost: no ledger at /home/russ/Sources/dircachefs/lanes/lane-173/.review/tmp/tmpq3__tz6v/dash/dispatch_ledger.tsv', 'share: no ledger at /home/russ/Sources/dircachefs/lanes/lane-173/.review/tmp/tmpq3__tz6v/dash/dispatch_ledger.tsv', 'landed: dashboard_lanes: git -C /home/russ/Sources/dircachefs/lanes/lane-173/.review/tmp/tmpq3__tz6v/main log --first-parent main --since=2026-10-16T12:00:00Z --format=%h%x09%cI%x09%s exited 127: no rule for git -C /home/russ/Sources/dircachefs/lanes/lane-173/.review/tmp/tmpq3__tz6v/main log --first-parent main --since=2026-10-16T12:00:00Z --format=%h%x09%cI%x09%s', 'plan: no ledger at /home/russ/Sources/dircachefs/lanes/lane-173/.review/tmp/tmpq3__tz6v/dash/dispatch_ledger.tsv', "milestones: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-173/.review/tmp/tmpq3__tz6v/main/docs/plan/README.md'", "next: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-173/.review/tmp/tmpq3__tz6v/main/docs/plan/README.md'"]
+
+======================================================================
+FAIL: test_the_workers_ai_target_is_foremans_ceiling (__main__.QuotaListTest.test_the_workers_ai_target_is_foremans_ceiling)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/sandbox/linux-sandbox/152/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 1228, in test_the_workers_ai_target_is_foremans_ceiling
+    self.assertEqual([p["target"] for p in pools],
+AssertionError: Lists differ: [] != [95.0]
+
+Second list contains 1 additional elements.
+First extra element 0:
+95.0
+
+- []
++ [95.0]
+
+----------------------------------------------------------------------
+Ran 499 tests in 3.997s
+
+FAILED (failures=7, errors=8)
+================================================================================
+[20 / 21] 1 / 2 tests, 1 failed; Testing //tools/agents:dashboard_lanes_test; 6s linux-sandbox
+[20 / 21] 1 / 2 tests, 1 failed; Testing //tools/agents:dashboard_lanes_test; 12s disk-cache, linux-sandbox
+FAIL: //tools/agents:dashboard_lanes_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_test/test.log)
+INFO: From Testing //tools/agents:dashboard_lanes_test:
+==================== Test output for //tools/agents:dashboard_lanes_test:
+......................................................................................................................................................................................................................................F.......................................................................................
+======================================================================
+FAIL: test_a_kept_row_that_is_not_an_object_is_cleared (__main__.QuotaCommandTest.test_a_kept_row_that_is_not_an_object_is_cleared)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/sandbox/linux-sandbox/153/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2254, in test_a_kept_row_that_is_not_an_object_is_cleared
+    self.assertTrue(all(isinstance(r, dict) for r in rows), rows)
+AssertionError: False is not true : [1, {'pool': 'Claude week', 'used_pct': 57, 'resets': '2026-10-23T08:00:00Z'}]
+
+----------------------------------------------------------------------
+Ran 318 tests in 11.853s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 2 test targets...
+INFO: Elapsed time: 13.514s, Critical Path: 12.47s
+INFO: 5 processes: 16 action cache hit, 3 internal, 4 linux-sandbox.
+INFO: Build completed, 2 tests FAILED, 5 total actions
+//tools/agents:dashboard_lanes_test                                      FAILED in 12.4s
+  /home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_test/test.log
+//tools/agents:dashboard_test                                            FAILED in 5.1s
+  /home/russ/.cache/bazel/_bazel_russ/22a23effb7694e2e3370e8213d88ecf5/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_test/test.log
+
+Executed 2 out of 2 tests: 2 fail locally.
