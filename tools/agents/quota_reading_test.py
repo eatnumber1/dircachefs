@@ -26,7 +26,6 @@ AGY_PANEL = (
     "2026-10-24T19:55:29Z\n"
     "Claude and GPT models\tFive Hour Limit Remaining\t0%\t"
     "2026-10-18T02:20:58Z\n"
-    "Gemini 4 Argon\tGemini 4 Argon Weekly Limit\t28%\t2026-10-24T03:46:13Z\n"
 )
 CODEX_PANEL = json.dumps({
     "plan_type": "plus",
@@ -195,18 +194,6 @@ class QuotaReadingTest(MeterFixture):
         self.assertFalse(complete)
         self.assertIn("agy Claude/GPT five-hour: unreadable", text)
         self.assertIn("agy Claude/GPT week: 56% used", text)
-
-    def test_a_panel_without_argon_is_complete(self):
-        # agy bills Argon in Gemini Models (Main 546): its panel has no
-        # Argon line, and no Argon week is missing.
-        self.agy = "".join(line for line in
-                           AGY_PANEL.splitlines(keepends=True)
-                           if "Argon" not in line)
-
-        text, complete = self.read()
-
-        self.assertTrue(complete)
-        self.assertNotIn("Argon", text)
 
     def test_marks_plus_unreadable_when_its_meter_fails(self):
         self.codex = subprocess.CalledProcessError(

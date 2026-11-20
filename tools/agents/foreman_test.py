@@ -309,10 +309,6 @@ if "-p" in args and "/usage" in args:
         "Claude and GPT models\\tFive Hour Limit Remaining\\t"
         + os.environ.get("FAKE_AGY_CLAUDE_5H_PCT", "100%")
         + "\\t2026-10-19T10:38:54Z\\n"
-        + ("" if os.environ.get("FAKE_AGY_NO_ARGON") else
-           "Gemini 4 Argon\\tGemini 4 Argon Weekly Limit\\t"
-           + os.environ.get("FAKE_AGY_ARGON_PCT", "100%")
-           + "\\t2026-10-31T05:38:54Z\\n")
     )
     sys.stdout.flush()
     sys.exit(0)
@@ -2668,13 +2664,12 @@ else:
                          "Gemini Models")
         self.assertEqual(foreman.agy_pool_group(""), "Gemini Models")
 
-    def test_an_agy_argon_job_refuses_on_an_empty_gemini_week_without_a_row(
+    def test_an_agy_argon_job_refuses_on_an_empty_gemini_week(
             self):
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
             ret = self._run(single=True, model="gemini-4-argon-high",
-                            env={"FAKE_AGY_NO_ARGON": "1",
-                                 "FAKE_AGY_WEEKLY_PCT": "0%"})
+                            env={"FAKE_AGY_WEEKLY_PCT": "0%"})
         self.assertEqual(ret, 2)
         self.assertIn("Gemini weekly pool", stderr.getvalue())
 
@@ -2683,18 +2678,16 @@ else:
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
             ret = self._run(single=True, model="gemini-4-argon-high",
-                            env={"FAKE_AGY_NO_ARGON": "1",
-                                 "FAKE_AGY_GEMINI_5H_PCT": "0%"})
+                            env={"FAKE_AGY_GEMINI_5H_PCT": "0%"})
         self.assertEqual(ret, 2)
         self.assertIn("five-hour", stderr.getvalue())
 
-    def test_an_agy_argon_job_refuses_on_an_unreadable_meter_without_a_row(
+    def test_an_agy_argon_job_refuses_on_an_unreadable_meter(
             self):
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
             ret = self._run(single=True, model="gemini-4-argon-high",
-                            env={"FAKE_AGY_NO_ARGON": "1",
-                                 "FAKE_AGY_WEEKLY_PCT": "n/a"})
+                            env={"FAKE_AGY_WEEKLY_PCT": "n/a"})
         self.assertEqual(ret, 2)
         self.assertIn("cannot read the Gemini weekly pool",
                       stderr.getvalue())

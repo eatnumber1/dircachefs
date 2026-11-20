@@ -1878,7 +1878,6 @@ py_test(
         ":cost_data_lib",
         ":cost_model_lib",
         ":dashboard_base_lib",
-        ":dashboard_lanes_lib",
         ":dashboard_lib",
         ":model_chain_lib",
         ":pick_cost_lib",

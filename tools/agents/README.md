@@ -1485,9 +1485,8 @@ dispatch: admission needs a new reading, not an unreserved launch. A pool
 whose meter stopped reporting its window is gone, not stale (F966, Main
 449): when its last reading's window has ended and a pool of the same
 `meter` was read after that, admission leaves it out, so it neither refuses
-nor is charged (Claude Code's five-hour window after 2026-11-01).
-A reading whose reset is not after its read time is no
-reading.
+nor is charged (Claude Code's five-hour window after 2026-11-01). A reading
+whose reset is not after its read time is no reading.
 `quota` likewise drops the kept row of a Claude or agy window once that
 meter reads other windows without it; a meter that read nothing keeps its
 rows. A job running across the reset spends in the new window beyond what
@@ -1881,10 +1880,9 @@ free or local model draws no pool and is left out. The pool is judged as
 `cost_data` judges it, from the backend foreman recorded in each session
 (`foreman.session_backend`); a record with no backend, as in every file
 written before foreman recorded one, counts as claude when it has a
-`cost_usd` and as agy when it has none. A run still
-going has no `tokens.json` and is not seen; a file that is unreadable or of
-another shape is dropped whole with a note on stderr, as is a missing runs
-directory.
+`cost_usd` and as agy when it has none. A run still going has no
+`tokens.json` and is not seen; a file that is unreadable or of another shape
+is dropped whole with a note on stderr, as is a missing runs directory.
 
 The tests are `//tools/agents:pool_draws_test`.
 
@@ -3301,9 +3299,9 @@ liveness, merged and CI.
   hand), so each figure includes a share of them. The panel says so in its
   notes.
 - **Quota per merged step**: the same conversion for every pool with a
-  weekly meter (`quota_share.py`, below): the Claude, Gemini,
-  agy Claude/GPT and OpenCode Go weeks. The chart is a table with a bar per
-  week: the mean percent of the pool's week that a merged step spent, over the
+  weekly meter (`quota_share.py`, below): the Claude, Gemini, agy Claude/GPT
+  and OpenCode Go weeks. The chart is a table with a bar per week: the mean
+  percent of the pool's week that a merged step spent, over the
   steps whose newest row in the pool fell in that week, with the week's peak,
   tokens and percent per million beside it; the bar is against the pool's
   widest week shown. A second table gives each merged step's figure in each

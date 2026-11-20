@@ -2410,18 +2410,6 @@ class QuotaCommandTest(Fixture):
         self.assertNotIn("agy Claude/GPT five-hour", pools)
         self.assertIn("Gemini week", pools)
 
-    def test_the_argon_week_is_retired_though_the_panel_lists_it(self):
-        # F1158: quota's r["pool"] in POOL_ORDER filter drops retired rows.
-        os.makedirs(os.path.dirname(self.env.path("quota.json")),
-                    exist_ok=True)
-        with open(self.env.path("quota.json"), "w", encoding="utf-8") as f:
-            json.dump([{"pool": "Gemini 4 Argon week", "used_pct": 72,
-                        "resets": "2099-01-01T00:00:00Z"}], f)
-        self.agy_output = AGY_USAGE_FIXTURE
-        pools = self.quota_pools()
-        self.assertNotIn("Gemini 4 Argon week", pools)
-        self.assertIn("Gemini week", pools)
-
     def test_a_saved_argon_row_is_dropped_without_new_meter_readings(self):
         current = {"pool": "Claude session", "used_pct": 27,
                    "resets": "2099-01-01T00:00:00Z"}
@@ -2439,6 +2427,14 @@ class QuotaCommandTest(Fixture):
             rows = {r["pool"]: r for r in json.load(f)}
         self.assertNotIn("Gemini 4 Argon week", rows)
         self.assertEqual(rows["Claude session"], current)
+
+        with open(self.env.path("quota.json"), "w", encoding="utf-8") as f:
+            json.dump([{"pool": "Gemini 4 Argon week", "used_pct": 72,
+                        "resets": "2099-01-01T00:00:00Z"}], f)
+        self.agy_output = AGY_USAGE_FIXTURE
+        pools = self.quota_pools()
+        self.assertNotIn("Gemini 4 Argon week", pools)
+        self.assertIn("Gemini week", pools)
 
     def test_a_row_with_no_reset_is_a_window_not_begun_and_stays(self):
         # parse_go_usage gives the unstarted Go five-hour window no reset.

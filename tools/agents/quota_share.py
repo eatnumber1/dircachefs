@@ -19,8 +19,7 @@ CLAUDE_WEEK = "Claude week"
 GEMINI_WEEK = "Gemini week"
 AGY_CLAUDE_WEEK = "agy Claude/GPT week"
 GO_WEEK = "OpenCode Go week"
-# In dashboard_lanes.POOL_ORDER order, Go last. Each weekly meter is
-# converted on its own; retired meters have no report column (F1158).
+# In dashboard_lanes.POOL_ORDER order, Go last.
 POOLS = (CLAUDE_WEEK, GEMINI_WEEK, AGY_CLAUDE_WEEK, GO_WEEK)
 
 # The OpenCode providers billed per token, which draw no weekly pool: the
@@ -42,11 +41,11 @@ AGY_CLAUDE_MODEL = re.compile(r"claude-|gpt")
 def pool_of(row):
     """The pool whose weekly meter a ledger row's tokens came out of, or None.
 
-    An `agy` row draws one of agy's pools by its model: the Gemini models,
-    the Claude and GPT group. Any other
-    model named with a provider prefix ran through OpenCode: `opencode-go/`
-    is the Go plan, and the rest (the paid credit, a free tier or a local
-    server) has no weekly pool. A bare Claude model ran on the Claude plan.
+    An `agy` row draws one of agy's pools by its model: the Gemini models
+    or the Claude and GPT group. Any other model named with a provider
+    prefix ran through OpenCode: `opencode-go/` is the Go plan, and the
+    rest (the paid credit, a free tier or a local server) has no weekly
+    pool. A bare Claude model ran on the Claude plan.
     """
     model = row["model"].strip().lower()
     if row["agent"] == "agy":

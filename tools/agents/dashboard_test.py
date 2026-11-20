@@ -922,7 +922,7 @@ class CollectPoolsTest(Fixture):
         # requested 2-point tolerance leaves one point beyond those falls.
         for previous, used in ((56, 55), (63, 62), (63, 61)):
             with self.subTest(previous=previous, used=used):
-                name = "Gemini 4 Argon week"
+                name = "agy test week"
                 reset = "2026-10-30T08:00:00Z"
                 self.write(self.pools_path, pool_toml(dict(
                     name=name, kind="weekly", meter="agy",
@@ -946,7 +946,7 @@ class CollectPoolsTest(Fixture):
                     self.assertEqual(json.load(f)[-1]["used_pct"], used)
 
     def test_a_large_agy_fall_names_the_pool_not_claude(self):
-        name = "Gemini 4 Argon week"
+        name = "agy test week"
         reading = {"used_pct": 60, "resets": "2026-10-30T08:00:00Z"}
         history = [{"when": iso(HOUR), "used_pct": 63,
                     "resets": reading["resets"]}]
