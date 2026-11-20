@@ -1181,8 +1181,10 @@ def cmd_pick(args, chains, avail, now, out, err, gates, cost_path,
     available entries: {entry: admission.pick_view}) ranked last.
 
     `skip`, a function of an entry, gives why the caller cannot run it, or
-    None: such an entry is passed over before availability and cost are
-    read, with a line on stderr, and a chain of only those is exhausted."""
+    None: such an entry, of the role's models or its non_deciding, is
+    passed over before availability and cost are read, with a line on
+    stderr (pass_over), and a chain whose models are all passed over is
+    exhausted."""
     if args.role not in ROLES:
         err.write(f"unknown role {args.role!r}; roles are {', '.join(ROLES)}\n")
         return EXIT_ERROR
