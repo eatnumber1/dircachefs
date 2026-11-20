@@ -151,10 +151,13 @@ The record of that trust is Claude Code's three per-lane flags in
 imports from outside the directory). Main checked on 2026-11-18, after russ
 re-applied the flags, that lanes 1 to 200 all carry all three (row F1105).
 
-`lane-19` is the one ruled exception to the clones (Main, 2026-11-18, row
-F1105): it is a git worktree of the main checkout, not a clone, so it shares
-the main checkout's refs and a git mistake there can move `main`. Main gave no
-reason with the ruling, and this file does not record one.
+`lane-19` is the one ruled exception to the clones (Main's ruling, 2026-11-18,
+row F1105). It is a git worktree of the main checkout, not a clone: on
+2026-11-19 `git worktree list` in the main checkout listed it, and
+`git -C lanes/lane-19 rev-parse --git-common-dir` named the main checkout's
+`.git`. So it shares the main checkout's refs, and a git mistake there can
+move `main`. Main gave no reason with the ruling, and this file does not
+record one.
 
 A new lane waits until russ has trusted it in person; nothing an agent runs
 automates that trust (`no-trust-gate-bypass.md`). A lane's holder is the
