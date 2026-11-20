@@ -15,17 +15,18 @@ index_text: Commit bodies, plan notes, rows and rule files do not narrate review
 ---
 
 **Commit bodies, plan notes, rows and rule files do not narrate review
-rounds.** Asked on
-2026-11-20 "May plan notes and commit bodies narrate review rounds?",
-russ answered: "Neither". In Main's statement of the ruling (row F1161): a
-commit body says what the change is and why, with its evidence; a note
-states what is true and what was measured. The history of the review
-rounds ("round 3 found X, round 4 fixed Y") lives in the review records,
-the findings files under `docs/plan/review-findings/` and the recorded
-verdicts (`tools/agents/README.md`, "review_verdict"), not in the text.
-Also Main's statement: what may stay is a fact that a measurement was
-retaken, with the commit it was retaken at. That fact is evidence about the
-measurement; a round's story is not. So a change a review asked for is
+rounds.** Asked on 2026-11-20 "May plan notes and commit bodies narrate
+review rounds?", russ answered: "Neither". In Main's statement of the
+ruling (row F1161): a commit body says what the change is and why, with
+its evidence; a note states what is true and what was measured. The
+history of the review rounds ("round 3 found X, round 4 fixed Y") lives in
+the review records, the findings files under `docs/plan/review-findings/`
+and the recorded verdicts (`tools/agents/README.md`, "review_verdict"), not
+in the text. Also Main's statement: what may stay is a fact that a
+measurement was retaken, with the commit it was retaken at.
+
+The rule reads this as: a retaken measurement is evidence about the
+measurement, and a round's story is not. So a change a review asked for is
 described like any other change, by what it changes and why ("the bound's
 condition is per arm"), not by the round that asked for it.
 
@@ -48,9 +49,9 @@ narration takes many forms ("round 3 found", "Opus suggested", "after
 review"), "round" has other meanings (a round trip, round-robin), and
 whether a sentence is a retaken measurement turns on what it says, not on
 its words. The nearest gate, a grep for "round" and a number over commit
-bodies and the files in scope with a counted waiver list like
-`tools/repo_shape_*.txt`, is not built: it would catch one form of many
-("Opus suggested" and "after review" pass it), and it would refuse a
-retaken measurement that names its round and every file written before
-the rule, so its waiver list would hold true text and old text alike and
-check little.
+bodies and the files in scope, is not built. The older files it matches
+(about 70 today, among the notes, the rows, the phase files and three rule
+files) could sit in a counted, shrinking waiver list like
+`tools/repo_shape_first_person.txt`; what tells against the gate is that it
+would catch one form of narration of many ("Opus suggested" and "after
+review" pass it).
