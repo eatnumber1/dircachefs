@@ -1,0 +1,34 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --test_summary=short //tools/agents:admission_test //tools:repo_shape_test //tools:style_checks_test //formal:admission_combined_screen_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-174
+code: 0817a1973
+exit: 0
+date: 2026-11-20T22:28:40Z
+---
+INFO: Invocation ID: 48b382c1-7224-4a52-ab09-c879299debae
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 4 targets (2 packages loaded, 0 targets configured)
+Analyzing: 4 targets (2 packages loaded, 0 targets configured)
+
+Analyzing: 4 targets (4 packages loaded, 828 targets configured)
+[24 / 26] 1 / 3 tests; Testing //tools:repo_shape_test; 0s linux-sandbox ... (2 actions, 1 running)
+Analyzing: 4 targets (4 packages loaded, 1216 targets configured, 56 aspect applications)
+[25 / 27] 1 / 3 tests; Testing //tools:repo_shape_test; 1s linux-sandbox ... (2 actions running)
+INFO: Analyzed 4 targets (4 packages loaded, 1234 targets configured, 301 aspect applications).
+[409 / 416] 1 / 4 tests; Testing //tools:repo_shape_test; 2s linux-sandbox ... (2 actions running)
+[1,935 / 1,938] 2 / 4 tests; Testing //tools:repo_shape_test; 4s linux-sandbox ... (2 actions running)
+[1,937 / 1,938] 3 / 4 tests; Testing //tools:repo_shape_test; 6s linux-sandbox
+[1,937 / 1,938] 3 / 4 tests; Testing //tools:repo_shape_test; 16s linux-sandbox
+[1,937 / 1,938] 3 / 4 tests; Testing //tools:repo_shape_test; 22s linux-sandbox, disk-cache
+INFO: Found 4 test targets...
+INFO: Elapsed time: 24.471s, Critical Path: 22.97s
+INFO: 8 processes: 1930 action cache hit, 1 disk cache hit, 5 internal, 4 linux-sandbox.
+INFO: Build completed successfully, 8 total actions
+//formal:admission_combined_screen_test                         (cached) PASSED in 27.8s
+//tools:style_checks_test                                       (cached) PASSED in 11.8s
+//tools:repo_shape_test                                                  PASSED in 22.4s
+//tools/agents:admission_test                                            PASSED in 4.3s
+
+Executed 2 out of 4 tests: 4 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
