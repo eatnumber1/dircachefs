@@ -1,6 +1,6 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --test_summary=short //tools/agents:admission_test //tools:repo_shape_test //tools:style_checks_test //formal:admission_combined_screen_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-174
-code: 9bcdf4097 (run as 287f5ce24, the same tree before its message gained the quoted lines)
+code: 59465a4e1 (run as 287f5ce24, the same tree before its message gained the quoted lines) (before the rebase onto d3314bfd9: 9bcdf4097, on base 01bbff3cd)
 exit: 0
 date: 2026-11-20T22:19:05Z
 ---
