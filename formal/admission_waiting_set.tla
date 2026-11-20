@@ -91,8 +91,8 @@ Held(st, p) == {x \in Entries : st[x] \in {"reserved", "running", "ended"}
 (* reserve, the chain holds and planning's preferred work are fixed at    *)
 (* nothing: the combined model checks those terms; this one checks the    *)
 (* order of the set. A free pool (FreeOf: Yubaba, the NVIDIA free tier)   *)
-(* has no meter and is bounded by its slots alone; row F869 gives such a  *)
-(* pool admission's semantics, which this model takes as given.           *)
+(* is a pool with no meter, bounded by its slots alone; this model takes  *)
+(* that as given.                                                         *)
 P(p, e, st, t, pacing) == INSTANCE admission_combined WITH
     Coordinators <- Entries, Paused <- {}, MaxTurns <- 1,
     Cost <- CostOf[e], Spend <- 0, Ceiling <- CapOf[p] + TargetOf[p] + 1,
@@ -224,11 +224,11 @@ Decide ==
 (* held hard when a blocked pool or the predicate with pacing off refuses *)
 (* it, and its pools go to blk; else the pace line alone holds it, at     *)
 (* first hand or behind such an entry, and they go to pblk, which an      *)
-(* exempt entry passes (Main, 2026-11-20: F888's guarantee,               *)
-(* DutyAdmitted).                                                         *)
-(* paceBlocksExempt is the design before that ruling: a paced entry       *)
-(* blocks the exempt entries too. dropHopeless refuses a hopeless entry   *)
-(* for good instead of keeping it.                                        *)
+(* exempt entry passes (DutyAdmitted; the ruling is in                    *)
+(* docs/plan/notes/f1100-waiting-set.md, "An exempt entry and the pace    *)
+(* line"). paceBlocksExempt is the design before that ruling: a paced     *)
+(* entry blocks the exempt entries too. dropHopeless refuses a hopeless   *)
+(* entry for good instead of keeping it.                                  *)
 WalkStep ==
     /\ Walking
     /\ LET e == Head(todo)
@@ -476,10 +476,11 @@ OneClassPerOwner ==
 (* joined it.                                                             *)
 InheritsBetterClass ==
     \A t \in Entries : \A s \in sent[t] : Class(t) <= NameClass(s)
-(* A held turn leaves no free pool idle (Main 770): with no event pending *)
-(* and no walk under way, while a turn of a coordinator waits, the work   *)
-(* it queued for a free pool with a free slot is not left unasked or      *)
-(* waiting.                                                               *)
+(* A held turn leaves no free pool idle                                   *)
+(* (docs/plan/notes/f1100-waiting-set.md, "A held turn and a free         *)
+(* pool"): with no event pending and no walk under way, while a turn of a *)
+(* coordinator waits, the work it queued for a free pool with a free slot *)
+(* is not left unasked or waiting.                                        *)
 FreePoolNotIdle ==
     ~pending /\ ~Walking
     => \A f \in FreeWork, t \in Entries :

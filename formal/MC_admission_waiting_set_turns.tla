@@ -4,11 +4,11 @@
 (* (docs/plan/notes/f1100-waiting-set.md): synthetic points and slots,    *)
 (* never production defaults. Coordinator c1, in no list of the class     *)
 (* table (the default class 3), owns a turn t1 on the chained pool pA     *)
-(* and has queued a launch f1 for the free pool pF (no meter, one slot;   *)
-(* row F869). c2 (class 1) owns a launch l2 on pA, and may send t1 a      *)
-(* deciding message. No claim is exempt. pA has one slot, a target of 2   *)
-(* under a limit of 3, and two windows of two ticks: the pace line is 0,  *)
-(* 1 and 2.                                                               *)
+(* and has queued a launch f1 for the free pool pF (a pool with no meter, *)
+(* bounded by its one slot). c2 (class 1) owns a launch l2 on pA, and may *)
+(* send t1 a deciding message. No claim is exempt. pA has one slot, a     *)
+(* target of 2 under a limit of 3, and two windows of two ticks: the pace *)
+(* line is 0, 1 and 2.                                                    *)
 EXTENDS admission_waiting_set
 CellEntries == {"t1", "f1", "l2"}
 CellPools == {"pA", "pF"}
