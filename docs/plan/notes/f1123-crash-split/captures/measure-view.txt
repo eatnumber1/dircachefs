@@ -1,0 +1,8 @@
+command: grep -n 'Elapsed time\|PASSED\|Executed' /tmp/f1151-view.out  (bazel test //formal:foreman_inbox_crash_live_test --nocache_test_results, on measure-view = the split + Corbato's F1146 view commits 1f5816a1d, a3900141a; load average 10.4 at the end: uptime)
+cwd: /home/russ/Sources/dircachefs/lanes/lane-38
+exit: 0
+date: 2026-11-20T05:05:06-08:00
+---
+17:INFO: Elapsed time: 114.940s, Critical Path: 113.09s
+20://formal:foreman_inbox_crash_live_test                                   PASSED in 113.0s
+22:Executed 1 out of 1 test: 1 test passes.
