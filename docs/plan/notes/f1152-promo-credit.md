@@ -1,0 +1,221 @@
+# F1152: spend the promotional API credit deliberately
+
+Row F1152 (`docs/plan/followups/F1152.tsv`); russ, 2026-11-20: "Spend
+promotional deliberately". The credit was granted 2026-11-07 ($200) and
+expires 2026-12-10; on 2026-11-20 it stood at 70.2%. Main's brief set three
+parts, in order, each test first. The captures are in
+`docs/plan/notes/f1152-promo-credit/captures/`.
+
+## Part 1: the purchased balance is never spent
+
+**Found.** Nothing can spend the purchased balance, and no bug. The forwarder
+and the route admit against `api_credit.remaining_micro`, the Console's
+latest promotional reading less the ledger since it
+(`api_proxy.Proxy.admit_locked`, `api_route.ApiRoute.refusal`, both through
+`api_credit.admissible` with `api_credit.MARGIN_MICRO` kept back), and
+`console_balance.parse_balance` reads that reading from `promo_tranches`
+alone: `amount_without_scoped_credits` is kept as `purchased` and printed,
+never recorded.
+
+Tests that already pinned it, all on readings written straight to the
+ledger:
+
+- `api_route_test.RefusalTest.test_the_purchased_balance_is_not_reachable`
+  and `test_a_newer_console_reading_below_the_margin_refuses_the_start`: a
+  promotional reading at or below the margin refuses the run;
+- `api_route_test.RefusalTest.test_the_proxy_refuses_what_the_promotion_less_the_margin_cannot_pay`:
+  the forwarder answers 403 "exhausted";
+- `console_balance_test.ParseBalanceTest.test_the_promotional_tranche_is_the_pool`
+  and `test_a_reply_of_another_shape_is_refused` (an empty
+  `promo_tranches`).
+
+None went from the Console's reply to the refusal, so
+`api_route_test.PurchasedBalanceTest` does, through
+`console_balance.main` (`read --record`), `ApiRoute.refusal` and a request
+to the forwarder:
+
+- `test_a_large_purchased_balance_beside_a_small_promotion_refuses`: a
+  $100,000 purchased balance beside $1.00 of promotion refuses the run, and
+  the forwarder answers 403;
+- `test_the_forwarder_admits_up_to_the_promotion_alone`: with $50.00 of
+  promotion, what is left after a call is the promotion less the call;
+- `test_a_reply_with_no_promotional_tranche_refuses`;
+- `test_an_expired_tranche_is_not_counted`: a tranche that expired with
+  $150.00 on it, alone or beside a live one, is never admitted against.
+
+They pass on main's code, so commit 2cfe09fc3 is tests only:
+
+```capture=docs/plan/notes/f1152-promo-credit/captures/part1-tests.txt
+//tools/agents:api_route_test                                            PASSED in 4.5s
+
+Executed 1 out of 1 test: 1 test passes.
+```
+
+One loss, not a safety bug, and not fixed here: `parse_balance` takes the
+tranches that expire first, expired or not. If the Console listed an expired
+tranche beside a live one, the window recorded is the expired one's, and
+every reader refuses ("does not hold") until the Console stops listing it;
+the live tranche is unspendable meanwhile. Whether the Console lists expired
+tranches is not known.
+
+## Part 2: `api/MODEL#EFFORT`
+
+**Answer for Main: on main's code `api/claude-opus-5-5#medium` does not
+work; after this branch it does, as `max/MODEL#EFFORT` does.**
+
+**Found.** It failed three ways:
+
+- `api_route.model_of` returned `claude-opus-5-5#medium`, which has no price,
+  so `ApiRoute.refusal` refused the run before it started:
+
+```capture=docs/plan/notes/f1152-promo-credit/captures/part2-red-foreman_test.txt
+AssertionError: 'high' not found in 'foreman: api/claude-opus-5-5#medium has no price in api_prices.py, so the forwarder would refuse it; not starting.\n'
+```
+
+- `model_chain.parse_entry` took any `api/` entry for an OpenCode one, so
+  `model_chain.py foreman-args` printed `--backend opencode`, which would
+  run `opencode` on a provider named `api`:
+
+```capture=docs/plan/notes/f1152-promo-credit/captures/part2-red-model_chain_test.txt
+AssertionError: Tuples differ: (0, '--backend opencode\n--model api/claude-opus-5-5#medium\n', '') != (0, '--backend api\n--model api/claude-opus-5-5\n--effort medium\n', '')
+```
+
+- `foreman.same_reviewer` did not know the entry, so `--deciding-review`
+  refused it.
+
+`admission.py check` already judged `api/claude-opus-5-5#medium` by the
+credit pool (`admission_test.ApiCreditTest.test_an_api_entry_with_an_effort_is_judged_by_the_credit_pool`
+passed on main; commit bbb53e062 pins it).
+
+**Did** (commit 6c4a3ad44, tests 4b51220d3). As `max/` does it:
+`model_chain.parse_entry` makes `api/M#E` the Entry `("api", "api/M", E)`,
+its effort checked against `model_chain.CLAUDE_EFFORTS`, so `foreman-args`
+prints `--backend api`, `--model api/M`, `--effort E`; `foreman.py` takes
+`--backend api`. `api_route.model_of` drops the `#EFFORT` and
+`api_route.effort_of` gives it; `foreman.run_foreman` passes it to the CLI as
+`--effort` and refuses a `--effort` that names another.
+`foreman.same_reviewer` matches the new backend, and
+`cost_data.BACKEND_AGENTS` maps it (an api/ entry draws no weekly pool).
+
+Tests: `api_route_test.ModelOfTest.test_an_effort_suffix_is_the_effort_not_part_of_the_model`;
+`model_chain_test.ModelChainTest.test_foreman_args_for_api_carries_the_effort`
+and `test_api_entry_with_an_unknown_effort_is_refused_with_the_line`;
+`foreman_test.ClaudeBackendTest.test_an_api_entrys_effort_reaches_the_cli_and_its_model_is_priced`
+(the CLI gets `--effort medium` and `--model claude-opus-5-5`, the
+forwarder answers 200) and
+`test_an_api_entrys_effort_and_a_different_effort_flag_refuse`;
+`foreman_test.DecidingGuardTest.test_an_api_entry_with_an_effort_decides_by_its_model`;
+and, a guard green before and after (commit 0030c6cf6),
+`cost_model_test.EdgesTest.test_an_api_entry_draws_no_weekly_pool`.
+Green:
+
+```capture=docs/plan/notes/f1152-promo-credit/captures/part2-green-foreman_test.txt
+//tools/agents:foreman_test                                              PASSED in 311.8s
+
+Executed 1 out of 1 test: 1 test passes.
+```
+
+Left as it was: `foreman-args ENTRY --review ROLE` whose pick is an `api/`
+reviewer prints `--review-backend api`, which foreman refuses; an API run's
+reviews do not run on the API (`foreman.run_foreman`).
+
+## Part 3: the credit paced from its last reading
+
+**Found.** `admission.pace_refusal` drew every line from the window's start,
+the target by the share of the period gone (`admission.pace_line`; a
+`monthly` pool's period is 30 days). For the credit it did one of two
+things, by how the local pool names the route:
+
+- a pool whose `providers` list `api` (the seed's form) was exempt, taken
+  for a bought credit, so only its target bound it: not paced at all;
+- a pool reached by `routes = ["api/"]` was paced from the window's start,
+  34.6% at 2026-11-20T11:50:48Z, so every job waited until about
+  2026-12-01, the hold Erlang reported:
+
+```capture=docs/plan/notes/f1152-promo-credit/captures/part3-red-admission_test.txt
+FAIL: test_a_job_of_a_few_dollars_is_admitted (__main__.CreditPaceTest.test_a_job_of_a_few_dollars_is_admitted) (form={'routes': ['api/']})
+```
+
+```capture=docs/plan/notes/f1152-promo-credit/captures/part3-red-admission_test.txt
+AssertionError: False is not true : Anthropic API credit at 70.2% plus 0.00 reserved and 2.00 job points would be ahead of its pace line of 34.6% (the target by the share of its period gone, at least the job's points; pace_week_pools is on): refused
+```
+
+I could not read `~/.config/dcfs/pools.toml` (outside the trees this worker
+may read), so which form the local pool has is not confirmed. The new
+tests cover both.
+
+**The model first** (commit 5797be072). Pacing is modelled in
+`formal/admission_combined.tla`, for one generic pool. The credit's line is
+new, so `formal/admission_grant_pace.tla` models it
+([README](../../../formal/README-admission-grant-pace.md)). Its design holds
+`GrantPaced`, `NotHeldByWindowLine` and `GrantTurnAdmitted`, and main's two
+lines are known bugs:
+
+```capture=docs/plan/notes/f1152-promo-credit/captures/part3-model.txt
+//formal:admission_grant_pace_test                                       PASSED in 11.9s
+//formal:known_bug_admission_grant_pace_unpaced_test                     PASSED in 2.3s
+//formal:known_bug_admission_grant_pace_window_test                      PASSED in 2.8s
+```
+
+**Did** (commit e0a8f0904, tests 19a8fe13e). `admission.credit_pace_refusal`
+paces a pool that `admission.funds_api` (by `providers` or `routes`) on
+`admission.credit_line`: from `admission.credit_anchor`, the first reading
+at the meter's current level, to the pool's target at its expiry, by the
+share of that time gone. `pace_refusal` now leaves every such pool to it.
+The window (the reading's `resets`), the target and the reading come from
+the pool and the meter; no constant is added. The change is kept to the
+credit: `funds_api` is the test, and no other pool's line moves
+(`CreditPaceTest.test_no_other_pools_line_moves`: an Ollama month with the
+same readings keeps its line of 34.6%).
+
+With this pool's numbers (70.2% since 2026-11-13T17:25:40Z, target 99,
+read 2026-11-20T11:50:48Z) the line is 77.6%: a $4.00 job (2 points) is
+admitted, a $40.00 job (20 points, under the target) is refused. A day
+after the meter moves the line has earned a day's share, 1.40 points: $2.00
+fits and $4.00 waits.
+
+How it behaves, for Main:
+
+- the share since the anchor accrues while nothing is spent. A week idle
+  earned 7.4 points ($14.80), so one job up to that is admitted at once,
+  and after it the line starts again from the new reading. The anchor is
+  never older than the history admission reads (`pools_history.json`
+  started at 2026-11-13T12:37:49Z on 2026-11-20), which bounds the accrual;
+- as in `pace_refusal`, a deciding review of class 1 (or of no class) is not
+  paced, and neither is a pool no chain entry draws. The chains have no
+  `api/` entry yet, so until Main adds one only the target binds the credit;
+  the entry turns the pacing on;
+- `pace_week_pools` (F971, F985) does not switch it off;
+- the seed's pool (`tools/agents/config/pools.toml`) still has target 95;
+  the local file's 99 is Main's.
+
+Tests: `admission_test.CreditPaceTest` (both pool forms, through
+`admission.admit` and through `admission.main` `check`) and
+`admission_test.PaceTest.test_a_purchased_credit_is_not_paced`, whose
+comment now says why the credit is not paced by its window's line (its name's
+premise, a bought credit, is wrong, but the name is kept: `weakens_tool`
+counts a renamed case as a deleted one; its assertion is unchanged). Red, 11
+failures on main's code; green after:
+
+```capture=docs/plan/notes/f1152-promo-credit/captures/part3-red-admission_test.txt
+Ran 196 tests in 3.218s
+
+FAILED (failures=11)
+```
+
+```capture=docs/plan/notes/f1152-promo-credit/captures/part3-green-admission_test.txt
+//tools/agents:admission_test                                            PASSED in 4.1s
+```
+
+## The test-first check
+
+`bazel run //tools:test_first_tool` judges the branch as one slice, from
+its first commit: that commit changes only tests, and each test whose source
+it changes must fail there. Part 1's tests pass on main's code, which is its
+finding, so the branch starts with part 2's red tests (4b51220d3), and the
+green pins (2cfe09fc3, bbb53e062, 0030c6cf6) come after part 2's fix.
+
+## Not done
+
+The row's item (3), a proposal of which roles' chains gain an `api/` entry,
+was not in Main's brief for this worker; chain edits are Main's.

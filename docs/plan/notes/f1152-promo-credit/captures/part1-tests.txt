@@ -1,0 +1,60 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:api_route_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+exit: 0
+date: 2026-11-20T04:41:06-08:00
+---
+Starting local Bazel server (9.2.0) and connecting to it...
+INFO: Invocation ID: a8acd8ca-d8c5-4f72-9a17-182db7e458d8
+Computing main repo mapping: 
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+Loading: 
+Loading: 0 packages loaded
+Loading: 0 packages loaded
+    currently loading: tools/agents
+Loading: 0 packages loaded
+    currently loading: tools/agents
+Analyzing: target //tools/agents:api_route_test (1 packages loaded)
+Analyzing: target //tools/agents:api_route_test (1 packages loaded)
+Analyzing: target //tools/agents:api_route_test (5 packages loaded)
+Analyzing: target //tools/agents:api_route_test (5 packages loaded, 6 targets configured)
+Analyzing: target //tools/agents:api_route_test (5 packages loaded, 6 targets configured)
+
+Analyzing: target //tools/agents:api_route_test (5 packages loaded, 7 targets configured)
+
+Analyzing: target //tools/agents:api_route_test (6 packages loaded, 10 targets configured)
+
+Analyzing: target //tools/agents:api_route_test (20 packages loaded, 16 targets configured)
+
+Analyzing: target //tools/agents:api_route_test (49 packages loaded, 16 targets configured)
+
+Analyzing: target //tools/agents:api_route_test (95 packages loaded, 107 targets configured)
+
+Analyzing: target //tools/agents:api_route_test (112 packages loaded, 537 targets configured)
+
+Analyzing: target //tools/agents:api_route_test (113 packages loaded, 1384 targets configured)
+
+Analyzing: target //tools/agents:api_route_test (129 packages loaded, 1775 targets configured)
+
+Analyzing: target //tools/agents:api_route_test (133 packages loaded, 2441 targets configured)
+
+Analyzing: target //tools/agents:api_route_test (133 packages loaded, 5103 targets configured)
+
+Analyzing: target //tools/agents:api_route_test (135 packages loaded, 5355 targets configured)
+
+INFO: Analyzed target //tools/agents:api_route_test (138 packages loaded, 5377 targets configured).
+[1 / 8] [Prepa] Writing file tools/agents/_api_route_test.venv/lib/python3.12/site-packages/bazel.pth
+[5 / 10] checking cached actions
+[7 / 10] checking cached actions
+[8 / 10] checking cached actions
+[10 / 11] checking cached actions
+[10 / 11] Testing //tools/agents:api_route_test; 0s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:api_route_test; 4s disk-cache, linux-sandbox
+INFO: Found 1 test target...
+Target //tools/agents:api_route_test up-to-date:
+  bazel-bin/tools/agents/api_route_test
+INFO: Elapsed time: 46.368s, Critical Path: 6.14s
+INFO: 11 processes: 1 disk cache hit, 9 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 11 total actions
+//tools/agents:api_route_test                                            PASSED in 4.5s
+
+Executed 1 out of 1 test: 1 test passes.
