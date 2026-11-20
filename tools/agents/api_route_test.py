@@ -78,6 +78,11 @@ class ModelOfTest(unittest.TestCase):
         self.assertIsNone(api_route.effort_of("api/claude-opus-5-5"))
         self.assertIsNone(api_route.effort_of("max/claude-opus-5-5#high"))
 
+    def test_an_effort_with_no_model_is_not_the_route(self):
+        # Callers test `is None`; an empty model is no model.
+        self.assertIsNone(api_route.model_of("api/#medium"))
+        self.assertIsNone(api_route.effort_of("api/#medium"))
+
     def test_any_other_name_is_not_the_route(self):
         for name in ("claude-opus-5-5", "opencode-go/x", "api/", "api",
                      "API/claude-opus-5-5", "", None):
