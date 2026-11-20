@@ -12,10 +12,10 @@ TwoSenders == [s \in {"a", "b"} |-> IF s = "a" THEN 2 ELSE 1]
 
 (***************************************************************************)
 (* The view of the liveness checks (F1146): one TLC node for each value of *)
-(* it. It drops `prior`, `returned`, `named` and the order, tags and       *)
-(* repeats of `got`, and keeps ReadMsgs. The rule for a new variable, and  *)
-(* why the view is a congruence for Next and FairSpec, are in              *)
-(* formal/README-foreman-inbox.md.                                         *)
+(* it. It drops `prior`, `returned`, `named` and the order, the tags       *)
+(* carried inside `got` and its repeats, and keeps ReadMsgs. Why it is     *)
+(* sound, and the rule for a new variable, are in formal/README-foreman-   *)
+(* inbox.md alone.                                                         *)
 (***************************************************************************)
 LiveView == <<inbox, mark, ReadMsgs, counter, seqHold, spc, sidx, spick,
               dpc, batch, tags, ai, live, closed, timer, orphans, stray,

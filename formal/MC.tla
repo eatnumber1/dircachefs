@@ -81,7 +81,7 @@ PlainRenameOnly == {"none"}
 (* behavior; it cuts the state space severalfold. Not used with liveness   *)
 (* checking: a view can hide or invent a cycle (Specifying Systems,        *)
 (* 14.3.3) unless it is a congruence for the specification and the         *)
-(* properties (MCforemanInbox.tla, LiveView, argues it for one).           *)
+(* properties (formal/README-foreman-inbox.md argues it for one).          *)
 (***************************************************************************)
 CrashImageD(s) ==
     IF s.dirty THEN [RecoverD(s) EXCEPT !.dirty = TRUE, !.epoch = s.epoch]

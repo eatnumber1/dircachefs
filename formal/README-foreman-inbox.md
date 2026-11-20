@@ -295,11 +295,12 @@ From TLC, 2026-11-01:
   the view. Specifying Systems, 14.3.3, warns that a non-default view may
   stop before it has found every state and may make TLC report a temporal
   property wrongly; it does not say when a view is safe. What makes this one
-  safe is a congruence, argued at `LiveView`: states with the same view have
-  the same enabled steps and steps to states with the same view, and the two
-  properties name only kept variables. It leaves out `prior`, `returned`,
-  `named` and the order, tags and repeats of `got`, which no guard reads;
-  every step that changes one of them also changes a kept variable (`spc` or
+  safe is a congruence, argued here (`MCforemanInbox.tla` and `MC.tla` point
+  to this paragraph): states with the same view have the same enabled steps
+  and steps to states with the same view, and the two properties name only
+  kept variables. It leaves out `prior`, `returned`, `named` and the order,
+  the tags carried inside `got` and its repeats, which no guard reads; every
+  step that changes one of them also changes a kept variable (`spc` or
   `dpc`), so no fair step becomes a stutter. The rule for a new variable: it
   stays out of the view only if no guard reads it, no property names it,
   every step that changes it changes a kept variable, and no update of a
@@ -312,18 +313,18 @@ From TLC, 2026-11-01:
   in `docs/plan/notes/f1146-view/captures/`): the crash liveness half takes
   188,318 distinct states with the view against 883,438 without it, 96 s at
   4 workers, at a one-minute load of 6.7 before the run and 6.8 after,
-  against 736 s without the view on a quiet host
+  against 736 s without the view
   (`docs/plan/notes/f1123-crash-split/captures/measure4.txt`). Each twin
   ends in a violation of the same property as its original
-  (`Temporal properties were violated`); the last step of each pair matches
-  (the `noRedrive` twin has no control with `Redrive = FALSE` and a crash
-  that passes, since that is the limitation; `MC_foreman_inbox_view.cfg`
-  differs from it by the crash and `MC_foreman_inbox_crash_live.cfg` by
-  `Redrive`): `Try` then a stutter for `closeIdle` and `noKill`, `Defer`
-  then a stutter for `noReadingWake`, `CrashSender` then a stutter for
-  `noRedrive`, and a `Schedule`/`Wake` loop for `noStream`. TLC stops at its
-  first violation, so the counts of those five vary with the order of its
-  workers.
+  (`Temporal properties were violated`), with a counterexample of the same
+  shape: a behavior that stutters for ever (`closeIdle`, `noKill`,
+  `noReadingWake`, `noRedrive`) or loops between `Schedule` and `Wake`
+  (`noStream`). The last action before the stutter differs from run to run,
+  as TLC's workers do, and is in the captures. The `noRedrive` twin has no
+  control with `Redrive = FALSE` and a crash that passes, since that is the
+  limitation; `MC_foreman_inbox_view.cfg` differs from it by the crash and
+  `MC_foreman_inbox_crash_live.cfg` by `Redrive`. TLC stops at its first
+  violation, so the counts of those five vary with the order of its workers.
 
 - `MC_foreman_inbox_stream.cfg`: `Timers`, a turn that may hold a wakeup for
   ever (`Schedule`; `Wake` is not fair), no crash. The drainer lists the

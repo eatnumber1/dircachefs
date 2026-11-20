@@ -12,7 +12,7 @@
 # under VIEW LiveView (F1146) and is 188,318.
 # FORMAT (tab-separated):
 # target	distinct_states	seconds	workers	source
-known_bug_foreman_inbox_closeIdle_test	51239	44.5	1measured in this repository: 1 uncached run, docs/plan/notes/f1146-view/captures/known_bug_foreman_inbox_closeIdle_test.txt (F1146)
+known_bug_foreman_inbox_closeIdle_test	51239	44.5	1	measured in this repository: 1 uncached run, docs/plan/notes/f1146-view/captures/known_bug_foreman_inbox_closeIdle_test.txt (F1146)
 admission_waiting_set_test	85678	462	1	measured in this repository: 1 uncached run at 17a934cca, docs/plan/notes/f1100-waiting-set/captures/admission_waiting_set_test.log ("Finished in 07min 42s")
 known_bug_admission_waiting_set_hopeless_blocks_test	78336	127	1	measured in this repository: 1 uncached run at 17a934cca, docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_hopeless_blocks_test.log ("Finished in 02min 07s")
 known_bug_admission_waiting_set_drop_hopeless_test	31737	65	1	measured in this repository: 1 uncached run at 17a934cca, docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_drop_hopeless_test.log ("Finished in 01min 05s")
