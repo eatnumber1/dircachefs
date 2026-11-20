@@ -1,7 +1,7 @@
 \* SPDX-License-Identifier: MIT
 ------------------------------ MODULE main_inbox ------------------------------
 (***************************************************************************)
-(* F972 (Main 516, 531, 657): the message path to Main's session, as       *)
+(* F972: the message path to Main's session, as                            *)
 (* tools/agents/tell.py and tools/agents/wake_orchestrator.py build it     *)
 (* (docs/plan/notes/f972-main-inbox.md, "Model").                          *)
 (*                                                                         *)

@@ -203,28 +203,25 @@ def read_event(backend):
     }[backend]
 
 
-class Files:
+class Files(inbox.Paths):
     """The paths the module docstring lists, made absolute: the CLI runs in
-    the lane and finds STATE through DCFS_DISPATCHER_STATE."""
+    the lane and finds STATE through DCFS_DISPATCHER_STATE. The inbox, the
+    counter, the lock and the drain log are inbox.Paths', shared with Main's
+    inbox."""
 
     def __init__(self, state):
+        super().__init__(state)
         self.state = os.path.abspath(state)
         self.directory = os.path.dirname(self.state)
-        self.inbox = self.state + ".inbox"
-        self.counter = self.state + ".seq"
-        self.seq_lock = self.state + ".seq.lock"
-        self.lock = self.state + ".lock"
         self.turn = self.state + ".turn"
         self.mark = self.state + ".mark"
         self.turns = self.state + ".turns.jsonl"
-        self.log = self.state + ".drain.log"
         self.pending = self.state + ".pending.jsonl"
         self.deferred = self.state + ".deferred"
         self.lease = self.state + ".lease"
 
 
-# The inbox's files, the counter and the lock are inbox.py's, shared with
-# Main's inbox (F972); Files has the attributes inbox.Paths has.
+# The inbox's helpers are inbox.py's, shared with Main's inbox.
 fsync_directory = inbox.fsync_directory
 write_durably = inbox.write_durably
 read_counter = inbox.read_counter
@@ -481,13 +478,16 @@ def start_drainer(files, lock, environ, bins):
     a caller that reads this call's output to its end does not wait for the
     drain.
     """
-    log = os.open(files.log, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    log = os.open(files.drain_log,
+                  os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
     try:
         return subprocess.Popen(
             drainer_argv(main_script(SCRIPT), files, lock, bins),
             stdin=subprocess.DEVNULL, stdout=log, stderr=log,
             pass_fds=(lock,), start_new_session=True,
-            # inbox.SENDER_ONLY: the sender's own variables (Hamming 401).
+            # A drainer that kept liveness_scan.SUPPRESS would not scan;
+            # the sender's job, reservation and origins are its own, not the
+            # drainer's (inbox.SENDER_ONLY).
             env={k: v for k, v in environ.items()
                  if k not in inbox.SENDER_ONLY})
     finally:

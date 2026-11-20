@@ -1,0 +1,48 @@
+Starting local Bazel server (9.2.0) and connecting to it...
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+...foreman_session: comply refusal rule-no-direct-test-run, turn continues
+.foreman_session: comply refusal rule-no-direct-test-run, turn continues
+......foreman_session: deferred: first; the messages stay queued until admission admits the turn
+foreman_session: deferred: again; the messages stay queued until admission admits the turn
+./home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py:544: ResourceWarning: unclosed file <_io.TextIOWrapper name=5 mode='w' encoding='utf-8'>
+  feed.stdin = Stdin()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.foreman_session: comply refusal rule-no-direct-test-run, turn continues
+....foreman_session: code: e958c9b3e4bd 12 /home/russ/Sources/dircachefs/lanes/lane-13/.review/tmp/tmpx_q84upv/tmpzk_0076e/tools/agents/foreman_session.py
+...foreman_session: code: e3b0c44298fc 12 /home/russ/Sources/dircachefs/lanes/lane-13/.review/tmp/tmpr3_b2rma/foreman_session.py
+.........foreman_session: code: e3b0c44298fc 12 /home/russ/Sources/dircachefs/lanes/lane-13/.review/tmp/tmp0kufgbtg/foreman_session.py
+.....................foreman_session: deferred: first; the messages stay queued until admission admits the turn
+foreman_session: deferred: second; the messages stay queued until admission admits the turn
+............................./home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session.py:708: ResourceWarning: unclosed file <_io.TextIOWrapper name=6 mode='w' encoding='utf-8'>
+  return self._deliver()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+....foreman_session: ack of a streamed batch failed: disk
+..../home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py:624: ResourceWarning: unclosed file <_io.TextIOWrapper name=6 mode='w' encoding='utf-8'>
+  feed.stdin = None
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.foreman_session: a turn failed while a wakeup is held: stdin stays open, the CLI is not ended
+.................F..............................
+======================================================================
+FAIL: test_files_has_the_inbox_layout_of_inbox_paths (__main__.InboxTest.test_files_has_the_inbox_layout_of_inbox_paths)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 146, in test_files_has_the_inbox_layout_of_inbox_paths
+    self.assertEqual({name: getattr(files, name, None) for name in paths},
+AssertionError: {'inb[380 chars]og': None} != {'inb[380 chars]og': '/home/russ/Sources/dircachefs/lanes/lane[41 chars]log'}
+  {'counter': '/home/russ/Sources/dircachefs/lanes/lane-13/.review/tmp/tmpzfku654n/d.json.seq',
+-  'drain_log': None,
++  'drain_log': '/home/russ/Sources/dircachefs/lanes/lane-13/.review/tmp/tmpzfku654n/d.json.drain.log',
+   'inbox': '/home/russ/Sources/dircachefs/lanes/lane-13/.review/tmp/tmpzfku654n/d.json.inbox',
+   'lock': '/home/russ/Sources/dircachefs/lanes/lane-13/.review/tmp/tmpzfku654n/d.json.lock',
+   'seq_lock': '/home/russ/Sources/dircachefs/lanes/lane-13/.review/tmp/tmpzfku654n/d.json.seq.lock'}
+
+----------------------------------------------------------------------
+Ran 135 tests in 64.757s
+
+FAILED (failures=1)
+FAIL: //tools/agents:foreman_session_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/foreman_session_test/test.log)
+//tools/agents:foreman_session_test                                      FAILED in 66.4s
+  /home/russ/.cache/bazel/_bazel_russ/2124880756601be11a8e448ea3c49ca6/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/foreman_session_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
