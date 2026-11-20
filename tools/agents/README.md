@@ -5763,16 +5763,17 @@ Commands:
   review of a claude or opencode worker with no `--review-model`, so
   `--review ROLE` also prints `--review-backend` and `--review-model` of the
   reviewer `pick ROLE` chooses (a `max` reviewer's effort is dropped, foreman
-  has none for reviews). The pick passes over an `api/` entry before it reads
-  availability and cost, with one line on stderr naming the entries passed
-  over: foreman runs no review on the API (F1163 is to add an api review
-  backend). The pick's exit codes and stderr are otherwise `pick`'s (3: the
-  chain is exhausted or holds only `api/` entries, nothing on stdout; 2: an
-  unknown or empty role, a role with no chain, an unreadable chain or state
-  file). An entry that is not `provider/model[#variant]`, an `agy` entry
-  with a variant, a `max` or `api` entry with an unknown effort or a
-  reserved name in another case exits 2 with `foreman-args: 'ENTRY' why`
-  on stderr and prints nothing.
+  has none for reviews). The pick passes over an `api/` entry of the role's
+  `models` or its `non_deciding` before it reads availability and cost, with
+  one line on stderr naming the entries passed over: foreman runs no review
+  on the API (F1163 is to add an api review backend). The pick's exit codes
+  and stderr are otherwise `pick`'s (3: the chain is exhausted or its
+  `models` are all `api/` entries, even beside a `non_deciding` entry that
+  is not, nothing on stdout; 2: an unknown or empty role, a role with no
+  chain, an unreadable chain or state file). An entry that is not
+  `provider/model[#variant]`, an `agy` entry with a variant, a `max` or
+  `api` entry with an unknown effort or a reserved name in another case
+  exits 2 with `foreman-args: 'ENTRY' why` on stderr and prints nothing.
 - `exhausted TARGET --until WHEN --reason TEXT`: TARGET is a provider name or
   `provider/model[#variant]`. WHEN is an ISO 8601 time (UTC if no offset),
   `next-utc-midnight`, `+N` with `m`, `h` or `d`, or `cleared` (until
