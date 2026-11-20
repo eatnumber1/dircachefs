@@ -64,6 +64,7 @@ import tomllib
 
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import api_route  # noqa: E402
 import cloudflare_meter as neuron_meter  # noqa: E402
 import codex_meter as plus_meter  # noqa: E402
 import opencode_go  # noqa: E402
@@ -108,9 +109,9 @@ AGY_ROUTE = "agy"
 MAX_ROUTE = "max"
 ROUTES = (AGY_ROUTE, MAX_ROUTE)
 ROUTE_KIND = "subscription"
-# foreman's API route (api_route.API_PREFIX): the claude CLI on the API
-# credit, a credit and no subscription, so not one of ROUTES.
-API_ROUTE = "api"
+# foreman's API route: the claude CLI on the API credit, a credit and no
+# subscription, so not one of ROUTES.
+API_ROUTE = api_route.API_PREFIX.rstrip("/")
 
 # `foreman.py --effort`: "Effort level passed to the claude CLI (low, medium,
 # high, xhigh, max)", also tools/agents/README.md, foreman "Claude backend".
