@@ -97,13 +97,20 @@ AssertionError: None != 'Gemini week' : 2026-10-18
 `captures/ruling-subjects.log` cover `c77f39821`.
 `captures/reword-checks.log`, `captures/reword-test-first.log` and
 `captures/reword-subjects.log` cover `e8555f02b`.
+`captures/r5-checks.log`, `captures/r5-test-first.log` and
+`captures/r5-subjects.log` cover `c5efdfbd6` (run as `095c83828`, the
+same tree before its message was reworded).
+`captures/remap-checks.log`, `captures/remap-test-first.log` and
+`captures/remap-subjects.log` cover `d71751989`, which names
+`c5efdfbd6` in the r5 headers.
 
 `captures/fix-green.log` records the required 13-target check;
 `captures/fix-test-first.log` records the history check from `b71ded50f`;
 `captures/fix-subjects.log` records the subject check from `33442819c`.
 Their `code:` headers name the committed cleanup of tests and notes.
-The captures-only commit follows that revision, and the final row-only
-commit records completion. The tip's repo-shape check covers that row.
+Each set is committed alone after the revision it covers. The remap
+captures are the last set; the commit after them, the last on the
+branch, completes the row, and the tip's repo-shape check covers it.
 
 These pure host-tool checks require neither root nor a guest kernel.
 No filesystem protocol, concurrency mechanism or coverage baseline changes.
