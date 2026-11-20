@@ -927,7 +927,7 @@ Bazel admission is always on: the gate has no switch (F214; see
     ceiling with russ's reserve, measured dependency holds and queued
     preferred work (the
     [week pools](/docs/rules/process/pace-week-pools-until-planning.md)'
-    pace line is off since F971);
+    pace line refuses while the setting `pace_week_pools` is on);
     the daily rate and the count of concurrent Sonnet or
     Opus agents this bullet set until F958 are gone. Opus reviews follow [one
     quality bar](/docs/rules/process/one-quality-bar.md), not the path;
@@ -2263,8 +2263,9 @@ its observability merged.
   ramp), a measured dependency reservation, or queued preferred work that
   would be displaced before it expires holds the quota back
   ([Claude quota](/docs/rules/process/pace-claude-quota.md)). The pace line
-  F958 removed came back until F971's quota planning landed, for the pools
-  with a window of a week or more, and is now off
+  F958 removed came back (F976, meant to last until F971's quota planning
+  landed) for the pools with a window of a week or more, and refuses while
+  the tracked setting `pace_week_pools` is on
   ([pace week pools](/docs/rules/process/pace-week-pools-until-planning.md),
   russ, 2026-11-14). Its spending is not
   a question for russ, except as [when to notify russ](/docs/rules/process/push-notifications.md)
@@ -2774,8 +2775,9 @@ first.
 
   A fourth refusal,
   [week-pool pacing](/docs/rules/process/pace-week-pools-until-planning.md),
-  stood on top of them until F971's quota planning landed; it is now off
-  behind a tracked setting until F985 deletes it.
+  stands on top of them while the tracked setting `pace_week_pools` is on
+  (F976 added it until F971's quota planning landed); on its date F985
+  deletes it if pacing is off, else asks Main.
 
   Otherwise fit work is admitted (russ, 2026-11-14: "I view both free pools
   and paid pools as the same kind of perishable quotas, just with different
@@ -2788,19 +2790,22 @@ first.
   security-relevant work, Sonnet for routine implementation, Haiku for
   mechanical batches. Reviews are not paced down by path: they follow [one
   quality bar](/docs/rules/process/one-quality-bar.md).
-- **Week-pool pacing is off until it is deleted.** F976 added it back until
-  quota planning landed (russ, 2026-11-14:
+- **Week-pool pacing is one tracked setting until it is deleted.**
+  F976 added it back until quota planning landed (russ, 2026-11-14:
   "Yes, add back pacing until we have quota planning landed. Once that lands
   we don't need pacing anymore."; Main's paraphrase of the question: whether
   F941's ceiling and holds should stand alone while F971 is built). The case
   that asked it: the Gemini week went from 66% to 88% in 47 minutes (05:27Z to
   06:14Z on 2026-11-15, the evening of 2026-11-14 PT) with six days to its
   reset (Main 458); Carbon, the deciding reviewer of another family for most
-  steps, draws on the same pool. Quota planning (F971) landed, and pacing is
-  now off behind one tracked setting, not deleted (russ, relayed in Main 503:
-  "When we remove pacing, let's initially just disable it, with a future date
-  to delete it. That way we don't have to build it again if it becomes
-  needed.").
+  steps, draws on the same pool. Quota planning (F971) landed and switched
+  pacing off behind one tracked setting, not deleted (russ, relayed in Main
+  503: "When we remove pacing, let's initially just disable it, with a future
+  date to delete it. That way we don't have to build it again if it becomes
+  needed."). russ turned it back on 2026-11-16 ("Do it. Re-enable
+  pacing"), and again on 2026-11-17 after the Max weekly reset
+  ("Once I use the reset I want the protections re-enabled"): it is on as of
+  2026-11-17.
 
   How to apply while `pace_week_pools` is on (Main's reading, 2026-11-14, of
   "add back pacing": the pre-F941 pace line, not russ's words):
@@ -2843,7 +2848,7 @@ first.
     Cloudflare's own limits stay: the free daily neurons, never the prepaid
     credit (Main 463 to Erlang; `docs/plan/followups/F973.tsv`).
   - **One screen at a time on such a pool** is russ's own screen rule, not
-    pacing, and stays while pacing is off (Main 514):
+    pacing, and holds whether pacing is on or off (Main 514):
     [its own rule file](/docs/rules/process/one-screen-per-unchained-pool.md).
   - **Erlang's work is paced like any other** when pacing is on: F984
     exempted it until quota planning (russ, 2026-11-15: "Make sure the
@@ -2852,20 +2857,27 @@ first.
   - **What stays**: F941's ceiling (russ's reserve and the Thursday ramp), the
     holds of [Claude quota](/docs/rules/process/pace-claude-quota.md) and the
     physical checks. Pacing is an extra refusal on top of them.
-  - **It is off, then deleted.** `pace_week_pools` in the tracked
+  - **It is a setting, then deleted.** `pace_week_pools` in the tracked
     `tools/agents/config/admission.toml` switches it (`admission.pacing_on`)
-    and is `false`; settings that cannot be read, or a value that is not a
+    and is `true`; settings that cannot be read, or a value that is not a
     boolean, pace (Erlang's reading, as for `mark_chained`: no answer about
-    the switch is no exemption). Turned back on, pacing refuses as this file
-    describes. Turning it back on is Main's or russ's call (Erlang's reading
-    of Main 503, not russ's words); it lands as one
-    change that sets `pace_week_pools = true` and changes
-    `test_the_tracked_setting_is_off` to match. F985 deletes
+    the switch is no exemption). Turning it off again is Main's or russ's call
+    (Erlang's reading of Main 503, not russ's words); it lands as one change
+    that sets `pace_week_pools = false`, changes
+    `test_the_tracked_setting_is_on_after_the_token` to match, and rewords
+    every line that states as a fact that pacing is on ("is on", or "on as of"
+    a date: this file's paragraph, this bullet and its index_text,
+    admission.py's module docstring, the tools/agents/README.md bullet, and
+    their generated copies); any other line, such as one that says "while" or
+    "when it is on" (a condition, not that kind), gives a date, or is only
+    printed while it is on (pace_refusal's reason), stays true and needs none.
+    On `date:2026-12-15` (russ, relayed in Main 516: "Dec 15th sounds good"),
+    if pacing is off (`pace_week_pools` is false), F985 deletes
     `admission.pace_refusal`, its setting, its tests (`PaceTest` and the F976
-    cases in `AgyRoutesTest`) and this file on `date:2026-12-15` (russ,
-    relayed in Main 516: "Dec 15th sounds good"), unless pacing is on then,
-    in which case F985 asks Main; the one-screen limit, `chained_pools`,
-    `mark_chained` and `check`'s `--chains` stay.
+    cases in `AgyRoutesTest`), this file and whatever else row F985 lists;
+    otherwise (pacing on, a setting that is true, cannot be read or is not a
+    boolean), F985 asks Main instead of deleting. The one-screen limit,
+    `chained_pools`, `mark_chained` and `check`'s `--chains` stay.
 - **One screen at a time on a pool no chain draws** (russ, 2026-11-15,
   relayed by Main in Main 466 to Erlang, verbatim: "Knuth should probably do
   one screen at a time per pool or he'll burn through all the quota before
@@ -2873,11 +2885,11 @@ first.
   screen rule of its own, not part of pacing, so it holds whether pacing is
   on or off. Main's reading (Main 466 to Erlang): on a pool no chain draws,
   screens are unpaced but run one at a time per pool. On a pool a chain
-  draws, pacing held screens back before F971; with pacing off, quota
-  planning (F971) is what protects that pool's chain work (Erlang's reading,
-  asked of Main in Erlang's report after Main 521; if Main does not
-  confirm it, the limit applies to every pool, as russ's "per pool" says,
-  and `screen_refusal` widens with it).
+  draws, pacing, while it is on (`pace_week_pools`), holds screens back;
+  with it off, quota planning (F971) is what protects that pool's chain work
+  (Erlang's reading, asked of Main in Erlang's report after Main 521; if
+  Main does not confirm it, the limit applies to every pool, as russ's "per
+  pool" says, and `screen_refusal` widens with it).
   Admission (`screen_refusal`) sees the screens that run: the foremen
   `screen_driver.py` starts with `--parent F158`, read from `/proc`
   (`check --running-from-proc`). It is not told whether the job it judges is a

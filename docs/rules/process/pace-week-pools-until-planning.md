@@ -7,25 +7,28 @@ strength: rule
 section: pace-claude-quota
 order: 20
 layout: bullet
-title: Week-pool pacing is off until it is deleted
+title: Week-pool pacing is one tracked setting until it is deleted
 index: process
 index_order: 645
-index_text: Since F971 (quota planning) landed, the week-pool pacing F976 added back is off behind one tracked setting, and F985 deletes it on its date unless it is turned back on (russ, relayed in Main 503: "When we remove pacing, let's initially just disable it, with a future date to delete it. That way we don't have to build it again if it becomes needed.").
+index_text: The week-pool pacing F976 added back sits behind one tracked setting, `pace_week_pools`, which is on (russ, 2026-11-16: "Do it. Re-enable pacing"; 2026-11-17: "Once I use the reset I want the protections re-enabled"), and on its date F985 deletes it if pacing is off (`pace_week_pools` is false), or asks Main otherwise (a setting that is true, or one that cannot be read or is not a boolean, paces) (russ, relayed in Main 503: "When we remove pacing, let's initially just disable it, with a future date to delete it. That way we don't have to build it again if it becomes needed.").
 ---
 
-**Week-pool pacing is off until it is deleted.** F976 added it back until
-quota planning landed (russ, 2026-11-14:
+**Week-pool pacing is one tracked setting until it is deleted.**
+F976 added it back until quota planning landed (russ, 2026-11-14:
 "Yes, add back pacing until we have quota planning landed. Once that lands
 we don't need pacing anymore."; Main's paraphrase of the question: whether
 F941's ceiling and holds should stand alone while F971 is built). The case
 that asked it: the Gemini week went from 66% to 88% in 47 minutes (05:27Z to
 06:14Z on 2026-11-15, the evening of 2026-11-14 PT) with six days to its
 reset (Main 458); Carbon, the deciding reviewer of another family for most
-steps, draws on the same pool. Quota planning (F971) landed, and pacing is
-now off behind one tracked setting, not deleted (russ, relayed in Main 503:
-"When we remove pacing, let's initially just disable it, with a future date
-to delete it. That way we don't have to build it again if it becomes
-needed.").
+steps, draws on the same pool. Quota planning (F971) landed and switched
+pacing off behind one tracked setting, not deleted (russ, relayed in Main
+503: "When we remove pacing, let's initially just disable it, with a future
+date to delete it. That way we don't have to build it again if it becomes
+needed."). russ turned it back on 2026-11-16 ("Do it. Re-enable
+pacing"), and again on 2026-11-17 after the Max weekly reset
+("Once I use the reset I want the protections re-enabled"): it is on as of
+2026-11-17.
 
 How to apply while `pace_week_pools` is on (Main's reading, 2026-11-14, of
 "add back pacing": the pre-F941 pace line, not russ's words):
@@ -68,7 +71,7 @@ How to apply while `pace_week_pools` is on (Main's reading, 2026-11-14, of
   Cloudflare's own limits stay: the free daily neurons, never the prepaid
   credit (Main 463 to Erlang; `docs/plan/followups/F973.tsv`).
 - **One screen at a time on such a pool** is russ's own screen rule, not
-  pacing, and stays while pacing is off (Main 514):
+  pacing, and holds whether pacing is on or off (Main 514):
   [its own rule file](/docs/rules/process/one-screen-per-unchained-pool.md).
 - **Erlang's work is paced like any other** when pacing is on: F984
   exempted it until quota planning (russ, 2026-11-15: "Make sure the
@@ -77,17 +80,24 @@ How to apply while `pace_week_pools` is on (Main's reading, 2026-11-14, of
 - **What stays**: F941's ceiling (russ's reserve and the Thursday ramp), the
   holds of [Claude quota](/docs/rules/process/pace-claude-quota.md) and the
   physical checks. Pacing is an extra refusal on top of them.
-- **It is off, then deleted.** `pace_week_pools` in the tracked
+- **It is a setting, then deleted.** `pace_week_pools` in the tracked
   `tools/agents/config/admission.toml` switches it (`admission.pacing_on`)
-  and is `false`; settings that cannot be read, or a value that is not a
+  and is `true`; settings that cannot be read, or a value that is not a
   boolean, pace (Erlang's reading, as for `mark_chained`: no answer about
-  the switch is no exemption). Turned back on, pacing refuses as this file
-  describes. Turning it back on is Main's or russ's call (Erlang's reading
-  of Main 503, not russ's words); it lands as one
-  change that sets `pace_week_pools = true` and changes
-  `test_the_tracked_setting_is_off` to match. F985 deletes
+  the switch is no exemption). Turning it off again is Main's or russ's call
+  (Erlang's reading of Main 503, not russ's words); it lands as one change
+  that sets `pace_week_pools = false`, changes
+  `test_the_tracked_setting_is_on_after_the_token` to match, and rewords
+  every line that states as a fact that pacing is on ("is on", or "on as of"
+  a date: this file's paragraph, this bullet and its index_text,
+  admission.py's module docstring, the tools/agents/README.md bullet, and
+  their generated copies); any other line, such as one that says "while" or
+  "when it is on" (a condition, not that kind), gives a date, or is only
+  printed while it is on (pace_refusal's reason), stays true and needs none.
+  On `date:2026-12-15` (russ, relayed in Main 516: "Dec 15th sounds good"),
+  if pacing is off (`pace_week_pools` is false), F985 deletes
   `admission.pace_refusal`, its setting, its tests (`PaceTest` and the F976
-  cases in `AgyRoutesTest`) and this file on `date:2026-12-15` (russ,
-  relayed in Main 516: "Dec 15th sounds good"), unless pacing is on then,
-  in which case F985 asks Main; the one-screen limit, `chained_pools`,
-  `mark_chained` and `check`'s `--chains` stay.
+  cases in `AgyRoutesTest`), this file and whatever else row F985 lists;
+  otherwise (pacing on, a setting that is true, cannot be read or is not a
+  boolean), F985 asks Main instead of deleting. The one-screen limit,
+  `chained_pools`, `mark_chained` and `check`'s `--chains` stay.

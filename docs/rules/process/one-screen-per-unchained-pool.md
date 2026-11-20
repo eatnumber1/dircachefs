@@ -20,11 +20,11 @@ any model passes"). Main's ruling (Main 514), not russ's words: it is a
 screen rule of its own, not part of pacing, so it holds whether pacing is
 on or off. Main's reading (Main 466 to Erlang): on a pool no chain draws,
 screens are unpaced but run one at a time per pool. On a pool a chain
-draws, pacing held screens back before F971; with pacing off, quota
-planning (F971) is what protects that pool's chain work (Erlang's reading,
-asked of Main in Erlang's report after Main 521; if Main does not
-confirm it, the limit applies to every pool, as russ's "per pool" says,
-and `screen_refusal` widens with it).
+draws, pacing, while it is on (`pace_week_pools`), holds screens back;
+with it off, quota planning (F971) is what protects that pool's chain work
+(Erlang's reading, asked of Main in Erlang's report after Main 521; if
+Main does not confirm it, the limit applies to every pool, as russ's "per
+pool" says, and `screen_refusal` widens with it).
 Admission (`screen_refusal`) sees the screens that run: the foremen
 `screen_driver.py` starts with `--parent F158`, read from `/proc`
 (`check --running-from-proc`). It is not told whether the job it judges is a

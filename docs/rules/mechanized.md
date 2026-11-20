@@ -17,7 +17,7 @@
 | [No direct test run](/docs/rules/process/no-direct-test-run.md) | `//tools/agents:bash_guard_test` |
 | [One review bar](/docs/rules/process/one-review-bar.md) | `//tools/agents:review_verdict_test` |
 | [One screen at a time on a pool no chain draws](/docs/rules/process/one-screen-per-unchained-pool.md) | `//tools/agents:admission_test` |
-| [Week-pool pacing is off until it is deleted](/docs/rules/process/pace-week-pools-until-planning.md) | `//tools/agents:admission_test` |
+| [Week-pool pacing is one tracked setting until it is deleted](/docs/rules/process/pace-week-pools-until-planning.md) | `//tools/agents:admission_test` |
 | [Review seat scheduling](/docs/rules/process/review-seat-scheduling.md) | `//tools/agents:review_verdict_test` |
 | [Slice table](/docs/rules/process/slice-table.md) | `repo_shape:slice_tables` |
 | [Test weakening](/docs/rules/process/test-weakening.md) | `//tools:weakens_tool` |

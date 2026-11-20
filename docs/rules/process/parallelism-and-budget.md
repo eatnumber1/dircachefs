@@ -31,7 +31,7 @@ What stays:
   ceiling with russ's reserve, measured dependency holds and queued
   preferred work (the
   [week pools](/docs/rules/process/pace-week-pools-until-planning.md)'
-  pace line is off since F971);
+  pace line refuses while the setting `pace_week_pools` is on);
   the daily rate and the count of concurrent Sonnet or
   Opus agents this bullet set until F958 are gone. Opus reviews follow [one
   quality bar](/docs/rules/process/one-quality-bar.md), not the path;
