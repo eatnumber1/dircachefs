@@ -31,4 +31,9 @@ CellChained == [p \in CellPools |-> TRUE]
 CellFree == [p \in CellPools |-> p = "pF"]
 CellQueued == <<"f1">>
 CellSenders == [e \in CellEntries |-> IF e = "t1" THEN {"c2"} ELSE {}]
+(* The properties need one exempt entry in the cell: ServedWhenFits and   *)
+(* DutyAdmitted judge after the walk, where a second exempt entry would   *)
+(* be excused by a blocker the first one's reservation made hard          *)
+(* (admission_waiting_set.tla, the comment above Passes).                 *)
+ASSUME OneExemptEntry
 =======================================================================

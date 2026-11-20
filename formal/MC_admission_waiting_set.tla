@@ -33,4 +33,9 @@ CellFree == [p \in CellPools |-> FALSE]
 CellQueued == <<>>
 CellSenders == [e \in CellEntries |-> {}]
 CellClaimNone == [e \in CellEntries |-> "none"]
+(* The properties need one exempt entry in the cell: ServedWhenFits and   *)
+(* DutyAdmitted judge after the walk, where a second exempt entry would   *)
+(* be excused by a blocker the first one's reservation made hard          *)
+(* (admission_waiting_set.tla, the comment above Passes).                 *)
+ASSUME OneExemptEntry
 =======================================================================
