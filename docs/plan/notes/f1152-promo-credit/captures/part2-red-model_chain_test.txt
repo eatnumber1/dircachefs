@@ -1,0 +1,88 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --noshow_progress --test_output=errors //tools/agents:model_chain_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+exit: 3
+date: 2026-11-20T04:43:10-08:00
+---
+INFO: Invocation ID: 37049d24-2fbc-478a-815a-3c6c0c9b3b39
+INFO: Analyzed target //tools/agents:model_chain_test (1 packages loaded, 116 targets configured).
+FAIL: //tools/agents:model_chain_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/model_chain_test/test.log)
+INFO: From Testing //tools/agents:model_chain_test:
+==================== Test output for //tools/agents:model_chain_test:
+usage: model_chain_test.py [-h] [--chains CHAINS] [--state STATE]
+                           [--dashboard-state DASHBOARD_STATE]
+                           {pick,exhausted,clear,show,foreman-args,catalogue,from-error}
+                           ...
+model_chain_test.py: error: unrecognized arguments: --no-such-flag
+...................................................................................................F...................F......................................................................................................................
+======================================================================
+FAIL: test_api_entry_with_an_unknown_effort_is_refused_with_the_line (__main__.ModelChainTest.test_api_entry_with_an_unknown_effort_is_refused_with_the_line)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/7/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 987, in test_api_entry_with_an_unknown_effort_is_refused_with_the_line
+    self.assert_chain_error(
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/7/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 432, in assert_chain_error
+    self.assertEqual((code, out), (2, ""))
+AssertionError: Tuples differ: (0, 'dcfs-mechanical:\n  (no chain)\ndcfs-[333 chars]e\n') != (2, '')
+
+First differing element 0:
+0
+2
+
++ (2, '')
+- (0,
+-  'dcfs-mechanical:\n'
+-  '  (no chain)\n'
+-  'dcfs-implementer:\n'
+-  '  (no chain)\n'
+-  'dcfs-investigator:\n'
+-  '  (no chain)\n'
+-  'dcfs-protocol:\n'
+-  '  (no chain)\n'
+-  'dcfs-reviewer:\n'
+-  '  (no chain)\n'
+-  'dcfs-style-reviewer:\n'
+-  '  (no chain)\n'
+-  'dcfs-researcher:\n'
+-  '  (no chain)\n'
+-  'dcfs-fact-checker:\n'
+-  '  (no chain)\n'
+-  'clerk:\n'
+-  '  (no chain)\n'
+-  'survey:\n'
+-  '  1. pa/x#low [paid] available\n'
+-  '  2. api/claude-opus-5-5#bogus [paid] available\n')
+
+======================================================================
+FAIL: test_foreman_args_for_api_carries_the_effort (__main__.ModelChainTest.test_foreman_args_for_api_carries_the_effort)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/7/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1074, in test_foreman_args_for_api_carries_the_effort
+    self.assertEqual(
+AssertionError: Tuples differ: (0, '--backend opencode\n--model api/claude-opus-5-5#medium\n', '') != (0, '--backend api\n--model api/claude-opus-5-5\n--effort medium\n', '')
+
+First differing element 1:
+'--backend opencode\n--model api/claude-opus-5-5#medium\n'
+'--backend api\n--model api/claude-opus-5-5\n--effort medium\n'
+
+- (0, '--backend opencode\n--model api/claude-opus-5-5#medium\n', '')
+?                ^ ^^^^^^                             ^
+
++ (0, '--backend api\n--model api/claude-opus-5-5\n--effort medium\n', '')
+?                ^ ^                             ^^^^^^^^^^^
+
+
+----------------------------------------------------------------------
+Ran 238 tests in 1.600s
+
+FAILED (failures=2)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:model_chain_test up-to-date:
+  bazel-bin/tools/agents/model_chain_test
+INFO: Elapsed time: 4.960s, Critical Path: 3.46s
+INFO: 11 processes: 1 disk cache hit, 9 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 11 total actions
+//tools/agents:model_chain_test                                          FAILED in 2.5s
+  /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/model_chain_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

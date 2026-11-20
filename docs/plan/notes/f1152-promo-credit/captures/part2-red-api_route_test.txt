@@ -1,0 +1,38 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --noshow_progress --test_output=errors //tools/agents:api_route_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+exit: 3
+date: 2026-11-20T04:43:07-08:00
+---
+INFO: Invocation ID: 65efaaad-dd46-43f2-b142-4ed38534c889
+INFO: Analyzed target //tools/agents:api_route_test (0 packages loaded, 0 targets configured).
+FAIL: //tools/agents:api_route_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/api_route_test/test.log)
+INFO: From Testing //tools/agents:api_route_test:
+==================== Test output for //tools/agents:api_route_test:
+..........F.........................
+======================================================================
+FAIL: test_an_effort_suffix_is_the_effort_not_part_of_the_model (__main__.ModelOfTest.test_an_effort_suffix_is_the_effort_not_part_of_the_model)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/api_route_test.runfiles/_main/tools/agents/api_route_test.py", line 74, in test_an_effort_suffix_is_the_effort_not_part_of_the_model
+    self.assertEqual(api_route.model_of("api/claude-opus-5-5#medium"),
+AssertionError: 'claude-opus-5-5#medium' != 'claude-opus-5-5'
+- claude-opus-5-5#medium
+?                -------
++ claude-opus-5-5
+
+
+----------------------------------------------------------------------
+Ran 36 tests in 1.105s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:api_route_test up-to-date:
+  bazel-bin/tools/agents/api_route_test
+INFO: Elapsed time: 3.228s, Critical Path: 1.99s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:api_route_test                                            FAILED in 1.5s
+  /home/russ/.cache/bazel/_bazel_russ/0b7b46ca6a57e986d8417f85f4a4ab1b/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/api_route_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

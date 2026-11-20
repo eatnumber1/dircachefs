@@ -11,8 +11,11 @@ file overlays the checked-in seed (see tools/agents/README.md).
 Two provider names are foreman's own routes: `agy/MODEL` runs on the agy CLI
 (Gemini; the level is in the model name, so no `#variant`) and
 `max/MODEL[#EFFORT]` on the claude CLI (the Claude subscription; the variant is
-claude's effort, and without it claude's default applies). Any other provider
-is an OpenCode provider and runs on foreman's `opencode` backend. The
+claude's effort, and without it claude's default applies). `api/MODEL[#EFFORT]`
+is foreman's `api` route, the claude CLI on the Anthropic API credit
+(api_route.py), whose variant is claude's effort as on `max` (F1152). Any
+other provider is an OpenCode provider and runs on foreman's `opencode`
+backend. The
 command `foreman-args ENTRY [--review ROLE]` prints the foreman flags for
 an entry, and with --review the review flags of the reviewer `pick ROLE`
 chooses.
@@ -106,6 +109,9 @@ AGY_ROUTE = "agy"
 MAX_ROUTE = "max"
 ROUTES = (AGY_ROUTE, MAX_ROUTE)
 ROUTE_KIND = "subscription"
+# foreman's API route (api_route.API_PREFIX): the claude CLI on the API
+# credit, a credit and no subscription, so not one of ROUTES.
+API_ROUTE = "api"
 
 # `foreman.py --effort`: "Effort level passed to the claude CLI (low, medium,
 # high, xhigh, max)", also tools/agents/README.md, foreman "Claude backend".
@@ -428,7 +434,9 @@ def parse_entry(entry):
     entry, or raises EntryError.
 
     `agy/M` is the agy backend and takes no variant; `max/M[#E]` is the claude
-    backend with claude's effort E; any other provider/model[#variant] is
+    backend with claude's effort E; `api/M[#E]` is foreman's api backend, the
+    model `api/M` (the prefix is what puts foreman on the route) with
+    claude's effort E; any other provider/model[#variant] is
     foreman's opencode backend, which takes the entry whole as `--model`, a
     `#variant` included, since it has no separate variant flag
     (tools/agents/README.md, foreman "OpenCode backend").
@@ -450,12 +458,14 @@ def parse_entry(entry):
                 "is in the model name (for example gemini-3.8-flash-high)"
             )
         return Entry("agy", model, None)
-    if provider == MAX_ROUTE:
+    if provider in (MAX_ROUTE, API_ROUTE):
         if variant and variant not in CLAUDE_EFFORTS:
             raise EntryError(
                 f"has effort {variant!r}, want one of "
                 + ", ".join(CLAUDE_EFFORTS)
             )
+        if provider == API_ROUTE:
+            return Entry("api", name, variant or None)
         return Entry("claude", model, variant or None)
     return Entry("opencode", entry, None)
 

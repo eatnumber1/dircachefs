@@ -412,7 +412,7 @@ def same_reviewer(entry, resolved, model):
     if resolved == "api":
         name = api_route.model_of(model)
         return (entry.backend, entry.model) in (
-            ("claude", name), ("opencode", api_route.API_PREFIX + name))
+            ("claude", name), ("api", api_route.API_PREFIX + name))
     return (entry.backend, entry.model) == (resolved, model)
 
 
@@ -4629,7 +4629,8 @@ def run_foreman(
     a notice and the run's ledger rows note "unwrapped" (the note's section
     10: `off` is not a silent fallback).
 
-    A model api/MODEL (backend "api") runs the claude backend on MODEL
+    A model api/MODEL[#EFFORT] (backend "api") runs the claude backend on
+    MODEL, at the effort EFFORT unless `effort` names another (a refusal),
     through the spend-capped forwarder of api_route.py: the run is refused,
     exit 2, when the credit ledger is poisoned or has no credit left, the
     forwarder lives for the run, and the cost in tokens.json is the ledger's
@@ -4638,7 +4639,15 @@ def run_foreman(
     """
     backend = choose_backend(backend, model)
     api = None
+    api_conflict = None
     if backend == "api":
+        # A chain entry's api/MODEL#EFFORT is the CLI's effort, as
+        # max/MODEL#EFFORT is (F1152); --effort may only repeat it.
+        suffix = api_route.effort_of(model)
+        if suffix and effort and effort != suffix:
+            api_conflict = (f"{model.strip()} names effort {suffix} and "
+                            f"--effort names {effort}")
+        effort = effort or suffix
         api = api_route.ApiRoute(
             api_route.model_of(model) or model.strip(),
             f"foreman-{step}-{os.getpid()}-{secrets.token_hex(4)}",
@@ -4795,7 +4804,7 @@ def run_foreman(
                    if provider_of(m).strip().lower()
                    == model_chain.CODEX_PROVIDER]
     uses_claude = (claude and not api) or claude_reviews
-    why = api.refusal() if api else None
+    why = (api_conflict or api.refusal()) if api else None
     if why:
         print(f"foreman: {why}; not starting.", file=sys.stderr)
         return end(2, f"refused: {why}")
@@ -5704,13 +5713,15 @@ def main(argv, environ=os.environ):
     )
     parser.add_argument(
         "--backend",
-        choices=("auto", "agy", "claude", "opencode"),
+        choices=("auto", "agy", "claude", "opencode", "api"),
         default="auto",
         help="Which CLI runs the job: agy (Gemini), claude (the Claude Code "
-        "CLI) or opencode (the OpenCode CLI, with a provider/model such as "
-        "opencode-go/claude-haiku-5-5); auto picks opencode for a "
-        "provider/model name, claude for a Claude model name (haiku, sonnet, "
-        "opus, fable, claude-*) and agy otherwise",
+        "CLI), opencode (the OpenCode CLI, with a provider/model such as "
+        "opencode-go/claude-haiku-5-5) or api (the claude CLI on the "
+        "Anthropic API credit, --model api/MODEL[#EFFORT]); auto picks api "
+        "for an api/ name, opencode for another provider/model name, claude "
+        "for a Claude model name (haiku, sonnet, opus, fable, claude-*) and "
+        "agy otherwise",
     )
     parser.add_argument(
         "--effort",

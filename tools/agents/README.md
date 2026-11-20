@@ -4083,9 +4083,13 @@ CLI is how it is spent.
 
 `--model api/claude-opus-5-5` runs the Claude CLI on `claude-opus-5-5`
 against the Anthropic API instead of the subscription (plan step F633,
-`api_route.py`). The prefix is the only way in: `--backend auto` takes
-`api/...` for this route (not opencode's `provider/model`), and the route is
-on no `model_chain` default chain.
+`api_route.py`). The prefix is the way in: `--backend auto` takes
+`api/...` for this route (not opencode's `provider/model`), and
+`--backend api` names it (what `model_chain.py foreman-args` prints for an
+`api/` entry). The route is on no `model_chain` default chain.
+`--model api/MODEL#EFFORT`, the form of a chain entry, runs at the CLI's
+`--effort EFFORT`, as `max/MODEL#EFFORT` does, and the forwarder prices
+MODEL; a `--effort` that names another effort is a refusal, exit 2 (F1152).
 
 - foreman starts `api_proxy.py` for the run (loopback, ephemeral port, a
   random token) and starts the CLI with `ANTHROPIC_BASE_URL`,
@@ -4121,7 +4125,7 @@ on no `model_chain` default chain.
   `api/MODEL` when MODEL holds a deciding claude-backend entry in the
   reviewer chains (`max/MODEL`) or `api/MODEL` is one itself: the reviewer
   is the model, the route is billing (Main, 2026-11-09, F814). A chain
-  entry `api/MODEL#variant` matches no run: the route takes no variant.
+  entry `api/MODEL#EFFORT` is the reviewer MODEL, whatever its effort.
   The reviewer records the round with `--route api`.
 
 ### OpenCode backend
@@ -5733,7 +5737,8 @@ Commands:
   and its value per line, so a dispatcher passes them as they are
   (`$(... foreman-args ENTRY)` splits them into words). `max/M#E` gives
   `--backend claude`, `--model M`, `--effort E` (no `--effort` line without
-  `#E`); `agy/M` gives `--backend agy`, `--model M`; any other
+  `#E`); `api/M#E` gives `--backend api`, `--model api/M`, `--effort E`
+  (F1152); `agy/M` gives `--backend agy`, `--model M`; any other
   `provider/model#variant` gives `--backend opencode` and
   `--model provider/model#variant`, the whole entry, as foreman's opencode
   backend passes `--model` to `opencode run` unchanged and takes a variant in
@@ -5745,8 +5750,8 @@ Commands:
   has none for reviews); the pick's exit codes and stderr are `pick`'s (3: the
   chain is exhausted, nothing on stdout; 2: an unknown or empty role, a role
   with no chain, an unreadable chain or state file). An entry that is not
-  `provider/model[#variant]`, an `agy` entry with a variant, a `max` entry
-  with an unknown effort or a reserved name in another case exits 2 with
+  `provider/model[#variant]`, an `agy` entry with a variant, a `max` or
+  `api` entry with an unknown effort or a reserved name in another case exits 2 with
   `foreman-args: 'ENTRY' why` on stderr and prints nothing.
 - `exhausted TARGET --until WHEN --reason TEXT`: TARGET is a provider name or
   `provider/model[#variant]`. WHEN is an ISO 8601 time (UTC if no offset),

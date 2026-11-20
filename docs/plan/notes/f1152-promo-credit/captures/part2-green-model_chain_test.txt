@@ -1,0 +1,16 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --noshow_progress --test_output=errors //tools/agents:model_chain_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+exit: 0
+date: 2026-11-20T04:51:15-08:00
+---
+INFO: Invocation ID: 28d889ed-aceb-47a9-9430-ff10d5342c86
+INFO: Analyzed target //tools/agents:model_chain_test (0 packages loaded, 0 targets configured).
+INFO: Found 1 test target...
+Target //tools/agents:model_chain_test up-to-date:
+  bazel-bin/tools/agents/model_chain_test
+INFO: Elapsed time: 4.648s, Critical Path: 3.29s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 3 total actions
+//tools/agents:model_chain_test                                          PASSED in 2.9s
+
+Executed 1 out of 1 test: 1 test passes.

@@ -3,8 +3,9 @@
 the local spend-capped forwarder, api_proxy.py (plan step F633, slice M2 of
 the model-routes effort).
 
-`--model api/MODEL` runs the claude backend on MODEL, a model that
-api_prices.py prices. It differs from a subscription run in three ways, all
+`--model api/MODEL[#EFFORT]` runs the claude backend on MODEL, a model that
+api_prices.py prices, at the CLI's effort EFFORT (the form of a chain entry,
+as max/MODEL#EFFORT; F1152). It differs from a subscription run in three ways, all
 here: the CLI's environment names the forwarder, so its requests are priced
 and charged to the credit ledger (api_credit.py); the forwarder lives for the
 run (start, stop); and the run's cost is what the ledger says the run spent.
@@ -54,13 +55,24 @@ HOST_CREDENTIALS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 
 
 def model_of(name):
-    """The MODEL of `api/MODEL`, or None for any other name."""
+    """The MODEL of `api/MODEL[#EFFORT]`, or None for any other name. The
+    effort is the claude CLI's, as in a chain entry max/MODEL#EFFORT
+    (model_chain.parse_entry); it is no part of the model the forwarder
+    prices (F1152)."""
     if not isinstance(name, str):
         return None
     name = name.strip()
     if not name.startswith(API_PREFIX) or name == API_PREFIX:
         return None
-    return name[len(API_PREFIX):]
+    return name[len(API_PREFIX):].partition("#")[0]
+
+
+def effort_of(name):
+    """The EFFORT of `api/MODEL#EFFORT`, or None when the name has none or
+    is not on the route."""
+    if model_of(name) is None:
+        return None
+    return name.strip().partition("#")[2] or None
 
 
 class ApiRoute:

@@ -1,0 +1,16 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --noshow_progress --test_output=errors //tools/agents:api_route_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+exit: 0
+date: 2026-11-20T04:50:57-08:00
+---
+INFO: Invocation ID: 8bfd0934-1102-4417-8632-381a519e6a24
+INFO: Analyzed target //tools/agents:api_route_test (0 packages loaded, 0 targets configured).
+INFO: Found 1 test target...
+Target //tools/agents:api_route_test up-to-date:
+  bazel-bin/tools/agents/api_route_test
+INFO: Elapsed time: 4.621s, Critical Path: 3.58s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 3 total actions
+//tools/agents:api_route_test                                            PASSED in 3.3s
+
+Executed 1 out of 1 test: 1 test passes.
