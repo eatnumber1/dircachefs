@@ -5689,8 +5689,7 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertEqual(call["model"], "claude-opus-5-5")
         self.assertEqual(threading.active_count(), threads)
 
-    def test_an_api_entrys_effort_reaches_the_cli_and_its_model_is_priced(
-            self):
+    def test_an_api_entry_gives_the_cli_its_effort_and_model(self):
         # F1152: every chain entry names its effort as max/MODEL#EFFORT
         # does (model_chain.parse_entry); on the API route the suffix is
         # the CLI's --effort, and the model the forwarder prices is MODEL.
