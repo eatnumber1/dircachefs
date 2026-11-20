@@ -1339,11 +1339,11 @@ puts the rule's one sentence (`RULE_SUMMARY`) in every worker prompt.
   python script to edit files? It's prettier and easier for me to review in
   the Claude webui."). In Main's reading (2026-11-19, row F1142) it holds for
   every agent that changes files, the orchestrator, a coordinator or a worker,
-  since russ's words name no role; so it holds in any harness, whose own tool is
-  Claude Code's Edit and Write, or OpenCode's tools under its `edit` permission
-  (`.opencode/opencode.jsonc`). Every file an agent changes itself (code,
-  rules, plan bookkeeping, memory notes) is changed by an edit-tool call; Bash
-  is for commands (git, gh, bazel, grep).
+  since russ's words name no role; so it holds in any harness, whose own
+  file-edit tools are Claude Code's Edit and Write and OpenCode's tools under
+  its `edit` permission (`.opencode/opencode.jsonc`). Every file an agent
+  changes itself (code, rules, plan bookkeeping, memory notes) is changed by an
+  edit-tool call; Bash is for commands (git, gh, bazel, grep).
   (Orchestrator's reading: this overrides any harness hint to prefer Bash for
   edits.) In Main's reading (2026-11-19, row F1142), since the rule exists so
   that text an agent writes is reviewable as a diff: a command's own computed
