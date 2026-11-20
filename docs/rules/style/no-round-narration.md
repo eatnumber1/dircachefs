@@ -22,7 +22,7 @@ its evidence; a note states what is true and what was measured. The
 history of the review rounds ("round 3 found X, round 4 fixed Y") lives in
 the review records, the findings files under `docs/plan/review-findings/`
 and the recorded verdicts (`tools/agents/README.md`, "review_verdict"), not
-in the text. Also Main's statement: what may stay is a fact that a
+in the text. Main's statement also says what may stay: a fact that a
 measurement was retaken, with the commit it was retaken at.
 
 The rule reads this as: a retaken measurement is evidence about the
@@ -48,10 +48,10 @@ No check enforces the whole rule, because no pattern tells narration from
 fact: narration takes many forms ("round 3 found", "Opus suggested", "after
 review"), "round" has other meanings (a round trip, round-robin), and
 whether a sentence is a retaken measurement turns on what it says, not on
-its words. Row F1168 adds a narrow gate for the commonest form, "round"
-followed by a number: `.github/ci/commit_subjects.sh` refuses it in new
-commit bodies and `tools/repo_shape.py` in the files in scope, with the
-files that match (about 70 on 2026-11-20) in a counted, shrinking waiver
-list like `tools/repo_shape_first_person.txt`. The gate covers one form and
-reviewers enforce the rest, so the rule stays `mechanized: none` after it
-lands.
+its words. Row F1168 queues a narrow gate for the commonest form, "round"
+followed by a number: once it lands, `.github/ci/commit_subjects.sh` will
+refuse it in new commit bodies and `tools/repo_shape.py` in the files in
+scope, with the files that match (about 70 on 2026-11-20) in a counted,
+shrinking waiver list like `tools/repo_shape_first_person.txt`. The gate
+will cover one form and reviewers the rest, so the rule stays
+`mechanized: none` after it lands.
