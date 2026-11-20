@@ -2,7 +2,7 @@ command: python3 -I tools/agents/bazel_gate.py bazel test //formal:admission_wai
 cwd: /home/russ/Sources/dircachefs/lanes/lane-29
 code: 17a934cca
 exit: 0
-date: 2026-11-20T16:31:38ZZ
+date: 2026-11-20T16:31:38Z
 ---
 INFO: Invocation ID: 314d64bc-fd30-4bee-951e-9bed96e3afbf
 INFO: Analyzed target //formal:admission_waiting_set_witness_exempt_launch_test (0 packages loaded, 2 targets configured).

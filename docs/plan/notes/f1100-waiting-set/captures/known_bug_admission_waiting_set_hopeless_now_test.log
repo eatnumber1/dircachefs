@@ -2,7 +2,7 @@ command: python3 -I tools/agents/bazel_gate.py bazel test //formal:known_bug_adm
 cwd: /home/russ/Sources/dircachefs/lanes/lane-29
 code: 17a934cca
 exit: 0
-date: 2026-11-20T16:27:00ZZ
+date: 2026-11-20T16:27:00Z
 ---
 INFO: Invocation ID: 85501e8f-0378-4034-8983-ca554a964652
 INFO: Analyzed target //formal:known_bug_admission_waiting_set_hopeless_now_test (0 packages loaded, 2 targets configured).
