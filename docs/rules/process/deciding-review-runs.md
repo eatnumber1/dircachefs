@@ -7,7 +7,7 @@ strength: rule
 section: pace-claude-quota
 order: 40
 layout: bullet
-title: A run of a deciding review may carry --deciding-review
+title: A foreman run of a deciding review may carry --deciding-review
 index: process
 index_order: 647
 index_text: Any run of a deciding review that foreman launches, a second run of the same seat on the same tip included, may carry `foreman.py --deciding-review`, which spares it the Go reserve unless the pool is closed and, while pacing is on and its coordinator is of class 1 or of none, the pace line, but not the ceiling; a reviewer subagent is deciding by its type and takes no flag (russ, 2026-11-20: "Yes, the second run of a deciding review is part of the deciding review, and may carry a --deciding-review.").
@@ -19,19 +19,18 @@ deciding entry (in a chain's `models` list, not `non_deciding`) of a
 reviewer chain foreman accepts for the flag (`tools/agents/README.md`, the
 foreman flags; today `dcfs-reviewer`, `dcfs-style-reviewer` and
 `dcfs-rules-reviewer`). Each run of it that foreman launches may carry
-`foreman.py --deciding-review`. A reviewer
-subagent of Claude Code's Agent tool (`dcfs-reviewer` or
-`dcfs-style-reviewer`) does not go through foreman and takes no flag:
-`tools/agents/agent_guard.py` makes it a deciding review by its
-`subagent_type`. What the flag does (`foreman.py` and
-`tools/agents/README.md`, the foreman flags, are its reference; a change to
-the flag changes this list with it):
+`foreman.py --deciding-review`. A reviewer subagent of Claude Code's Agent
+tool (`dcfs-reviewer` or `dcfs-style-reviewer`) does not go through
+foreman and takes no flag: `tools/agents/agent_guard.py` makes it a
+deciding review by its `subagent_type`. What the flag does (`foreman.py`
+and `tools/agents/README.md`, the foreman flags, are its reference; a
+change to the flag changes this list with it):
 
 - admission is asked at the first priority, as a deciding job. While
   `pace_week_pools` is on, the week-pool pace line does not refuse a
   deciding review of class 1 or of no class, the class being that of the
   coordinator that launched it; one of class 2 or 3 is still paced
-  (`admission.pace_refusal`, "As before F941"; F985 deletes the pace line);
+  (`admission.pace_refusal`, "As before F941");
 - a provider's non-deciding mark does not block it
   (`model_chain.Availability.blocking`);
 - the OpenCode Go reserve does not refuse it; a closed pool still does
