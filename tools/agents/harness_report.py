@@ -10,7 +10,7 @@ and docs/plan/review-findings/:
    mechanizable=checked.
 3. Tokens per merged line (ledger tokens / squashed commit numstat).
 4. Percent of each pool's weekly quota spent per merged step: the Claude,
-   Gemini, Gemini 4 Argon, agy Claude/GPT and OpenCode Go weeks, converted
+   Gemini, agy Claude/GPT and OpenCode Go weeks, converted
    by quota_share.py (the dashboard's conversion) from the ledger and the
    quota readings in $DCFS_DASHBOARD_DIR and foreman's runs.
 5. Data quality section counting malformed rows and empty fields.

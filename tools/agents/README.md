@@ -1485,9 +1485,8 @@ dispatch: admission needs a new reading, not an unreserved launch. A pool
 whose meter stopped reporting its window is gone, not stale (F966, Main
 449): when its last reading's window has ended and a pool of the same
 `meter` was read after that, admission leaves it out, so it neither refuses
-nor is charged (Claude Code's five-hour window after 2026-11-01; agy's Argon
-week, which `quota` no longer reads at all since agy bills Argon in Gemini
-Models, Main 546). A reading whose reset is not after its read time is no
+nor is charged (Claude Code's five-hour window after 2026-11-01).
+A reading whose reset is not after its read time is no
 reading.
 `quota` likewise drops the kept row of a Claude or agy window once that
 meter reads other windows without it; a meter that read nothing keeps its
@@ -1882,9 +1881,7 @@ free or local model draws no pool and is left out. The pool is judged as
 `cost_data` judges it, from the backend foreman recorded in each session
 (`foreman.session_backend`); a record with no backend, as in every file
 written before foreman recorded one, counts as claude when it has a
-`cost_usd` and as agy when it has none. The pool is judged from the
-run's start too, as a ledger row's is from its dispatch, so an Argon run
-that started before 2026-11-05 is left out (F1158). A run still
+`cost_usd` and as agy when it has none. A run still
 going has no `tokens.json` and is not seen; a file that is unreadable or of
 another shape is dropped whole with a note on stderr, as is a missing runs
 directory.
@@ -3304,7 +3301,7 @@ liveness, merged and CI.
   hand), so each figure includes a share of them. The panel says so in its
   notes.
 - **Quota per merged step**: the same conversion for every pool with a
-  weekly meter (`quota_share.py`, below): the Claude, Gemini, Gemini 4 Argon,
+  weekly meter (`quota_share.py`, below): the Claude, Gemini,
   agy Claude/GPT and OpenCode Go weeks. The chart is a table with a bar per
   week: the mean percent of the pool's week that a merged step spent, over the
   steps whose newest row in the pool fell in that week, with the week's peak,
@@ -4022,9 +4019,8 @@ CLI is how it is spent.
   agy worker, or the agy reviews of a claude worker), `agy -p /usage` is
   read and the pool of each agy model is checked against the same
   `--min-weekly-pct` too: Gemini models draw on the Gemini week, `claude-*`
-  and `gpt-*` models on the Claude and GPT week, `*argon*` models on the
-  separate Argon group while /usage prints that row and on the Gemini week
-  otherwise, and a spent five-hour window of the pool (Gemini, or
+  and `gpt-*` models on the Claude and GPT week, and a spent five-hour
+  window of the pool (Gemini, or
   Claude and GPT) refuses the run too. Either meter can refuse the run. The
   meter is read before a job and one job can then use a window up (the
   Claude and GPT week went from 51% to 100% used in the 2026-10-28 job, the
@@ -4870,7 +4866,7 @@ directory:
   with `mechanizable = checked`.
 - Tokens per merged line (ledger tokens / squashed commit numstat).
 - The percent of each pool's weekly quota spent per merged step, for the
-  Claude, Gemini, Gemini 4 Argon, agy Claude/GPT and OpenCode Go weeks, and
+  Claude, Gemini, agy Claude/GPT and OpenCode Go weeks, and
   the weekly table the dashboard charts. It is `quota_share.py`'s conversion
   (below) over the ledger and the quota readings in `$DCFS_DASHBOARD_DIR`
   (default `~/.cache/dcfs-dashboard`: `budget.json`, `pools_history.json`,
@@ -4915,9 +4911,7 @@ dashboard's cost panel (`week_spend`), its quota panel (`collect_share`) and
 (`week_readings`).
 
 - `pool_of(row)` is the pool a ledger row's tokens came out of: an `agy` row
-  by its model (the Gemini models, the Claude and GPT group, or Argon,
-  which drew its own week until 2026-11-05 and the Gemini week since, F536
-  and Main 546, by the row's `dispatched` day), an
+  by its model (the Gemini models or the Claude and GPT group), an
   `opencode-go/` model the Go week, a bare Claude model the Claude week;
   any other provider-prefixed model (the paid credit, a free tier, a local
   server) draws no weekly pool.

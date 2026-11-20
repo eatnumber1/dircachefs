@@ -1174,9 +1174,9 @@ def foreman_launcher(tools, entry, tag, flags):
     """Launches foreman on a unit's tree and waits for its worker.
 
     Units do not wake the session (--wake-cmd /bin/true, Main msgs 273,
-    275); the driver wakes it once when it ends. For agy, foreman's guard
-    looks for an Argon row /usage no longer has, so it is off
-    (--min-weekly-pct 0) and the Gemini guard reads /usage instead.
+    275); the driver wakes it once when it ends. For agy, the driver's
+    Gemini guard reads /usage instead of foreman's guard
+    (--min-weekly-pct 0).
     """
     foreman = os.path.join(tools, "tools", "agents", "foreman.py")
     extra = ["--min-weekly-pct", "0"] if entry.startswith("agy/") else []

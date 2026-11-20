@@ -1867,7 +1867,7 @@ class QuotaCommandTest(Fixture):
 
         with open(self.env.path("quota.json"), encoding="utf-8") as f:
             quota_data = json.load(f)
-        # No Argon week: agy bills Argon in Gemini Models (Main 546).
+        # F1158 removes the separate pool.
         self.assertEqual(len(quota_data), 16)
         self.assertEqual(quota_data[0]["pool"], "Claude session")
         self.assertEqual(quota_data[1]["pool"], "Claude week")
@@ -2402,7 +2402,7 @@ class QuotaCommandTest(Fixture):
             return [r["pool"] for r in json.load(f)]
 
     def test_an_agy_window_no_longer_reported_is_dropped(self):
-        # agy's /usage stopped listing a window (Main 449: the Argon week).
+        # A meter can stop listing a window (F966).
         self.assertIn("agy Claude/GPT five-hour", self.quota_pools())
         self.agy_output = "".join(
             line + "\n" for line in AGY_USAGE_FIXTURE.splitlines()
@@ -2412,8 +2412,7 @@ class QuotaCommandTest(Fixture):
         self.assertIn("Gemini week", pools)
 
     def test_the_argon_week_is_retired_though_the_panel_lists_it(self):
-        # agy bills Argon in Gemini Models (Main 546); a kept Argon week
-        # row goes at the next read, an Argon line in the panel or not.
+        # F1158 drops retired pools from saved readings and panel input.
         os.makedirs(os.path.dirname(self.env.path("quota.json")),
                     exist_ok=True)
         with open(self.env.path("quota.json"), "w", encoding="utf-8") as f:

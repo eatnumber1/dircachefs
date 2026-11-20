@@ -2668,23 +2668,6 @@ else:
                          "Gemini Models")
         self.assertEqual(foreman.agy_pool_group(""), "Gemini Models")
 
-    # F1158 removes the separate group even from old panels.
-    NO_ARGON = (
-        "Gemini Models\tWeekly Limit Remaining\t90%\tx\n"
-        "Gemini Models\tFive Hour Limit Remaining\t99%\ty\n"
-        "Claude and GPT models\tWeekly Limit Remaining\t70%\tx\n")
-
-    def test_argon_is_judged_by_the_gemini_pool_when_usage_has_no_row(self):
-        self.assertEqual(
-            foreman.agy_pool_group("gemini-4-argon-high", self.NO_ARGON),
-            "Gemini Models")
-        self.assertEqual(
-            foreman.agy_pool_group(
-                "gemini-4-argon-high",
-                self.NO_ARGON + "Gemini 4 Argon\tGemini 4 Argon Weekly "
-                "Limit\t3%\tx\n"),
-            "Gemini Models")
-
     def test_an_agy_argon_job_runs_when_usage_has_no_argon_row(self):
         self.assertEqual(
             self._run(single=True, model="gemini-4-argon-high",
@@ -2721,22 +2704,14 @@ else:
         self.assertIn("cannot read the Gemini weekly pool",
                       stderr.getvalue())
 
-    def test_an_empty_meter_reading_puts_argon_in_the_gemini_pool(self):
-        self.assertEqual(
-            foreman.agy_pool_group("gemini-4-argon-high", ""),
-            "Gemini Models")
-
     def test_quota_refusal_reads_the_models_own_pool(self):
         text = (
             "Gemini Models\tWeekly Limit Remaining\t90%\tx\n"
             "Claude and GPT models\tWeekly Limit Remaining\t0%\tx\n"
-            "Claude and GPT models\tFive Hour Limit Remaining\t100%\tx\n"
-            "Gemini 4 Argon\tGemini 4 Argon Weekly Limit\t3%\tx\n")
+            "Claude and GPT models\tFive Hour Limit Remaining\t100%\tx\n")
         self.assertIsNone(foreman.quota_refusal(text, 5))
         self.assertIn("Claude and GPT",
                       foreman.quota_refusal(text, 5, "Claude and GPT"))
-        self.assertIn("Gemini 4 Argon",
-                      foreman.quota_refusal(text, 5, "Gemini 4 Argon"))
 
     def test_quota_refusal_refuses_a_spent_five_hour_window(self):
         text = (

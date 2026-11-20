@@ -1597,8 +1597,7 @@ def has_job_complete_line(text):
 
 def read_usage(agy_bin, lane, timeout=120, environ=os.environ):
     """Reads usage via agy -p /usage and keeps the rows of the pools foreman
-    guards: Gemini Models, Claude and GPT, and Gemini 4 Argon (a row /usage
-    prints only at times: see agy_pool_group, F536).
+    guards: Gemini Models and Claude and GPT.
     """
     cmd = [agy_bin, "-p", "/usage"]
     try:
@@ -1626,25 +1625,13 @@ def read_usage(agy_bin, lane, timeout=120, environ=os.environ):
 
 
 # The first column of `agy -p /usage` names the pool: Gemini models, the
-# Claude and GPT models, and Gemini 4 Argon each have their own windows,
-# except that /usage prints no Argon row now and Argon draws the Gemini
-# Models windows then (F536: agy_pool_group).
-AGY_POOL_GROUPS = ("Gemini Models", "Claude and GPT", "Gemini 4 Argon")
+# Claude and GPT models each have their own windows.
+AGY_POOL_GROUPS = ("Gemini Models", "Claude and GPT")
 
 
-def agy_pool_group(model, usage_text=None):
-    """Returns the `agy -p /usage` pool group a model of agy draws on.
-
-    Argon has its own row only while /usage prints one; without it (F536:
-    since 2026-11-05) it draws the Gemini Models bucket. Without a
-    `usage_text` (the default) the caller has no reading, so the Argon row is
-    kept.
-    """
+def agy_pool_group(model):
+    """Returns the `agy -p /usage` pool group a model of agy draws on."""
     name = (model or "").lower()
-    if "argon" in name:
-        if usage_text is not None and "Gemini 4 Argon" not in usage_text:
-            return "Gemini Models"
-        return "Gemini 4 Argon"
     if "claude" in name or "gpt" in name:
         return "Claude and GPT"
     return "Gemini Models"
@@ -4606,8 +4593,7 @@ def run_foreman(
     whose model it then defaults to). The Claude weekly quota
     is read through claude_usage_cmd (default: claude_usage.py in agents_dir)
     when any session is claude's, and agy's usage when any is agy's (the
-    pool of each agy model: Gemini, Claude and GPT, or Gemini 4 Argon, which
-    draws the Gemini pool while /usage has no Argon row);
+    pool of each agy model: Gemini or Claude and GPT);
     min_weekly_pct applies to each, and 0 skips the Claude meter altogether.
     effort goes to the claude worker. compact_above (a percent of the
     context window; ignored unless the worker is claude) keeps the session's
@@ -5017,7 +5003,7 @@ def run_foreman(
         agy_models = ([model] if backend == "agy" else []) + (
             [review_model] if agy_reviews else [])
         for group in dict.fromkeys(
-                agy_pool_group(m, agy_text) for m in agy_models):
+                agy_pool_group(m) for m in agy_models):
             refusals.append(quota_refusal(agy_text, min_weekly_pct, group))
     refusals.append(go_refusal)
     refusals.append(plus_refusal)

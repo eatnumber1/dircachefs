@@ -1202,13 +1202,13 @@ class QuotaListTest(unittest.TestCase):
             "OpenCode Go month"]), [])
 
     def test_a_pool_judged_by_a_reading_no_meter_writes_is_named(self):
-        argon = dict(name="Gemini 4 Argon week", kind="weekly", meter="agy",
-                     reading="Gemini 4 Argon week")
-        self.assertEqual(dashboard.quota_gaps([argon], []), [
-            "the pool 'Gemini 4 Argon week' is judged by the reading "
-            "'Gemini 4 Argon week', which no meter writes"])
+        pool = dict(name="Missing week", kind="weekly", meter="agy",
+                    reading="Missing week")
+        self.assertEqual(dashboard.quota_gaps([pool], []), [
+            "the pool 'Missing week' is judged by the reading "
+            "'Missing week', which no meter writes"])
         self.assertEqual(dashboard.quota_gaps(
-            [dict(argon, no_reading="agy bills Argon in Gemini Models")],
+            [dict(pool, no_reading="the meter no longer reports this pool")],
             []), [])
 
     def test_a_pool_no_meter_reads_says_why(self):
