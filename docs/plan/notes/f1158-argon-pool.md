@@ -13,7 +13,7 @@ require retaining historical billing logic. Git history holds that logic.
 No local configuration was read or changed.
 
 The seed and example pools, `dashboard_lanes.ARGON_WEEK`, the panel
-mapping and the `quota_share.POOLS` column were removed in `05ea06ed3`.
+mapping and the `quota_share.POOLS` column were removed in `7e607674f`.
 That commit also adds `r["pool"] in POOL_ORDER` in
 `tools/agents/dashboard_lanes.py:quota`: saved rows outside the current
 pool list are dropped even without a fresh reading or an expired reset.
@@ -50,8 +50,8 @@ exercise arbitrary names, not parsing, admission or pool configuration.
 
 ## Test-first slices and captures
 
-The original slice starts at tests-only `06d7c54f4` and ends at
-implementation `05ea06ed3`. `captures/red.log` records the seed-deletion
+The original slice starts at tests-only `8c8fab894` and ends at
+implementation `7e607674f`. `captures/red.log` records the seed-deletion
 test failing while the seed still contains the retired pool:
 
 ```capture=docs/plan/notes/f1158-argon-pool/captures/red.log
@@ -80,11 +80,11 @@ FAIL: test_a_saved_argon_row_is_dropped_without_new_meter_readings (__main__.Quo
 ```
 
 The earlier `captures/green.log` ran 12 targets
-before the test rename in `0d15468c2`; it is not evidence for the final
+before the test rename in `34d04ea87`; it is not evidence for the final
 tree. `captures/saved-row-green.log` records the later 13-target run.
 
-The general-attribution slice starts at tests-only `d4783440a` and ends
-at implementation `92996bb73`. `captures/ruling-red.log`
+The general-attribution slice starts at tests-only `b71ded50f` and ends
+at implementation `3d7401491`. `captures/ruling-red.log`
 was captured at that tests-only commit: all five affected targets fail,
 including historical attribution, report totals and foreman's separate
 group.
@@ -97,7 +97,7 @@ AssertionError: None != 'Gemini week' : 2026-10-18
 targets, with Bazel's cached/executed results, at the revision its
 `code:` header names: the last commit that changes code, this note or
 the follow-up row. `captures/ruling-test-first.log` records the history
-check from `d4783440a`, and `captures/ruling-subjects.log` the subject
+check from `b71ded50f`, and `captures/ruling-subjects.log` the subject
 check from `33442819c` (exit zero, no output), each through that same
 revision. The commit after it stores only these captures, so the
 repo-shape result covers every file a reader checks against them.

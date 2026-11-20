@@ -1,6 +1,6 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools:repo_shape_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-176
-code: 0d15468c28b0e2ddd7fd149fb24fdbd6293c7946 (updated evidence staged)
+code: 34d04ea872247212edbabc243478f5f712a6059f (updated evidence staged)
 exit: 0
 date: 2026-11-20T08:43:26-08:00
 ---

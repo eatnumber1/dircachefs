@@ -1,6 +1,6 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:dashboard_lanes_test //tools/agents:dashboard_test //tools/agents:cost_model_test //tools/agents:quota_share_test //tools/agents:harness_report_test //tools/agents:pool_draws_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-176
-code: 06d7c54f4bcbe39f9d99328c501e8f3ec19f3900
+code: 8c8fab8946429de83f9826aefacfa667320b3361
 exit: 3
 date: 2026-11-20T08:41:14-08:00
 ---
