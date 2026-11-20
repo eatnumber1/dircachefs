@@ -2332,6 +2332,24 @@ class QuotaCommandTest(Fixture):
         with open(self.env.path("quota.json"), encoding="utf-8") as f:
             return {r["pool"]: r for r in json.load(f)}
 
+    def test_a_kept_row_that_is_not_an_object_is_cleared(self):
+        # A row that is not an object is no reading: the run drops it and
+        # keeps the rows it can read.
+        os.makedirs(os.path.dirname(self.env.path("quota.json")),
+                    exist_ok=True)
+        with open(self.env.path("quota.json"), "w", encoding="utf-8") as f:
+            json.dump([1, {"pool": "Claude week", "used_pct": 57,
+                           "resets": "2026-10-23T08:00:00Z"}], f)
+        self.claude_fail = True
+        dashboard_lanes.main(
+            ["quota"], stdin=io.StringIO(""), stdout=io.StringIO(),
+            stderr=io.StringIO(), env=self.env
+        )
+        with open(self.env.path("quota.json"), encoding="utf-8") as f:
+            rows = json.load(f)
+        self.assertTrue(all(isinstance(r, dict) for r in rows), rows)
+        self.assertIn("Claude week", [r["pool"] for r in rows])
+
     def test_a_kept_row_whose_reset_has_passed_is_dropped(self):
         # F966: the panel stopped drawing "Current session", and the row
         # kept from 11-01 was rewritten as current every refresh.

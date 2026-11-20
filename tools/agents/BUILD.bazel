@@ -1156,6 +1156,8 @@ py_test(
         ":dashboard_base_lib",
         ":dashboard_lib",
         ":followups_lib",
+        ":foreman_lib",
+        ":model_chain_lib",
         ":opencode_go_lib",
     ],
 )

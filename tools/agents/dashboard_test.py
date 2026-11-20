@@ -25,6 +25,8 @@ from unittest import mock
 import dashboard
 import dashboard_base as base
 import followups
+import foreman
+import model_chain
 import opencode_go
 import review_findings
 
@@ -201,7 +203,7 @@ class Fixture(unittest.TestCase):
         seed = os.path.join(root, "seed.toml")
         self.write(seed, "")
         # Keep synthetic routing independent of the milestone seed snapshot.
-        patch = mock.patch.object(dashboard.model_chain, "config_seed",
+        patch = mock.patch.object(model_chain, "config_seed",
                                   return_value=seed)
         patch.start()
         self.addCleanup(patch.stop)
@@ -563,6 +565,18 @@ class JudgePoolTest(unittest.TestCase):
         got = dashboard.judge_pool(credit(), None, [], None, NOW)
         self.assertEqual(got["status"], "no reading")
 
+    def test_a_metered_daily_pool_without_a_reading_says_so(self):
+        # Nothing read the Workers AI day, so nothing says it is unused.
+        got = dashboard.judge_pool(workers_ai(), None, [], None, NOW)
+        self.assertEqual(got["status"], "no reading")
+
+    def test_a_marked_metered_daily_pool_is_paused(self):
+        # A mark pauses the Workers AI day as it pauses any metered pool.
+        mark = {"until": None, "reason": "out of neurons"}
+        got = dashboard.judge_pool(workers_ai(), None, [], mark, NOW)
+        self.assertEqual((got["status"], got["note"]),
+                         ("paused", "out of neurons, until cleared"))
+
 
 class PoolOverlayTest(unittest.TestCase):
 
@@ -615,6 +629,12 @@ class LoadPoolsTest(Fixture):
         self.write(self.pools_path, pool_toml(weekly(), weekly()))
         with self.assertRaises(ValueError):
             dashboard.load_pools(self.pools_path)
+
+    def test_no_reading_is_a_reason_in_words(self):
+        for bad in (1, True, "", ["agy"]):
+            self.write(self.pools_path, pool_toml(free_tier(no_reading=bad)))
+            with self.assertRaisesRegex(ValueError, "no_reading"):
+                dashboard.load_pools(self.pools_path)
 
     def test_a_usage_meter_names_the_row_it_reads(self):
         self.write(self.pools_path, pool_toml(
@@ -1126,6 +1146,158 @@ class CollectPoolsTest(Fixture):
         self.assertEqual(self.pool(state, "Claude week")["used_pct"], 7)
         self.assertTrue(any("usage panel not found" in e
                             for e in state["errors"]), state["errors"])
+
+
+def seed_pools():
+    """The [[pool]] tables of the tracked tools/agents/config/pools.toml, as
+    load_pools reads them with no local file."""
+    seed = model_chain.config_seed("pools.toml")
+    with tempfile.TemporaryDirectory() as home:
+        return dashboard.load_pools(seed, home)["pools"]
+
+
+def free_tier(**extra):
+    return dict(name="OpenCode free tier", kind="daily",
+                meter="availability_mark", mark="opencode", **extra)
+
+
+def workers_ai(**extra):
+    return dict(name="Cloudflare Workers AI daily", kind="daily",
+                meter="cloudflare", reading="Cloudflare Workers AI daily",
+                target=foreman.CLOUDFLARE_CEILING_PCT, **extra)
+
+
+class QuotaListTest(unittest.TestCase):
+    """Every reading dashboard_lanes.quota writes has a pool, and
+    every pool has a reading or says why it has none (`no_reading`)."""
+
+    def test_the_seed_pools_and_the_quota_readings_match(self):
+        self.assertEqual(
+            dashboard.quota_gaps(seed_pools(), dashboard.lanes.POOL_ORDER),
+            [])
+
+    def test_the_seed_says_why_the_claude_session_has_no_row(self):
+        # Claude Code has reported no five-hour window since 2026-11-01, so
+        # quota.json has every row a meter can write but that one.
+        rows = [r for r in dashboard.lanes.POOL_ORDER
+                if r != "Claude session"]
+        self.assertEqual(dashboard.quota_gaps(seed_pools(), rows), [])
+
+    def test_a_reading_with_no_pool_is_named(self):
+        # The Workers AI day was read but judged by no pool.
+        self.assertEqual(
+            dashboard.quota_gaps([weekly()], [
+                "Claude week", "Cloudflare Workers AI daily"]),
+            ["the reading 'Cloudflare Workers AI daily' has no [[pool]]"])
+
+    def test_the_go_month_pool_is_judged_by_the_go_month_reading(self):
+        # The pool "OpenCode Go" reads the window `month`, the
+        # line quota names "OpenCode Go month".
+        self.assertEqual(dashboard.quota_gaps(go_pools(), [
+            "OpenCode Go five-hour", "OpenCode Go week",
+            "OpenCode Go month"]), [])
+
+    def test_a_pool_judged_by_a_reading_no_meter_writes_is_named(self):
+        argon = dict(name="Gemini 4 Argon week", kind="weekly", meter="agy",
+                     reading="Gemini 4 Argon week")
+        self.assertEqual(dashboard.quota_gaps([argon], []), [
+            "the pool 'Gemini 4 Argon week' is judged by the reading "
+            "'Gemini 4 Argon week', which no meter writes"])
+        self.assertEqual(dashboard.quota_gaps(
+            [dict(argon, no_reading="agy bills Argon in Gemini Models")],
+            []), [])
+
+    def test_a_pool_no_meter_reads_says_why(self):
+        # An availability mark is no reading of the pool's use.
+        self.assertEqual(dashboard.quota_gaps([free_tier()], []), [
+            "the pool 'OpenCode free tier' has no meter reading and no "
+            "no_reading to say why"])
+        self.assertEqual(dashboard.quota_gaps(
+            [free_tier(no_reading="OpenCode publishes no meter")], []), [])
+
+    def test_a_credit_is_read_by_its_own_meter(self):
+        deepseek = dict(name="DeepSeek credit", kind="credit",
+                        meter="deepseek_balance", provider="deepseek")
+        self.assertEqual(dashboard.quota_gaps([deepseek], []), [])
+
+    def test_the_workers_ai_target_is_foremans_ceiling(self):
+        # The seed copies foreman's Workers AI ceiling as the pool's target;
+        # this keeps the copy from drifting.
+        pools = [p for p in seed_pools()
+                 if p["name"] == "Cloudflare Workers AI daily"]
+        self.assertEqual([p["target"] for p in pools],
+                         [foreman.CLOUDFLARE_CEILING_PCT])
+
+
+class QuotaListRefreshTest(Fixture):
+
+    def test_a_quota_row_that_is_not_an_object_is_skipped(self):
+        # A row that is not an object is no reading: the check skips it, and
+        # so does meter_candidates, which newest_reading reads.
+        self.write(self.pools_path, pool_toml(
+            free_tier(no_reading="no meter"), weekly()))
+        self.write(os.path.join(self.dash, "quota.json"), json.dumps([
+            1, {"pool": "Claude week", "used_pct": 3,
+                "resets": "2026-10-30T08:00:00Z"}]), age=HOUR)
+        state = dashboard.refresh(self.env)
+        self.assertNotIn("pools", state["stale"])
+        self.assertFalse([e for e in state["errors"]
+                          if e.startswith("pools:")], state["errors"])
+
+    def test_a_quota_row_with_no_pool_name_is_skipped(self):
+        # A row that names no pool names no reading, so no gap is reported.
+        self.write(self.pools_path, pool_toml(weekly()))
+        self.write(os.path.join(self.dash, "quota.json"), json.dumps([
+            {"pool": "Claude week", "used_pct": 3,
+             "resets": "2026-10-30T08:00:00Z"},
+            {"used_pct": 3}]), age=HOUR)
+        state = dashboard.refresh(self.env)
+        self.assertFalse([e for e in state["errors"]
+                          if e.startswith("pools:")], state["errors"])
+
+    def test_a_reading_with_no_pool_is_an_error_of_the_refresh(self):
+        # The local pools file drifts from the meters with no test to
+        # catch it, so the refresh says so.
+        self.write(os.path.join(self.dash, "quota.json"), json.dumps([
+            {"pool": "Claude week", "used_pct": 3,
+             "resets": "2026-10-30T08:00:00Z"},
+            {"pool": "Cloudflare Workers AI daily", "used_pct": 29.5,
+             "resets": "2026-10-24T00:00:00Z"}]), age=HOUR)
+        state = dashboard.refresh(self.env)
+        self.assertIn("pools: the reading 'Cloudflare Workers AI daily' has "
+                      "no [[pool]]", state["errors"])
+
+    def test_a_pool_whose_reading_quota_json_lacks_is_an_error(self):
+        # Claude Code stopped reporting the five-hour window, so quota.json
+        # has no Claude session row, though a meter could write one.
+        session = dict(name="Claude session", kind="session",
+                       meter="claude_usage", reading="Claude session")
+        self.write(self.pools_path, pool_toml(weekly(), session))
+        self.write(os.path.join(self.dash, "quota.json"), json.dumps([
+            {"pool": "Claude week", "used_pct": 3,
+             "resets": "2026-10-30T08:00:00Z"}]), age=HOUR)
+        state = dashboard.refresh(self.env)
+        self.assertEqual([e for e in state["errors"]
+                          if e.startswith("pools:")],
+                         ["pools: the pool 'Claude session' is judged by "
+                          "the reading 'Claude session', which no meter "
+                          "writes"])
+        self.write(self.pools_path, pool_toml(weekly(), dict(
+            session, no_reading="no five-hour window reported")))
+        state = dashboard.refresh(self.env)
+        self.assertFalse([e for e in state["errors"]
+                          if e.startswith("pools:")], state["errors"])
+
+    def test_a_cloudflare_pool_reads_the_workers_ai_day(self):
+        self.write(self.pools_path, pool_toml(workers_ai()))
+        self.write(os.path.join(self.dash, "quota.json"), json.dumps([
+            {"pool": "Cloudflare Workers AI daily", "used_pct": 29.5,
+             "resets": "2026-10-24T00:00:00Z"}]), age=HOUR)
+        state = dashboard.refresh(self.env)
+        pool = self.pool(state, "Cloudflare Workers AI daily")
+        self.assertEqual(pool["used_pct"], 29.5)
+        self.assertFalse([e for e in state["errors"]
+                          if e.startswith("pools:")], state["errors"])
 
 
 GO_NOW = "2026-10-24T08:00:00Z"
