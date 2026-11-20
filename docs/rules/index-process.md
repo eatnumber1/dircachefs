@@ -270,6 +270,9 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   file-edit tool, not a script (russ, 2026-10-09; the reach to every author is
   Main's reading, row F1142).
   [process](/docs/rules/process/edit-tool-not-scripts.md)
+- russ's pronouns are he/him (russ, 2026-11-20: "My pronouns are he/him"); "he"
+  for russ is stated, not guessed.
+  [process](/docs/rules/process/russ-pronouns.md)
 - Propose formal-methods work unprompted (russ, 2026-10-09).
   [process](/docs/rules/process/formal-methods-proposals.md)
 - Track review findings; a review ends with a findings block in the form

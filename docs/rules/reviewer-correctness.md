@@ -244,6 +244,7 @@ the guide. A rule a check enforces is in
 ## Rules for every agent
 
 - [Worker-readable scratch](/docs/rules/process/worker-readable-scratch.md)
+- [russ's pronouns](/docs/rules/process/russ-pronouns.md)
 
 ## Tests exercise the production path (russ, 2026-10-29)
 

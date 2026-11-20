@@ -20,6 +20,10 @@ the guide. A rule a check enforces is in
 - [Review scope of a row](/docs/rules/process/review-scope-of-a-row.md)
   (guidance)
 
+## Rules for every agent
+
+- [russ's pronouns](/docs/rules/process/russ-pronouns.md)
+
 ## How the orchestrator works with russ
 
 - [Principle settles

@@ -1473,6 +1473,9 @@ puts the rule's one sentence (`RULE_SUMMARY`) in every worker prompt.
   which a shell wrote, against russ's request. The rule then read as the
   orchestrator's alone, and the rewrite stopped a lane. The rules foreman
   reported editing rule files the same way.
+- **russ's pronouns are he/him** (russ, 2026-11-20: "My pronouns are
+  he/him"). "He", "him" and "his" for russ are his stated pronouns, so a
+  reviewer does not flag them as a guess.
 
 ## The orchestrator's context is the expensive one (russ, 2026-10-17)
 
