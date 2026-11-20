@@ -155,7 +155,9 @@ class ReservationTest(unittest.TestCase):
         mark lasts `until` (None: until cleared), and the measured cost of
         a job there; returns the extra check flags that plan with it. `step`
         and `parent` are the labels the record keeps; the argv puts the step
-        after the flags, where only foreman's parser finds it."""
+        after the flags, where only foreman's parser finds it: the argv has
+        the shape of foreman.py's real launch (python3 -I foreman.py
+        --model X STEP ...)."""
         deferred = os.path.join(self.root, "deferred")
         deferred_launch.write(deferred, {
             "id": "dl-1-blocked", "since": 1, "entries": ["test/blocked"],

@@ -2048,9 +2048,9 @@ class OutageTest(unittest.TestCase):
                 ([{"owner": "x", "priority": 1}], None),
                 ([], None)):
             with self.subTest(claims=claims):
+                job = {"work_claims": claims}
                 self.assertEqual(
-                    admission.outage_row({"work_claims": claims}, NOW,
-                                     self.tools), want)
+                    admission.outage_row(job, NOW, self.tools), want)
 
     def test_a_claim_keeps_a_known_scope_and_drops_an_unknown_one(self):
         kept = admission.admission_policy.claims(
@@ -2064,8 +2064,9 @@ class OutageTest(unittest.TestCase):
                          ["F995", "F995", "F995", None, None])
 
     def test_a_coordinator_scoped_claim_is_exempt_only_while_live(self):
-        # The scope widens the runs a claim reaches (foreman.run_work_claims),
-        # not its life: expiry and a closed row still exempt nothing.
+        # The scope widens the runs a claim reaches
+        # (admission_policy.run_work_claims), not its life: expiry and a
+        # closed row still exempt nothing.
         later = (NOW + datetime.timedelta(hours=1)).isoformat()
         earlier = (NOW - datetime.timedelta(hours=1)).isoformat()
         for row, extra, want in (
@@ -2076,9 +2077,9 @@ class OutageTest(unittest.TestCase):
                 ("F997", {}, None)):
             with self.subTest(row=row, extra=extra):
                 claims = [self.claim(row, scope="coordinator", **extra)]
+                job = {"work_claims": claims}
                 self.assertEqual(
-                    admission.outage_row({"work_claims": claims}, NOW,
-                                     self.tools), want)
+                    admission.outage_row(job, NOW, self.tools), want)
 
     def admit(self, used, queued=(), outage=None, **extra):
         pool = weekly(reserve=10)
