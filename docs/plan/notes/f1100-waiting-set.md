@@ -137,10 +137,17 @@ coordinator in no list, the one default
 
 So the code agrees, and
 `tools/agents/admission_test.py:test_a_coordinator_in_no_list_runs_turns_and_launches_as_one`
-pins it: it passed on main's `tools/agents/` with no change.
+pins it: it passed on main's `tools/agents/` with no change. It calls
+both `admission_refusal` functions with the runner faked, for a session
+file the roster does not name, and reads `--coordinator` from the argv
+each builds: the turn's, a launch's given `DCFS_COORDINATOR` as
+`run_batch` sets it, and a launch's without it. All three give the same
+name, which `class_of` puts in `UNKNOWN_CLASS`, as does
+`launcher_class`. The test sets the launch's environment as `run_batch`
+does; it does not run `run_batch`.
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/admission_test.log
-Ran 187 tests in 3.182s
+Ran 187 tests in 3.103s
 
 OK
 

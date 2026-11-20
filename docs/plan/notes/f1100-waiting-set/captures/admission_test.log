@@ -1,14 +1,12 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test //tools/agents:admission_test --test_output=streamed --nocache_test_results
 cwd: /home/russ/Sources/dircachefs/lanes/lane-29
 exit: 0
-date: 2026-11-20T03:54:01Z
+date: 2026-11-20T07:58:21Z
 ---
-Starting local Bazel server (9.2.0) and connecting to it...
-WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
 WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
 ...........................................................................................................................................................................................
 ----------------------------------------------------------------------
-Ran 187 tests in 3.182s
+Ran 187 tests in 3.103s
 
 OK
 
