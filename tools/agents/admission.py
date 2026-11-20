@@ -159,7 +159,7 @@ def provider_of(model):
     return head
 
 
-API_PROVIDER = "api"
+API_PROVIDER = model_chain.API_ROUTE
 
 
 def ledger_refusal(model, ledger):

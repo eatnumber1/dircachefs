@@ -409,10 +409,11 @@ def same_reviewer(entry, resolved, model):
     credit, so it is the reviewer of every claude-backend entry (max/MODEL)
     of that model, besides an entry api/MODEL of its own: the reviewer is
     the model, the route is billing (Main, 2026-11-09, F814)."""
-    if resolved == "api":
+    if resolved == model_chain.API_ROUTE:
         name = api_route.model_of(model)
         return (entry.backend, entry.model) in (
-            ("claude", name), ("api", api_route.API_PREFIX + name))
+            ("claude", name),
+            (model_chain.API_ROUTE, api_route.API_PREFIX + name))
     return (entry.backend, entry.model) == (resolved, model)
 
 
