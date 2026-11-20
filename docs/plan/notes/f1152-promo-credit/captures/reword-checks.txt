@@ -1,0 +1,37 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --test_summary=short //tools/agents:model_chain_test //tools/agents:api_route_test //tools/agents:admission_test //tools/agents:foreman_test //tools/agents:cost_model_test //tools/agents:quota_share_test //tools/agents:dashboard_test //tools:repo_shape_test //tools:style_checks_test //formal:admission_grant_pace_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-175
+code: c00640f19
+exit: 0
+date: 2026-11-20T19:31:28Z
+---
+INFO: Invocation ID: c5aca52f-6b00-4850-980f-4c7ff3fb6d9e
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 10 targets (2 packages loaded, 0 targets configured)
+Analyzing: 10 targets (2 packages loaded, 0 targets configured)
+
+Analyzing: 10 targets (2 packages loaded, 327 targets configured, 53 aspect applications)
+[87 / 95] 2 / 9 tests; Testing //tools:repo_shape_test; 0s linux-sandbox
+INFO: Analyzed 10 targets (2 packages loaded, 331 targets configured, 54 aspect applications).
+[107 / 108] 8 / 9 tests; Testing //tools:repo_shape_test; 1s linux-sandbox
+[1,258 / 1,259] 9 / 10 tests; Testing //tools:repo_shape_test; 2s linux-sandbox
+[1,258 / 1,259] 9 / 10 tests; Testing //tools:repo_shape_test; 12s linux-sandbox
+[1,258 / 1,259] 9 / 10 tests; Testing //tools:repo_shape_test; 27s linux-sandbox, disk-cache
+INFO: Found 10 test targets...
+INFO: Elapsed time: 30.412s, Critical Path: 28.13s
+INFO: 3 processes: 317 action cache hit, 1 disk cache hit, 1 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 3 total actions
+//formal:admission_grant_pace_test                              (cached) PASSED in 28.2s
+//tools:style_checks_test                                       (cached) PASSED in 11.8s
+//tools/agents:admission_test                                   (cached) PASSED in 5.9s
+//tools/agents:api_route_test                                   (cached) PASSED in 2.9s
+//tools/agents:cost_model_test                                  (cached) PASSED in 2.3s
+//tools/agents:dashboard_test                                   (cached) PASSED in 4.3s
+//tools/agents:foreman_test                                     (cached) PASSED in 217.8s
+//tools/agents:model_chain_test                                 (cached) PASSED in 3.2s
+//tools/agents:quota_share_test                                 (cached) PASSED in 0.6s
+//tools:repo_shape_test                                                  PASSED in 27.8s
+
+Executed 1 out of 10 tests: 10 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
