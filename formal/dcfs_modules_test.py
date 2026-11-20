@@ -941,7 +941,7 @@ TIMEOUT_SECONDS = {"short": 60, "moderate": 300, "long": 900, "eternal": 3600}
 # A listed target's timeout is at least "moderate" (300 s)
 # (docs/rules/style/load-agnostic-tests.md: time is only a hang guard; the row
 # docs/plan/followups/F1143.tsv), because a TLC test's verdict is its state
-# count and its result. closeIdle's 300 s rests on its recorded 38.7 s
+# count and its result. closeIdle's 300 s rests on its recorded 44.5 s
 # (formal/tlc_measured.tsv), not on a multiple of it.
 MINIMUM_TIMEOUT = "moderate"
 

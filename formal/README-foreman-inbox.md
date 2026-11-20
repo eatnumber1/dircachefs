@@ -310,19 +310,20 @@ From TLC, 2026-11-01:
   because TLC checks an invariant on the first state of each view class.
   Measured through Bazel, uncached, on 2026-11-20 (one file for each target
   in `docs/plan/notes/f1146-view/captures/`): the crash liveness half takes
-  188,318 distinct states with the view against 883,438 without it, 121 s at
-  4 workers, at a load of 24 before the run and 13 after, against 736 s
-  without the view on a quiet host
+  188,318 distinct states with the view against 883,438 without it, 96 s at
+  4 workers, at a one-minute load of 6.7 before the run and 6.8 after,
+  against 736 s without the view on a quiet host
   (`docs/plan/notes/f1123-crash-split/captures/measure4.txt`). Each twin
-  ends in a violation of the same property as its original (`Temporal
-  properties were violated`); the last step of each pair matches (the
-  `noRedrive` twin has no control with `Redrive = FALSE` and a crash that
-  passes, since that is the limitation; `MC_foreman_inbox_view.cfg` differs
-  from it by the crash and `MC_foreman_inbox_crash_live.cfg` by `Redrive`):
-  `Try` then a stutter for `closeIdle` and `noKill`, `Defer` then a stutter
-  for `noReadingWake`, `CrashSender` then a stutter for `noRedrive`, and a
-  `Schedule`/`Wake` loop for `noStream`. TLC stops at its first violation,
-  so the counts of those five vary with the order of its workers.
+  ends in a violation of the same property as its original
+  (`Temporal properties were violated`); the last step of each pair matches
+  (the `noRedrive` twin has no control with `Redrive = FALSE` and a crash
+  that passes, since that is the limitation; `MC_foreman_inbox_view.cfg`
+  differs from it by the crash and `MC_foreman_inbox_crash_live.cfg` by
+  `Redrive`): `Try` then a stutter for `closeIdle` and `noKill`, `Defer`
+  then a stutter for `noReadingWake`, `CrashSender` then a stutter for
+  `noRedrive`, and a `Schedule`/`Wake` loop for `noStream`. TLC stops at its
+  first violation, so the counts of those five vary with the order of its
+  workers.
 
 - `MC_foreman_inbox_stream.cfg`: `Timers`, a turn that may hold a wakeup for
   ever (`Schedule`; `Wake` is not fair), no crash. The drainer lists the

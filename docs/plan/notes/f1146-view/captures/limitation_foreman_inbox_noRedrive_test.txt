@@ -1,10 +1,10 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --config=presubmit --nocache_test_results --test_output=all --ui_event_filters=+info //formal:limitation_foreman_inbox_noRedrive_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-101
+head: 33a858013b6a4f842eeffacdd3be279bd5f5b900
 exit: 0
-date: Fri Nov 20 01:58:14 PM UTC 2026
-load: 14.67 11.35 14.37 3/2401 4942 / 14.38 11.34 14.35 6/2434 5340
-
-INFO: Invocation ID: 36f87d52-f93f-43bb-8ef9-ea3a649bbd69
+date: Fri Nov 20 02:35:40 PM UTC 2026
+load: 9.72 11.87 15.64 5/2089 4924 / 9.58 11.80 15.60 5/2088 5325
+INFO: Invocation ID: b9ab9fc1-43dd-46f5-baee-b482ca430ffb
 Computing main repo mapping: 
 Loading: 
 Loading: 0 packages loaded
@@ -13,11 +13,11 @@ Analyzing: target //formal:limitation_foreman_inbox_noRedrive_test (0 packages l
 
 INFO: Analyzed target //formal:limitation_foreman_inbox_noRedrive_test (0 packages loaded, 2 targets configured).
 [6 / 7] Testing //formal:limitation_foreman_inbox_noRedrive_test; 1s linux-sandbox
-[6 / 7] Testing //formal:limitation_foreman_inbox_noRedrive_test; 4s linux-sandbox, disk-cache
+[6 / 7] Testing //formal:limitation_foreman_inbox_noRedrive_test; 5s linux-sandbox, disk-cache
 INFO: From Testing //formal:limitation_foreman_inbox_noRedrive_test:
 ==================== Test output for //formal:limitation_foreman_inbox_noRedrive_test:
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 109 and seed 5279997999926605085 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Running breadth-first search Model-Checking with fp 95 and seed -3808658542433112038 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
 Parsing file /home/russ/.cache/bazel/_bazel_russ/97ce5b7e14b0c569ec6e4e84811c6a25/sandbox/linux-sandbox/23/execroot/_main/_tmp/66dde15c9dea3dd4a2af63316f5e7067/tlc/MCforemanInbox.tla
 Parsing file /home/russ/.cache/bazel/_bazel_russ/97ce5b7e14b0c569ec6e4e84811c6a25/sandbox/linux-sandbox/23/execroot/_main/_tmp/66dde15c9dea3dd4a2af63316f5e7067/tlc/foreman_inbox.tla
 Parsing file /home/russ/.cache/bazel/_bazel_russ/97ce5b7e14b0c569ec6e4e84811c6a25/sandbox/linux-sandbox/23/execroot/_main/_tmp/66dde15c9dea3dd4a2af63316f5e7067/tmp/Naturals.tla
@@ -28,11 +28,11 @@ Semantic processing of module Sequences
 Semantic processing of module FiniteSets
 Semantic processing of module foreman_inbox
 Semantic processing of module MCforemanInbox
-Starting... (2026-11-20 13:58:15)
+Starting... (2026-11-20 14:35:41)
 Implied-temporal checking--satisfiability problem has 3 branches.
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-11-20 13:58:16.
-Checking 3 branches of temporal properties for the current state space with 9516 total distinct states at (2026-11-20 13:58:19)
+Finished computing initial states: 1 distinct state generated at 2026-11-20 14:35:41.
+Checking 3 branches of temporal properties for the current state space with 6423 total distinct states at (2026-11-20 14:35:44)
 Error: Temporal properties were violated.
 
 Error: The following behavior constitutes a counter-example:
@@ -486,19 +486,19 @@ State 14: <CrashSender line 307, col 5 to line 315, col 30 of module foreman_inb
 /\ inbox = {<<1, <<"b", 1>>>>, <<2, <<"a", 1>>>>}
 
 State 15: Stuttering
-Finished checking temporal properties in 00s at 2026-11-20 13:58:19
-6872 states generated, 3172 distinct states found, 1004 states left on queue.
-Finished in 04s at (2026-11-20 13:58:19)
+Finished checking temporal properties in 00s at 2026-11-20 14:35:45
+4555 states generated, 2141 distinct states found, 710 states left on queue.
+Finished in 04s at (2026-11-20 14:35:45)
 tlc_test: TLC exited with status 13
 tlc_test: PASS: found the expected violation: Temporal properties were violated
 ================================================================================
 INFO: Found 1 test target...
 Target //formal:limitation_foreman_inbox_noRedrive_test up-to-date:
   bazel-bin/formal/limitation_foreman_inbox_noRedrive_test.sh
-INFO: Elapsed time: 4.991s, Critical Path: 4.73s
-INFO: 7 processes: 6 internal, 2 linux-sandbox.
-INFO: Build completed successfully, 7 total actions
-//formal:limitation_foreman_inbox_noRedrive_test                         PASSED in 4.6s
+INFO: Elapsed time: 5.412s, Critical Path: 5.15s
+INFO: 3 processes: 4 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 3 total actions
+//formal:limitation_foreman_inbox_noRedrive_test                         PASSED in 5.0s
 
 Executed 1 out of 1 test: 1 test passes.
 There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

@@ -1,11 +1,11 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --config=presubmit --nocache_test_results --test_output=all --ui_event_filters=+info //formal:foreman_inbox_crash_live_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-101
+head: 33a858013b6a4f842eeffacdd3be279bd5f5b900
 exit: 0
-date: Fri Nov 20 01:46:37 PM UTC 2026
-load: 23.86 24.36 19.75 19/2216 125 / 12.57 19.86 18.85 9/2150 649
-
+date: Fri Nov 20 02:23:41 PM UTC 2026
+load: 6.68 18.34 21.10 4/2097 114 / 6.75 13.12 18.60 11/2085 597
 Starting local Bazel server (9.2.0) and connecting to it...
-INFO: Invocation ID: 444a6bc1-6f29-4bb5-bee1-352b52bb6643
+INFO: Invocation ID: d87aaa9e-c0f2-4805-9721-f305aa7a4103
 Computing main repo mapping: 
 WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
 Loading: 
@@ -13,29 +13,25 @@ Loading: 0 packages loaded
 Loading: 0 packages loaded
     currently loading: formal
 Analyzing: target //formal:foreman_inbox_crash_live_test (1 packages loaded)
-Analyzing: target //formal:foreman_inbox_crash_live_test (5 packages loaded)
 Analyzing: target //formal:foreman_inbox_crash_live_test (5 packages loaded, 6 targets configured)
 Analyzing: target //formal:foreman_inbox_crash_live_test (5 packages loaded, 6 targets configured)
 
-Analyzing: target //formal:foreman_inbox_crash_live_test (17 packages loaded, 10 targets configured)
+Analyzing: target //formal:foreman_inbox_crash_live_test (6 packages loaded, 9 targets configured)
 
-Analyzing: target //formal:foreman_inbox_crash_live_test (83 packages loaded, 10 targets configured)
+Analyzing: target //formal:foreman_inbox_crash_live_test (83 packages loaded, 11 targets configured)
 
-Analyzing: target //formal:foreman_inbox_crash_live_test (111 packages loaded, 806 targets configured)
-
-Analyzing: target //formal:foreman_inbox_crash_live_test (116 packages loaded, 3188 targets configured)
+Analyzing: target //formal:foreman_inbox_crash_live_test (111 packages loaded, 1436 targets configured)
 
 INFO: Analyzed target //formal:foreman_inbox_crash_live_test (117 packages loaded, 3195 targets configured).
-[5 / 6] [Prepa] runfiles for //formal:foreman_inbox_crash_live_test
+[1 / 1] no actions running
 [6 / 7] Testing //formal:foreman_inbox_crash_live_test; 1s linux-sandbox
 [6 / 7] Testing //formal:foreman_inbox_crash_live_test; 10s linux-sandbox
 [6 / 7] Testing //formal:foreman_inbox_crash_live_test; 40s linux-sandbox
-[6 / 7] Testing //formal:foreman_inbox_crash_live_test; 100s linux-sandbox
-[6 / 7] Testing //formal:foreman_inbox_crash_live_test; 121s linux-sandbox, disk-cache
+[6 / 7] Testing //formal:foreman_inbox_crash_live_test; 96s linux-sandbox, disk-cache
 INFO: From Testing //formal:foreman_inbox_crash_live_test:
 ==================== Test output for //formal:foreman_inbox_crash_live_test:
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 21 and seed -8330118195710448937 with 4 workers on 8 cores with 964MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Running breadth-first search Model-Checking with fp 60 and seed 3317394822236849118 with 4 workers on 8 cores with 964MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
 Parsing file /home/russ/.cache/bazel/_bazel_russ/97ce5b7e14b0c569ec6e4e84811c6a25/sandbox/linux-sandbox/1/execroot/_main/_tmp/3dd3a615ea4edc54dc8898e500727a9d/tlc/MCforemanInbox.tla
 Parsing file /home/russ/.cache/bazel/_bazel_russ/97ce5b7e14b0c569ec6e4e84811c6a25/sandbox/linux-sandbox/1/execroot/_main/_tmp/3dd3a615ea4edc54dc8898e500727a9d/tlc/foreman_inbox.tla
 Parsing file /home/russ/.cache/bazel/_bazel_russ/97ce5b7e14b0c569ec6e4e84811c6a25/sandbox/linux-sandbox/1/execroot/_main/_tmp/3dd3a615ea4edc54dc8898e500727a9d/tmp/Naturals.tla
@@ -46,38 +42,38 @@ Semantic processing of module Sequences
 Semantic processing of module FiniteSets
 Semantic processing of module foreman_inbox
 Semantic processing of module MCforemanInbox
-Starting... (2026-11-20 13:47:28)
+Starting... (2026-11-20 14:24:52)
 Implied-temporal checking--satisfiability problem has 4 branches.
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-11-20 13:47:29.
-Checking 4 branches of temporal properties for the current state space with 7568 total distinct states at (2026-11-20 13:47:32)
-Finished checking temporal properties in 00s at 2026-11-20 13:47:32
-Progress(15) at 2026-11-20 13:47:32: 4,343 states generated (4,343 s/min), 1,892 distinct states found (1,892 ds/min), 726 states left on queue.
-Checking 4 branches of temporal properties for the current state space with 477152 total distinct states at (2026-11-20 13:48:32)
-Finished checking temporal properties in 03s at 2026-11-20 13:48:35
-Progress(36) at 2026-11-20 13:48:35: 393,014 states generated (388,671 s/min), 119,294 distinct states found (117,402 ds/min), 8,549 states left on queue.
-Progress(64) at 2026-11-20 13:49:24: 708,801 states generated, 188,318 distinct states found, 0 states left on queue.
-Checking 4 branches of temporal properties for the complete state space with 753272 total distinct states at (2026-11-20 13:49:24)
-Finished checking temporal properties in 04s at 2026-11-20 13:49:28
+Finished computing initial states: 1 distinct state generated at 2026-11-20 14:24:53.
+Checking 4 branches of temporal properties for the current state space with 13812 total distinct states at (2026-11-20 14:24:56)
+Finished checking temporal properties in 00s at 2026-11-20 14:24:56
+Progress(16) at 2026-11-20 14:24:56: 8,366 states generated (8,366 s/min), 3,453 distinct states found (3,453 ds/min), 1,136 states left on queue.
+Checking 4 branches of temporal properties for the current state space with 592484 total distinct states at (2026-11-20 14:25:56)
+Finished checking temporal properties in 03s at 2026-11-20 14:25:59
+Progress(40) at 2026-11-20 14:25:59: 515,913 states generated (507,547 s/min), 148,126 distinct states found (144,673 ds/min), 6,551 states left on queue.
+Progress(64) at 2026-11-20 14:26:22: 708,801 states generated, 188,318 distinct states found, 0 states left on queue.
+Checking 4 branches of temporal properties for the complete state space with 753272 total distinct states at (2026-11-20 14:26:22)
+Finished checking temporal properties in 05s at 2026-11-20 14:26:27
 Model checking completed. No error has been found.
   Estimates of the probability that TLC did not check all reachable states
   because two distinct states had the same fingerprint:
   calculated (optimistic):  val = 5.3E-9
-  based on the actual fingerprints:  val = 1.8E-9
+  based on the actual fingerprints:  val = 2.3E-9
 708801 states generated, 188318 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 64.
 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 7 and the 95th percentile is 3).
-Finished in 02min 00s at (2026-11-20 13:49:28)
+Finished in 01min 35s at (2026-11-20 14:26:27)
 tlc_test: TLC exited with status 0
 tlc_test: PASS: no error found
 ================================================================================
 INFO: Found 1 test target...
 Target //formal:foreman_inbox_crash_live_test up-to-date:
   bazel-bin/formal/foreman_inbox_crash_live_test.sh
-INFO: Elapsed time: 135.548s, Critical Path: 121.64s
-INFO: 7 processes: 6 internal, 2 linux-sandbox.
-INFO: Build completed successfully, 7 total actions
-//formal:foreman_inbox_crash_live_test                                   PASSED in 121.3s
+INFO: Elapsed time: 112.076s, Critical Path: 96.24s
+INFO: 3 processes: 4 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 3 total actions
+//formal:foreman_inbox_crash_live_test                                   PASSED in 95.9s
 
 Executed 1 out of 1 test: 1 test passes.
 There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

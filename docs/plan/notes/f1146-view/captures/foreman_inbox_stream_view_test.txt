@@ -1,10 +1,10 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --config=presubmit --nocache_test_results --test_output=all --ui_event_filters=+info //formal:foreman_inbox_stream_view_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-101
+head: 33a858013b6a4f842eeffacdd3be279bd5f5b900
 exit: 0
-date: Fri Nov 20 01:52:33 PM UTC 2026
-load: 4.73 12.82 16.28 5/2364 1117 / 9.79 12.96 16.12 10/2494 1534
-
-INFO: Invocation ID: fb669f13-7b72-4129-a4ce-10e3d9567ceb
+date: Fri Nov 20 02:26:47 PM UTC 2026
+load: 6.90 12.74 18.36 19/2146 1001 / 5.50 10.75 17.11 3/2049 1429
+INFO: Invocation ID: 0df1791a-3823-4e6d-be36-e42cc5849aed
 Computing main repo mapping: 
 Loading: 
 Loading: 0 packages loaded
@@ -18,7 +18,7 @@ INFO: Analyzed target //formal:foreman_inbox_stream_view_test (0 packages loaded
 INFO: From Testing //formal:foreman_inbox_stream_view_test:
 ==================== Test output for //formal:foreman_inbox_stream_view_test:
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 22 and seed -7293139859354135270 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Running breadth-first search Model-Checking with fp 32 and seed -8022089751718276460 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
 Parsing file /home/russ/.cache/bazel/_bazel_russ/97ce5b7e14b0c569ec6e4e84811c6a25/sandbox/linux-sandbox/5/execroot/_main/_tmp/1734016837c3844e9301844c8d5aa85b/tlc/MCforemanInbox.tla
 Parsing file /home/russ/.cache/bazel/_bazel_russ/97ce5b7e14b0c569ec6e4e84811c6a25/sandbox/linux-sandbox/5/execroot/_main/_tmp/1734016837c3844e9301844c8d5aa85b/tlc/foreman_inbox.tla
 Parsing file /home/russ/.cache/bazel/_bazel_russ/97ce5b7e14b0c569ec6e4e84811c6a25/sandbox/linux-sandbox/5/execroot/_main/_tmp/1734016837c3844e9301844c8d5aa85b/tmp/Naturals.tla
@@ -29,16 +29,16 @@ Semantic processing of module Sequences
 Semantic processing of module FiniteSets
 Semantic processing of module foreman_inbox
 Semantic processing of module MCforemanInbox
-Starting... (2026-11-20 13:53:22)
+Starting... (2026-11-20 14:28:13)
 Implied-temporal checking--satisfiability problem has 3 branches.
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-11-20 13:53:22.
-Checking 3 branches of temporal properties for the current state space with 7563 total distinct states at (2026-11-20 13:53:25)
-Finished checking temporal properties in 00s at 2026-11-20 13:53:25
-Progress(22) at 2026-11-20 13:53:25: 6,750 states generated (6,750 s/min), 2,521 distinct states found (2,521 ds/min), 502 states left on queue.
-Progress(48) at 2026-11-20 13:53:34: 47,486 states generated, 14,940 distinct states found, 0 states left on queue.
-Checking 3 branches of temporal properties for the complete state space with 44820 total distinct states at (2026-11-20 13:53:34)
-Finished checking temporal properties in 00s at 2026-11-20 13:53:34
+Finished computing initial states: 1 distinct state generated at 2026-11-20 14:28:13.
+Checking 3 branches of temporal properties for the current state space with 8919 total distinct states at (2026-11-20 14:28:16)
+Finished checking temporal properties in 00s at 2026-11-20 14:28:16
+Progress(23) at 2026-11-20 14:28:16: 8,079 states generated (8,079 s/min), 2,973 distinct states found (2,973 ds/min), 553 states left on queue.
+Progress(48) at 2026-11-20 14:28:25: 47,486 states generated, 14,940 distinct states found, 0 states left on queue.
+Checking 3 branches of temporal properties for the complete state space with 44820 total distinct states at (2026-11-20 14:28:25)
+Finished checking temporal properties in 00s at 2026-11-20 14:28:26
 Model checking completed. No error has been found.
   Estimates of the probability that TLC did not check all reachable states
   because two distinct states had the same fingerprint:
@@ -46,16 +46,16 @@ Model checking completed. No error has been found.
 47486 states generated, 14940 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 48.
 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 4 and the 95th percentile is 3).
-Finished in 13s at (2026-11-20 13:53:34)
+Finished in 13s at (2026-11-20 14:28:26)
 tlc_test: TLC exited with status 0
 tlc_test: PASS: no error found
 ================================================================================
 INFO: Found 1 test target...
 Target //formal:foreman_inbox_stream_view_test up-to-date:
   bazel-bin/formal/foreman_inbox_stream_view_test.sh
-INFO: Elapsed time: 14.460s, Critical Path: 13.96s
-INFO: 7 processes: 6 internal, 2 linux-sandbox.
-INFO: Build completed successfully, 7 total actions
+INFO: Elapsed time: 14.375s, Critical Path: 13.90s
+INFO: 3 processes: 4 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 3 total actions
 //formal:foreman_inbox_stream_view_test                                  PASSED in 13.8s
 
 Executed 1 out of 1 test: 1 test passes.
