@@ -5,12 +5,9 @@
 
 A weekly pool that resets unspent is lost, so it is spent fully, in bursts as
 the work comes. What must never happen is running out of what only that pool
-can do. The deciding reviewer is usually of another family than the author
-(the rules reviewer is Opus), so Claude-written code needs Kimi or DeepSeek
-on the Go plan, and with Go gone merges block or fall back to a Claude pool
-that is nearly spent (russ and the orchestrator, 2026-10-24, when the Go
-week went from 6% to 100% in under eight hours). So the pool keeps a
-reserve:
+can do. The reserve stands while F1180 decides the deciding reviewer's
+family term (docs/rules/orchestrator/deciding-reviewer.md), so the pool keeps
+a reserve:
 
     reserve = min(queue steps, merge rate x days to reset)
               x points per deciding review on the pool
