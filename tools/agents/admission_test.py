@@ -647,6 +647,52 @@ class PriorityClassTest(unittest.TestCase):
         self.assertEqual(admission.class_of("HOPPER", table), 2)
         self.assertEqual(admission.class_of("Somebody", table), 3)
 
+    def test_a_coordinator_in_no_list_runs_turns_and_launches_as_one(self):
+        # A coordinator the class table does not name has one default
+        # class, priority_class.UNKNOWN_CLASS, for its
+        # turn (foreman_session.admission_refusal: --priority 3
+        # --coordinator NAME), for its workers' launches (foreman.py's
+        # admission_refusal: --coordinator DCFS_COORDINATOR, the name the
+        # turn ran as, at the launch's own --priority) and for the launch
+        # records the sweep orders (deferred_launch.launcher_class).
+        name = "Nobody"
+        table = admission.read_classes(admission.DEFAULT_CLASSES)
+        self.assertNotIn(name.lower(), table)
+        jobs = []
+        real = admission._check_job
+
+        def record(args, pools, cls, now):
+            job = real(args, pools, cls, now)
+            jobs.append(job)
+            return job
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pools = os.path.join(tmp, "pools.toml")
+            history = os.path.join(tmp, "history.json")
+            with open(pools, "w", encoding="utf-8") as out:
+                out.write('[[pool]]\nname = "Claude week"\n'
+                          'kind = "weekly"\ntarget = 95\n'
+                          'providers = ["claude"]\n')
+            with open(history, "w", encoding="utf-8") as out:
+                json.dump(self.HISTORY, out)
+            argv = ["check", "--model", "claude", "--cost-bound-points", "0",
+                    "--pools", pools, "--history", history,
+                    "--availability", os.path.join(tmp, "marks.json"),
+                    "--now", "2026-11-04T12:00:00Z", "--coordinator", name]
+            with mock.patch.object(admission, "_check_job", record):
+                for priority in ("3", "1"):  # the turn's, then a launch's
+                    self.assertEqual(admission.main(
+                        argv + ["--priority", priority], io.StringIO(),
+                        io.StringIO()), 0, priority)
+        turn, launch = jobs
+        unknown = admission.priority_class.UNKNOWN_CLASS
+        self.assertEqual(turn["class"], unknown)
+        self.assertEqual(launch["class"], turn["class"])
+        self.assertEqual(admission.admission_policy.inherited(launch, NOW)[0],
+                         admission.admission_policy.inherited(turn, NOW)[0])
+        self.assertEqual(admission.deferred_launch.launcher_class(
+            {"env": {"DCFS_COORDINATOR": name}}), turn["class"])
+
     def test_the_shipped_table_gives_every_roster_row_a_class(self):
         import tell
         with open(tell.DEFAULT_EFFORTS, encoding="utf-8") as f:
