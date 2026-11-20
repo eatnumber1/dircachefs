@@ -1,0 +1,40 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=presubmit --nocache_test_results --test_output=errors --ui_event_filters=+info //tools:repo_shape_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-101
+head: 03e795d4890974e67bfc4d54d3f9ccd029ed3a4a
+exit: 0
+date: 2026-11-20 14:39:05 UTC
+load: before 5.58 9.18 14.01 (/proc/loadavg); after 7.09 9.20 13.82
+
+INFO: Invocation ID: 969dbc34-b32f-45e6-aa38-615bdaef8376
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools:repo_shape_test (4 packages loaded, 6 targets configured)
+Analyzing: target //tools:repo_shape_test (4 packages loaded, 6 targets configured)
+
+Analyzing: target //tools:repo_shape_test (7 packages loaded, 10 targets configured)
+
+Analyzing: target //tools:repo_shape_test (87 packages loaded, 20 targets configured)
+
+Analyzing: target //tools:repo_shape_test (112 packages loaded, 1559 targets configured)
+
+Analyzing: target //tools:repo_shape_test (136 packages loaded, 2357 targets configured)
+
+Analyzing: target //tools:repo_shape_test (138 packages loaded, 5354 targets configured)
+
+INFO: Analyzed target //tools:repo_shape_test (141 packages loaded, 5379 targets configured).
+[5 / 10] checking cached actions
+[10 / 11] [Prepa] Testing //tools:repo_shape_test
+[10 / 11] Testing //tools:repo_shape_test; 1s linux-sandbox
+[10 / 11] Testing //tools:repo_shape_test; 11s linux-sandbox
+[10 / 11] Testing //tools:repo_shape_test; 23s linux-sandbox, disk-cache
+INFO: Found 1 test target...
+Target //tools:repo_shape_test up-to-date:
+  bazel-bin/tools/repo_shape_test
+INFO: Elapsed time: 33.910s, Critical Path: 23.64s
+INFO: 2 processes: 9 action cache hit, 1 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 2 total actions
+//tools:repo_shape_test                                                  PASSED in 23.2s
+
+Executed 1 out of 1 test: 1 test passes.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
