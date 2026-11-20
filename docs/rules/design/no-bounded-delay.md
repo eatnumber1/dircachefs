@@ -34,7 +34,10 @@ correctness: a design may use the time to choose when to do work, and stays
 correct whatever the clock says. Step 25.28f's `"aged"` sync point is the
 example: it fsyncs a file only once the file's change is older than the
 kernel's writeback horizon, and the model leaves that test free
-(`FsyncChoices` in `formal/dcfs_sync.tla`), so that every correctness
-property holds whatever the clock decides; only the dirty set's bound,
-`SyncPointEmpties` (`formal/dcfs.tla`), rests on the clock
+(`FsyncChoices` in `formal/dcfs_sync.tla`), and every invariant and
+property `MC_sync_*_aged_free.cfg` checks, `CrashSafe`, `CleanNotBehind` and
+`ClearedMeansSynced` among them, holds whatever the clock decides. The clock
+decides one thing, an efficiency property: the dirty set's bound,
+`SyncPointEmpties` (`formal/dcfs.tla`), which holds only when the test is
+the clock's (`AgedByClock`) and which `"keep"` gives up while staying safe
 (`formal/README.md`, "The backing filesystem's crash consistency").
