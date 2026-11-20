@@ -31,9 +31,9 @@ reality."
   known.
 - The one-screen limit stays: it is russ's own screen rule, not pacing.
 - Pacing was disabled, not deleted (russ, Main 503), and russ turned it
-  back on 2026-11-16 and 2026-11-17; on `date:2026-12-15` (russ, Main
-  516: "Dec 15th sounds good") F985 deletes it if pacing is off, else
-  asks Main.
+  back on 2026-11-16 and 2026-11-17; what F985 does on
+  `date:2026-12-15` (russ, Main 516: "Dec 15th sounds good") is in
+  `docs/rules/process/pace-week-pools-until-planning.md`.
 
 ## Model
 

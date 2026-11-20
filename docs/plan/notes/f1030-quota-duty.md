@@ -709,10 +709,10 @@ controls named and no others, the physical limits kept.
   pacing only whose event is the deciding message. Pacing is a setting
   (`tools/agents/config/admission.toml:pace_week_pools`; russ turned it
   back on 2026-11-17: "Once I use the reset I want the protections
-  re-enabled"). On 2026-12-15, if pacing is off, F985 deletes
-  `tools/agents/admission.py:pace_refusal` with that switch, else asks
-  Main, so F1030 deletes nothing of it; its mark lift is not a burn
-  control and stays.
+  re-enabled"). What F985 does with
+  `tools/agents/admission.py:pace_refusal` on 2026-12-15 is in
+  `docs/rules/process/pace-week-pools-until-planning.md`, so F1030
+  deletes nothing of it; its mark lift is not a burn control and stays.
 
 ## The production path
 
