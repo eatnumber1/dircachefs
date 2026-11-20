@@ -48,16 +48,18 @@ def setUpModule():
                                os.path.join(RUNS.name, "reservations.json"))
     ledger.start()
     unittest.addModuleCleanup(ledger.stop)
-    # F971 disables pacing in the tracked settings; these cases judge it
-    # on, as it was, unless they say otherwise (PacingSwitchTest).
+    # F971 disabled pacing in the tracked settings, and russ turned the
+    # tracked setting back on 2026-11-16 ("Do it. Re-enable pacing");
+    # these cases write their own settings with pacing on;
+    # PacingSwitchTest reads the tracked file.
     settings = os.path.join(RUNS.name, "admission.toml")
     with open(settings, "w", encoding="utf-8") as f:
         f.write("pace_week_pools = true\n")
     paced = mock.patch.object(admission, "SETTINGS", settings)
     paced.start()
     unittest.addModuleCleanup(paced.stop)
-    # Settings with pacing off, as F971 shipped them; the tracked file is
-    # on again since 2026-11-16 (russ: "Do it. Re-enable pacing").
+    # Settings with pacing off, as F971 shipped them; russ turned the
+    # tracked setting back on 2026-11-16 ("Do it. Re-enable pacing").
     PACING_OFF = os.path.join(RUNS.name, "admission-off.toml")
     with open(PACING_OFF, "w", encoding="utf-8") as f:
         f.write("pace_week_pools = false\n")
@@ -190,13 +192,13 @@ GEMINI_CHAIN = '[dcfs-implementer]\nmodels = ["agy/gemini-x"]\n'
 
 
 class PaceTest(unittest.TestCase):
-    """F976, judged on (F971 switched it off: PacingSwitchTest): a pool with a
-    window of a week or more is paced again, so a job whose draw would put
-    the pool ahead of its line to the reset is refused (russ, 2026-11-14:
-    "Yes, add back pacing until we have quota planning landed. Once that
-    lands we don't need pacing anymore."). The line is the pre-F941 one,
-    the target by the share of the period gone; F941's ceiling still
-    refuses on its own."""
+    """F976, judged with pacing on (PacingSwitchTest pins the setting): a
+    pool with a window of a week or more is paced again, so a job whose
+    draw would put the pool ahead of its line to the reset is refused
+    (russ, 2026-11-14: "Yes, add back pacing until we have quota planning
+    landed. Once that lands we don't need pacing anymore."). The line is
+    the pre-F941 one, the target by the share of the period gone; F941's
+    ceiling still refuses on its own."""
 
     def admit(self, used, pool=None, hours_left=48, **job):
         # 48 hours to the reset of a 168-hour week: the line is
@@ -358,10 +360,14 @@ class PaceTest(unittest.TestCase):
 
 
 class PacingSwitchTest(unittest.TestCase):
-    """F971 disables pacing behind one tracked setting, off, so that it
-    need not be built again if it is needed (russ, relayed in Main 503:
-    "let's initially just disable it, with a future date to delete it");
-    F985 deletes it. The ceiling and the holds still refuse."""
+    """One tracked setting switches pacing, and this class pins its
+    value; russ turned it back on 2026-11-16 ("Do it. Re-enable
+    pacing") and 2026-11-17 ("Once I use the reset I want the
+    protections re-enabled"). Pacing is a setting so that it need not
+    be built again if it is switched off (russ, relayed in Main 503:
+    "let's initially just disable it, with a future date to delete
+    it"); F985 deletes it on its date if pacing is off, else asks
+    Main. Off, the ceiling and the holds still refuse."""
 
     def admit(self, settings, used=88.0):
         # Tonight's Gemini week (PaceTest): six days left, line at 13.6.
@@ -508,8 +514,9 @@ class UnchainedPaceTest(unittest.TestCase):
         self.assertIn("MiniMax week", decision.reason)
 
     def test_a_second_screen_is_refused_with_pacing_off(self):
-        # Main 514: the one-screen limit is not pacing, and holds while
-        # pacing is off (Hamming, f971a-rules 4).
+        # Main 514: the one-screen limit is not pacing, and holds whether
+        # pacing is on or off; this case switches it off (Hamming,
+        # f971a-rules 4).
         with mock.patch.object(admission, "SETTINGS", PACING_OFF):
             self.assertFalse(admission.pacing_on())
             decision = self.admit_beside(

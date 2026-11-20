@@ -40,9 +40,12 @@ Physical ceilings (including russ's configured reserve), freshness, marks and
 concurrency checks remain. See admission_policy.py and README.md, "admission".
 
 F976 paced a pool with a window of a week or more (pace_refusal), on top of
-the ceiling and the holds, until quota planning (F971) landed; F971 switched
-it off in the tracked settings (config/admission.toml, pace_week_pools), and
-F985 deletes it (docs/rules/process/pace-week-pools-until-planning.md).
+the ceiling and the holds, until quota planning (F971) landed. The tracked
+setting pace_week_pools (config/admission.toml) switches it and is on as of
+2026-11-17 (russ, 2026-11-16: "Do it. Re-enable pacing"; 2026-11-17: "Once
+I use the reset I want the protections re-enabled"); F985 deletes it on its
+date if pacing is off, else asks Main
+(docs/rules/process/pace-week-pools-until-planning.md).
 The API credit, a promotional grant, is paced on its own line from its last
 reading to its target by its expiry (credit_pace_refusal, F1152), whatever
 that switch says.
@@ -513,7 +516,7 @@ def pace_line(pool, resets, now):
 
 
 def pacing_on():
-    """Whether SETTINGS switch pacing on (F971: the tracked file says off).
+    """Whether the tracked setting pace_week_pools switches pacing on.
     Settings that cannot be read, or whose pace_week_pools is not a
     boolean, pace: no answer about the switch is no exemption."""
     try:
@@ -553,7 +556,8 @@ def job_draw(pool, job):
 
 def pace_refusal(pool, history, job, now):
     """The reason the job's draw would put `pool` ahead of its pace line,
-    or None (F976). F971 switched it off (pacing_on), and F985 deletes it.
+    or None (F976). pacing_on switches it; F985 deletes it on its date
+    if pacing is off, else asks Main.
 
     Only a perishable pool with a window of a week or more is paced
     (PACED_LINE_KINDS), and not the API credit, a grant that

@@ -30,8 +30,10 @@ reality."
   (its launcher or the record's notify); to Main only when no owner is
   known.
 - The one-screen limit stays: it is russ's own screen rule, not pacing.
-- Pacing is disabled, not deleted (russ, Main 503); F985 deletes it on
-  `date:2026-12-15` (russ, Main 516: "Dec 15th sounds good").
+- Pacing was disabled, not deleted (russ, Main 503), and russ turned it
+  back on 2026-11-16 and 2026-11-17; on `date:2026-12-15` (russ, Main
+  516: "Dec 15th sounds good") F985 deletes it if pacing is off, else
+  asks Main.
 
 ## Model
 

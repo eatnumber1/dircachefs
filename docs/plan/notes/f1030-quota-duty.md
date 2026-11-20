@@ -706,11 +706,13 @@ controls named and no others, the physical limits kept.
   `tools/agents/admission.py:row_is_open` stay: an outage claim still
   needs its row open.
 - `--deciding` is explained, not replaced: its pace skip is a claim of
-  pacing only whose event is the deciding message. Pacing is off
-  (`tools/agents/config/admission.toml:pace_week_pools`) and F985
-  deletes `tools/agents/admission.py:pace_refusal` with that switch on
-  2026-12-15, so F1030 deletes nothing of it; its mark lift is not a
-  burn control and stays.
+  pacing only whose event is the deciding message. Pacing is a setting
+  (`tools/agents/config/admission.toml:pace_week_pools`; russ turned it
+  back on 2026-11-17: "Once I use the reset I want the protections
+  re-enabled"). On 2026-12-15, if pacing is off, F985 deletes
+  `tools/agents/admission.py:pace_refusal` with that switch, else asks
+  Main, so F1030 deletes nothing of it; its mark lift is not a burn
+  control and stays.
 
 ## The production path
 
