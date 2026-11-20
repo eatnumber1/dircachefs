@@ -10445,6 +10445,17 @@ class OpencodeBackendTest(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertEqual(records, [])
 
+    def test_a_deferred_launch_keeps_its_step_and_parent(self):
+        # F1001: the record is ranked by the claims that reach its run
+        # (admission_policy.blocked_launches), and a positional step is
+        # found in the argv only by foreman's own parser.
+        code, (record,) = self._deferred_run(
+            go_meter=self._meter(go_status(five_hour=100)),
+            step="F972", parent="F1000-decide2")
+        self.assertEqual(code, 4)
+        self.assertEqual((record["step"], record["parent"]),
+                         ("F972", "F1000-decide2"))
+
     def test_admission_that_is_not_about_capacity_is_refused_not_deferred(
             self):
         for code_of_admission in (3, 2):

@@ -150,16 +150,18 @@ class ReservationTest(unittest.TestCase):
         self.assertEqual((status, why), (0, ""))
 
     def blocked(self, until, claims=None, seconds=60, points=2,
-                tried_at=None, launch=()):
+                tried_at=None, step=None, parent=None):
         """A deferred launch of test/blocked, a model of pool "one", whose
         mark lasts `until` (None: until cleared), and the measured cost of
-        a job there; returns the extra check flags that plan with it. `launch`
-        is what follows foreman.py in the record's argv (a step, --parent)."""
+        a job there; returns the extra check flags that plan with it. `step`
+        and `parent` are the labels the record keeps; the argv puts the step
+        after the flags, where only foreman's parser finds it."""
         deferred = os.path.join(self.root, "deferred")
         deferred_launch.write(deferred, {
             "id": "dl-1-blocked", "since": 1, "entries": ["test/blocked"],
-            "argv": ["python3", "-I", "foreman.py", *launch, "--model",
-                     "test/blocked", "-p", "x"],
+            "argv": ["python3", "-I", "foreman.py", "--model",
+                     "test/blocked", *([step] if step else []), "-p", "x"],
+            "step": step, "parent": parent,
             "env": {"DCFS_WORK_CLAIMS": json.dumps(
                 claims or [{"owner": "worker", "priority": 1}])},
             **({} if tried_at is None else {"tried_at": tried_at})})
@@ -218,11 +220,12 @@ class ReservationTest(unittest.TestCase):
                                            extra=extra)
         self.assertEqual((status, why), (0, ""))
 
-    def outage_rank(self, claim, launch):
-        """What the record of a launch `launch` with the outage claim
-        `claim` does to a priority-3 job: its check's (status, reason)."""
+    def outage_rank(self, claim, step=None, parent=None):
+        """What the record of a launch of `step` (on `parent`) with the
+        outage claim `claim` does to a priority-3 job: its check's
+        (status, reason)."""
         extra = self.blocked(NOW + datetime.timedelta(minutes=10),
-                             claims=[claim], launch=launch)
+                             claims=[claim], step=step, parent=parent)
         status, _, why = self.queued_check(os.path.join(self.root, "none"),
                                            extra=extra)
         return status, why
@@ -230,25 +233,27 @@ class ReservationTest(unittest.TestCase):
     def test_an_outage_claim_ranks_only_the_deferred_launch_it_reaches(self):
         # F1001: a deferred launch keeps its launcher's claims
         # (deferred_launch.LAUNCHER_ENV), and a row-scoped outage claim
-        # reaches only a run launched for its row (foreman.run_work_claims):
-        # an unrelated F972's record is rank 3, not outage work of rank 1.
+        # reaches only a run launched for its row
+        # (admission_policy.run_work_claims): an unrelated F972's record is
+        # rank 3, not outage work of rank 1. The argv has the step after
+        # `--model X`, so the record's own labels name it.
         claim = {"owner": "outage:F1000", "priority": 1, "outage": "F1000"}
-        for launch in (["F972"], ["25.118"], ["F972", "--parent",
-                                              "F973-decide2"], []):
-            with self.subTest(launch=launch):
-                self.assertEqual(self.outage_rank(claim, launch), (0, ""))
-        for launch in (["F1000"], ["F1000s3"],
-                       ["F972", "--parent", "F1000-decide2"],
-                       ["F972", "--parent=F1000"]):
-            with self.subTest(launch=launch):
-                status, why = self.outage_rank(claim, launch)
+        for step, parent in (("F972", None), ("25.118", None),
+                             ("F972", "F973-decide2"), (None, None)):
+            with self.subTest(step=step, parent=parent):
+                self.assertEqual(self.outage_rank(claim, step, parent),
+                                 (0, ""))
+        for step, parent in (("F1000", None), ("F1000s3", None),
+                             ("F972", "F1000-decide2")):
+            with self.subTest(step=step, parent=parent):
+                status, why = self.outage_rank(claim, step, parent)
                 self.assertEqual(status, 1, why)
                 self.assertIn("deferred:dl-1-blocked", why)
 
     def test_a_coordinator_scoped_claim_ranks_every_deferred_launch(self):
         claim = {"owner": "outage:F1000", "priority": 1, "outage": "F1000",
                  "scope": "coordinator"}
-        status, why = self.outage_rank(claim, ["F972"])
+        status, why = self.outage_rank(claim, "F972")
         self.assertEqual(status, 1, why)
 
     def test_lower_ranked_blocked_work_is_no_witness(self):

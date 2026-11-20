@@ -83,6 +83,14 @@ class DeferredLaunchTest(unittest.TestCase):
         self.assertEqual(rec["notify"], ["wake", "STATE"])
         self.assertEqual(rec["reason"], "pool over its line")
 
+    def test_a_record_keeps_the_step_and_parent_of_its_run(self):
+        self.defer(step="F972", parent="F1000-decide2")
+
+        (rec,) = deferred_launch.load(self.dir)
+
+        self.assertEqual((rec["step"], rec["parent"]),
+                         ("F972", "F1000-decide2"))
+
     def test_a_record_does_not_expire(self):
         self.defer()
 
