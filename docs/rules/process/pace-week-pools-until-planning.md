@@ -54,8 +54,8 @@ How to apply while `pace_week_pools` is on (Main's reading, 2026-11-14, of
   the last `ramp_hours` before a reset (the Thursday ramp of
   [Claude quota](/docs/rules/process/pace-claude-quota.md)), and, as before
   F941, a deciding review of class 1 or of no class, which gates a landing;
-  which runs are part of one is in
-  [its own rule](/docs/rules/process/deciding-review-runs.md).
+  which runs count as part of that review is in
+  [Every run of a deciding review carries --deciding-review](/docs/rules/process/deciding-review-runs.md).
 - **A pool no chain draws is not paced** (russ, 2026-11-15, relayed by Main
   in Main 463 to Erlang, verbatim: "I want Knuth driving all applicable
   screens in parallel. He's not exempt from our pacing rules, but for a pool

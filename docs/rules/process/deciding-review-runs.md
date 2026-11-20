@@ -10,15 +10,16 @@ layout: bullet
 title: Every run of a deciding review carries --deciding-review
 index: process
 index_order: 647
-index_text: Every run of a deciding review, a second run of the same seat on the same tip included, is started with `foreman.py --deciding-review`, which spares it the Go reserve and, while pacing is on and its coordinator is of class 1 or of none, the pace line, but not the ceiling (russ, 2026-11-20: "Yes, the second run of a deciding review is part of the deciding review, and may carry a --deciding-review.").
+index_text: Every run of a deciding review, a second run of the same seat on the same tip included, is started with `foreman.py --deciding-review`, which spares it the Go reserve unless the pool is closed and, while pacing is on and its coordinator is of class 1 or of none, the pace line, but not the ceiling (russ, 2026-11-20: "Yes, the second run of a deciding review is part of the deciding review, and may carry a --deciding-review.").
 ---
 
 **Every run of a deciding review carries `--deciding-review`.** A deciding
-review is a review by a deciding entry (`models`) of the `dcfs-reviewer` or
-`dcfs-style-reviewer` chain in the model chains file, whose verdict gates a
-landing. Each of its runs is started with `foreman.py --deciding-review`.
-What the flag does (`foreman.py` and `tools/agents/README.md`, the foreman
-flags, are its reference; a change to the flag changes this list with it):
+review is a review by a model in the `models` list, not `non_deciding`, of
+the `dcfs-reviewer` or `dcfs-style-reviewer` chain in the model chains
+file, whose verdict gates a landing. Each of its runs is started with
+`foreman.py --deciding-review`. What the flag does (`foreman.py` and
+`tools/agents/README.md`, the foreman flags, are its reference; a change to
+the flag changes this list with it):
 
 - admission is asked at the first priority, as a deciding job. While
   `pace_week_pools` is on, the week-pool pace line does not refuse a
@@ -33,7 +34,9 @@ flags, are its reference; a change to the flag changes this list with it):
 - its ledger note says `deciding-review;`, so `cost_model.py` counts the row
   as a review.
 
-F941's ceiling still binds it, as do the physical checks. Foreman refuses
+The ceiling still binds it (each pool's `target`, F941:
+[Claude quota](/docs/rules/process/pace-claude-quota.md)), as do the
+physical checks. Foreman refuses
 the flag (exit 2, nothing started) unless the run is `--read-only` and the
 resolved backend and `--model` are a deciding entry of one of those two
 chains.
