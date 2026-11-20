@@ -1,0 +1,251 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:dashboard_lanes_test //tools/agents:dashboard_test //tools/agents:cost_model_test //tools/agents:quota_share_test //tools/agents:harness_report_test //tools/agents:pool_draws_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-176
+code: 2abf66e04039394e2f70d06bf8c1719c9b541632
+date: 2026-11-20T08:18:21-08:00
+exit: 3
+---
+INFO: Invocation ID: 420059fc-575c-4ef4-a9e7-4491db080cb1
+INFO: Checking for file changes...
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 6 targets (0 packages loaded, 0 targets configured)
+Analyzing: 6 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 6 targets (0 packages loaded, 0 targets configured).
+[1 / 7] Testing //tools/agents:dashboard_lanes_test; 0s disk-cache, linux-sandbox ... (2 actions running)
+[1 / 7] Testing //tools/agents:dashboard_lanes_test; 4s disk-cache, linux-sandbox ... (2 actions running)
+FAIL: //tools/agents:cost_model_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/cost_model_test/test.log)
+INFO: From Testing //tools/agents:cost_model_test:
+==================== Test output for //tools/agents:cost_model_test:
+....usage: cost_model_test.py [-h] {data,price,plan,reserve} ...
+cost_model_test.py: error: unrecognized arguments: --bogus
+.......................F.......................................................................................................................................
+======================================================================
+FAIL: test_an_argon_job_draws_the_pool_of_its_day (__main__.EdgesTest.test_an_argon_job_draws_the_pool_of_its_day)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/14/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/cost_model_test.runfiles/_main/tools/agents/cost_model_test.py", line 686, in test_an_argon_job_draws_the_pool_of_its_day
+    self.assertEqual(job.pool, pool, dispatched)
+AssertionError: 'Gemini 4 Argon week' != 'unpooled'
+- Gemini 4 Argon week
++ unpooled
+ : 2026-10-18T10:00:00Z
+
+----------------------------------------------------------------------
+Ran 163 tests in 1.510s
+
+FAILED (failures=1)
+================================================================================
+[2 / 7] 1 / 6 tests, 1 failed; Testing //tools/agents:dashboard_lanes_test; 5s disk-cache, linux-sandbox ... (2 actions running)
+[2 / 7] 1 / 6 tests, 1 failed; Testing //tools/agents:dashboard_lanes_test; 10s disk-cache, linux-sandbox ... (2 actions running)
+FAIL: //tools/agents:dashboard_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_test/test.log)
+INFO: From Testing //tools/agents:dashboard_test:
+==================== Test output for //tools/agents:dashboard_test:
+...........................................................................................................................................................................................................................................................................................................................F..............................................................................................................................F.........................................................
+======================================================================
+FAIL: test_the_seed_has_no_retired_argon_pool (__main__.QuotaListTest.test_the_seed_has_no_retired_argon_pool)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/16/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 1175, in test_the_seed_has_no_retired_argon_pool
+    self.assertNotIn("Gemini 4 Argon week",
+AssertionError: 'Gemini 4 Argon week' unexpectedly found in ['Claude session', 'Anthropic API credit', 'Claude week', 'Gemini week', 'Gemini five-hour', 'agy Claude/GPT week', 'agy Claude/GPT five-hour', 'Gemini 4 Argon week', 'OpenCode free tier', 'ChatGPT Plus five-hour', 'ChatGPT Plus week', 'Cloudflare Workers AI daily', 'OpenCode Go five-hour', 'OpenCode Go week', 'OpenCode Go', 'DeepSeek credit', 'MiniMax five-hour', 'MiniMax week', 'Ollama Pro month']
+
+======================================================================
+FAIL: test_each_pool_lists_its_weeks_for_the_chart (__main__.ShareTest.test_each_pool_lists_its_weeks_for_the_chart)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/16/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 4133, in test_each_pool_lists_its_weeks_for_the_chart
+    self.assertEqual(list(pools), [
+AssertionError: Lists differ: ['Cla[22 chars]k', 'Gemini 4 Argon week', 'agy Claude/GPT wee[18 chars]eek'] != ['Cla[22 chars]k', 'agy Claude/GPT week', 'OpenCode Go week']
+
+First differing element 2:
+'Gemini 4 Argon week'
+'agy Claude/GPT week'
+
+First list contains 1 additional elements.
+First extra element 4:
+'OpenCode Go week'
+
++ ['Claude week', 'Gemini week', 'agy Claude/GPT week', 'OpenCode Go week']
+- ['Claude week',
+-  'Gemini week',
+-  'Gemini 4 Argon week',
+-  'agy Claude/GPT week',
+-  'OpenCode Go week']
+
+----------------------------------------------------------------------
+Ran 500 tests in 4.359s
+
+FAILED (failures=2)
+================================================================================
+[3 / 7] 2 / 6 tests, 2 failed; Testing //tools/agents:dashboard_lanes_test; 11s disk-cache, linux-sandbox ... (2 actions running)
+FAIL: //tools/agents:pool_draws_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/pool_draws_test/test.log)
+INFO: From Testing //tools/agents:pool_draws_test:
+==================== Test output for //tools/agents:pool_draws_test:
+............F......
+======================================================================
+FAIL: test_an_argon_run_draws_the_pool_of_its_start (__main__.DrawsTest.test_an_argon_run_draws_the_pool_of_its_start)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/18/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/pool_draws_test.runfiles/_main/tools/agents/pool_draws_test.py", line 121, in test_an_argon_run_draws_the_pool_of_its_start
+    self.assertEqual({d["run"]: d["pool"] for d in draws},
+AssertionError: {'after': 'Gemini week', 'before': 'Gemini 4 Argon week'} != {'after': 'Gemini week'}
+- {'after': 'Gemini week', 'before': 'Gemini 4 Argon week'}
++ {'after': 'Gemini week'}
+
+----------------------------------------------------------------------
+Ran 19 tests in 0.024s
+
+FAILED (failures=1)
+================================================================================
+[4 / 7] 3 / 6 tests, 3 failed; Testing //tools/agents:dashboard_lanes_test; 13s disk-cache, linux-sandbox ... (2 actions running)
+[4 / 7] 3 / 6 tests, 3 failed; Testing //tools/agents:dashboard_lanes_test; 15s disk-cache, linux-sandbox ... (2 actions running)
+FAIL: //tools/agents:harness_report_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/harness_report_test/test.log)
+INFO: From Testing //tools/agents:harness_report_test:
+==================== Test output for //tools/agents:harness_report_test:
+........F...
+======================================================================
+FAIL: test_each_merged_step_has_its_percent_of_each_pools_week (__main__.QuotaShareReportTest.test_each_merged_step_has_its_percent_of_each_pools_week)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/20/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/harness_report_test.runfiles/_main/tools/agents/harness_report_test.py", line 415, in test_each_merged_step_has_its_percent_of_each_pools_week
+    self.assertIn(
+AssertionError: '| Step | Claude week | Gemini week | agy Claude/GPT week | OpenCode Go week |' not found in "## 4. Quota percent per merged step\n\nA pool or week with no reading is unmeasured, never 0; a step with no row in a pool shows `-` there. A merged step is one with a ledger row whose verdict says merged, or that has a commit on main whose subject starts with its number; its rows are its own and those that name it as `parent=`. A step belongs to the week of its newest row in the pool.\n\n### Per merged step\n\n| Step | Claude week | Gemini week | Gemini 4 Argon week | agy Claude/GPT week | OpenCode Go week |\n|:---|---:|---:|---:|---:|---:|\n| 25.1 | 12.0 | 45.0 | 10.0 | - | unmeasured |\n| 25.2 | 6.0 | 15.0 (+1 row unmeasured) | - | - | 8.0 |\n\n### Weekly\n\n| Pool | Week to | Peak % | Tokens | % per million tokens | Measured steps | Unmeasured steps | Mean % per measured step |\n|:---|:---|---:|---:|---:|---:|---:|---:|\n| Claude week | 2026-10-23T08:00:00Z | 40 | 2000000 | 20.0 | 2 | 0 | 9.0 |\n| Gemini week | 2026-10-10T03:07:32Z | unmeasured | 500000 | unmeasured | 0 | 0 | - |\n| Gemini week | 2026-10-24T03:07:32Z | 60 | 4000000 | 15.0 | 1 | 1 | 45.0 |\n| Gemini 4 Argon week | 2026-10-24T03:46:13Z | 10 | 500000 | 20.0 | 1 | 0 | 10.0 |\n| OpenCode Go week | 2026-10-19T00:00:00Z | unmeasured | 1000000 | unmeasured | 0 | 1 | - |\n| OpenCode Go week | 2026-10-26T00:00:00Z | 8 | 2000000 | 4.0 | 1 | 0 | 8.0 |\n\n- % of week: each Claude week's meter peak shared among the tokens the ledger logged in it, cache reads included; the meter reads whole percents\n- the ledger has the orchestrator's own sessions only from the Stop hook that logs them, so earlier weeks have none; the meter also moves for sessions the ledger lacks, so each step's figure includes a share of them\n- readings of the agy pools come from the panels foreman saved and the dashboard's history, which keeps one week, and Go's from that history alone: an older week of theirs has no reading and is unmeasured\n- OpenCode Go: ledger rows carry no cost, so its week is shared by tokens, across models of different price\n\n"
+
+----------------------------------------------------------------------
+Ran 12 tests in 2.893s
+
+FAILED (failures=1)
+================================================================================
+[5 / 7] 4 / 6 tests, 4 failed; Testing //tools/agents:dashboard_lanes_test; 17s disk-cache, linux-sandbox ... (2 actions running)
+FAIL: //tools/agents:quota_share_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/quota_share_test/test.log)
+INFO: From Testing //tools/agents:quota_share_test:
+==================== Test output for //tools/agents:quota_share_test:
+..............F....F............
+======================================================================
+FAIL: test_the_report_columns_name_only_current_weekly_pools (__main__.PaidTest.test_the_report_columns_name_only_current_weekly_pools)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/22/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/quota_share_test.runfiles/_main/tools/agents/quota_share_test.py", line 77, in test_the_report_columns_name_only_current_weekly_pools
+    self.assertEqual(quota_share.POOLS, (
+AssertionError: Tuples differ: ('Cla[22 chars]k', 'Gemini 4 Argon week', 'agy Claude/GPT wee[18 chars]eek') != ('Cla[22 chars]k', 'agy Claude/GPT week', 'OpenCode Go week')
+
+First differing element 2:
+'Gemini 4 Argon week'
+'agy Claude/GPT week'
+
+First tuple contains 1 additional elements.
+First extra element 4:
+'OpenCode Go week'
+
++ ('Claude week', 'Gemini week', 'agy Claude/GPT week', 'OpenCode Go week')
+- ('Claude week',
+-  'Gemini week',
+-  'Gemini 4 Argon week',
+-  'agy Claude/GPT week',
+-  'OpenCode Go week')
+
+======================================================================
+FAIL: test_argon_draws_its_own_week_until_agy_billed_it_as_gemini (__main__.PoolOfTest.test_argon_draws_its_own_week_until_agy_billed_it_as_gemini)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/22/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/quota_share_test.runfiles/_main/tools/agents/quota_share_test.py", line 51, in test_argon_draws_its_own_week_until_agy_billed_it_as_gemini
+    self.assertEqual(quota_share.pool_of(
+AssertionError: 'Gemini 4 Argon week' != None : 2026-10-18
+
+----------------------------------------------------------------------
+Ran 32 tests in 0.012s
+
+FAILED (failures=2)
+================================================================================
+[6 / 7] 5 / 6 tests, 5 failed; Testing //tools/agents:dashboard_lanes_test; 18s disk-cache, linux-sandbox
+FAIL: //tools/agents:dashboard_lanes_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_test/test.log)
+INFO: From Testing //tools/agents:dashboard_lanes_test:
+==================== Test output for //tools/agents:dashboard_lanes_test:
+.................................................................................................................................................................................................................................................................................................................F..FF...................F.
+======================================================================
+FAIL: test_an_argon_only_panel_is_not_a_gemini_reading (__main__.UsageParsersTest.test_an_argon_only_panel_is_not_a_gemini_reading)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/13/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 1401, in test_an_argon_only_panel_is_not_a_gemini_reading
+    self.assertEqual(dashboard_lanes.parse_agy_usage(text), [])
+AssertionError: Lists differ: [{'pool': 'Gemini 4 Argon week', 'used_pct[36 chars]3Z'}] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+{'pool': 'Gemini 4 Argon week', 'used_pct': 72, 'resets': '2026-10-24T03:46:13Z'}
+
++ []
+- [{'pool': 'Gemini 4 Argon week',
+-   'resets': '2026-10-24T03:46:13Z',
+-   'used_pct': 72}]
+
+======================================================================
+FAIL: test_parse_agy_usage (__main__.UsageParsersTest.test_parse_agy_usage)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/13/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 1394, in test_parse_agy_usage
+    self.assertEqual(rows, expected)
+AssertionError: Lists differ: [{'po[316 chars]58Z'}, {'pool': 'Gemini 4 Argon week', 'used_p[38 chars]3Z'}] != [{'po[316 chars]58Z'}]
+
+First list contains 1 additional elements.
+First extra element 4:
+{'pool': 'Gemini 4 Argon week', 'used_pct': 72, 'resets': '2026-10-24T03:46:13Z'}
+
+  [{'pool': 'Gemini week', 'resets': '2026-10-24T03:07:32Z', 'used_pct': 58},
+   {'pool': 'Gemini five-hour', 'resets': '2026-10-18T03:38:16Z', 'used_pct': 44},
+   {'pool': 'agy Claude/GPT week',
+    'resets': '2026-10-24T19:55:29Z',
+    'used_pct': 56},
+   {'pool': 'agy Claude/GPT five-hour',
+    'resets': '2026-10-18T02:20:58Z',
+-   'used_pct': 100},
+?                   ^
+
++   'used_pct': 100}]
+?                   ^
+
+-  {'pool': 'Gemini 4 Argon week',
+-   'resets': '2026-10-24T03:46:13Z',
+-   'used_pct': 72}]
+
+======================================================================
+FAIL: test_parse_agy_usage_skips_disabled (__main__.UsageParsersTest.test_parse_agy_usage_skips_disabled)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/13/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 1410, in test_parse_agy_usage_skips_disabled
+    self.assertEqual(len(rows), 4)
+AssertionError: 5 != 4
+
+======================================================================
+FAIL: test_the_retired_argon_pool_has_no_code_symbol (__main__.UsageParsersTest.test_the_retired_argon_pool_has_no_code_symbol)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/13/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 1397, in test_the_retired_argon_pool_has_no_code_symbol
+    self.assertFalse(hasattr(dashboard_lanes, "ARGON_WEEK"))
+AssertionError: True is not false
+
+----------------------------------------------------------------------
+Ran 331 tests in 16.263s
+
+FAILED (failures=4)
+================================================================================
+INFO: Found 6 test targets...
+INFO: Elapsed time: 20.975s, Critical Path: 18.39s
+INFO: 7 processes: 1 internal, 12 linux-sandbox.
+INFO: Build completed, 6 tests FAILED, 7 total actions
+//tools/agents:cost_model_test                                           FAILED in 3.8s
+  /home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/cost_model_test/test.log
+//tools/agents:dashboard_lanes_test                                      FAILED in 18.0s
+  /home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_test/test.log
+//tools/agents:dashboard_test                                            FAILED in 6.3s
+  /home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_test/test.log
+//tools/agents:harness_report_test                                       FAILED in 3.7s
+  /home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/harness_report_test/test.log
+//tools/agents:pool_draws_test                                           FAILED in 1.1s
+  /home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/pool_draws_test/test.log
+//tools/agents:quota_share_test                                          FAILED in 1.0s
+  /home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/quota_share_test/test.log
+
+Executed 6 out of 6 tests: 6 fail locally.

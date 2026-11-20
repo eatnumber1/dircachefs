@@ -1,0 +1,46 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:dashboard_lanes_test //tools/agents:dashboard_test //tools/agents:cost_model_test //tools/agents:quota_share_test //tools/agents:harness_report_test //tools/agents:pool_draws_test //tools/agents:pool_price_test //tools/agents:quota_reading_test //tools/agents:model_chain_test //tools/agents:admission_test //tools/agents:cold_boot_test //tools/agents:deferred_launch_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-176
+code: f43800f1c27b5d18a474573660dde862bd62f7eb
+exit: 0
+date: 2026-11-20T08:23:11-08:00
+---
+INFO: Invocation ID: 3b03bbe1-65b6-4ffa-8013-19a22518d48c
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 12 targets (0 packages loaded, 0 targets configured)
+Analyzing: 12 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 12 targets (0 packages loaded, 0 targets configured).
+[5 / 13] 1 / 12 tests; Testing //tools/agents:cold_boot_test; 0s local ... (2 actions, 1 running)
+[10 / 21] 1 / 12 tests; Testing //tools/agents:cold_boot_test; 2s local ... (2 actions running)
+[10 / 21] 1 / 12 tests; Testing //tools/agents:cold_boot_test; 4s local ... (2 actions running)
+[14 / 22] 4 / 12 tests; Testing //tools/agents:pool_draws_test; 0s disk-cache, linux-sandbox ... (2 actions running)
+[17 / 22] 7 / 12 tests; Testing //tools/agents:model_chain_test; 1s disk-cache, linux-sandbox ... (2 actions running)
+[17 / 22] 7 / 12 tests; Testing //tools/agents:model_chain_test; 3s disk-cache, linux-sandbox ... (2 actions running)
+[18 / 22] 8 / 12 tests; Testing //tools/agents:dashboard_test; 4s disk-cache, linux-sandbox ... (2 actions running)
+[18 / 22] 8 / 12 tests; Testing //tools/agents:dashboard_test; 9s disk-cache, linux-sandbox ... (2 actions running)
+[19 / 22] 9 / 12 tests; Testing //tools/agents:dashboard_lanes_test; 6s disk-cache, linux-sandbox ... (2 actions running)
+[19 / 22] 9 / 12 tests; Testing //tools/agents:dashboard_lanes_test; 8s disk-cache, linux-sandbox ... (2 actions running)
+[20 / 22] 10 / 12 tests; Testing //tools/agents:dashboard_lanes_test; 9s disk-cache, linux-sandbox ... (2 actions running)
+[21 / 22] 11 / 12 tests; Testing //tools/agents:dashboard_lanes_test; 10s disk-cache, linux-sandbox
+[21 / 22] 11 / 12 tests; Testing //tools/agents:dashboard_lanes_test; 15s disk-cache, linux-sandbox
+INFO: Found 12 test targets...
+INFO: Elapsed time: 27.670s, Critical Path: 15.77s
+INFO: 20 processes: 2 action cache hit, 2 disk cache hit, 10 internal, 16 linux-sandbox, 2 local.
+INFO: Build completed successfully, 20 total actions
+//tools/agents:admission_test                                   (cached) PASSED in 3.8s
+//tools/agents:deferred_launch_test                             (cached) PASSED in 2.2s
+//tools/agents:cold_boot_test                                            PASSED in 5.6s
+//tools/agents:cost_model_test                                           PASSED in 2.4s
+//tools/agents:dashboard_lanes_test                                      PASSED in 15.3s
+//tools/agents:dashboard_test                                            PASSED in 9.3s
+//tools/agents:harness_report_test                                       PASSED in 3.5s
+//tools/agents:model_chain_test                                          PASSED in 3.6s
+//tools/agents:pool_draws_test                                           PASSED in 0.8s
+//tools/agents:pool_price_test                                           PASSED in 1.9s
+//tools/agents:quota_reading_test                                        PASSED in 0.4s
+//tools/agents:quota_share_test                                          PASSED in 0.5s
+
+Executed 10 out of 12 tests: 12 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
