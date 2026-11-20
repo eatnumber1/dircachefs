@@ -1467,8 +1467,9 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(len(launched), 1)
         for step in ("F972", "25.118"):
             with self.subTest(step=step):
-                self.assertEqual(json.loads(foreman.run_work_claims(
-                    step, None, launched[0])), [outage])
+                asked = foreman.admission_policy.run_work_claims(
+                    step, None, launched[0])
+                self.assertEqual(json.loads(asked), [outage])
 
     def test_a_turns_age_is_its_oldest_message_not_its_last_deferral(self):
         files = self.role_environment("foreman-23.session.json")

@@ -1413,15 +1413,6 @@ def lane_argument_problem(lane):
     return None
 
 
-def main_checkout_of(lane):
-    """Returns <main> when lane is <main>/lanes/lane-N, else None.
-
-    The layout of AGENTS.md ("Lane checkouts for agents"); a lane anywhere
-    else has no main checkout to guard.
-    """
-    return admission_policy.main_checkout_of(lane)
-
-
 def brief_main_target(brief, lane):
     """Returns the first path of the brief that names the main checkout as
     an edit target, else None.
@@ -1432,7 +1423,7 @@ def brief_main_target(brief, lane):
     verb is not read: a path to read in the main checkout is refused too,
     and the brief says "the lane has it" instead.
     """
-    main = main_checkout_of(lane)
+    main = admission_policy.main_checkout_of(lane)
     if main is None:
         return None
     lanes = os.path.join(main, "lanes")
@@ -1470,11 +1461,6 @@ def main_checkout_dirt(main, git_bin):
             + "; ".join(listing.splitlines()))
 
 
-def f_number(label):
-    """The F number a step label dispatches on (admission_policy.f_number)."""
-    return admission_policy.f_number(label)
-
-
 def f_number_problem(step, environ):
     """Why a step label may not be dispatched on its F number, else "".
 
@@ -1485,7 +1471,7 @@ def f_number_problem(step, environ):
     problem says so and carries its stderr: nothing was established about
     the number.
     """
-    number = f_number(step)
+    number = admission_policy.f_number(step)
     if not number:
         return ""
     res = subprocess.run(
@@ -1868,12 +1854,6 @@ class CapacityRefusal(str):
     (admission.NOT_CAPACITY, a timeout, a missing command)."""
 
 
-def run_work_claims(step, parent, claims_json):
-    """The work claims the run named `step` (delegated on `parent`) asks
-    admission with (admission_policy.run_work_claims, F1001)."""
-    return admission_policy.run_work_claims(step, parent, claims_json)
-
-
 def admission_refusal(admission_cmd, entries, priority, proc_root, environ,
                       deciding=False, step=None, parent=None):
     """Why admission.py refuses the job, or None: `check --model` for each
@@ -1886,7 +1866,8 @@ def admission_refusal(admission_cmd, entries, priority, proc_root, environ,
     is made as that coordinator: `--coordinator NAME`, `unknown` where the
     roster does not name it. The turn's work claims it carries are the
     run's own (run_work_claims of `step` and `parent`)."""
-    claims = run_work_claims(step, parent, environ.get("DCFS_WORK_CLAIMS"))
+    claims = admission_policy.run_work_claims(
+        step, parent, environ.get("DCFS_WORK_CLAIMS"))
     for name in dict.fromkeys(e for e in entries if e):
         cmd = list(admission_cmd) + [
             "check", "--model", name, "--priority", str(priority),
@@ -4077,7 +4058,8 @@ def lane_sandbox_writable_roots(lane, environ, out_dir):
     runs' output: foreman's runs directory and this run's --out. An --out
     another run named elsewhere is not known here."""
     home = environ.get("HOME", os.path.expanduser("~"))
-    return [lane, main_checkout_of(lane) or default_main_repo(environ),
+    main = admission_policy.main_checkout_of(lane)
+    return [lane, main or default_main_repo(environ),
             os.path.join(home, ".cache", "bazel"),
             os.path.join(home, ".cache", "bazel-disk-cache"),
             str(bazel_gate.LOCK_DIRECTORY), premerge.dashboard_dir(environ),
@@ -4747,7 +4729,7 @@ def run_foreman(
 
     # The main checkout is the orchestrator's. Both refusals come
     # before anything else is touched.
-    main = main_checkout_of(lane)
+    main = admission_policy.main_checkout_of(lane)
     target = None if read_only else brief_main_target(worker_prompt, lane)
     if target:
         why = (f"the brief names {target}, a path of the main checkout "

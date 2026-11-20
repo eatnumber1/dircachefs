@@ -5093,7 +5093,7 @@ class LaneSandboxTest(unittest.TestCase):
 
     def test_the_mark_in_a_lane_without_a_main_checkout_is_refused(self):
         # Nothing to prove it by: no answer is a refusal.
-        with mock.patch.object(foreman, "main_checkout_of",
+        with mock.patch.object(foreman.admission_policy, "main_checkout_of",
                                return_value=None):
             code, stderr, _ = self._run(env={"DCFS_IN_LANE_SANDBOX": "1"})
         self.assertEqual(code, 2, stderr)
@@ -10346,7 +10346,8 @@ class OpencodeBackendTest(unittest.TestCase):
 
     def test_a_refusal_that_is_not_capacity_does_not_defer(self):
         with mock.patch.object(
-                foreman, "main_checkout_of", return_value="/main"
+                foreman.admission_policy, "main_checkout_of",
+                return_value="/main"
         ), mock.patch.object(foreman, "main_checkout_dirt",
                              return_value="the main checkout is dirty"):
             code, _, records = self._deferring(
@@ -10532,17 +10533,17 @@ class OpencodeBackendTest(unittest.TestCase):
         # says what the turn said.
         for text in ("{", "5", None, "[]"):
             with self.subTest(text=text):
-                self.assertEqual(
-                    foreman.run_work_claims("F972", None, text), text)
+                self.assertEqual(foreman.admission_policy.run_work_claims(
+                    "F972", None, text), text)
 
     def test_a_claim_without_a_row_string_is_not_an_outage_claim(self):
         # admission_policy.claims keeps an outage field only when it is a
         # row id, so a claim with anything else there is no outage claim
         # and is unchanged.
         claims = [{"owner": "x", "priority": 1, "outage": 7}]
-        self.assertEqual(
-            json.loads(foreman.run_work_claims("F972", None,
-                                               json.dumps(claims))), claims)
+        asked = foreman.admission_policy.run_work_claims(
+            "F972", None, json.dumps(claims))
+        self.assertEqual(json.loads(asked), claims)
 
     def test_a_rerun_whose_record_is_gone_is_cancelled_not_recreated(self):
         _, _, (first,) = self._deferring(
