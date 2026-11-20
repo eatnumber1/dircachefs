@@ -16,8 +16,8 @@ index_text: Every run of a deciding review that foreman starts, a second run of 
 **Every foreman run of a deciding review carries `--deciding-review`.** A
 deciding review is a review by a model in the `models` list, not
 `non_deciding`, of the `dcfs-reviewer` or `dcfs-style-reviewer` chain in
-the model chains file, whose verdict gates a landing. Each of its runs that
-foreman starts is started with `foreman.py --deciding-review`. A reviewer
+the model chains file, whose verdict gates a landing. Each run of it that
+foreman launches carries `foreman.py --deciding-review`. A reviewer
 subagent of Claude Code's Agent tool (`dcfs-reviewer` or
 `dcfs-style-reviewer`) does not go through foreman and takes no flag:
 `tools/agents/agent_guard.py` makes it a deciding review by its
@@ -33,8 +33,9 @@ the flag changes this list with it):
 - a provider's non-deciding mark does not block it
   (`model_chain.Availability.blocking`);
 - the OpenCode Go reserve does not refuse it; a closed pool still does
-  (used up, a five-hour window at 95% or more, or a reading that is not
-  current: `cost_reserve.gate`);
+  (used up, a five-hour window at 95% or more, no reading of the pool, or
+  a reading of a window that has ended: `cost_reserve.reserve`, refused in
+  `cost_reserve.gate`), and a reserve foreman cannot read does not;
 - its ledger note says `deciding-review;`, so `cost_model.py` counts the row
   as a review.
 
@@ -58,10 +59,10 @@ deciding review as well and carry the flag; the reading only says which run
 russ's words name.
 
 No check enforces the rule: foreman knows that a model is a deciding entry,
-not whether the run's findings will join a round's verdict.
+but cannot tell whether a run belongs to a deciding review.
 
-Why: the second run's findings are part of the verdict that gates the
-landing. Refused by the pace line, the Go reserve or a provider's
-non-deciding mark, the round has no verdict until the run is admitted, and
-the branch cannot land meanwhile: the delay to landings the exemption
-exists to avoid.
+Why: each run's findings are part of the verdict that gates the landing, a
+second run's as much as the first's. Refused by the pace line, the Go
+reserve or a provider's non-deciding mark, the round has no verdict until
+the run is admitted, and the branch cannot land meanwhile: the delay to
+landings the exemption exists to avoid.
