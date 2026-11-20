@@ -127,8 +127,8 @@ printed `--review-backend api`, which foreman's `--review-backend` refuses
 (an API run's reviews do not run on the API, `foreman.run_foreman`); on
 main it printed `--review-backend opencode`, as wrong. Commit b3c52f8f5
 made it refuse the pick by name, exit 2; its test
-(`test_foreman_args_review_refuses_an_api_reviewer`) was red on main's
-code:
+(`test_foreman_args_review_refuses_an_api_reviewer`) was red on the code
+before it, at 23f6de450, the tests' commit:
 
 ```capture=docs/plan/notes/f1152-promo-credit/captures/part2-red-review-model_chain_test.txt
 AssertionError: Tuples differ: (0, '--backend opencode\n--model pa/mid\n-[54 chars]5\n') != (2, '')
@@ -147,11 +147,14 @@ would end the skip. `model_chain_test.ModelChainTest.test_foreman_args_review_sk
 (the chain `api/claude-opus-5-5#medium`, `pa/big#high` prints
 `--review-backend opencode` and `--review-model pa/big#high`) and
 `test_foreman_args_review_of_api_entries_only_is_exhausted` replace the
-refusal's test; red on the code before:
+refusal's test; red on the code before.
+`test_foreman_args_review_skips_an_api_reviewer`:
 
 ```capture=docs/plan/notes/f1152-promo-credit/captures/part4-red.txt
 AssertionError: Tuples differ: (2, '') != (0, '--backend opencode\n--model pa/mid\n-[51 chars]h\n')
 ```
+
+`test_foreman_args_review_of_api_entries_only_is_exhausted`:
 
 ```capture=docs/plan/notes/f1152-promo-credit/captures/part4-red.txt
 AssertionError: Tuples differ: (2, '') != (3, '')
@@ -217,9 +220,9 @@ FAIL: test_a_job_of_a_few_dollars_is_admitted (__main__.CreditPaceTest.test_a_jo
 AssertionError: False is not true : Anthropic API credit at 70.2% plus 0.00 reserved and 2.00 job points would be ahead of its pace line of 34.6% (the target by the share of its period gone, at least the job's points; pace_week_pools is on): refused
 ```
 
-I could not read `~/.config/dcfs/pools.toml` (outside the trees this worker
-may read), so which form the local pool has is not confirmed. The new
-tests cover both.
+`~/.config/dcfs/pools.toml` was not readable to the run (it is outside the
+lane and the trees a writing worker may read), so which form the local pool
+has is not confirmed. The new tests cover both.
 
 **The model first** (commit 5797be072). Pacing is modelled in
 `formal/admission_combined.tla`, for one generic pool. The credit's line is
