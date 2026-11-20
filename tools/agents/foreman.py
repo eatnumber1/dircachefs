@@ -5885,8 +5885,7 @@ def main(argv, environ=os.environ):
     if args.backend == "api" and api_route.model_of(args.model) is None:
         # Every reader of an api run's model (same_reviewer, run_foreman)
         # takes it through api_route.model_of.
-        parser.error("--backend api needs --model api/MODEL[#EFFORT], for "
-                     "example api/claude-opus-5-5#medium")
+        parser.error("--backend api needs --model api/MODEL[#EFFORT]")
 
     def early_refusal(message):
         """Exit 2 for a refusal before the run starts. A run a sweep started
