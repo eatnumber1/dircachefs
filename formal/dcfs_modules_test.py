@@ -934,6 +934,104 @@ class UnitChecksTest(unittest.TestCase):
         )
 
 
+# Bazel's timeouts, in seconds (test encyclopedia, Bazel 9.2, the pinned
+# version: https://bazel.build/versions/9.2.0/reference/test-encyclopedia).
+TIMEOUT_SECONDS = {"short": 60, "moderate": 300, "long": 900, "eternal": 3600}
+
+# A listed target's timeout is at least "moderate" (300 s): Main's ruling of
+# 2026-11-19 (F1143), because a TLC test's verdict is its state count and its
+# result, and the timeout is only a hang guard. closeIdle's 300 s rests on its
+# recorded 53.4 s (formal/tlc_measured.tsv), not on a multiple of it.
+MINIMUM_TIMEOUT = "moderate"
+
+
+def tlc_budget_problems(build_text, measured):
+    """What is wrong with the timeouts and workers of the `tlc_test` targets
+    in `measured` (name -> (distinct states, seconds, workers)), in the text of
+    a BUILD file."""
+    blocks = {}
+    for m in re.finditer(r"^tlc_test\(\n(.*?)^\)\n", build_text, re.S | re.M):
+        n = re.search(r'name = "([^"]+)"', m.group(1))
+        if n:
+            blocks[n.group(1)] = m.group(1)
+    problems = []
+    for name, (states, seconds, workers) in sorted(measured.items()):
+        if name not in blocks:
+            problems.append("%s is not a tlc_test" % name)
+            continue
+        t = re.search(r'timeout = "([a-z]+)"', blocks[name])
+        if not t:
+            problems.append("%s declares no timeout" % name)
+            continue
+        limit = TIMEOUT_SECONDS[t.group(1)]
+        if limit < TIMEOUT_SECONDS[MINIMUM_TIMEOUT]:
+            problems.append(
+                "%s: timeout %s (%d s) is under %s (%d s) (recorded %.1f s, "
+                "%d distinct states)"
+                % (name, t.group(1), limit, MINIMUM_TIMEOUT,
+                   TIMEOUT_SECONDS[MINIMUM_TIMEOUT], seconds, states)
+            )
+        if limit <= seconds:
+            problems.append(
+                "%s: timeout %s (%d s) is not above its recorded %.1f s"
+                % (name, t.group(1), limit, seconds)
+            )
+        w = re.search(r"workers = (\d+)", blocks[name])
+        if not w:
+            problems.append("%s names no `workers`" % name)
+        elif int(w.group(1)) != workers:
+            problems.append(
+                "%s: workers = %s, the table says %d"
+                % (name, w.group(1), workers)
+            )
+    return problems
+
+
+class TlcTimeoutBudgetTest(unittest.TestCase):
+    """`docs/rules/style/load-agnostic-tests.md`: time is only a hang guard.
+    A `tlc_test` listed in `tlc_measured.tsv` has a recorded cost, so its
+    `timeout` is at least MINIMUM_TIMEOUT and above that cost, and it names
+    its TLC `workers` instead of taking the class's. The distinct-state count
+    in the table is the verdict's own measure; the seconds only size the
+    guard."""
+
+    @staticmethod
+    def block(timeout, workers=1):
+        return (
+            'tlc_test(\n    name = "t",\n    workers = %d,\n'
+            '    timeout = "%s",\n)\n' % (workers, timeout)
+        )
+
+    def test_a_timeout_equal_to_the_seconds_is_refused(self):
+        row = {"t": (1, 900.0, 1)}
+        problems = tlc_budget_problems(self.block("long"), row)
+        self.assertEqual(1, len(problems))
+        self.assertIn("is not above its recorded 900.0 s", problems[0])
+        self.assertEqual([], tlc_budget_problems(self.block("eternal"), row))
+
+    def test_a_short_timeout_and_missing_workers_are_refused(self):
+        row = {"t": (1, 10.0, 1)}
+        problems = tlc_budget_problems(self.block("short"), row)
+        self.assertEqual(1, len(problems))
+        self.assertIn("timeout short (60 s) is under moderate", problems[0])
+        self.assertEqual([], tlc_budget_problems(self.block("moderate"), row))
+        problems = tlc_budget_problems(
+            'tlc_test(\n    name = "t",\n    timeout = "long",\n)\n', row
+        )
+        self.assertEqual(1, len(problems))
+        self.assertIn("names no `workers`", problems[0])
+
+    def test_each_measured_target_has_room_and_workers(self):
+        measured = {}
+        for line in read_text(ARGS["measured"]).splitlines():
+            if line.strip() and not line.startswith("#"):
+                name, states, seconds, workers, _ = line.split("\t", 4)
+                measured[name] = (int(states), float(seconds), int(workers))
+        self.assertTrue(measured)
+        problems = tlc_budget_problems(read_text(ARGS["build"]), measured)
+        self.assertEqual([], problems)
+
+
 if __name__ == "__main__":
     argv = [sys.argv[0]]
     for arg in sys.argv[1:]:
@@ -945,6 +1043,7 @@ if __name__ == "__main__":
             "query",
             "trace_bzl",
             "trace_sh",
+            "measured",
         ):
             ARGS[k] = v
         else:

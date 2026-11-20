@@ -5693,10 +5693,12 @@ py_test(
         "query=$(rootpath :dcfs_consumers_query)",
         "trace_bzl=$(rootpath trace.bzl)",
         "trace_sh=$(rootpath trace_validate.sh)",
+        "measured=$(rootpath tlc_measured.tsv)",
         "\"files=$(rootpaths :model_files)\"",
     ],
     data = [
         "BUILD.bazel",
+        "tlc_measured.tsv",
         "trace.bzl",
         "trace_validate.sh",
         ":dcfs_consumers_query",

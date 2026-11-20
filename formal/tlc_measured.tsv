@@ -1,0 +1,10 @@
+# Recorded cost of TLC tests whose time limit has failed a land (the seconds
+# are relayed figures, see below).
+# TlcTimeoutBudgetTest in formal/dcfs_modules_test.py reads it: a listed
+# target declares `workers` and a `timeout` of at least MINIMUM_TIMEOUT and
+# above its seconds. The seconds are figures relayed to Main, not measured in
+# this repository: no capture is committed (F1143 asks for an uncached re-run
+# on a quiet host).
+# FORMAT (tab-separated):
+# target	distinct_states	seconds	workers	source
+known_bug_foreman_inbox_closeIdle_test	51239	53.4	1	a figure relayed to Main on 2026-11-19, uncached on main 6e3d6ce64; no capture is committed
