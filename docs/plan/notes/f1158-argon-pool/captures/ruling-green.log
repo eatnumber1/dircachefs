@@ -1,35 +1,79 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:cost_model_test //tools/agents:dashboard_lanes_test //tools/agents:dashboard_test //tools/agents:harness_report_test //tools/agents:pool_draws_test //tools/agents:pool_price_test //tools/agents:quota_share_test //tools/agents:model_chain_test //tools:repo_shape_test //tools/agents:foreman_test //tools/agents:screen_driver_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-176
-code: fd81567b4479c1a23ba1618268bb554f1d5c4934
+code: 9c83529d78a104f9901907908a6b600054b8302f
 exit: 0
-date: 2026-11-20T09:41:04-08:00
+date: 2026-11-20T10:08:35-08:00
 ---
-INFO: Invocation ID: e2c9f85b-cd9a-47c5-8a0a-c888e9135cba
+INFO: Invocation ID: 03eef445-1adc-4169-8615-edde78a64ae9
 Computing main repo mapping: 
 Loading: 
 Loading: 0 packages loaded
-Analyzing: 11 targets (0 packages loaded, 0 targets configured)
-Analyzing: 11 targets (0 packages loaded, 0 targets configured)
+Analyzing: 11 targets (0 packages loaded)
+Analyzing: 11 targets (4 packages loaded)
+Analyzing: 11 targets (4 packages loaded, 6 targets configured)
+Analyzing: 11 targets (4 packages loaded, 6 targets configured)
 
-INFO: Analyzed 11 targets (0 packages loaded, 15 targets configured).
-[373 / 374] 10 / 11 tests; Testing //tools:repo_shape_test; 1s linux-sandbox
-[373 / 374] 10 / 11 tests; Testing //tools:repo_shape_test; 11s linux-sandbox
-[373 / 374] 10 / 11 tests; Testing //tools:repo_shape_test; 21s disk-cache, linux-sandbox
+Analyzing: 11 targets (4 packages loaded, 7 targets configured)
+
+Analyzing: 11 targets (6 packages loaded, 10 targets configured)
+
+Analyzing: 11 targets (19 packages loaded, 16 targets configured)
+
+Analyzing: 11 targets (45 packages loaded, 16 targets configured)
+
+Analyzing: 11 targets (86 packages loaded, 16 targets configured)
+
+Analyzing: 11 targets (98 packages loaded, 314 targets configured)
+
+Analyzing: 11 targets (111 packages loaded, 717 targets configured)
+
+Analyzing: 11 targets (112 packages loaded, 1568 targets configured)
+
+Analyzing: 11 targets (137 packages loaded, 1873 targets configured)
+
+Analyzing: 11 targets (146 packages loaded, 2714 targets configured)
+
+Analyzing: 11 targets (152 packages loaded, 3486 targets configured)
+
+Analyzing: 11 targets (155 packages loaded, 5398 targets configured)
+
+Analyzing: 11 targets (161 packages loaded, 5838 targets configured)
+
+Analyzing: 11 targets (168 packages loaded, 6007 targets configured)
+[4 / 18] checking cached actions
+Analyzing: 11 targets (170 packages loaded, 6112 targets configured)
+[21 / 46] checking cached actions
+INFO: Analyzed 11 targets (170 packages loaded, 6138 targets configured).
+[21 / 46] checking cached actions
+[35 / 82] checking cached actions
+[223 / 367] [Prepa] runfiles for //tools/agents:dashboard_lanes_test
+[231 / 374] checking cached actions
+[233 / 374] 2 / 11 tests; [Sched] Testing //tools:repo_shape_test
+[233 / 374] 2 / 11 tests; Testing //tools:repo_shape_test; 0s linux-sandbox
+[233 / 374] 2 / 11 tests; Testing //tools:repo_shape_test; 2s linux-sandbox ... (2 actions, 1 running)
+[233 / 374] 2 / 11 tests; Testing //tools:repo_shape_test; 3s linux-sandbox ... (2 actions, 1 running)
+[233 / 374] 2 / 11 tests; Testing //tools:repo_shape_test; 4s linux-sandbox ... (2 actions running)
+[233 / 374] 2 / 11 tests; Testing //tools:repo_shape_test; 9s linux-sandbox ... (2 actions running)
+[233 / 374] 2 / 11 tests; Testing //tools:repo_shape_test; 36s linux-sandbox ... (2 actions running)
+[236 / 374] 5 / 11 tests; Testing //tools:repo_shape_test; 37s linux-sandbox ... (2 actions running)
+[240 / 374] 9 / 11 tests; Testing //tools:repo_shape_test; 38s linux-sandbox
+[373 / 375] 10 / 11 tests; Testing //tools:repo_shape_test; 43s linux-sandbox
+[374 / 375] 10 / 11 tests; Testing //tools:repo_shape_test; 54s linux-sandbox
+[374 / 375] 10 / 11 tests; Testing //tools:repo_shape_test; 77s linux-sandbox, disk-cache
 INFO: Found 11 test targets...
-INFO: Elapsed time: 22.714s, Critical Path: 21.96s
-INFO: 2 processes: 64 action cache hit, 1 internal, 2 linux-sandbox.
-INFO: Build completed successfully, 2 total actions
+INFO: Elapsed time: 130.844s, Critical Path: 78.65s
+INFO: 6 processes: 369 action cache hit, 3 internal, 6 linux-sandbox.
+INFO: Build completed successfully, 6 total actions
 //tools/agents:cost_model_test                                  (cached) PASSED in 1.3s
-//tools/agents:dashboard_lanes_test                             (cached) PASSED in 8.1s
 //tools/agents:dashboard_test                                   (cached) PASSED in 3.7s
 //tools/agents:foreman_test                                     (cached) PASSED in 487.3s
 //tools/agents:harness_report_test                              (cached) PASSED in 3.0s
 //tools/agents:model_chain_test                                 (cached) PASSED in 1.8s
 //tools/agents:pool_draws_test                                  (cached) PASSED in 0.7s
 //tools/agents:pool_price_test                                  (cached) PASSED in 0.8s
-//tools/agents:quota_share_test                                 (cached) PASSED in 0.5s
 //tools/agents:screen_driver_test                               (cached) PASSED in 12.9s
-//tools:repo_shape_test                                                  PASSED in 21.8s
+//tools:repo_shape_test                                                  PASSED in 77.8s
+//tools/agents:dashboard_lanes_test                                      PASSED in 31.7s
+//tools/agents:quota_share_test                                          PASSED in 1.3s
 
-Executed 1 out of 11 tests: 11 tests pass.
-There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
+Executed 3 out of 11 tests: 11 tests pass.
