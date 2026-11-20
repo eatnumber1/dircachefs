@@ -7,6 +7,10 @@ The rules of this kind that no check enforces, by section of
 the guide. A rule a check enforces is in
 [the table of checked rules](/docs/rules/mechanized.md).
 
+## Assumptions
+
+- [No bounded delay](/docs/rules/design/no-bounded-delay.md)
+
 ## Identity model
 
 - [Identity model](/docs/rules/design/identity-model.md)

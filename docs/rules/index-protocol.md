@@ -40,3 +40,7 @@ which indexes to read for which task.
 - A dirty row never drives a sync point's syncfs before the kernel would write
   that state back by itself (russ, 2026-11-17: "yes agreed to that rule.").
   [design](/docs/rules/design/dirty-row-no-sooner.md)
+- No design's correctness rests on another actor finishing within a bound, since
+  "it's not actually bounded in reality" (russ, 2026-11-20); a clock may decide
+  efficiency, never correctness (Brooks's reading, row F1157).
+  [design](/docs/rules/design/no-bounded-delay.md)

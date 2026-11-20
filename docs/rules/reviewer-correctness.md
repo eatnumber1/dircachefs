@@ -34,6 +34,7 @@ the guide. A rule a check enforces is in
 - [Test minimum kernel](/docs/rules/design/test-minimum-kernel.md)
 - [Kernel pin major minor](/docs/rules/design/kernel-pin-major-minor.md)
 - [Root required](/docs/rules/design/root-required.md)
+- [No bounded delay](/docs/rules/design/no-bounded-delay.md)
 
 ## Identity model
 
