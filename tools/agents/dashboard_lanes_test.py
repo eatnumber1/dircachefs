@@ -1276,6 +1276,22 @@ CLAUDE_USAGE_FIXTURE = (
     "ResetsOct23,1am(America/Los_Angeles)\n"
 )
 
+# The panel read at 2026-11-20T08:01:01Z, a minute after the week reset at
+# 00:00 PST: it still shows the week that ended (journalctl
+# dcfs-dashboard-refresh, 2026-11-20; docs/plan/notes/f1149-stale-panel.md).
+STALE_WEEK_PANEL = (
+    "Current week (all models)\n"
+    "\u2588\u2588\u2588\u2588\u258c 91% used\n"
+    "Resets Nov 20, 12am (America/Los_Angeles)\n"
+)
+
+# The panel of the week that followed it.
+NEW_WEEK_PANEL = (
+    "Current week (all models)\n"
+    "\u258c 1% used\n"
+    "Resets Nov 27, 12am (America/Los_Angeles)\n"
+)
+
 AGY_USAGE_FIXTURE = (
     "Gemini Models\tWeekly Limit Remaining\t42%\t2026-10-24T03:07:32Z\n"
     "Gemini Models\tFive Hour Limit Remaining\t56%\t2026-10-18T03:38:16Z\n"
@@ -1582,6 +1598,86 @@ class UsageParsersTest(unittest.TestCase):
             self.assertEqual(
                 dashboard_lanes.parse_claude_usage(text, env), [], text
             )
+
+    def claude_rows(self, now, text):
+        err = io.StringIO()
+        env = dashboard_lanes.Env.from_environ({"HOME": "/tmp"})
+        env.now = lambda: now
+        env.stderr = err
+        rows = dashboard_lanes.parse_claude_usage(text, env)
+        return ([(r["pool"], r["used_pct"], r["resets"]) for r in rows],
+                err.getvalue())
+
+    def test_a_panel_still_showing_the_ended_week_is_stale(self):
+        # Never rolled a year on, to 2027-11-20
+        # (docs/plan/notes/f1149-stale-panel.md).
+        for now in ("2026-11-20T08:01:01Z", "2026-11-20T08:00:00Z",
+                    "2026-11-27T07:59:59Z"):
+            with self.subTest(now=now):
+                rows, err = self.claude_rows(now, STALE_WEEK_PANEL)
+                self.assertEqual(rows, [])
+                self.assertIn("stale panel", err)
+                self.assertIn("Nov 20, 12am", err)
+
+    def test_a_reset_a_week_ahead_is_the_new_weeks(self):
+        # The refresh fires on the quarter hour, so it can read a fresh
+        # panel at the reset itself, the next one exactly a week on.
+        rows, err = self.claude_rows("2026-11-20T08:00:00Z", NEW_WEEK_PANEL)
+        self.assertEqual(rows, [("Claude week", 1, "2026-11-27T08:00:00Z")])
+        self.assertEqual(err, "")
+
+    def test_a_reset_a_week_back_is_not_a_stale_panel(self):
+        # Neither ahead nor less than a week back: unreadable, not stale.
+        rows, err = self.claude_rows("2026-11-27T08:00:00Z", STALE_WEEK_PANEL)
+        self.assertEqual(rows, [])
+        self.assertIn("not within a week", err)
+        self.assertNotIn("stale panel", err)
+
+    def test_a_stale_panel_at_the_turn_of_the_year_is_stale(self):
+        # Not a reset on Dec 31 of the year just begun.
+        rows, err = self.claude_rows(
+            "2027-01-01T08:01:01Z",
+            "Current week (all models)\n\u258c 91% used\n"
+            "Resets Dec 31, 12am (America/Los_Angeles)\n")
+        self.assertEqual(rows, [])
+        self.assertIn("stale panel", err)
+
+    def test_a_reset_across_new_year_ahead_takes_next_years_date(self):
+        rows, err = self.claude_rows(
+            "2026-12-28T15:00:00Z",
+            "Current week (all models)\n\u258c 40% used\n"
+            "Resets Jan 3, 12am (America/Los_Angeles)\n")
+        self.assertEqual(rows, [("Claude week", 40, "2027-01-03T08:00:00Z")])
+        self.assertEqual(err, "")
+
+    def test_a_reset_neither_a_week_nor_a_year_back_is_unreadable(self):
+        rows, err = self.claude_rows(
+            "2026-11-20T08:01:01Z",
+            "Current week (all models)\n\u258c 40% used\n"
+            "Resets Oct 1, 12am (America/Los_Angeles)\n")
+        self.assertEqual(rows, [])
+        self.assertIn("Oct 1, 12am", err)
+
+    def test_an_undated_reset_before_midnight_is_tomorrow(self):
+        # 23:00 PST: "1am" is two hours on, the next day.
+        rows, err = self.claude_rows(
+            "2026-11-20T07:00:00Z",
+            "Current session\n\u258c 40% used\n"
+            "Resets 1am (America/Los_Angeles)\n")
+        self.assertEqual(
+            rows, [("Claude session", 40, "2026-11-20T09:00:00Z")])
+        self.assertEqual(err, "")
+
+    def test_an_undated_reset_at_now_is_today(self):
+        # 01:00 PST, the reset instant: today's, which has ended, not
+        # tomorrow's a day away (window_open drops a row reset at now).
+        rows, err = self.claude_rows(
+            "2026-11-20T09:00:00Z",
+            "Current session\n\u258c 40% used\n"
+            "Resets 1am (America/Los_Angeles)\n")
+        self.assertEqual(
+            rows, [("Claude session", 40, "2026-11-20T09:00:00Z")])
+        self.assertEqual(err, "")
 
     def test_parse_claude_usage_unparseable_reset_skipped_and_reported(self):
         err = io.StringIO()
@@ -2669,6 +2765,67 @@ class QuotaCommandTest(Fixture):
         self.assertEqual([r["actual"] for r in budget], [80])
         self.assertIn("refused Claude week 57%", err)
         self.assertIn("meter_resets.json", err)
+
+    def test_a_week_rollover_needs_no_recorded_reset(self):
+        # The readings of 2026-11-20 (docs/plan/notes/f1149-stale-panel.md)
+        # with no meter_resets.json: the old week at 91%, the stale panel a
+        # minute after its reset, then the new week at 1%.
+        os.makedirs(self.dash, exist_ok=True)
+        self.write(self.env.path("budget.json"), json.dumps([
+            self.budget_row("2026-11-20T07:45:00Z", 91),
+        ]))
+        self.write(self.env.path("quota.json"), json.dumps([{
+            "pool": "Claude week", "used_pct": 91,
+            "resets": "2026-11-20T08:00:00Z",
+            "read_at": "2026-11-20T07:45:00Z",
+        }]))
+        self.env.now = lambda: "2026-11-20T08:01:01Z"
+        self.claude_output = STALE_WEEK_PANEL
+        budget, err = self.run_quota()
+        self.assertEqual([r["actual"] for r in budget], [91])
+        self.assertIn("stale panel", err)
+        # The old week's row ended at its reset (window_open), and the
+        # stale panel gives no new one.
+        with open(self.env.path("quota.json"), encoding="utf-8") as f:
+            self.assertNotIn("Claude week", [r["pool"] for r in json.load(f)])
+        self.env.now = lambda: "2026-11-20T09:45:00Z"
+        self.claude_output = NEW_WEEK_PANEL
+        budget, err = self.run_quota()
+        self.assertEqual([r["actual"] for r in budget], [91, 1])
+        self.assertNotIn("refused", err)
+        self.assertEqual(self.week_row()["resets"], "2026-11-27T08:00:00Z")
+        self.assertFalse(os.path.exists(self.env.path("meter_resets.json")))
+
+    def test_a_stale_panel_leaves_an_open_week_row(self):
+        # Not dropped as unreported; a row whose reset has passed is
+        # dropped anyway (test_a_week_rollover_needs_no_recorded_reset).
+        os.makedirs(self.dash, exist_ok=True)
+        kept = {"pool": "Claude week", "used_pct": 1,
+                "resets": "2026-11-27T08:00:00Z",
+                "read_at": "2026-11-20T08:30:00Z"}
+        self.write(self.env.path("quota.json"), json.dumps([kept]))
+        self.env.now = lambda: "2026-11-20T08:45:00Z"
+        self.claude_output = (
+            "Current session\n\u258c 5% used\n"
+            "Resets 4am (America/Los_Angeles)\n" + STALE_WEEK_PANEL)
+        _, err = self.run_quota()
+        self.assertIn("stale panel", err)
+        self.assertEqual(self.week_row(), kept)
+
+    def test_a_stale_row_already_in_budget_is_cleared_by_a_reset(self):
+        # budget.json as the stale panel left it on 2026-11-20, with the
+        # reset Main recorded at 11:13:04Z.
+        os.makedirs(self.dash, exist_ok=True)
+        self.write(self.env.path("budget.json"), json.dumps([
+            self.budget_row("2026-11-20T07:45:00Z", 91),
+            self.budget_row("2026-11-20T08:01:01Z", 91),
+        ]))
+        self.record_reset("2026-11-20T11:13:04Z")
+        self.env.now = lambda: "2026-11-20T11:30:00Z"
+        self.claude_output = NEW_WEEK_PANEL
+        budget, err = self.run_quota()
+        self.assertEqual([r["actual"] for r in budget], [91, 91, 1])
+        self.assertNotIn("refused", err)
 
     def test_meter_reset_records_who_and_why_at_now(self):
         os.makedirs(self.dash, exist_ok=True)
