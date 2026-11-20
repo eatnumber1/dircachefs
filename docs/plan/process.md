@@ -2858,15 +2858,15 @@ first.
     physical checks. Pacing is an extra refusal on top of them.
   - **It is a setting, then deleted.** `pace_week_pools` in the tracked
     `tools/agents/config/admission.toml` switches it (`admission.pacing_on`);
-    that file holds the value, and
-    `test_the_tracked_setting_is_on_after_the_token` pins it; no rule or
-    docstring restates it. Settings that cannot be read, or a value that is
-    not a boolean, pace (Erlang's reading, as for `mark_chained`: no answer
-    about the switch is no exemption). Turning it off again is Main's or
-    russ's call (Erlang's reading of Main 503, not russ's words). It lands
-    as one change that sets `pace_week_pools = false` and changes that test
-    to match. On `date:2026-12-15` (russ, relayed in Main 516: "Dec 15th
-    sounds good"), if `pace_week_pools` is `false`, F985 deletes
+    that file holds the value, and `admission_test.PacingSwitchTest` pins
+    it; no rule or docstring restates it. Settings that cannot be read, or
+    a value that is not a boolean, pace (Erlang's reading, as for
+    `mark_chained`: no answer about the switch is no exemption). Turning it
+    off again is Main's or russ's call (Erlang's reading of Main 503, not
+    russ's words). It lands as one change that sets
+    `pace_week_pools = false` and changes that test class to match. On
+    `date:2026-12-15` (russ, relayed in Main 516: "Dec 15th sounds good"),
+    if `pace_week_pools` is `false`, F985 deletes
     `admission.pace_refusal`, its setting, its tests (`PaceTest` and the
     F976 cases in `AgyRoutesTest`), this file and whatever else row F985
     lists; if it is anything else, F985 asks Main instead (row F985's

@@ -366,8 +366,9 @@ class PacingSwitchTest(unittest.TestCase):
     protections re-enabled"). Pacing is a setting so that it need not
     be built again if it is switched off (russ, relayed in Main 503:
     "let's initially just disable it, with a future date to delete
-    it"); F985 deletes it on its date if pacing is off, else asks
-    Main. Off, the ceiling and the holds still refuse."""
+    it"); docs/rules/process/pace-week-pools-until-planning.md says
+    what F985 does on its date. Off, the ceiling and the holds still
+    refuse."""
 
     def admit(self, settings, used=88.0):
         # Tonight's Gemini week (PaceTest): six days left, line at 13.6.
