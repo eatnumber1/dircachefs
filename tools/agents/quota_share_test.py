@@ -60,6 +60,18 @@ class PoolOfTest(unittest.TestCase):
                                     "opencode-go/glm#high")),
             quota_share.GO_WEEK)
 
+    def test_an_api_run_draws_no_weekly_pool(self):
+        # F1152: foreman's api backend writes the claude CLI's row (agent
+        # claude-cli, the bare model that answered) with the requested
+        # api/MODEL in its notes; the API credit paid for it, not the
+        # Claude plan.
+        found = row("claude-cli", "claude-opus-5-5")
+        found["notes"] = ("foreman mode=single; worker=12; cost_usd=0.4; "
+                          "requested=api/claude-opus-5-5")
+        self.assertIsNone(quota_share.pool_of(found))
+        found["notes"] = "foreman mode=single; requested=claude-opus-5-5"
+        self.assertEqual(quota_share.pool_of(found), quota_share.CLAUDE_WEEK)
+
     def test_a_row_that_draws_no_weekly_pool_has_none(self):
         for agent, model in (
                 ("dcfs-reviewer", "anthropic/claude-haiku-5-5#high"),
