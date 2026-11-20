@@ -1,6 +1,6 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:model_chain_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-175
-code: test of the non-deciding api/ skip, before the fix
+code: 1af3c0af1 (its tree: the test, not the fix of 570e1360f)
 exit: 3
 date: 2026-11-20T08:51:06-08:00
 ---
