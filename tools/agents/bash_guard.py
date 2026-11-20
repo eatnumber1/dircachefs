@@ -42,6 +42,7 @@ import re
 import shlex
 import subprocess
 import sys
+import types
 
 # Match the other host tools: isolated Python excludes adjacent modules.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -52,8 +53,10 @@ except (Exception, SystemExit) as error:  # F1132: a half-edited module
     # bazel_gate or a module it imports (gate_queue, premerge) is the
     # lane's own copy, so an edit in progress must not stop the hook
     # judging its own Bash calls: every rule that needs no import stays in
-    # force, and an ungated Bazel is refused naming this failure.
-    bazel_gate = None
+    # force, and a Bazel command with no admission is refused naming this
+    # failure. The stand-in knows no startup syntax and no free command.
+    bazel_gate = types.SimpleNamespace(
+        UNMETERED=(), command_parts=lambda argv: (None, list(argv)))
     BAZEL_GATE_FAILURE = "%s: %s" % (type(error).__name__, error)
 
 # Where each rule is written, relative to the repository root: its rule file
@@ -971,8 +974,6 @@ def check_kill(simple, procs, project_dir):
 
 def bazel_command(simple):
     """Returns (command, arguments before `--`) of a bazel command line."""
-    if bazel_gate is None:
-        return None, args_of(simple)
     command, args = bazel_gate.command_parts(args_of(simple))
     if "--" in args:
         args = args[:args.index("--")]
@@ -1000,7 +1001,8 @@ def is_bazel(simple):
 def check_bazel_run_fast(simple):
     command, args = bazel_command(simple)
     if command is None:
-        # Ambiguous startup syntax is already denied by the gate. For the
+        # None means ambiguous startup syntax or no bazel_gate; decide
+        # refuses both in the same pass. For the
         # no-bazel-run-fast rule's diagnostic only, flag a possible run before
         # `--` rather than guessing startup arities or granting admission.
         words = args_of(simple)
@@ -1268,18 +1270,17 @@ def decide(hook, project_dir, home, tree_is_dirty, procs=None):
             wrapped = gated_bazel(simple)
             logical = wrapped or simple
             if (wrapped is None and bazel_command(simple)[0]
-                    not in (bazel_gate.UNMETERED if bazel_gate else ())):
+                    not in bazel_gate.UNMETERED):
+                note, fix = "", "use `python3 -I %s bazel ...`." % BAZEL_GATE
+                if BAZEL_GATE_FAILURE:
+                    note = (" (bazel_gate did not import: %s)"
+                            % BAZEL_GATE_FAILURE)
+                    fix = ("repair the module that did not import first, "
+                           "then " + fix)
                 refusals.append(refuse(
                     "rule-parallelism-and-budget",
-                    "heavy or unrecognized Bazel invocation without admission."
-                    + ("" if bazel_gate else
-                       " (bazel_gate did not import: %s)"
-                       % BAZEL_GATE_FAILURE),
-                    "use `python3 -I %s bazel ...`." % BAZEL_GATE
-                    if bazel_gate else
-                    "repair the module that did not import (%s) first, "
-                    "then use `python3 -I %s bazel ...`."
-                    % (BAZEL_GATE_FAILURE, BAZEL_GATE)))
+                    "heavy or unrecognized Bazel invocation without "
+                    "admission." + note, fix))
             refusals.append(check_bazel_run_fast(logical))
             if lane_agent and cwd is not None and in_main_checkout(cwd, main):
                 refusals.append(check_main_checkout(cwd, main, lane))

@@ -1723,20 +1723,22 @@ class EntryPointTest(unittest.TestCase):
                               env={"HOME": HOME}, timeout=60)
 
     def run_with_broken(self, module, command, source="def broken(:\n"):
-        """Runs a copy of the hook beside every module of tools/agents, with
-        `module` replaced by `source` (none broken when module is None)."""
-        directory = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, directory)
+        """Runs the hook beside a copy of tools/agents with `module` broken.
+
+        `module` is replaced by `source`; none is when module is None.
+        """
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
         agents = os.path.dirname(os.path.abspath(bash_guard.__file__))
         for name in os.listdir(agents):
             if name.endswith(".py"):
-                shutil.copy(os.path.join(agents, name), directory)
+                shutil.copy(os.path.join(agents, name), scratch.name)
         if module is not None:
-            with open(os.path.join(directory, module + ".py"), "w") as out:
+            with open(os.path.join(scratch.name, module + ".py"), "w",
+                      encoding="utf-8") as out:
                 out.write(source)
-        script = os.path.join(directory, "bash_guard.py")
         return subprocess.run(
-            [sys.executable, "-I", script],
+            [sys.executable, "-I", os.path.join(scratch.name, "bash_guard.py")],
             input=json.dumps(hook(command)), capture_output=True, text=True,
             check=False, env={"HOME": HOME, "CLAUDE_PROJECT_DIR": LANE},
             timeout=60)
