@@ -1,0 +1,12 @@
+command: grep -n 'Finished in\|distinct states found, 0 states\|PASSED\|Elapsed time\|Running breadth\|Executed' /tmp/f1123-measure4.out
+cwd: /home/russ/Sources/dircachefs/lanes/lane-38
+exit: 0
+date: 2026-11-19T21:45:54-08:00
+---
+28:Running breadth-first search Model-Checking with fp 73 and seed 3227573832454537546 with 4 workers on 8 cores with 964MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+73:Progress(67) at 2026-11-20 05:45:28: 3,028,902 states generated, 883,438 distinct states found, 0 states left on queue.
+81:3028902 states generated, 883438 distinct states found, 0 states left on queue.
+84:Finished in 12min 15s at (2026-11-20 05:45:53)
+91:INFO: Elapsed time: 740.063s, Critical Path: 736.66s
+94://formal:foreman_inbox_crash_live_test                                   PASSED in 736.4s
+96:Executed 1 out of 1 test: 1 test passes.

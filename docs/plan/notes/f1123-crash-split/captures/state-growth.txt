@@ -1,0 +1,20 @@
+command: cat /tmp/f1123-bisect/*.out   (a direct TLC run, java -cp tla2tools.jar tlc2.TLC -workers 2, invariants only, the crash cfg of each commit; NOT through Bazel)
+cwd: /home/russ/Sources/dircachefs/lanes/lane-38
+exit: 0
+date: 2026-11-19T21:37:44-08:00
+---
+commit 7ecfc8670 2026-11-01
+580281 states generated, 176910 distinct states found, 0 states left on queue.
+Finished in 27s at (2026-11-19 21:32:06)
+commit 3fb4b0a18 2026-11-05
+1797714 states generated, 516389 distinct states found, 0 states left on queue.
+Finished in 01min 06s at (2026-11-19 21:33:15)
+commit 177aa6d45 2026-11-06
+Error: Parsing or semantic analysis failed.
+Finished in 01s at (2026-11-19 21:33:18)
+commit a615730c6 2026-11-07
+887596 states generated, 264146 distinct states found, 0 states left on queue.
+Finished in 48s at (2026-11-19 21:34:07)
+commit 3cde9eb13 2026-11-08
+3028902 states generated, 883438 distinct states found, 0 states left on queue.
+Finished in 02min 28s at (2026-11-19 21:36:37)
