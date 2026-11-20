@@ -19,6 +19,8 @@ That commit also adds `r["pool"] in POOL_ORDER` in
 pool list are dropped even without a fresh reading or an expired reset.
 `QuotaCommandTest.test_a_saved_argon_row_is_dropped_without_new_meter_readings`
 in `tools/agents/dashboard_lanes_test.py` exercises that path.
+`QuotaCommandTest.test_a_saved_argon_row_is_dropped_with_fresh_gemini_readings`
+in the same file pins the filter when a fresh Gemini reading is available.
 
 `tools/agents/quota_share.py:pool_of` now uses only the general agy rule:
 any model starting with `gemini` draws Gemini week at any date, including
@@ -93,7 +95,7 @@ AssertionError: None != 'Gemini week' : 2026-10-18
 
 `captures/ruling-green.log`, `captures/ruling-test-first.log` and
 `captures/ruling-subjects.log` cover `c77f39821`.
-`captures/reword-green.log`, `captures/reword-test-first.log` and
+`captures/reword-checks.log`, `captures/reword-test-first.log` and
 `captures/reword-subjects.log` cover `e8555f02b`.
 
 `captures/fix-green.log` records the required 13-target check;
