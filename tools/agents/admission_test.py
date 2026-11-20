@@ -1979,6 +1979,20 @@ class OutageMainTest(unittest.TestCase):
                 "GIT_INDEX_FILE": os.path.join(other, ".git", "index")}):
             self.assertEqual(outage_of("F1500", self.tools), "F1500")
 
+    def test_no_repository_selecting_git_variable_picks_the_repository(self):
+        # Every variable `git rev-parse --local-env-vars` lists, and
+        # GIT_NAMESPACE (refs/heads/main is read under it), is dropped.
+        other, _ = main_repo(os.path.join(self.root, "other"),
+                             (("F1500", "done: abc"),))
+        for name, value in (
+                ("GIT_COMMON_DIR", os.path.join(other, ".git")),
+                ("GIT_OBJECT_DIRECTORY",
+                 os.path.join(other, ".git", "objects")),
+                ("GIT_NAMESPACE", "elsewhere")):
+            with self.subTest(name=name), mock.patch.dict(
+                    os.environ, {name: value}):
+                self.assertEqual(outage_of("F1500", self.tools), "F1500")
+
     def test_a_tag_named_main_does_not_win_over_the_branch(self):
         git(self.main, "tag", "main")
         git(self.main, "rm", "-q", os.path.join(
