@@ -1,6 +1,6 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --test_summary=short //formal:admission_waiting_set_test //formal:known_bug_admission_waiting_set_skip_test //formal:known_bug_admission_waiting_set_global_test //formal:known_bug_admission_waiting_set_start_before_reserve_test //formal:known_bug_admission_waiting_set_own_launch_first_test //formal:known_bug_admission_waiting_set_hopeless_blocks_test //formal:known_bug_admission_waiting_set_drop_hopeless_test //formal:known_bug_admission_waiting_set_hopeless_now_test //formal:known_bug_admission_waiting_set_unclassed_test //formal:known_bug_admission_waiting_set_hopeless_now_blocks_test //formal:known_bug_admission_waiting_set_pace_blocks_exempt_test //formal:admission_waiting_set_turns_test //formal:known_bug_admission_waiting_set_turn_dispatches_test //formal:known_bug_admission_waiting_set_keep_class_test //formal:known_bug_admission_waiting_set_hopeless_held_test //formal:admission_waiting_set_turns_exempt_test //formal:admission_waiting_set_witness_exempt_launch_test //formal:dcfs_modules_test //formal/spec_check:spec_check_test //tools:repo_shape_test //tools:style_checks_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-29
-code: 0b447eae8
+code: 0f71c22fc
 exit: 0
 date: 2026-11-20T19:11:38Z
 ---

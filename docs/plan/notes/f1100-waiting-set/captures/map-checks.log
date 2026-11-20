@@ -1,6 +1,6 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --test_summary=short //tools:repo_shape_test //tools:style_checks_test //formal:dcfs_modules_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-29
-code: 1ad5e76c2
+code: fda997404
 exit: 0
 date: 2026-11-20T19:21:17Z
 ---
