@@ -5,13 +5,15 @@
 (* credit, over the turns of formal/admission_reservation_release.tla.    *)
 (* The line runs from the reading at which the meter last moved           *)
 (* (anchorTick, anchorUsed) to the target at the grant's expiry (tick =   *)
-(* Ticks): tools/agents/admission.py:credit_pace_refusal. A deciding turn *)
-(* is not paced, as tools/agents/admission.py:pace_refusal does not pace  *)
-(* one, so the meter can stand above a line drawn from the window's       *)
-(* start. Variant "rebased" is the design; "window" puts back the line    *)
-(* from the window's start, which held every api/ job until the line      *)
-(* caught up (F1152); "unpaced" puts back the exemption that did not pace *)
-(* the credit at all. docs/plan/notes/f1152-promo-credit.md.              *)
+(* Ticks): tools/agents/admission.py:credit_pace_refusal. The model       *)
+(* exempts every deciding turn from the line, the code only a deciding    *)
+(* review of class 1 or of no class (admission.py:pace_exempt;            *)
+(* README-admission-grant-pace.md, Gaps); either way the meter can stand  *)
+(* above a line drawn from the window's start. Variant "rebased" is the   *)
+(* design; "window" puts back the line from the window's start, which     *)
+(* held every api/ job until the line caught up (F1152); "unpaced" puts   *)
+(* back the exemption that did not pace the credit at all.                *)
+(* docs/plan/notes/f1152-promo-credit.md.                                 *)
 EXTENDS admission_reservation_release, Integers
 
 CONSTANTS Target, Ticks, Deciding, Variant
