@@ -19,7 +19,7 @@ or a signal, not a step of dcfs itself. russ, 2026-11-20, on a candidate of
 step 25.28g's access-time model that is safe only if the kernel has written
 an inode back before dcfs's next sync point (the bound it assumed, without
 `lazytime`, was `mm/page-writeback.c:dirty_expire_interval`, `30 * 100`
-centiseconds by default, Linux v6.18, tag `v6.18`): "I think I'd
+centiseconds by default, Linux v6.18): "I think I'd
 previously pushed you away from bounded delay assumptions because it's not
 actually bounded in reality. The kernel or dcfs or both can be slow such
 that the assumed bound is broken." So a design whose safety needs such a
@@ -38,8 +38,8 @@ kernel's writeback horizon, and the model leaves that test free
 property `MC_sync_*_aged_free.cfg` checks, `CrashSafe`, `CleanNotBehind` and
 `ClearedMeansSynced` among them, holds whatever the clock decides. The clock
 decides one thing, an efficiency property: the dirty set's bound,
-`SyncPointEmpties` (`formal/dcfs.tla`), which, wherever the arm's own step
-does not persist F's change (arm A, and arm C's commit of a write without
-`flushoncommit`), holds only when the test is the clock's (`AgedByClock`)
-and which `"keep"` gives up there while staying safe (`formal/README.md`,
-"The backing filesystem's crash consistency").
+`SyncPointEmpties` (`formal/dcfs.tla`). Under `"aged"`, wherever the arm's
+own step does not persist F's change (arm A, and arm C's commit of a write
+without `flushoncommit`), the bound holds only when the test is the clock's
+(`AgedByClock`), and `"keep"` gives it up there while staying safe
+(`formal/README.md`, "The backing filesystem's crash consistency").
