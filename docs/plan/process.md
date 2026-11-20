@@ -2859,24 +2859,28 @@ first.
   - **It is a setting, then deleted.** `pace_week_pools` in the tracked
     `tools/agents/config/admission.toml` switches it
     (`admission.pacing_on`); that file holds the value, and
-    `admission_test.PacingSwitchTest` pins it; no rule or docstring restates
-    it. Settings that cannot be read, or a value that is not a boolean, pace
-    (Erlang's reading, as for `mark_chained`: no answer about the switch is
-    no exemption). Turning pacing off is russ's call alone, and Main may
-    turn it on (russ, 2026-11-20, choosing between options: "Off is mine;
-    Main may turn it on"). russ's principle (2026-11-20): "The principle
-    behind me turning off pacing is that my schedule is variable and I may
-    turn it off during periods when I will be available and anticipate
-    upcoming unavailability when it will be on." The reading, not russ's
-    words: whether pacing is off follows russ's availability, which only
-    russ knows. A change of the value sets `pace_week_pools` and changes
-    that test class to match. On `date:2026-12-15` (russ, relayed in Main
-    516: "Dec 15th sounds good"), if `pace_week_pools` is `false`, F985
-    deletes `admission.pace_refusal`, its setting, its tests (`PaceTest` and
-    the F976 cases in `AgyRoutesTest`), this file and whatever else row F985
-    lists; if it is anything else, F985 asks Main instead (row F985's
-    condition, not russ's words). The one-screen limit, `chained_pools`,
-    `mark_chained` and `check`'s `--chains` stay.
+    `admission_test.PacingSwitchTest` pins it. A rule or docstring does not
+    state its current value (one home for the value, as [rules homed
+    once](/docs/rules/agents/rules-homed-once.md) asks of a rule; the
+    reading, not russ's words). Settings that cannot be read, or a value
+    that is not a boolean, pace (Erlang's reading, as for `mark_chained`: no
+    answer about the switch is no exemption). Turning pacing off is russ's
+    call alone, and Main may turn it on (russ, 2026-11-20, choosing between
+    options: "Off is mine; Main may turn it on"). russ's principle
+    (2026-11-20): "The principle behind me turning off pacing is that my
+    schedule is variable and I may turn it off during periods when I will be
+    available and anticipate upcoming unavailability when it will be on."
+    The reading, not russ's words: whether pacing is off follows russ's
+    availability, which only russ knows. A change of the value sets
+    `pace_week_pools` and changes that test class to match. On
+    `date:2026-12-15` (russ, relayed in Main 516: "Dec 15th sounds good"),
+    F985 has Main ask russ whatever the value: deleting pacing is switching
+    it off for good, which is russ's call ("Off is mine"; its application to
+    the date is the reading, not russ's words). On russ's yes, F985 deletes
+    `admission.pace_refusal`, its setting, its tests (`PaceTest` and the
+    F976 cases in `AgyRoutesTest`), this file and whatever else row F985
+    lists. The one-screen limit, `chained_pools`, `mark_chained` and
+    `check`'s `--chains` stay.
 - **One screen at a time on a pool no chain draws** (russ, 2026-11-15,
   relayed by Main in Main 466 to Erlang, verbatim: "Knuth should probably do
   one screen at a time per pool or he'll burn through all the quota before
