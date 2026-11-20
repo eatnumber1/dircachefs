@@ -60,21 +60,22 @@ The general-attribution slice starts at tests-only `d4783440a` and ends
 at implementation `92996bb73`. `captures/ruling-red.log`
 was captured at that tests-only commit: all five affected targets fail,
 including historical attribution, report totals and foreman's separate
-group. The first exploratory run was interrupted at 120 seconds; this
-complete run supersedes it.
+group.
 
 ```capture=docs/plan/notes/f1158-argon-pool/captures/ruling-red.log
 AssertionError: None != 'Gemini week' : 2026-10-18
 ```
 
 `captures/ruling-green.log` records the required module and repo-shape
-targets at `fd81567b4`, with Bazel's cached/executed results.
+targets at the revision named in its `code:` header, with Bazel's
+cached/executed results.
 `captures/ruling-test-first.log` records the history check from
-`d4783440a` through `fd81567b4`. `captures/ruling-subjects.log`
-records the subject check from `33442819c` through that revision (exit
-zero, no output). Each header names its exact revision. The final row
-and capture commit changes no executable code; checks are repeated at
-that tip in `.review/ruling-final-*.log`.
+`d4783440a` through its header's revision. `captures/ruling-subjects.log`
+records the subject check from `33442819c` through its header's revision
+(exit zero, no output). Captures are taken at the committed fix tip;
+the subsequent evidence-only commit stores those outputs without
+changing executable code. Each header identifies the checked revision,
+not the commit that stores the capture.
 
 These pure host-tool checks require neither root nor a guest kernel.
 No filesystem protocol, concurrency mechanism or coverage baseline changes.

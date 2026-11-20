@@ -41,7 +41,6 @@ class PoolOfTest(unittest.TestCase):
                          quota_share.AGY_CLAUDE_WEEK)
 
     def test_gemini_models_draw_the_same_pool_at_every_date(self):
-        # F1158 deletes historical model-specific attribution.
         for dispatched, pool in (
                 ("2026-10-18", quota_share.GEMINI_WEEK),
                 ("2026-11-04T23:59:59Z", quota_share.GEMINI_WEEK),
