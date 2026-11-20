@@ -7515,6 +7515,13 @@ class ClaudeBackendTest(unittest.TestCase):
         ])
         self.assertIn("--effort needs the claude backend", err)
 
+    def test_the_api_backend_needs_an_api_model(self):
+        for model in ("claude-opus-5-5", "max/claude-opus-5-5", "api/"):
+            err = self._parse_error([
+                "s", self.lane, "b", self.prompt_file, "--backend", "api",
+                "--model", model])
+            self.assertIn("--backend api needs --model api/MODEL", err, model)
+
     def test_agy_runs_are_unchanged_by_claude_flags(self):
         # An agy run never reads the Claude meter or starts claude.
         agy_log = os.path.join(self.root, "agy.log")
@@ -11326,6 +11333,22 @@ models = ["opencode-go/implementer-only"]
             self.assertEqual(run.call_args.kwargs["model"], model)
             self.assertEqual(run.call_args.kwargs["backend"], "api")
             self.assertEqual(run.call_args.kwargs["effort"], effort)
+
+    def test_the_api_backend_with_a_bare_model_is_a_usage_error(self):
+        # same_reviewer reads the model through api_route.model_of, which
+        # names no model for a name off the route.
+        stderr = io.StringIO()
+        with (mock.patch.object(foreman, "run_foreman") as run,
+              contextlib.redirect_stderr(stderr),
+              self.assertRaises(SystemExit) as raised):
+            main_with_model(
+                ["s", self.root, "prompt.md", "--single", "--read-only",
+                 "--deciding-review", "--backend", "api", "--model",
+                 "claude-opus-5-5"], self.environ)
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("--backend api needs --model api/MODEL",
+                      stderr.getvalue())
+        run.assert_not_called()
 
     def test_an_api_entry_of_a_model_with_no_deciding_entry_is_refused(self):
         for model, why in (("api/claude-sonnet-5-5", "non_deciding"),
