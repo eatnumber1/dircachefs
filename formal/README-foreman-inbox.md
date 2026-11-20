@@ -269,8 +269,8 @@ second listing are enough.
 | `SendNeverBlocks` | a send's step can be taken now, or it waits for the sequence lock another send holds | all |
 | `NothingStranded` | with no crash, no message waits once no send and no drainer runs | all |
 | `OneMessagePerName`, `TypeOK` | the shapes | all |
-| `DeferredIsWoken` | a batch admission refused (`Defer`: the messages stay queued, the drainer ends) is drained again once a Claude reading has come (`Reading`, then `WakeDeferred`); `NothingStranded` lets a deferred inbox stand | `MC_foreman_inbox{,_crash}.cfg` |
-| `EveryMessageRead` | every linked message is read, if every process runs and, after a crash, a later call tries the lock; with `Timers` also while a turn never ends (a wakeup the CLI keeps) | `MC_foreman_inbox{,_crash,_stream}.cfg` |
+| `DeferredIsWoken` | a batch admission refused (`Defer`: the messages stay queued, the drainer ends) is drained again once a Claude reading has come (`Reading`, then `WakeDeferred`); `NothingStranded` lets a deferred inbox stand | `MC_foreman_inbox.cfg`, `MC_foreman_inbox_crash_live.cfg`, `MC_foreman_inbox_view.cfg` |
+| `EveryMessageRead` | every linked message is read, if every process runs and, after a crash, a later call tries the lock; with `Timers` also while a turn never ends (a wakeup the CLI keeps) | `MC_foreman_inbox.cfg`, `MC_foreman_inbox_crash_live.cfg`, `MC_foreman_inbox_stream.cfg`, `MC_foreman_inbox_view.cfg`, `MC_foreman_inbox_stream_view.cfg` |
 
 `got`, the sequence of what the coordinator read, is the total order per
 recipient; `OneTurnAtATime` keeps it one sequence.
@@ -319,12 +319,16 @@ From TLC, 2026-11-01:
   (`Temporal properties were violated`), with a counterexample of the same
   shape: a behavior that stutters for ever (`closeIdle`, `noKill`,
   `noReadingWake`, `noRedrive`) or loops between `Schedule` and `Wake`
-  (`noStream`). The last action before the stutter differs from run to run,
-  as TLC's workers do, and is in the captures. The `noRedrive` twin has no
-  control with `Redrive = FALSE` and a crash that passes, since that is the
-  limitation; `MC_foreman_inbox_view.cfg` differs from it by the crash and
-  `MC_foreman_inbox_crash_live.cfg` by `Redrive`. TLC stops at its first
-  violation, so the counts of those five vary with the order of its workers.
+  (`noStream`). The last action before the stutter is in each capture. The
+  `noRedrive` twin has no control with `Redrive = FALSE` and a crash that
+  passes, since that is the limitation; `MC_foreman_inbox_view.cfg` differs
+  from it by the crash and `MC_foreman_inbox_crash_live.cfg` by `Redrive`.
+  TLC checks liveness on a timer (about 3 s after it starts, then each
+  minute) and stops at the first violation it finds, so three twins ended
+  with states still queued: `noReadingWake` (32 left), `noKill` (8,368 left,
+  2 workers) and `noRedrive` (725 left). `closeIdle` (16,201) and
+  `noStream` (9,635) searched the whole space, and their counts are
+  those of the full graph.
 
 - `MC_foreman_inbox_stream.cfg`: `Timers`, a turn that may hold a wakeup for
   ever (`Schedule`; `Wake` is not fair), no crash. The drainer lists the
