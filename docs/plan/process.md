@@ -157,8 +157,8 @@ checked on 2026-11-19 (row F1105) that `git worktree list` in the main checkout
 listed it and that
 `git -C lanes/lane-19 rev-parse --path-format=absolute --git-common-dir`
 named the main checkout's `.git`. So it shares the main checkout's refs, and a
-git mistake there can move `main`. Main gave no reason with the ruling, and this file does
-not record one.
+git mistake there can move `main`. Main gave no reason with the ruling, and
+this file does not record one.
 
 A new lane waits until russ has trusted it in person; nothing an agent runs
 automates that trust (`no-trust-gate-bypass.md`). A lane's holder is the
