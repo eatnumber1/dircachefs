@@ -1,0 +1,1 @@
+2026-11-20	F1182	2	dcfs-reviewer/gemini-4-carbon/medium	remark	docs		docs/plan/followups/F1182.tsv:1	units deferred behind "ahead" or by foreman's capacity deferral (DEFERRAL_WAKE) keep a pre-deferral meter_before, not None; item (1), a reading taken when the unit starts, covers every deferral path, so the implementation's tests cover that path too	no	noted
