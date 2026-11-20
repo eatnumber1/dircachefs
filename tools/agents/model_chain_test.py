@@ -1166,6 +1166,20 @@ class ModelChainTest(unittest.TestCase):
                 self.assertEqual(code, 0)
                 self.assertTrue(out.endswith(flags), out)
 
+    def test_foreman_args_review_refuses_an_api_reviewer(self):
+        # foreman runs no review on the API (--review-backend takes agy,
+        # claude or opencode), so an api/ pick is refused here, by name,
+        # not printed as a flag foreman would refuse.
+        chains = self.write_chains(
+            '[dcfs-reviewer]\nmodels = ["api/claude-opus-5-5#medium"]\n')
+        code, out, err = self.run_tool(
+            "foreman-args", "pa/mid", "--review", "dcfs-reviewer",
+            chains=chains,
+        )
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("'api/claude-opus-5-5#medium'", err)
+        self.assertIn("no review runs on the API", err)
+
     def test_foreman_args_review_with_the_chain_exhausted_prints_nothing(self):
         self.mark("pa")
         self.mark("pb")

@@ -419,7 +419,11 @@ class PurchasedBalanceTest(unittest.TestCase):
     def test_an_expired_tranche_is_not_counted(self):
         # A tranche that expired before the reading, $150.00 still on it,
         # alone or beside a live one with $1.00 left: what is admitted
-        # against is never the expired tranche's remainder.
+        # against is never the expired tranche's remainder. parse_balance
+        # records the tranches that expire first, so in both cases the
+        # window recorded is the expired one's, and the route and the
+        # forwarder refuse because it does not hold the time (the note's
+        # "one loss": the live $1.00 is refused too).
         expired = tranche(15000, granted_at="2026-10-01T00:00:00.5Z",
                           expires_at="2026-11-05T00:00:00Z")
         for name, tranches in (("alone", (expired,)),
@@ -434,9 +438,19 @@ class PurchasedBalanceTest(unittest.TestCase):
 
                 why = self.route().refusal()
 
-                self.assertIsNotNone(why)
-                with self.assertRaises(api_credit.CreditError):
+                self.assertIn("does not hold", why)
+                self.assertNotIn("150.00", why)
+                with self.assertRaisesRegex(api_credit.CreditError,
+                                            "does not hold"):
                     api_credit.remaining_micro(self.ledger, NOW)
+                route = self.route()
+                route.start()
+                self.addCleanup(route.stop)
+                status, text = self.post(route)
+                route.stop()
+                self.assertEqual(status, 503)
+                self.assertIn("does not hold", text)
+                self.assertNotIn("150.00", text)
 
 
 class AuditTest(RouteCase):
