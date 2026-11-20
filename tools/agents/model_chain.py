@@ -15,10 +15,9 @@ claude's effort, and without it claude's default applies). `api/MODEL[#EFFORT]`
 is foreman's `api` route, the claude CLI on the Anthropic API credit
 (api_route.py), whose variant is claude's effort as on `max` (F1152). Any
 other provider is an OpenCode provider and runs on foreman's `opencode`
-backend. The
-command `foreman-args ENTRY [--review ROLE]` prints the foreman flags for
-an entry, and with --review the review flags of the reviewer `pick ROLE`
-chooses.
+backend. The command `foreman-args ENTRY [--review ROLE]` prints the foreman
+flags for an entry, and with --review the review flags of the reviewer
+`pick ROLE` chooses, passing over an `api/` entry (review_skip).
 
 A chain entry of the `opencode-go` provider is also skipped by `pick` while a
 window of the Go plan (five-hour, week, month) is used up, read from OpenCode's
@@ -1158,11 +1157,15 @@ def meter_blocking(gates, model):
 
 
 def cmd_pick(args, chains, avail, now, out, err, gates, cost_path,
-             admission_view=None):
+             admission_view=None, skip=None):
     """Prints the entry `args.role` should run now, then its non-deciding
     entries. A role with tiers is ranked by pick_cost: by loss, with an
     entry admission refuses now (`admission_view`, a function of the
-    available entries: {entry: admission.pick_view}) ranked last."""
+    available entries: {entry: admission.pick_view}) ranked last.
+
+    `skip`, a function of an entry, gives why the caller cannot run it, or
+    None: such an entry is passed over before availability and cost are
+    read, with a line on stderr, and a chain of only those is exhausted."""
     if args.role not in ROLES:
         err.write(f"unknown role {args.role!r}; roles are {', '.join(ROLES)}\n")
         return EXIT_ERROR
@@ -1175,10 +1178,22 @@ def cmd_pick(args, chains, avail, now, out, err, gates, cost_path,
     # entry, as it always did, and so reads neither the cost data nor, past
     # that entry, the Go meter.
     weighed = role.tiers is not None or args.explain
+    models = role.models
+    if skip is not None:
+        passed = {m: why for m in models if (why := skip(m)) is not None}
+        models = [m for m in models if m not in passed]
+        if passed:
+            err.write("pick: passed over "
+                      + "; ".join(f"{m} ({why})" for m, why in passed.items())
+                      + "\n")
+        if not models:
+            err.write(f"role {args.role}: no entry of its chain can run "
+                      "here; stop and report\n")
+            return EXIT_EXHAUSTED
     excluded = {}
     available = []
     deciding = args.role in DECIDING_ROLES
-    for model in role.models:
+    for model in models:
         blocked = avail.blocking(model, now, deciding)
         if blocked is not None:
             why = describe_mark(*blocked)
@@ -1318,15 +1333,27 @@ def foreman_flags(entry):
     return flags
 
 
+def review_skip(entry):
+    """Why foreman cannot run `entry` as a reviewer, or None.
+
+    foreman's --review-backend takes agy, claude or opencode: an API run's
+    reviews do not run on the API (foreman.run_foreman). Row F1163 is to
+    add an api review backend; until it lands the pick passes such an entry
+    over.
+    """
+    if provider_of(entry) == API_ROUTE:
+        return "no review runs on the API"
+    return None
+
+
 def cmd_foreman_args(args, out, err, review_pick=None):
     """Prints the flags for a worker entry; with --review ROLE also the
-    review flags of the reviewer `review_pick(role, out)` picks.
+    review flags of the reviewer `review_pick(role, out, skip)` picks.
 
     foreman refuses an agy review of a claude or opencode worker with no
     --review-model, so a dispatch driven by the chain names the review too.
     foreman has no review effort, so the reviewer's variant of a `max` entry
-    is dropped. A pick of an `api/` entry is refused: foreman has no API
-    review backend.
+    is dropped. The pick passes over an `api/` entry (review_skip).
     """
     try:
         entry = parse_entry(args.entry)
@@ -1336,18 +1363,10 @@ def cmd_foreman_args(args, out, err, review_pick=None):
     review = ""
     if args.review is not None:
         picked = io.StringIO()
-        code = review_pick(args.review, picked)
+        code = review_pick(args.review, picked, review_skip)
         if code != EXIT_OK:
             return code
-        pick = picked.getvalue().splitlines()[0]
-        reviewer = parse_entry(pick)
-        if reviewer.backend == "api":
-            # foreman's --review-backend takes agy, claude or opencode: an
-            # API run's reviews do not run on the API (foreman.run_foreman).
-            err.write(f"foreman-args: {args.review} picks {pick!r}, and no "
-                      "review runs on the API; give the role a reviewer of "
-                      "another route\n")
-            return EXIT_ERROR
+        reviewer = parse_entry(picked.getvalue().splitlines()[0])
         review = (f"--review-backend {reviewer.backend}\n"
                   f"--review-model {reviewer.model}\n")
     out.write(foreman_flags(entry) + review)
@@ -1757,10 +1776,10 @@ def main(
         if args.command == "foreman-args":
             return cmd_foreman_args(
                 args, out, err,
-                lambda role, picked: cmd_pick(
+                lambda role, picked, skip: cmd_pick(
                     argparse.Namespace(role=role, explain=False),
                     chains, avail, now, picked, err, gates, cost_path,
-                    view))
+                    view, skip))
         if args.command == "show":
             return cmd_show(chains, avail, now, out)
         return cmd_from_error(

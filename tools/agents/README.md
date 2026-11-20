@@ -1811,9 +1811,9 @@ holds a record until a time and is set by no caller yet.
   marker. Main's interim rule is that `api/` follows Max: it is taken only when
   Max refused (its ceiling) and the credit pool is under its line, any Claude
   model. Admission enforces the line (below, the API credit's) and the
-  ledger, not the order: the order is
-  by hand (a job asks for `api/MODEL` after Max refused) until the chains have
-  an `api/` entry after `max/` (F755).
+  ledger, not the order: the order is by hand (a job asks for `api/MODEL`
+  after Max refused) until the chains have an `api/` entry after `max/`
+  (F755).
 - A pool with `concurrency` and `providers` keys in `pools.toml` starts a
   job only while fewer jobs run on those providers than the limit; a job's
   provider is the part of its model before the slash.
@@ -5761,9 +5761,13 @@ Commands:
   review of a claude or opencode worker with no `--review-model`, so
   `--review ROLE` also prints `--review-backend` and `--review-model` of the
   reviewer `pick ROLE` chooses (a `max` reviewer's effort is dropped, foreman
-  has none for reviews); the pick's exit codes and stderr are `pick`'s (3: the
-  chain is exhausted, nothing on stdout; 2: an unknown or empty role, a role
-  with no chain, an unreadable chain or state file). An entry that is not
+  has none for reviews). The pick passes over an `api/` entry before it reads
+  availability and cost, with one line on stderr naming the entries passed
+  over: foreman runs no review on the API (F1163 is to add an api review
+  backend). The pick's exit codes and stderr are otherwise `pick`'s (3: the
+  chain is exhausted or holds only `api/` entries, nothing on stdout; 2: an
+  unknown or empty role, a role with no chain, an unreadable chain or state
+  file). An entry that is not
   `provider/model[#variant]`, an `agy` entry with a variant, a `max` or
   `api` entry with an unknown effort or a reserved name in another case
   exits 2 with `foreman-args: 'ENTRY' why` on stderr and prints nothing.

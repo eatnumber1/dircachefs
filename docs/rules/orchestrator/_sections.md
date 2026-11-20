@@ -196,6 +196,7 @@ To dispatch through foreman, pass the output of
 its value per line) instead of translating the entry by hand:
 
 - `max/M#E` gives `--backend claude`, `--model M` and `--effort E`;
+- `api/M#E` gives `--backend api`, `--model api/M` and `--effort E`;
 - `agy/M` gives `--backend agy` and `--model M`;
 - any other `provider/model#variant` gives `--backend opencode` and
   `--model provider/model#variant`.
@@ -203,9 +204,12 @@ its value per line) instead of translating the entry by hand:
 Add `--review ROLE` (usually `dcfs-reviewer`) to print also
 `--review-backend` and `--review-model` of the reviewer that `pick ROLE`
 chooses: foreman refuses an agy review of a claude or opencode worker with no
-`--review-model`. Exit 2 means the entry is not valid (with `--review`, also an
-unknown role, a role with no chain or an unreadable chain file); with
-`--review`, exit 3 means the reviewer chain is exhausted.
+`--review-model`. The pick passes over an `api/` entry of the reviewer chain,
+with a line on stderr, since foreman runs no review on the API (until F1163
+adds an api review backend). Exit 2 means the entry is not valid (with
+`--review`, also an unknown role, a role with no chain or an unreadable chain
+file); with `--review`, exit 3 means no entry of the reviewer chain is left:
+it is exhausted, or its entries are all `api/`.
 
 ### Claude Code features
 
