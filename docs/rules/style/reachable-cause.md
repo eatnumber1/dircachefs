@@ -11,7 +11,7 @@ title: Every branch names its reachable cause
 slice: [errors]
 index: code
 index_order: 270
-index_text: Every branch names its reachable cause, and code nothing uses any more, rows and text agents read included, is deleted, not kept for history (russ, 2026-10-10 and 2026-11-20).
+index_text: Every branch names its reachable cause, and code nothing uses any more, including rows and text that agents read, is deleted, not kept for history (russ, 2026-10-10 and 2026-11-20).
 ---
 
 russ, 2026-10-10, on `GetGroups`'s "another thread cannot change ours, but
