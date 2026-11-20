@@ -84,6 +84,7 @@ import admission_policy  # noqa: E402
 import admission_reservations  # noqa: E402
 import api_credit  # noqa: E402
 import deferred_launch  # noqa: E402
+import followups  # noqa: E402
 import model_chain  # noqa: E402
 import priority_class  # noqa: E402
 import tell  # noqa: E402
@@ -743,7 +744,7 @@ def row_line(row, tools=TOOLS):
     env["GIT_CEILING_DIRECTORIES"] = os.path.dirname(main)
     shown = subprocess.run(
         ["git", "-C", main, "show",
-         "refs/heads/main:docs/plan/followups/%s.tsv" % row],
+         "refs/heads/main:" + followups.row_file(row)],
         capture_output=True, text=True, check=False, env=env)
     if shown.returncode != 0:
         return None
@@ -751,10 +752,9 @@ def row_line(row, tools=TOOLS):
 
 
 def row_is_open_outage(row, tools=TOOLS):
-    """Whether follow-up row `row` (row_line) is an open outage: its status,
-    the sixth field, starts with "open" and its trigger, the fourth, starts
-    with "OUTAGE". A row that cannot be read is not one: no answer is no
-    exemption."""
+    """Whether follow-up row `row` (row_line) is an open outage: followups
+    reads it as open (is_open) and its trigger starts with "OUTAGE". A row
+    that cannot be read is not one: no answer is no exemption."""
     try:
         line = row_line(row, tools)
     except (OSError, ValueError):
@@ -763,9 +763,12 @@ def row_is_open_outage(row, tools=TOOLS):
         return False
     if line is None:
         return False
-    fields = line.rstrip("\n").split("\t")
-    return (len(fields) >= 6 and fields[3].strip().startswith("OUTAGE")
-            and fields[5].strip().startswith("open"))
+    fields = line.split("\t")
+    if len(fields) < len(followups.COLUMNS):
+        return False
+    parsed = dict(zip(followups.COLUMNS, fields))
+    return (parsed["trigger"].strip().startswith("OUTAGE")
+            and followups.is_open(parsed))
 
 
 def outage_row(job, now, tools=TOOLS):
