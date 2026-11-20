@@ -62,8 +62,8 @@ The capture of finding 4 runs exactly this block, taken out of this file, and
 pipes its output through head. Hopper's F1080 owns the land and merge path and
 Dijkstra's F1084 owns gate scheduling; their areas are marked below and nothing
 of theirs is redone. Where F1084's row is: when the F1119 row was written it was
-on the unlanded branch `p2-f1084-model`; Main reports it on main since
-(7edd737a1), which this branch's base does not yet contain.
+on the unlanded branch `p2-f1084-model`; it is on main since
+(7edd737a1) and in this branch's base.
 
 ## Findings, ranked
 
@@ -83,9 +83,10 @@ more than a table of last runs.
 Proposed change: one append-only record per invocation (tree, invocation id,
 lane, enqueue, start and end times, admission wait apart from Bazel time, and
 each target's status, cached or executed, with seconds). Risk to test quality:
-none; it changes no selection, caching or verdict. Row F1121 stays open: Hoare
-builds it test first in F1084's gate record (one gate record, not two) with
-Dijkstra reviewing, until F1084's row carries its spec.
+none; it changes no selection, caching or verdict. Row F1121 is closed into
+F1084 (Main msg 370/372): the record is built under F1084's row, in its gate
+record (one gate record, not two), Hoare building it test first with Dijkstra
+reviewing.
 
 ### 2. One presubmit was almost all cache hits
 
@@ -144,9 +145,10 @@ The history check the F1122 row calls for, read (no capture; the log entry is
 the 2026-10-30 "D1 (foreman-5)" bullet of `docs/plan/log.md`, which has "limit
 16"): russ's order of 2026-10-30 deleted the large-tier merge bound
 (`docs/plan/log.md`, D1: "the large-tier merge bound is deleted (russ,
-2026-10-30)", merged as 748efc5d8). What was deleted is a bound on how many code
-merges could pass since main's last full large-tier pass (MAX_UNVERIFIED, "limit
-16"). F295 (merge_lane refusing a large-tier pass with no large test, F297's
+2026-10-30)", merged as 748efc5d, the log's eight-character form; in
+full 748efc5d84824cf3f2705a976e04466c9ed67e2f). What was deleted is a
+bound on how many code merges could pass since main's last full
+large-tier pass (MAX_UNVERIFIED, "limit 16"). F295 (merge_lane refusing a large-tier pass with no large test, F297's
 exit item 2) is recorded as: "superseded by D1: merged under F298 (52f028f65),
 then its consumer was deleted with the large-tier merge bound and
 tools/agents/large_tier.py (748efc5d8, process cut 2026-10-30); not rebuilt
@@ -312,7 +314,7 @@ first, with Hopper (land is his) and Hamming reviewing.
 
 | Row | Change | Risk to test quality |
 |---|---|---|
-| F1121 | Per-invocation record, built in F1084's gate record | None |
+| F1121 | Per-invocation record, closed into F1084 (built there) | None |
 | F1122 | Reword the large-test text of the merge rule | None |
 | F1123 | Why large_test took 24 then 45 minutes | None |
 | F1124 | Tell the owner of lane-16's 900 s targets | None |
