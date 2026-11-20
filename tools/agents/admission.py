@@ -713,6 +713,17 @@ def screen_refusal(pool, job):
     return None
 
 
+# The variables that select a repository, its objects or its refs: a
+# snapshot of the list `git rev-parse --local-env-vars` prints in git
+# 2.43, plus GIT_NAMESPACE.
+REPOSITORY_GIT_VARIABLES = frozenset((
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG",
+    "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_OBJECT_DIRECTORY",
+    "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE",
+    "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE",
+    "GIT_PREFIX", "GIT_SHALLOW_FILE", "GIT_COMMON_DIR", "GIT_NAMESPACE"))
+
+
 def row_line(row, tools=TOOLS):
     """The first line of follow-up row `row`'s file at the tip of main, or
     None when it cannot be read (no repository, no such row, git's failure).
@@ -726,9 +737,9 @@ def row_line(row, tools=TOOLS):
         admission_policy.main_checkout_of(checkout) or checkout)
     # git must find main's own repository, nowhere else: not above main (a
     # plain directory below a home directory of dotfiles), not the one the
-    # caller's GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE name.
+    # caller's environment names (REPOSITORY_GIT_VARIABLES).
     env = {name: value for name, value in os.environ.items()
-           if name not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
+           if name not in REPOSITORY_GIT_VARIABLES}
     env["GIT_CEILING_DIRECTORIES"] = os.path.dirname(main)
     shown = subprocess.run(
         ["git", "-C", main, "show",
