@@ -4287,10 +4287,11 @@ and `opencode_session_*.json`; the docs site was not reachable in that run.
   read. It is the one rule `from-error` and the gates use
   (`codex_meter.limit_reset`).
 - The Go reserve and the job cap (plan step 25.128), for an `opencode-go/*`
-  model. A pool that resets unspent is lost, but the deciding reviewer has to
-  be of another family than the author, so the Go plan keeps points for
-  deciding reviews until its reset (`cost_model.py reserve`, above). Before
-  the run foreman refuses, with exit 4 (a deferred launch; 2 with
+  model. A pool that resets unspent is lost, but the deciding reviewer is
+  usually of another family than the author (the rules reviewer is Opus), so
+  the Go plan keeps points for deciding reviews until its reset
+  (`cost_model.py reserve`, above). Before the run foreman refuses, with
+  exit 4 (a deferred launch; 2 with
   `--no-defer`), nothing started and the pool marked
   for `model_chain.py`, so that the chain falls through instead of the run
   failing:
@@ -5201,11 +5202,12 @@ python3 -I tools/agents/cost_model.py reserve POOL [--days N] [--state FILE] \
 
 A pool that resets unspent is lost, so it is spent fully and in bursts: the
 target line of `plan` is not the target. What must never happen is running out
-of what only that pool can do. The deciding reviewer is of another family than
-the author, so code Claude wrote needs Kimi or DeepSeek on the Go plan; on
-2026-10-24 the Go week went from 6% to 100% in under eight hours, Go was out
-for about 30 hours and the merges blocked or fell back to a Claude pool that
-was over pace. The pool therefore keeps a reserve:
+of what only that pool can do. The deciding reviewer is usually of another
+family than the author (the rules reviewer is Opus), so code Claude wrote
+needs Kimi or DeepSeek on the Go plan; on 2026-10-24 the Go week went from 6%
+to 100% in under eight hours, Go was out for about 30 hours and the merges
+blocked or fell back to a Claude pool that was over pace. The pool therefore
+keeps a reserve:
 
 ```text
 reserve = min(queue steps, merge rate x days to reset) x points per review
