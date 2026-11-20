@@ -219,9 +219,9 @@ PriorityOrder ==
            /\ ~Hopeless(f))
           => ~Earlier(f, e, arr')
       ]_vars
-(* F1083: a coordinator's waiting turn holds its pools ahead of the      *)
-(* launches it asks for after it. Stated by arrival alone: the order     *)
-(* must give a turn its owner's class.                                    *)
+(* A coordinator's waiting turn holds its pools ahead of the launches it  *)
+(* asks for after it (docs/plan/notes/f1100-waiting-set.md). Stated by    *)
+(* arrival alone: the order must give a turn its owner's class.           *)
 OwnTurnFirst ==
     [][\A l, t \in Entries :
           (/\ Kind[t] = "turn" /\ Kind[l] = "launch" /\ Owner[t] = Owner[l]
