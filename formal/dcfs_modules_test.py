@@ -1035,6 +1035,12 @@ class TlcTimeoutBudgetTest(unittest.TestCase):
 
     @staticmethod
     def measured():
+        """Reads tlc_measured.tsv, the file the `measured` argument names.
+
+        Returns:
+            Target name -> (distinct states, seconds, workers), one entry per
+            row; comment lines and blank lines are skipped.
+        """
         rows = {}
         for line in read_text(ARGS["measured"]).splitlines():
             if line.strip() and not line.startswith("#"):
@@ -1049,11 +1055,31 @@ class TlcTimeoutBudgetTest(unittest.TestCase):
         self.assertEqual([], problems)
 
     def test_the_waiting_set_design_cell_is_measured(self):
-        """Its "long" timeout fired once with no hang, at load 24 on 8 CPUs
-        (docs/plan/notes/f1100-waiting-set.md, "The known bugs"), so its
-        guard is sized from its captured run: the table must list it."""
+        """The waiting set's design cell is in tlc_measured.tsv with its run.
+
+        Its hang guard is sized from its captured run of 462 s
+        (docs/plan/notes/f1100-waiting-set.md, "The known bugs"), so the
+        table lists it and the budget check holds the timeout above it.
+        """
         self.assertEqual(
             (85678, 462.0, 1), self.measured().get("admission_waiting_set_test")
+        )
+
+    def test_the_waiting_set_liveness_cells_are_measured(self):
+        """hopelessBlocks and dropHopeless are in tlc_measured.tsv.
+
+        Their `moderate` guards are sized from captured runs of 127 s and
+        65 s (docs/plan/notes/f1100-waiting-set.md, "The known bugs"), so
+        the table lists them and the budget check holds each timeout above
+        its run and requires its `workers`.
+        """
+        measured = self.measured()
+        cell = "known_bug_admission_waiting_set_%s_test"
+        self.assertEqual(
+            (78336, 127.0, 1), measured.get(cell % "hopeless_blocks")
+        )
+        self.assertEqual(
+            (31737, 65.0, 1), measured.get(cell % "drop_hopeless")
         )
 
 
