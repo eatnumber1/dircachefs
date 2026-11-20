@@ -26,6 +26,7 @@ import unittest.mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import foreman
 import foreman_session
+import inbox
 import liveness_scan
 import session_fixture as fixture
 import wake_orchestrator
@@ -135,6 +136,15 @@ class InboxTest(unittest.TestCase):
         taker.join(fixture.HANG_GUARD_SECONDS)
         self.assertFalse(taker.is_alive(), "the turn lock was never freed")
         return turn
+
+    def test_files_has_the_inbox_layout_of_inbox_paths(self):
+        # A foreman's inbox, counter, lock and drain log are where
+        # inbox.Paths puts Main's: the layout is written once, in inbox.py.
+        state = os.path.join(self.root, "d.json")
+        paths = vars(inbox.Paths(state))
+        files = foreman_session.Files(state)
+        self.assertEqual({name: getattr(files, name, None) for name in paths},
+                         paths)
 
     def test_a_turn_is_stamped_at_its_start_and_end_in_the_turn_log(self):
         # Measurement (F949) needs each turn's span on every backend: a
@@ -2294,9 +2304,9 @@ class InboxTest(unittest.TestCase):
 
     def test_a_name_given_twice_is_a_reported_bug(self):
         state, fake = self.coordinator()
-        inbox = state + ".inbox"
-        os.makedirs(inbox)
-        with open(os.path.join(inbox, "0" * 19 + "1"), "w",
+        inbox_dir = state + ".inbox"
+        os.makedirs(inbox_dir)
+        with open(os.path.join(inbox_dir, "0" * 19 + "1"), "w",
                   encoding="utf-8") as f:
             f.write("planted")
         # A counter that went back: the next name is one already given.
