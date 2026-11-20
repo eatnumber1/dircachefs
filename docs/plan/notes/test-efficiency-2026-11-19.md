@@ -16,8 +16,9 @@ targets and the cache records. They could read files but not run commands, so
 their reports were partial. I (Claude Sonnet 5.5, Hoare's session, the model
 that wrote this note and its commit) took every measured number below from
 Bazel's output, git and the files named, each with the literal command its
-capture starts with (the presubmit capture is a land-log excerpt; its first line
-is the land's command), run on 2026-11-19; findings 1, 3 and 7 come from reading
+capture starts with (the presubmit capture is a land-log excerpt: its header's
+command is the sed that cut it, its first line the land's own command, which ran
+2026-11-18 UTC), run on 2026-11-19; findings 1, 3 and 7 come from reading
 `bazel_gate.py`, `merge_lane.py`, the rule files and the survey, not from a
 captured command. Times are Pacific unless a log says UTC. TLC's own progress
 and start and finish stamps appear to be UTC, inferred from one progress line 53
@@ -94,13 +95,14 @@ Dijkstra reviewing.
 ### 2. One presubmit was almost all cache hits
 
 An excerpt of the land log kept in lane-3 for the presubmit that wrote the
-record named in its last line (the tree, and so the run, is tied by that
-line). It is a land-log excerpt, not a Bazel test capture: it has no
-per-target lines, only the summary lines and the record line. The land's
-`--ui_event_filters` only add events (every entry has a `+`), so they are not
-the cause; lane-3's `user.bazelrc` sets `test --test_summary=terse`, which
-lists only failed and flaky tests, and no test failed. (I read that file now,
-not as it was when the log was written.)
+record named in its last line (the tree, and so the run, is tied by that line).
+It is a land-log excerpt, not a Bazel test capture: its header's command is the
+sed that cut it, its first line the land's own command (which ran 2026-11-18
+UTC, `captures/date.txt`); it has no per-target lines, only the summary lines
+and the record line. The land's `--ui_event_filters` only add events (every
+entry has a `+`), so they are not the cause; lane-3's `user.bazelrc` sets `test
+--test_summary=terse`, which lists only failed and flaky tests, and no test
+failed. (I read that file now, not as it was when the log was written.)
 
 ```capture=docs/plan/notes/test-efficiency-2026-11-19/captures/presubmit_log.txt
 $ python3 -I /home/russ/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel test --config=presubmit //... --ui_event_filters=+info,+stdout,+stderr,+fail --test_output=errors
