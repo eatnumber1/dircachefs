@@ -12,8 +12,8 @@ The line runs from the first reading at the meter's current level to the
 pool's target at the expiry. Until the meter moves, the unspent share of
 the time since that reading accrues; when it moves, the line starts again
 from the new reading. A deciding turn is not paced, as
-`admission.pace_refusal` does not pace one, so the meter can stand above a
-line drawn from the window's start.
+`admission.pace_refusal` does not pace a deciding review of class 1 (see
+Gaps), so the meter can stand above a line drawn from the window's start.
 
 ## Source map
 
@@ -23,7 +23,7 @@ line drawn from the window's start.
 | `anchorTick`, `anchorUsed` | `credit_anchor`: the first reading at the latest reading's level |
 | `Allowed` | `budget_refusal` (the target) and `credit_pace_refusal` |
 | `WindowLine` (variant `window`) | `pace_line`, the line from the window's start |
-| `Paced` | the deciding exemption of `pace_refusal` and `credit_pace_refusal` |
+| `Paced` | `pace_exempt`, the deciding exemption of `pace_refusal` and `credit_pace_refusal` |
 
 ## What is checked
 
@@ -55,3 +55,13 @@ the screen rule, preferred work, the chain holds) are
 bounds how old the anchor can be, is not modelled: an older anchor than the
 history holds is taken as its oldest reading at that level, which accrues
 less, not more.
+
+The model exempts every deciding turn from the line (`Paced(c) == c \notin
+Deciding`), while the code exempts only a deciding review of class 1 or of
+no class (`admission.pace_exempt`, which `credit_pace_refusal` calls): a
+deciding review of class 2 or more is paced there. The model has no
+classes: such a review stands for one of its turns outside `Deciding`,
+which `GrantPaced` checks under the line, and that the code draws the
+exemption by class is checked by
+`admission_test.CreditPaceTest.test_a_deciding_review_of_class_1_is_not_paced`,
+not by the model.
