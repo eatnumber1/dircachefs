@@ -427,21 +427,16 @@ tlc_test(
     ]
 ]
 
-# Admission's waiting set, over the combined model's predicate
-# (docs/plan/notes/f1100-waiting-set.md).
-# "moderate" past "short"'s 60 s: the design cell is 13,055 distinct
-# states in 35 s with its temporal check (2026-11-19,
-# docs/plan/notes/f1100-waiting-set/captures/admission_waiting_set_test.log),
-# and hopeless_blocks' liveness counterexample needs about that graph: at
-# "short" it timed out with 401 distinct states found (docs/plan/notes/
-# f1100-waiting-set/captures/
-# known_bug_admission_waiting_set_hopeless_blocks_test_short_timeout.log).
-# The safety bugs fail within 1,000 states, in seconds.
+# Admission's waiting set, over the combined model's predicate.
+# Timeouts from the captured runs (docs/plan/notes/f1100-waiting-set.md,
+# "The known bugs"): the design cell took 6 min 14 s, so "medium" and
+# "long"; the liveness bugs about a minute, so "medium" and "moderate";
+# the safety bugs seconds.
 tlc_test(
     name = "admission_waiting_set_test",
     resources = "small",
-    size = "small",
-    timeout = "moderate",
+    size = "medium",
+    timeout = "long",
     config = "MC_admission_waiting_set.cfg",
     spec = "MC_admission_waiting_set.tla",
     srcs = [
@@ -514,7 +509,7 @@ tlc_test(
 tlc_test(
     name = "known_bug_admission_waiting_set_hopeless_blocks_test",
     resources = "small",
-    size = "small",
+    size = "medium",
     timeout = "moderate",
     config = "known_bugs/admission_waiting_set_hopeless_blocks.cfg",
     spec = "MC_admission_waiting_set.tla",
@@ -524,6 +519,51 @@ tlc_test(
         "admission_waiting_set.tla",
     ],
     expect_violation = "Temporal properties were violated",
+)
+
+tlc_test(
+    name = "known_bug_admission_waiting_set_drop_hopeless_test",
+    resources = "small",
+    size = "medium",
+    timeout = "moderate",
+    config = "known_bugs/admission_waiting_set_drop_hopeless.cfg",
+    spec = "MC_admission_waiting_set.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+    expect_violation = "Temporal properties were violated",
+)
+
+tlc_test(
+    name = "known_bug_admission_waiting_set_hopeless_now_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_waiting_set_hopeless_now.cfg",
+    spec = "MC_admission_waiting_set.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+    expect_violation = "Invariant PacedNeverHopeless is violated",
+)
+
+tlc_test(
+    name = "known_bug_admission_waiting_set_unclassed_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_waiting_set_unclassed.cfg",
+    spec = "MC_admission_waiting_set.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+    expect_violation = "Invariant OneClassPerOwner is violated",
 )
 
 tlc_test(
