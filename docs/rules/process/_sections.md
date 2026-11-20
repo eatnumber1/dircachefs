@@ -161,6 +161,7 @@ What every agent that works a step does, wherever its brief is silent:
 <!-- rules: report-design-decisions -->
 <!-- rules: foreground-commands -->
 <!-- rules: quiet-output -->
+<!-- rules: edit-tool-not-scripts -->
 
 ## The orchestrator's context is the expensive one (russ, 2026-10-17)
 
@@ -203,7 +204,6 @@ What every agent that works a step does, wherever its brief is silent:
 
 Standing preferences russ gave in conversation, collected here from the
 orchestrator's notes (2026-10-18) so that they are in the repository:
-<!-- rules: edit-tool-not-scripts -->
 <!-- rules: red-ci-until-ship -->
 <!-- rules: nonreproducible-failure-ratchet -->
 <!-- rules: review-is-bottleneck -->
