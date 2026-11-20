@@ -41,5 +41,5 @@ decides one thing, an efficiency property: the dirty set's bound,
 `SyncPointEmpties` (`formal/dcfs.tla`). Under `"aged"`, wherever the arm's
 own step does not persist F's change (arm A, and arm C's commit of a write
 without `flushoncommit`), the bound holds only when the test is the clock's
-(`AgedByClock`), and `"keep"` gives it up there while staying safe
-(`formal/README.md`, "The backing filesystem's crash consistency").
+(`AgedByClock`). Under `"keep"`, the same cases give it up while staying
+safe (`formal/README.md`, "The backing filesystem's crash consistency").
