@@ -11,7 +11,7 @@ title: Every branch names its reachable cause
 slice: [errors]
 index: code
 index_order: 270
-index_text: Every branch names its reachable cause (russ, 2026-10-10).
+index_text: Every branch names its reachable cause, and data or handling nothing uses any more is deleted, not kept for history (russ, 2026-10-10 and 2026-11-20).
 ---
 
 russ, 2026-10-10, on `GetGroups`'s "another thread cannot change ours, but
@@ -48,3 +48,15 @@ code causes unnecessary cognitive overhead in comprehension of the code."
 - **Reviewers ask the reachability question.** For every branch in a diff,
   name the input that reaches it; a branch the reviewer cannot reach is a
   finding, whatever the comment says.
+- **Delete what nothing uses any more; git history keeps it.** The rule
+  reaches past branches to data and handling kept only for history, such
+  as rows, table entries or cases for a model, tool or path no longer in
+  use (russ, 2026-11-20, on F1158's Argon rows: "You can delete historical
+  things that aren't used anymore; that's what the git history is for.
+  Keeping it would violate the combination of the two rules of 'no dead
+  code' and 'English is code for AIs'."). "No dead code" is this rule;
+  "english is code for AIs" is russ's word quoted in
+  [every finding blocks](/docs/rules/process/every-finding-blocks.md).
+  Read together (this rule's reading, not russ's words): text an agent
+  reads is code it runs, so a stale entry costs the same comprehension an
+  unreachable branch does.
