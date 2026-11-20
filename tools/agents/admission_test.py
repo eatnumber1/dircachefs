@@ -1875,7 +1875,7 @@ def git(repo, *args):
                    capture_output=True, text=True)
 
 
-def main_repo(root, rows, layout=("lanes", "lane-1")):
+def main_repo(root, rows, layout=("lanes", "lane-1"), triggers=None):
     """A git repo <root>/main with `rows` (id, status) committed on its
     branch main, and the tools directory of a checkout at `layout` in it
     (empty: main itself); returns (main, tools)."""
@@ -1888,10 +1888,14 @@ def main_repo(root, rows, layout=("lanes", "lane-1")):
     git(main, "config", "user.email", "t@example.com")
     git(main, "config", "user.name", "T")
     git(main, "config", "commit.gpgsign", "false")
+    # The fourth column marks an outage row: it starts with "OUTAGE". Every
+    # row has one unless `triggers` (row -> text) names another.
+    triggers = triggers or {}
     for row, status in rows:
         with open(os.path.join(directory, row + ".tsv"), "w",
                   encoding="utf-8") as f:
-            f.write("\t".join([row, "2026-11-19", "Erlang", "-",
+            f.write("\t".join([row, "2026-11-19", "Erlang",
+                               triggers.get(row, "OUTAGE: an outage"),
                                "an outage", status]) + "\n")
     git(main, "add", "docs")
     git(main, "commit", "-q", "-m", "rows")
@@ -1979,12 +1983,25 @@ class OutageTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        _, self.tools = main_repo(tmp.name, (("F995", "open"),
-                                             ("F996", "done: abc123")))
+        self.root = tmp.name
+        _, self.tools = main_repo(os.path.join(self.root, "r"),
+                                  (("F995", "open"),
+                                   ("F996", "done: abc123")))
 
     def claim(self, row, **extra):
         return dict({"owner": "outage:" + row, "priority": 1,
                      "outage": row}, **extra)
+
+    def test_a_claim_on_an_open_row_that_is_no_outage_exempts_nothing(self):
+        # A row that stopped being an outage stays open as ordinary work: a
+        # claim still naming it must not pass the pace line.
+        _, tools = main_repo(os.path.join(self.root, "n1"),
+                             (("F1029", "open"), ("F995", "open"),
+                              ("F996", "done: abc123")),
+                             triggers={"F1029": "a trigger"})
+        self.assertIsNone(outage_of("F1029", tools))
+        self.assertEqual(outage_of("F995", tools), "F995")
+        self.assertIsNone(outage_of("F996", tools))
 
     def test_a_claim_keeps_its_outage_row(self):
         kept = admission.admission_policy.claims(
