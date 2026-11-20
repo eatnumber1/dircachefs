@@ -125,6 +125,7 @@ Non-goals:
   filesystem's crash consistency"). The kernel's `FSYNC` and `FSYNCDIR`
   get exactly that fsync: dcfs passes it through and adds no barrier
   (step 25.28b; [Sync points](#sync-points)).
+<!-- rules: no-bounded-delay -->
 
 ## Where dcfs is going
 
