@@ -100,9 +100,9 @@ It is a land-log excerpt, not a Bazel test capture: its header's command is the
 sed that cut it, its first line the land's own command (which ran 2026-11-18
 UTC, `captures/date.txt`); it has no per-target lines, only the summary lines
 and the record line. The land's `--ui_event_filters` only add events (every
-entry has a `+`), so they are not the cause; lane-3's `user.bazelrc` sets `test
---test_summary=terse`, which lists only failed and flaky tests, and no test
-failed. (I read that file now, not as it was when the log was written.)
+entry has a `+`), so they are not the cause; lane-3's `user.bazelrc` sets
+`test --test_summary=terse`, which lists only failed and flaky tests, and no
+test failed. (I read that file now, not as it was when the log was written.)
 
 ```capture=docs/plan/notes/test-efficiency-2026-11-19/captures/presubmit_log.txt
 $ python3 -I /home/russ/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel test --config=presubmit //... --ui_event_filters=+info,+stdout,+stderr,+fail --test_output=errors
