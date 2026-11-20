@@ -1535,6 +1535,18 @@ models = ["max/claude-sonnet-5-5#medium"]
         self.assertAlmostEqual(facts_of(
             result, "max/claude-sonnet-5-5#medium")["per_merge"], 6.0)
 
+    def test_a_rules_review_is_costed_as_review_work(self):
+        chains = TIERED + """
+[dcfs-rules-reviewer]
+models = ["max/claude-sonnet-5-5#medium"]
+"""
+        result = plan_of(chains=chains, role_costs=role_costs_of() + [dict(
+            role="review", model="claude-sonnet-5-5", pool="Claude week",
+            unit="pct", steps=2, unmeasured=0, per_step=1.5)])
+        self.assertAlmostEqual(facts_of(
+            result, "max/claude-sonnet-5-5#medium", "dcfs-rules-reviewer")[
+                "per_merge"], 1.5)
+
     def test_without_chains_there_are_no_facts(self):
         result = cost_data.plan(plan_pools(), PLAN_NOW, {}, 5, 1.0, {}, None,
                                 None)

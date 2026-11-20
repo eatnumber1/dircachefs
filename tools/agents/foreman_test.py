@@ -11204,6 +11204,10 @@ non_deciding = ["opencode-go/glm-9", "agy/gemini-3.8-flash-medium",
 models = ["openai/gpt-6.1-sol#high", "agy/gemini-3.8-pro-high",
           "api/claude-haiku-5-5"]
 
+[dcfs-rules-reviewer]
+models = ["opencode-go/rules-only"]
+non_deciding = ["opencode-go/rules-glm"]
+
 [dcfs-implementer]
 models = ["opencode-go/implementer-only"]
 """
@@ -11256,6 +11260,19 @@ models = ["opencode-go/implementer-only"]
             code, err, run = self._main(*flags)
             self.assertEqual(code, 0, (flags, err))
             self.assertEqual(run.call_args.kwargs["model"], model)
+
+    def test_a_rules_chain_deciding_entry_is_accepted(self):
+        # A rules-review seat gates a rule change's landing, so it is a
+        # deciding review (docs/rules/process/rules-review.md).
+        code, err, run = self._main("--model", "opencode-go/rules-only")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(run.call_args.kwargs["model"],
+                         "opencode-go/rules-only")
+
+    def test_a_rules_chain_non_deciding_entry_is_refused(self):
+        code, err, _ = self._main("--model", "opencode-go/rules-glm")
+        self.assertEqual(code, 2)
+        self.assertIn("non_deciding in the dcfs-rules-reviewer chain", err)
 
     def test_an_api_entry_decides_when_its_model_holds_a_deciding_entry(self):
         # api/MODEL is the claude CLI and MODEL on the API, billed to the

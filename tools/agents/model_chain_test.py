@@ -72,6 +72,12 @@ def read_testdata(name):
 
 class RoutingConfigTest(unittest.TestCase):
 
+    def test_the_seed_rules_chain_is_opus(self):
+        chains = model_chain.load_chains(
+            model_chain.config_seed("model_chains.toml"))
+        self.assertEqual(chains.roles["dcfs-rules-reviewer"].models,
+                         ("max/claude-opus-5-5#medium",))
+
     def test_empty_home_show_uses_checked_in_seed(self):
         with tempfile.TemporaryDirectory() as home:
             out, err = io.StringIO(), io.StringIO()
@@ -2181,6 +2187,9 @@ non_deciding = ["opencode-go/flash"]
 
 [dcfs-style-reviewer]
 models = ["opencode-go/kimi", "pb/large#high"]
+
+[dcfs-rules-reviewer]
+models = ["opencode-go/kimi", "pb/large#high"]
 """
 
 
@@ -2237,7 +2246,7 @@ class ReserveMarkTest(unittest.TestCase):
 
     def test_a_deciding_reviewer_still_gets_the_provider(self):
         self.reserve()
-        for role in ("dcfs-reviewer", "dcfs-style-reviewer"):
+        for role in model_chain.DECIDING_ROLES:
             code, out, _ = self.run_tool("pick", role)
             self.assertEqual((code, out.splitlines()[0]),
                              (0, "opencode-go/kimi"), role)
@@ -2285,9 +2294,10 @@ class ReserveMarkTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("--non-deciding-only", err)
 
-    def test_the_deciding_roles_are_the_two_reviewers(self):
-        self.assertEqual(model_chain.DECIDING_ROLES,
-                         ("dcfs-reviewer", "dcfs-style-reviewer"))
+    def test_the_deciding_roles_are_the_three_reviewers(self):
+        self.assertEqual(
+            model_chain.DECIDING_ROLES,
+            ("dcfs-reviewer", "dcfs-style-reviewer", "dcfs-rules-reviewer"))
 
     def test_availability_asks_whether_the_job_is_deciding(self):
         self.reserve()
