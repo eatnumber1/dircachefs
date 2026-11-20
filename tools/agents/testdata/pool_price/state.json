@@ -47,7 +47,7 @@
       "read_at": "2026-10-24T00:00:00Z"
     },
     {
-      "name": "Gemini 4 Argon week",
+      "name": "agy Claude/GPT week",
       "kind": "weekly",
       "meter": "agy",
       "status": "exhausted",

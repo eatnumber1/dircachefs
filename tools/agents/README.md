@@ -1884,7 +1884,7 @@ free or local model draws no pool and is left out. The pool is judged as
 written before foreman recorded one, counts as claude when it has a
 `cost_usd` and as agy when it has none. The pool is judged from the
 run's start too, as a ledger row's is from its dispatch, so an Argon run
-that started before 2026-11-05 draws the Argon week (F1019). A run still
+that started before 2026-11-05 is left out (F1158). A run still
 going has no `tokens.json` and is not seen; a file that is unreadable or of
 another shape is dropped whole with a note on stderr, as is a missing runs
 directory.
@@ -4023,7 +4023,7 @@ CLI is how it is spent.
   read and the pool of each agy model is checked against the same
   `--min-weekly-pct` too: Gemini models draw on the Gemini week, `claude-*`
   and `gpt-*` models on the Claude and GPT week, `*argon*` models on the
-  Gemini 4 Argon week while /usage prints that row and on the Gemini week
+  separate Argon group while /usage prints that row and on the Gemini week
   otherwise, and a spent five-hour window of the pool (Gemini, or
   Claude and GPT) refuses the run too. Either meter can refuse the run. The
   meter is read before a job and one job can then use a window up (the

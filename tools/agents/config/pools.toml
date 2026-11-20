@@ -133,18 +133,6 @@ meter = "agy"
 reading = "agy Claude/GPT five-hour"
 
 [[pool]]
-name = "Gemini 4 Argon week"
-plan = "set in ~/.config/dcfs/pools.toml"
-plan_usd = 0
-kind = "weekly"
-meter = "agy"
-reading = "Gemini 4 Argon week"
-target = 95
-no_reading = """\
-  agy bills Argon in Gemini Models since 2026-11-05 and its /usage lists \
-  no Argon week"""
-
-[[pool]]
 name = "OpenCode free tier"
 plan = "set in ~/.config/dcfs/pools.toml"
 plan_usd = 0

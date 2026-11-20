@@ -29,7 +29,7 @@ NOW = datetime.datetime(2026, 10, 24, tzinfo=UTC)
 DRAWN = {
     "Claude week": {"unit": "pct", "per_merged_step": 10.0},
     "Gemini week": {"unit": "pct", "per_merged_step": 4.0},
-    "Gemini 4 Argon week": {"unit": "pct", "per_merged_step": 5.0},
+    "agy Claude/GPT week": {"unit": "pct", "per_merged_step": 5.0},
 }
 # 200 dollars over a 30-day period is 46.67 dollars a week for 100 points.
 PP_PER_USD = 100 / (200 * 7 / 30)
@@ -101,10 +101,10 @@ class PriceTest(unittest.TestCase):
         self.assertIn("reset", claude["reason"])
 
     def test_an_exhausted_pool_is_priced_as_the_replacement_and_says_so(self):
-        argon = entry(price(), "Gemini 4 Argon week")
-        self.assertEqual(argon["price"], 1.0)
-        self.assertEqual(argon["status"], "exhausted")
-        self.assertEqual(argon["remaining_pct"], 0)
+        agy = entry(price(), "agy Claude/GPT week")
+        self.assertEqual(agy["price"], 1.0)
+        self.assertEqual(agy["status"], "exhausted")
+        self.assertEqual(agy["remaining_pct"], 0)
 
     def test_a_pool_no_merged_step_drew_has_no_demand(self):
         go = entry(price(), "OpenCode Go week")

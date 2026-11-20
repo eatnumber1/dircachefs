@@ -374,9 +374,6 @@ RESET_TIME_RE = re.compile(
     r"(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?\s*(?P<ampm>am|pm)$",
     re.IGNORECASE,
 )
-# agy's own Argon week, which its panel listed until agy billed Argon in
-# Gemini Models (F536, Main 546).
-ARGON_WEEK = "Gemini 4 Argon week"
 POOL_ORDER = [
     "Claude session",
     "Claude week",
@@ -622,8 +619,6 @@ def agy_pool(model_group, limit_name):
             return "agy Claude/GPT week"
         if "Five Hour" in limit_name:
             return "agy Claude/GPT five-hour"
-    elif "Gemini 4 Argon" in model_group and "Weekly" in limit_name:
-        return ARGON_WEEK
     return None
 
 
@@ -1182,11 +1177,11 @@ def read_console_balance(env, runner):
 
 
 # The windows each of these meters reads. A window the meter stopped
-# reporting while it reads others is gone (F966, Main 449: Claude Code's
-# five-hour window, agy's Argon week), so its kept row is dropped.
+# reporting while it reads others is gone (F966: Claude Code's five-hour
+# window), so its kept row is dropped.
 CLAUDE_WINDOWS = ("Claude session", "Claude week")
 AGY_WINDOWS = ("Gemini week", "Gemini five-hour", "agy Claude/GPT week",
-               "agy Claude/GPT five-hour", ARGON_WEEK)
+               "agy Claude/GPT five-hour")
 
 
 def drop_unreported(by_pool, windows, reported):
@@ -1239,7 +1234,8 @@ def quota(env):
     existing = load_json(env.path("quota.json"), [])
     # A row that is not an object is no reading: dropped, not kept.
     by_pool = {r["pool"]: r for r in existing
-               if isinstance(r, dict) and "pool" in r}
+               if isinstance(r, dict) and "pool" in r
+               and r["pool"] in POOL_ORDER}
     kept_week = by_pool.get("Claude week")
     if kept_week is not None and "read_at" not in kept_week:
         # Written before rows said when they were read: the file's time
@@ -1281,11 +1277,7 @@ def quota(env):
 
     if agy_out is not None:
         try:
-            # agy bills Argon in Gemini Models from 2026-11-05 (F536): an
-            # Argon line in a live panel is no window; a saved panel from
-            # before still reads it (parse_agy_usage).
-            rows = [r for r in parse_agy_usage(agy_out)
-                    if r["pool"] != ARGON_WEEK]
+            rows = parse_agy_usage(agy_out)
             drop_unreported(by_pool, AGY_WINDOWS,
                             [r["pool"] for r in rows])
             for r in rows:

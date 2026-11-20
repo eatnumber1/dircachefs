@@ -99,17 +99,6 @@ meter = "agy"
 reading = "agy Claude/GPT five-hour"
 
 [[pool]]
-name = "Gemini 4 Argon week"
-kind = "weekly"
-plan = "Example plan"
-plan_usd = 0
-meter = "agy"
-reading = "Gemini 4 Argon week"
-target = 95
-# no_reading: why no meter reads the pool (dashboard.quota_gaps).
-no_reading = "agy's /usage lists no Argon week"
-
-[[pool]]
 name = "OpenCode free tier"
 kind = "daily"
 plan = "Example plan"

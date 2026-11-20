@@ -109,9 +109,8 @@ class DrawsTest(unittest.TestCase):
                          ["knuth", None])
 
     def test_an_argon_run_draws_the_pool_of_its_start(self):
-        # agy billed Argon in its own week until F536 (2026-11-05), then in
-        # Gemini Models (Main 546); a run is dated by its start, as a
-        # ledger row by its dispatch.
+        # F536 dates Gemini billing; older runs have no current pool
+        # (F1158). A run is dated by its start, as a ledger row by dispatch.
         run(self.root, "before", [session("gemini-4-argon-high", 300)],
             99, 100)
         run(self.root, "after", [session("gemini-4-argon-high", 200)], 1, 2)

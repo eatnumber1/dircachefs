@@ -672,8 +672,7 @@ class EdgesTest(unittest.TestCase):
                              model)
 
     def test_an_argon_job_draws_the_pool_of_its_day(self):
-        # agy billed Argon in its own week until F536 (2026-11-05), then in
-        # Gemini Models (Main 546).
+        # F536 dates the Gemini billing; the older pool is retired (F1158).
         self.assertEqual(cost_data.pool_label("agy", "gemini-4-argon-high"),
                          quota_share.GEMINI_WEEK)
         for dispatched, pool in (("2026-10-18T10:00:00Z",
@@ -721,11 +720,11 @@ UTC = datetime.timezone.utc
 PLAN_NOW = datetime.datetime(2026, 10, 24, tzinfo=UTC)
 PLAN_DATA = os.path.join(os.path.dirname(TESTDATA), "pool_price")
 # The pool_price fixture: 5 steps queued, one merged a day, and each Claude
-# step drawing 10 points of its week, each Gemini step 4 and each Argon 5.
+# step drawing 10 points of its week, each Gemini step 4 and agy Claude 5.
 PLAN_DRAWN = {
     "Claude week": {"unit": "pct", "per_merged_step": 10.0},
     "Gemini week": {"unit": "pct", "per_merged_step": 4.0},
-    "Gemini 4 Argon week": {"unit": "pct", "per_merged_step": 5.0},
+    "agy Claude/GPT week": {"unit": "pct", "per_merged_step": 5.0},
 }
 # The Claude week (window 10-20 to 10-27, 40% used now) has meter readings
 # of 20% on 10-21 and 30% on 10-22 at noon; the 90% is the week before.
@@ -834,8 +833,8 @@ class PlanPoolTest(unittest.TestCase):
         gemini = plan_pool(plan_of(), "Gemini week")
         self.assertEqual(gemini["spent"], [
             {"when": "2026-10-24T00:00:00Z", "used_pct": 30}])
-        argon = plan_pool(plan_of(), "Gemini 4 Argon week")
-        self.assertEqual(argon["spent"], [
+        agy = plan_pool(plan_of(), "agy Claude/GPT week")
+        self.assertEqual(agy["spent"], [
             {"when": "2026-10-21T00:00:00Z", "used_pct": 0.0},
             {"when": "2026-10-24T00:00:00Z", "used_pct": 100}])
 
@@ -910,11 +909,11 @@ class PlanPoolTest(unittest.TestCase):
                 self.assertEqual(pool["curve"][-1]["price"], 0.0)
 
     def test_an_exhausted_pool_is_priced_full_until_the_reset(self):
-        argon = plan_pool(plan_of(), "Gemini 4 Argon week")
-        self.assertEqual(argon["status"], "exhausted")
-        self.assertIsNone(argon["forecast_pct"])
-        self.assertEqual(argon["price"], 1.0)
-        self.assertEqual([p["price"] for p in argon["curve"]],
+        agy = plan_pool(plan_of(), "agy Claude/GPT week")
+        self.assertEqual(agy["status"], "exhausted")
+        self.assertIsNone(agy["forecast_pct"])
+        self.assertEqual(agy["price"], 1.0)
+        self.assertEqual([p["price"] for p in agy["curve"]],
                          [1.0] * cost_data.CURVE_SAMPLES + [0.0])
 
     def test_a_pool_without_cost_data_has_no_price_and_says_why(self):
@@ -951,7 +950,7 @@ class PlanPoolTest(unittest.TestCase):
     def test_only_the_pools_that_are_spent_a_week_at_a_time_are_planned(self):
         names = [p["pool"] for p in plan_of()["pools"]]
         self.assertEqual(names, [
-            "Claude week", "Gemini week", "Gemini 4 Argon week",
+            "Claude week", "Gemini week", "agy Claude/GPT week",
             "OpenCode Go week", "OpenCode Go"])
 
     def test_the_demand_it_forecasts_from_is_named(self):

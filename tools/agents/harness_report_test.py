@@ -359,7 +359,9 @@ class QuotaShareReportTest(unittest.TestCase):
                               ("2026-10-23T09:00:00Z", 0))]))
         self.write(os.path.join(self.dash, "pools_history.json"), json.dumps([
             {"pool": "OpenCode Go week", "when": "2026-10-21T00:00:00Z",
-             "used_pct": 8, "resets": self.GO_RESETS}]))
+             "used_pct": 8, "resets": self.GO_RESETS},
+            {"pool": "Gemini 4 Argon week", "when": "2026-10-21T00:00:00Z",
+             "used_pct": 10, "resets": self.ARGON_RESETS}]))
         self.write(os.path.join(self.dash, "quota.json"), json.dumps([
             {"pool": "Claude week", "used_pct": 7,
              "resets": self.CLAUDE_RESETS},
@@ -450,7 +452,7 @@ class QuotaShareReportTest(unittest.TestCase):
     def test_without_readings_every_figure_is_unmeasured_not_zero(self):
         self.ledger()
         section = self.report()
-        self.assertIn("| 25.1 | unmeasured | unmeasured | unmeasured | - "
+        self.assertIn("| 25.1 | unmeasured | unmeasured | - "
                       "| unmeasured |", section)
         self.assertNotIn("0.0", section)
         self.assertIn("no reading", section)
@@ -464,7 +466,7 @@ class QuotaShareReportTest(unittest.TestCase):
         self.readings()
         section = self.report()
         # 4,000,000,000 tokens moved the meter to 40%: 0.01% per million.
-        self.assertIn("| 25.1 | 0.01 | - | - | - | - |", section)
+        self.assertIn("| 25.1 | 0.01 | - | - | - |", section)
         self.assertIn("| Claude week | 2026-10-23T08:00:00Z | 40 | 4000000000 "
                       "| 0.01 | 1 | 0 | 0.01 |", section)
 
@@ -485,7 +487,7 @@ class QuotaShareReportTest(unittest.TestCase):
             subprocess.run(["git", "-C", self.root, *args], check=True,
                            capture_output=True)
         section = self.report()
-        self.assertIn("| 25.1 | 12.0 | - | - | - | - |", section)
+        self.assertIn("| 25.1 | 12.0 | - | - | - |", section)
         self.assertNotIn("| 25.2 |", section)
 
     def test_an_unreadable_source_is_said_not_hidden(self):
@@ -496,7 +498,7 @@ class QuotaShareReportTest(unittest.TestCase):
         self.assertIn("meter readings", section)
         self.assertIn("could not be read", section)
         # The pools with other sources still convert.
-        self.assertIn("| 25.2 | unmeasured | unmeasured | - | - | 8.0 |",
+        self.assertIn("| 25.2 | unmeasured | unmeasured | - | 8.0 |",
                       section)
 
     def test_what_go_cannot_measure_is_said(self):

@@ -19,13 +19,9 @@ CLAUDE_WEEK = "Claude week"
 GEMINI_WEEK = "Gemini week"
 AGY_CLAUDE_WEEK = "agy Claude/GPT week"
 GO_WEEK = "OpenCode Go week"
-# In the order of dashboard_lanes.POOL_ORDER, Go last, with the Argon week,
-# which POOL_ORDER no longer lists, right after the Gemini week (the harness
-# report's column order). The Argon week keeps the agy Argon rows dispatched
-# before ARGON_IN_GEMINI_SINCE. Each is a pool of the usage meters with its
-# own weekly figure, so each is converted on its own.
-POOLS = (CLAUDE_WEEK, GEMINI_WEEK, lanes.ARGON_WEEK, AGY_CLAUDE_WEEK,
-         GO_WEEK)
+# In dashboard_lanes.POOL_ORDER order, Go last. Each weekly meter is
+# converted on its own; retired meters have no report column (F1158).
+POOLS = (CLAUDE_WEEK, GEMINI_WEEK, AGY_CLAUDE_WEEK, GO_WEEK)
 
 # The OpenCode providers billed per token, which draw no weekly pool: the
 # Anthropic credit (tools/agents/testdata/pools.example.toml) and russ's
@@ -40,8 +36,7 @@ PAID_PREFIX = "paid:"
 
 # The day agy's /usage was first read without its Gemini 4 Argon group, Argon
 # drawing Gemini Models (F536, filed 2026-11-05; Main 546): an Argon row
-# dispatched before it drew the Argon week, one on or after it the Gemini
-# week.
+# dispatched before it cannot be charged to Gemini (F1158).
 ARGON_IN_GEMINI_SINCE = "2026-11-05"
 
 CLAUDE_PLAN_MODEL = re.compile(r"claude-|haiku|sonnet|opus")
@@ -53,9 +48,9 @@ def pool_of(row):
     """The pool whose weekly meter a ledger row's tokens came out of, or None.
 
     An `agy` row draws one of agy's pools by its model: the Gemini models,
-    the Claude and GPT group, or Argon, which drew its own week until
-    ARGON_IN_GEMINI_SINCE and the Gemini week since (by the row's
-    `dispatched` day; a row with none draws the Gemini week). Any other
+    the Claude and GPT group. Argon before ARGON_IN_GEMINI_SINCE has no
+    current pool; since then it draws Gemini (by the row's `dispatched`
+    day; a row with none draws the Gemini week). Any other
     model named with a provider prefix ran through OpenCode: `opencode-go/`
     is the Go plan, and the rest (the paid credit, a free tier or a local
     server) has no weekly pool. A bare Claude model ran on the Claude plan.
@@ -64,7 +59,7 @@ def pool_of(row):
     if row["agent"] == "agy":
         day = (row.get("dispatched") or "")[:10]
         if "argon" in model and day and day < ARGON_IN_GEMINI_SINCE:
-            return lanes.ARGON_WEEK
+            return None
         if model.startswith("gemini"):
             return GEMINI_WEEK
         if AGY_CLAUDE_MODEL.match(model):
