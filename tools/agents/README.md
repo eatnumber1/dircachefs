@@ -1388,7 +1388,7 @@ python3 -I tools/agents/admission.py check (--pool NAME | --model MODEL) --prior
     [--pools FILE] [--history FILE] [--now WHEN] [--availability FILE] \
     [--deciding] [--api-ledger FILE] [--coordinator NAME [--classes FILE]] \
     [--cost-bound-points P] [--reservations FILE] \
-    [--reservation-id ID] [--reservation-owner OWNER] \
+    [--reservation-id ID] [--reservation-owner OWNER] [--join-set] \
     [--job-kind KIND] [--cost-measurements FILE] \
     [--work-priority N] [--work-expiry WHEN] [--service-seconds S] \
     [--work-claims JSON] [--queued-from-sessions DIR] \
@@ -1397,6 +1397,12 @@ python3 -I tools/agents/admission.py check (--pool NAME | --model MODEL) --prior
 python3 -I tools/agents/admission.py reservation-report [--reservations FILE] [--now WHEN]
 python3 -I tools/agents/admission.py reservation-complete --reservation-id ID \
     [--reservations FILE] [--now WHEN]
+python3 -I tools/agents/admission.py decide \
+    [--event reading|run-end|cancel|start-failed|reset-token|request] \
+    [--reservation-id ID] [--running-from-proc ROOT] \
+    [--reservations FILE] [--now WHEN]
+python3 -I tools/agents/admission.py waiting [--reservations FILE] [--now WHEN]
+python3 -I tools/agents/admission.py cancel ID [--reservations FILE] [--now WHEN]
 python3 -I tools/agents/admission.py measure [--sessions DIR] \
     [--main-transcripts DIR] [--runs DIR] [--pools FILE] [--history FILE] \
     [--out FILE] [--coverage-measurements FILE] [--now WHEN]
@@ -1418,6 +1424,61 @@ a deferred launch (below) for the first, exit 2 for the rest and under
 `--no-defer`. A pools file named by `--pools` or `$DCFS_POOLS` must exist: a
 missing one is no answer, not "no pools". Only the default file may be
 missing; the seed pools then stand.
+
+### Opt-in waiting set
+
+`check --join-set` joins the request and decides the entire waiting set in
+one reservation-ledger transaction. It prints the usual `admitted:` and
+`reservation:` lines and exits 0 if this request is reserved; otherwise it
+exits 1 with `admission: waiting as entry ID: REASON` on stderr. Checks
+without the flag keep the existing behavior. No launcher, drainer or
+dashboard uses the set yet; none of these commands starts a reserved job.
+
+`decide` reserves every entry that fits, printing `reserved: ID` per entry
+on stdout and its event kind on stderr. A failed start is released with
+`decide --event start-failed --reservation-id ID`: its slot and charge go before
+the walk (`formal/admission_waiting_set.tla:Fail`).
+`waiting` reads the ledger without a lock or write, printing entries in
+walk order with refusal reasons, blocking ids, or `fits now` for work a
+decision would reserve. `cancel ID` removes waiting work under the lock,
+exiting 1 when it is absent; a caller can then ask `decide --event cancel`.
+All use the same `--reservations` file as `check`. `--now` is a replay time,
+not a timestamp retained in a waiting request.
+
+The optional ledger keys are `waiting` (entry id to entry) and `arrivals`
+(the nonnegative integer last arrival assigned). Old ledgers read as an
+empty set with counter zero. Each entry has `owner` (the coordinator name,
+else reservation owner), `kind` (`turn` with `--turn`, else `launch`),
+immutable `arrival`, `created_at`, `pools`, and `argv` (check arguments
+with `--now` and `--join-set` removed and `--reservation-id ID` present).
+Rejoining an id updates its work but keeps its arrival and creation time.
+Reserving it removes it in that same transaction. Set reservations also
+retain `slot_pools` and `kind`, so pending work holds a slot even on a
+zero-window pool; completion frees its slot, independently of meter
+coverage.
+
+New set reservations record `holder` with the launcher's pid (the parent
+of `check` or `decide`) and `start_time`, field 22 of `/proc/PID/stat`.
+Every `decide` and `check --join-set` releases uncompleted reservations
+whose recorded holder is missing or has a different start time, before
+the walk in the same transaction (`formal/admission_waiting_set.tla:Fail`).
+There is no start timeout: a live holder keeps its slot. Old reservations
+without a holder keep their existing behavior. `--running-from-proc ROOT`
+selects the process tree for holder checks as well as running-job counts;
+otherwise holders are checked in `/proc`. A running foreman's
+`--reservation-id ID` identifies its ledger copy, so the slot is counted
+once (`formal/admission_waiting_set.tla:Slot`).
+
+The walk is `admission.decide`, implementing
+`formal/admission_waiting_set.tla:WalkStep`: live inherited rank, then
+arrival, with no kind tier. Each reservation counts against later work.
+A hard hold blocks its pools; a pace-only hold blocks ordinary work but
+not the existing deciding-review or outage exemptions. Hopeless work
+(this window's reading plus bound above the reset ceiling, with no other
+holds) blocks nothing and keeps its place for the next window
+(`formal/admission_waiting_set.tla:PassedServedAtReset`). The current pace
+line alone never makes work hopeless
+(`formal/admission_waiting_set.tla:PacedNeverHopeless`).
 
 ### Shared window reservation accounting
 
@@ -1482,7 +1543,8 @@ completed Claude-week charges refused every Claude turn for six hours on
 2026-11-15). Only `check`, which reads the measurements, releases; the
 expiry passes before it and in `reservation-report` release nothing. Each
 pool charge expires independently. `window_seconds = 0` declares instantaneous
-opportunities and retains no reservation; it has no ceiling, so admission
+opportunities and retains no point charge (an opt-in set reservation still
+holds its slot); it has no ceiling, so admission
 needs no reading for it and only concurrency and marks bind. A pool metered
 only by availability marks that sets no window length (a free or local pool,
 such as Yubaba) has `window_seconds = 0` (Main 485, F979). A meter whose

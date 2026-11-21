@@ -6,7 +6,7 @@ alone never settles a charge. A completed reservation releases a pool's
 charge at a same-window reading covering its cited lag bound, or the
 assumed UNMEASURED_LAG_SECONDS where no valid coverage entry names the
 pool (F983); an uncompleted one's charge expires at its own reset. A
-zero-length window holds nothing.
+zero-length window holds no points; waiting-set reservations still hold slots.
 The caller holds one transaction across reading, deciding and reserving all
 of a model's pools. Reported holds do not sleep, retry or prolong a turn.
 """
@@ -137,6 +137,34 @@ UNMEASURED_COVERAGE = {
 # before pricing would otherwise release at the hour a charge whose pool's
 # measured lag is longer).
 NOT_READ = object()
+
+
+def process_start_time(pid, proc_root="/proc"):
+    """Identify a holder without mistaking a reused pid for the same start.
+
+    Linux Documentation/filesystems/proc.rst, Table 1-4, and
+    fs/proc/array.c:do_task_stat (Linux v7.3-rc7) put start_time in field 22.
+    Count after the final ')' because comm can contain spaces and ')'.
+    Only a missing process is evidence of death; other read errors and
+    malformed stat data give no answer rather than releasing a live hold.
+    """
+    try:
+        with open(os.path.join(proc_root, str(pid), "stat"), "rb") as stream:
+            line = stream.read().decode("utf-8", "replace")
+    except (FileNotFoundError, ProcessLookupError):
+        return None
+    end = line.rfind(")")
+    fields = line[end + 1:].split() if end >= 0 else []
+    if len(fields) < 20 or not fields[19].isdigit():
+        raise ValueError("invalid holder process stat")
+    return fields[19]
+
+
+def process_holder(pid, proc_root="/proc"):
+    started = process_start_time(pid, proc_root)
+    if started is None:
+        raise ValueError("reservation holder is gone")
+    return {"pid": pid, "start_time": started}
 
 
 def release_evidence(body, pool, now):
@@ -270,6 +298,17 @@ class Ledger:
                 or not isinstance(body.get("breaches"), dict)):
             raise ValueError("invalid reservation ledger")
         self.body = body
+        arrivals = body.get("arrivals", 0)
+        waiting = body.get("waiting", {})
+        if (type(arrivals) is not int or arrivals < 0
+                or not isinstance(waiting, dict)):
+            raise ValueError("invalid waiting set")
+        seen = set()
+        for key, entry in waiting.items():
+            _waiting_entry(key, entry, arrivals)
+            if entry["arrival"] in seen or key in body["reservations"]:
+                raise ValueError("duplicate waiting arrival or reservation")
+            seen.add(entry["arrival"])
         if not isinstance(body.get("meters", {}), dict):
             raise ValueError("invalid reservation meters")
         for key, entry in body["reservations"].items():
@@ -282,6 +321,22 @@ class Ledger:
                 raise ValueError("invalid reservation entry")
             if not isinstance(entry.get("cost_sources", {}), dict):
                 raise ValueError("invalid reservation cost sources")
+            if (not isinstance(entry.get("slot_pools", []), list)
+                    or not all(isinstance(pool, str) and pool
+                               for pool in entry.get("slot_pools", []))):
+                raise ValueError("invalid reserved slots")
+            if "holder" in entry:
+                holder = entry["holder"]
+                if (not isinstance(holder, dict)
+                        or type(holder.get("pid")) is not int
+                        or holder["pid"] <= 0
+                        or not isinstance(holder.get("start_time"), str)
+                        or not holder["start_time"].isdigit()):
+                    raise ValueError("invalid reservation holder")
+            if "slot_pools" in entry and "holder" not in entry:
+                raise ValueError("set reservation has no holder")
+            if "kind" in entry and entry["kind"] not in ("launch", "turn"):
+                raise ValueError("invalid reservation kind")
             instant(entry["created_at"])
             if ("completed_at" in entry
                     and instant(entry["completed_at"]) < instant(
@@ -321,14 +376,59 @@ class Ledger:
         self.body.setdefault("meters", {})[pool] = {
             key: reading[key] for key in ("used_pct", "when", "resets")}
 
+    def waiting(self):
+        """The waiting entries; old ledgers need no schema rewrite to read."""
+        return self.body.get("waiting", {})
+
+    def join(self, key, owner, kind, pools, argv, now):
+        """Join or update work, retaining its first arrival and creation time.
+
+        formal/admission_waiting_set.tla:Request and Message keep a busy
+        coordinator from losing its place when its waiting work changes.
+        """
+        if key in self.body["reservations"]:
+            raise ValueError("waiting id already reserved")
+        previous = self.waiting().get(key)
+        arrival = (previous["arrival"] if previous else
+                   self.body.get("arrivals", 0) + 1)
+        entry = {"owner": owner, "kind": kind, "pools": list(pools),
+                 "argv": list(argv), "arrival": arrival,
+                 "created_at": (previous["created_at"] if previous else
+                                now.isoformat())}
+        _waiting_entry(key, entry, max(arrival, self.body.get("arrivals", 0)))
+        self.body["arrivals"] = max(arrival, self.body.get("arrivals", 0))
+        self.body.setdefault("waiting", {})[key] = entry
+
+    def remove(self, key):
+        """Cancel waiting work without reusing its arrival number."""
+        return self.body.get("waiting", {}).pop(key, None) is not None
+
     def complete(self, key, now):
         entry = self.body["reservations"].get(key)
         if entry is not None:
-            # Duplicate completion cannot backdate a release. A missing or
-            # crashed completion path remains held to its own reset.
+            # Duplicate completion cannot backdate a release. A recorded
+            # holder's death is handled separately, by Fail on an event.
             ended = max(now, instant(entry["created_at"]), instant(
                 entry.get("completed_at", entry["created_at"])))
             entry["completed_at"] = ended.isoformat()
+
+    def fail(self, key):
+        """formal/admission_waiting_set.tla:Fail releases a failed start.
+
+        Completed work instead keeps its charge until meter coverage.
+        """
+        entry = self.body["reservations"].get(key)
+        if entry is not None and not entry.get("completed_at"):
+            del self.body["reservations"][key]
+
+    def release_dead(self, proc_root="/proc"):
+        """Apply Fail on an event, never because a hold has aged."""
+        for key, entry in list(self.body["reservations"].items()):
+            holder = entry.get("holder")
+            if (holder is not None and not entry.get("completed_at")
+                    and process_start_time(holder["pid"], proc_root)
+                    != holder["start_time"]):
+                self.fail(key)
 
     def reconcile(self, now, measurements=NOT_READ):
         """Expire charges, or, given the measurements (None: no file),
@@ -376,7 +476,8 @@ class Ledger:
                         "age_seconds": max(0.0, (now - instant(
                             entry["created_at"])).total_seconds()),
                     }
-            if not entry["charges"]:
+            if not entry["charges"] and (
+                    not entry.get("slot_pools") or entry.get("completed_at")):
                 del self.body["reservations"][key]
         for event_key, event in list(self.body["breaches"].items()):
             if event["reservation"] in held:
@@ -461,19 +562,30 @@ class Ledger:
             event.update(owner=owner, chain=uncertain["chain"],
                          reason=uncertain["reason"], when=now.isoformat())
 
-    def reserve(self, key, owner, provider, charges, now, cost_sources=None):
+    def reserve(self, key, owner, provider, charges, now, cost_sources=None,
+                slot_pools=None):
         self.check_identity(key, owner, provider, charges)
-        # No reservation is held for a zero-length/already-ended window.
+        # No point charge is held for a zero-length/already-ended window.
         live = {pool: charge for pool, charge in charges.items()
                 if instant(charge["window_end"]) > now and charge["points"] > 0}
-        if live and key not in self.body["reservations"]:
+        waiting = self.waiting().get(key)
+        if (live or waiting) and key not in self.body["reservations"]:
             self.body["reservations"][key] = {
                 "owner": owner, "provider": provider,
                 "created_at": now.isoformat(), "charges": live,
             }
             if cost_sources:
                 self.body["reservations"][key]["cost_sources"] = cost_sources
+            if waiting:
+                # formal/admission_waiting_set.tla:Slot includes reserved
+                # work, even when its pool has no meter (FreeSlot).
+                self.body["reservations"][key]["slot_pools"] = (
+                    waiting["pools"] if slot_pools is None else slot_pools)
+                self.body["reservations"][key]["kind"] = waiting["kind"]
+                self.body["reservations"][key]["holder"] = process_holder(
+                    os.getppid())
         self.reconcile(now)
+        self.remove(key)
 
     def report(self, now):
         events = []
@@ -486,6 +598,34 @@ class Ledger:
                 "accounted_points": {
                     pool: reading["used_pct"] + self.reserved(pool)
                     for pool, reading in self.body.get("meters", {}).items()}}
+
+
+def _waiting_entry(key, entry, arrivals):
+    """Refuse corrupt waiting work rather than silently skipping its place."""
+    if (not isinstance(key, str) or not key or not isinstance(entry, dict)
+            or not isinstance(entry.get("owner"), str) or not entry["owner"]
+            or entry.get("kind") not in ("launch", "turn")
+            or type(entry.get("arrival")) is not int
+            or not 0 < entry["arrival"] <= arrivals
+            or not isinstance(entry.get("pools"), list)
+            or not all(isinstance(pool, str) and pool
+                       for pool in entry["pools"])
+            or not isinstance(entry.get("argv"), list)
+            or not entry["argv"]
+            or not all(isinstance(arg, str) for arg in entry["argv"])):
+        raise ValueError("invalid waiting entry")
+    instant(entry.get("created_at"))
+    argv = entry["argv"]
+    ids = []
+    for index, arg in enumerate(argv):
+        name, equals, value = arg.partition("=")
+        if name in ("--now", "--join-set"):
+            raise ValueError("waiting check retains time or join flag")
+        if name == "--reservation-id":
+            ids.append(value if equals else (
+                argv[index + 1] if index + 1 < len(argv) else None))
+    if argv[0] != "check" or ids != [key]:
+        raise ValueError("waiting check has no matching reservation id")
 
 
 def write(path, body):
