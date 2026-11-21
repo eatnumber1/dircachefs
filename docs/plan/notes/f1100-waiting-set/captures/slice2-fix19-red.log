@@ -1,0 +1,400 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=short --test_output=errors --ui_event_filters=+info --keep_going //tools/agents:all //tools:all
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: f0179beea, tree c57eb30097c6
+exit: 3
+date: 2026-11-21T13:58:55Z
+---
+INFO: Invocation ID: a76aba5c-0115-4d5f-8a54-6b67228a0cbd
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 440 targets (0 packages loaded, 0 targets configured)
+Analyzing: 440 targets (0 packages loaded, 0 targets configured)
+
+Analyzing: 440 targets (0 packages loaded, 393 targets configured, 82 aspect applications)
+[788 / 800] checking cached actions
+INFO: Analyzed 440 targets (0 packages loaded, 468 targets configured, 188 aspect applications).
+[2,615 / 2,678] 6 / 160 tests; Testing //tools/agents:bash_guard_test; 0s linux-sandbox ... (3 actions, 2 running)
+[3,231 / 3,318] 18 / 160 tests; Testing //tools/agents:bash_guard_test; 1s linux-sandbox ... (2 actions running)
+[4,451 / 4,539] 26 / 160 tests; Testing //tools:format_test; 2s linux-sandbox ... (3 actions, 2 running)
+[4,768 / 4,878] 35 / 160 tests; Testing //tools:format_test; 3s linux-sandbox ... (4 actions, 2 running)
+[4,768 / 4,878] 35 / 160 tests; Testing //tools:format_test; 7s linux-sandbox ... (4 actions, 3 running)
+[4,773 / 4,878] 40 / 160 tests; Testing //tools/agents:premerge_test; 7s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[4,774 / 4,878] 41 / 160 tests; Testing //tools/agents:premerge_test; 9s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[4,774 / 4,878] 41 / 160 tests; Testing //tools/agents:premerge_test; 19s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[4,774 / 4,878] 41 / 160 tests; Testing //tools/agents:premerge_test; 30s disk-cache, linux-sandbox ... (4 actions, 3 running)
+[4,780 / 4,878] 47 / 160 tests; Testing //tools:repo_shape_self_check_test; 24s linux-sandbox ... (4 actions, 2 running)
+[4,780 / 4,878] 47 / 160 tests; Testing //tools:repo_shape_self_check_test; 28s linux-sandbox ... (4 actions, 3 running)
+[5,024 / 5,120] 67 / 160 tests; Testing //tools:repo_shape_self_check_test; 29s linux-sandbox ... (4 actions, 2 running)
+[5,028 / 5,120] 71 / 160 tests; Testing //tools:repo_shape_self_check_test; 30s linux-sandbox ... (4 actions, 2 running)
+[5,031 / 5,120] 74 / 160 tests; Testing //tools/agents:harness_report_test; 1s disk-cache, linux-sandbox ... (4 actions, 3 running)
+[5,035 / 5,120] 78 / 160 tests; Testing //tools/agents:screen_driver_test; 1s disk-cache, linux-sandbox ... (4 actions, 3 running)
+[5,037 / 5,120] 80 / 160 tests; Testing //tools/agents:screen_driver_test; 2s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[5,039 / 5,120] 82 / 160 tests; Testing //tools/agents:screen_driver_test; 3s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[5,039 / 5,120] 82 / 160 tests; Testing //tools/agents:screen_driver_test; 12s disk-cache, linux-sandbox ... (4 actions, 3 running)
+FAIL: //tools/agents:admission_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log)
+INFO: From Testing //tools/agents:admission_test:
+==================== Test output for //tools/agents:admission_test:
+..........................................EFFFFEEE.................................................................................................................................................................usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --join
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --no 2026-11-04T12:00:00+00:00
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --no x
+.......usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --parent F158
+.......................................usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+.......
+======================================================================
+ERROR: test_a_now_naming_no_timezone_is_no_answer_and_refuses (__main__.CommandTest.test_a_now_naming_no_timezone_is_no_answer_and_refuses) (command='check')
+Every command refuses a --now without a timezone.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2712, in test_a_now_naming_no_timezone_is_no_answer_and_refuses
+    code = admission.main(
+           ^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission.py", line 1983, in main
+    return _check(args, stdout, stderr)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission.py", line 2274, in _check
+    now = _now(args)
+          ^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission.py", line 1987, in _now
+    return (parse_time(args.now) if args.now
+            ^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission.py", line 165, in parse_time
+    return admission_reservations.instant(text).astimezone(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_reservations.py", line 39, in instant
+    raise ValueError("reservation time has no timezone")
+ValueError: reservation time has no timezone
+
+======================================================================
+ERROR: test_a_now_naming_no_timezone_is_no_answer_and_refuses (__main__.CommandTest.test_a_now_naming_no_timezone_is_no_answer_and_refuses) (command='reservation-complete')
+Every command refuses a --now without a timezone.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2712, in test_a_now_naming_no_timezone_is_no_answer_and_refuses
+    code = admission.main(
+           ^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission.py", line 1977, in main
+    return _complete(args, stderr)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission.py", line 2125, in _complete
+    now = _now(args)
+          ^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission.py", line 1987, in _now
+    return (parse_time(args.now) if args.now
+            ^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission.py", line 165, in parse_time
+    return admission_reservations.instant(text).astimezone(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_reservations.py", line 39, in instant
+    raise ValueError("reservation time has no timezone")
+ValueError: reservation time has no timezone
+
+======================================================================
+ERROR: test_a_now_naming_no_timezone_is_no_answer_and_refuses (__main__.CommandTest.test_a_now_naming_no_timezone_is_no_answer_and_refuses) (command='reservation-report')
+Every command refuses a --now without a timezone.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2712, in test_a_now_naming_no_timezone_is_no_answer_and_refuses
+    code = admission.main(
+           ^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission.py", line 1980, in main
+    expand(args.reservations), _now(args), stdout, stderr)
+                               ^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission.py", line 1987, in _now
+    return (parse_time(args.now) if args.now
+            ^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission.py", line 165, in parse_time
+    return admission_reservations.instant(text).astimezone(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_reservations.py", line 39, in instant
+    raise ValueError("reservation time has no timezone")
+ValueError: reservation time has no timezone
+
+======================================================================
+ERROR: test_a_now_naming_no_timezone_is_no_answer_and_refuses (__main__.CommandTest.test_a_now_naming_no_timezone_is_no_answer_and_refuses) (command='measure')
+Every command refuses a --now without a timezone.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2712, in test_a_now_naming_no_timezone_is_no_answer_and_refuses
+    code = admission.main(
+           ^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission.py", line 1982, in main
+    return _measure(args, stderr)
+           ^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission.py", line 2138, in _measure
+    now = _now(args)
+          ^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission.py", line 1987, in _now
+    return (parse_time(args.now) if args.now
+            ^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission.py", line 165, in parse_time
+    return admission_reservations.instant(text).astimezone(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_reservations.py", line 39, in instant
+    raise ValueError("reservation time has no timezone")
+ValueError: reservation time has no timezone
+
+======================================================================
+FAIL: test_a_now_naming_no_timezone_is_no_answer_and_refuses (__main__.CommandTest.test_a_now_naming_no_timezone_is_no_answer_and_refuses) (command='check --join-set')
+Every command refuses a --now without a timezone.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2717, in test_a_now_naming_no_timezone_is_no_answer_and_refuses
+    self.assertIn("--now", err.getvalue())
+AssertionError: '--now' not found in 'admission: waiting set gave no answer (ValueError: reservation time has no timezone)\n'
+
+======================================================================
+FAIL: test_a_now_naming_no_timezone_is_no_answer_and_refuses (__main__.CommandTest.test_a_now_naming_no_timezone_is_no_answer_and_refuses) (command='decide')
+Every command refuses a --now without a timezone.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2717, in test_a_now_naming_no_timezone_is_no_answer_and_refuses
+    self.assertIn("--now", err.getvalue())
+AssertionError: '--now' not found in 'admission: waiting set gave no answer (ValueError: reservation time has no timezone)\n'
+
+======================================================================
+FAIL: test_a_now_naming_no_timezone_is_no_answer_and_refuses (__main__.CommandTest.test_a_now_naming_no_timezone_is_no_answer_and_refuses) (command='waiting')
+Every command refuses a --now without a timezone.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2717, in test_a_now_naming_no_timezone_is_no_answer_and_refuses
+    self.assertIn("--now", err.getvalue())
+AssertionError: '--now' not found in 'admission: waiting set gave no answer (ValueError: reservation time has no timezone)\n'
+
+======================================================================
+FAIL: test_a_now_naming_no_timezone_is_no_answer_and_refuses (__main__.CommandTest.test_a_now_naming_no_timezone_is_no_answer_and_refuses) (command='cancel')
+Every command refuses a --now without a timezone.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/2119/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2715, in test_a_now_naming_no_timezone_is_no_answer_and_refuses
+    self.assertEqual((code, out.getvalue()),
+AssertionError: Tuples differ: (1, '') != (3, '')
+
+First differing element 0:
+1
+3
+
+- (1, '')
+?  ^
+
++ (3, '')
+?  ^
+
+
+----------------------------------------------------------------------
+Ran 257 tests in 8.470s
+
+FAILED (failures=4, errors=4)
+================================================================================
+[5,056 / 5,120] 99 / 160 tests, 1 failed; Testing //tools/agents:foreman_test; 1s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[5,057 / 5,120] 100 / 160 tests, 1 failed; Testing //tools/agents:foreman_test; 2s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[5,058 / 5,120] 101 / 160 tests, 1 failed; Testing //tools/agents:foreman_test; 3s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[5,058 / 5,120] 101 / 160 tests, 1 failed; Testing //tools/agents:foreman_test; 6s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[5,061 / 5,120] 104 / 160 tests, 1 failed; Testing //tools/agents:foreman_test; 7s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[5,061 / 5,120] 104 / 160 tests, 1 failed; Testing //tools/agents:foreman_test; 8s disk-cache, linux-sandbox ... (4 actions, 3 running)
+[5,064 / 5,120] 107 / 160 tests, 1 failed; Testing //tools/agents:foreman_test; 10s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[5,064 / 5,120] 107 / 160 tests, 1 failed; Testing //tools/agents:foreman_test; 19s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[5,064 / 5,120] 107 / 160 tests, 1 failed; Testing //tools/agents:foreman_test; 38s disk-cache, linux-sandbox ... (4 actions, 3 running)
+[5,074 / 5,120] 117 / 160 tests, 1 failed; Testing //tools/agents:foreman_test; 40s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[5,074 / 5,120] 117 / 160 tests, 1 failed; Testing //tools/agents:foreman_test; 43s disk-cache, linux-sandbox ... (4 actions, 3 running)
+[5,076 / 5,120] 119 / 160 tests, 1 failed; Testing //tools/agents:foreman_test; 45s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[5,076 / 5,120] 119 / 160 tests, 1 failed; Testing //tools/agents:foreman_test; 55s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[5,076 / 5,120] 119 / 160 tests, 1 failed; Testing //tools/agents:foreman_test; 84s disk-cache, linux-sandbox ... (4 actions, 3 running)
+[5,077 / 5,120] 120 / 160 tests, 1 failed; Testing //tools/agents:foreman_test; 86s disk-cache, linux-sandbox ... (4 actions, 3 running)
+[5,091 / 5,120] 131 / 160 tests, 1 failed; Testing //tools/agents:foreman_test; 87s disk-cache, linux-sandbox ... (4 actions, 3 running)
+[5,117 / 5,120] 157 / 160 tests, 1 failed; Testing //tools/agents:foreman_test; 88s disk-cache, linux-sandbox ... (3 actions, 2 running)
+[5,117 / 5,120] 157 / 160 tests, 1 failed; Testing //tools/agents:foreman_test; 91s disk-cache, linux-sandbox ... (3 actions running)
+[5,118 / 5,120] 158 / 160 tests, 1 failed; Testing //tools/agents:foreman_test; 93s disk-cache, linux-sandbox ... (2 actions running)
+[5,119 / 5,120] 159 / 160 tests, 1 failed; Testing //tools/agents:foreman_test; 95s disk-cache, linux-sandbox
+[5,119 / 5,120] 159 / 160 tests, 1 failed; Testing //tools/agents:foreman_test; 103s disk-cache, linux-sandbox
+[5,119 / 5,120] 159 / 160 tests, 1 failed; Testing //tools/agents:foreman_test; 133s disk-cache, linux-sandbox
+[5,119 / 5,120] 159 / 160 tests, 1 failed; Testing //tools/agents:foreman_test; 193s disk-cache, linux-sandbox
+[5,119 / 5,120] 159 / 160 tests, 1 failed; Testing //tools/agents:foreman_test; 231s disk-cache, linux-sandbox
+INFO: Found 280 targets and 160 test targets...
+INFO: Elapsed time: 287.485s, Critical Path: 242.78s
+INFO: 69 processes: 2633 action cache hit, 13 disk cache hit, 37 internal, 47 linux-sandbox, 2 local.
+INFO: Build completed, 1 test FAILED, 69 total actions
+//tools:approved_macros_test                                    (cached) PASSED in 0.4s
+//tools:atime_results_main_test                                 (cached) PASSED in 1.4s
+//tools:atime_survey_test                                       (cached) PASSED in 1.5s
+//tools:backing_syscalls_users_test                             (cached) PASSED in 0.2s
+//tools:banned_symbols_self_check_test                          (cached) PASSED in 0.3s
+//tools:banned_symbols_test                                     (cached) PASSED in 8.0s
+//tools:ci_diff_coverage_test                                   (cached) PASSED in 0.3s
+//tools:ci_disk_cache_test                                      (cached) PASSED in 0.2s
+//tools:ci_profile_test                                         (cached) PASSED in 0.2s
+//tools:clang_tidy_inventory_test                               (cached) PASSED in 0.2s
+//tools:collect_logs_test                                       (cached) PASSED in 0.1s
+//tools:commit_subjects_test                                    (cached) PASSED in 0.4s
+//tools:coverage_diff_test                                      (cached) PASSED in 0.2s
+//tools:coverage_gate_self_check_test                           (cached) PASSED in 0.7s
+//tools:downloader_config_test                                  (cached) PASSED in 0.2s
+//tools:fd_raw_users_test                                       (cached) PASSED in 0.2s
+//tools:flock_users_test                                        (cached) PASSED in 0.2s
+//tools:gate_trace_validate_progress_test                       (cached) PASSED in 0.3s
+//tools:gate_trace_validate_test                                (cached) PASSED in 1.6s
+//tools:gated_files_test                                        (cached) PASSED in 1.9s
+//tools:githooks_test                                           (cached) PASSED in 0.4s
+//tools:gitignore_test                                          (cached) PASSED in 0.2s
+//tools:google_stubs_test                                       (cached) PASSED in 0.3s
+//tools:gpl_link_self_check_test                                (cached) PASSED in 0.2s
+//tools:nfs_stock_trace_no_client_test                          (cached) PASSED in 1.4s
+//tools:nfs_stock_trace_test                                    (cached) PASSED in 2.1s
+//tools:noisy_report_test                                       (cached) PASSED in 0.2s
+//tools:pinned_guides_test                                      (cached) PASSED in 0.2s
+//tools:pmu_report_test                                         (cached) PASSED in 0.1s
+//tools:process_runner_test                                     (cached) PASSED in 1.5s
+//tools:raw_syscalls_finder_test                                (cached) PASSED in 0.2s
+//tools:raw_syscalls_test                                       (cached) PASSED in 1.9s
+//tools:repro_compare_self_check_test                           (cached) PASSED in 0.2s
+//tools:rules_gen_test                                          (cached) PASSED in 0.6s
+//tools:shard_test                                              (cached) PASSED in 0.2s
+//tools:shipped_deps_self_check_test                            (cached) PASSED in 0.2s
+//tools:shipped_deps_test                                       (cached) PASSED in 0.2s
+//tools:stress_phase_test                                       (cached) PASSED in 1.4s
+//tools:style_check_test                                        (cached) PASSED in 0.5s
+//tools:style_checks_self_check_test                            (cached) PASSED in 0.2s
+//tools:style_checks_test                                       (cached) PASSED in 7.0s
+//tools:style_fix_test                                          (cached) PASSED in 0.2s
+//tools:style_matchers_test                                     (cached) PASSED in 0.2s
+//tools:test_first_buildozer_test                               (cached) PASSED in 3.8s
+//tools:test_first_cli_test                                     (cached) PASSED in 1.5s
+//tools:test_first_main_test                                    (cached) PASSED in 1.6s
+//tools:test_first_test                                         (cached) PASSED in 3.9s
+//tools:test_graph_test                                         (cached) PASSED in 1.4s
+//tools:test_sh_test                                            (cached) PASSED in 0.1s
+//tools:toolchain_hermetic_self_check_test                      (cached) PASSED in 0.2s
+//tools:toolchain_hermetic_test                                 (cached) PASSED in 0.1s
+//tools:toolchain_self_check_test                               (cached) PASSED in 0.1s
+//tools:toolchain_test                                          (cached) PASSED in 0.0s
+//tools:trim_disk_cache_test                                    (cached) PASSED in 0.2s
+//tools:weakens_main_test                                       (cached) PASSED in 1.5s
+//tools:weakens_test                                            (cached) PASSED in 1.7s
+//tools/agents:admission_chain_test                             (cached) PASSED in 0.2s
+//tools/agents:api_audit_test                                   (cached) PASSED in 0.8s
+//tools/agents:api_credit_adversary_test                        (cached) PASSED in 0.3s
+//tools/agents:api_credit_model_test                            (cached) PASSED in 92.7s
+//tools/agents:api_credit_test                                  (cached) PASSED in 1.5s
+//tools/agents:api_prices_test                                  (cached) PASSED in 0.2s
+//tools/agents:api_proxy_test                                   (cached) PASSED in 2.8s
+//tools/agents:api_route_test                                   (cached) PASSED in 0.6s
+//tools/agents:atomic_file_test                                 (cached) PASSED in 1.6s
+//tools/agents:bash_guard_adversary_test                        (cached) PASSED in 1.3s
+//tools/agents:bazel_gate_test                                  (cached) PASSED in 7.8s
+  Stats over 4 runs: max = 7.8s, min = 5.6s, avg = 6.7s, dev = 0.8s
+//tools/agents:citation_screen_test                             (cached) PASSED in 0.4s
+//tools/agents:claude_usage_test                                (cached) PASSED in 0.8s
+//tools/agents:cloudflare_meter_test                            (cached) PASSED in 0.3s
+//tools/agents:codex_meter_test                                 (cached) PASSED in 0.6s
+//tools/agents:console_balance_test                             (cached) PASSED in 0.4s
+//tools/agents:cron_install_test                                (cached) PASSED in 1.9s
+//tools/agents:dashboard_lanes_test                             (cached) PASSED in 8.1s
+//tools/agents:followups_test                                   (cached) PASSED in 5.7s
+//tools/agents:foreman_children_test                            (cached) PASSED in 0.1s
+//tools/agents:foreman_claim_test                               (cached) PASSED in 0.1s
+//tools/agents:foreman_finish_test                              (cached) PASSED in 1.7s
+//tools/agents:foreman_history_test                             (cached) PASSED in 4.8s
+//tools/agents:foreman_journal_test                             (cached) PASSED in 0.1s
+//tools/agents:foreman_launch_test                              (cached) PASSED in 2.3s
+//tools/agents:foreman_opencode_test                            (cached) PASSED in 1.9s
+//tools/agents:foreman_outbox_test                              (cached) PASSED in 0.2s
+//tools/agents:foreman_owner_backend_test                       (cached) PASSED in 0.4s
+//tools/agents:foreman_owner_run_test                           (cached) PASSED in 2.6s
+//tools/agents:foreman_owner_test                               (cached) PASSED in 0.2s
+//tools/agents:foreman_preflight_test                           (cached) PASSED in 0.5s
+//tools/agents:foreman_prompt_test                              (cached) PASSED in 1.3s
+//tools/agents:foreman_wait_test                                (cached) PASSED in 0.1s
+//tools/agents:gate_adversary_test                              (cached) PASSED in 2.2s
+//tools/agents:gate_queue_test                                  (cached) PASSED in 0.3s
+//tools/agents:gemini_watchdog_test                             (cached) PASSED in 0.2s
+//tools/agents:hermetic_home_test                               (cached) PASSED in 0.2s
+//tools/agents:land_test                                        (cached) PASSED in 40.5s
+//tools/agents:lane_acceptance_main_test                        (cached) PASSED in 7.8s
+//tools/agents:lane_acceptance_runner_test                      (cached) PASSED in 1.7s
+//tools/agents:lane_acceptance_test                             (cached) PASSED in 2.1s
+//tools/agents:lane_sandbox_argv_test                           (cached) PASSED in 2.0s
+//tools/agents:lane_sandbox_guest_test                          (cached) PASSED in 5.9s
+//tools/agents:lane_sandbox_launcher_test                       (cached) PASSED in 2.0s
+//tools/agents:live_briefs_test                                 (cached) PASSED in 0.6s
+//tools/agents:liveness_scan_test                               (cached) PASSED in 0.5s
+//tools/agents:merge_lane_data_test                             (cached) PASSED in 0.4s
+//tools/agents:merge_lane_test                                  (cached) PASSED in 25.2s
+//tools/agents:merge_lane_unbounded_test                        (cached) PASSED in 2.8s
+//tools/agents:minimax_meter_test                               (cached) PASSED in 0.2s
+//tools/agents:ollama_meter_test                                (cached) PASSED in 0.3s
+//tools/agents:opencode_go_test                                 (cached) PASSED in 0.6s
+//tools/agents:pick_cost_test                                   (cached) PASSED in 0.3s
+//tools/agents:premerge_set_test                                (cached) PASSED in 2.7s
+//tools/agents:priority_class_test                              (cached) PASSED in 0.2s
+//tools/agents:python_script_test                               (cached) PASSED in 0.6s
+//tools/agents:quota_reading_test                               (cached) PASSED in 0.3s
+//tools/agents:quota_share_test                                 (cached) PASSED in 0.4s
+//tools/agents:research_check_test                              (cached) PASSED in 0.4s
+//tools/agents:review_findings_test                             (cached) PASSED in 0.4s
+//tools/agents:review_verdict_test                              (cached) PASSED in 31.1s
+//tools/agents:setup_lane_test                                  (cached) PASSED in 1.3s
+//tools/agents:site_edit_test                                   (cached) PASSED in 0.3s
+//tools/agents:slice_score_test                                 (cached) PASSED in 0.3s
+//tools/agents:spool_client_test                                (cached) PASSED in 1.8s
+//tools/agents:spool_git_test                                   (cached) PASSED in 12.9s
+//tools/agents:spool_protocol_test                              (cached) PASSED in 2.2s
+//tools/agents:spool_request_test                               (cached) PASSED in 1.8s
+//tools/agents:spool_runner_main_test                           (cached) PASSED in 2.2s
+//tools/agents:spool_runner_test                                (cached) PASSED in 3.3s
+//tools/agents:stale_branches_test                              (cached) PASSED in 1.0s
+//tools/agents:sweeps_test                                      (cached) PASSED in 11.1s
+//tools/agents:test_sh_listing_test                             (cached) PASSED in 7.9s
+//tools:format_test                                                      PASSED in 7.6s
+//tools:google_stubs_current_test                                        PASSED in 0.2s
+//tools:gpl_link_test                                                    PASSED in 0.2s
+//tools:repo_shape_self_check_test                                       PASSED in 30.9s
+//tools:repo_shape_test                                                  PASSED in 29.5s
+//tools:test_scope_test                                                  PASSED in 0.5s
+//tools:totw_citations_test                                              PASSED in 0.4s
+//tools/agents:admission_adversary_test                                  PASSED in 0.4s
+//tools/agents:admission_reservations_test                               PASSED in 2.0s
+//tools/agents:agent_guard_test                                          PASSED in 1.2s
+//tools/agents:bash_guard_test                                           PASSED in 1.7s
+//tools/agents:cold_boot_test                                            PASSED in 3.7s
+//tools/agents:cost_model_test                                           PASSED in 1.7s
+//tools/agents:cost_reserve_test                                         PASSED in 0.7s
+//tools/agents:dashboard_docs_test                                       PASSED in 0.7s
+//tools/agents:dashboard_test                                            PASSED in 4.9s
+//tools/agents:deferred_launch_test                                      PASSED in 2.0s
+//tools/agents:direct_invocation_test                                    PASSED in 5.3s
+//tools/agents:foreman_session_test                                      PASSED in 41.1s
+//tools/agents:foreman_test                                              PASSED in 231.6s
+//tools/agents:harness_report_test                                       PASSED in 2.6s
+//tools/agents:install_lane_sandbox_test                                 PASSED in 0.6s
+//tools/agents:liveness_stall_test                                       PASSED in 3.6s
+//tools/agents:model_chain_test                                          PASSED in 1.7s
+//tools/agents:pool_draws_test                                           PASSED in 0.7s
+//tools/agents:pool_price_test                                           PASSED in 0.8s
+//tools/agents:premerge_test                                             PASSED in 30.3s
+//tools/agents:screen_driver_test                                        PASSED in 12.9s
+//tools/agents:tell_test                                                 PASSED in 1.2s
+//tools/agents:wake_orchestrator_test                                    PASSED in 0.9s
+//tools/agents:admission_test                                            FAILED in 9.3s
+  /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log
+
+Executed 31 out of 160 tests: 159 tests pass and 1 fails locally.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
