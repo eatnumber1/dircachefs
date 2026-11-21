@@ -163,12 +163,13 @@ StartedJob = collections.namedtuple("StartedJob", "entries screen")
 def parse_time(text):
     """A UTC time from the meters' `2026-11-04T12:00:00Z`.
 
-    Raises ValueError when `text` is not a time.
+    Raises ValueError when `text` is not a time that names its timezone
+    (admission_reservations.instant), so no reading depends on the host's.
     """
     if not isinstance(text, str):
         raise ValueError("not a time: %r" % (text,))
-    return datetime.datetime.fromisoformat(
-        text.replace("Z", "+00:00")).astimezone(datetime.timezone.utc)
+    return admission_reservations.instant(text).astimezone(
+        datetime.timezone.utc)
 
 
 def provider_of(model):
@@ -1582,10 +1583,8 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc", walked=None):
     refusal (any other refusal before the pools are judged, which is no
     answer). The judge must not reserve. Whether an entry has an answer
     (_no_answer) is judged once, before the walk, and an entry without
-    one ranks last, as class 3. An entry whose reservation an earlier one
-    of the walk refuses has no answer where it stands (_judge_entry). If
-    `walked` is given, decide appends every waiting id to it in walk
-    order.
+    one ranks last, as class 3. If `walked` is given, decide appends every
+    waiting id to it in walk order.
 
     Returns (reserved ids, ordered mapping of waiting ids to reasons).
     """
@@ -1627,9 +1626,8 @@ def _judge_entry(ledger, key, entry, context, now, blk, pblk, holder,
 
     The one judgement of an entry, at a join, in decide's walk and in
     waiting's (formal/admission_waiting_set.tla:WalkStep). An entry with no
-    answer (`detail`, its _no_answer in `ledger` before the walk, or a
-    reservation the walk's earlier ones refuse) holds its judged and
-    stored pools, failing closed;
+    answer (`detail`, its _no_answer in `ledger` before the walk) holds
+    its judged and stored pools, failing closed;
     the model has no such entry. A marked entry waits holding nothing. Any
     other entry fits, reserving in `ledger`, or waits: holding nothing if
     hopeless (Hopeless, whose Blocks is {}), else its pools (PoolsOf),
@@ -1642,16 +1640,8 @@ def _judge_entry(ledger, key, entry, context, now, blk, pblk, holder,
         return Judgement(NO_ANSWER, "no answer: " + detail, held, [])
     if context.get("mark"):
         return Judgement(WAITS, context["mark"], [], [])
-    before = copy.deepcopy(ledger.body)
-    try:
-        decision, hard, hopeless = _waiting_decision(
-            ledger, key, context, now, pools, blk, pblk, holder)
-    # _no_answer probed these inputs on a copy of this ledger; an earlier
-    # reservation of this walk can still make Ledger.check_identity refuse.
-    except ValueError as error:
-        ledger.body = before
-        return Judgement(NO_ANSWER, "no answer: ValueError: %s" % error,
-                         held, [])
+    decision, hard, hopeless = _waiting_decision(
+        ledger, key, context, now, pools, blk, pblk, holder)
     if decision.admitted:
         return Judgement(FITS, None, [], [])
     if hopeless:
@@ -1688,7 +1678,10 @@ def _no_answer(ledger, key, context, now, holder=None):
     mark and past a pool that has no answer (_pool_answers), and then
     the capacity predicate and Hopeless must answer on a copy of the
     ledger; reserved_decision would return at the first pool that
-    refuses. Changes nothing.
+    refuses. The predicate is asked with pacing off too when it refuses,
+    as _waiting_decision asks it. An id still reserved cannot join
+    (formal/admission_waiting_set.tla:Request joins an absent entry).
+    Changes nothing.
     """
     if "error" in context:
         return context["error"]
@@ -1696,6 +1689,8 @@ def _no_answer(ledger, key, context, now, holder=None):
         return context["refusal"]
     probe = admission_reservations.Ledger(copy.deepcopy(ledger.body))
     problems = []
+    if key in ledger.body["reservations"]:
+        problems.append("ValueError: waiting id already reserved")
     for pool in context["pools"]:
         try:
             _pool_answers(probe, key, context, pool, now)
@@ -1703,7 +1698,11 @@ def _no_answer(ledger, key, context, now, holder=None):
             problems.append("ValueError: %s" % error)
     if not problems:
         try:
-            _capacity_decision(probe, key, context, now, holder=holder)
+            if not _capacity_decision(
+                    probe, key, context, now, holder=holder).admitted:
+                _capacity_decision(
+                    admission_reservations.Ledger(copy.deepcopy(ledger.body)),
+                    key, context, now, pacing=False, holder=holder)
             _hopeless(ledger, key, context, now)
         # _price_pool/_headroom_decision reject invalid bounds, windows and
         # meters; Ledger.check_identity rejects conflicting stored work.

@@ -1484,13 +1484,11 @@ alike, with one judgement whose outcome is one of three: it fits; it
 waits, holding its pools (the model's `Blocks`, `PoolsOf[e]`) or none
 (hopeless, the model's `Hopeless`, or marked); or it has no answer.
 Whether an entry has an answer is judged once, before the walk, and an
-entry without one ranks last, as class 3; an entry whose reservation an
-earlier one of the walk refuses has no answer where it stands. Each
-reservation counts against later work. A hard hold blocks its pools; a
-pace-only hold blocks ordinary work but not the existing deciding-review
-or outage exemptions. Hopeless work (this window's reading plus bound
-above the reset ceiling, with no other holds) blocks nothing and keeps its
-place for the next window
+entry without one ranks last, as class 3. Each reservation counts against
+later work. A hard hold blocks its pools; a pace-only hold blocks ordinary
+work but not the existing deciding-review or outage exemptions. Hopeless
+work (this window's reading plus bound above the reset ceiling, with no
+other holds) blocks nothing and keeps its place for the next window
 (`formal/admission_waiting_set.tla:PassedServedAtReset`). The current pace
 line alone never makes work hopeless
 (`formal/admission_waiting_set.tla:PacedNeverHopeless`). A pool whose
