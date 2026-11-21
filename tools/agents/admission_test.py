@@ -3,6 +3,7 @@
 ceiling, its concurrency limit and the jobs already running."""
 
 import datetime
+import copy
 import io
 import json
 import os
@@ -14,6 +15,7 @@ import unittest
 from unittest import mock
 
 import admission
+import admission_reservations
 import foreman
 import foreman_session
 import model_chain
@@ -77,6 +79,628 @@ def weekly(name="Claude week", **extra):
     pool = {"name": name, "kind": "weekly", "target": 95}
     pool.update(extra)
     return pool
+
+
+class WaitingSetTest(unittest.TestCase):
+    """The waiting-set walk uses the ordinary reservation predicate."""
+
+    def setUp(self):
+        """Isolate the ledger and reuse the weekly pool and meter fixtures."""
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.root = pathlib.Path(root.name)
+        self.ledger = admission_reservations.Ledger({
+            "version": 1, "reservations": {}, "breaches": {}})
+        self.contexts = {}
+        self.pools = [weekly("one", providers=["test"], chained=True),
+                      weekly("two", providers=["other"], chained=True)]
+        self.history = [reading(name, 0, 60) for name in ("one", "two")]
+        (self.root / "pools.toml").write_text(
+            '[[pool]]\nname = "one"\nkind = "weekly"\n'
+            'providers = ["test"]\ntarget = 95\n'
+            '[[pool]]\nname = "two"\nkind = "weekly"\n'
+            'providers = ["other"]\ntarget = 95\n', encoding="utf-8")
+        (self.root / "chains.toml").write_text(
+            '[dcfs-implementer]\nmodels = ["test/m", "other/m"]\n',
+            encoding="utf-8")
+        self.save_history()
+
+    def save_history(self):
+        """Publish the in-memory history for the CLI's replay."""
+        (self.root / "history.json").write_text(
+            json.dumps(self.history), encoding="utf-8")
+
+    def argv(self, key, bound=2, extra=()):
+        """A check with all external inputs pinned inside this fixture."""
+        return ["check", "--model", "test/m", "--priority", "3",
+                "--pools", str(self.root / "pools.toml"),
+                "--history", str(self.root / "history.json"),
+                "--chains", str(self.root / "chains.toml"),
+                "--availability", str(self.root / "marks.json"),
+                "--reservations", str(self.root / "ledger.json"),
+                "--reservation-id", key, "--reservation-owner", "owner",
+                "--cost-bound-points", str(bound), *extra]
+
+    def join(self, key, bound=2, pools=("one",), kind="launch", **job):
+        """Add work and its injected, fully priced admission inputs."""
+        self.ledger.join(key, "owner", kind, list(pools),
+                         self.argv(key, bound), NOW)
+        self.contexts[key] = {
+            "job": dict({"priority": 3, "class": 3}, **job),
+            "pools": [pool for pool in self.pools if pool["name"] in pools],
+            "history": self.history, "running": [], "queued": [],
+            "owner": "owner", "provider": "test", "bound": bound}
+
+    def judge(self, key, entry, now):
+        """Supply the same context a stored check's arguments supply."""
+        del entry, now
+        return self.contexts[key]
+
+    def walk(self, now=NOW):
+        """Return the ids and waiting reasons from one atomic walk."""
+        return admission.decide(self.ledger, self.judge, now)
+
+    def cli(self, argv):
+        """Run the actual parser and CLI against isolated files."""
+        out, err = io.StringIO(), io.StringIO()
+        status = admission.main(argv, out, err)
+        return status, out.getvalue(), err.getvalue()
+
+    def command(self, name, *extra):
+        """Run a set command at the fixture's fixed time."""
+        return self.cli([name, *extra, "--reservations",
+                         str(self.root / "ledger.json"),
+                         "--now", NOW.isoformat()])
+
+    def publish(self):
+        """Persist the seed set before exercising its public commands."""
+        admission_reservations.write(str(self.root / "ledger.json"),
+                                     self.ledger.body)
+
+    def test_rank_precedes_arrival(self):
+        """formal/admission_waiting_set.tla:PriorityOrder."""
+        self.join("old", **{"class": 3})
+        self.join("better", **{"class": 1})
+        self.assertEqual(self.walk()[0], ["better", "old"])
+
+    def test_predicate_no_answer_is_local_and_rank_three(self):
+        """formal/admission_waiting_set.tla:WalkStep/PriorityOrder."""
+        self.join("broken", bound=-1, **{"class": 1})
+        self.join("better", **{"class": 2})
+        self.join("same")
+        self.join("other", pools=("two",))
+        reserved, reasons = self.walk()
+        self.assertEqual(reserved, ["better", "other"])
+        self.assertIn("invalid whole-job cost envelope", reasons["broken"])
+        self.assertEqual(reasons["same"], "blocked behind broken")
+
+    def test_failed_predicate_rolls_back_meter_changes(self):
+        """formal/admission_waiting_set.tla:WalkStep is atomic per entry."""
+        self.join("broken", bound=-1)
+        before = copy.deepcopy(self.ledger.body)
+        reserved, reasons = self.walk()
+        self.assertEqual(reserved, [])
+        self.assertIn("ValueError", reasons["broken"])
+        self.assertEqual(self.ledger.body, before)
+
+    def test_join_predicate_no_answer_persists_nothing(self):
+        """formal/admission_waiting_set.tla:Request requires an answer."""
+        self.publish()
+        before = (self.root / "ledger.json").read_bytes()
+        status, out, err = self.cli(self.argv("bad", bound=-1, extra=(
+            "--join-set", "--now", NOW.isoformat())))
+        self.assertEqual((status, out), (admission.NOT_CAPACITY, ""))
+        self.assertIn("invalid whole-job cost envelope", err)
+        self.assertEqual((self.root / "ledger.json").read_bytes(), before)
+
+    def test_route_only_waiting_screens_reserve_one_slot(self):
+        """formal/admission_waiting_set.tla:Slot/WalkStep count pool names."""
+        self.pools[0] = weekly("one", routes=["agy/gemini"], chained=False)
+        self.join("first")
+        self.join("second")
+        reserved, reasons = self.walk()
+        self.assertEqual(reserved, ["first"])
+        self.assertIn("one screen at a time", reasons["second"])
+
+    def test_providerless_pool_reservations_count_slots(self):
+        """formal/admission_waiting_set.tla:FreeSlot counts pool names."""
+        self.pools[0] = {"name": "one", "kind": "session",
+                         "window_seconds": 0, "concurrency": 1,
+                         "chained": True}
+        self.join("first")
+        self.join("second")
+        self.assertEqual(self.walk()[0], ["first"])
+
+    def test_waiting_arguments_drop_transient_pid_and_escape_id(self):
+        """formal/admission_waiting_set.tla:Request stores replayable work."""
+        argv = admission._waiting_argv(self.argv("old", extra=(
+            "--exclude-pid", "123", "--exclude-pid=456")), "-key")
+        args = admission._parser().parse_args(argv)
+        self.assertEqual(args.exclude_pid, [])
+        self.assertEqual(args.reservation_id, "-key")
+
+    def test_abbreviated_join_and_now_flags_are_rejected(self):
+        """formal/admission_waiting_set.tla:Request cannot freeze time."""
+        for extra in (("--join",), ("--no", NOW.isoformat())):
+            with self.subTest(extra=extra), self.assertRaises(SystemExit):
+                admission._parser().parse_args(self.argv("a", extra=extra))
+        with self.assertRaises(SystemExit):
+            admission._parser().parse_args(["waiting", "--no", "x"])
+
+    def test_join_excludes_active_caller_from_earlier_head(self):
+        """formal/admission_waiting_set.tla:Request/FreeSlot excludes caller."""
+        self.free_pool()
+        self.join("head")
+        self.ledger.waiting()["head"]["argv"] += [
+            "--running-from-proc", str(self.proc)]
+        caller = self.proc / "987650"
+        caller.mkdir()
+        (caller / "cmdline").write_bytes(
+            b"python3\0foreman.py\0--model\0test/m\0")
+        self.publish()
+        status, out, err = self.cli(self.argv("later", extra=(
+            "--join-set", "--now", NOW.isoformat(),
+            "--running-from-proc", str(self.proc),
+            "--exclude-pid", "987650")))
+        self.assertEqual((status, out), (1, ""))
+        self.assertIn("concurrency", err)
+        self.assertEqual(set(self.saved().body["reservations"]), {"head"})
+
+    def test_hopeless_at_target_and_probe_never_changes_meters(self):
+        """formal/admission_waiting_set.tla:Hopeless uses reset predicate."""
+        self.history[0]["used_pct"] = 95
+        for bound in (None, 0):
+            with self.subTest(bound=bound):
+                self.join("head", bound=bound)
+                before = copy.deepcopy(self.ledger.body)
+                self.assertTrue(admission._hopeless(
+                    self.ledger, "head", self.contexts["head"], NOW))
+                self.assertEqual(self.ledger.body, before)
+
+    def test_mark_refusal_does_not_block_other_work(self):
+        """formal/admission_waiting_set.tla:Blocks is pool, not job refusal."""
+        for target, later, extra in (
+                ("test@non-deciding", "test/m", ("--deciding",)),
+                ("test/m", "test/healthy", ())):
+            with self.subTest(target=target):
+                self.ledger = admission_reservations.Ledger({
+                    "version": 1, "reservations": {}, "breaches": {}})
+                (self.root / "marks.json").write_text(json.dumps({"marks": {
+                    target: {"until": RESETS, "reason": "fixture"}}}),
+                    encoding="utf-8")
+                self.join("marked")
+                self.join("healthy")
+                self.ledger.waiting()["healthy"]["argv"][2] = later
+                self.ledger.waiting()["healthy"]["argv"] += list(extra)
+                self.publish()
+                self.assertEqual(self.command("decide")[1],
+                                 "reserved: healthy\n")
+
+    def test_money_gate_refusal_blocks_only_its_pools(self):
+        """A pre-pool no-answer must not let same-pool work pass."""
+        self.join("head")
+        self.join("same")
+        self.join("other", pools=("two",))
+        self.contexts["head"]["refusal"] = "money gate refused"
+        reserved, reasons = self.walk()
+        self.assertEqual(reserved, ["other"])
+        self.assertEqual(reasons["head"], "money gate refused")
+        self.assertEqual(reasons["same"], "blocked behind head")
+
+    def test_api_ledger_refusal_reaches_walk_as_blocking_refusal(self):
+        """A poisoned credit ledger is no answer, not a model mark."""
+        path = self.root / "pools.toml"
+        path.write_text(path.read_text(encoding="utf-8").replace(
+            'providers = ["test"]', 'providers = ["test", "api"]'),
+            encoding="utf-8")
+        credit = self.root / "api.json"
+        credit.write_text("{}", encoding="utf-8")
+        (self.root / "api.json.poisoned").write_text(
+            "unaccounted spend", encoding="utf-8")
+        self.join("head")
+        self.join("same")
+        self.join("other", pools=("two",))
+        self.ledger.waiting()["head"]["argv"][2] = "api/model"
+        self.ledger.waiting()["head"]["argv"] += [
+            "--api-ledger", str(credit)]
+        self.ledger.waiting()["other"]["argv"][2] = "other/m"
+        context = admission._waiting_context(
+            "head", self.ledger.waiting()["head"], NOW, io.StringIO())
+        self.assertIn("unaccounted spend", context["refusal"])
+
+        def judge(key, entry, now):
+            return admission._waiting_context(key, entry, now, io.StringIO())
+
+        reserved, reasons = admission.decide(self.ledger, judge, NOW)
+        self.assertEqual(reserved, ["other"])
+        self.assertIn("unaccounted spend", reasons["head"])
+        self.assertEqual(reasons["same"], "blocked behind head")
+
+    def test_judge_programming_errors_propagate_without_ledger_changes(self):
+        """Bad judge code is not an unreadable rank-three entry."""
+        self.join("head")
+        self.publish()
+        before = copy.deepcopy(self.ledger.body)
+        path = self.root / "ledger.json"
+        saved = path.read_bytes()
+        for error in (KeyError, TypeError):
+            def judge(key, entry, now):
+                raise error("judge bug")
+
+            with self.subTest(error=error), self.assertRaises(error):
+                admission.decide(self.ledger, judge, NOW)
+            self.assertEqual(self.ledger.body, before)
+            self.assertEqual(path.read_bytes(), saved)
+
+    def test_walk_programming_errors_propagate_without_disk_changes(self):
+        """A predicate bug after validation aborts the ledger transaction."""
+        self.join("head")
+        self.publish()
+        path = self.root / "ledger.json"
+        saved = path.read_bytes()
+        for error in (KeyError, TypeError):
+            class Running(list):
+                """Fail on the walk, not the earlier validation probe."""
+
+                calls = 0
+
+                def __iter__(self):
+                    self.calls += 1
+                    if self.calls == 2:
+                        raise error("predicate bug")
+                    return super().__iter__()
+
+            self.contexts["head"]["running"] = Running()
+            with self.subTest(error=error), self.assertRaises(error):
+                with admission_reservations.transaction(str(path)) as ledger:
+                    admission.decide(ledger, self.judge, NOW)
+            self.assertEqual(path.read_bytes(), saved)
+
+    def test_judged_pools_replace_join_time_pools(self):
+        """formal/admission_waiting_set.tla:WalkStep/Slot use PoolsOf now."""
+        self.join("head", bound=10)
+        self.join("later", pools=("two",))
+        self.ledger.waiting()["later"]["argv"][2] = "other/m"
+        path = self.root / "pools.toml"
+        path.write_text(path.read_text(encoding="utf-8").replace(
+            'providers = ["other"]', 'providers = ["test", "other"]'),
+            encoding="utf-8")
+
+        def judge(key, entry, now):
+            return admission._waiting_context(key, entry, now, io.StringIO())
+
+        reserved, reasons = admission.decide(self.ledger, judge, NOW)
+        self.assertEqual(reserved, [])
+        self.assertEqual(reasons["later"], "blocked behind head")
+        argv = self.ledger.waiting()["head"]["argv"]
+        argv[argv.index("--cost-bound-points") + 1] = "1"
+        self.assertEqual(admission.decide(self.ledger, judge, NOW)[0],
+                         ["head", "later"])
+        self.assertEqual(self.ledger.body["reservations"]["head"]["slot_pools"],
+                         ["one", "two"])
+
+    def free_pool(self, concurrency=1):
+        """Make slots the only constraint, including after a window reset."""
+        (self.root / "pools.toml").write_text(
+            '[[pool]]\nname = "one"\nkind = "session"\n'
+            'providers = ["test"]\nwindow_seconds = 0\n'
+            'concurrency = %d\n' % concurrency, encoding="utf-8")
+        self.proc = self.root / "proc"
+        self.proc.mkdir(exist_ok=True)
+        self.holder_stat(os.getppid())
+
+    def holder_stat(self, pid, start="100"):
+        """Field 22 follows a comm containing spaces and parentheses."""
+        directory = self.proc / str(pid)
+        directory.mkdir(exist_ok=True)
+        (directory / "stat").write_text(
+            "%d (launcher ) name) S %s %s 0 0\n" % (
+                pid, " ".join(["0"] * 18), start), encoding="utf-8")
+
+    def join_cli(self, key):
+        """Request work through the transaction that records its holder."""
+        return self.cli(self.argv(key, extra=(
+            "--join-set", "--now", NOW.isoformat(),
+            "--running-from-proc", str(self.proc))))
+
+    def saved(self):
+        """Read the committed transaction, not the fixture's seed ledger."""
+        return admission_reservations.read(str(self.root / "ledger.json"))
+
+    def seed_reserved_head(self):
+        """Seed an old-format reservation and work waiting behind its slot."""
+        self.free_pool()
+        self.join("head")
+        self.ledger.reserve("head", "owner", "test", {}, NOW)
+        self.ledger.body["reservations"]["head"]["holder"] = {
+            "pid": os.getppid(), "start_time": "100"}
+        self.join("next")
+        self.publish()
+
+    def test_join_set_records_the_launcher_identity(self):
+        """formal/admission_waiting_set.tla:Request/Fail, holder identity."""
+        self.free_pool()
+        self.assertEqual(self.join_cli("head"), (
+            0, "admitted: test/m\nreservation: head\n", ""))
+        self.assertEqual(self.saved().body["reservations"]["head"]["holder"],
+                         {"pid": os.getppid(), "start_time": "100"})
+
+    def test_dead_holder_is_released_by_the_next_decide(self):
+        """formal/admission_waiting_set.tla:Fail/ServedWhenFits."""
+        self.seed_reserved_head()
+        self.ledger.body["reservations"]["head"]["holder"] = {
+            "pid": 987654, "start_time": "100"}
+        self.publish()
+        self.assertEqual(self.command(
+            "decide", "--running-from-proc", str(self.proc)), (
+                0, "reserved: next\n", "admission: decide event reading\n"))
+        reservations = self.saved().body["reservations"]
+        self.assertNotIn("head", reservations)
+        self.assertEqual(reservations["next"]["holder"],
+                         {"pid": os.getppid(), "start_time": "100"})
+
+    def test_start_failed_releases_the_named_reservation_and_charge(self):
+        """formal/admission_waiting_set.tla:Fail releases slots and charges."""
+        self.seed_reserved_head()
+        self.ledger.body["reservations"]["head"]["charges"] = {
+            "one": {"points": 2, "window_end": RESETS}}
+        self.publish()
+        self.assertEqual(self.command(
+            "decide", "--event", "start-failed", "--reservation-id", "head",
+            "--running-from-proc", str(self.proc)), (
+                0, "reserved: next\n",
+                "admission: decide event start-failed\n"))
+        self.assertNotIn("head", self.saved().body["reservations"])
+        self.assertEqual(self.saved().reserved("one"), 0)
+
+    def test_live_holder_keeps_its_slot_on_an_event(self):
+        """formal/admission_waiting_set.tla:Slot, no timeout for a start."""
+        self.seed_reserved_head()
+        self.ledger.body["reservations"]["head"]["holder"] = {
+            "pid": os.getppid(), "start_time": "100"}
+        self.publish()
+        self.assertEqual(self.command(
+            "decide", "--running-from-proc", str(self.proc)), (
+                0, "", "admission: decide event reading\n"))
+        self.assertIn("head", self.saved().body["reservations"])
+        self.assertIn("next", self.saved().waiting())
+
+    def test_reused_holder_pid_is_released(self):
+        """formal/admission_waiting_set.tla:Fail, identity is not just pid."""
+        self.seed_reserved_head()
+        self.ledger.body["reservations"]["head"]["holder"] = {
+            "pid": os.getppid(), "start_time": "99"}
+        self.publish()
+        self.assertEqual(self.command(
+            "decide", "--running-from-proc", str(self.proc))[1],
+                         "reserved: next\n")
+        self.assertNotIn("head", self.saved().body["reservations"])
+
+    def test_join_set_releases_a_dead_holder_before_the_walk(self):
+        """formal/admission_waiting_set.tla:Fail/Request is one transaction."""
+        self.seed_reserved_head()
+        self.ledger.body["reservations"]["head"]["holder"] = {
+            "pid": 987654, "start_time": "100"}
+        self.publish()
+        status, out, err = self.join_cli("later")
+        self.assertEqual((status, out), (1, ""))
+        self.assertIn("concurrency", err)
+        self.assertEqual(set(self.saved().body["reservations"]), {"next"})
+        self.assertEqual(set(self.saved().waiting()), {"later"})
+
+    def test_completed_charge_is_not_released_with_a_dead_holder(self):
+        """formal/admission_waiting_set.tla:End/Read, not Fail after End."""
+        self.seed_reserved_head()
+        head = self.ledger.body["reservations"]["head"]
+        head.update(holder={"pid": 987654, "start_time": "100"},
+                    completed_at=NOW.isoformat(),
+                    charges={"one": {"points": 2, "window_end": RESETS}})
+        self.publish()
+        self.assertEqual(self.command(
+            "decide", "--running-from-proc", str(self.proc))[1],
+                         "reserved: next\n")
+        self.assertEqual(self.saved().reserved("one"), 2)
+
+    def test_reserved_and_started_job_uses_one_slot(self):
+        """formal/admission_waiting_set.tla:Start/Slot count an entry once."""
+        for flag in (("--reservation-id", "head"),
+                     ("--reservation-id=head",)):
+            with self.subTest(flag=flag):
+                self.free_pool(concurrency=2)
+                self.ledger = admission_reservations.Ledger({
+                    "version": 1, "reservations": {}, "breaches": {}})
+                self.join("head")
+                self.ledger.reserve("head", "owner", "test", {}, NOW)
+                self.join("next")
+                directory = self.proc / "987653"
+                directory.mkdir(exist_ok=True)
+                (directory / "cmdline").write_bytes("\0".join((
+                    "python3", "foreman.py", "--model", "test/m",
+                    *flag)).encode() + b"\0")
+                index = self.ledger.waiting()["next"]["argv"]
+                index += ["--running-from-proc", str(self.proc)]
+                self.publish()
+                self.assertEqual(self.command("decide")[1],
+                                 "reserved: next\n")
+                self.assertEqual(set(self.saved().body["reservations"]),
+                                 {"head", "next"})
+
+    def test_live_claims_rank_but_expired_claims_do_not(self):
+        """formal/admission_waiting_set.tla:PriorityOrder, live claims."""
+        self.join("old", **{"class": 2})
+        self.join("expired", work_claims=[{
+            "owner": "x", "priority": 1, "expires_at": NOW.isoformat()}])
+        self.join("live", work_claims=[{"owner": "x", "priority": 1}])
+        self.assertEqual(self.walk()[0], ["live", "old", "expired"])
+
+    def test_arrival_orders_equal_ranks_not_kind(self):
+        """formal/admission_waiting_set.tla:OwnTurnFirst; no kind tier."""
+        for key, kind in (("launch", "launch"), ("turn", "turn"),
+                          ("launch2", "launch"), ("turn2", "turn")):
+            self.join(key, bound=1, kind=kind)
+        self.assertEqual(self.walk()[0],
+                         ["launch", "turn", "launch2", "turn2"])
+
+    def test_hard_hold_blocks_shared_pools_only(self):
+        """formal/admission_waiting_set.tla:PriorityOrder."""
+        self.join("head", 30)
+        self.contexts["head"]["running"] = ["test/m"]
+        self.contexts["head"]["pools"] = [dict(self.pools[0], concurrency=1)]
+        self.join("same")
+        self.join("other", pools=("two",))
+        reserved, reasons = self.walk()
+        self.assertEqual(reserved, ["other"])
+        self.assertIn("concurrency", reasons["head"])
+        self.assertIn("blocked behind head", reasons["same"])
+
+    def test_one_walk_reserves_as_many_as_fit_and_never_twice(self):
+        """formal/admission_waiting_set.tla:ServedWhenFits."""
+        self.join("a")
+        self.join("b")
+        self.assertEqual(self.walk()[0], ["a", "b"])
+        self.assertEqual(self.ledger.reserved("one"), 4)
+        self.assertEqual(self.walk(), ([], {}))
+        self.assertEqual(self.ledger.waiting(), {})
+
+    def test_hopeless_keeps_place_and_runs_first_at_reset(self):
+        """formal/admission_waiting_set.tla:PassedServedAtReset."""
+        self.join("large", 36)
+        arrival = self.ledger.waiting()["large"]["arrival"]
+        self.join("small", 1)
+        self.assertEqual(self.walk()[0], ["small"])
+        self.assertEqual(self.ledger.waiting()["large"]["arrival"], arrival)
+        reset = admission.parse_time(RESETS)
+        self.history.append({"pool": "one", "when": reset.isoformat(),
+                             "used_pct": 0, "resets": (reset +
+                             datetime.timedelta(days=7)).isoformat()})
+        self.join("later", 1)
+        self.assertEqual(self.walk(reset)[0], ["large"])
+
+    def test_pace_only_is_not_hopeless_and_blocks_ordinary_work(self):
+        """formal/admission_waiting_set.tla:PacedBlocks/PacedNeverHopeless."""
+        self.join("paced", 10)
+        self.join("small", 1)
+        reserved, reasons = self.walk()
+        self.assertEqual(reserved, [])
+        self.assertIn("pace line", reasons["paced"])
+        self.assertIn("blocked behind paced", reasons["small"])
+        self.assertEqual(set(self.ledger.waiting()), {"paced", "small"})
+
+    def test_exempt_passes_pace_hold_but_not_hard_hold(self):
+        """formal/admission_waiting_set.tla:DutyAdmitted."""
+        self.join("paced", 10)
+        self.join("outage", 1, outage="F995")
+        self.assertEqual(self.walk()[0], ["outage"])
+        self.join("exempt", 1, deciding=True, **{"class": 1})
+        self.contexts["paced"]["job"]["class"] = 1
+        self.contexts["paced"]["running"] = ["test/m"]
+        self.contexts["paced"]["pools"] = [dict(self.pools[0], concurrency=1)]
+        reserved, reasons = self.walk()
+        self.assertEqual(reserved, [])
+        self.assertIn("blocked behind paced", reasons["exempt"])
+
+    def test_join_set_waits_behind_head_and_legacy_check_is_unchanged(self):
+        """formal/admission_waiting_set.tla:Request/PriorityOrder."""
+        self.join("head", 10)
+        self.publish()
+        status, out, err = self.cli(self.argv("new", extra=(
+            "--join-set", "--now", NOW.isoformat())))
+        self.assertEqual((status, out), (1, ""))
+        self.assertIn("waiting as entry new: blocked behind head", err)
+        status, out, err = self.cli(self.argv("legacy", extra=(
+            "--now", NOW.isoformat())))
+        self.assertEqual((status, out, err),
+                         (0, "admitted: test/m\nreservation: legacy\n", ""))
+
+    def test_waiting_is_read_only_in_walk_order_and_cancel_removes(self):
+        """formal/admission_waiting_set.tla:Cancel/PriorityOrder."""
+        self.join("head", 10)
+        self.join("next", 1)
+        self.publish()
+        path = self.root / "ledger.json"
+        before = path.read_bytes()
+        status, out, err = self.command("waiting")
+        self.assertEqual((status, err), (0, ""))
+        self.assertLess(out.index("head"), out.index("next"))
+        self.assertIn("pace line", out)
+        self.assertIn("blocked behind head", out)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(self.command("cancel", "head")[0], 0)
+        self.assertEqual(self.command("cancel", "head")[0], 1)
+        self.assertNotIn("head", admission_reservations.read(
+            str(path)).waiting())
+
+    def test_decide_prints_reserved_ids_once_and_records_event(self):
+        """formal/admission_waiting_set.tla:Decide/ServedWhenFits."""
+        self.join("a")
+        self.join("b")
+        self.publish()
+        status, out, err = self.command("decide")
+        self.assertEqual((status, out), (0, "reserved: a\nreserved: b\n"))
+        self.assertEqual(err, "admission: decide event reading\n")
+        self.assertEqual(self.command("decide")[1], "")
+        self.assertEqual(self.command("decide", "--event", "cancel"),
+                         (0, "", "admission: decide event cancel\n"))
+
+    def test_unjudgeable_entry_refuses_only_its_recorded_pools(self):
+        """formal/admission_waiting_set.tla:WalkStep blocks only PoolsOf."""
+        for fault in ("unknown-pool", "missing-file", "queue", "argv"):
+            with self.subTest(fault=fault):
+                self.ledger = admission_reservations.Ledger({
+                    "version": 1, "reservations": {}, "breaches": {}})
+                self.join("broken")
+                entry = self.ledger.waiting()["broken"]
+                arrival = entry["arrival"]
+                if fault == "unknown-pool":
+                    entry["argv"][1:3] = ["--pool", "gone"]
+                    reason = "no pool named gone"
+                elif fault == "missing-file":
+                    index = entry["argv"].index("--pools") + 1
+                    entry["argv"][index] = str(self.root / "gone.toml")
+                    reason = "InputError: ('pools file', FileNotFoundError"
+                elif fault == "queue":
+                    entry["argv"] += ["--queued", "null"]
+                    reason = "invalid waiting queue"
+                else:
+                    entry["argv"] += ["--not-a-check-flag"]
+                    reason = "invalid stored check arguments"
+                self.join("same")
+                self.join("other", pools=("two",))
+                self.ledger.waiting()["other"]["argv"][2] = "other/m"
+                self.publish()
+                status, out, err = self.command("decide")
+                self.assertEqual((status, out), (0, "reserved: other\n"))
+                saved = admission_reservations.read(
+                    str(self.root / "ledger.json"))
+                self.assertEqual(saved.waiting()["broken"]["arrival"], arrival)
+                status, out, err = self.command("waiting")
+                self.assertEqual(status, 0)
+                self.assertIn(reason, out)
+                self.assertIn("same (launch): blocked behind broken", out)
+
+    def test_unjudgeable_entry_has_worst_rank_then_arrival(self):
+        """formal/admission_waiting_set.tla:PriorityOrder, no-answer rank."""
+        self.join("broken", **{"class": 1})
+        self.join("better", **{"class": 2})
+        self.join("later")
+        self.contexts["broken"]["bound"] = -1
+        reserved, reasons = self.walk()
+        self.assertEqual(reserved, ["better"])
+        self.assertIn("ValueError", reasons["broken"])
+        self.assertEqual(reasons["later"], "blocked behind broken")
+
+    def test_check_kinds_are_launch_or_turn_and_parent_is_rejected(self):
+        """formal/admission_waiting_set.tla:Request, launch or turn here."""
+        for key, extra in (("launch", ()), ("turn", ("--turn", "warm"))):
+            status, out, err = self.cli(self.argv(key, bound=10, extra=(
+                "--join-set", "--now", NOW.isoformat(), *extra)))
+            self.assertEqual(status, 1)
+            ledger = admission_reservations.read(str(self.root / "ledger.json"))
+            self.assertEqual(ledger.waiting()[key]["kind"], key)
+        with self.assertRaises(SystemExit) as error:
+            admission._parser().parse_args(self.argv("screen", extra=(
+                "--parent", "F158")))
+        self.assertEqual(error.exception.code, 2)
 
 
 class CeilingTest(unittest.TestCase):

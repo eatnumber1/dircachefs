@@ -23,6 +23,63 @@ RESET = NOW + datetime.timedelta(hours=1)
 
 class ReservationTest(unittest.TestCase):
 
+    def test_set_reservation_requires_holder_and_valid_kind(self):
+        """formal/admission_waiting_set.tla:TypeOK/Fail identify every hold."""
+        entry = {"owner": "o", "provider": "test",
+                 "created_at": NOW.isoformat(), "charges": {},
+                 "slot_pools": ["one"], "kind": "launch"}
+        holder = {"pid": 123, "start_time": "100"}
+        for bad in (entry, dict(entry, holder=holder, kind="other")):
+            with self.subTest(entry=bad), self.assertRaises(ValueError):
+                admission_reservations.Ledger({
+                    "version": 1, "reservations": {"a": bad}, "breaches": {}})
+
+    def test_old_ledgers_have_an_empty_waiting_set(self):
+        """formal/admission_waiting_set.tla:Init, existing ledger schema."""
+        ledger = admission_reservations.Ledger({
+            "version": 1, "reservations": {}, "breaches": {}})
+        self.assertEqual(ledger.waiting(), {})
+        self.assertEqual(ledger.body.get("arrivals", 0), 0)
+
+    def test_join_keeps_arrival_and_reserve_removes_waiting_atomically(self):
+        """formal/admission_waiting_set.tla:Request/WalkStep/Message."""
+        ledger = admission_reservations.Ledger({
+            "version": 1, "reservations": {}, "breaches": {}})
+        argv = ["check", "--pool", "one", "--priority", "3",
+                "--reservation-id", "a"]
+        ledger.join("a", "owner", "launch", ["one"], argv, NOW)
+        first = dict(ledger.waiting()["a"])
+        ledger.join("b", "owner", "turn", ["one"], argv[:-1] + ["b"], NOW)
+        ledger.join("a", "better-owner", "turn", ["one"], argv, RESET)
+        self.assertEqual(ledger.waiting()["a"]["arrival"], first["arrival"])
+        self.assertEqual(ledger.waiting()["a"]["created_at"],
+                         first["created_at"])
+        self.assertEqual(ledger.body["arrivals"], 2)
+        ledger.reserve("a", "owner", "test", {
+            "one": {"points": 1, "window_end": RESET.isoformat()}}, NOW)
+        self.assertEqual(set(ledger.waiting()), {"b"})
+        self.assertTrue(ledger.remove("b"))
+        self.assertFalse(ledger.remove("b"))
+
+    def test_malformed_waiting_entries_are_not_silently_dropped(self):
+        """formal/admission_waiting_set.tla:TypeOK."""
+        entry = {"owner": "o", "kind": "turn", "arrival": 1,
+                 "created_at": NOW.isoformat(), "pools": ["one"],
+                 "argv": ["check", "--reservation-id", "a"]}
+        broken = [{"waiting": []}, {"arrivals": True}, {"arrivals": -1}]
+        for field, value in (("owner", ""), ("kind", "other"),
+                             ("arrival", True), ("arrival", 0),
+                             ("arrival", 3), ("created_at", "bad"),
+                             ("created_at", 5), ("pools", "one"),
+                             ("pools", [""]), ("argv", [1]),
+                             ("argv", [])):
+            broken.append({"waiting": {"a": dict(entry, **{field: value})}})
+        for fields in broken:
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                admission_reservations.Ledger(dict({
+                    "version": 1, "reservations": {}, "breaches": {},
+                    "arrivals": 1}, **fields))
+
     def setUp(self):
         root = tempfile.TemporaryDirectory()
         self.addCleanup(root.cleanup)
