@@ -1165,6 +1165,54 @@ class LandTest(LandFixture):
         self.assertEqual(git(self.lane, "rev-parse", "HEAD"),
                          tested[1][0]["members"][1]["tip"])
 
+    def test_invalidation_after_ff_does_not_repeat_already_landed_members(self):
+        self.enqueue_other()
+        merge = land.run_merge_lane
+        changed = []
+
+        def invalidate_after_merge(*args, **kwargs):
+            value = merge(*args, **kwargs)
+            if not args[6]:
+                with land.queue_transaction(
+                        self.env, land.QUEUE_BATCH_SIZE) as state:
+                    run = state.current
+                    tip = commit(self.lane, "1.7: next author work",
+                                 name="after-ff")
+                    changed.append(tip)
+                    state.invalidate(run["base"], {"3": tip})
+            return value
+
+        with mock.patch.object(land, "run_merge_lane", invalidate_after_merge):
+            code, out, err = self.land(real_merge=True)
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(len(changed), 1)
+        self.assertIsNone(land.queue_outcome(self.env, {"tip": changed[0]}))
+        absent = land.run_git(self.main, os.path.join(
+            self.lane, ".review/after-ff.log"), "w", "cat-file", "-e",
+            "HEAD:after-ff")
+        self.assertNotEqual(absent.returncode, 0)
+        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as source:
+            self.assertEqual(json.load(source)["waiting"], [])
+        self.assertEqual(len([c for c in self.calls_of("bazel_gate")
+                              if c["argv"][1] == "test"]), 1)
+
+    def test_invalid_landing_journal_refuses_without_discarding_recovery(self):
+        self.assertEqual(self.land(fail="merge")[0], 1)
+        journal = self.env.path("merge_queue_landing.json")
+        with open(journal, encoding="utf-8") as source:
+            record = json.load(source)
+        record["tip"] = "not-an-object-id"
+        write(journal, json.dumps(record))
+        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as source:
+            before = json.load(source)
+        code, out, err = self.land()
+        self.assertEqual(code, 1, out)
+        self.assertIn("invalid landing journal", err)
+        with open(journal, encoding="utf-8") as source:
+            self.assertEqual(json.load(source), record)
+        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as source:
+            self.assertEqual(json.load(source), before)
+
     def test_restart_before_fast_forward_retests_without_losing_members(self):
         self.enqueue_other()
         base = self.origin_main()
