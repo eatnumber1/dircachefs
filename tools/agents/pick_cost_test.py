@@ -276,6 +276,21 @@ class TieTest(unittest.TestCase):
                       admission={"window_end": pick_cost.ENDS_NOW})], 2)
         self.assertEqual(choice.entry, "zero")
 
+    def test_a_free_pools_own_window_end_is_kept(self):
+        # cost_data calls every provider neither weekly nor paid
+        # "unpooled", Cloudflare's free tier among them, though its quota
+        # is a 24-hour pool whose reset admission's view gives. Only an
+        # entry with no window ends now (formal/admission_pick_loss.tla:
+        # PoolEnd), so a surplus resetting sooner wins the tie (Earliest).
+        choice = pick_cost.choose([
+            candidate("cloudflare", 0, 0, 0, pool="unpooled", kind="free",
+                      admission={"window_end": "2026-11-05T00:00:00Z"}),
+            candidate("surplus", 0, 1, 1, surplus=True,
+                      admission={"window_end": "2026-11-04T12:20:00Z"})], 2)
+        self.assertEqual(row_of(choice, "cloudflare")["window_end"],
+                         "2026-11-05T00:00:00Z")
+        self.assertEqual(choice.entry, "surplus")
+
     def test_a_busy_zero_window_does_not_queue_other_pools(self):
         choice = pick_cost.choose([
             candidate("free", 0, 0, 0, kind="free", pool="unpooled",
