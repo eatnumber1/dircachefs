@@ -402,9 +402,11 @@ Start(e) ==
     /\ pending' = (pending \/ Kind[e] = "control")
     /\ UNCHANGED <<arr, meter, todo, blk, pblk, tick, window,
                    sent, ws, top, rev>>
-(* A start that fails or crashes releases the charge: an event.           *)
+(* A start that fails or crashes releases the charge: an event. The       *)
+(* order's own job (queuedReRank) is not a run that can fail to start.    *)
 Fail(e) ==
     /\ ~Walking /\ status[e] \in {"reserved", "admitted"}
+    /\ Kind[e] # "control"
     /\ status' = [status EXCEPT ![e] = "done"]
     /\ pending' = TRUE
     /\ UNCHANGED <<arr, meter, todo, blk, pblk, tick, window,
@@ -476,9 +478,10 @@ MeterDrop(p) ==
     /\ pending' = TRUE
     /\ UNCHANGED <<status, arr, todo, blk, pblk, tick, window,
                    sent, ws, top, eff, rev>>
-(* Cancelling a waiting job passes no admission: an event.                *)
+(* Cancelling a waiting job passes no admission: an event. The order's    *)
+(* own job is not cancelled: a change of the order is undone by another.  *)
 Cancel(e) ==
-    /\ ~Walking /\ status[e] = "waiting"
+    /\ ~Walking /\ status[e] = "waiting" /\ Kind[e] # "control"
     /\ status' = [status EXCEPT ![e] = "done"]
     /\ pending' = TRUE
     /\ UNCHANGED <<arr, meter, todo, blk, pblk, tick, window,
