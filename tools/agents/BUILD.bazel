@@ -1745,6 +1745,7 @@ py_library(
         ":deferred_launch_lib",
         ":followups_lib",
         ":model_chain_lib",
+        ":pick_cost_lib",
         ":priority_class_lib",
         ":tell_lib",
     ],

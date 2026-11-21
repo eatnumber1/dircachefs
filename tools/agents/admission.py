@@ -86,6 +86,7 @@ import api_credit  # noqa: E402
 import deferred_launch  # noqa: E402
 import followups  # noqa: E402
 import model_chain  # noqa: E402
+import pick_cost  # noqa: E402
 import priority_class  # noqa: E402
 import tell  # noqa: E402
 
@@ -826,7 +827,8 @@ def pick_view(model, pools, history, ledger_body, measurements, running, now,
     the points the ledger `ledger_body` holds there and the job's bound,
     the pool's job_cost_bound_points or the measured maximum. The scarcity
     witness, which needs the queue, is not asked. `window_end` is the
-    earliest reset (now for a zero window, as in
+    earliest reset (pick_cost.ENDS_NOW for a zero window, which ends at
+    the pick's own now, before every other, as in
     formal/admission_pick_loss.tla:PoolEnd) and `service` the longest
     measured service of such a job there; each is None when nothing says.
     The pools and readings are those check judges (judged_windows): a
@@ -837,7 +839,7 @@ def pick_view(model, pools, history, ledger_body, measurements, running, now,
     ledger = admission_reservations.Ledger(copy.deepcopy(ledger_body))
     ledger.reconcile(now, measurements)
     live, history = judged_windows(pools, history, now)
-    refused, ends, services = None, [], []
+    refused, ends, services, zero = None, [], [], False
     for pool in pools_of(model, live):
         name = pool["name"]
         sample = admission_reservations.measured_maximum(
@@ -854,13 +856,16 @@ def pick_view(model, pools, history, ledger_body, measurements, running, now,
         rows = [row for row in pool_readings(history, name)
                 if parse_time(row["when"]) <= now and row.get("resets")]
         if pool.get("window_seconds") == 0:
-            ends.append(now.isoformat())
+            zero = True
         elif rows:
             ends.append(rows[-1]["resets"])
-    return {"refused": refused,
-            # One form, so that the pick may order the ends as text.
-            "window_end": min(map(parse_time, ends)).strftime(
-                "%Y-%m-%dT%H:%M:%SZ") if ends else None,
+    end = None
+    if zero:
+        end = pick_cost.ENDS_NOW
+    elif ends:
+        # One form, so that the pick may order the ends as text.
+        end = min(map(parse_time, ends)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {"refused": refused, "window_end": end,
             "service": max(services) if services else None}
 
 
