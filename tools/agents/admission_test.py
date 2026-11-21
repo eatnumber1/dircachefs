@@ -917,6 +917,10 @@ class WaitingSetTest(unittest.TestCase):
                 dict(fresh, used_pct="10"),)),
             "resets unreadable": JudgementCase(CASE_NO_ANSWER, rows=(
                 dict(fresh, resets="soon"),)),
+            "when naive": JudgementCase(CASE_NO_ANSWER, rows=(
+                dict(fresh, when=fresh["when"].removesuffix("Z")),)),
+            "resets naive": JudgementCase(CASE_NO_ANSWER, rows=(
+                dict(fresh, resets=RESETS.removesuffix("Z")),)),
             "concurrency 0": JudgementCase(
                 CASE_WAITS_HOLDING_NONE, bad=session % 0),
             "concurrency inf": JudgementCase(CASE_FITS, bad=session % "inf"),
@@ -1093,6 +1097,54 @@ class WaitingSetTest(unittest.TestCase):
                          for line in out.splitlines()]
                 self.assertEqual(order, ["y", "x"] if (
                     case.outcome == CASE_NO_ANSWER) else ["x", "y"])
+
+    def test_an_unpaced_probe_with_no_answer_ranks_last(self):
+        """A paced entry has no answer when its probe with pacing off
+        (_waiting_decision's, which tells a hard hold from a paced one)
+        has none, even when marked: it ranks last, as class 3."""
+        reserve = admission_reservations.Ledger.reserve
+
+        def refusing(ledger, key, *args, **kwargs):
+            if key == "paced":
+                raise ValueError("reservation holder is gone")
+            return reserve(ledger, key, *args, **kwargs)
+
+        for mark in (None, "fixture mark"):
+            with self.subTest(mark=mark):
+                self.ledger = admission_reservations.Ledger({
+                    "version": 1, "reservations": {}, "breaches": {}})
+                self.join("paced", 10, **{"class": 1})
+                self.join("small", 1, **{"class": 2})
+                if mark:
+                    self.contexts["paced"]["mark"] = mark
+                walked = []
+                with mock.patch.object(admission_reservations.Ledger,
+                                       "reserve", refusing):
+                    reserved, reasons = admission.decide(
+                        self.ledger, self.judge, NOW, walked=walked)
+                self.assertEqual((walked, reserved), (
+                    ["small", "paced"], ["small"]))
+                self.assertEqual(reasons["paced"], "no answer: ValueError: "
+                                 "reservation holder is gone")
+
+    def test_join_set_on_a_live_reservation_id_has_no_answer(self):
+        """formal/admission_waiting_set.tla:Request joins an absent entry:
+        a join reusing a live reservation's id, its arguments the same,
+        has no answer and writes nothing."""
+        self.free_pool()
+        self.publish()
+        argv = self.argv("again", extra=(
+            "--join-set", "--now", NOW.isoformat(),
+            "--running-from-proc", str(self.proc)))
+        status, out, err = self.cli(argv)
+        self.assertEqual(status, 0, err)
+        path = self.root / "ledger.json"
+        before = path.read_bytes()
+        status, out, err = self.cli(argv)
+        self.assertEqual((status, out, err), (
+            admission.NOT_CAPACITY, "", "admission: no answer: ValueError: "
+            "waiting id already reserved\n"))
+        self.assertEqual(path.read_bytes(), before)
 
     def test_hopeless_ignores_readings_after_now(self):
         """formal/admission_waiting_set.tla:Hopeless reads this window.
@@ -2346,6 +2398,15 @@ class ModelTest(unittest.TestCase):
         jobs = [["ollama-cloud/a", "ollama-cloud/b"]]
 
         self.assertIsNone(admission.concurrency_refusal(pool, jobs))
+
+    def test_a_time_names_its_timezone(self):
+        """A time without a timezone is not read in the host's: --now and
+        a reading's times mean the same on every machine."""
+        self.assertEqual(admission.parse_time("2026-11-04T12:00:00Z"),
+                         datetime.datetime(2026, 11, 4, 12,
+                                           tzinfo=datetime.timezone.utc))
+        with self.assertRaises(ValueError):
+            admission.parse_time("2026-11-04T12:00:00")
 
     def test_a_fractional_limit_is_not_a_count(self):
         """A limit of 1.5 refuses, as the waiting set reads it, instead of
