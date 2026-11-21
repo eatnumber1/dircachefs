@@ -20,6 +20,7 @@
         [--reservations FILE] [--now WHEN]
     admission.py decide [--event reading|run-end|cancel|start-failed|
         reset-token|request] [--reservations FILE] [--now WHEN]
+        [--reservation-id ID] [--running-from-proc ROOT]
     admission.py waiting [--reservations FILE] [--now WHEN]
     admission.py cancel ID [--reservations FILE] [--now WHEN]
     admission.py measure [--sessions DIR] [--main-transcripts DIR]
@@ -1340,7 +1341,8 @@ def _leaf_supply(model, resets, context):
 
 
 def reserved_decision(ledger, pools, history, job, running, queued, now,
-                      key, owner, provider, supplied_bound, pacing=None):
+                      key, owner, provider, supplied_bound, pacing=None,
+                      holder=None):
     """Check and reserve every charged pool in the caller's one transaction.
 
     Main 376: use an explicit envelope, then the measured pool/kind maximum.
@@ -1385,7 +1387,7 @@ def reserved_decision(ledger, pools, history, job, running, queued, now,
             ledger.cost_unbounded(
                 key, name, owner, provider, job_kind, now, reason)
     ledger.reserve(key, owner, provider, charges, now, sources,
-                   slot_pools=[pool["name"] for pool in pools])
+                   slot_pools=[pool["name"] for pool in pools], holder=holder)
     return Decision(True, "admitted")
 
 
@@ -1525,10 +1527,11 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc"):
     Returns (reserved ids, ordered mapping of waiting ids to reasons).
     """
     ledger.release_dead(proc_root)
+
     def checked(key, entry, at):
         context = judge(key, entry, at)
         if "error" not in context:
-            _validate_waiting(ledger, key, context, at)
+            _validate_waiting(ledger, key, context, at, holder=holder)
         return context
 
     work = [(key, entry, _judge_waiting(checked, key, entry, now))
@@ -1538,74 +1541,78 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc"):
         item[1]["arrival"]))
     blk, pblk, reserved, reasons = {}, {}, [], {}
     for key, entry, context in work:
-        pools = (entry["pools"] if "error" in context else
-                 [pool["name"] for pool in context["pools"]])
-        if "error" in context:
-            reasons[key] = context["error"]
-            for pool in pools:
-                blk.setdefault(pool, key)
-            continue
-        job = context["job"]
-        if context.get("mark"):
-            reasons[key] = context["mark"]
-            continue
-        if context.get("refusal"):
-            reasons[key] = context["refusal"]
-            # No pool predicate answered: retain the stored pools too if
-            # the refusing model now matches no pool (_judged_pools).
-            for pool in set(pools) | set(entry["pools"]):
-                blk.setdefault(pool, key)
-            continue
-        # Reuse the existing deciding-review exemption, not a new class
-        # or owner-name test. An outage is already resolved by _check_job.
-        exempt = bool(job.get("outage") or pace_exempt({}, job))
-        bar = pblk | blk if not exempt else blk
-        blocker = next((bar[pool] for pool in pools if pool in bar), None)
-        before = copy.deepcopy(ledger.body)
-        try:
-            decision = (Decision(False, "blocked behind " + blocker) if blocker
-                        else _set_decision(ledger, key, context, now))
-            hard = hopeless = False
-            if not decision.admitted:
-                hard = (any(pool in blk for pool in pools)
-                        or not _set_decision(admission_reservations.Ledger(
-                            copy.deepcopy(ledger.body)), key, context, now,
-                            pacing=False).admitted)
-                hopeless = _hopeless(ledger, key, context, now)
-        # _set_decision/_hopeless call _price_pool and _headroom_decision,
-        # which reject invalid bounds, windows and meters with ValueError;
-        # Ledger.check_identity rejects conflicting stored work the same way.
-        except ValueError as error:
-            ledger.body = before
-            reasons[key] = "%s: %s" % (type(error).__name__, error)
-            for pool in pools:
-                blk.setdefault(pool, key)
-            continue
+        decision = _decide_entry(
+            ledger, key, entry, context, now, blk, pblk, holder)
         if decision.admitted:
-            if holder is not None:
-                ledger.body["reservations"][key]["holder"] = dict(holder)
-            # Ledger.reserve owns removal from the waiting set, atomically
-            # with the slot and charge reservation.
             reserved.append(key)
-            continue
-        reasons[key] = decision.reason
-        if not hopeless:
-            blocked = blk if hard else pblk
-            for pool in pools:
-                blocked.setdefault(pool, key)
+        else:
+            reasons[key] = decision.reason
     return reserved, reasons
 
 
-def _validate_waiting(ledger, key, context, now):
+def _block_waiting(key, pools, blocked):
+    """Retain the earliest blocker on each pool for this walk."""
+    for pool in pools:
+        blocked.setdefault(pool, key)
+
+
+def _decide_entry(ledger, key, entry, context, now, blk, pblk, holder):
+    """Apply WalkStep to one entry; input failures hold only its pools."""
+    pools = (entry["pools"] if "error" in context else
+             [pool["name"] for pool in context["pools"]])
+    if "error" in context:
+        _block_waiting(key, pools, blk)
+        return Decision(False, context["error"])
+    if context.get("mark"):
+        return Decision(False, context["mark"])
+    if context.get("refusal"):
+        # No pool predicate answered: retain the stored pools too if
+        # the refusing model now matches no pool (_judged_pools).
+        _block_waiting(key, set(pools) | set(entry["pools"]), blk)
+        return Decision(False, context["refusal"])
+    before = copy.deepcopy(ledger.body)
+    try:
+        decision, hard, hopeless = _waiting_decision(
+            ledger, key, context, now, pools, blk, pblk, holder)
+    # _price_pool/_headroom_decision reject invalid bounds/windows/meters;
+    # Ledger.check_identity rejects conflicting stored work with ValueError.
+    except ValueError as error:
+        ledger.body = before
+        _block_waiting(key, pools, blk)
+        return Decision(False, "%s: %s" % (type(error).__name__, error))
+    if not decision.admitted and not hopeless:
+        _block_waiting(key, pools, blk if hard else pblk)
+    return decision
+
+
+def _waiting_decision(ledger, key, context, now, pools, blk, pblk, holder):
+    """Judge capacity and distinguish hard, paced and hopeless holds."""
+    job = context["job"]
+    # Reuse the deciding-review exemption; _check_job resolves outages.
+    exempt = bool(job.get("outage") or pace_exempt({}, job))
+    bar = pblk | blk if not exempt else blk
+    blocker = next((bar[pool] for pool in pools if pool in bar), None)
+    decision = (Decision(False, "blocked behind " + blocker) if blocker
+                else _set_decision(ledger, key, context, now, holder=holder))
+    if decision.admitted:
+        return decision, False, False
+    hard = (any(pool in blk for pool in pools)
+            or not _set_decision(admission_reservations.Ledger(
+                copy.deepcopy(ledger.body)), key, context, now,
+                pacing=False, holder=holder).admitted)
+    return decision, hard, _hopeless(ledger, key, context, now)
+
+
+def _validate_waiting(ledger, key, context, now, holder=None):
     """Probe before ranking or Request persists, without charging; neither
     a mark nor a blocking refusal answers the pool predicate."""
     probe = admission_reservations.Ledger(copy.deepcopy(ledger.body))
-    _set_decision(probe, key, context, now)
+    _set_decision(probe, key, context, now, holder=holder)
     if not (context.get("mark") or context.get("refusal")):
         _hopeless(ledger, key, context, now)
 
 
-def _set_decision(ledger, key, context, now, pacing=None):
+def _set_decision(ledger, key, context, now, pacing=None, holder=None):
     """Run the reservation predicate unless a mark or blocking refusal holds."""
     reason = context.get("mark") or context.get("refusal")
     if reason:
@@ -1626,7 +1633,7 @@ def _set_decision(ledger, key, context, now, pacing=None):
     return reserved_decision(
         ledger, context["pools"], context["history"], job,
         running, context["queued"], now, key, context["owner"],
-        context["provider"], context["bound"], pacing=pacing)
+        context["provider"], context["bound"], pacing=pacing, holder=holder)
 
 
 def _hopeless(ledger, key, context, now):
@@ -1700,6 +1707,10 @@ def _waiting_context(key, entry, now, stderr, proc_root=None, exclude_pids=()):
     diagnostics = io.StringIO()
     status, selected, label, provider = _judged_pools(
         args, pools, now, diagnostics)
+    if status is None and not selected:
+        status = NOT_CAPACITY
+        print("admission: %s matches no pool: refused" % label,
+              file=diagnostics)
     if selected is None:
         selected = (pools_of(args.model, pools) if args.model else
                     [pool for pool in pools if pool["name"] == args.pool])

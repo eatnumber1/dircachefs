@@ -563,7 +563,8 @@ class Ledger:
                          reason=uncertain["reason"], when=now.isoformat())
 
     def reserve(self, key, owner, provider, charges, now, cost_sources=None,
-                slot_pools=None):
+                slot_pools=None, holder=None):
+        """Reserve charges and slots with the caller's holder, if supplied."""
         self.check_identity(key, owner, provider, charges)
         # No point charge is held for a zero-length/already-ended window.
         live = {pool: charge for pool, charge in charges.items()
@@ -582,8 +583,9 @@ class Ledger:
                 self.body["reservations"][key]["slot_pools"] = (
                     waiting["pools"] if slot_pools is None else slot_pools)
                 self.body["reservations"][key]["kind"] = waiting["kind"]
-                self.body["reservations"][key]["holder"] = process_holder(
-                    os.getppid())
+                self.body["reservations"][key]["holder"] = (
+                    process_holder(os.getppid()) if holder is None else
+                    dict(holder))
         self.reconcile(now)
         self.remove(key)
 
