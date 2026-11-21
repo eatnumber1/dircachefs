@@ -214,12 +214,16 @@ message number reached Church by a message that carries no number.
       directly or through other modules and counting imports inside
       functions, 23 of the same modules (on 2026-11-21, among them
       `admission_policy`, `deferred_launch`, `model_chain`,
-      `priority_class` and `tell`), and `model_chain.py` imports
-      `admission.py` itself inside `default_admission_view`, `read_pools`
-      and `pool_names`. A defect in a shared module reaches this path too,
-      a known limit. Row F1198's test computes the shared set from the
-      import statements and pins it, and the row says which of those
-      three functions an emergency launch reaches. The skip covers
+      `priority_class` and `tell`). A defect in a shared module reaches
+      this path too, a known limit; row F1198's test computes the shared
+      set from the import statements and pins it. `admission.py` itself
+      is not among them: `model_chain.py` imports it inside
+      `default_admission_view`, `read_pools` and `pool_names`, and an
+      emergency launch calls none of those nor anything else that imports
+      `admission.py`, since break-glass exists for when admission itself
+      is broken (Main, 2026-11-21, in a message with no number); row
+      F1198 tests that an emergency launch starts with `admission.py`
+      unimportable. The skip covers
       foreman's launches only: a coordinator turn still passes admission's
       outage branch (`foreman_session.admission_refusal` calls
       `admission.py check`; row F998). The check is a fix to the frozen
