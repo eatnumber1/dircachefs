@@ -1,0 +1,524 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //formal:known_bug_admission_waiting_set_queued_re_rank_test --test_output=all --ui_event_filters=+info --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-174
+code: 4d99c475e (formal/ clean: yes)
+exit: 0
+date: 2026-11-21T08:00:17Z
+---
+INFO: Invocation ID: 08171a32-7397-4bd7-9728-656c3818eb29
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //formal:known_bug_admission_waiting_set_queued_re_rank_test (0 packages loaded, 0 targets configured)
+Analyzing: target //formal:known_bug_admission_waiting_set_queued_re_rank_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //formal:known_bug_admission_waiting_set_queued_re_rank_test (0 packages loaded, 2 targets configured).
+[6 / 7] Testing //formal:known_bug_admission_waiting_set_queued_re_rank_test; 1s linux-sandbox
+[6 / 7] Testing //formal:known_bug_admission_waiting_set_queued_re_rank_test; 12s linux-sandbox
+[6 / 7] Testing //formal:known_bug_admission_waiting_set_queued_re_rank_test; 42s linux-sandbox
+[6 / 7] Testing //formal:known_bug_admission_waiting_set_queued_re_rank_test; 43s disk-cache, linux-sandbox
+INFO: From Testing //formal:known_bug_admission_waiting_set_queued_re_rank_test:
+==================== Test output for //formal:known_bug_admission_waiting_set_queued_re_rank_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 124 and seed -583126833580966433 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/663/execroot/_main/_tmp/0f30d99a11d034222df0dc047f24c3e9/tlc/MC_admission_waiting_set_order.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/663/execroot/_main/_tmp/0f30d99a11d034222df0dc047f24c3e9/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/663/execroot/_main/_tmp/0f30d99a11d034222df0dc047f24c3e9/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/663/execroot/_main/_tmp/0f30d99a11d034222df0dc047f24c3e9/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/663/execroot/_main/_tmp/0f30d99a11d034222df0dc047f24c3e9/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/663/execroot/_main/_tmp/0f30d99a11d034222df0dc047f24c3e9/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/663/execroot/_main/_tmp/0f30d99a11d034222df0dc047f24c3e9/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/663/execroot/_main/_tmp/0f30d99a11d034222df0dc047f24c3e9/tmp/Integers.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_combined
+Semantic processing of module admission_waiting_set
+Semantic processing of module MC_admission_waiting_set_order
+Starting... (2026-11-21 07:59:35)
+Implied-temporal checking--satisfiability problem has 3 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-21 07:59:35.
+Checking 3 branches of temporal properties for the current state space with 1770 total distinct states at (2026-11-21 07:59:38)
+Finished checking temporal properties in 00s at 2026-11-21 07:59:39
+Progress(8) at 2026-11-21 07:59:39: 883 states generated (883 s/min), 590 distinct states found (590 ds/min), 265 states left on queue.
+Progress(26) at 2026-11-21 08:00:16: 52,997 states generated, 18,524 distinct states found, 0 states left on queue.
+Checking 3 branches of temporal properties for the complete state space with 55572 total distinct states at (2026-11-21 08:00:16)
+Error: Temporal properties were violated.
+
+Error: The following behavior constitutes a counter-example:
+
+State 1: <Initial predicate>
+/\ own = [x |-> "iA", y |-> "iB", rr |-> "iO"]
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 0
+/\ arr = [x |-> 0, y |-> 0, rr |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ seq = 1
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [x |-> "absent", y |-> "absent", rr |-> "absent"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+State 2: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [x |-> "iA", y |-> "iB", rr |-> "iO"]
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 0
+/\ arr = [x |-> 1, y |-> 0, rr |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ seq = 2
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<"x">>
+/\ status = [x |-> "waiting", y |-> "absent", rr |-> "absent"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {"x"}
+/\ top = {}
+/\ tokens = 0
+
+State 3: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [x |-> "iA", y |-> "iB", rr |-> "iO"]
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 0
+/\ arr = [x |-> 1, y |-> 0, rr |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ seq = 2
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [x |-> "waiting", y |-> "absent", rr |-> "absent"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+State 4: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [x |-> "iA", y |-> "iB", rr |-> "iO"]
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 0
+/\ arr = [x |-> 1, y |-> 0, rr |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ seq = 2
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [x |-> "done", y |-> "absent", rr |-> "absent"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+State 5: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [x |-> "iA", y |-> "iB", rr |-> "iO"]
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [x |-> 1, y |-> 0, rr |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ seq = 2
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [x |-> "done", y |-> "absent", rr |-> "absent"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+State 6: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [x |-> "iA", y |-> "iB", rr |-> "iO"]
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [x |-> 1, y |-> 0, rr |-> 2]
+/\ blk = {}
+/\ window = 1
+/\ seq = 3
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [x |-> "done", y |-> "absent", rr |-> "waiting"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {}
+/\ top = {"iB"}
+/\ tokens = 0
+
+State 7: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [x |-> "iA", y |-> "iB", rr |-> "iO"]
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [x |-> 1, y |-> 0, rr |-> 2]
+/\ blk = {}
+/\ window = 1
+/\ seq = 3
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [x |-> "done", y |-> "absent", rr |-> "done"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {}
+/\ top = {"iB"}
+/\ tokens = 0
+
+State 8: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [x |-> "iA", y |-> "iB", rr |-> "iO"]
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [x |-> 1, y |-> 0, rr |-> 2]
+/\ blk = {}
+/\ window = 1
+/\ seq = 3
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [x |-> "absent", y |-> "absent", rr |-> "done"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {}
+/\ top = {"iB"}
+/\ tokens = 0
+
+State 9: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [x |-> "iA", y |-> "iB", rr |-> "iO"]
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [x |-> 1, y |-> 0, rr |-> 3]
+/\ blk = {}
+/\ window = 1
+/\ seq = 4
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [x |-> "absent", y |-> "absent", rr |-> "waiting"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+State 10: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [x |-> "iA", y |-> "iB", rr |-> "iO"]
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [x |-> 1, y |-> 0, rr |-> 3]
+/\ blk = {}
+/\ window = 1
+/\ seq = 4
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [x |-> "absent", y |-> "absent", rr |-> "done"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+State 11: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [x |-> "iA", y |-> "iB", rr |-> "iO"]
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [x |-> 4, y |-> 0, rr |-> 3]
+/\ blk = {}
+/\ window = 1
+/\ seq = 4
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<"x">>
+/\ status = [x |-> "waiting", y |-> "absent", rr |-> "done"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {"x"}
+/\ top = {}
+/\ tokens = 0
+
+State 12: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [x |-> "iA", y |-> "iB", rr |-> "iO"]
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [x |-> 4, y |-> 0, rr |-> 3]
+/\ blk = {}
+/\ window = 1
+/\ seq = 4
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [x |-> "reserved", y |-> "absent", rr |-> "done"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+State 13: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [x |-> "iA", y |-> "iB", rr |-> "iO"]
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [x |-> 4, y |-> 0, rr |-> 4]
+/\ blk = {}
+/\ window = 1
+/\ seq = 4
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [x |-> "reserved", y |-> "absent", rr |-> "waiting"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {}
+/\ top = {"iB"}
+/\ tokens = 0
+
+State 14: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [x |-> "iA", y |-> "iB", rr |-> "iO"]
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [x |-> 4, y |-> 0, rr |-> 4]
+/\ blk = {}
+/\ window = 1
+/\ seq = 4
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [x |-> "running", y |-> "absent", rr |-> "waiting"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {}
+/\ top = {"iB"}
+/\ tokens = 0
+
+State 15: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [x |-> "iA", y |-> "iB", rr |-> "iO"]
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [x |-> 4, y |-> 0, rr |-> 4]
+/\ blk = {}
+/\ window = 1
+/\ seq = 4
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [x |-> "running", y |-> "absent", rr |-> "done"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {}
+/\ top = {"iB"}
+/\ tokens = 0
+
+State 16: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [x |-> "iA", y |-> "iB", rr |-> "iO"]
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [x |-> 4, y |-> 4, rr |-> 4]
+/\ blk = {}
+/\ window = 1
+/\ seq = 4
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<"y">>
+/\ status = [x |-> "running", y |-> "waiting", rr |-> "done"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {"y"}
+/\ top = {"iB"}
+/\ tokens = 0
+
+State 17: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [x |-> "iA", y |-> "iB", rr |-> "iO"]
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [x |-> 4, y |-> 4, rr |-> 4]
+/\ blk = {}
+/\ window = 1
+/\ seq = 4
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [x |-> "running", y |-> "waiting", rr |-> "done"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {}
+/\ top = {"iB"}
+/\ tokens = 0
+
+State 18: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [x |-> "iA", y |-> "iB", rr |-> "iO"]
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [x |-> 4, y |-> 4, rr |-> 4]
+/\ blk = {}
+/\ window = 1
+/\ seq = 4
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [x |-> "ended", y |-> "waiting", rr |-> "done"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {}
+/\ top = {"iB"}
+/\ tokens = 0
+
+State 19: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [x |-> "iA", y |-> "iB", rr |-> "iO"]
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [x |-> 4, y |-> 4, rr |-> 4]
+/\ blk = {}
+/\ window = 1
+/\ seq = 4
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [x |-> "done", y |-> "waiting", rr |-> "done"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {}
+/\ top = {"iB"}
+/\ tokens = 0
+
+State 20: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [x |-> "iA", y |-> "iB", rr |-> "iO"]
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [x |-> 4, y |-> 4, rr |-> 4]
+/\ blk = {}
+/\ window = 1
+/\ seq = 4
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [x |-> "absent", y |-> "waiting", rr |-> "done"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {}
+/\ top = {"iB"}
+/\ tokens = 0
+
+State 21: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [x |-> "iA", y |-> "iB", rr |-> "iO"]
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [x |-> 4, y |-> 4, rr |-> 4]
+/\ blk = {}
+/\ window = 1
+/\ seq = 4
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<"x", "y">>
+/\ status = [x |-> "waiting", y |-> "waiting", rr |-> "done"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {"x", "y"}
+/\ top = {"iB"}
+/\ tokens = 0
+
+State 22: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [x |-> "iA", y |-> "iB", rr |-> "iO"]
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [x |-> 4, y |-> 4, rr |-> 4]
+/\ blk = {}
+/\ window = 1
+/\ seq = 4
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<"y">>
+/\ status = [x |-> "reserved", y |-> "waiting", rr |-> "done"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {"x", "y"}
+/\ top = {"iB"}
+/\ tokens = 0
+
+State 23: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [x |-> "iA", y |-> "iB", rr |-> "iO"]
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [x |-> 4, y |-> 4, rr |-> 4]
+/\ blk = {}
+/\ window = 1
+/\ seq = 4
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [x |-> "reserved", y |-> "waiting", rr |-> "done"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {}
+/\ top = {"iB"}
+/\ tokens = 0
+
+State 24: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [x |-> "iA", y |-> "iB", rr |-> "iO"]
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [x |-> 4, y |-> 4, rr |-> 4]
+/\ blk = {}
+/\ window = 1
+/\ seq = 4
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [x |-> "running", y |-> "waiting", rr |-> "done"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {}
+/\ top = {"iB"}
+/\ tokens = 0
+
+Back to state 18: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+
+Finished checking temporal properties in 00s at 2026-11-21 08:00:16
+52997 states generated, 18524 distinct states found, 0 states left on queue.
+Finished in 42s at (2026-11-21 08:00:16)
+tlc_test: TLC exited with status 13
+tlc_test: PASS: found the expected violation: Temporal properties were violated
+================================================================================
+INFO: Found 1 test target...
+Target //formal:known_bug_admission_waiting_set_queued_re_rank_test up-to-date:
+  bazel-bin/formal/known_bug_admission_waiting_set_queued_re_rank_test.sh
+INFO: Elapsed time: 43.661s, Critical Path: 43.21s
+INFO: 3 processes: 4 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 3 total actions
+//formal:known_bug_admission_waiting_set_queued_re_rank_test             PASSED in 43.1s
+
+Executed 1 out of 1 test: 1 test passes.

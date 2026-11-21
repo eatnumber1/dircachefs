@@ -1,0 +1,173 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //formal:admission_waiting_set_unexempt_test --test_output=errors --ui_event_filters=+info
+cwd: /home/russ/Sources/dircachefs/lanes/lane-174
+code: 143ce2c42 (formal/ clean: yes)
+exit: 3
+date: 2026-11-21T07:22:58Z
+---
+INFO: Invocation ID: 30221d6d-42b6-4d35-9e84-da1636494b7f
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //formal:admission_waiting_set_unexempt_test (1 packages loaded, 0 targets configured)
+Analyzing: target //formal:admission_waiting_set_unexempt_test (1 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //formal:admission_waiting_set_unexempt_test (1 packages loaded, 6 targets configured).
+[6 / 7] Testing //formal:admission_waiting_set_unexempt_test; 1s disk-cache, linux-sandbox
+[6 / 7] Testing //formal:admission_waiting_set_unexempt_test; 3s disk-cache, linux-sandbox
+FAIL: //formal:admission_waiting_set_unexempt_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_waiting_set_unexempt_test/test.log)
+INFO: From Testing //formal:admission_waiting_set_unexempt_test:
+==================== Test output for //formal:admission_waiting_set_unexempt_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 65 and seed -5891752749717430764 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/617/execroot/_main/_tmp/52b596a8b217a036a4270d830e08c356/tlc/MC_admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/617/execroot/_main/_tmp/52b596a8b217a036a4270d830e08c356/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/617/execroot/_main/_tmp/52b596a8b217a036a4270d830e08c356/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/617/execroot/_main/_tmp/52b596a8b217a036a4270d830e08c356/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/617/execroot/_main/_tmp/52b596a8b217a036a4270d830e08c356/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/617/execroot/_main/_tmp/52b596a8b217a036a4270d830e08c356/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/617/execroot/_main/_tmp/52b596a8b217a036a4270d830e08c356/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/617/execroot/_main/_tmp/52b596a8b217a036a4270d830e08c356/tmp/Integers.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_combined
+Semantic processing of module admission_waiting_set
+Semantic processing of module MC_admission_waiting_set
+Starting... (2026-11-21 07:22:56)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-21 07:22:57.
+Error: Action property PriorityOrder is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ own = [t1 |-> "iT", l1 |-> "iL", l2 |-> "iR", s1 |-> "iS"]
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ rev = {}
+/\ tick = 0
+/\ arr = [t1 |-> 0, l1 |-> 0, l2 |-> 0, s1 |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ seq = 1
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [t1 |-> "absent", l1 |-> "absent", l2 |-> "absent", s1 |-> "absent"]
+/\ sent = [t1 |-> {}, l1 |-> {}, l2 |-> {}, s1 |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+State 2: <Next line 514, col 12 to line 514, col 43 of module admission_waiting_set>
+/\ own = [t1 |-> "iT", l1 |-> "iL", l2 |-> "iR", s1 |-> "iS"]
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ rev = {}
+/\ tick = 0
+/\ arr = [t1 |-> 1, l1 |-> 0, l2 |-> 0, s1 |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ seq = 2
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<"t1">>
+/\ status = [t1 |-> "waiting", l1 |-> "absent", l2 |-> "absent", s1 |-> "absent"]
+/\ sent = [t1 |-> {}, l1 |-> {}, l2 |-> {}, s1 |-> {}]
+/\ ws = {"t1"}
+/\ top = {}
+/\ tokens = 0
+
+State 3: <Next line 514, col 12 to line 514, col 43 of module admission_waiting_set>
+/\ own = [t1 |-> "iT", l1 |-> "iL", l2 |-> "iR", s1 |-> "iS"]
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ rev = {}
+/\ tick = 0
+/\ arr = [t1 |-> 1, l1 |-> 0, l2 |-> 0, s1 |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ seq = 2
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [t1 |-> "waiting", l1 |-> "absent", l2 |-> "absent", s1 |-> "absent"]
+/\ sent = [t1 |-> {}, l1 |-> {}, l2 |-> {}, s1 |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+State 4: <Next line 514, col 12 to line 514, col 43 of module admission_waiting_set>
+/\ own = [t1 |-> "iT", l1 |-> "iL", l2 |-> "iR", s1 |-> "iS"]
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [t1 |-> 1, l1 |-> 0, l2 |-> 0, s1 |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ seq = 2
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [t1 |-> "waiting", l1 |-> "absent", l2 |-> "absent", s1 |-> "absent"]
+/\ sent = [t1 |-> {}, l1 |-> {}, l2 |-> {}, s1 |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+State 5: <Next line 514, col 12 to line 514, col 43 of module admission_waiting_set>
+/\ own = [t1 |-> "iT", l1 |-> "iL", l2 |-> "iR", s1 |-> "iS"]
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [t1 |-> 1, l1 |-> 0, l2 |-> 2, s1 |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ seq = 3
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<"l2", "t1">>
+/\ status = [t1 |-> "waiting", l1 |-> "absent", l2 |-> "waiting", s1 |-> "absent"]
+/\ sent = [t1 |-> {}, l1 |-> {}, l2 |-> {}, s1 |-> {}]
+/\ ws = {"t1", "l2"}
+/\ top = {}
+/\ tokens = 0
+
+State 6: <Next line 514, col 12 to line 514, col 43 of module admission_waiting_set>
+/\ own = [t1 |-> "iT", l1 |-> "iL", l2 |-> "iR", s1 |-> "iS"]
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [t1 |-> 1, l1 |-> 0, l2 |-> 2, s1 |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ seq = 3
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<"t1">>
+/\ status = [t1 |-> "waiting", l1 |-> "absent", l2 |-> "reserved", s1 |-> "absent"]
+/\ sent = [t1 |-> {}, l1 |-> {}, l2 |-> {}, s1 |-> {}]
+/\ ws = {"t1", "l2"}
+/\ top = {}
+/\ tokens = 0
+
+241 states generated, 185 distinct states found, 108 states left on queue.
+The depth of the complete state graph search is 6.
+The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 6 and the 95th percentile is 6).
+Finished in 02s at (2026-11-21 07:22:57)
+tlc_test: TLC exited with status 13
+tlc_test: FAIL: expected TLC to find no error
+================================================================================
+INFO: Found 1 test target...
+Target //formal:admission_waiting_set_unexempt_test up-to-date:
+  bazel-bin/formal/admission_waiting_set_unexempt_test.sh
+INFO: Elapsed time: 4.750s, Critical Path: 3.12s
+INFO: 3 processes: 4 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//formal:admission_waiting_set_unexempt_test                             FAILED in 3.0s
+  /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_waiting_set_unexempt_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

@@ -1,0 +1,76 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --ui_event_filters=+info //formal:dcfs_modules_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-174
+code: 2d640a468 (formal/ clean: yes)
+exit: 3
+date: 2026-11-21T08:03:31Z
+---
+INFO: Invocation ID: e85631b9-6f95-41ef-9a8a-ca9fc8372b73
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //formal:dcfs_modules_test (1 packages loaded, 0 targets configured)
+Analyzing: target //formal:dcfs_modules_test (1 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //formal:dcfs_modules_test (1 packages loaded, 1672 targets configured).
+[743 / 744] Testing //formal:dcfs_modules_test; 0s disk-cache
+FAIL: //formal:dcfs_modules_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/dcfs_modules_test/test.log)
+[743 / 744] 1 / 1 tests, 1 failed; Testing //formal:dcfs_modules_test; 0s disk-cache, linux-sandbox
+INFO: From Testing //formal:dcfs_modules_test:
+==================== Test output for //formal:dcfs_modules_test:
+....FFF..............
+======================================================================
+FAIL: test_the_waiting_set_design_cell_is_measured (__main__.TlcTimeoutBudgetTest.test_the_waiting_set_design_cell_is_measured)
+The waiting set's design cell is in tlc_measured.tsv with its run.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/681/execroot/_main/bazel-out/k8-fastbuild/bin/formal/dcfs_modules_test.runfiles/_main/formal/dcfs_modules_test.py", line 1065, in test_the_waiting_set_design_cell_is_measured
+    self.assertEqual(
+AssertionError: Tuples differ: (87953, 500.0, 1) != (85678, 462.0, 1)
+
+First differing element 0:
+87953
+85678
+
+- (87953, 500.0, 1)
++ (85678, 462.0, 1)
+
+======================================================================
+FAIL: test_the_waiting_set_liveness_cells_are_measured (__main__.TlcTimeoutBudgetTest.test_the_waiting_set_liveness_cells_are_measured)
+hopelessBlocks and dropHopeless are in tlc_measured.tsv.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/681/execroot/_main/bazel-out/k8-fastbuild/bin/formal/dcfs_modules_test.runfiles/_main/formal/dcfs_modules_test.py", line 1090, in test_the_waiting_set_liveness_cells_are_measured
+    self.assertEqual(
+AssertionError: Tuples differ: (87527, 237.0, 1) != (78336, 127.0, 1)
+
+First differing element 0:
+87527
+78336
+
+- (87527, 237.0, 1)
++ (78336, 127.0, 1)
+
+======================================================================
+FAIL: test_the_waiting_set_token_turns_cell_is_measured (__main__.TlcTimeoutBudgetTest.test_the_waiting_set_token_turns_cell_is_measured)
+A reset token enlarges the turns cell beyond the short guard.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/681/execroot/_main/bazel-out/k8-fastbuild/bin/formal/dcfs_modules_test.runfiles/_main/formal/dcfs_modules_test.py", line 1075, in test_the_waiting_set_token_turns_cell_is_measured
+    self.assertEqual(
+AssertionError: (16222, 57.0, 1) != None
+
+----------------------------------------------------------------------
+Ran 21 tests in 0.485s
+
+FAILED (failures=3)
+================================================================================
+INFO: Found 1 test target...
+Target //formal:dcfs_modules_test up-to-date:
+  bazel-bin/formal/dcfs_modules_test
+INFO: Elapsed time: 2.959s, Critical Path: 1.16s
+INFO: 2 processes: 546 action cache hit, 1 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 2 total actions
+//formal:dcfs_modules_test                                               FAILED in 0.8s
+  /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/dcfs_modules_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

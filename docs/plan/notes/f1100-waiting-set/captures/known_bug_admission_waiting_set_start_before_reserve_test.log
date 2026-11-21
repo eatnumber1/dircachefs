@@ -1,23 +1,31 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test //formal:known_bug_admission_waiting_set_start_before_reserve_test --test_output=all --ui_event_filters=+info --nocache_test_results
-cwd: /home/russ/Sources/dircachefs/lanes/lane-29
-code: 17a934cca
+cwd: /home/russ/Sources/dircachefs/lanes/lane-174
+code: 4d99c475e (formal/ clean: yes)
 exit: 0
-date: 2026-11-20T16:26:54Z
+date: 2026-11-21T07:32:49Z
 ---
-INFO: Invocation ID: 25cd9e5f-9a4a-466b-98d2-08abb068aba1
+INFO: Invocation ID: 63727221-468b-4f31-80f5-62fb915c2d91
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //formal:known_bug_admission_waiting_set_start_before_reserve_test (0 packages loaded, 0 targets configured)
+Analyzing: target //formal:known_bug_admission_waiting_set_start_before_reserve_test (0 packages loaded, 0 targets configured)
+
 INFO: Analyzed target //formal:known_bug_admission_waiting_set_start_before_reserve_test (0 packages loaded, 2 targets configured).
+[6 / 7] Testing //formal:known_bug_admission_waiting_set_start_before_reserve_test; 1s linux-sandbox
+[6 / 7] Testing //formal:known_bug_admission_waiting_set_start_before_reserve_test; 5s disk-cache, linux-sandbox
 INFO: From Testing //formal:known_bug_admission_waiting_set_start_before_reserve_test:
 ==================== Test output for //formal:known_bug_admission_waiting_set_start_before_reserve_test:
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 58 and seed 3070283123129258402 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/11/execroot/_main/_tmp/46cb97c8603a54c742082d2a5d6d88b8/tlc/MC_admission_waiting_set.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/11/execroot/_main/_tmp/46cb97c8603a54c742082d2a5d6d88b8/tlc/admission_waiting_set.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/11/execroot/_main/_tmp/46cb97c8603a54c742082d2a5d6d88b8/tmp/Naturals.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/11/execroot/_main/_tmp/46cb97c8603a54c742082d2a5d6d88b8/tmp/FiniteSets.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/11/execroot/_main/_tmp/46cb97c8603a54c742082d2a5d6d88b8/tmp/Sequences.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/11/execroot/_main/_tmp/46cb97c8603a54c742082d2a5d6d88b8/tlc/admission_combined.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/11/execroot/_main/_tmp/46cb97c8603a54c742082d2a5d6d88b8/tlc/admission_reservation_release.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/11/execroot/_main/_tmp/46cb97c8603a54c742082d2a5d6d88b8/tmp/Integers.tla
+Running breadth-first search Model-Checking with fp 93 and seed -2260869048022042209 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/629/execroot/_main/_tmp/46cb97c8603a54c742082d2a5d6d88b8/tlc/MC_admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/629/execroot/_main/_tmp/46cb97c8603a54c742082d2a5d6d88b8/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/629/execroot/_main/_tmp/46cb97c8603a54c742082d2a5d6d88b8/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/629/execroot/_main/_tmp/46cb97c8603a54c742082d2a5d6d88b8/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/629/execroot/_main/_tmp/46cb97c8603a54c742082d2a5d6d88b8/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/629/execroot/_main/_tmp/46cb97c8603a54c742082d2a5d6d88b8/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/629/execroot/_main/_tmp/46cb97c8603a54c742082d2a5d6d88b8/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/629/execroot/_main/_tmp/46cb97c8603a54c742082d2a5d6d88b8/tmp/Integers.tla
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
@@ -26,14 +34,15 @@ Semantic processing of module Integers
 Semantic processing of module admission_combined
 Semantic processing of module admission_waiting_set
 Semantic processing of module MC_admission_waiting_set
-Starting... (2026-11-20 16:26:53)
+Starting... (2026-11-21 07:32:46)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-11-20 16:26:53.
+Finished computing initial states: 1 distinct state generated at 2026-11-21 07:32:48.
 Error: Invariant NoOverAdmission is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
-/\ own = [t1 |-> "c1", l1 |-> "c1", l2 |-> "c2", s1 |-> "c1"]
+/\ own = [t1 |-> "iT", l1 |-> "iL", l2 |-> "iR", s1 |-> "iS"]
 /\ meter = [pA |-> 0, pB |-> 0]
+/\ rev = {"iL"}
 /\ tick = 0
 /\ arr = [t1 |-> 0, l1 |-> 0, l2 |-> 0, s1 |-> 0]
 /\ blk = {}
@@ -41,90 +50,103 @@ State 1: <Initial predicate>
 /\ seq = 1
 /\ pending = FALSE
 /\ pblk = {}
+/\ eff = {"iT"}
 /\ todo = <<>>
 /\ status = [t1 |-> "absent", l1 |-> "absent", l2 |-> "absent", s1 |-> "absent"]
 /\ sent = [t1 |-> {}, l1 |-> {}, l2 |-> {}, s1 |-> {}]
+/\ ws = {}
+/\ top = {"iT"}
+/\ tokens = 0
 
-State 2: <Tick line 297, col 5 to line 300, col 25 of module admission_waiting_set>
-/\ own = [t1 |-> "c1", l1 |-> "c1", l2 |-> "c2", s1 |-> "c1"]
+State 2: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [t1 |-> "iT", l1 |-> "iL", l2 |-> "iR", s1 |-> "iS"]
 /\ meter = [pA |-> 0, pB |-> 0]
-/\ tick = 1
-/\ arr = [t1 |-> 0, l1 |-> 0, l2 |-> 0, s1 |-> 0]
-/\ blk = {}
-/\ window = 1
-/\ seq = 1
-/\ pending = TRUE
-/\ pblk = {}
-/\ todo = <<>>
-/\ status = [t1 |-> "absent", l1 |-> "absent", l2 |-> "absent", s1 |-> "absent"]
-/\ sent = [t1 |-> {}, l1 |-> {}, l2 |-> {}, s1 |-> {}]
-
-State 3: <Request line 212, col 5 to line 220, col 51 of module admission_waiting_set>
-/\ own = [t1 |-> "c1", l1 |-> "c1", l2 |-> "c2", s1 |-> "c1"]
-/\ meter = [pA |-> 0, pB |-> 0]
-/\ tick = 1
+/\ rev = {"iL"}
+/\ tick = 0
 /\ arr = [t1 |-> 1, l1 |-> 0, l2 |-> 0, s1 |-> 0]
 /\ blk = {}
 /\ window = 1
 /\ seq = 2
 /\ pending = FALSE
 /\ pblk = {}
+/\ eff = {"iT"}
 /\ todo = <<"t1">>
 /\ status = [t1 |-> "waiting", l1 |-> "absent", l2 |-> "absent", s1 |-> "absent"]
 /\ sent = [t1 |-> {}, l1 |-> {}, l2 |-> {}, s1 |-> {}]
+/\ ws = {"t1"}
+/\ top = {"iT"}
+/\ tokens = 0
 
-State 4: <WalkStep line 238, col 5 to line 255, col 70 of module admission_waiting_set>
-/\ own = [t1 |-> "c1", l1 |-> "c1", l2 |-> "c2", s1 |-> "c1"]
+State 3: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [t1 |-> "iT", l1 |-> "iL", l2 |-> "iR", s1 |-> "iS"]
 /\ meter = [pA |-> 0, pB |-> 0]
-/\ tick = 1
+/\ rev = {"iL"}
+/\ tick = 0
 /\ arr = [t1 |-> 1, l1 |-> 0, l2 |-> 0, s1 |-> 0]
 /\ blk = {}
 /\ window = 1
 /\ seq = 2
 /\ pending = FALSE
 /\ pblk = {}
+/\ eff = {"iT"}
 /\ todo = <<>>
 /\ status = [t1 |-> "admitted", l1 |-> "absent", l2 |-> "absent", s1 |-> "absent"]
 /\ sent = [t1 |-> {}, l1 |-> {}, l2 |-> {}, s1 |-> {}]
+/\ ws = {}
+/\ top = {"iT"}
+/\ tokens = 0
 
-State 5: <Request line 212, col 5 to line 220, col 51 of module admission_waiting_set>
-/\ own = [t1 |-> "c1", l1 |-> "c1", l2 |-> "c2", s1 |-> "c1"]
+State 4: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [t1 |-> "iT", l1 |-> "iL", l2 |-> "iR", s1 |-> "iS"]
 /\ meter = [pA |-> 0, pB |-> 0]
-/\ tick = 1
-/\ arr = [t1 |-> 1, l1 |-> 0, l2 |-> 2, s1 |-> 0]
+/\ rev = {"iL"}
+/\ tick = 0
+/\ arr = [t1 |-> 1, l1 |-> 2, l2 |-> 0, s1 |-> 0]
 /\ blk = {}
 /\ window = 1
 /\ seq = 3
 /\ pending = FALSE
 /\ pblk = {}
-/\ todo = <<"l2">>
-/\ status = [t1 |-> "admitted", l1 |-> "absent", l2 |-> "waiting", s1 |-> "absent"]
+/\ eff = {"iT"}
+/\ todo = <<"l1">>
+/\ status = [t1 |-> "admitted", l1 |-> "waiting", l2 |-> "absent", s1 |-> "absent"]
 /\ sent = [t1 |-> {}, l1 |-> {}, l2 |-> {}, s1 |-> {}]
+/\ ws = {"l1"}
+/\ top = {"iT"}
+/\ tokens = 0
 
-State 6: <WalkStep line 238, col 5 to line 255, col 70 of module admission_waiting_set>
-/\ own = [t1 |-> "c1", l1 |-> "c1", l2 |-> "c2", s1 |-> "c1"]
+State 5: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [t1 |-> "iT", l1 |-> "iL", l2 |-> "iR", s1 |-> "iS"]
 /\ meter = [pA |-> 0, pB |-> 0]
-/\ tick = 1
-/\ arr = [t1 |-> 1, l1 |-> 0, l2 |-> 2, s1 |-> 0]
+/\ rev = {"iL"}
+/\ tick = 0
+/\ arr = [t1 |-> 1, l1 |-> 2, l2 |-> 0, s1 |-> 0]
 /\ blk = {}
 /\ window = 1
 /\ seq = 3
 /\ pending = FALSE
 /\ pblk = {}
+/\ eff = {"iT"}
 /\ todo = <<>>
-/\ status = [t1 |-> "admitted", l1 |-> "absent", l2 |-> "admitted", s1 |-> "absent"]
+/\ status = [t1 |-> "admitted", l1 |-> "admitted", l2 |-> "absent", s1 |-> "absent"]
 /\ sent = [t1 |-> {}, l1 |-> {}, l2 |-> {}, s1 |-> {}]
+/\ ws = {}
+/\ top = {"iT"}
+/\ tokens = 0
 
-217 states generated, 168 distinct states found, 104 states left on queue.
-The depth of the complete state graph search is 6.
+111 states generated, 93 distinct states found, 62 states left on queue.
+The depth of the complete state graph search is 5.
 The average outdegree of the complete state graph is 3 (minimum is 0, the maximum 6 and the 95th percentile is 6).
-Finished in 01s at (2026-11-20 16:26:53)
+Finished in 04s at (2026-11-21 07:32:48)
 tlc_test: TLC exited with status 12
 tlc_test: PASS: found the expected violation: Invariant NoOverAdmission is violated
 ================================================================================
 INFO: Found 1 test target...
-INFO: Elapsed time: 2.417s, Critical Path: 2.15s
+Target //formal:known_bug_admission_waiting_set_start_before_reserve_test up-to-date:
+  bazel-bin/formal/known_bug_admission_waiting_set_start_before_reserve_test.sh
+INFO: Elapsed time: 6.365s, Critical Path: 5.43s
 INFO: 3 processes: 4 action cache hit, 2 internal, 2 linux-sandbox.
 INFO: Build completed successfully, 3 total actions
+//formal:known_bug_admission_waiting_set_start_before_reserve_test       PASSED in 5.2s
 
 Executed 1 out of 1 test: 1 test passes.

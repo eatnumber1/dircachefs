@@ -1,0 +1,141 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=short --test_output=errors --nocache_test_results --keep_going //formal:dcfs_modules_test //tools:all
+cwd: /home/russ/Sources/dircachefs/lanes/lane-174
+code: 2d640a468 plus the diff of the commit that adds this file
+exit: 0
+date: 2026-11-21T08:15:15Z
+---
+INFO: Invocation ID: e512b922-a545-41f2-9b13-cd54dd1c765f
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 165 targets (1 packages loaded, 0 targets configured)
+Analyzing: 165 targets (1 packages loaded, 43 targets configured)
+
+Analyzing: 165 targets (1 packages loaded, 2346 targets configured, 11 aspect applications)
+[44 / 44] no actions running
+Analyzing: 165 targets (1 packages loaded, 2596 targets configured, 11 aspect applications)
+[80 / 86] 1 / 41 tests; Testing //tools:trim_disk_cache_test; 1s linux-sandbox ... (4 actions, 2 running)
+Analyzing: 165 targets (1 packages loaded, 2831 targets configured, 31 aspect applications)
+[101 / 109] 6 / 46 tests; Testing //tools:toolchain_test; 0s disk-cache, linux-sandbox
+Analyzing: 165 targets (1 packages loaded, 2974 targets configured, 500 aspect applications)
+[429 / 575] 7 / 63 tests; checking cached actions
+INFO: Analyzed 165 targets (1 packages loaded, 2978 targets configured, 537 aspect applications).
+[1,751 / 2,318] 7 / 64 tests; checking cached actions
+[2,925 / 2,991] 7 / 64 tests; Testing //tools:banned_symbols_self_check_test; 0s linux-sandbox ... (3 actions, 2 running)
+[2,970 / 3,003] 9 / 64 tests; Testing //tools:clang_tidy_inventory_test; 0s linux-sandbox ... (4 actions, 2 running)
+[3,028 / 3,063] 13 / 64 tests; Testing //tools:raw_syscalls_test; 0s linux-sandbox ... (4 actions, 3 running)
+[3,030 / 3,063] 15 / 64 tests; Testing //tools:raw_syscalls_test; 1s linux-sandbox ... (4 actions, 3 running)
+[3,031 / 3,063] 16 / 64 tests; Testing //tools:raw_syscalls_test; 2s linux-sandbox ... (4 actions, 3 running)
+[3,369 / 3,406] 18 / 64 tests; Testing //tools:atime_results_main_test; 2s local ... (3 actions, 2 running)
+[4,006 / 4,043] 18 / 64 tests; Testing //tools:atime_results_main_test; 4s local ... (3 actions running)
+[4,131 / 4,160] 19 / 64 tests; Testing //tools:atime_survey_test; 4s local ... (4 actions, 2 running)
+[4,132 / 4,160] 20 / 64 tests; Testing //tools:nfs_stock_trace_test; 2s local ... (4 actions, 2 running)
+[4,132 / 4,160] 20 / 64 tests; Testing //tools:nfs_stock_trace_test; 4s local ... (4 actions, 3 running)
+[4,134 / 4,160] 22 / 64 tests; Testing //tools:test_first_buildozer_test; 3s local ... (4 actions, 2 running)
+[4,134 / 4,160] 22 / 64 tests; Testing //tools:test_first_buildozer_test; 5s local ... (4 actions, 3 running)
+[4,135 / 4,160] 23 / 64 tests; Testing //tools:test_first_buildozer_test; 6s local ... (4 actions, 3 running)
+[4,149 / 4,173] 26 / 64 tests; Testing //tools:format_test; 2s linux-sandbox ... (4 actions, 3 running)
+[4,151 / 4,173] 28 / 64 tests; Testing //tools:format_test; 3s linux-sandbox ... (4 actions, 2 running)
+[4,151 / 4,173] 28 / 64 tests; Testing //tools:format_test; 4s linux-sandbox ... (4 actions, 3 running)
+[4,297 / 4,317] 31 / 64 tests; Testing //tools:format_test; 6s linux-sandbox ... (4 actions, 2 running)
+[4,298 / 4,317] 32 / 64 tests; Testing //tools:format_test; 7s linux-sandbox ... (4 actions, 2 running)
+[4,298 / 4,317] 32 / 64 tests; Testing //tools:format_test; 8s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[4,309 / 4,327] 35 / 64 tests; Testing //tools:test_first_cli_test; 1s local ... (4 actions, 2 running)
+[4,309 / 4,327] 36 / 64 tests; Testing //tools:test_first_cli_test; 2s disk-cache, local ... (4 actions, 3 running)
+[4,310 / 4,327] 36 / 64 tests; Testing //tools:test_first_main_test; 3s local ... (4 actions, 3 running)
+[4,311 / 4,327] 37 / 64 tests; Testing //tools:repo_shape_self_check_test; 3s linux-sandbox ... (4 actions, 2 running)
+[4,312 / 4,327] 38 / 64 tests; Testing //tools:repo_shape_self_check_test; 4s linux-sandbox ... (4 actions, 2 running)
+[4,313 / 4,327] 39 / 64 tests; Testing //tools:repo_shape_self_check_test; 5s linux-sandbox ... (4 actions, 2 running)
+[4,313 / 4,327] 39 / 64 tests; Testing //tools:repo_shape_self_check_test; 10s linux-sandbox ... (4 actions, 3 running)
+[4,421 / 4,448] 40 / 64 tests; Testing //tools:repo_shape_self_check_test; 11s linux-sandbox ... (4 actions, 2 running)
+[4,432 / 4,456] 40 / 64 tests; Testing //tools:repo_shape_self_check_test; 13s linux-sandbox ... (4 actions, 2 running)
+[4,433 / 4,456] 41 / 64 tests; Testing //tools:repo_shape_self_check_test; 14s linux-sandbox ... (4 actions, 2 running)
+[4,433 / 4,456] 41 / 64 tests; Testing //tools:repo_shape_self_check_test; 15s linux-sandbox ... (4 actions, 3 running)
+[4,435 / 4,456] 43 / 64 tests; Testing //tools:repo_shape_self_check_test; 16s linux-sandbox ... (4 actions, 3 running)
+[4,746 / 4,766] 46 / 64 tests; Testing //tools:repo_shape_self_check_test; 17s linux-sandbox ... (4 actions, 3 running)
+[4,748 / 4,766] 48 / 64 tests; Testing //tools:repo_shape_self_check_test; 19s linux-sandbox ... (4 actions, 2 running)
+[4,754 / 4,769] 49 / 64 tests; Testing //tools:repo_shape_self_check_test; 21s linux-sandbox ... (4 actions, 2 running)
+[4,754 / 4,769] 49 / 64 tests; Testing //tools:repo_shape_self_check_test; 31s linux-sandbox ... (4 actions, 2 running)
+[4,755 / 4,769] 50 / 64 tests; Testing //tools:repo_shape_self_check_test; 32s linux-sandbox ... (4 actions, 3 running)
+[4,757 / 4,769] 52 / 64 tests; Testing //tools:repo_shape_self_check_test; 34s linux-sandbox ... (4 actions, 2 running)
+[4,757 / 4,769] 52 / 64 tests; Testing //tools:repo_shape_self_check_test; 35s linux-sandbox ... (4 actions, 3 running)
+[4,759 / 4,769] 55 / 64 tests; Testing //tools:banned_symbols_test; 3s linux-sandbox ... (4 actions, 3 running)
+[4,762 / 4,769] 57 / 64 tests; Testing //tools:banned_symbols_test; 4s linux-sandbox ... (4 actions, 3 running)
+[4,765 / 4,769] 60 / 64 tests; Testing //tools:banned_symbols_test; 5s linux-sandbox ... (4 actions, 2 running)
+[4,765 / 4,769] 60 / 64 tests; Testing //tools:banned_symbols_test; 10s linux-sandbox ... (4 actions, 3 running)
+[4,767 / 4,769] 62 / 64 tests; Testing //tools:repo_shape_test; 6s linux-sandbox ... (2 actions running)
+[4,767 / 4,769] 62 / 64 tests; Testing //tools:repo_shape_test; 9s linux-sandbox ... (2 actions running)
+[4,768 / 4,769] 63 / 64 tests; Testing //tools:repo_shape_test; 10s linux-sandbox
+[4,768 / 4,769] 63 / 64 tests; Testing //tools:repo_shape_test; 20s linux-sandbox
+[4,768 / 4,769] 63 / 64 tests; Testing //tools:repo_shape_test; 27s disk-cache, linux-sandbox
+INFO: Found 101 targets and 64 test targets...
+INFO: Elapsed time: 99.609s, Critical Path: 38.11s
+INFO: 102 processes: 3337 action cache hit, 64 disk cache hit, 6 internal, 65 linux-sandbox, 30 local.
+INFO: Build completed successfully, 102 total actions
+//formal:dcfs_modules_test                                               PASSED in 0.8s
+//tools:approved_macros_test                                             PASSED in 0.6s
+//tools:atime_results_main_test                                          PASSED in 4.2s
+//tools:atime_survey_test                                                PASSED in 4.6s
+//tools:backing_syscalls_users_test                                      PASSED in 0.3s
+//tools:banned_symbols_self_check_test                                   PASSED in 1.1s
+//tools:banned_symbols_test                                              PASSED in 10.9s
+//tools:ci_diff_coverage_test                                            PASSED in 0.6s
+//tools:ci_disk_cache_test                                               PASSED in 0.2s
+//tools:ci_profile_test                                                  PASSED in 0.2s
+//tools:clang_tidy_inventory_test                                        PASSED in 0.7s
+//tools:collect_logs_test                                                PASSED in 0.2s
+//tools:commit_subjects_test                                             PASSED in 0.6s
+//tools:coverage_diff_test                                               PASSED in 0.3s
+//tools:coverage_gate_self_check_test                                    PASSED in 1.5s
+//tools:downloader_config_test                                           PASSED in 0.2s
+//tools:fd_raw_users_test                                                PASSED in 0.2s
+//tools:flock_users_test                                                 PASSED in 0.2s
+//tools:format_test                                                      PASSED in 8.4s
+//tools:gate_trace_validate_progress_test                                PASSED in 0.4s
+//tools:gate_trace_validate_test                                         PASSED in 2.2s
+//tools:gated_files_test                                                 PASSED in 3.2s
+//tools:githooks_test                                                    PASSED in 0.7s
+//tools:gitignore_test                                                   PASSED in 0.3s
+//tools:google_stubs_current_test                                        PASSED in 0.6s
+//tools:google_stubs_test                                                PASSED in 0.5s
+//tools:gpl_link_self_check_test                                         PASSED in 0.2s
+//tools:gpl_link_test                                                    PASSED in 0.3s
+//tools:nfs_stock_trace_no_client_test                                   PASSED in 1.7s
+//tools:nfs_stock_trace_test                                             PASSED in 4.1s
+//tools:noisy_report_test                                                PASSED in 0.3s
+//tools:pinned_guides_test                                               PASSED in 0.3s
+//tools:pmu_report_test                                                  PASSED in 0.6s
+//tools:process_runner_test                                              PASSED in 2.8s
+//tools:raw_syscalls_finder_test                                         PASSED in 0.2s
+//tools:raw_syscalls_test                                                PASSED in 2.9s
+//tools:repo_shape_self_check_test                                       PASSED in 35.5s
+//tools:repo_shape_test                                                  PASSED in 27.6s
+//tools:repro_compare_self_check_test                                    PASSED in 0.4s
+//tools:rules_gen_test                                                   PASSED in 0.7s
+//tools:shard_test                                                       PASSED in 1.2s
+//tools:shipped_deps_self_check_test                                     PASSED in 0.2s
+//tools:shipped_deps_test                                                PASSED in 0.3s
+//tools:stress_phase_test                                                PASSED in 2.1s
+//tools:style_check_test                                                 PASSED in 0.6s
+//tools:style_checks_self_check_test                                     PASSED in 0.3s
+//tools:style_checks_test                                                PASSED in 12.2s
+//tools:style_fix_test                                                   PASSED in 0.3s
+//tools:style_matchers_test                                              PASSED in 0.3s
+//tools:test_first_buildozer_test                                        PASSED in 6.6s
+//tools:test_first_cli_test                                              PASSED in 2.5s
+//tools:test_first_main_test                                             PASSED in 3.7s
+//tools:test_first_test                                                  PASSED in 5.8s
+//tools:test_graph_test                                                  PASSED in 2.0s
+//tools:test_scope_test                                                  PASSED in 0.8s
+//tools:test_sh_test                                                     PASSED in 0.4s
+//tools:toolchain_hermetic_self_check_test                               PASSED in 0.2s
+//tools:toolchain_hermetic_test                                          PASSED in 0.3s
+//tools:toolchain_self_check_test                                        PASSED in 0.1s
+//tools:toolchain_test                                                   PASSED in 0.2s
+//tools:totw_citations_test                                              PASSED in 0.7s
+//tools:trim_disk_cache_test                                             PASSED in 1.2s
+//tools:weakens_main_test                                                PASSED in 2.1s
+//tools:weakens_test                                                     PASSED in 2.7s
+
+Executed 64 out of 64 tests: 64 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

@@ -1,23 +1,30 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test //formal:known_bug_admission_waiting_set_turn_dispatches_test --test_output=all --ui_event_filters=+info --nocache_test_results
-cwd: /home/russ/Sources/dircachefs/lanes/lane-29
-code: 17a934cca
+cwd: /home/russ/Sources/dircachefs/lanes/lane-174
+code: 4d99c475e (formal/ clean: yes)
 exit: 0
-date: 2026-11-20T16:31:19Z
+date: 2026-11-21T07:58:52Z
 ---
-INFO: Invocation ID: 9f226f79-a5a5-41eb-a68c-103c2e0c558b
+INFO: Invocation ID: b5c2691b-429c-483a-a460-c12079565bd0
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //formal:known_bug_admission_waiting_set_turn_dispatches_test (0 packages loaded, 0 targets configured)
+Analyzing: target //formal:known_bug_admission_waiting_set_turn_dispatches_test (0 packages loaded, 0 targets configured)
+
 INFO: Analyzed target //formal:known_bug_admission_waiting_set_turn_dispatches_test (0 packages loaded, 2 targets configured).
+[6 / 7] Testing //formal:known_bug_admission_waiting_set_turn_dispatches_test; 1s linux-sandbox
 INFO: From Testing //formal:known_bug_admission_waiting_set_turn_dispatches_test:
 ==================== Test output for //formal:known_bug_admission_waiting_set_turn_dispatches_test:
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 55 and seed -4757840435290963904 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/29/execroot/_main/_tmp/6dc3145f3063c4f35585d40a73d383a1/tlc/MC_admission_waiting_set_turns.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/29/execroot/_main/_tmp/6dc3145f3063c4f35585d40a73d383a1/tlc/admission_waiting_set.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/29/execroot/_main/_tmp/6dc3145f3063c4f35585d40a73d383a1/tmp/Naturals.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/29/execroot/_main/_tmp/6dc3145f3063c4f35585d40a73d383a1/tmp/FiniteSets.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/29/execroot/_main/_tmp/6dc3145f3063c4f35585d40a73d383a1/tmp/Sequences.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/29/execroot/_main/_tmp/6dc3145f3063c4f35585d40a73d383a1/tlc/admission_combined.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/29/execroot/_main/_tmp/6dc3145f3063c4f35585d40a73d383a1/tlc/admission_reservation_release.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/29/execroot/_main/_tmp/6dc3145f3063c4f35585d40a73d383a1/tmp/Integers.tla
+Running breadth-first search Model-Checking with fp 37 and seed 4574022994641887076 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/647/execroot/_main/_tmp/6dc3145f3063c4f35585d40a73d383a1/tlc/MC_admission_waiting_set_turns.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/647/execroot/_main/_tmp/6dc3145f3063c4f35585d40a73d383a1/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/647/execroot/_main/_tmp/6dc3145f3063c4f35585d40a73d383a1/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/647/execroot/_main/_tmp/6dc3145f3063c4f35585d40a73d383a1/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/647/execroot/_main/_tmp/6dc3145f3063c4f35585d40a73d383a1/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/647/execroot/_main/_tmp/6dc3145f3063c4f35585d40a73d383a1/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/647/execroot/_main/_tmp/6dc3145f3063c4f35585d40a73d383a1/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/647/execroot/_main/_tmp/6dc3145f3063c4f35585d40a73d383a1/tmp/Integers.tla
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
@@ -26,14 +33,15 @@ Semantic processing of module Integers
 Semantic processing of module admission_combined
 Semantic processing of module admission_waiting_set
 Semantic processing of module MC_admission_waiting_set_turns
-Starting... (2026-11-20 16:31:17)
+Starting... (2026-11-21 07:58:51)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-11-20 16:31:18.
+Finished computing initial states: 1 distinct state generated at 2026-11-21 07:58:52.
 Error: Invariant FreePoolNotIdle is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
-/\ own = [t1 |-> "c1", f1 |-> "c1", l2 |-> "c2"]
+/\ own = [t1 |-> "iX", f1 |-> "iF", l2 |-> "iR"]
 /\ meter = [pA |-> 0, pF |-> 0]
+/\ rev = {}
 /\ tick = 0
 /\ arr = [t1 |-> 0, f1 |-> 0, l2 |-> 0]
 /\ blk = {}
@@ -41,13 +49,18 @@ State 1: <Initial predicate>
 /\ seq = 1
 /\ pending = FALSE
 /\ pblk = {}
+/\ eff = {}
 /\ todo = <<>>
 /\ status = [t1 |-> "absent", f1 |-> "absent", l2 |-> "absent"]
 /\ sent = [t1 |-> {}, f1 |-> {}, l2 |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
 
-State 2: <Request line 212, col 5 to line 220, col 51 of module admission_waiting_set>
-/\ own = [t1 |-> "c1", f1 |-> "c1", l2 |-> "c2"]
+State 2: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [t1 |-> "iX", f1 |-> "iF", l2 |-> "iR"]
 /\ meter = [pA |-> 0, pF |-> 0]
+/\ rev = {}
 /\ tick = 0
 /\ arr = [t1 |-> 1, f1 |-> 0, l2 |-> 0]
 /\ blk = {}
@@ -55,13 +68,18 @@ State 2: <Request line 212, col 5 to line 220, col 51 of module admission_waitin
 /\ seq = 2
 /\ pending = FALSE
 /\ pblk = {}
+/\ eff = {}
 /\ todo = <<"t1">>
 /\ status = [t1 |-> "waiting", f1 |-> "absent", l2 |-> "absent"]
 /\ sent = [t1 |-> {}, f1 |-> {}, l2 |-> {}]
+/\ ws = {"t1"}
+/\ top = {}
+/\ tokens = 0
 
-State 3: <WalkStep line 238, col 5 to line 255, col 70 of module admission_waiting_set>
-/\ own = [t1 |-> "c1", f1 |-> "c1", l2 |-> "c2"]
+State 3: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
+/\ own = [t1 |-> "iX", f1 |-> "iF", l2 |-> "iR"]
 /\ meter = [pA |-> 0, pF |-> 0]
+/\ rev = {}
 /\ tick = 0
 /\ arr = [t1 |-> 1, f1 |-> 0, l2 |-> 0]
 /\ blk = {}
@@ -69,20 +87,27 @@ State 3: <WalkStep line 238, col 5 to line 255, col 70 of module admission_waiti
 /\ seq = 2
 /\ pending = FALSE
 /\ pblk = {}
+/\ eff = {}
 /\ todo = <<>>
 /\ status = [t1 |-> "waiting", f1 |-> "absent", l2 |-> "absent"]
 /\ sent = [t1 |-> {}, f1 |-> {}, l2 |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
 
 9 states generated, 9 distinct states found, 5 states left on queue.
 The depth of the complete state graph search is 3.
 The average outdegree of the complete state graph is 4 (minimum is 3, the maximum 4 and the 95th percentile is 4).
-Finished in 01s at (2026-11-20 16:31:18)
+Finished in 01s at (2026-11-21 07:58:52)
 tlc_test: TLC exited with status 12
 tlc_test: PASS: found the expected violation: Invariant FreePoolNotIdle is violated
 ================================================================================
 INFO: Found 1 test target...
-INFO: Elapsed time: 2.452s, Critical Path: 2.10s
+Target //formal:known_bug_admission_waiting_set_turn_dispatches_test up-to-date:
+  bazel-bin/formal/known_bug_admission_waiting_set_turn_dispatches_test.sh
+INFO: Elapsed time: 2.442s, Critical Path: 2.00s
 INFO: 3 processes: 4 action cache hit, 2 internal, 2 linux-sandbox.
 INFO: Build completed successfully, 3 total actions
+//formal:known_bug_admission_waiting_set_turn_dispatches_test            PASSED in 2.0s
 
 Executed 1 out of 1 test: 1 test passes.
