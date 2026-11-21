@@ -149,8 +149,9 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   or russ grants it the seat in docs/plan/deciding-grants.tsv until its screen
   reports; Opus holds the unscored seat, which neither table is read for (russ,
   2026-11-07; grants 2026-11-14). A change an open emergency row covers may land
-  before its reviews (scheduling principle 11).
-  [process](/docs/rules/process/one-review-bar.md)
+  before its reviews and is reviewed after, to this same bar (russ, 2026-11-20:
+  "Standing, reviewed after"; scheduling principle 11); the gate refuses it
+  until row F1199 lands. [process](/docs/rules/process/one-review-bar.md)
 - A pointer row is reviewed against what it holds (the decision, its source
   words and date, its home and the tool it names); a finding that asks it for
   detail its home carries is declined with the home's file:line, and the bar
