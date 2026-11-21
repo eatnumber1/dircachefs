@@ -77,11 +77,12 @@ The bullets are the redesign's end state, so until its rows land:
   shipped dependency edits on purpose.)
 
 What a rule branch regenerates depends on the rule (`tools/rules_gen.py`,
-`generate`): its topic's document, its topic index where the topic has
-one, the authors' guide when its audience has author, a reviewer index for
-each reviewing audience, `docs/rules/mechanized.md` when it is mechanized
-and a slice page for each slice it is in. The Why's list is Main's
-summary of the common case.
+`generate`): its topic's document where the topic has one (`GUIDES`),
+the topic index its `index:` key names, the authors' guide when its
+audience has author, a reviewer index for each reviewing audience when it
+is not mechanized, `docs/rules/mechanized.md` when it is, and a slice page
+for each slice it is in. The Why's list is Main's summary of the common
+case.
 
 The mechanical heuristics are Hopper's, row F1196 (Main 835's checks 1 to
 3); until they land `mechanized:` stays `none`, and the reviewer
