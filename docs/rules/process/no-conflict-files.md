@@ -47,22 +47,24 @@ words): russ asked for a rule against introducing such files, so a change
 may neither add one nor turn a file into one. The files already shared are
 split by the conflict-files redesign russ agreed to on 2026-11-20 (relayed
 in Main 834: "I agree to all your recommendations for conflict-files
-redesign."), whose rows Main 834 gives Hopper and Church:
+redesign."), whose items Main 834 gives Hopper and Church (items 1 and 4
+are quoted in row F1193):
 `tools/agents/README.md` among them, the generated rule documents and the
-append-only allowlists and ratchets. The first two bullets are that
-redesign's end state, so until its rows land:
+append-only allowlists and ratchets. The bullets are that redesign's end
+state, so until its rows land:
 
 - the single-file allowlists, registries and ratchets that live rules have
   authors edit (the `tools/repo_shape_*.txt` lists among them) stay as
-  they are, until Main 834's item 4 moves each to one file per entry;
+  they are, until row F1195 (Hopper, Main 834's item 4) moves each to one
+  file per entry;
 - review findings are one file per review, not per finding, as [track
   review findings](/docs/rules/process/track-review-findings.md) has them
   (russ, 2026-11-13: "One file per finding will generate a TON of
   files");
 - a branch commits `//tools:rules_gen`'s output, and `tools/repo_shape.py`
   (`rule_indexes_stale`) checks it is current, until land generates those
-  documents on the merged tree (Main 834's item 1).
+  documents on the merged tree (row F1194, Hopper, Main 834's item 1).
 
-The mechanical heuristics are Hopper's (Main 835, quoted in row F1193); until
-they land `mechanized:` stays `none`, and the reviewer checklist asks the
-question ([reviewer](/docs/rules/checklist-reviewer.md)).
+The mechanical heuristics are Hopper's, row F1196 (Main 835's checks 1 to
+3); until they land `mechanized:` stays `none`, and the reviewer
+checklist asks the question ([reviewer](/docs/rules/checklist-reviewer.md)).

@@ -33,8 +33,8 @@ is a "suspect", not a "verified". The rules live where the links go; the
    [reachable cause](/docs/rules/style/reachable-cause.md),
    [design from the intent](/docs/rules/process/design-from-intent.md)
 7. Does one way to do each thing remain, does every bound or limit cite its
-   source, and does the change neither add a file that every future change
-   of some kind must edit nor turn an existing file into one?
+   source, and does the change add no file that every future change of some
+   kind must edit, and turn none into one?
    [one way](/docs/rules/style/one-way-to-do-each-thing.md),
    [numbers cite their
    source](/docs/rules/style/numbers-cite-their-source.md),
