@@ -92,7 +92,7 @@ class PaidTest(unittest.TestCase):
     def test_the_report_columns_name_only_current_weekly_pools(self):
         self.assertEqual(quota_share.POOLS, (
             "Claude week", "Gemini week", "agy Claude/GPT week",
-            "OpenCode Go week"))
+            "ChatGPT Plus week", "OpenCode Go week"))
 
     def test_a_paid_providers_use_is_named_by_it(self):
         self.assertEqual(quota_share.paid_label("google"), "paid:google")

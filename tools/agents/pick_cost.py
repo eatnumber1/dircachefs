@@ -17,7 +17,7 @@ tier an entry is below the best tier available. The entries are ranked by:
    one, and never stops the comparison;
 3. the loss plus the tier penalty;
 4. TIE_BREAKS: the window that ends first (EDF), then the shortest measured
-   service of a job, each unknown after known;
+   service of a job, each unknown after known; a zero window ends now;
 5. the better tier, KIND_ORDER, then the entry's name: a stable order. The
    chain order is no preference (Main 433: a model that meets the bar is
    considered equally to all others that met it).
@@ -28,6 +28,7 @@ directory, "Cost-based pick", for the formula and its reasoning.
 """
 
 import collections
+import datetime
 import math
 
 # `facts` is what the dashboard's plan caches for one entry of one role
@@ -87,7 +88,7 @@ def loss_of(facts, price, cost):
     return cost
 
 
-def row_of(candidate, step_penalty, best_tier):
+def row_of(candidate, step_penalty, best_tier, now):
     """One candidate's figures: {"entry", "tier", "pool", "price",
     "price_unit", "price_why", "per_merge", "per_merge_unit",
     "per_merge_why", "cost", "loss", "surplus", "penalty", "kind",
@@ -96,7 +97,8 @@ def row_of(candidate, step_penalty, best_tier):
     A figure that is None is unmeasured, and `*_why` says why; `penalty` is
     None where the chain declares no tiers, and `total` (the loss plus the
     penalty) where the loss or the penalty is. `refused`, `window_end` and
-    `service` are admission's view, None where it says nothing.
+    `service` are admission's view, None where it says nothing, except that
+    a zero window ends at `now` even without a reset reading.
     """
     facts = candidate.facts or {}
     view = candidate.admission or {}
@@ -111,6 +113,13 @@ def row_of(candidate, step_penalty, best_tier):
     per_merge_why = reason(candidate.facts, per_merge, "per_merge_why")
     # Admission's reading of the window is newer than the plan's.
     end = view.get("window_end") or facts.get("window_end")
+    # formal/admission_pick_loss.tla:PoolEnd: instantaneous capacity ends
+    # now, not at an unknown reset after every paced pool. A zero price
+    # alone does not imply a zero window (a priced pool can have surplus).
+    if (number(facts.get("window_seconds")) == 0
+            or (facts.get("pool") in (None, "unpooled")
+                and facts.get("kind") in KIND_ORDER)):
+        end = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     return {
         "entry": candidate.entry, "tier": candidate.tier,
         "pool": facts.get("pool"), "price": price,
@@ -208,7 +217,8 @@ def choose(candidates, step_penalty):
     tiered = (step_penalty is not None
               and all(c.tier is not None for c in candidates))
     best = min(c.tier for c in candidates) if tiered else None
-    rows = [row_of(c, step_penalty if tiered else None, best)
+    now = datetime.datetime.now(datetime.timezone.utc)
+    rows = [row_of(c, step_penalty if tiered else None, best, now)
             for c in candidates]
     ranked = sorted(rows, key=rank) if tiered else rows
     return Choice(ranked[0]["entry"], why_text(rows, ranked, tiered), rows)

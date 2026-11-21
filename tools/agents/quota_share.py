@@ -19,8 +19,9 @@ CLAUDE_WEEK = "Claude week"
 GEMINI_WEEK = "Gemini week"
 AGY_CLAUDE_WEEK = "agy Claude/GPT week"
 GO_WEEK = "OpenCode Go week"
+PLUS_WEEK = "ChatGPT Plus week"
 # In dashboard_lanes.POOL_ORDER order, Go last.
-POOLS = (CLAUDE_WEEK, GEMINI_WEEK, AGY_CLAUDE_WEEK, GO_WEEK)
+POOLS = (CLAUDE_WEEK, GEMINI_WEEK, AGY_CLAUDE_WEEK, PLUS_WEEK, GO_WEEK)
 
 # The OpenCode providers billed per token, which draw no weekly pool: the
 # Anthropic credit (tools/agents/testdata/pools.example.toml) and russ's
@@ -46,7 +47,8 @@ def pool_of(row):
 
     An `agy` row draws one of agy's pools by its model: the Gemini models
     or the Claude and GPT group. Any other model named with a provider
-    prefix ran through OpenCode: `opencode-go/` is the Go plan, and the
+    prefix ran through OpenCode: `opencode-go/` is the Go plan, and
+    `openai/` draws ChatGPT Plus (model_chain.CODEX_PROVIDER); the
     rest (the paid credit, a free tier or a local server) has no weekly
     pool. A bare Claude model ran on the Claude plan, unless the row's
     notes say it was requested as api/MODEL: foreman's api backend writes
@@ -62,6 +64,8 @@ def pool_of(row):
         return None
     if model.startswith(model_chain.GO_PROVIDER + "/"):
         return GO_WEEK
+    if model.startswith(model_chain.CODEX_PROVIDER + "/"):
+        return PLUS_WEEK
     requested = REQUESTED.search(row.get("notes") or "")
     if requested and (model_chain.provider_of(requested.group(1))
                       == model_chain.API_ROUTE):

@@ -4132,7 +4132,7 @@ class ShareTest(Fixture):
         pools = {p["pool"]: p["weeks"] for p in share["pools"]}
         self.assertEqual(list(pools), [
             "Claude week", "Gemini week",
-            "agy Claude/GPT week", "OpenCode Go week"])
+            "agy Claude/GPT week", "ChatGPT Plus week", "OpenCode Go week"])
         week = pools["Claude week"][0]
         self.assertEqual(week["resets"], "2026-10-23T08:00:00Z")
         self.assertEqual((week["peak_pct"], week["tokens"]), (40, 2000000))

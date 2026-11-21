@@ -826,7 +826,8 @@ def pick_view(model, pools, history, ledger_body, measurements, running, now,
     the points the ledger `ledger_body` holds there and the job's bound,
     the pool's job_cost_bound_points or the measured maximum. The scarcity
     witness, which needs the queue, is not asked. `window_end` is the
-    earliest reset of those pools' latest readings and `service` the longest
+    earliest reset (now for a zero window, as in
+    formal/admission_pick_loss.tla:PoolEnd) and `service` the longest
     measured service of such a job there; each is None when nothing says.
     The pools and readings are those check judges (judged_windows): a
     retired window is not weighed, and a window reset less than a window
@@ -852,7 +853,9 @@ def pick_view(model, pools, history, ledger_body, measurements, running, now,
                    or budget_refusal(pool, history, job, now))
         rows = [row for row in pool_readings(history, name)
                 if parse_time(row["when"]) <= now and row.get("resets")]
-        if rows:
+        if pool.get("window_seconds") == 0:
+            ends.append(now.isoformat())
+        elif rows:
             ends.append(rows[-1]["resets"])
     return {"refused": refused,
             # One form, so that the pick may order the ends as text.
