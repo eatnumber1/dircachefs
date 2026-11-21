@@ -8,23 +8,25 @@ tested; rebasing a pass onto a newer main is not an optimization. The model
 is `formal/merge_queue.tla`, with its scope and controls described in
 `formal/README-merge_queue.md`.
 
-This branch currently provides the pure state and dashboard transaction
-primitives, not the batch runner. `tools/agents/land.py:land` still uses the
-existing per-branch protocol. The outage is not resolved by these primitives.
-The production path below is the integration design, not a deployment claim.
+`tools/agents/land.py:land` now admits reviewed commits and drives the queue
+through `tools/agents/land.py:drain_queue`. The production path is built and
+tested with real repositories and a fake Bazel boundary; this is not a claim
+that this branch has been deployed to the live fleet or benchmarked there.
 
 ## Production path and existing gates
 
 1. Admission runs land's ancestor and review steps, including clean checkout,
    followup-number and retained-findings checks, review verdicts and backed
    trailers. After `tools/agents/land.py:run_review` rewrites trailers, capture
-   the resulting
-   immutable commit, lane and branch. `Enqueue` appends that identity once.
+   the resulting immutable commit, lane and branch. `Enqueue` appends that
+   identity once. A second invocation for that identity observes its receipt.
 2. One runner snapshots the FIFO head and main's exact commit. In a scratch
    checkout under its lane's `.review/`, it integrates each captured member
    onto the preceding member, preserving linear history. The author checkouts
-   are not the batch workspace. A conflict identifies the member that cannot
-   apply; it must not eject the whole batch.
+   are not the batch workspace. A singleton already on exactly that base uses
+   its unchanged warm author checkout; its gate still checks the exact base.
+   Conflicts and gate refusals name the offending member and stop the runner,
+   retaining admissions rather than ejecting an untested batch.
 3. Carry each member's verdicts to its integrated commit, then check each
    member's review against its own integration parent. Run the presubmit once
    on the final combined tree, outside the land lock, using main's gate.
@@ -35,15 +37,19 @@ The production path below is the integration design, not a deployment claim.
 5. A failed batch tests the head half next. A failing singleton returns to its
    author with the actual failing target and log. A build/infrastructure error
    without a named failing target is not evidence for blaming a singleton.
+   `tools/agents/premerge.py:failed_targets` reads BEP TestSummary failures.
+   The diagnostic is pinned to the unchanged clean commit and tree. A stale,
+   missing or malformed diagnostic is no answer, not an author ejection.
 
 Today's gates must remain authoritative: `tools/agents/land.py:run_ancestor`,
 `tools/agents/land.py:run_review`, and `tools/agents/merge_lane.py:gates`,
-including red-main refusal,
-premerge evidence, commit subjects, clean main and repo shape. In particular,
+including red-main refusal, premerge evidence, commit subjects, clean main
+and repo shape. In particular,
 `tools/agents/merge_lane.py:check_review` of the final tip alone cannot stand
-in for review
-of every batch member. The batch gate needs a checked chain of member ranges;
-it must not turn off review or accept a fabricated aggregate verdict.
+in for review of every member. `tools/agents/merge_lane.py:check_batch_members`
+checks the entire integration chain, each source ref and clean checkout,
+each source and integrated review, patch identity and each red-main range.
+The common gates then check combined-tree evidence and the whole merge.
 
 The alternative of calling today's merge once per member is insufficient:
 only the combined tree passed, not every intermediate tree. The alternative
@@ -56,21 +62,24 @@ The source names the batch-test action `StartTest` and the split action
 
 | Model action | State primitive | Runner responsibility |
 |---|---|---|
-| `Enqueue` | `QueueState.enqueue` | Ancestor and review before admission |
-| `StartTest` | `QueueState.start_test` | Build one tree from captured commits |
+| `Enqueue` | `tools/agents/merge_queue.py:QueueState.enqueue` | Ancestor and review before admission |
+| `StartTest` | `tools/agents/merge_queue.py:QueueState.start_test` | Build one tree from captured commits |
 | `Finish` | A result supplied to `apply` | Capture actual Bazel completion and failing targets |
-| `Apply`, `Land` | `QueueState.apply`, passing result | Gates and exact fast-forward before recording removal |
-| `Apply`, `Reject` | `QueueState.apply`, failing result | Split, or return the named singleton failure |
-| `Invalidate` | `QueueState.invalidate` | Observe changed base/member and discard the result |
-| `Restart` | `QueueState.restart` | Exclusive runner ownership before forgetting abandoned work |
+| `Apply`, `Land` | `tools/agents/merge_queue.py:QueueState.apply`, passing result | Gates and exact fast-forward before recording removal |
+| `Apply`, `Reject` | `tools/agents/merge_queue.py:QueueState.apply`, failing result | Split, or return the named singleton failure |
+| `Invalidate` | `tools/agents/merge_queue.py:QueueState.invalidate` | Observe changed base/member and discard the result |
+| `Restart` | `tools/agents/merge_queue.py:QueueState.restart` | Exclusive runner ownership before forgetting abandoned work |
 
 `tools/agents/land_test.py:QueueStateTest` pins FIFO order, split rounding,
-singleton
-ejection, restart and stale-result rejection. Matching includes base and
-reviewed members, not just branch names. The tests target the model controls
+singleton ejection, restart and stale-result rejection. Matching includes
+base and reviewed members, not just branch names. The tests target the controls
 `stalePass`, `noRetest`, `ejectBatch`, `noSplit` and `halfLandsWhole`.
-They are not a
-substitute for end-to-end batch gate tests or trace refinement.
+`tools/agents/land_test.py:LandTest` also tests actual admission, linear batch
+construction, one presubmit for multiple members, exact-tree fast-forward,
+split isolation and restarts on either side of the fast-forward.
+`tools/agents/merge_lane_test.py:BatchGateTest` uses real review and premerge
+records, including second-member refusals. No production queue trace is
+replayed through a Trace specification yet; the registry retains that gap.
 
 ## State and recovery
 
@@ -78,28 +87,38 @@ substitute for end-to-end batch gate tests or trace refinement.
 `DCFS_DASHBOARD_DIR`, beside `tools/agents/merge_lane.py:RED_RECORD`.
 It uses `tools/agents/dashboard_lanes.py:lock` and
 `tools/agents/premerge.py:write_json`, not a per-lane file. The record holds
-the FIFO,
-reviewed commit identities, split limit, current base/member snapshot and
-singleton ejections with targets. Corrupt state refuses; it is not an empty
+the FIFO, reviewed commit identities, split limit, current base/member snapshot
+and singleton ejections with targets. Corrupt state refuses; it is not an empty
 queue. `tools/agents/land_test.py:QueuePersistenceTest` checks round trips
-and interrupted
-transactions. Ordinary admission must not perform `Restart` on load.
+and interrupted transactions. Ordinary admission does not perform `Restart`
+on load. A runner flock is held across batch processing, separate from the
+land lock held only during validation and fast-forward. Admissions take
+only the short dashboard lock and can append while another test is running.
 
 `Invalidate` drops the current test only when its base or a tested member
 changes. A changed waiting tail does not discard a valid current test.
 Evicting a member of a split prefix resets the next batch to full size;
 otherwise the split limit is retained. A changed tip cannot inherit admission
-for its new
-tip: it leaves the reviewed queue and needs review and admission again. This
+for its new tip: it leaves the reviewed queue and needs review and admission
+again. A newly reviewed commit explicitly replaces its old admission. This
 is the concrete pinned-commit extension described in
 `formal/README-merge_queue.md`, which fixes branches at enqueue time.
 
 `Restart` forgets the current test and resets the next batch to full size,
-retaining admissions. An abandoned Bazel process is not killed. The runner
-must also reconcile a crash after main fast-forwarded but before queue
-removal; the current pure state does not implement that reconciliation.
+retaining admissions. An abandoned Bazel process is not killed. Before
+fast-forward, the runner writes `merge_queue_landing.json` in the dashboard.
+On restart it fetches main: if the journal's exact tested tip already landed,
+it consumes only the recorded identities and writes their receipts without
+retesting or merging, preserving newer admissions even if an author moved
+after ff. Otherwise it discards the abandoned test and starts
+again. Commit-keyed receipts live in the dashboard's `merge_queue_results/`.
+An admitted author can resume without rebasing its frozen source first.
 
-## Verdict carry and remaining integration
+Singleton failure receipts name the branch, failing target and durable log
+in the author's `.review/land-queue-failure.log`; dashboard lane state becomes
+`needs-fix`. Later passing batches do not overwrite this log.
+
+## Verdict carry and operating choices
 
 Reuse `tools/agents/review_verdict.py:rebased_entries`: it requires a passing
 source review and equal `git patch-id --verbatim` deltas
@@ -108,10 +127,17 @@ preceding integrated member as the new base, so each proof covers that member's
 own patch rather than the whole batch. The premerge record is different: it
 belongs only to the final tested tree and is never carried by patch-id.
 
-Before routing real lands through the queue, add failing-first integration
-tests and implement batch construction, per-member gates, exclusive runner
-ownership, failing-target capture, author notification, base/member checks at
-apply, and crash-after-fast-forward reconciliation. Batch size and fill policy
-still need the measurements F1080 requests; this slice adds no production
-tuning setting or unmeasured default. No timers or polling are needed:
-enqueue, runner completion and explicit restart are events.
+`tools/agents/land.py:QUEUE_BATCH_SIZE` uses the batch size of three in
+`formal/MC_merge_queue.cfg`. It is a fixed modelled bound, not a measured
+throughput optimum or a new user setting. The runner immediately takes the
+available head prefix; there is no fill timer. Main movement is observed at
+the fetch after a test finishes, so a stale test completes before its result
+is discarded. This avoids polling and never kills another run.
+
+Measurements for fleet throughput and cache reuse remain deployment work.
+Trace refinement is still open. Conflicts, unavailable review evidence,
+coverage-check errors without BEP test failures and infrastructure failures
+stop the runner without automatic retries; their admissions remain for an
+explicit corrected invocation. This is deliberately different from blaming
+an author without authoritative failing-target evidence. The model's flake
+and interaction limitations in `formal/README-merge_queue.md` still apply.

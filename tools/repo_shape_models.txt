@@ -86,7 +86,7 @@ gap: land | land.py emits no events a *Trace.tla replays; its regate (F549) is t
 # the scope of the claim (formal/README-land-lock.md); the code took the
 # smaller lock of F722 and emits no trace.
 land_queue | tools/agents/land.py | formal/land_lock.tla | -
-gap: land_queue | land.py has the smaller design, a host-wide flock held from step 4 to the merge with a regate under it (F722; formal/README-land-lock.md, "What land.py does today"), not the tickets and claims of this model; the hybrid is not modelled yet (F587); it emits no events a *Trace.tla replays, and //tools/agents:land_test checks the lock against real repositories
+gap: land_queue | land.py uses a host-wide runner flock and a separate land flock for check/merge, not this model's tickets and claims (F587, F1080); formal/merge_queue.tla models batch transitions assuming one runner, not the host lock implementation; no lock events are replayed by a *Trace.tla, and //tools/agents:land_test checks real flocks and repositories
 
 # land.py: the merge queue (F1080), which tests the head batch of
 # reviewed branches on main as one tree and fast-forwards main to it.

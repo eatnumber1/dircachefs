@@ -1105,10 +1105,10 @@ other error is not skipped and fails the tool. The tests are
 
 ## land
 
-Lands a lane's step branch: the review verdict, the presubmit, merge_lane's
-check and the merge, in that order, 2 to 5 again after a regate under the
-lock (it replaces the private shell scripts the foremen each kept for
-this):
+Admits a lane's reviewed step branch to the FIFO merge queue. One runner tests
+the head batch as one tree and fast-forwards main to that exact tested tip.
+Failing batches are bisected; only a failing singleton returns to its author
+with the failing target named (F1080):
 
 ```
 python3 -I lanes/lane-N.gate/tools/agents/land.py --lane N --branch BRANCH
@@ -1116,17 +1116,17 @@ python3 -I lanes/lane-N.gate/tools/agents/land.py --lane N --branch BRANCH
 
 Main's copy, from the gate checkout beside the lane (a worktree at
 origin/main that the foreman makes), with the branch checked out in the
-lane: never the branch's own `tools/agents/land.py` (F474). The steps run in
-`lanes/lane-N`, the checkout `--lane` names, not in the working directory the
-tool happens to have. Each step's commands write both streams to
+lane: never the branch's own `tools/agents/land.py` (F474). Admission runs in
+`lanes/lane-N`; integrated batches run in an owned worktree below its
+`.review/`.
+A singleton already on the exact base retains its warm author checkout.
+Each step's commands write both streams to
 `.review/land-NAME.log` in the lane, truncated at the step's first
 command, as `> .review/land-NAME.log 2>&1` writes; that is the evidence
-a failure quotes. The runner is dumb on purpose: no model calls, no
-polling, no loops, one attempt per step (steps 2 to 5 run a second time only
-after a regate under the lock), and it never pushes -- the merge itself is
-merge_lane's, which never pushes either. Its writes to the branch are the
-tip's message in step 2 and the regate's rebase (undone when it cannot carry
-the verdicts).
+a failure quotes. There are no model calls, timers, polling or infrastructure
+retry loops. Queue iterations are the actions of `formal/merge_queue.tla`.
+The runner never pushes. Only pre-admission staleness rebases the author;
+after admission, integration never rewrites that frozen reviewed source.
 
 `--dry-run` runs step 1 and stops (F867): the fetch, the clean tree, the
 ancestor check and the follow-ups rows, which need no review. It changes
@@ -1160,72 +1160,33 @@ a refusal main's land would give first.
    `Reviewed-By` trailers from the records and from nothing else, replacing
    any the tip had, and prints them (`land: review: ...`). See "The
    trailers" under `review_verdict` for how.
-3. **presubmit**: the gate checkout is first moved to origin/main (below),
-   then the pre-merge run with its events shown, run in the lane with the
-   gate checkout's harness, whose gate writes the pre-merge record ("The
-   pre-merge record", below) -- the command of that record plus
-   `--ui_event_filters=+info,+stdout,+stderr,+fail` and
-   `--test_output=errors`, both among the flags the record's command
-   matching lets through (premerge's `VALUED_FLAGS`), so the run stays the
-   pre-merge run. The record names the lane-relative command
-   (`premerge.COMMAND`), whatever path the harness ran from, so a harness
-   from the gate checkout writes the same record; the tree it records is
-   the working directory's, the lane's.
-4. **check**: the **land lock** is taken here (Main, msgs 588 and 589,
-   2026-11-07: lands livelocked on a moving main, each attempt costing a
-   gate run). It is an
-   `flock(2)` on `lanes/.land.lock`, held to the merge, so the check and the
-   merge run one land at a time and none can lose to another land whose
-   merge moves main under it; the presubmit, the long part, runs outside
-   it. A land that finds it taken prints `land: waiting for the land lock`
-   and waits (the kernel frees the lock with the process, SIGKILL included),
-   and prints `land: held the land lock for Ns` when it lets go, to measure
-   what the lock costs. The hand-over (below) comes before the lock: it
-   replaces the process, and a lock held across it would be dropped with the
-   old image, so nothing takes the lock until the hand-over is done. Under
-   the lock land fetches, and a main that moved since the branch was gated
-   is the regate below (when the merge that moved it changed land.py,
-   review_verdict.py, premerge.py or dashboard_lanes.py, land leaves the
-   lock and execs main's land, which regates and runs the presubmit again;
-   the refusal that was here lost two presubmits of about 100 minutes on
-   2026-11-08, Main's message 624),
-   with the review and the presubmit run again under the lock (Bazel's
-   cache holds what the rebase left as it was: about 102 s against 647 s
-   cold, measured 2026-11-07 in the evidence note). Then
-   merge_lane's gates as a check, every reason a merge would be refused. The
-   gate checkout is moved to origin/main first; Bazel builds
-   `//tools/agents:merge_lane` in the lane, through the gate checkout's
-   `bazel_gate.py` (`bazel build`; a failing build, a missing file or an empty
-   answer fails the step), and the three inputs are read from that binary's
-   runfiles tree, which `bazel info bazel-bin` locates
-   (`merge_lane.runfiles/_main/tools/test_graph`, `.../_main/tools/test_list`,
-   and `bazel cquery --output=files` of the guide with its `external/` taken
-   off): the layout `bazel run` gives merge_lane, and not the execution root,
-   whose symlink forest need not hold an external repository. Then the gate
-   checkout's `merge_lane.py` runs as `python3 -I`, in the gate checkout, with
-   the flags `--check`, `--lane`, `--branch`, `--test-graph`, `--test-list`
-   and `--pinned-file`, those `bazel run //tools/agents:merge_lane` gives it.
-5. **merge**: first a fetch and the ancestor test of step 1 again. A main
-   that moved while the branch was gated is the **regate**
-   (F549; `formal/README-land-hold.md` models it): land rebases the branch
-   onto origin/main in the lane (`git rebase`; a conflict is aborted and
-   refused), carries the verdict records of the old tip to the new one
-   (`review_verdict.rebased_entries`, the `record --rebased-from` rule: a
-   rebase that changed the patch, or an old tip whose verdicts no longer
-   pass, is refused and the branch put back), and runs steps 2 to 5 again,
-   which move the gate checkout to the new main. Once under the lock (a land
-   can also regate once at step 1, before anything is gated): a main that
-   moves again is refused ("main moved again after the regate"), and that
-   or any later failure leaves the branch rebased, its records carried. A move
-   during step 5 itself (after its fetch, before merge_lane's fast-forward
-   check) is refused without a pass: only the ancestor test triggers the
-   regate. Verdicts of
-   commits below the tip are not carried, so a branch whose earlier commits
-   carry `Reviewed-By` trailers fails step 2 after a regate, naming the
-   commit. Then the gate checkout is moved
-   to origin/main again, the inputs are built again and the
-   merge itself runs as in step 4 without `--check`, whose merged line land
-   prints on success.
+3. **presubmit**: after `Enqueue`, the runner integrates the captured FIFO
+   prefix onto origin/main with patch-id verdict carry, then runs one
+   `bazel test --config=presubmit //...` through main's gate. Its evidence
+   belongs to the combined tree, not to the intermediate member trees.
+   The presubmit always runs outside the land lock. A runner flock prevents
+   concurrent runners, while the short dashboard lock permits new admissions.
+4. **check**: take `lanes/.land.lock`, fetch main and recheck source tips. A
+   changed base or member invalidates this result; release the land lock and
+   integrate/test the new snapshot. No under-lock regate remains. Build
+   merge_lane's runfiles inputs in the tested checkout, then invoke main's
+   `merge_lane.py --check` with `--batch-record` and `--batch-repo`. Its member
+   chain gate checks each source and integrated review, patch identity and
+   red-main effects, then the common premerge, commit-subject and repo-shape
+   gates check the combined tree.
+5. **merge**: under the same land lock, main's merge_lane runs those gates
+   again and uses `git merge --ff-only` to land exactly the tested tip. A
+   pending-land journal precedes ff, so restart can acknowledge an already
+   landed prefix without retesting or removing later admissions. Commit-keyed
+   receipts let waiting invocations observe another runner's result.
+
+A failed presubmit with authoritative BEP failing-target evidence applies
+`Reject`: halve the batch, test its head half, or return the failing singleton
+with its target and `.review/land-queue-failure.log` at the author lane.
+Infrastructure failures and construction/gate refusals stop without ejecting
+untested members. The state files, recovery protocol, batch-size choice and
+remaining trace gap are in
+`docs/plan/notes/merge-queue-design-2026-11-21.md`.
 
 **What is main's and what is the branch's (F417).** `<lane>.gate` is the
 persistent detached worktree beside the lane, at origin/main. Main's copies
@@ -1252,13 +1213,10 @@ record names no harness, and `bazel_gate.py` and `premerge.py`, the writers of
 the record, are not among merge_lane's gate sources, so merge_lane cannot tell
 which copy wrote it.
 
-"is not main's" can still print when main moved after step 1 (land fetches again
-under the lock in steps 4 and 5, so only a push that did not take the land
-lock can have moved main since, and it is the regate's trigger if it did),
-and the move changed a gate source: the gate checkout is at the older
-origin/main, while merge_lane compares with the main checkout's
-`refs/heads/main`, which has moved. The refusal says to rebase the branch onto
-the new origin/main and run land again.
+"is not main's" can still print if an outside mover changes a gate source
+after land fetched: merge_lane compares its loaded source with the actual
+main checkout, not a remembered remote ref. That refusal never lands a stale
+tree. A subsequent invocation resumes the admitted commit from queue state.
 
 Before steps 3, 4 and 5 land moves the gate checkout with git only
 (`git checkout -q --force --detach origin/main` in it, `git worktree add`

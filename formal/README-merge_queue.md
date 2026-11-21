@@ -57,7 +57,7 @@ runner must not assume one `bazel` process at a time.
 
 ## From the model to land.py
 
-| Action | The code to build in `tools/agents/land.py` |
+| Action | The implementation in `tools/agents/land.py` |
 |---|---|
 | `Enqueue(b)` | `land.py` runs steps 1 (ancestor) and 2 (review) as today and then adds the branch to the queue instead of running the presubmit |
 | `StartTest` | the runner (one at a time) fetches, makes the batch tree on main's tip in a scratch checkout (each branch rebased onto the one before, so the history stays linear and the fast-forward keeps every hash `merge_lane` needs), and starts `bazel test --config=presubmit //...` on it through `bazel_gate.py`, which writes the pre-merge record for that tree |
@@ -65,7 +65,7 @@ runner must not assume one `bazel` process at a time.
 | `Apply(r)`, a pass | the runner fetches; main still the base: `merge_lane` fast-forwards main to the tested commit (`git merge --ff-only`, which refuses a main that moved) |
 | `Apply(r)`, a failure | a split: the head half goes next; or, for a batch of one, the branch goes back to its author with the failure's log |
 | `Apply(r)`, main moved | as `Invalidate` |
-| `Invalidate` | the runner's fetch sees main is no longer the base: it stops waiting for the run and starts the batch again on the new main |
+| `Invalidate` | the runner's fetch after completion sees main is no longer the base: it discards the result and starts the batch again on the new main, never rebasing a pass |
 | `Move` | a commit that reaches main outside the queue |
 | `Restart` | the runner is killed and starts again: it forgets the test in flight and the split level (the next batch is of full size) and reads the queue; a run it left goes on |
 
@@ -76,10 +76,16 @@ before `Enqueue`. `Enqueue` records the reviewed commit hash of the branch and
 `StartTest` builds from that hash: a real step branch can gain commits after
 review, which the model, fixing a branch at `Enqueue`, does not have.
 
-The lock. The test runs outside the land lock, as today's presubmit does; the
+The lock. The test runs outside the land lock; the
 lock (`formal/land_lock.tla`) covers only the runner's fetch and the
 fast-forward. `Move` (russ's own commits, a direct `merge_lane` run) can
 therefore happen during a test, and the fast-forward refuses a moved main.
+`tools/agents/land.py:drain_queue` also holds a separate runner flock across
+batch processing; admission takes only the dashboard lock. A singleton
+already on the exact tested base needs no rebase and uses its warm checkout.
+The crash-before/after-ff journal and commit-keyed receipts are described in
+`docs/plan/notes/merge-queue-design-2026-11-21.md` and checked by
+`tools/agents/land_test.py:LandTest`.
 
 ## What it checks
 
@@ -134,11 +140,13 @@ branch would pass every property.
 - **Interactions.** A branch's badness is its own. Two branches that pass
   alone and fail together are not modelled; bisection would eject the later
   one (the head half passes and lands), which is the author to ask.
-- **Conflicts.** A batch that does not rebase cleanly is not modelled; the code
-  ejects the branch that does not apply, as land refuses one today.
+- **Conflicts.** A batch that does not rebase cleanly is not modelled. The
+  implementation names the conflicting member and stops the runner with
+  admissions preserved; it does not blame or eject an untested batch. A new
+  reviewed source can replace the refused admission before an explicit run.
 - **Kills and crashes** of the runner are `Restart`; a crash in the middle of
   the fast-forward is not (`git merge --ff-only` is one ref update). One
-  runner is assumed (the land lock, `formal/land_lock.tla`).
+  runner is assumed (the runner flock); the land lock covers only apply.
 - **Speculation.** One test is current at a time (a dropped run may still go
   on). Testing the next batch on the prediction "main plus the batch in
   flight" before that one passes is a later step, and would need its own
