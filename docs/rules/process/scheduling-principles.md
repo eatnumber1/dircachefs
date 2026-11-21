@@ -87,7 +87,8 @@ message number reached Church by a message that carries no number.
    time. We have to live within it."). The planning target is not one of
    them. An emergency launch (11) skips admission, so for it the hard
    limits are the ones enforced outside admission: the providers' own
-   quota enforcement and the money gates of `tools/agents/api_proxy.py`.
+   quota enforcement, the money gates of `tools/agents/api_proxy.py` and
+   `foreman.py`'s OpenRouter and DeepSeek balance gates.
 9. **The scheduler's controls are never scheduled** (russ, 2026-11-20,
    relayed in Main 830: "Make sure that there's no deadlock (such as being
    unable to submit a work priority change because of work priority being
@@ -161,9 +162,10 @@ message number reached Church by a message that carries no number.
     - An emergency row is an outage row, with the same `OUTAGE` marker
       (row F998; `admission.row_is_open_outage` reads it), and Main lands
       it directly (rows F1000 and F1025). One small tool of Main's adds
-      the row and ranks it first (at the top of `docs/plan/ranking.tsv`
-      once row F1197 builds it; until then an outage row is itself the
-      top of the order, as 1 says), and names a branch in an open emergency
+      the row and ranks it first (it prepends the row's id to
+      `docs/plan/ranking.tsv` only when main already holds that file,
+      which row F1197 adds; until then an outage row is itself the top of
+      the order, as 1 says), and names a branch in an open emergency
       row's status, with git plumbing alone, depending on no admission,
       gate, land or review code. An emergency row covers a job whose live
       work claim names it (`admission.outage_row` reads such claims) and a
@@ -176,9 +178,12 @@ message number reached Church by a message that carries no number.
       to the frozen `foreman.py`, as [freeze
       foreman.py](/docs/rules/process/foreman-py-freeze.md) records.
     - An emergency launch may use only a pool whose limit something
-      outside admission enforces: a subscription, a free tier, or the
-      `api/` route through `api_proxy.py`. A static list in the emergency
-      check refuses a pay-per-token route with no gate outside admission.
+      outside admission enforces: a subscription, a free tier, the `api/`
+      route through `api_proxy.py`, or a paid `openrouter/` or `deepseek/`
+      model behind `foreman.py`'s own balance gates (OpenRouter's balance
+      floor and daily cap, DeepSeek's balance check), which the emergency
+      check does not skip. A static list in the emergency check names
+      those routes and refuses every other.
       Admission's concurrency limits and its limit of [one screen per
       unchained pool](/docs/rules/process/one-screen-per-unchained-pool.md)
       do not apply to it; that is acceptable because Main tells russ of
