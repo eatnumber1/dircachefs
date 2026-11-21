@@ -345,7 +345,7 @@ class WaitingSetTest(unittest.TestCase):
         """A fresh join or a rejoin with no answer exits 3 unwritten.
 
         formal/admission_waiting_set.tla:Request requires an answer; only
-        an entry already stored waits with a refusal and blocks its pools.
+        an entry already stored waits without an answer, holding no pools.
         """
         for name, (edit, reason) in self.pre_pool_refusals().items():
             for key in ("fresh", "head"):
@@ -551,7 +551,7 @@ class WaitingSetTest(unittest.TestCase):
         self.assertNotIn("behind head", reasons["same"])
 
     def test_judge_programming_errors_propagate_without_ledger_changes(self):
-        """Bad judge code is not an unreadable rank-three entry."""
+        """Bad judge code propagates; it is not an entry with no answer."""
         self.join("head")
         self.publish()
         before = copy.deepcopy(self.ledger.body)
@@ -907,6 +907,43 @@ class WaitingSetTest(unittest.TestCase):
         self.assertIn("no fresh quota meter for two", err)
         self.assertEqual(path.read_bytes(), before)
 
+    def test_join_set_asks_every_pool_after_one_has_no_answer(self):
+        """A pool with no answer does not hide a later pool's bad data.
+
+        One's meter is stale; two, a zero-length window, carries
+        window_seconds = false (not a count of seconds: False == 0) or an
+        unreadable reading. The README and _no_answer say every pool is
+        asked, so the refusal names both.
+        """
+        cases = {
+            "window_seconds false": (
+                "false", [], "invalid window length for two"),
+            "unreadable reading": (
+                "0", [dict(reading("two", 0, 10), when="yesterday")],
+                "unreadable reading of two"),
+        }
+        for name, (window, rows, reason) in cases.items():
+            with self.subTest(case=name):
+                self.free_pool()
+                (self.root / "pools.toml").write_text(
+                    '[[pool]]\nname = "one"\nkind = "weekly"\n'
+                    'providers = ["test"]\ntarget = 95\n'
+                    '[[pool]]\nname = "two"\nkind = "session"\n'
+                    'providers = ["test"]\nwindow_seconds = %s\n' % window,
+                    encoding="utf-8")
+                self.history = [reading("one", 30, 10), *rows]
+                self.save_history()
+                self.publish()
+                path = self.root / "ledger.json"
+                before = path.read_bytes()
+                status, out, err = self.cli(self.argv("later", extra=(
+                    "--join-set", "--now", NOW.isoformat(),
+                    "--running-from-proc", str(self.proc))))
+                self.assertEqual((status, out), (admission.NOT_CAPACITY, ""))
+                self.assertIn("no fresh quota meter for one", err)
+                self.assertIn(reason, err)
+                self.assertEqual(path.read_bytes(), before)
+
     def judgement_cases(self):
         """The judgement table's rows: x's inputs and its one outcome.
 
@@ -1156,8 +1193,8 @@ class WaitingSetTest(unittest.TestCase):
                 self.assertTrue(reasons["z"].startswith("no answer: "),
                                 reasons)
 
-    def test_an_entry_with_no_answer_ranks_last(self):
-        """An entry with no answer ranks last.
+    def test_an_entry_with_no_answer_walks_last(self):
+        """An entry with no answer walks last.
 
         Of x, of class 1, and y, of class 2, the waiting view walks x first
         unless x has no answer.
@@ -1180,12 +1217,12 @@ class WaitingSetTest(unittest.TestCase):
                 self.assertEqual(order, ["y", "x"] if (
                     case.outcome == CASE_NO_ANSWER) else ["x", "y"])
 
-    def test_an_unpaced_probe_with_no_answer_ranks_last(self):
-        """A paced entry whose unpaced probe has no answer ranks last.
+    def test_an_unpaced_probe_with_no_answer_walks_last(self):
+        """A paced entry whose unpaced probe has no answer walks last.
 
         The probe with pacing off is _waiting_decision's, which tells a
         hard hold from a paced one; the entry has no answer, even when
-        marked, and ranks last.
+        marked, and walks last.
         """
         reserve = admission_reservations.Ledger.reserve
 
@@ -1362,13 +1399,15 @@ class WaitingSetTest(unittest.TestCase):
                          (0, "", "admission: decide event cancel\n"))
 
     def test_waiting_prints_the_validated_walk_order(self):
-        """An entry that fails validation ranks 3, in `waiting` as in decide.
+        """An entry that fails validation walks after every answered one.
 
+        It has no answer, in `waiting` as in decide.
         formal/admission_waiting_set.tla:PriorityOrder; the README says
-        `waiting` prints entries in walk order.
+        `waiting` prints entries in walk order. broken, of class 1, arrives
+        first, so neither its rank nor its arrival puts it last.
         """
-        self.join("first")
         self.join("broken", bound=-1)
+        self.join("first")
         argv = self.ledger.waiting()["broken"]["argv"]
         argv[argv.index("--priority") + 1] = "1"
         self.publish()
