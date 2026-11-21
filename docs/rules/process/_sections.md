@@ -369,6 +369,10 @@ reading. Not for writing code, nor for subtle protocol judgement.
 <!-- rules: dont-start-unfinishable -->
 <!-- rules: delegate-down -->
 
+## Scheduling principles
+
+<!-- rules: scheduling-principles -->
+
 ## Quota management, Claude and Gemini together (russ, 2026-10-16)
 
 russ: "I'd like you to manage all quota spend, both Gemini and Claude. That
