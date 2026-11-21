@@ -1137,6 +1137,34 @@ class LandTest(LandFixture):
         self.assertFalse(os.path.exists(
             self.env.path("merge_queue_landing.json")))
 
+    def test_main_move_retests_one_combined_batch_not_each_waiting_branch(self):
+        other, first = self.enqueue_other()
+        base = self.origin_main()
+        tested = []
+        submit = land.run_presubmit
+
+        def observe(number, name, repo, log):
+            self.assertFalse(self.lock_is_taken())
+            with open(self.env.path(land.QUEUE_RECORD),
+                      encoding="utf-8") as source:
+                run = json.load(source)["current"]
+            tested.append((run, git(repo, "rev-parse", "HEAD")))
+            return submit(number, name, repo, log)
+
+        with mock.patch.object(land, "run_presubmit", observe):
+            code, out, err = self.land(move=1, real_merge=True)
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(len(tested), 2)
+        self.assertEqual(tested[0][0]["members"], tested[1][0]["members"])
+        self.assertEqual(len(tested[1][0]["members"]), 2)
+        self.assertEqual(tested[0][0]["base"], base)
+        self.assertNotEqual(tested[1][0]["base"], base)
+        self.assertNotEqual(tested[0][1], tested[1][1])
+        self.assertEqual(self.origin_main(), tested[1][1])
+        self.assertEqual(git(other, "rev-parse", "HEAD"), first["tip"])
+        self.assertEqual(git(self.lane, "rev-parse", "HEAD"),
+                         tested[1][0]["members"][1]["tip"])
+
     def test_restart_before_fast_forward_retests_without_losing_members(self):
         self.enqueue_other()
         base = self.origin_main()

@@ -649,6 +649,8 @@ def check_batch_members(env, repo, batch, old, tip, graph, graph_files, trace):
         if (not isinstance(member, dict)
                 or not all(isinstance(member.get(key), str) and member[key]
                            for key in fields)
+                or not all(review_verdict.OBJECT_ID.fullmatch(member[key])
+                           for key in ("tip", "parent", "integrated"))
                 or member["parent"] != parent or member["tip"] in seen):
             raise Refusal("invalid batch member chain")
         seen.add(member["tip"])
@@ -691,7 +693,8 @@ def gates(env, lane, branch, gate, graph, graph_files, trace, fetch,
     """
     main = env.main_repo
     lane_name = "lane-" + lane
-    lane_dir = batch_repo or os.path.join(env.lanes_root, lane_name)
+    lane_dir = (batch_repo if batch_repo is not None
+                else os.path.join(env.lanes_root, lane_name))
     gate.run(check_pinned_guides, env)
     if not os.path.isdir(lane_dir):
         gate.run(refuse, "no %s at %s" % (lane_name, lane_dir))
@@ -906,7 +909,8 @@ def check_lane(env, lane, branch, graph=None, graph_files=None,
     untracked files copied in (with_untracked_of).
     """
     reasons = []
-    lane_dir = batch_repo or os.path.join(env.lanes_root, "lane-" + lane)
+    lane_dir = (batch_repo if batch_repo is not None
+                else os.path.join(env.lanes_root, "lane-" + lane))
     # A merge with DCFS_MERGE_TRACE set refuses when it has no test graph;
     # a tracer that writes nothing makes the check refuse alike.
     trace = (lambda event: None) if env.environ.get(
@@ -1035,12 +1039,14 @@ def main(argv, env=None, stdout=sys.stdout, stderr=sys.stderr):
         elif args.lane and args.branch:
             check_gate_source(env)
             batch = None
-            if bool(args.batch_record) != bool(args.batch_repo):
+            if (args.batch_record is None) != (args.batch_repo is None):
                 raise Refusal("a batch needs both its record and worktree")
-            if args.batch_record:
+            if args.batch_record is not None:
                 try:
                     with open(args.batch_record, encoding="utf-8") as source:
                         batch = json.load(source)
+                    if not isinstance(batch, dict):
+                        raise Refusal("batch record must be an object")
                 except (OSError, ValueError) as error:
                     raise Refusal("cannot read batch record: %s" % error)
             files = None
