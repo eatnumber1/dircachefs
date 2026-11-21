@@ -276,8 +276,12 @@ In the table, "all" means the three configurations `MC_foreman_inbox.cfg`,
 `MC_foreman_inbox_crash.cfg` and `MC_foreman_inbox_stream.cfg`. The others
 check less: the `_nocrash` controls
 (`MC_foreman_inbox_ackfirst_nocrash.cfg`,
-`MC_foreman_inbox_rename_nocrash.cfg`) the same list; the
-`MC_foreman_inbox_trace*.cfg` that list without `NoDuplicate`; the
+`MC_foreman_inbox_rename_nocrash.cfg`) the same invariants as
+`MC_foreman_inbox.cfg`, `NoDuplicate` included; the four replay traces
+(`MC_foreman_inbox_trace.cfg`, `_trace_crash`, `_trace_overlap` and
+`_trace_busy_retry`) that list without `NoDuplicate`;
+`MC_foreman_inbox_trace_ack_after_turn.cfg` no invariant, and it must be
+rejected (a TLC deadlock at the drainer's wait); the
 `MC_foreman_inbox_reach_*.cfg` only `TypeOK` and their witness. The
 configurations that name `VIEW LiveView` check properties only, no
 invariant.
@@ -325,8 +329,9 @@ From TLC, 2026-11-01:
   188,318 distinct states with the view against 883,438 without it, 96 s at
   4 workers, at a one-minute load of 6.7 before the run and 6.8 after,
   against 736 s without the view, from a separate run about nine hours
-  earlier (`docs/plan/notes/f1123-crash-split/captures/measure4.txt`). Each twin
-  ends in a violation of the same property as its original
+  earlier
+  (`docs/plan/notes/f1123-crash-split/captures/measure4.txt`). Each twin ends
+  in a violation of the same property as its original
   (`Temporal properties were violated`), with a counterexample of the same
   shape: a behavior that stutters for ever (`closeIdle`, `noKill`,
   `noReadingWake`, `noRedrive`) or loops between `Schedule` and `Wake`
@@ -417,9 +422,10 @@ With `MC_foreman_inbox_crash.cfg` (one crash):
   protocol. A notice the wake queued can be read twice when the wake dies
   between the queue and the deletion of its `pending` file: the repeat
   carries no `MAY_REPEAT` mark (can repeat, must not lose).
-- `noKill`: the CLI is not killed when its drainer dies, and the next turn
-  waits for it on the turn lock for ever. `EveryMessageRead` fails; every
-  invariant holds.
+- `noKill` (control `MC_foreman_inbox_crash_live.cfg`, which runs under
+  `VIEW LiveView`): the CLI is not killed when its drainer dies, and the next
+  turn waits for it on the turn lock for ever. `EveryMessageRead` fails;
+  every invariant holds, as `MC_foreman_inbox_crash.cfg` checks.
 - `noMark`: no mark file. `DuplicatesMarked` fails.
 - `renameOverwrites`: the stale counter. The counter is written after the
   message is put in place by `rename(2)`; a send dies between the two, and the
