@@ -138,6 +138,14 @@ if os.environ.get("LAND_FAKE_GRANDCHILD") and step == "check":
               encoding="utf-8") as f:
         f.write(str(child.pid))
 if step == "merge":
+    if os.environ.get("LAND_FAKE_REAL_MERGE"):
+        repo = argv[argv.index("--batch-repo") + 1]
+        branch = argv[argv.index("--branch") + 1]
+        main = os.environ["LAND_FAKE_MAIN"]
+        subprocess.run(["git", "-C", main, "fetch", "--quiet", repo,
+                        "refs/heads/" + branch], check=True)
+        subprocess.run(["git", "-C", main, "merge", "--quiet", "--ff-only",
+                        "FETCH_HEAD"], check=True)
     print("merged %s of lane-%s into main: aaaaaaaa..bbbbbbbb (2 commits)"
           % (argv[argv.index("--branch") + 1],
              argv[argv.index("--lane") + 1]))
@@ -547,7 +555,7 @@ class LandTest(LandFixture):
         return git(self.lane, "log", "-1", "--format=%B", rev)
 
     def land(self, fail=None, move=0, lines=0, lane="3", gate=False,
-             move_path=None, grandchild=None, dry_run=False):
+              move_path=None, grandchild=None, dry_run=False, real_merge=False):
         wanted = {"LAND_FAKE_CALLS": self.calls, "LAND_FAKE_OUT": self.out,
                   "LAND_FAKE_LANE": self.lane}
         if fail:
@@ -562,6 +570,9 @@ class LandTest(LandFixture):
             wanted["LAND_FAKE_GATE"] = "1"
         if grandchild:
             wanted["LAND_FAKE_GRANDCHILD"] = grandchild
+        if real_merge:
+            wanted["LAND_FAKE_REAL_MERGE"] = "1"
+            wanted["LAND_FAKE_MAIN"] = self.main
         patch = mock.patch.dict(os.environ, wanted)
         patch.start()
         self.addCleanup(patch.stop)
@@ -1014,6 +1025,68 @@ class LandTest(LandFixture):
         self.assertEqual(len(admissions), 1)
         with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as source:
             self.assertEqual(json.load(source)["waiting"], [])
+
+    def enqueue_other(self, number="4", branch="step-2", name="other-member"):
+        """A second author: real admission gates, with recorded review."""
+        repo = os.path.join(self.env.lanes_root, "lane-" + number)
+        git(self.home, "clone", "--quiet", self.main, repo)
+        write(os.path.join(repo, ".git/info/exclude"), "/.review/\n")
+        git(repo, "checkout", "--quiet", "-b", branch)
+        commit(repo, "1.5: independent queued change", name=name)
+        for role in ("dcfs-reviewer", STYLE):
+            out, err = io.StringIO(), io.StringIO()
+            code = review_verdict.main(
+                ["record", "--repo", repo, "--commit",
+                 git(repo, "rev-parse", "HEAD"), "--model", "claude-opus-5-5",
+                 "--role", role, "--verdict", "MERGE", "--round", "1"],
+                environ={"DCFS_DASHBOARD_DIR": self.dashboard},
+                stdout=out, stderr=err)
+            self.assertEqual(code, 0, err.getvalue())
+        log = os.path.join(repo, ".review/admit.log")
+        land.run_ancestor(1, land.ANCESTOR, repo, log, branch, self.env)
+        land.run_review(2, land.REVIEW, repo, log, branch, self.dashboard,
+                        io.StringIO())
+        member = {"lane": number, "branch": branch,
+                  "tip": git(repo, "rev-parse", "HEAD")}
+        with land.queue_transaction(self.env, land.QUEUE_BATCH_SIZE) as state:
+            state.enqueue(**member)
+        return repo, member
+
+    def test_two_queued_members_test_once_and_land_the_exact_linear_tree(self):
+        other, first = self.enqueue_other()
+        base = self.origin_main()
+        tested, manifests = [], []
+        submit, merge = land.run_presubmit, land.run_merge_lane
+
+        def observe_test(number, name, repo, log):
+            self.assertFalse(self.lock_is_taken())
+            tested.append(git(repo, "rev-parse", "HEAD"))
+            return submit(number, name, repo, log)
+
+        def observe_merge(*args, **kwargs):
+            self.assertTrue(self.lock_is_taken())
+            with open(args[-1], encoding="utf-8") as source:
+                manifests.append(json.load(source))
+            return merge(*args, **kwargs)
+
+        with mock.patch.object(land, "run_presubmit", observe_test):
+            with mock.patch.object(land, "run_merge_lane", observe_merge):
+                code, out, err = self.land(real_merge=True)
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(len(tested), 1)
+        self.assertEqual(self.origin_main(), tested[0])
+        self.assertEqual(manifests[0], manifests[1])
+        members = manifests[0]["members"]
+        self.assertEqual([m["lane"] for m in members], ["4", "3"])
+        self.assertEqual(members[0]["tip"], first["tip"])
+        self.assertEqual(members[0]["parent"], base)
+        self.assertEqual(members[1]["parent"], members[0]["integrated"])
+        self.assertEqual(members[1]["integrated"], tested[0])
+        self.assertEqual(git(other, "rev-parse", "HEAD"), first["tip"])
+        self.assertEqual(git(self.lane, "rev-parse", "HEAD"),
+                         members[1]["tip"])
+        for path in ("other-member", "tools/agents/bazel_gate.py"):
+            git(self.main, "cat-file", "-e", "HEAD:" + path)
 
     def test_success_runs_the_steps_in_order(self):
         code, out, err = self.land()
