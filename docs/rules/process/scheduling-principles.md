@@ -226,9 +226,10 @@ message number reached Church by a message that carries no number.
       import graph gives, not a list kept by hand: row F1198's test
       computes it from the import statements and pins it.
       `admission.py` is cut out because an emergency launch never loads
-      it: modules `foreman.py` uses import it inside functions, among
-      them `model_chain.py`'s `default_admission_view`, `read_pools` and
-      `pool_names` and `deferred_launch.py`'s `_admission`, and an
+      it before its agent starts: modules `foreman.py` uses import it
+      inside functions, among them `model_chain.py`'s
+      `default_admission_view`, `read_pools` and `pool_names` and
+      `deferred_launch.py`'s `_admission`, and up to the agent's start an
       emergency launch calls none of those nor anything else that imports
       `admission.py`, in its own process or in one it starts, since
       break-glass exists for when admission itself is broken (Main,
@@ -239,8 +240,13 @@ message number reached Church by a message that carries no number.
       `read_measure_inputs` and `write_cost_measurements`, the two
       functions that use it, and tests that an emergency launch, a
       non-deciding `opencode-go/` launch among them, starts with
-      `admission.py` unimportable. The skip covers foreman's launches
-      only: a coordinator turn still passes admission's outage branch
+      `admission.py` unimportable. The run's end is outside this: there
+      `foreman.finish` starts `dashboard.py refresh`, which calls
+      `admission.main` and fails with `admission.py` broken, and
+      `refresh_dashboard` only reports that failure, so the run's result
+      stands and `finish` still wakes the launcher; row F1198 tests that
+      too. The skip covers foreman's launches only: a coordinator turn
+      still passes admission's outage branch
       (`foreman_session.admission_refusal` calls `admission.py check`;
       row F998). The check is a fix to the frozen `foreman.py`, as [freeze
       foreman.py](/docs/rules/process/foreman-py-freeze.md) records.
