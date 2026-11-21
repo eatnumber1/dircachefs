@@ -1,6 +1,6 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --ui_event_filters=+info //tools/agents:admission_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-180
-code: 29f3a5791
+code: 599f0fa4c
 exit: 3
 date: 2026-11-21T08:27:18Z
 ---
