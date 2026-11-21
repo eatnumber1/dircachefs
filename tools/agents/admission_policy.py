@@ -17,9 +17,8 @@ import admission_reservations as reservations
 # The extended attribute a queued message's work claims travel in
 # (foreman_session.queue writes it; message text is never parsed for them).
 CLAIMS_ATTR = "user.dcfs.work_claims"
-# admission_reservations defines the turn kinds, since this module imports
-# it and so cannot be imported by it.
-TURN_KIND_PREFIX = reservations.TURN_KIND_PREFIX
+# admission_reservations defines the waiting turn's kind, since this module
+# imports it and so cannot be imported by it.
 WAITING_TURN_KIND = reservations.WAITING_TURN_KIND
 SESSION_SUFFIX = ".session.json"
 # A follow-up row id, as an outage claim names it (docs/plan/followups/).

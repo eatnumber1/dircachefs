@@ -119,7 +119,7 @@ MAIN_OFFSETS = "main_transcript_offsets.json"
 # Beside the measurements too: each coordinator turn log's saved offset and
 # the events before it (F1000), one file per log.
 TURN_LOG_OFFSETS = "turn_log_offsets"
-TURN_KIND_PREFIX = admission_policy.TURN_KIND_PREFIX
+TURN_KIND_PREFIX = admission_reservations.TURN_KIND_PREFIX
 # The job_kind of a job that names none and is not a turn.
 DEFAULT_JOB_KIND = "job"
 PACED_KINDS = ("weekly", "monthly", "daily")
@@ -556,7 +556,7 @@ def week_pace_exempt(pool, job):
     (F998). The API credit keeps pace_exempt."""
     return pace_exempt(pool, job) or bool(
         job.get("deciding")
-        and not str(job.get("job_kind", DEFAULT_JOB_KIND)).startswith(
+        and not job.get("job_kind", DEFAULT_JOB_KIND).startswith(
             TURN_KIND_PREFIX))
 
 
@@ -1594,9 +1594,9 @@ def _check_flags(check):
                        "use its job_cost_bound_points config, never a rate "
                         "estimate")
     check.add_argument("--job-kind", default=None,
-                       help="work kind for cost samples; defaults to job or "
+                       help="work kind for cost samples; defaults to %s or "
                        "%scold or %swarm, not a coordinator identity"
-                       % (TURN_KIND_PREFIX, TURN_KIND_PREFIX))
+                       % (DEFAULT_JOB_KIND, TURN_KIND_PREFIX, TURN_KIND_PREFIX))
     check.add_argument("--cost-measurements", default=None,
                        help="cited whole-job samples; "
                        "no implicit external read")
