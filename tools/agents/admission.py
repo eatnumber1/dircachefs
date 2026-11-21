@@ -548,8 +548,9 @@ def week_pace_exempt(pool, job):
     which is on a change's path to landing. A stopgap (Main 877),
     deleted with pacing by F985; until F948's naming of work items lands,
     the deciding flag alone names that path (Main 878). A turn (job_kind
-    turn/*) keeps pace_exempt's class gate: its --deciding comes from wake
-    commands and message text, which grant no exemption (Main 898).
+    turn/*) keeps pace_exempt's class gate: its --deciding comes from the
+    coordinator's role in the roles table, from wake commands and from
+    message text, which grant no exemption (Main 898).
     Outage work never reaches a pace line: admit returns before it
     (F998). The API credit keeps pace_exempt."""
     return pace_exempt(pool, job) or bool(
@@ -589,13 +590,12 @@ def pace_refusal(pool, history, job, now):
     (job_draw). A deciding review of any class that is not a turn is not
     paced, a stopgap until F985 (week_pace_exempt). The last ramp_hours
     before the reset are not paced: the ceiling is the ramp's (russ,
-    2026-10-18: "ramp up spend on Thursday"). A pool no model_chains
-    entry draws is not paced until one does (pace_exempt; russ,
-    2026-11-15, Main 463). The draw is
-    compared with the larger of that line and the job's own bound, so at
-    the start of a window, where the line and the reading are 0, one job
-    fits and a second waits for the line (F1082). With no fresh reading
-    there is nothing to pace (paced_reading)."""
+    2026-10-18: "ramp up spend on Thursday"). A pool no model_chains entry
+    draws is not paced until one does (pace_exempt; russ, 2026-11-15,
+    Main 463). The draw is compared with the larger of that line and the
+    job's own bound, so at the start of a window, where the line and the
+    reading are 0, one job fits and a second waits for the line (F1082).
+    With no fresh reading there is nothing to pace (paced_reading)."""
     if pool.get("kind") not in PACED_LINE_KINDS or funds_api(pool):
         return None
     if week_pace_exempt(pool, job) or not pacing_on():

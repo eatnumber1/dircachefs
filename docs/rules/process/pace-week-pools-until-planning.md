@@ -48,33 +48,42 @@ How to apply while `pace_week_pools` is on (Main's reading, 2026-11-14, of
   the larger of that line and the job's own bound, so at the start of a
   window, where the line and the reading are 0, one job fits and a second
   waits for the line.
-- **What is not paced**: five-hour (`session`) and `daily` windows (Main
-  458 asked about week pools; Main's reading), the bought Anthropic API credit
+- **What is not paced**: five-hour (`session`) and `daily` windows (Main 458
+  asked about week pools; Main's reading), the bought Anthropic API credit
   ([non-perishable credits](/docs/rules/process/non-perishable-credits.md)),
-  the last `ramp_hours` before a reset (the Thursday ramp of
-  [Claude quota](/docs/rules/process/pace-claude-quota.md)), and a deciding
-  review of any class, which is on a change's path to landing. That last is
-  russ's choice (2026-11-20, relayed by Main: "Yes, apply now", to Main's
-  question whether "the other-family second review gets the same pacing
-  treatment as the deciding reviews, i.e. it may pass the pace line too";
-  and "I agree" to the scheduling principles, F1190). It is a stopgap,
-  deleted with pacing by F985 (Main 877, 2026-11-20:
-  "admission.pace_refusal's exemption changes from 'a deciding review of
-  class 1 or of no class' to 'an open outage row covers the item, or it is on
-  a change's path to landing', test first, ... It is temporary and deleted
-  with pacing."). The path is derived, not flagged (Main 878, 2026-11-20:
-  "derive it, don't flag it ... Until the item naming lands, the stopgap's
-  path half reads --deciding only, as today."): until F948 names work items,
+  the last `ramp_hours` before a reset (the Thursday ramp of [Claude
+  quota](/docs/rules/process/pace-claude-quota.md)), and a deciding review of
+  any class, which is on a change's path to landing. russ chose the option
+  that the other-family second review may pass the pace line as the deciding
+  reviews do (Main's wording of the option, not russ's words), saying "Yes,
+  apply now" (2026-11-20, relayed by Main 861). That this extends to a
+  deciding review of every class on a change's path to landing is Main's
+  ruling, not russ's words (Main 877). A second review on a model no reviewer
+  chain lists as deciding cannot carry `--deciding-review`:
+  `foreman.deciding_refusal` refuses it there (exit 2), and without it the
+  review never reaches `week_pace_exempt` as deciding, so it is paced. So a
+  second review meant to pass the line is seated on a deciding entry of
+  another family (Main's reading, not russ's words). A model russ grants the
+  seat ([one review bar](/docs/rules/process/one-review-bar.md)) passes the
+  line only once a reviewer chain lists it as a deciding entry. It is a
+  stopgap, deleted with pacing by F985 (Main 877, 2026-11-20:
+  "admission.pace_refusal's exemption changes from 'a deciding review of class
+  1 or of no class' to 'an open outage row covers the item, or it is on a
+  change's path to landing', test first, ... It is temporary and deleted with
+  pacing."). The path is derived, not flagged (Main 878, 2026-11-20: "derive
+  it, don't flag it ... Until the item naming lands, the stopgap's path half
+  reads --deciding only, as today."): until F948 names work items,
   `--deciding` alone names that path (`admission.week_pace_exempt`). A
-  coordinator's turn is not such a review: a deciding turn keeps the gate of
-  class 1 or of no class, since its `--deciding` comes from wake commands
-  and the first line of a message (Main 898, 2026-11-20: "877/878 exempt a
-  review on a change's path to landing, not coordinator turns, and free text
-  must never grant an exemption. Scope the class-independent exemption to
-  non-turn jobs ... keep class in (None, 1) for turn/*"). Work an open outage
-  covers is already exempt: `admit` returns before any pace line (F998). The
-  API credit's own pace line keeps its gate, a deciding review of class 1 or
-  of no class (`admission.pace_exempt`).
+  coordinator's turn is not such a review, so a deciding turn keeps the gate
+  of class 1 or of no class (Main 898, 2026-11-20: "877/878 exempt a review on
+  a change's path to landing, not coordinator turns, and free text must never
+  grant an exemption. Scope the class-independent exemption to non-turn jobs
+  ... keep class in (None, 1) for turn/*"). A turn's `--deciding` comes from
+  the coordinator's role in the roles table, from wake commands and from the
+  first line of a message (`foreman_session.admission_refusal`). Work an open
+  outage covers is already exempt: `admit` returns before any pace line
+  (F998). The API credit's own pace line keeps its gate, a deciding review of
+  class 1 or of no class (`admission.pace_exempt`).
   Which runs count as part of a deciding review is in
   [A foreman run of a deciding review may carry --deciding-review](/docs/rules/process/deciding-review-runs.md).
 - **A pool no chain draws is not paced** (russ, 2026-11-15, relayed by Main

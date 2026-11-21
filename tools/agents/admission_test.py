@@ -326,8 +326,8 @@ class PaceTest(unittest.TestCase):
     def test_a_deciding_turn_keeps_the_class_gate(self):
         # Main 898: "877/878 exempt a review on a change's path to landing,
         # not coordinator turns, and free text must never grant an
-        # exemption." A turn's --deciding comes from wake commands and
-        # message text.
+        # exemption." A turn's --deciding comes from the coordinator's role
+        # in the roles table, from wake commands and from message text.
         for kind in ("turn/cold", "turn/warm"):
             with self.subTest(kind=kind):
                 self.assertFalse(self.admit(
@@ -1632,7 +1632,8 @@ class CreditPaceTest(unittest.TestCase):
                 self.assertIn("pace line of 71.6%", decision.reason)
 
     def test_a_deciding_review_of_class_1_is_not_paced(self):
-        # As pace_refusal: a deciding review gates a landing.
+        # As pace_exempt: a deciding review of class 1 (or of no class)
+        # gates a landing.
         history = credit_history(moved_at="2026-11-20T11:50:48Z")
         for form in self.FORMS:
             with self.subTest(form=form):
