@@ -1770,6 +1770,7 @@ py_binary(
         ":deferred_launch_lib",
         ":followups_lib",
         ":model_chain_lib",
+        ":pick_cost_lib",
         ":tell_lib",
     ],
 )

@@ -2066,8 +2066,9 @@ WEEK_NOTES = [
 ]
 SHARE_NOTES = WEEK_NOTES + [
     "readings of the agy pools come from the panels foreman saved and the "
-    "dashboard's history, which keeps one week, and Go's from that history "
-    "alone: an older week of theirs has no reading and is unmeasured",
+    "dashboard's history, which keeps one week, the ChatGPT Plus week's from "
+    "quota.json and that history, and Go's from that history alone: an "
+    "older week of theirs has no reading and is unmeasured",
     "OpenCode Go: ledger rows carry no cost, so its week is shared by "
     "tokens, across models of different price",
 ]
@@ -2250,8 +2251,10 @@ def collect_share(env, state):
     """What each merged step spent of every pool's weekly quota.
 
     The Claude figures are the cost panel's (the same quota_share.convert
-    over the same readings); the agy pools and Go are converted the same
-    way. The newest steps and weeks are kept for the page.
+    over the same readings); the agy pools, the ChatGPT Plus week and Go
+    are converted the same way, the Plus week's readings from quota.json
+    and the one-week pools_history.json. The newest steps and weeks are
+    kept for the page.
     """
     notes = []
     data = share_data(env, state, read_ledger(env), notes)

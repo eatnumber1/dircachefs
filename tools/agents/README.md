@@ -3328,11 +3328,11 @@ liveness, merged and CI.
   hand), so each figure includes a share of them. The panel says so in its
   notes.
 - **Quota per merged step**: the same conversion for every pool with a
-  weekly meter (`quota_share.py`, below): the Claude, Gemini, agy Claude/GPT
-  and OpenCode Go weeks. The chart is a table with a bar per week: the mean
-  percent of the pool's week that a merged step spent, over the
-  steps whose newest row in the pool fell in that week, with the week's peak,
-  tokens and percent per million beside it; the bar is against the pool's
+  weekly meter (`quota_share.py`, below): the Claude, Gemini, agy Claude/GPT,
+  ChatGPT Plus and OpenCode Go weeks. The chart is a table with a bar per
+  week: the mean percent of the pool's week that a merged step spent, over
+  the steps whose newest row in the pool fell in that week, with the week's
+  peak, tokens and percent per million beside it; the bar is against the pool's
   widest week shown. A second table gives each merged step's figure in each
   pool: `unmeasured` where it has rows in the pool but no reading converts
   them, blank where it has none. A step with a row left out shows the part
@@ -3341,7 +3341,8 @@ liveness, merged and CI.
   panels foreman saved (`usage.before`, `usage.after`, read at the file's
   modification time), `quota.json` and the history of pools
   (`pools_history.json`, which keeps one week, and is the only source of Go's
-  readings). Merged is the cost panel's: a ledger row whose verdict says
+  readings; the ChatGPT Plus week's come from `quota.json` and that
+  history). Merged is the cost panel's: a ledger row whose verdict says
   merged. A row belongs to the step it names as `parent=` in its notes, else
   to its own, in the merged list and in the pool's tokens alike.
 - **Cost model: reserve and free to spend** (plan step 25.128; it replaces
@@ -4902,7 +4903,7 @@ directory:
   with `mechanizable = checked`.
 - Tokens per merged line (ledger tokens / squashed commit numstat).
 - The percent of each pool's weekly quota spent per merged step, for the
-  Claude, Gemini, agy Claude/GPT and OpenCode Go weeks, and
+  Claude, Gemini, agy Claude/GPT, ChatGPT Plus and OpenCode Go weeks, and
   the weekly table the dashboard charts. It is `quota_share.py`'s conversion
   (below) over the ledger and the quota readings in `$DCFS_DASHBOARD_DIR`
   (default `~/.cache/dcfs-dashboard`: `budget.json`, `pools_history.json`,
@@ -4911,10 +4912,11 @@ directory:
   or that has a commit on the current branch whose subject starts with its
   number. A week or pool with no reading is `unmeasured`, never 0. What can
   be measured: the Claude week (every reading is in `budget.json`) and the
-  agy pools (from the panels foreman saved); not yet Go, whose ledger rows
-  carry no cost and none names an `opencode-go/` model so far, and whose
-  readings the dashboard keeps for one week only. Go's week would be shared by
-  tokens across models of different price.
+  agy pools (from the panels foreman saved) and the ChatGPT Plus week (from
+  `quota.json` and the one-week `pools_history.json`); not yet Go, whose
+  ledger rows carry no cost and none names an `opencode-go/` model so far,
+  and whose readings the dashboard keeps for one week only. Go's week would
+  be shared by tokens across models of different price.
 - Data quality section counting malformed rows and missing fields.
 
 Usage:
@@ -4948,9 +4950,10 @@ dashboard's cost panel (`week_spend`), its quota panel (`collect_share`) and
 
 - `pool_of(row)` is the pool a ledger row's tokens came out of: an `agy` row
   by its model (the Gemini models or the Claude and GPT group), an
-  `opencode-go/` model the Go week, a bare Claude model the Claude week;
-  any other provider-prefixed model (the paid credit, a free tier, a local
-  server) draws no weekly pool.
+  `opencode-go/` model the Go week, an `openai/` model the ChatGPT Plus
+  week, a bare Claude model the Claude week; any other provider-prefixed
+  model (the paid credit, a free tier, a local server) draws no weekly
+  pool.
 - `convert(placed, resets, readings)` is the conversion for one pool, and
   `weekly` groups the merged steps by the week their newest row fell in.
 - A week with no reading, a row without tokens or a time, and a pool with no
@@ -5918,9 +5921,10 @@ compared (Main 444, Brooks's case of an unmeasured `gpt-6.1-sol`).
 2. whether the loss is known, unknown after known;
 3. the total;
 4. `TIE_BREAKS`: the pool window that ends first (EDF; admission's reading,
-   else the plan's `window_end`), then the shortest measured service of a
-   job, each unknown after known. The two are kept apart so that their order
-   can be swapped;
+   else the plan's `window_end`; `ENDS_NOW`, before every time, for a zero
+   window and for a local or free entry with no window), then the shortest
+   measured service of a job, each unknown after known. The two are kept
+   apart so that their order can be swapped;
 5. a stable order: the better tier, local capacity before a free provider's
    (`KIND_ORDER`: ours, so Yubaba stays first when the paid pools are
    scarce), then the entry's name.
