@@ -233,6 +233,89 @@ class QueueStateTest(unittest.TestCase):
         self.assertIsNone(restored.current)
         self.assertEqual(len(restored.start_test("main")["members"]), 4)
 
+    def test_records_and_test_snapshots_do_not_alias_live_state(self):
+        state = self.queue()
+        run = state.start_test("main")
+        record = state.record()
+        run["members"][0]["tip"] = "tampered"
+        record["waiting"].clear()
+        self.assertEqual(len(state.waiting), 4)
+        self.assertEqual(state.current["members"][0]["tip"], "tip-0")
+        restored = land.QueueState.from_record(state.record())
+        restored.waiting[0]["tip"] = "other"
+        self.assertEqual(state.waiting[0]["tip"], "tip-0")
+
+    def test_singleton_without_named_target_is_not_ejected(self):
+        state = self.queue(1)
+        run = state.start_test("main")
+        with self.assertRaisesRegex(ValueError, "needs the failing target"):
+            state.apply(run, "main", False)
+        self.assertEqual(len(state.waiting), 1)
+        self.assertEqual(state.current, run)
+
+    def test_unchanged_inputs_do_not_invalidate_current_run(self):
+        state = self.queue()
+        run = state.start_test("main")
+        self.assertFalse(state.invalidate("main", {"0": "tip-0"}))
+        self.assertEqual(state.current, run)
+
+    def test_queued_identity_change_requires_explicit_invalidation(self):
+        state = self.queue()
+        with self.assertRaisesRegex(ValueError, "invalidate first"):
+            state.enqueue("0", "step-0", "changed-tip")
+        self.assertEqual(state.waiting[0]["tip"], "tip-0")
+
+    def test_invalid_size_and_corrupt_records_are_refused(self):
+        for size in (0, -1, True, "4", None):
+            with self.subTest(size=size), self.assertRaises(ValueError):
+                land.QueueState(size)
+        good = self.queue().record()
+        corrupt = [None, {}, dict(good, version=2), dict(good, limit=0),
+                   dict(good, limit=True), dict(good, waiting={}),
+                   dict(good, waiting=[{}]),
+                   dict(good, waiting=[good["waiting"][0]] * 2),
+                   dict(good, current={"base": "main", "members": []}),
+                   dict(good, ejected={}), dict(good, ejected=[{}])]
+        for record in corrupt:
+            with self.subTest(record=record), self.assertRaises(ValueError):
+                land.QueueState.from_record(record)
+
+
+class QueuePersistenceTest(lane_fixture.LaneFixture):
+    """Queue transactions use the dashboard lock, as red_main.json does."""
+
+    def test_admissions_survive_transactions_without_reordering(self):
+        with land.queue_transaction(self.env, batch_size=4) as state:
+            state.enqueue("1", "step-1", "reviewed-1")
+        with land.queue_transaction(self.env, batch_size=4) as state:
+            state.enqueue("2", "step-2", "reviewed-2")
+            state.start_test("main")
+        path = self.env.path("merge_queue.json")
+        with open(path, encoding="utf-8") as source:
+            self.assertEqual(json.load(source)["current"]["base"], "main")
+        with land.queue_transaction(self.env, batch_size=4) as state:
+            self.assertEqual([entry["lane"] for entry in state.waiting], ["1", "2"])
+            self.assertIsNotNone(state.current)
+
+    def test_failed_transaction_does_not_replace_durable_state(self):
+        with land.queue_transaction(self.env, batch_size=4) as state:
+            state.enqueue("1", "step-1", "reviewed-1")
+        with self.assertRaisesRegex(RuntimeError, "interrupted"):
+            with land.queue_transaction(self.env, batch_size=4) as state:
+                state.enqueue("2", "step-2", "reviewed-2")
+                raise RuntimeError("interrupted")
+        with land.queue_transaction(self.env, batch_size=4) as state:
+            self.assertEqual([entry["lane"] for entry in state.waiting], ["1"])
+
+    def test_corrupt_file_is_not_treated_as_empty(self):
+        path = self.env.path("merge_queue.json")
+        write(path, "not JSON")
+        with self.assertRaises(ValueError):
+            with land.queue_transaction(self.env, batch_size=4):
+                self.fail("corrupt state was admitted")
+        with open(path, encoding="utf-8") as source:
+            self.assertEqual(source.read(), "not JSON")
+
 
 class HandedOver(Exception):
     """The fake exec: the process image is gone, nothing after it runs."""
