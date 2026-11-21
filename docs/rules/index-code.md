@@ -72,10 +72,12 @@ indexes to read for which task.
   of russ's "Add the rule", 2026-11-18, message 677).
   [style 5](/docs/rules/style/python-release-on-error.md)
 - No timers in the codebase (russ, 2026-10-09: "Timers are inherently
-  brittle."): wait on the event; a periodic job is a timer, so it runs only what
-  cannot signal (the quota meter reading), and what follows from it, the
-  dashboard refresh among them, is chained off its completion (russ,
-  2026-11-20). [style 1.11](/docs/rules/style/no-timers.md)
+  brittle."): wait on the event. In Church's reading (2026-11-20, row F1184), a
+  periodic job is a timer and runs only what cannot signal; the dashboard's
+  timer is on the quota meter reading, and what follows from it, the dashboard
+  refresh among them, is chained off its completion (russ, 2026-11-20: "the
+  timer should be on the thing that cannot refresh: the meter reading").
+  [style 1.11](/docs/rules/style/no-timers.md)
 - While working anything goes, but what is submitted obeys the rules (russ,
   2026-10-11). [style 1.11](/docs/rules/style/anything-goes-while-working.md)
 - Scratch is temporary only while it serves the one task that made it; once
