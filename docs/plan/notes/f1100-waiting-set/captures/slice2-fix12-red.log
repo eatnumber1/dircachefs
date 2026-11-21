@@ -1,0 +1,601 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=short --test_output=errors --ui_event_filters=+info --keep_going //tools/agents:all //tools:all
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: bd1372d65
+exit: 3
+date: 2026-11-21T10:04:39Z
+---
+INFO: Invocation ID: c5e8b583-97ab-4463-8195-ab286cd9d730
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 440 targets (0 packages loaded, 0 targets configured)
+Analyzing: 440 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 440 targets (0 packages loaded, 0 targets configured).
+[2,271 / 2,330] 55 / 160 tests; Testing //tools:format_test; 1s linux-sandbox ... (4 actions, 2 running)
+[2,279 / 2,330] 60 / 160 tests; Testing //tools:format_test; 2s linux-sandbox ... (4 actions, 2 running)
+[2,279 / 2,330] 60 / 160 tests; Testing //tools:format_test; 6s linux-sandbox ... (4 actions, 3 running)
+[4,947 / 4,985] 113 / 160 tests; Testing //tools:repo_shape_test; 6s linux-sandbox ... (4 actions, 3 running)
+[4,973 / 5,014] 114 / 160 tests; Testing //tools:repo_shape_test; 7s linux-sandbox ... (4 actions, 2 running)
+[4,973 / 5,014] 114 / 160 tests; Testing //tools:repo_shape_test; 11s linux-sandbox ... (4 actions, 3 running)
+[4,975 / 5,014] 116 / 160 tests; Testing //tools:repo_shape_test; 12s linux-sandbox ... (4 actions, 2 running)
+[4,975 / 5,014] 116 / 160 tests; Testing //tools:repo_shape_test; 16s linux-sandbox ... (4 actions, 3 running)
+[4,983 / 5,014] 124 / 160 tests; Testing //tools:repo_shape_test; 17s linux-sandbox ... (4 actions, 2 running)
+[4,983 / 5,014] 124 / 160 tests; Testing //tools:repo_shape_test; 26s linux-sandbox ... (4 actions, 3 running)
+[5,047 / 5,079] 128 / 160 tests; Testing //tools:repo_shape_self_check_test; 11s linux-sandbox ... (4 actions, 2 running)
+[5,047 / 5,079] 128 / 160 tests; Testing //tools:repo_shape_self_check_test; 15s linux-sandbox ... (4 actions, 3 running)
+FAIL: //tools/agents:admission_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log)
+INFO: From Testing //tools/agents:admission_test:
+==================== Test output for //tools/agents:admission_test:
+.......................................................................................................F...............................................................................................F.usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --join
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --no 2026-11-04T12:00:00+00:00
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --no x
+....usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --parent F158
+..........FFFFFFEFFFFFFFFFFFFFFFFF............................usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+.......
+======================================================================
+ERROR: test_join_decide_and_waiting_judge_an_entry_alike (__main__.WaitingSetTest.test_join_decide_and_waiting_judge_an_entry_alike) (case='when a number')
+Each failure input has one outcome at every entry point.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1055, in test_join_decide_and_waiting_judge_an_entry_alike
+    joined, detail = self.judged_by_join(case)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 995, in judged_by_join
+    status, out, err = self.cli(self.judgement_argv(case, "x", True))
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 181, in cli
+    status = admission.main(argv, out, err)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission.py", line 1871, in main
+    return _join_check(args, argv, stdout, stderr)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission.py", line 1821, in _join_check
+    _settle(ledger, context, now)
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission.py", line 1584, in _settle
+    rows = [row for row in pool_readings(context["history"], pool["name"])
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission.py", line 437, in pool_readings
+    rows = [(parse_time(row["when"]), row) for row in history
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission.py", line 157, in parse_time
+    text.replace("Z", "+00:00")).astimezone(datetime.timezone.utc)
+    ^^^^^^^^^^^^
+AttributeError: 'int' object has no attribute 'replace'
+
+======================================================================
+FAIL: test_a_fractional_limit_is_not_a_count (__main__.ModelTest.test_a_fractional_limit_is_not_a_count)
+A limit of 1.5 refuses, as the waiting set reads it, instead of
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2300, in test_a_fractional_limit_is_not_a_count
+    self.assertEqual(
+AssertionError: None != 'pool Ollama Pro has a concurrency limit that is not a count (1.5): refused'
+
+======================================================================
+FAIL: test_a_started_job_counts_once_under_a_concurrency_limit (__main__.WaitingSetTest.test_a_started_job_counts_once_under_a_concurrency_limit)
+A started job counted by provider is not counted by its slot too.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 817, in test_a_started_job_counts_once_under_a_concurrency_limit
+    self.assertIn(
+AssertionError: 'waiting: next (launch): a screen is reserved on one, which no chain draws: one screen at a time per pool: refused\n' not found in 'waiting: next (launch): pool one is at its concurrency limit: 2 running on test, limit 2\n'
+
+======================================================================
+FAIL: test_join_decide_and_waiting_judge_an_entry_alike (__main__.WaitingSetTest.test_join_decide_and_waiting_judge_an_entry_alike) (case='meter missing')
+Each failure input has one outcome at every entry point.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1055, in test_join_decide_and_waiting_judge_an_entry_alike
+    joined, detail = self.judged_by_join(case)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 998, in judged_by_join
+    self.assertTrue(err.startswith("admission: no answer: "), err)
+AssertionError: False is not true : admission: waiting set gave no answer (ValueError: no quota window for bad)
+
+
+======================================================================
+FAIL: test_join_decide_and_waiting_judge_an_entry_alike (__main__.WaitingSetTest.test_join_decide_and_waiting_judge_an_entry_alike) (case='meter stale')
+Each failure input has one outcome at every entry point.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1055, in test_join_decide_and_waiting_judge_an_entry_alike
+    joined, detail = self.judged_by_join(case)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 998, in judged_by_join
+    self.assertTrue(err.startswith("admission: no answer: "), err)
+AssertionError: False is not true : admission: waiting set gave no answer (ValueError: no fresh quota meter for bad)
+
+
+======================================================================
+FAIL: test_join_decide_and_waiting_judge_an_entry_alike (__main__.WaitingSetTest.test_join_decide_and_waiting_judge_an_entry_alike) (case='meter resetless')
+Each failure input has one outcome at every entry point.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1055, in test_join_decide_and_waiting_judge_an_entry_alike
+    joined, detail = self.judged_by_join(case)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 998, in judged_by_join
+    self.assertTrue(err.startswith("admission: no answer: "), err)
+AssertionError: False is not true : admission: waiting set gave no answer (ValueError: no quota window for bad)
+
+
+======================================================================
+FAIL: test_join_decide_and_waiting_judge_an_entry_alike (__main__.WaitingSetTest.test_join_decide_and_waiting_judge_an_entry_alike) (case='meter expired')
+Each failure input has one outcome at every entry point.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1055, in test_join_decide_and_waiting_judge_an_entry_alike
+    joined, detail = self.judged_by_join(case)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 998, in judged_by_join
+    self.assertTrue(err.startswith("admission: no answer: "), err)
+AssertionError: False is not true : admission: waiting set gave no answer (ValueError: expired quota window for bad)
+
+
+======================================================================
+FAIL: test_join_decide_and_waiting_judge_an_entry_alike (__main__.WaitingSetTest.test_join_decide_and_waiting_judge_an_entry_alike) (case='when unreadable')
+Each failure input has one outcome at every entry point.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1055, in test_join_decide_and_waiting_judge_an_entry_alike
+    joined, detail = self.judged_by_join(case)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 998, in judged_by_join
+    self.assertTrue(err.startswith("admission: no answer: "), err)
+AssertionError: False is not true : admission: waiting set gave no answer (ValueError: Invalid isoformat string: 'yesterday')
+
+
+======================================================================
+FAIL: test_join_decide_and_waiting_judge_an_entry_alike (__main__.WaitingSetTest.test_join_decide_and_waiting_judge_an_entry_alike) (case='when missing')
+Each failure input has one outcome at every entry point.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1055, in test_join_decide_and_waiting_judge_an_entry_alike
+    joined, detail = self.judged_by_join(case)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 998, in judged_by_join
+    self.assertTrue(err.startswith("admission: no answer: "), err)
+AssertionError: False is not true : admission: waiting set gave no answer (KeyError: 'when')
+
+
+======================================================================
+FAIL: test_join_decide_and_waiting_judge_an_entry_alike (__main__.WaitingSetTest.test_join_decide_and_waiting_judge_an_entry_alike) (case='concurrency 0')
+Each failure input has one outcome at every entry point.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1058, in test_join_decide_and_waiting_judge_an_entry_alike
+    self.assertEqual((joined, waited, decided), (
+AssertionError: Tuples differ: ('waits holding its pools', 'waits holding its pools', "x's pools held") != ('waits holding none', 'waits holding none', 'waits holding none')
+
+First differing element 0:
+'waits holding its pools'
+'waits holding none'
+
+- ('waits holding its pools', 'waits holding its pools', "x's pools held")
++ ('waits holding none', 'waits holding none', 'waits holding none')
+
+======================================================================
+FAIL: test_join_decide_and_waiting_judge_an_entry_alike (__main__.WaitingSetTest.test_join_decide_and_waiting_judge_an_entry_alike) (case='concurrency inf')
+Each failure input has one outcome at every entry point.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1055, in test_join_decide_and_waiting_judge_an_entry_alike
+    joined, detail = self.judged_by_join(case)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 998, in judged_by_join
+    self.assertTrue(err.startswith("admission: no answer: "), err)
+AssertionError: False is not true : admission: waiting set gave no answer (ValueError: invalid concurrency limit for bad)
+
+
+======================================================================
+FAIL: test_join_decide_and_waiting_judge_an_entry_alike (__main__.WaitingSetTest.test_join_decide_and_waiting_judge_an_entry_alike) (case='bound -1')
+Each failure input has one outcome at every entry point.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1055, in test_join_decide_and_waiting_judge_an_entry_alike
+    joined, detail = self.judged_by_join(case)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 998, in judged_by_join
+    self.assertTrue(err.startswith("admission: no answer: "), err)
+AssertionError: False is not true : admission: waiting set gave no answer (ValueError: invalid whole-job cost envelope for one)
+
+
+======================================================================
+FAIL: test_join_decide_and_waiting_judge_an_entry_alike (__main__.WaitingSetTest.test_join_decide_and_waiting_judge_an_entry_alike) (case='marked, meter stale')
+Each failure input has one outcome at every entry point.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1058, in test_join_decide_and_waiting_judge_an_entry_alike
+    self.assertEqual((joined, waited, decided), (
+AssertionError: Tuples differ: ('waits holding none', 'waits holding none', 'waits holding none') != ('no answer', 'no answer', "x's pools held")
+
+First differing element 0:
+'waits holding none'
+'no answer'
+
+- ('waits holding none', 'waits holding none', 'waits holding none')
++ ('no answer', 'no answer', "x's pools held")
+
+======================================================================
+FAIL: test_join_decide_and_waiting_judge_an_entry_alike (__main__.WaitingSetTest.test_join_decide_and_waiting_judge_an_entry_alike) (case='marked, bound -1')
+Each failure input has one outcome at every entry point.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1058, in test_join_decide_and_waiting_judge_an_entry_alike
+    self.assertEqual((joined, waited, decided), (
+AssertionError: Tuples differ: ('waits holding none', 'waits holding none', 'waits holding none') != ('no answer', 'no answer', "x's pools held")
+
+First differing element 0:
+'waits holding none'
+'no answer'
+
+- ('waits holding none', 'waits holding none', 'waits holding none')
++ ('no answer', 'no answer', "x's pools held")
+
+======================================================================
+FAIL: test_join_decide_and_waiting_judge_an_entry_alike (__main__.WaitingSetTest.test_join_decide_and_waiting_judge_an_entry_alike) (case='marked, concurrency 1.5')
+Each failure input has one outcome at every entry point.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1058, in test_join_decide_and_waiting_judge_an_entry_alike
+    self.assertEqual((joined, waited, decided), (
+AssertionError: Tuples differ: ('waits holding none', 'waits holding none', 'waits holding none') != ('no answer', 'no answer', "x's pools held")
+
+First differing element 0:
+'waits holding none'
+'no answer'
+
+- ('waits holding none', 'waits holding none', 'waits holding none')
++ ('no answer', 'no answer', "x's pools held")
+
+======================================================================
+FAIL: test_join_decide_and_waiting_judge_an_entry_alike (__main__.WaitingSetTest.test_join_decide_and_waiting_judge_an_entry_alike) (case='marks unreadable')
+Each failure input has one outcome at every entry point.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1055, in test_join_decide_and_waiting_judge_an_entry_alike
+    joined, detail = self.judged_by_join(case)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 998, in judged_by_join
+    self.assertTrue(err.startswith("admission: no answer: "), err)
+AssertionError: False is not true : admission: cannot read the marks (cannot read state file /home/russ/Sources/dircachefs/lanes/lane-180/.review/tmp/tmpez6aqzqv/marks-x.json: Expecting value: line 1 column 1 (char 0)), which is no answer: refused
+
+
+======================================================================
+FAIL: test_join_decide_and_waiting_judge_an_entry_alike (__main__.WaitingSetTest.test_join_decide_and_waiting_judge_an_entry_alike) (case='api ledger refusing')
+Each failure input has one outcome at every entry point.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1055, in test_join_decide_and_waiting_judge_an_entry_alike
+    joined, detail = self.judged_by_join(case)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 998, in judged_by_join
+    self.assertTrue(err.startswith("admission: no answer: "), err)
+AssertionError: False is not true : admission: the Anthropic API credit ledger is poisoned (unaccounted spend), which is no answer: refused
+
+
+======================================================================
+FAIL: test_join_decide_and_waiting_judge_an_entry_alike (__main__.WaitingSetTest.test_join_decide_and_waiting_judge_an_entry_alike) (case='marked, api ledger refusing')
+Each failure input has one outcome at every entry point.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1055, in test_join_decide_and_waiting_judge_an_entry_alike
+    joined, detail = self.judged_by_join(case)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1006, in judged_by_join
+    self.assertEqual(err, "admission: waiting as entry y: blocked "
+AssertionError: 'admi[22 chars]y y: one at 60.0% plus 0.00 reserved and 2.00 [166 chars]ed\n' != 'admi[22 chars]y y: blocked behind x\n'
+- admission: waiting as entry y: one at 60.0% plus 0.00 reserved and 2.00 job points would be ahead of its pace line of 60.0% (from its reading of 60.0% at 2026-11-04T12:00:00Z to its target of 95% by its expiry 2026-11-06T12:00:00Z): refused
++ admission: waiting as entry y: blocked behind x
+
+
+======================================================================
+FAIL: test_join_decide_and_waiting_judge_an_entry_alike (__main__.WaitingSetTest.test_join_decide_and_waiting_judge_an_entry_alike) (case='api model of no pool')
+Each failure input has one outcome at every entry point.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1055, in test_join_decide_and_waiting_judge_an_entry_alike
+    joined, detail = self.judged_by_join(case)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 998, in judged_by_join
+    self.assertTrue(err.startswith("admission: no answer: "), err)
+AssertionError: False is not true : admission: api/model matches no pool, so nothing paces it: refused
+
+
+======================================================================
+FAIL: test_join_decide_and_waiting_judge_an_entry_alike (__main__.WaitingSetTest.test_join_decide_and_waiting_judge_an_entry_alike) (case='marked, api model of no pool')
+Each failure input has one outcome at every entry point.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1058, in test_join_decide_and_waiting_judge_an_entry_alike
+    self.assertEqual((joined, waited, decided), (
+AssertionError: Tuples differ: ('waits holding none', 'waits holding none', 'waits holding none') != ('no answer', 'no answer', "x's pools held")
+
+First differing element 0:
+'waits holding none'
+'no answer'
+
+- ('waits holding none', 'waits holding none', 'waits holding none')
++ ('no answer', 'no answer', "x's pools held")
+
+======================================================================
+FAIL: test_join_decide_and_waiting_judge_an_entry_alike (__main__.WaitingSetTest.test_join_decide_and_waiting_judge_an_entry_alike) (case='concurrency "two"')
+Each failure input has one outcome at every entry point.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1055, in test_join_decide_and_waiting_judge_an_entry_alike
+    joined, detail = self.judged_by_join(case)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 998, in judged_by_join
+    self.assertTrue(err.startswith("admission: no answer: "), err)
+AssertionError: False is not true : admission: waiting set gave no answer (ValueError: invalid concurrency limit for bad)
+
+
+======================================================================
+FAIL: test_join_decide_and_waiting_judge_an_entry_alike (__main__.WaitingSetTest.test_join_decide_and_waiting_judge_an_entry_alike) (case='concurrency nan')
+Each failure input has one outcome at every entry point.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1055, in test_join_decide_and_waiting_judge_an_entry_alike
+    joined, detail = self.judged_by_join(case)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 998, in judged_by_join
+    self.assertTrue(err.startswith("admission: no answer: "), err)
+AssertionError: False is not true : admission: waiting set gave no answer (ValueError: invalid concurrency limit for bad)
+
+
+======================================================================
+FAIL: test_join_decide_and_waiting_judge_an_entry_alike (__main__.WaitingSetTest.test_join_decide_and_waiting_judge_an_entry_alike) (case='concurrency -1')
+Each failure input has one outcome at every entry point.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1055, in test_join_decide_and_waiting_judge_an_entry_alike
+    joined, detail = self.judged_by_join(case)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 998, in judged_by_join
+    self.assertTrue(err.startswith("admission: no answer: "), err)
+AssertionError: False is not true : admission: waiting set gave no answer (ValueError: invalid concurrency limit for bad)
+
+
+======================================================================
+FAIL: test_join_decide_and_waiting_judge_an_entry_alike (__main__.WaitingSetTest.test_join_decide_and_waiting_judge_an_entry_alike) (case='concurrency true')
+Each failure input has one outcome at every entry point.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1055, in test_join_decide_and_waiting_judge_an_entry_alike
+    joined, detail = self.judged_by_join(case)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 998, in judged_by_join
+    self.assertTrue(err.startswith("admission: no answer: "), err)
+AssertionError: False is not true : admission: waiting set gave no answer (ValueError: invalid concurrency limit for bad)
+
+
+======================================================================
+FAIL: test_join_decide_and_waiting_judge_an_entry_alike (__main__.WaitingSetTest.test_join_decide_and_waiting_judge_an_entry_alike) (case='concurrency 0.5')
+Each failure input has one outcome at every entry point.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1058, in test_join_decide_and_waiting_judge_an_entry_alike
+    self.assertEqual((joined, waited, decided), (
+AssertionError: Tuples differ: ('fits', 'fits', 'fits') != ('no answer', 'no answer', "x's pools held")
+
+First differing element 0:
+'fits'
+'no answer'
+
+- ('fits', 'fits', 'fits')
++ ('no answer', 'no answer', "x's pools held")
+
+======================================================================
+FAIL: test_join_decide_and_waiting_judge_an_entry_alike (__main__.WaitingSetTest.test_join_decide_and_waiting_judge_an_entry_alike) (case='concurrency 1.5')
+Each failure input has one outcome at every entry point.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/94/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1058, in test_join_decide_and_waiting_judge_an_entry_alike
+    self.assertEqual((joined, waited, decided), (
+AssertionError: Tuples differ: ('fits', 'fits', 'fits') != ('no answer', 'no answer', "x's pools held")
+
+First differing element 0:
+'fits'
+'no answer'
+
+- ('fits', 'fits', 'fits')
++ ('no answer', 'no answer', "x's pools held")
+
+----------------------------------------------------------------------
+Ran 251 tests in 4.953s
+
+FAILED (failures=25, errors=1)
+================================================================================
+[5,077 / 5,079] 158 / 160 tests, 1 failed; Testing //tools:repo_shape_self_check_test; 16s linux-sandbox ... (2 actions running)
+[5,078 / 5,079] 159 / 160 tests, 1 failed; Testing //tools:repo_shape_self_check_test; 18s linux-sandbox
+[5,078 / 5,079] 159 / 160 tests, 1 failed; Testing //tools:repo_shape_self_check_test; 26s disk-cache, linux-sandbox
+INFO: Found 280 targets and 160 test targets...
+INFO: Elapsed time: 45.761s, Critical Path: 36.56s
+INFO: 16 processes: 160 action cache hit, 6 disk cache hit, 3 internal, 17 linux-sandbox, 2 local.
+INFO: Build completed, 1 test FAILED, 16 total actions
+//tools:approved_macros_test                                    (cached) PASSED in 0.4s
+//tools:atime_results_main_test                                 (cached) PASSED in 1.7s
+//tools:atime_survey_test                                       (cached) PASSED in 1.7s
+//tools:backing_syscalls_users_test                             (cached) PASSED in 0.2s
+//tools:banned_symbols_self_check_test                          (cached) PASSED in 0.5s
+//tools:banned_symbols_test                                     (cached) PASSED in 11.8s
+//tools:ci_diff_coverage_test                                   (cached) PASSED in 0.4s
+//tools:ci_disk_cache_test                                      (cached) PASSED in 0.3s
+//tools:ci_profile_test                                         (cached) PASSED in 0.2s
+//tools:clang_tidy_inventory_test                               (cached) PASSED in 0.3s
+//tools:collect_logs_test                                       (cached) PASSED in 0.1s
+//tools:commit_subjects_test                                    (cached) PASSED in 1.6s
+//tools:coverage_diff_test                                      (cached) PASSED in 0.5s
+//tools:coverage_gate_self_check_test                           (cached) PASSED in 2.8s
+//tools:downloader_config_test                                  (cached) PASSED in 0.2s
+//tools:fd_raw_users_test                                       (cached) PASSED in 0.2s
+//tools:flock_users_test                                        (cached) PASSED in 0.2s
+//tools:gate_trace_validate_progress_test                       (cached) PASSED in 0.4s
+//tools:gate_trace_validate_test                                (cached) PASSED in 2.0s
+//tools:gated_files_test                                        (cached) PASSED in 2.3s
+//tools:githooks_test                                           (cached) PASSED in 0.5s
+//tools:gitignore_test                                          (cached) PASSED in 0.2s
+//tools:google_stubs_test                                       (cached) PASSED in 0.5s
+//tools:gpl_link_self_check_test                                (cached) PASSED in 0.2s
+//tools:nfs_stock_trace_no_client_test                          (cached) PASSED in 2.1s
+//tools:nfs_stock_trace_test                                    (cached) PASSED in 2.6s
+//tools:noisy_report_test                                       (cached) PASSED in 0.2s
+//tools:pinned_guides_test                                      (cached) PASSED in 0.3s
+//tools:pmu_report_test                                         (cached) PASSED in 0.3s
+//tools:process_runner_test                                     (cached) PASSED in 1.7s
+//tools:raw_syscalls_finder_test                                (cached) PASSED in 0.3s
+//tools:raw_syscalls_test                                       (cached) PASSED in 2.9s
+//tools:repro_compare_self_check_test                           (cached) PASSED in 0.2s
+//tools:rules_gen_test                                          (cached) PASSED in 0.8s
+//tools:shard_test                                              (cached) PASSED in 0.3s
+//tools:shipped_deps_self_check_test                            (cached) PASSED in 0.5s
+//tools:shipped_deps_test                                       (cached) PASSED in 0.3s
+//tools:stress_phase_test                                       (cached) PASSED in 2.3s
+//tools:style_check_test                                        (cached) PASSED in 0.7s
+//tools:style_checks_self_check_test                            (cached) PASSED in 0.2s
+//tools:style_checks_test                                       (cached) PASSED in 14.9s
+//tools:style_fix_test                                          (cached) PASSED in 0.2s
+//tools:style_matchers_test                                     (cached) PASSED in 0.3s
+//tools:test_first_buildozer_test                               (cached) PASSED in 5.0s
+//tools:test_first_cli_test                                     (cached) PASSED in 1.7s
+//tools:test_first_main_test                                    (cached) PASSED in 1.9s
+//tools:test_first_test                                         (cached) PASSED in 4.8s
+//tools:test_graph_test                                         (cached) PASSED in 1.6s
+//tools:test_sh_test                                            (cached) PASSED in 0.1s
+//tools:toolchain_hermetic_self_check_test                      (cached) PASSED in 0.5s
+//tools:toolchain_hermetic_test                                 (cached) PASSED in 0.1s
+//tools:toolchain_self_check_test                               (cached) PASSED in 0.2s
+//tools:toolchain_test                                          (cached) PASSED in 0.2s
+//tools:trim_disk_cache_test                                    (cached) PASSED in 0.4s
+//tools:weakens_main_test                                       (cached) PASSED in 2.3s
+//tools:weakens_test                                            (cached) PASSED in 1.9s
+//tools/agents:admission_adversary_test                         (cached) PASSED in 0.5s
+//tools/agents:admission_chain_test                             (cached) PASSED in 0.2s
+//tools/agents:admission_reservations_test                      (cached) PASSED in 3.6s
+//tools/agents:api_audit_test                                   (cached) PASSED in 0.9s
+//tools/agents:api_credit_adversary_test                        (cached) PASSED in 0.4s
+//tools/agents:api_credit_model_test                            (cached) PASSED in 220.3s
+//tools/agents:api_credit_test                                  (cached) PASSED in 1.6s
+//tools/agents:api_prices_test                                  (cached) PASSED in 0.3s
+//tools/agents:api_proxy_test                                   (cached) PASSED in 4.1s
+//tools/agents:api_route_test                                   (cached) PASSED in 0.8s
+//tools/agents:atomic_file_test                                 (cached) PASSED in 2.0s
+//tools/agents:bash_guard_adversary_test                        (cached) PASSED in 2.1s
+//tools/agents:bazel_gate_test                                  (cached) PASSED in 12.1s
+  Stats over 4 runs: max = 12.1s, min = 7.7s, avg = 10.2s, dev = 1.6s
+//tools/agents:citation_screen_test                             (cached) PASSED in 0.5s
+//tools/agents:claude_usage_test                                (cached) PASSED in 1.3s
+//tools/agents:cloudflare_meter_test                            (cached) PASSED in 0.3s
+//tools/agents:codex_meter_test                                 (cached) PASSED in 0.9s
+//tools/agents:console_balance_test                             (cached) PASSED in 1.6s
+//tools/agents:cost_model_test                                  (cached) PASSED in 1.6s
+//tools/agents:cost_reserve_test                                (cached) PASSED in 0.8s
+//tools/agents:cron_install_test                                (cached) PASSED in 2.2s
+//tools/agents:dashboard_lanes_test                             (cached) PASSED in 11.2s
+//tools/agents:dashboard_test                                   (cached) PASSED in 6.2s
+//tools/agents:deferred_launch_test                             (cached) PASSED in 1.4s
+//tools/agents:followups_test                                   (cached) PASSED in 6.8s
+//tools/agents:foreman_children_test                            (cached) PASSED in 0.2s
+//tools/agents:foreman_claim_test                               (cached) PASSED in 0.1s
+//tools/agents:foreman_finish_test                              (cached) PASSED in 1.9s
+//tools/agents:foreman_history_test                             (cached) PASSED in 5.9s
+//tools/agents:foreman_journal_test                             (cached) PASSED in 0.1s
+//tools/agents:foreman_launch_test                              (cached) PASSED in 3.1s
+//tools/agents:foreman_opencode_test                            (cached) PASSED in 2.3s
+//tools/agents:foreman_outbox_test                              (cached) PASSED in 0.5s
+//tools/agents:foreman_owner_backend_test                       (cached) PASSED in 0.5s
+//tools/agents:foreman_owner_run_test                           (cached) PASSED in 3.4s
+//tools/agents:foreman_owner_test                               (cached) PASSED in 0.2s
+//tools/agents:foreman_preflight_test                           (cached) PASSED in 0.7s
+//tools/agents:foreman_prompt_test                              (cached) PASSED in 1.4s
+//tools/agents:foreman_session_test                             (cached) PASSED in 48.7s
+//tools/agents:foreman_test                                     (cached) PASSED in 279.4s
+//tools/agents:foreman_wait_test                                (cached) PASSED in 0.4s
+//tools/agents:gate_adversary_test                              (cached) PASSED in 2.3s
+//tools/agents:gate_queue_test                                  (cached) PASSED in 0.7s
+//tools/agents:gemini_watchdog_test                             (cached) PASSED in 0.3s
+//tools/agents:harness_report_test                              (cached) PASSED in 3.8s
+//tools/agents:hermetic_home_test                               (cached) PASSED in 0.3s
+//tools/agents:install_lane_sandbox_test                        (cached) PASSED in 0.7s
+//tools/agents:land_test                                        (cached) PASSED in 52.7s
+//tools/agents:lane_acceptance_main_test                        (cached) PASSED in 11.9s
+//tools/agents:lane_acceptance_runner_test                      (cached) PASSED in 2.3s
+//tools/agents:lane_acceptance_test                             (cached) PASSED in 2.6s
+//tools/agents:lane_sandbox_argv_test                           (cached) PASSED in 2.8s
+//tools/agents:lane_sandbox_guest_test                          (cached) PASSED in 6.6s
+//tools/agents:lane_sandbox_launcher_test                       (cached) PASSED in 2.4s
+//tools/agents:live_briefs_test                                 (cached) PASSED in 1.0s
+//tools/agents:liveness_scan_test                               (cached) PASSED in 0.6s
+//tools/agents:liveness_stall_test                              (cached) PASSED in 4.5s
+//tools/agents:merge_lane_data_test                             (cached) PASSED in 0.4s
+//tools/agents:merge_lane_test                                  (cached) PASSED in 36.3s
+//tools/agents:merge_lane_unbounded_test                        (cached) PASSED in 4.7s
+//tools/agents:minimax_meter_test                               (cached) PASSED in 0.3s
+//tools/agents:model_chain_test                                 (cached) PASSED in 3.3s
+//tools/agents:ollama_meter_test                                (cached) PASSED in 0.3s
+//tools/agents:opencode_go_test                                 (cached) PASSED in 1.0s
+//tools/agents:pick_cost_test                                   (cached) PASSED in 0.4s
+//tools/agents:pool_draws_test                                  (cached) PASSED in 0.8s
+//tools/agents:pool_price_test                                  (cached) PASSED in 0.8s
+//tools/agents:premerge_set_test                                (cached) PASSED in 3.3s
+//tools/agents:premerge_test                                    (cached) PASSED in 26.6s
+//tools/agents:priority_class_test                              (cached) PASSED in 0.4s
+//tools/agents:python_script_test                               (cached) PASSED in 0.8s
+//tools/agents:quota_reading_test                               (cached) PASSED in 0.5s
+//tools/agents:quota_share_test                                 (cached) PASSED in 0.6s
+//tools/agents:research_check_test                              (cached) PASSED in 0.4s
+//tools/agents:review_findings_test                             (cached) PASSED in 1.2s
+//tools/agents:review_verdict_test                              (cached) PASSED in 44.5s
+//tools/agents:screen_driver_test                               (cached) PASSED in 12.2s
+//tools/agents:setup_lane_test                                  (cached) PASSED in 1.8s
+//tools/agents:site_edit_test                                   (cached) PASSED in 0.5s
+//tools/agents:slice_score_test                                 (cached) PASSED in 0.4s
+//tools/agents:spool_client_test                                (cached) PASSED in 2.1s
+//tools/agents:spool_git_test                                   (cached) PASSED in 15.7s
+//tools/agents:spool_protocol_test                              (cached) PASSED in 3.3s
+//tools/agents:spool_request_test                               (cached) PASSED in 2.2s
+//tools/agents:spool_runner_main_test                           (cached) PASSED in 2.7s
+//tools/agents:spool_runner_test                                (cached) PASSED in 4.0s
+//tools/agents:stale_branches_test                              (cached) PASSED in 1.9s
+//tools/agents:sweeps_test                                      (cached) PASSED in 14.0s
+//tools/agents:tell_test                                        (cached) PASSED in 2.0s
+//tools/agents:test_sh_listing_test                             (cached) PASSED in 11.6s
+//tools/agents:wake_orchestrator_test                           (cached) PASSED in 1.2s
+//tools:format_test                                                      PASSED in 6.6s
+//tools:google_stubs_current_test                                        PASSED in 0.3s
+//tools:gpl_link_test                                                    PASSED in 0.3s
+//tools:repo_shape_self_check_test                                       PASSED in 26.6s
+//tools:repo_shape_test                                                  PASSED in 26.4s
+//tools:test_scope_test                                                  PASSED in 0.6s
+//tools:totw_citations_test                                              PASSED in 0.5s
+//tools/agents:agent_guard_test                                          PASSED in 1.0s
+//tools/agents:bash_guard_test                                           PASSED in 1.4s
+//tools/agents:cold_boot_test                                            PASSED in 4.4s
+//tools/agents:dashboard_docs_test                                       PASSED in 0.7s
+//tools/agents:direct_invocation_test                                    PASSED in 5.5s
+//tools/agents:admission_test                                            FAILED in 5.7s
+  /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log
+
+Executed 13 out of 160 tests: 159 tests pass and 1 fails locally.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
