@@ -23,6 +23,32 @@ RESET = NOW + datetime.timedelta(hours=1)
 
 class ReservationTest(unittest.TestCase):
 
+    def setUp(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.root = root.name
+        self.pools = os.path.join(self.root, "pools.toml")
+        self.history = os.path.join(self.root, "history.json")
+        self.ledger = os.path.join(self.root, "reservations.json")
+        self.measurements = os.path.join(self.root, "cost-measurements.json")
+        with open(self.pools, "w", encoding="utf-8") as stream:
+            stream.write('[[pool]]\nname = "one"\nkind = "weekly"\n'
+                         'providers = ["test"]\ntarget = 95\n')
+        self.meter(92)
+
+    def test_reserve_uses_supplied_holder_without_reading_proc(self):
+        """The caller's proc-root identity is sufficient to reserve a slot."""
+        ledger = admission_reservations.Ledger({
+            "version": 1, "reservations": {}, "breaches": {}})
+        ledger.join("a", "owner", "launch", ["one"],
+                    ["check", "--reservation-id", "a"], NOW)
+        holder = {"pid": 123, "start_time": "100"}
+        with mock.patch.object(admission_reservations, "process_holder",
+                               side_effect=AssertionError("unexpected /proc")):
+            ledger.reserve("a", "owner", "test", {}, NOW, holder=holder)
+        self.assertEqual(ledger.body["reservations"]["a"]["holder"], holder)
+        self.assertEqual(ledger.waiting(), {})
+
     def test_set_reservation_requires_holder_and_valid_kind(self):
         """formal/admission_waiting_set.tla:TypeOK/Fail identify every hold."""
         entry = {"owner": "o", "provider": "test",
@@ -79,19 +105,6 @@ class ReservationTest(unittest.TestCase):
                 admission_reservations.Ledger(dict({
                     "version": 1, "reservations": {}, "breaches": {},
                     "arrivals": 1}, **fields))
-
-    def setUp(self):
-        root = tempfile.TemporaryDirectory()
-        self.addCleanup(root.cleanup)
-        self.root = root.name
-        self.pools = os.path.join(self.root, "pools.toml")
-        self.history = os.path.join(self.root, "history.json")
-        self.ledger = os.path.join(self.root, "reservations.json")
-        self.measurements = os.path.join(self.root, "cost-measurements.json")
-        with open(self.pools, "w", encoding="utf-8") as stream:
-            stream.write('[[pool]]\nname = "one"\nkind = "weekly"\n'
-                         'providers = ["test"]\ntarget = 95\n')
-        self.meter(92)
 
     def meter(self, used, reset=RESET, when=NOW):
         with open(self.history, "w", encoding="utf-8") as stream:

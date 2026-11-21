@@ -2,8 +2,8 @@
 """Tests for admission: whether a foreman job may start now, from a pool's
 ceiling, its concurrency limit and the jobs already running."""
 
-import datetime
 import copy
+import datetime
 import io
 import json
 import os
@@ -287,6 +287,58 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual(reasons["head"], "money gate refused")
         self.assertEqual(reasons["same"], "blocked behind head")
 
+    def assert_stored_refusal_blocks(self, reason):
+        """A pre-pool refusal keeps its place but not unrelated pools idle."""
+        self.join("same")
+        self.join("other", pools=("two",))
+        self.ledger.waiting()["same"]["argv"][1:3] = ["--pool", "one"]
+        self.ledger.waiting()["other"]["argv"][2] = "other/m"
+        self.publish()
+        status, out, err = self.command("decide")
+        self.assertEqual((status, out), (0, "reserved: other\n"), err)
+        waiting = self.saved().waiting()
+        self.assertEqual(set(waiting), {"head", "same"})
+        context = admission._waiting_context(
+            "head", waiting["head"], NOW, io.StringIO())
+        self.assertEqual(context.get("mark"), None)
+        self.assertIn(reason, context.get("refusal") or "")
+        status, out, err = self.command("waiting")
+        self.assertEqual(status, 0, err)
+        self.assertIn("waiting: head (launch): " + reason, out)
+        self.assertIn("waiting: same (launch): blocked behind head", out)
+        self.assertEqual(set(self.saved().body["reservations"]), {"other"})
+
+    def replace_test_provider(self):
+        """Change pool ownership after a test/m entry joined."""
+        path = self.root / "pools.toml"
+        path.write_text(path.read_text(encoding="utf-8").replace(
+            'providers = ["test"]', 'providers = ["replacement"]'),
+            encoding="utf-8")
+
+    def test_model_losing_all_pools_blocks_its_stored_pool(self):
+        """A removed provider is no answer, not an empty reservation."""
+        self.join("head")
+        self.replace_test_provider()
+        self.assert_stored_refusal_blocks("test/m matches no pool: refused")
+
+    def test_unreadable_marks_block_the_stored_pool(self):
+        """ChainError is a blocking no-answer, not a skippable model mark."""
+        self.join("head")
+        broken = self.root / "broken-marks.json"
+        broken.write_text("{not json", encoding="utf-8")
+        self.ledger.waiting()["head"]["argv"] += [
+            "--availability", str(broken)]
+        self.assert_stored_refusal_blocks("cannot read the marks")
+
+    def test_api_model_without_pool_blocks_the_stored_pool(self):
+        """An API model without pacing is a blocking pre-pool refusal."""
+        self.join("head")
+        self.ledger.waiting()["head"]["argv"][2] = "api/model"
+        self.ledger.waiting()["head"]["argv"] += [
+            "--api-ledger", str(self.root / "api.json")]
+        self.assert_stored_refusal_blocks(
+            "api/model matches no pool, so nothing paces it: refused")
+
     def test_api_ledger_refusal_reaches_walk_as_blocking_refusal(self):
         """A poisoned credit ledger is no answer, not a model mark."""
         path = self.root / "pools.toml"
@@ -339,19 +391,28 @@ class WaitingSetTest(unittest.TestCase):
         path = self.root / "ledger.json"
         saved = path.read_bytes()
         for error in (KeyError, TypeError):
+            validating = False
+            validate = admission._validate_waiting
+
+            def probe(*args, **kwargs):
+                nonlocal validating
+                validating = True
+                try:
+                    return validate(*args, **kwargs)
+                finally:
+                    validating = False
+
             class Running(list):
                 """Fail on the walk, not the earlier validation probe."""
 
-                calls = 0
-
                 def __iter__(self):
-                    self.calls += 1
-                    if self.calls == 2:
+                    if not validating:
                         raise error("predicate bug")
                     return super().__iter__()
 
             self.contexts["head"]["running"] = Running()
-            with self.subTest(error=error), self.assertRaises(error):
+            with self.subTest(error=error), self.assertRaises(error), \
+                    mock.patch.object(admission, "_validate_waiting", probe):
                 with admission_reservations.transaction(str(path)) as ledger:
                     admission.decide(ledger, self.judge, NOW)
             self.assertEqual(path.read_bytes(), saved)
