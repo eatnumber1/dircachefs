@@ -246,6 +246,108 @@ class WaitingSetTest(unittest.TestCase):
         self.assertIn("concurrency", err)
         self.assertEqual(set(self.saved().body["reservations"]), {"head"})
 
+    def pre_pool_refusals(self):
+        """Each pre-pool refusal _judged_pools gives, as argv edits."""
+        credit = self.root / "api.json"
+        credit.write_text("{}", encoding="utf-8")
+        (self.root / "api.json.poisoned").write_text(
+            "unaccounted spend", encoding="utf-8")
+        api = self.root / "api-pools.toml"
+        api.write_text((self.root / "pools.toml").read_text(
+            encoding="utf-8").replace('providers = ["test"]',
+                                      'providers = ["test", "api"]'),
+                       encoding="utf-8")
+
+        def model(argv, name):
+            argv[argv.index("--model") + 1] = name
+
+        def marks(argv):
+            (self.root / "marks.json").write_text("not json",
+                                                  encoding="utf-8")
+
+        def ledger(argv):
+            model(argv, "api/model")
+            argv[argv.index("--pools") + 1] = str(api)
+            argv += ["--api-ledger", str(credit)]
+
+        def pool(argv):
+            argv[1:3] = ["--pool", "gone"]
+
+        return {"unreadable marks": (marks, "no answer"),
+                "api model of no pool": (
+                    lambda argv: model(argv, "api/model"), "no pool"),
+                "refusing API ledger": (ledger, "unaccounted spend"),
+                "unknown pool": (pool, "no pool named gone")}
+
+    def test_join_set_with_a_pre_pool_refusal_fails_and_writes_nothing(self):
+        """A fresh join or a rejoin with no answer exits 3 unwritten.
+
+        formal/admission_waiting_set.tla:Request requires an answer; only
+        an entry already stored waits with a refusal and blocks its pools.
+        """
+        for name, (edit, reason) in self.pre_pool_refusals().items():
+            for key in ("fresh", "head"):
+                with self.subTest(refusal=name, key=key):
+                    (self.root / "marks.json").unlink(missing_ok=True)
+                    self.ledger = admission_reservations.Ledger({
+                        "version": 1, "reservations": {}, "breaches": {}})
+                    self.join("head", 10)
+                    self.publish()
+                    path = self.root / "ledger.json"
+                    before = path.read_bytes()
+                    argv = self.argv(key, extra=(
+                        "--join-set", "--now", NOW.isoformat()))
+                    edit(argv)
+                    status, out, err = self.cli(argv)
+                    self.assertEqual((status, out),
+                                     (admission.NOT_CAPACITY, ""))
+                    self.assertIn(reason, err)
+                    self.assertEqual(path.read_bytes(), before)
+
+    def test_join_set_judges_with_the_callers_exclusions_first(self):
+        """The pre-join judgement excludes the caller as decide does.
+
+        The caller holds the only slot of pool one, so counting it hides
+        the stale meter of pool two; excluded, the meter is no answer, and
+        nothing is written (formal/admission_waiting_set.tla:Request).
+        """
+        self.free_pool()
+        with (self.root / "pools.toml").open("a", encoding="utf-8") as f:
+            f.write('[[pool]]\nname = "two"\nkind = "session"\n'
+                    'providers = ["test"]\ntarget = 95\n')
+        self.history = [reading("two", 30, 10)]
+        self.save_history()
+        caller = self.proc / "987650"
+        caller.mkdir()
+        (caller / "cmdline").write_bytes(
+            b"python3\0foreman.py\0--model\0test/m\0")
+        self.publish()
+        before = (self.root / "ledger.json").read_bytes()
+        status, out, err = self.cli(self.argv("later", extra=(
+            "--join-set", "--now", NOW.isoformat(),
+            "--running-from-proc", str(self.proc),
+            "--exclude-pid", "987650")))
+        self.assertEqual((status, out), (admission.NOT_CAPACITY, ""))
+        self.assertIn("no fresh quota meter for two", err)
+        self.assertEqual((self.root / "ledger.json").read_bytes(), before)
+
+    def test_join_set_probes_a_rejoin_with_the_given_proc_root(self):
+        """A rejoin's probe names its holder from --running-from-proc.
+
+        The launcher exists only under the given root, as it does in a
+        pid namespace; read from the host's /proc it would be gone.
+        """
+        self.free_pool()
+        self.join("head")
+        self.publish()
+        self.holder_stat(99999999)
+        with mock.patch("os.getppid", return_value=99999999):
+            status, out, err = self.join_cli("head")
+        self.assertEqual((status, out, err), (
+            0, "admitted: test/m\nreservation: head\n", ""))
+        self.assertEqual(self.saved().body["reservations"]["head"]["holder"],
+                         {"pid": 99999999, "start_time": "100"})
+
     def test_hopeless_at_target_and_probe_never_changes_meters(self):
         """formal/admission_waiting_set.tla:Hopeless uses reset predicate."""
         self.history[0]["used_pct"] = 95
@@ -718,6 +820,34 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual(self.command("decide")[1], "")
         self.assertEqual(self.command("decide", "--event", "cancel"),
                          (0, "", "admission: decide event cancel\n"))
+
+    def test_waiting_prints_the_validated_walk_order(self):
+        """An entry that fails validation ranks 3, in `waiting` as in decide.
+
+        formal/admission_waiting_set.tla:PriorityOrder; the README says
+        `waiting` prints entries in walk order.
+        """
+        self.join("first")
+        self.join("broken", bound=-1)
+        argv = self.ledger.waiting()["broken"]["argv"]
+        argv[argv.index("--priority") + 1] = "1"
+        self.publish()
+        status, out, err = self.command("waiting")
+        self.assertEqual((status, err), (0, ""))
+        self.assertIn("invalid whole-job cost envelope", out)
+        self.assertLess(out.index("first"), out.index("broken"))
+
+    def test_waiting_reads_holders_from_the_given_proc_root(self):
+        """`waiting --running-from-proc ROOT` judges as decide does there."""
+        self.free_pool()
+        self.join("head")
+        self.publish()
+        self.holder_stat(99999999)
+        with mock.patch("os.getppid", return_value=99999999):
+            status, out, err = self.command(
+                "waiting", "--running-from-proc", str(self.proc))
+        self.assertEqual((status, out, err),
+                         (0, "waiting: head (launch): fits now\n", ""))
 
     def test_unjudgeable_entry_refuses_only_its_recorded_pools(self):
         """formal/admission_waiting_set.tla:WalkStep blocks only PoolsOf."""
