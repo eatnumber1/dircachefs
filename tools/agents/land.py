@@ -234,6 +234,57 @@ def lane_objects(*lane_dirs):
             os.environ[name] = saved
 
 
+def integrate_queue_member(env, workspace, member, base, parent, log):
+    """StartTest constructs one member and attributes deterministic refusals."""
+    source = os.path.join(env.lanes_root, "lane-" + member["lane"])
+    git_out(3, PRESUBMIT, workspace, log, "fetch", "--quiet",
+            source, "refs/heads/" + member["branch"])
+    fetched = git_out(3, PRESUBMIT, workspace, log,
+                      "rev-parse", "FETCH_HEAD").strip()
+    if fetched != member["tip"]:
+        raise StepFailed(3, PRESUBMIT, "queued member changed: "
+                         + member["branch"], log)
+    old_base = git_out(3, PRESUBMIT, workspace, log, "merge-base",
+                       base, member["tip"]).strip()
+    git_out(3, PRESUBMIT, workspace, log, "checkout", "--quiet",
+            "--detach", member["tip"])
+    result = run_git(workspace, log, "a", "rebase", "--quiet",
+                     "--onto", parent, old_base)
+    if result.returncode != 0:
+        run_git(workspace, log, "a", "rebase", "--abort")
+        raise MemberRefused(member, "batch rebase conflicted: "
+                            + member["branch"], log)
+    tip, tree = git_out(3, PRESUBMIT, workspace, log, "rev-parse",
+                        "HEAD", "HEAD^{tree}").split()
+    old_tree = git_out(3, PRESUBMIT, workspace, log, "rev-parse",
+                       member["tip"] + "^{tree}").strip()
+    if tree != old_tree:
+        try:
+            with lane_objects(source):
+                entries = review_verdict.rebased_entries(
+                    workspace, env.dashboard_dir, tip, member["tip"], parent,
+                    premerge.utc_now())
+            for entry in entries:
+                review_verdict.write_entry(env.dashboard_dir, entry)
+        except review_verdict.RecordError as error:
+            raise MemberRefused(member, str(error), log, 2, REVIEW) from error
+        except OSError as error:
+            raise StepFailed(2, REVIEW, str(error), log) from error
+    try:
+        with lane_objects(source):
+            check_earlier_trailers(2, REVIEW, workspace, log,
+                                   env.dashboard_dir, main=parent)
+    except StepFailed as error:
+        raise MemberRefused(member, error.why, log, error.number,
+                            error.name) from error
+    problem = followups_ids_problem(1, ANCESTOR, workspace, log, env)
+    if problem is None:
+        problem = findings_problem(1, ANCESTOR, workspace, log)
+    if problem is not None:
+        raise MemberRefused(member, problem, log, 1, ANCESTOR)
+    return dict(member, integrated=tip, parent=parent)
+
+
 @contextlib.contextmanager
 def queue_workspace(env, owner, run, log):
     """StartTest: linear integration of immutable reviewed tips, not authors.
@@ -279,57 +330,10 @@ def queue_workspace(env, owner, run, log):
         parent = base
         integrated = []
         for member in members:
-            source = os.path.join(env.lanes_root, "lane-" + member["lane"])
-            git_out(3, PRESUBMIT, workspace, log, "fetch", "--quiet",
-                    source, "refs/heads/" + member["branch"])
-            fetched = git_out(3, PRESUBMIT, workspace, log,
-                              "rev-parse", "FETCH_HEAD").strip()
-            if fetched != member["tip"]:
-                raise StepFailed(3, PRESUBMIT, "queued member changed: "
-                                 + member["branch"], log)
-            old_base = git_out(3, PRESUBMIT, workspace, log, "merge-base",
-                               base, member["tip"]).strip()
-            git_out(3, PRESUBMIT, workspace, log, "checkout", "--quiet",
-                    "--detach", member["tip"])
-            result = run_git(workspace, log, "a", "rebase", "--quiet",
-                             "--onto", parent, old_base)
-            if result.returncode != 0:
-                run_git(workspace, log, "a", "rebase", "--abort")
-                raise MemberRefused(member, "batch rebase conflicted: "
-                                    + member["branch"], log)
-            tip, tree = git_out(3, PRESUBMIT, workspace, log, "rev-parse",
-                                "HEAD", "HEAD^{tree}").split()
-            old_tree = git_out(3, PRESUBMIT, workspace, log, "rev-parse",
-                               member["tip"] + "^{tree}").strip()
-            if tree != old_tree:
-                try:
-                    with lane_objects(source):
-                        entries = review_verdict.rebased_entries(
-                            workspace, env.dashboard_dir, tip,
-                            member["tip"], parent,
-                            premerge.utc_now())
-                    for entry in entries:
-                        review_verdict.write_entry(env.dashboard_dir, entry)
-                except review_verdict.RecordError as error:
-                    raise MemberRefused(member, str(error), log, 2,
-                                        REVIEW) from error
-                except OSError as error:
-                    raise StepFailed(2, REVIEW, str(error), log) from error
-            try:
-                with lane_objects(source):
-                    check_earlier_trailers(2, REVIEW, workspace, log,
-                                           env.dashboard_dir, main=parent)
-            except StepFailed as error:
-                raise MemberRefused(member, error.why, log, error.number,
-                                    error.name) from error
-            problem = followups_ids_problem(
-                1, ANCESTOR, workspace, log, env)
-            if problem is None:
-                problem = findings_problem(1, ANCESTOR, workspace, log)
-            if problem is not None:
-                raise MemberRefused(member, problem, log, 1, ANCESTOR)
-            integrated.append(dict(member, integrated=tip, parent=parent))
-            parent = tip
+            entry = integrate_queue_member(
+                env, workspace, member, base, parent, log)
+            integrated.append(entry)
+            parent = entry["integrated"]
         git_out(3, PRESUBMIT, workspace, log, "branch", "--force", branch,
                 parent)
         premerge.write_json(
@@ -439,6 +443,51 @@ def acknowledge_landed(state, run):
         raise ValueError("another current batch conflicts with landing journal")
 
 
+def restart_queue(env, owner, journal, log):
+    """Restart reconciles an interrupted Land before dropping stale evidence."""
+    try:
+        with open(journal, encoding="utf-8") as source:
+            pending = json.load(source)
+    except FileNotFoundError:
+        pending = None
+    if pending is not None:
+        validate_landing_journal(pending)
+        base = queue_base(owner, log)
+        # Enumerate fetched history: this runner need not have the abandoned
+        # scratch object. Unknown-object errors are not negative ancestry.
+        landed_history = git_out(3, PRESUBMIT, owner, log,
+                                 "rev-list", base).splitlines()
+        if pending["tip"] in landed_history:
+            with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+                acknowledge_landed(state, pending["run"])
+                for member in pending["run"]["members"]:
+                    queue_outcome(env, member, {"ok": True})
+        os.unlink(journal)
+    with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+        state.restart()  # Restart: abandon current evidence, not admission.
+
+
+def start_queue_batch(env, base, log):
+    """Invalidate observed source changes, then StartTest the current prefix."""
+    with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+        snapshot = list(state.waiting)
+    refusals = {}
+    observed = queued_tips(env, snapshot, log, refusals)
+    with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+        # Admission can replace an identity while git runs. Never invalidate
+        # that new identity with an observation of the old source.
+        tips = {m["lane"]: observed[m["lane"]] for m in snapshot
+                if m in state.waiting}
+        removed = [m for m in snapshot if m in state.waiting
+                   if tips[m["lane"]] != m["tip"]]
+        state.invalidate(base, tips)
+        for member in removed:
+            why = refusals.get(member["lane"],
+                               "queued member changed; review again")
+            queue_outcome(env, member, {"ok": False, "why": why})
+        return state.start_test(base)
+
+
 def drain_queue(env, owner, stdout, flock):
     """One exclusive runner; each iteration is a model action, not a retry.
 
@@ -450,55 +499,15 @@ def drain_queue(env, owner, stdout, flock):
     with open(runner, "a", encoding="utf-8") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         journal = env.path("merge_queue_landing.json")
-        try:
-            with open(journal, encoding="utf-8") as source:
-                pending = json.load(source)
-        except FileNotFoundError:
-            pending = None
-        if pending is not None:
-            validate_landing_journal(pending)
-            base = queue_base(owner, os.path.join(owner, STEP_LOG % PRESUBMIT))
-            # A different lane may restart before ff; it need not have the
-            # abandoned scratch object. Enumerate main's fetched history so
-            # unknown-object errors are not mistaken for negative ancestry.
-            landed_history = git_out(3, PRESUBMIT, owner, os.path.join(
-                owner, STEP_LOG % PRESUBMIT), "rev-list", base).splitlines()
-            if pending["tip"] in landed_history:
-                # A crash after ff but before queue removal: acknowledge the
-                # already-landed exact tree, never merge or remove it twice.
-                with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
-                    acknowledge_landed(state, pending["run"])
-                    for member in pending["run"]["members"]:
-                        queue_outcome(env, member, {"ok": True})
-            os.unlink(journal)
-        with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
-            state.restart()  # Restart: abandon current evidence, not admission.
         log = os.path.join(owner, STEP_LOG % PRESUBMIT)
+        restart_queue(env, owner, journal, log)
         # Each Reject split strictly reduces the next prefix (asserted by
         # QueueState.apply); at most the batch size such retests can occur.
         # Land/ejection consume admissions. Invalidate handles external moves,
         # not infrastructure retries: formal/merge_queue.tla:Invalidate.
         while True:
             base = queue_base(owner, log)
-            with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
-                snapshot = list(state.waiting)
-            refusals = {}
-            observed = queued_tips(env, snapshot, log, refusals)
-            with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
-                # Admission can replace an identity while git runs. Never
-                # invalidate that new identity with an old observation.
-                tips = {m["lane"]: observed[m["lane"]] for m in snapshot
-                        if m in state.waiting}
-                removed = [m for m in snapshot if m in state.waiting
-                           if tips[m["lane"]] != m["tip"]]
-                # Invalidate: tip moves, dirty trees, a switched or detached
-                # HEAD and a deleted branch evict only that member.
-                state.invalidate(base, tips)
-                for member in removed:
-                    why = refusals.get(member["lane"],
-                                       "queued member changed; review again")
-                    queue_outcome(env, member, {"ok": False, "why": why})
-                run = state.start_test(base)  # StartTest: exactly this prefix.
+            run = start_queue_batch(env, base, log)
             if run is None:
                 return
             try:
@@ -1281,6 +1290,25 @@ def queue_result(env, member):
     return result.get("merged") or ""
 
 
+def enqueue_reviewed_member(env, member, admission_base):
+    """Enqueue a reviewed identity, replacing only its own stale admission."""
+    lane, tip = member["lane"], member["tip"]
+    with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+        replaced = [m for m in state.waiting
+                    if m["lane"] == lane and m["tip"] != tip]
+        if replaced:
+            # Do not let an admission's stale fetch discard an unrelated test
+            # already on a newer main: Invalidate only this source identity.
+            base = (state.current["base"] if state.current is not None
+                    else admission_base)
+            state.invalidate(base, {lane: tip})
+            for old in replaced:
+                queue_outcome(env, old, {
+                    "ok": False,
+                    "why": "queued member replaced by a new reviewed tip"})
+        state.enqueue(**member)
+
+
 def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
          flock=fcntl.flock, dry_run=False):
     """Admit through ancestor/review, then observe this commit's queue result.
@@ -1351,20 +1379,7 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
         member = {"lane": lane, "branch": branch, "tip": tip}
         admission_base = git_out(2, REVIEW, lane_dir, review_log,
                                  "rev-parse", "origin/main").strip()
-        with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
-            replaced = [m for m in state.waiting
-                        if m["lane"] == lane and m["tip"] != tip]
-            if replaced:
-                # Enqueue of a newly reviewed commit explicitly invalidates
-                # its old identity, without using an admission's stale fetch
-                # to discard an unrelated test already on a newer main.
-                base = (state.current["base"] if state.current is not None
-                        else admission_base)
-                state.invalidate(base, {lane: tip})
-                for old in replaced:
-                    queue_outcome(env, old, {"ok": False,
-                        "why": "queued member replaced by a new reviewed tip"})
-            state.enqueue(**member)  # Enqueue, only after ancestor and review.
+        enqueue_reviewed_member(env, member, admission_base)
         drain_for(env, member, lane_dir, stdout, flock)
         merged = queue_result(env, member)
     except StepFailed as failed:
