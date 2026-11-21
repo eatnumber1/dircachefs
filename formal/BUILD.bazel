@@ -489,6 +489,41 @@ tlc_test(
     expect_violation = "Temporal properties were violated",
 )
 
+# meterDrop: a reading that falls with no reset and no token makes a
+# hopeless entry admissible; the hopeless properties, which F948 excuses
+# only for a reset or a change of claim, still catch it.
+tlc_test(
+    name = "known_bug_admission_waiting_set_meter_drop_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_waiting_set_meter_drop.cfg",
+    spec = "MC_admission_waiting_set_tokens.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+    expect_violation = "Action property HopelessUntilReset is violated",
+)
+
+tlc_test(
+    name = "known_bug_admission_waiting_set_meter_drop_waiting_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_waiting_set_meter_drop_waiting.cfg",
+    spec = "MC_admission_waiting_set_tokens.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+    expect_violation = "Action property WaitingHopelessUntilReset is violated",
+)
+
 tlc_test(
     name = "admission_waiting_set_unexempt_test",
     resources = "small",
