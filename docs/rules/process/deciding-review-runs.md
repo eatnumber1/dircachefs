@@ -10,7 +10,7 @@ layout: bullet
 title: A foreman run of a deciding review may carry --deciding-review
 index: process
 index_order: 647
-index_text: Any run of a deciding review that foreman launches, a second run of the same seat on the same tip included, may carry `foreman.py --deciding-review`, which spares it the Go reserve unless the pool is closed and, while pacing is on and its coordinator is of class 1 or of none, the pace line, but not the ceiling or holds; a reviewer subagent is deciding by its type and takes no flag (russ, 2026-11-20: "Yes, the second run of a deciding review is part of the deciding review, and may carry a --deciding-review.").
+index_text: Any run of a deciding review that foreman launches, a second run of the same seat on the same tip included, may carry `foreman.py --deciding-review`, which spares it the Go reserve unless the pool is closed and, while pacing is on, the week-pool pace line as `pace-week-pools-until-planning.md` says, but not the ceiling or holds; a reviewer subagent is deciding by its type and takes no flag (russ, 2026-11-20: "Yes, the second run of a deciding review is part of the deciding review, and may carry a --deciding-review.").
 ---
 
 **A foreman run of a deciding review may carry `--deciding-review`.** A
@@ -30,10 +30,10 @@ A reviewer subagent of Claude Code's Agent tool (`dcfs-reviewer` or
 reference; a change to the flag changes this list with it):
 
 - admission is asked at the first priority, as a deciding job. While
-  `pace_week_pools` is on, the week-pool pace line does not refuse a
-  deciding review of class 1 or of no class, the class being that of the
-  coordinator that launched it; one of class 2 or 3 is still paced
-  (`admission.pace_refusal`, "As before F941");
+  `pace_week_pools` is on, the week-pool pace line exempts it as
+  [week-pool pacing](/docs/rules/process/pace-week-pools-until-planning.md)
+  says (`admission.week_pace_exempt`); the API credit's pace line exempts it
+  only for a coordinator of class 1 or of none (`admission.pace_exempt`);
 - a provider's non-deciding mark does not block it
   (`model_chain.Availability.blocking`);
 - the OpenCode Go reserve does not refuse it; a closed pool still does
