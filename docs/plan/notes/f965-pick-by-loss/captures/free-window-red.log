@@ -1,6 +1,6 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --ui_event_filters=+info //tools/agents:pick_cost_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-179
-code: 139d6c903
+code: 5e9b09cab
 exit: 3
 date: 2026-11-21T08:30:27Z
 ---
