@@ -119,6 +119,9 @@ MAIN_OFFSETS = "main_transcript_offsets.json"
 # Beside the measurements too: each coordinator turn log's saved offset and
 # the events before it (F1000), one file per log.
 TURN_LOG_OFFSETS = "turn_log_offsets"
+# A coordinator turn's job_kind is this prefix and the turn's kind
+# (check --turn cold or warm).
+TURN_KIND_PREFIX = "turn/"
 PACED_KINDS = ("weekly", "monthly", "daily")
 DEFAULT_TARGET = 95
 # The names the claude backend takes besides claude-* ids (foreman.py,
@@ -551,7 +554,8 @@ def week_pace_exempt(pool, job):
     before it (F998). The API credit keeps pace_exempt."""
     return pace_exempt(pool, job) or bool(
         job.get("deciding")
-        and not str(job.get("job_kind", "job")).startswith("turn/"))
+        and not str(job.get("job_kind", "job")).startswith(
+            TURN_KIND_PREFIX))
 
 
 def paced_reading(rows, now):
@@ -1833,7 +1837,7 @@ def _check_job(args, pools, cls, now):
     if outage:
         job["outage"] = outage
     job["job_kind"] = args.job_kind or (
-        "turn/" + args.turn if args.turn else "job")
+        TURN_KIND_PREFIX + args.turn if args.turn else "job")
     if args.cost_measurements:
         try:
             job["cost_measurements"] = read_json(

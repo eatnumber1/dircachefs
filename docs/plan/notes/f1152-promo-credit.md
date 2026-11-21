@@ -274,8 +274,10 @@ How it behaves, for Main:
   and after it the line starts again from the new reading. The anchor is
   never older than the history admission reads (`pools_history.json`
   started at 2026-11-13T12:37:49Z on 2026-11-20), which bounds the accrual;
-- as in `pace_refusal`, a deciding review of class 1 (or of no class) is not
-  paced, and neither is a pool no chain entry draws. The chains have no
+- by `pace_exempt`, a deciding review of class 1 (or of no class) is not
+  paced, and neither is a pool no chain entry draws. The week pools'
+  stopgap (`week_pace_exempt`, F1100) exempts a deciding review of any
+  class there, but not on the credit. The chains have no
   `api/` entry yet, so until Main adds one only the target binds the credit;
   the entry turns the pacing on;
 - `pace_week_pools` (F971, F985) does not switch it off;

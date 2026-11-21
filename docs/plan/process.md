@@ -2835,21 +2835,23 @@ first.
     the last `ramp_hours` before a reset (the Thursday ramp of
     [Claude quota](/docs/rules/process/pace-claude-quota.md)), and a deciding
     review of any class, which is on a change's path to landing. That last is a
-    stopgap, deleted with pacing by F985 (Main, 2026-11-20:
+    stopgap, deleted with pacing by F985 (Main 877, 2026-11-20:
     "admission.pace_refusal's exemption changes from 'a deciding review of
     class 1 or of no class' to 'an open outage row covers the item, or it is on
     a change's path to landing', test first, ... It is temporary and deleted
-    with pacing."). The path is derived, not flagged (Main, 2026-11-20:
+    with pacing."). The path is derived, not flagged (Main 878, 2026-11-20:
     "derive it, don't flag it ... Until the item naming lands, the stopgap's
     path half reads --deciding only, as today."): until F948 names work items,
     `--deciding` alone names that path (`admission.week_pace_exempt`). A
     coordinator's turn is not such a review: a deciding turn keeps the gate of
     class 1 or of no class, since its `--deciding` comes from wake commands
-    and the first line of a message (Main, 2026-11-20: "free text must never
-    grant an exemption"). Work an open outage covers is already exempt:
-    `admit` returns before any pace line (F998). The API credit's own pace
-    line keeps its gate, a deciding review of class 1 or of no class
-    (`admission.pace_exempt`).
+    and the first line of a message (Main 898, 2026-11-20: "877/878 exempt a
+    review on a change's path to landing, not coordinator turns, and free text
+    must never grant an exemption. Scope the class-independent exemption to
+    non-turn jobs ... keep class in (None, 1) for turn/*"). Work an open outage
+    covers is already exempt: `admit` returns before any pace line (F998). The
+    API credit's own pace line keeps its gate, a deciding review of class 1 or
+    of no class (`admission.pace_exempt`).
   - **A pool no chain draws is not paced** (russ, 2026-11-15, relayed by Main
     in Main 463 to Erlang, verbatim: "I want Knuth driving all applicable
     screens in parallel. He's not exempt from our pacing rules, but for a pool
