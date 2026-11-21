@@ -16,7 +16,8 @@ index_text: No change introduces a file that independent changes routinely all e
 russ, 2026-11-20, relayed in Main 835: "I'd also like a rule and a
 mechanical heuristic that prevents us introducing such confict-files. Can
 you propose some language for a rule?" Main proposed the text below, from
-the headline to the end of the Why paragraph, and russ answered "I agree".
+the headline to the end of the Why paragraph, and russ answered "I agree";
+Main corrected the Why's figures on 2026-11-20 (row F1193).
 
 **No file every change must edit.** A reviewed branch stays valid while
 main moves, so no file may be one that independent changes routinely all
@@ -36,8 +37,10 @@ changes won't routinely edit it, or splits it.
 
 Why: a shared file turns unrelated changes into conflicting ones; each
 conflict forces a rebase, which changes the patch and resets every review
-on it. On 2026-11-20, tools/agents/README.md had been touched by 87 steps
-in 14 days, and every rule branch regenerated the same seven documents.
+on it. On 2026-11-20, tools/agents/README.md had been touched by commits
+of 87 distinct steps in 14 days (Main's count, 2026-11-20), and every rule
+branch regenerated its topic's guide page and index, the authors' guide
+and one reviewer index per audience.
 
 How it applies today (Church's reading, row F1193, not russ's or Main's
 words): russ asked for a rule against introducing such files, so a change
@@ -45,11 +48,20 @@ may neither add one nor turn a file into one. The files already shared are
 split by the conflict-files redesign russ agreed to on 2026-11-20 (relayed
 in Main 834: "I agree to all your recommendations for conflict-files
 redesign."), whose rows Main 834 gives Hopper and Church:
-`tools/agents/README.md` among them, and the generated rule documents. The
-second bullet is that redesign's end state: until land generates those
-documents on the merged tree, a branch commits `//tools:rules_gen`'s
-output, and `tools/repo_shape.py` (`rule_indexes_stale`) checks it is
-current. The figures in the Why are Main's, as Main 834 gives them.
+`tools/agents/README.md` among them, the generated rule documents and the
+append-only allowlists and ratchets. The first two bullets are that
+redesign's end state, so until its rows land:
+
+- the single-file allowlists, registries and ratchets that live rules have
+  authors edit (the `tools/repo_shape_*.txt` lists among them) stay as
+  they are, until Main 834's item 4 moves each to one file per entry;
+- review findings are one file per review, not per finding, as [track
+  review findings](/docs/rules/process/track-review-findings.md) has them
+  (russ, 2026-11-13: "One file per finding will generate a TON of
+  files");
+- a branch commits `//tools:rules_gen`'s output, and `tools/repo_shape.py`
+  (`rule_indexes_stale`) checks it is current, until land generates those
+  documents on the merged tree (Main 834's item 1).
 
 The mechanical heuristics are Hopper's (Main 835, quoted in row F1193); until
 they land `mechanized:` stays `none`, and the reviewer checklist asks the
