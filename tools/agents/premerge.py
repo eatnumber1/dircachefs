@@ -515,7 +515,9 @@ def count_evidence(path):
 
 
 def failed_targets(path):
-    """BEP TestSummary failures, not text scraped from a Bazel console log.
+    """BEP TestSummary and failed TargetComplete labels, not text scraped
+    from a Bazel console log: a target that does not build (or a build that
+    halts `bazel test //...` before any testSummary) is named too.
 
     build_event_stream.proto's TestStatus distinguishes a failing test or
     build from REMOTE_FAILURE, INCOMPLETE and TOOL_HALTED_BEFORE_TESTING.
@@ -528,6 +530,19 @@ def failed_targets(path):
                 if not line.strip():
                     continue
                 event = json.loads(line)
+                built = event.get("id", {}).get("targetCompleted")
+                if built is not None:
+                    # TargetComplete (build_event_stream.proto) with success
+                    # false: proto3 JSON omits false, so absent means failed.
+                    # An aborted target is no answer about the target.
+                    if ("completed" in event and "aborted" not in event
+                            and not event["completed"].get("success", False)):
+                        label = built.get("label")
+                        if (not isinstance(label, str) or "//" not in label
+                                or ":" not in label):
+                            return []
+                        targets.add(label)
+                    continue
                 ident = event.get("id", {}).get("testSummary")
                 if ident is None:
                     continue

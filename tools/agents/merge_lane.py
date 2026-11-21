@@ -225,7 +225,7 @@ def check_premerge(env, main, lane_dir, branch, old, tip, traced=False):
             why, lane_dir, premerge.COMMAND))
 
 
-def check_review(env, lane_dir, branch, old, tip):
+def check_review(env, lane_dir, branch, old, tip, tables=None):
     """Refuses a merge whose tip may not merge by its review verdicts
     (review_verdict.judge), the gate land runs in its step 2, run here too so
     that a direct merge_lane run does not skip it. Judged in the lane, which
@@ -234,7 +234,8 @@ def check_review(env, lane_dir, branch, old, tip):
     commit that the tip fast-forwards. Unlike the pre-merge record, no trace
     event: formal/mergegate*.tla model the red-main gate and the evidence
     check, and a merge refused here never reaches either."""
-    problem, _ = review_verdict.judge(lane_dir, env.dashboard_dir, tip, old)
+    problem, _ = review_verdict.judge(lane_dir, env.dashboard_dir, tip, old,
+                                      tables=tables)
     if problem is not None:
         raise Refusal("%s may not merge by its review verdicts: %s" % (
             branch, problem))
@@ -632,6 +633,14 @@ def check_pinned_guides(env):
 
 
 def check_batch_members(env, repo, batch, old, tip, graph, graph_files, trace):
+    """Every member lane's objects stay readable while its range is judged."""
+    with contextlib.ExitStack() as stack:
+        return check_batch_chain(stack, env, repo, batch, old, tip, graph,
+                                 graph_files, trace)
+
+
+def check_batch_chain(stack, env, repo, batch, old, tip, graph, graph_files,
+                      trace):
     """Review and red-main gates for each exact member range, not the tip.
 
     The caller supplies data, never authority: the chain and patch identity
@@ -640,7 +649,8 @@ def check_batch_members(env, repo, batch, old, tip, graph, graph_files, trace):
     if (not isinstance(batch, dict) or batch.get("base") != old
             or not isinstance(batch.get("members"), list)
             or not batch["members"]):
-        raise Refusal("invalid batch record or main moved from its tested base")
+        raise Refusal(
+            "invalid batch record or main moved from its tested base")
     parent = old
     events = []
     seen = set()
@@ -655,11 +665,14 @@ def check_batch_members(env, repo, batch, old, tip, graph, graph_files, trace):
             raise Refusal("invalid batch member chain")
         seen.add(member["tip"])
         source = os.path.join(env.lanes_root, "lane-" + member["lane"])
+        # Each member's records may name commits only its lane holds.
+        stack.enter_context(objects_of(source))
         actual = lane_tip(env.main_repo, source, member["branch"], False)
         if actual != member["tip"]:
             raise Refusal("queued member changed: " + member["branch"])
         if git(source, "status", "--porcelain"):
-            raise Refusal("queued member is not clean: " + member["branch"])
+            raise Refusal(
+                "queued member is not clean: " + member["branch"])
         integrated = member["integrated"]
         if not is_ancestor(repo, parent, integrated):
             raise Refusal("batch member is not a fast-forward: "
@@ -668,10 +681,14 @@ def check_batch_members(env, repo, batch, old, tip, graph, graph_files, trace):
             repo, parent, member["tip"], integrated)
         if why is not None:
             raise Refusal(why)
-        check_review(env, repo, member["branch"], parent, member["tip"])
-        check_review(env, repo, member["branch"], parent, integrated)
-        events.append(check_red_main(env, repo, member["branch"], parent,
-                                     integrated, graph, graph_files, trace))
+        # The ranges are diffed from `parent`; the review-bar tables are
+        # main's (`old`), never an unlanded preceding member's.
+        check_review(env, repo, member["branch"], parent, member["tip"],
+                     old)
+        check_review(env, repo, member["branch"], parent, integrated, old)
+        events.append(check_red_main(
+            env, repo, member["branch"], parent, integrated, graph,
+            graph_files, trace))
         parent = integrated
     if parent != tip:
         raise Refusal("batch tip is not the end of its reviewed chain")

@@ -32,9 +32,9 @@ import contextlib
 import fcntl
 import json
 import os
+import shutil
 import subprocess
 import sys
-import tempfile
 import time
 
 # python3 -I leaves the script's directory off sys.path:
@@ -96,6 +96,10 @@ QUEUE_RECORD = "merge_queue.json"
 # BatchSize of formal/MC_merge_queue.cfg. No fill timer or user setting:
 # take up to the modelled size from the currently available FIFO head.
 QUEUE_BATCH_SIZE = 3
+# One persistent worktree under merge_queue.runner.lock, so every batch
+# shares one warm Bazel output_base (bazel-kvm.md, warm-lanes-only.md).
+QUEUE_TREE = "merge-queue"
+QUEUE_BRANCH = "merge-queue-tested"
 ANCESTOR = "ancestor"
 REVIEW = "review"
 PRESUBMIT = "presubmit"
@@ -147,27 +151,69 @@ def queue_outcome(env, member, outcome=None):
         return None
 
 
-def queued_tips(env, members, directory, log):
-    """Capture actual branch refs, not a remembered HEAD or a branch name."""
+def queued_tips(env, members, directory, log, refusals=None):
+    """Capture actual branch refs, not a remembered HEAD or a branch name.
+
+    With `refusals` (a dict), a member that is dirty, off its branch or
+    without its branch ref gets the tip None and its reason in `refusals`:
+    Invalidate evicts it and the clean members behind it still land
+    (formal/merge_queue.tla GoodLands). Without it, the first one raises.
+    """
     tips = {}
     for member in members:
         source = os.path.join(env.lanes_root, "lane-" + member["lane"])
+        why = None
         if git_out(1, ANCESTOR, source, log, "status", "--porcelain"):
-            raise StepFailed(1, ANCESTOR,
-                             "queued member: the tree is not clean: "
-                             + member["branch"], log)
-        on = git_out(1, ANCESTOR, source, log, "symbolic-ref", "--short",
-                     "HEAD").strip()
-        if on != member["branch"]:
-            raise StepFailed(1, ANCESTOR, "queued member branch changed: "
-                             + member["branch"], log)
-        result = run_git(source, log, "a", "rev-parse", "--verify",
-                         "refs/heads/" + member["branch"])
-        if result.returncode != 0:
-            raise StepFailed(1, ANCESTOR, "cannot resolve queued branch "
-                             + member["branch"], log)
-        tips[member["lane"]] = result.stdout.strip()
+            why = "queued member: the tree is not clean: " + member["branch"]
+        else:
+            on = run_git(source, log, "a", "symbolic-ref", "--short", "HEAD")
+            if on.returncode != 0 or on.stdout.strip() != member["branch"]:
+                why = "queued member branch changed: " + member["branch"]
+        if why is None:
+            result = run_git(source, log, "a", "rev-parse", "--verify",
+                             "refs/heads/" + member["branch"])
+            if result.returncode != 0:
+                why = "cannot resolve queued branch " + member["branch"]
+            else:
+                tips[member["lane"]] = result.stdout.strip()
+        if why is not None:
+            if refusals is None:
+                raise StepFailed(1, ANCESTOR, why, log)
+            refusals[member["lane"]] = why
+            tips[member["lane"]] = None
     return tips
+
+
+@contextlib.contextmanager
+def lane_objects(*lane_dirs):
+    """Let git in the batch worktree read each member lane's objects.
+
+    GIT_ALTERNATE_OBJECT_DIRECTORIES (git(1), "Git Environment Variables")
+    names object directories git searches and never writes; a review
+    record may name a pre-rebase commit that only the member's lane holds.
+    Same as merge_lane.objects_of, which land.py does not import (it runs on
+    SELF_FILES); the caller's value is restored afterwards.
+    """
+    paths = []
+    for lane_dir in lane_dirs:
+        done = subprocess.run(
+            ["git", "-C", lane_dir, "rev-parse", "--path-format=absolute",
+             "--git-path", "objects"], capture_output=True, text=True,
+            check=False)
+        if done.returncode != 0:
+            raise OSError("cannot find the objects of %s: %s"
+                          % (lane_dir, done.stderr.strip()))
+        paths.append(done.stdout.strip())
+    name = "GIT_ALTERNATE_OBJECT_DIRECTORIES"
+    saved = os.environ.get(name)
+    os.environ[name] = os.pathsep.join(([saved] if saved else []) + paths)
+    try:
+        yield
+    finally:
+        if saved is None:
+            del os.environ[name]
+        else:
+            os.environ[name] = saved
 
 
 @contextlib.contextmanager
@@ -190,72 +236,85 @@ def queue_workspace(env, owner, run, log):
                                            parent=base)]})
         yield source, first["branch"], manifest
         return
-    with tempfile.TemporaryDirectory(dir=os.path.join(owner, LOG_DIR),
-                                     prefix="merge-queue-") as temporary:
-        workspace = os.path.join(temporary, "tree")
-        branch = "merge-queue-" + os.path.basename(temporary)
-        added = False
-        try:
+    workspace = os.path.join(env.lanes_root, QUEUE_TREE)
+    branch = QUEUE_BRANCH
+    manifest = os.path.join(owner, LOG_DIR, "merge_queue.batch.json")
+    try:
+        if os.path.isdir(workspace):
+            # The persistent tree keeps one warm output_base; make it clean.
+            run_git(workspace, log, "a", "rebase", "--abort")
+            git_out(3, PRESUBMIT, workspace, log, "fetch", "--quiet",
+                    "origin")
+            git_out(3, PRESUBMIT, workspace, log, "checkout", "--quiet",
+                    "--force", "--detach", base)
+            git_out(3, PRESUBMIT, workspace, log, "clean", "-fdq")
+        else:
             git_out(3, PRESUBMIT, owner, log, "worktree", "add", "--quiet",
                     "--detach", workspace, base)
-            added = True
-            os.symlink(gate_dir(owner), gate_dir(workspace))
-            parent = base
-            integrated = []
-            for member in members:
-                source = os.path.join(env.lanes_root, "lane-" + member["lane"])
-                git_out(3, PRESUBMIT, workspace, log, "fetch", "--quiet",
-                        source, "refs/heads/" + member["branch"])
-                fetched = git_out(3, PRESUBMIT, workspace, log,
-                                  "rev-parse", "FETCH_HEAD").strip()
-                if fetched != member["tip"]:
-                    raise StepFailed(3, PRESUBMIT, "queued member changed: "
-                                     + member["branch"], log)
-                old_base = git_out(3, PRESUBMIT, workspace, log, "merge-base",
-                                   base, member["tip"]).strip()
-                git_out(3, PRESUBMIT, workspace, log, "checkout", "--quiet",
-                        "--detach", member["tip"])
-                result = run_git(workspace, log, "a", "rebase", "--quiet",
-                                 "--onto", parent, old_base)
-                if result.returncode != 0:
-                    run_git(workspace, log, "a", "rebase", "--abort")
-                    raise StepFailed(3, PRESUBMIT, "batch rebase conflicted: "
-                                     + member["branch"], log)
-                tip, tree = git_out(3, PRESUBMIT, workspace, log, "rev-parse",
-                                    "HEAD", "HEAD^{tree}").split()
-                old_tree = git_out(3, PRESUBMIT, workspace, log, "rev-parse",
-                                   member["tip"] + "^{tree}").strip()
-                if tree != old_tree:
-                    try:
+        link = gate_dir(workspace)
+        if os.path.islink(link):
+            os.unlink(link)
+        os.symlink(gate_dir(owner), link)
+        user_rc = os.path.join(owner, "user.bazelrc")
+        if os.path.isfile(user_rc):  # .bazelrc try-imports it
+            shutil.copyfile(user_rc, os.path.join(workspace, "user.bazelrc"))
+        parent = base
+        integrated = []
+        for member in members:
+            source = os.path.join(env.lanes_root, "lane-" + member["lane"])
+            git_out(3, PRESUBMIT, workspace, log, "fetch", "--quiet",
+                    source, "refs/heads/" + member["branch"])
+            fetched = git_out(3, PRESUBMIT, workspace, log,
+                              "rev-parse", "FETCH_HEAD").strip()
+            if fetched != member["tip"]:
+                raise StepFailed(3, PRESUBMIT, "queued member changed: "
+                                 + member["branch"], log)
+            old_base = git_out(3, PRESUBMIT, workspace, log, "merge-base",
+                               base, member["tip"]).strip()
+            git_out(3, PRESUBMIT, workspace, log, "checkout", "--quiet",
+                    "--detach", member["tip"])
+            result = run_git(workspace, log, "a", "rebase", "--quiet",
+                             "--onto", parent, old_base)
+            if result.returncode != 0:
+                run_git(workspace, log, "a", "rebase", "--abort")
+                raise StepFailed(3, PRESUBMIT, "batch rebase conflicted: "
+                                 + member["branch"], log)
+            tip, tree = git_out(3, PRESUBMIT, workspace, log, "rev-parse",
+                                "HEAD", "HEAD^{tree}").split()
+            old_tree = git_out(3, PRESUBMIT, workspace, log, "rev-parse",
+                               member["tip"] + "^{tree}").strip()
+            if tree != old_tree:
+                try:
+                    with lane_objects(source):
                         entries = review_verdict.rebased_entries(
-                            workspace, env.dashboard_dir, tip, member["tip"],
-                            parent, review_verdict.premerge.utc_now())
-                        for entry in entries:
-                            review_verdict.write_entry(env.dashboard_dir, entry)
-                    except (review_verdict.RecordError, OSError) as error:
-                        raise StepFailed(2, REVIEW, str(error), log)
+                            workspace, env.dashboard_dir, tip,
+                            member["tip"], parent,
+                            review_verdict.premerge.utc_now())
+                    for entry in entries:
+                        review_verdict.write_entry(env.dashboard_dir, entry)
+                except (review_verdict.RecordError, OSError) as error:
+                    raise StepFailed(2, REVIEW, str(error), log)
+            with lane_objects(source):
                 check_earlier_trailers(2, REVIEW, workspace, log,
                                        env.dashboard_dir, main=parent)
-                problem = followups_ids_problem(
-                    1, ANCESTOR, workspace, log, env)
-                if problem is None:
-                    problem = findings_problem(1, ANCESTOR, workspace, log)
-                if problem is not None:
-                    raise StepFailed(1, ANCESTOR, problem, log)
-                integrated.append(dict(member, integrated=tip, parent=parent))
-                parent = tip
-            git_out(3, PRESUBMIT, workspace, log, "branch", branch, parent)
-            manifest = os.path.join(temporary, "batch.json")
-            review_verdict.premerge.write_json(
-                manifest, {"base": base, "members": integrated})
-            yield workspace, branch, manifest
-        finally:
-            if added:
-                run_git(owner, log, "a", "worktree", "remove", "--force",
-                        workspace)
-                # Only the private ref this invocation created is removed.
-                run_git(owner, log, "a", "update-ref", "-d",
-                        "refs/heads/" + branch)
+            problem = followups_ids_problem(
+                1, ANCESTOR, workspace, log, env)
+            if problem is None:
+                problem = findings_problem(1, ANCESTOR, workspace, log)
+            if problem is not None:
+                raise StepFailed(1, ANCESTOR, problem, log)
+            integrated.append(dict(member, integrated=tip, parent=parent))
+            parent = tip
+        git_out(3, PRESUBMIT, workspace, log, "branch", "--force", branch,
+                parent)
+        review_verdict.premerge.write_json(
+            manifest, {"base": base, "members": integrated})
+        yield workspace, branch, manifest
+    finally:
+        # Only the private ref is removed; the tree stays for the next batch.
+        if os.path.isdir(workspace):
+            run_git(workspace, log, "a", "update-ref", "-d",
+                    "refs/heads/" + branch)
 
 
 def queue_base(owner, log):
@@ -376,13 +435,17 @@ def drain_queue(env, owner, stdout, flock):
         while True:
             base = queue_base(owner, log)
             with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
-                tips = queued_tips(env, state.waiting, owner, log)
+                refusals = {}
+                tips = queued_tips(env, state.waiting, owner, log, refusals)
                 removed = [m for m in state.waiting
                            if tips[m["lane"]] != m["tip"]]
-                state.invalidate(base, tips)  # Invalidate, including tip moves.
+                # Invalidate: tip moves, dirty trees, a switched or detached
+                # HEAD and a deleted branch evict only that member.
+                state.invalidate(base, tips)
                 for member in removed:
-                    queue_outcome(env, member, {"ok": False,
-                                  "why": "queued member changed; review again"})
+                    why = refusals.get(member["lane"],
+                                       "queued member changed; review again")
+                    queue_outcome(env, member, {"ok": False, "why": why})
                 run = state.start_test(base)  # StartTest: exactly this prefix.
             if run is None:
                 return
@@ -398,15 +461,19 @@ def drain_queue(env, owner, stdout, flock):
                     failed = error
                 with land_lock(env, stdout, flock):
                     current_base = queue_base(owner, log)
-                    tips = queued_tips(env, run["members"], owner, log)
+                    refusals = {}
+                    tips = queued_tips(env, run["members"], owner, log,
+                                       refusals)
                     with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
                         changed = [m for m in run["members"]
                                    if tips[m["lane"]] != m["tip"]]
                         invalidated = state.invalidate(current_base, tips)
                         invalid = invalidated or state.current != run
                         for member in changed:
-                            queue_outcome(env, member, {"ok": False,
-                                "why": "queued member changed; review again"})
+                            queue_outcome(env, member, {
+                                "ok": False, "why": refusals.get(
+                                    member["lane"],
+                                    "queued member changed; review again")})
                     if invalid:
                         moved = MainMoved(4, CHECK, MAIN_MOVED, log)
                         if not same_land_as_main(owner, moved):
@@ -435,10 +502,14 @@ def drain_queue(env, owner, stdout, flock):
                         step(number, name, run_merge_lane, stdout, workspace,
                              target_log, run["members"][0]["lane"], branch,
                              check, manifest)
+                    merged = log_text(target_log)
                     with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
                         acknowledge_landed(state, run)  # Apply/Land, no rebase.
                         for member in run["members"]:
-                            queue_outcome(env, member, {"ok": True})
+                            # The summary is part of each member's receipt, so
+                            # a caller another runner drained still reports it.
+                            queue_outcome(env, member, {"ok": True,
+                                                        "merged": merged})
                     os.unlink(journal)
 
 
@@ -1117,6 +1188,25 @@ def land_lock(env, stdout, flock):
                          % (time.monotonic() - held))
 
 
+def drain_for(env, member, owner, stdout, flock):
+    """Drain; a failure of a later batch does not undo this member's land."""
+    try:
+        drain_queue(env, owner, stdout, flock)
+    except StepFailed:
+        receipt = queue_outcome(env, member)
+        if receipt is None or not receipt.get("ok"):
+            raise
+
+
+def queue_result(env, member):
+    """The member's receipt as a landed summary, or the refusal it holds."""
+    result = queue_outcome(env, member)
+    if result is None or not result.get("ok"):
+        raise StepFailed(3, PRESUBMIT, (result or {}).get(
+            "why", "queued; not landed"), (result or {}).get("log"))
+    return result.get("merged") or ""
+
+
 def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
          flock=fcntl.flock, dry_run=False):
     """Admit through ancestor/review, then observe this commit's queue result.
@@ -1126,7 +1216,6 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
     """
     lane_dir = os.path.join(env.lanes_root, "lane-" + lane)
     ancestor_log = os.path.join(lane_dir, STEP_LOG % ANCESTOR)
-    merge_log = os.path.join(lane_dir, STEP_LOG % MERGE)
     try:
         if dry_run:
             # F867: the checks of step 1 and nothing else, for a branch not
@@ -1158,12 +1247,10 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
                             "fetch", "--quiet", "origin")
                     hand_over(lane_dir, ancestor_log, argv, stdout, reexec)
                     if admitted:
-                        drain_queue(env, lane_dir, stdout, flock)
-                    result = queue_outcome(env, member)
-                    if result is None or not result.get("ok"):
-                        raise StepFailed(3, PRESUBMIT, (result or {}).get(
-                            "why", "queued; not landed"),
-                            (result or {}).get("log"))
+                        drain_for(env, member, lane_dir, stdout, flock)
+                    merged = queue_result(env, member)
+                    if merged:
+                        stdout.write(merged + "\n")
                     return 0
         try:
             step(1, ANCESTOR, run_ancestor, stdout, lane_dir, ancestor_log,
@@ -1198,12 +1285,8 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
                     queue_outcome(env, old, {"ok": False,
                         "why": "queued member replaced by a new reviewed tip"})
             state.enqueue(**member)  # Enqueue, only after ancestor and review.
-        drain_queue(env, lane_dir, stdout, flock)
-        result = queue_outcome(env, member)
-        if result is None or not result.get("ok"):
-            raise StepFailed(3, PRESUBMIT,
-                             (result or {}).get("why", "queued; not landed"),
-                             (result or {}).get("log"))
+        drain_for(env, member, lane_dir, stdout, flock)
+        merged = queue_result(env, member)
     except StepFailed as failed:
         if isinstance(failed, MainMoved) and not dry_run:
             # drain_queue released both locks before this source hand-over.
@@ -1220,7 +1303,6 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
     except (OSError, ValueError, review_verdict.RecordError) as error:
         stderr.write("land: queue refused: %s\n" % error)
         return 1
-    merged = log_text(merge_log)
     if merged:
         stdout.write(merged + "\n")
     return 0

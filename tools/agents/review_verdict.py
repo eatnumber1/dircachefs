@@ -722,7 +722,7 @@ def nits_fixed_problem(repo, directory, entry, commit, main):
     return None
 
 
-def judge(repo, directory, commit, main, seen=frozenset()):
+def judge(repo, directory, commit, main, seen=frozenset(), tables=None):
     """(why `commit` may not merge onto `main`, or None; the trailers land
     writes). `repo` holds both and every commit a record names.
 
@@ -735,7 +735,9 @@ def judge(repo, directory, commit, main, seen=frozenset()):
     NITS-FIXED stands (nits_fixed_problem) and every record carried by a
     rebase still has the patch of a commit whose tree merges. Its trailers
     are each role's first round and its deciding one, by round and then
-    role. `seen`: the commits judged already, for the rebases.
+    role. `seen`: the commits judged already, for the rebases. `tables`: the
+    commit whose review-bar tables apply (main's, for a batch member whose
+    `main` is an unlanded preceding member); default `main`.
     """
     tree = resolve(repo, commit, "tree")
     if tree is None:
@@ -743,7 +745,7 @@ def judge(repo, directory, commit, main, seen=frozenset()):
     try:
         entries = read_entries(directory, tree)
         problem = verdicts_problem(repo, directory, commit, main, tree,
-                                   entries, seen | {commit})
+                                   entries, seen | {commit}, tables)
     except RecordError as error:
         return str(error), []
     if problem is not None and not entries:
@@ -923,7 +925,8 @@ def standing_merges(repo, directory, main, role, rounds, commit=None,
     return merges
 
 
-def bar_problem(repo, directory, main, role, rounds, commit=None):
+def bar_problem(repo, directory, main, role, rounds, commit=None,
+                tables=None):
     """Why the deciding verdict of `role` (its `rounds`, passing) may not
     stand under BAR_RULE, or None: one bar on every path. The deciding
     reviewer stands for a tree only when Opus, or a model that holds
@@ -934,8 +937,9 @@ def bar_problem(repo, directory, main, role, rounds, commit=None):
     merges = standing_merges(repo, directory, main, role, rounds, commit)
     if any(is_opus(entry["model"]) for entry in merges):
         return None
-    held = deciding_slices(repo, main) if merges else {}
-    granted = granted_models(repo, main) if merges else set()
+    tables = main if tables is None else tables
+    held = deciding_slices(repo, tables) if merges else {}
+    granted = granted_models(repo, tables) if merges else set()
     if any(entry["model"] in granted for entry in merges):
         return None
     last = rounds[-1]
@@ -957,7 +961,8 @@ def bar_problem(repo, directory, main, role, rounds, commit=None):
                 SLICE_TABLE, ", ".join(lacking), BAR_RULE))
 
 
-def verdicts_problem(repo, directory, commit, main, tree, entries, seen):
+def verdicts_problem(repo, directory, commit, main, tree, entries, seen,
+                     tables=None):
     """judge's refusals, in order; None when `entries` let `commit` merge."""
     if not entries:
         return ("no review verdict is recorded for tree %s: a step merges "
@@ -987,7 +992,8 @@ def verdicts_problem(repo, directory, commit, main, tree, entries, seen):
             if problem is not None:
                 return problem
     for role, rounds in sorted(roles.items()):
-        problem = bar_problem(repo, directory, main, role, rounds, commit)
+        problem = bar_problem(repo, directory, main, role, rounds, commit,
+                              tables)
         if problem is not None:
             return problem
     for old in sorted({entry["rebased_from"] for entry in entries
@@ -996,7 +1002,7 @@ def verdicts_problem(repo, directory, commit, main, tree, entries, seen):
                     old[:12]) if old in seen else
                    same_patch_problem(repo, main, old, commit))
         if problem is None:
-            problem, _ = judge(repo, directory, old, main, seen)
+            problem, _ = judge(repo, directory, old, main, seen, tables)
         if problem is not None:
             return ("the verdicts of tree %s rebased from %s do not stand: "
                     "%s" % (tree, old[:12], problem))
