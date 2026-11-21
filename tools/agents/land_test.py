@@ -988,6 +988,30 @@ class LandTest(LandFixture):
 
         self.assertEqual((code, err), (0, ""))
 
+    def test_reviewed_admission_is_durable_before_presubmit_starts(self):
+        execute = land.run_step_command
+        admissions = []
+
+        def observe(cwd, log, mode, command):
+            if "--config=presubmit" in command:
+                with open(self.env.path(land.QUEUE_RECORD),
+                          encoding="utf-8") as source:
+                    record = json.load(source)
+                admissions.append(record)
+                self.assertEqual(record["current"]["members"],
+                                 record["waiting"])
+                self.assertEqual(record["waiting"][0]["tip"],
+                                 git(self.lane, "rev-parse", "HEAD"))
+                self.assertIn("Reviewed-By:", self.message())
+            return execute(cwd, log, mode, command)
+
+        with mock.patch.object(land, "run_step_command", side_effect=observe):
+            code, out, err = self.land()
+        self.assertEqual(code, 0, (out, err))
+        self.assertEqual(len(admissions), 1)
+        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as source:
+            self.assertEqual(json.load(source)["waiting"], [])
+
     def test_success_runs_the_steps_in_order(self):
         code, out, err = self.land()
 
