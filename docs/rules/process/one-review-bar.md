@@ -56,7 +56,8 @@ An emergency change is to be reviewed after it lands, to this same bar
 (russ, 2026-11-20, relayed by Main in a message with no number, choosing
 "Standing, reviewed after"; [scheduling
 principles](/docs/rules/process/scheduling-principles.md), principle 11):
-while an open emergency row covers it, it may land before its reviews.
+while an open emergency row covers it (principle 11 says what it
+covers), it may land before its reviews.
 That every finding is then fixed forward is Main's reading.
 The land path carries that exception only once row F1199 builds it into
 `review_verdict.py`'s `judge`, whose `verdicts_problem` refuses a missing

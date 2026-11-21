@@ -163,7 +163,10 @@ message number reached Church by a message that carries no number.
       (row F998; `admission.row_is_open_outage` reads it), and Main lands
       it directly (rows F1000 and F1025). One small tool of Main's adds
       the row and ranks it first with git plumbing alone, depending on no
-      admission, gate, land or review code.
+      admission, gate, land or review code. An emergency row covers a job
+      whose live work claim names it (`admission.outage_row` reads such
+      claims) and a change whose branch the row's status names
+      (`open: branch NAME`); it covers no other job or change.
     - Foreman checks for an open emergency row covering the item before
       any admission code runs and, if there is one, skips admission
       entirely; the launch is recorded in the ledger. The check is a fix
