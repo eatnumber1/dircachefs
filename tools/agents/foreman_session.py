@@ -987,8 +987,9 @@ def admission_refusal(files, state, names, environ):
         cmd += ["--turn", "warm" if warm else "cold"]
     else:
         # Non-Claude turns have no cache lease, but the producer's whole-turn
-        # maxima still price them under turn/cold, not the worker kind "job".
-        cmd += ["--job-kind", "turn/cold"]
+        # maxima still price them under WAITING_TURN_KIND (a cold turn), not
+        # the worker kind "job".
+        cmd += ["--job-kind", admission_policy.WAITING_TURN_KIND]
     try:
         done = subprocess.run(cmd, env=environ, capture_output=True,
                               text=True, timeout=ADMISSION_SECONDS)

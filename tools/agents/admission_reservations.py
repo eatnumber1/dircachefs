@@ -20,6 +20,14 @@ import tempfile
 
 import api_credit
 
+# A coordinator turn's job_kind is this prefix and the turn's kind
+# (admission.py check --turn cold or warm).
+TURN_KIND_PREFIX = "turn/"
+# The measured job kind a waiting coordinator turn is priced at, and that
+# measure samples logged turns as: a turn that waits in an inbox resumes
+# cold.
+WAITING_TURN_KIND = TURN_KIND_PREFIX + "cold"
+
 
 def points(value):
     try:
@@ -150,7 +158,8 @@ TURN_GAP_SECONDS = 120
 def measure(history, logs, now, gap_seconds=TURN_GAP_SECONDS, rate_logs=None):
     """The cost measurements (`version: 1`) of the logged turns: per pool,
     the points a cached read costs, fitted over the meter's reading
-    intervals, and a `turn/cold` sample for each logged turn at that rate.
+    intervals, and a WAITING_TURN_KIND sample for each logged turn at that
+    rate.
 
     `history` is the pools' meter readings ({pool, when, used_pct, resets});
     `logs` maps a pool to {session label: [(seconds, "start"|"finish",
@@ -210,7 +219,7 @@ def measure(history, logs, now, gap_seconds=TURN_GAP_SECONDS, rate_logs=None):
                 started = datetime.datetime.fromtimestamp(
                     first, datetime.timezone.utc)
                 samples.append({
-                    "pool": pool, "job_kind": "turn/cold",
+                    "pool": pool, "job_kind": WAITING_TURN_KIND,
                     "points": read * rate, "service_seconds": last - first,
                     "source": "%s turn at %s; %g points a read over %d "
                               "intervals" % (label, started.isoformat(),

@@ -230,7 +230,7 @@ exception (`formal/admission_waiting_set.tla:Passes`); `paceBlocksExempt`
 is the walk without it, and breaks `DutyAdmitted`.
 
 `formal/admission_combined.tla:Paced` exempts a deciding claim of every
-class from pacing. The code now has the same rule except for turns,
+class from pacing. The code has the same rule except for turns,
 whose deciding claim keeps the class gate (see
 `tools/agents/admission.py:week_pace_exempt`). No entry in these cells
 has a deciding claim.

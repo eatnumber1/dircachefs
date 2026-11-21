@@ -119,9 +119,7 @@ MAIN_OFFSETS = "main_transcript_offsets.json"
 # Beside the measurements too: each coordinator turn log's saved offset and
 # the events before it (F1000), one file per log.
 TURN_LOG_OFFSETS = "turn_log_offsets"
-# A coordinator turn's job_kind is this prefix and the turn's kind
-# (check --turn cold or warm).
-TURN_KIND_PREFIX = "turn/"
+TURN_KIND_PREFIX = admission_policy.TURN_KIND_PREFIX
 # The job_kind of a job that names none and is not a turn.
 DEFAULT_JOB_KIND = "job"
 PACED_KINDS = ("weekly", "monthly", "daily")

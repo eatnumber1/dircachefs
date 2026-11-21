@@ -1655,7 +1655,7 @@ class CreditPaceTest(unittest.TestCase):
                     ).admitted)
 
     def test_a_pool_no_chain_entry_draws_is_not_paced(self):
-        # As pace_refusal (russ, 2026-11-15, Main 463); the ceiling binds.
+        # As pace_exempt; the ceiling binds.
         for form in self.FORMS:
             with self.subTest(form=form):
                 pool = dict({"name": CREDIT, "kind": "monthly",
