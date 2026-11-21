@@ -2837,6 +2837,17 @@ reading. Not for writing code, nor for subtle protocol judgement.
 
 ## Scheduling principles
 
+The base is russ's goals of 2026-11-14, as row F941 records them (relayed
+in Main 370): "P1 no quota expires unused while fit work was queued, across
+pool dependencies and every window length including zero; a pool that will
+not be fully spent admits fit work regardless of priority. P2 where quota
+is scarce, spend follows russ's work order and priority passes backward
+through prerequisites, including coordinator turns unlocking expiring
+worker quota". Main's rulings of 2026-11-14 (Main 361 to 379, in row
+F941) stand with them: no reserved share, aging or chosen wait constants,
+and a reserve only where it emerges from a dependency. The numbered
+principles below serve P1 and P2.
+
 russ, 2026-11-20, asking for them: "Help me develop a cogent design for
 pacing. What's our goals here? Something like 'work has priorities, and
 important work gets quota and Bazel time before less important'. ... I
@@ -2854,8 +2865,9 @@ words are quoted where they are his.
    classes, highest first (russ: "Priority classes: yes"): an outage;
    landing work; the work russ has ranked; screens and studies; the rest.
 2. **Priority belongs to the work item** (its row or change), not to the
-   launcher or the role. Whoever launches a job for an item, the job has
-   the item's class.
+   launcher or the role, and passes backward through prerequisites (P2).
+   Whoever launches a job for an item, the job has the item's class. Row
+   F948 builds this.
 3. **A change's path to landing has the landing class**: its review
    rounds, every reviewer on it (deciding and other-family alike), its
    gate runs and its land, and its fix rounds when it needs them (russ: "A
@@ -2864,9 +2876,10 @@ words are quoted where they are his.
    review has it now, not only once row F1100 lands (russ, choosing that
    option: "Yes, apply now").
 4. **Work conservation.** A resource never sits idle or expires unspent
-   while admissible work waits (russ, 2026-11-20: "Holding Erlang while
-   quota expires unspent is a waste"; [spend perishable
-   quota](/docs/rules/process/spend-perishable-quota.md)).
+   while admissible work waits. This is P1: free and paid pools are one
+   kind, with the window a parameter down to zero (russ, 2026-11-20:
+   "Holding Erlang while quota expires unspent is a waste"; [spend
+   perishable quota](/docs/rules/process/spend-perishable-quota.md)).
 5. **Scarcity picks the pool.** Among pools whose models are screened for
    the role, the one whose capacity expires soonest unused comes first;
    Max last when another fits.
@@ -2875,7 +2888,10 @@ words are quoted where they are his.
    bar](/docs/rules/process/one-quality-bar.md)).
 7. **Events, not timers**: a waiting job is reconsidered when something
    changes ([no timers](/docs/rules/style/no-timers.md)).
-8. **Ceilings and money gates are hard limits** that no class overrides.
+8. **Ceilings and money gates are hard limits** that no class overrides
+   (russ, 2026-11-08, on a DeepSeek top-up, relayed in Main 827: "No
+   top-up. Our subscriptions provide plenty of quota over time. We have
+   to live within it.").
 
 **Pacing has no availability knob** (russ: "I don't need a knob like
 this"). The pace line stays as
@@ -2891,8 +2907,8 @@ exemption, outages opened only to escape pacing waste, a hand-ordered
 "lands first", and hand routing to underused pools.
 
 Row F1100 (Erlang) puts 1 to 3 into admission's model and then its code;
-Fagan's work on claims makes the class follow the work item, as 2 asks
-(Main 826). Until they enforce 2 and 3, the rule is mechanized: none.
+row F948 makes the class follow the work item, as 2 asks. Until they
+enforce 2 and 3, the rule is mechanized: none.
 
 ## Quota management, Claude and Gemini together (russ, 2026-10-16)
 

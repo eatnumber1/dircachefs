@@ -315,12 +315,16 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   models (russ, 2026-10-24, "Please adopt this chain and the
   researcher-plus-fact-checker-split").
   [process](/docs/rules/process/research-notes-fact-checked.md)
-- Work has priority classes, and every scarce resource goes to the highest first
-  (russ, 2026-11-20: "Priority classes: yes"); the class belongs to the work
-  item, and a change's path to landing, fix rounds and the other-family second
-  review included, has the landing class (russ, 2026-11-20: "A change's path to
-  landing includes fix rounds if it needs fix rounds"; "Yes, apply now"); no
-  pacing knob (russ, 2026-11-20: "I don't need a knob like this"); Main's
+- On russ's goals of 2026-11-14, P1 (no quota expires unused while fit work was
+  queued) and P2 (scarce spend follows russ's work order, priority passing
+  backward through prerequisites; row F941): work has priority classes, and
+  every scarce resource goes to the highest first (russ, 2026-11-20: "Priority
+  classes: yes"); the class belongs to the work item, and a change's path to
+  landing, fix rounds and the other-family second review included, has the
+  landing class (russ, 2026-11-20: "A change's path to landing includes fix
+  rounds if it needs fix rounds"; "Yes, apply now"); no pacing knob (russ,
+  2026-11-20: "I don't need a knob like this"); ceilings and money gates are
+  hard limits (russ, 2026-11-08: "We have to live within it."); Main's
   principles, row F1190. [process](/docs/rules/process/scheduling-principles.md)
 - The week-pool pacing F976 added back sits behind one tracked setting,
   `pace_week_pools` (russ re-enabled it, 2026-11-16: "Do it. Re-enable pacing";
