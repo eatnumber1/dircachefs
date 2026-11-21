@@ -1,0 +1,347 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=short --test_output=errors --nocache_test_results --keep_going //tools/agents:all //tools:all
+cwd: /home/russ/Sources/dircachefs/lanes/lane-177
+code: f999c7dd3
+exit: 0
+date: 2026-11-21T11:03:31Z
+---
+INFO: Invocation ID: 83b69a95-bfb3-4abc-9e8c-0af2cf97b63a
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 440 targets (0 packages loaded, 0 targets configured)
+Analyzing: 440 targets (0 packages loaded, 0 targets configured)
+
+Analyzing: 440 targets (0 packages loaded, 895 targets configured, 11 aspect applications)
+[142 / 160] Reticulating //third_party/abseil_tips:make_index build data [for tool]; 0s disk-cache
+Analyzing: 440 targets (0 packages loaded, 1265 targets configured, 12 aspect applications)
+[498 / 534] checking cached actions
+Analyzing: 440 targets (0 packages loaded, 1562 targets configured, 391 aspect applications)
+[641 / 839] 1 / 141 tests; Testing //tools:raw_syscalls_finder_test; 0s linux-sandbox ... (2 actions running)
+INFO: Analyzed 440 targets (0 packages loaded, 1665 targets configured, 537 aspect applications).
+[1,108 / 1,608] 2 / 160 tests; Testing //tools:totw_citations_test; 1s disk-cache, linux-sandbox
+[2,256 / 2,673] 5 / 160 tests; Testing //tools:shard_test; 0s disk-cache, linux-sandbox
+[3,104 / 3,486] 7 / 160 tests; Testing //tools/agents:cloudflare_meter_test; 0s linux-sandbox ... (3 actions, 2 running)
+[3,430 / 3,559] 10 / 160 tests; Testing //tools/agents:api_route_test; 0s linux-sandbox ... (3 actions running)
+[3,651 / 3,731] 11 / 160 tests; Testing //tools/agents:api_route_test; 1s linux-sandbox ... (4 actions, 2 running)
+[3,651 / 3,731] 11 / 160 tests; Testing //tools/agents:api_route_test; 5s linux-sandbox ... (4 actions, 3 running)
+[3,666 / 3,745] 13 / 160 tests; Testing //tools/agents:api_credit_model_test; 6s linux-sandbox ... (4 actions, 3 running)
+[3,681 / 3,759] 15 / 160 tests; Testing //tools/agents:api_credit_model_test; 7s linux-sandbox ... (4 actions, 2 running)
+[3,681 / 3,759] 15 / 160 tests; Testing //tools/agents:api_credit_model_test; 14s linux-sandbox ... (4 actions, 3 running)
+[3,699 / 3,776] 16 / 160 tests; Testing //tools/agents:api_credit_model_test; 16s linux-sandbox ... (4 actions, 2 running)
+[3,699 / 3,776] 16 / 160 tests; Testing //tools/agents:api_credit_model_test; 26s linux-sandbox ... (4 actions, 2 running)
+[3,699 / 3,776] 16 / 160 tests; Testing //tools/agents:api_credit_model_test; 56s linux-sandbox ... (4 actions, 2 running)
+[3,699 / 3,776] 16 / 160 tests; Testing //tools/agents:api_credit_model_test; 82s linux-sandbox ... (4 actions, 3 running)
+[3,989 / 4,071] 17 / 160 tests; Testing //tools/agents:api_credit_model_test; 83s linux-sandbox ... (4 actions, 2 running)
+[3,989 / 4,071] 17 / 160 tests; Testing //tools/agents:api_credit_model_test; 89s linux-sandbox ... (4 actions, 3 running)
+[3,990 / 4,071] 18 / 160 tests; Testing //tools/agents:api_credit_model_test; 90s linux-sandbox ... (4 actions, 2 running)
+[3,990 / 4,071] 18 / 160 tests; Testing //tools/agents:api_credit_model_test; 97s linux-sandbox ... (4 actions, 2 running)
+[3,991 / 4,071] 19 / 160 tests; Testing //tools/agents:api_credit_model_test; 98s linux-sandbox ... (4 actions, 2 running)
+[3,991 / 4,071] 19 / 160 tests; Testing //tools/agents:api_credit_model_test; 101s linux-sandbox ... (4 actions, 3 running)
+[3,992 / 4,071] 20 / 160 tests; Testing //tools/agents:api_credit_model_test; 103s linux-sandbox ... (4 actions, 2 running)
+[3,992 / 4,071] 20 / 160 tests; Testing //tools/agents:api_credit_model_test; 113s linux-sandbox ... (4 actions, 3 running)
+[3,993 / 4,071] 21 / 160 tests; Testing //tools/agents:api_credit_model_test; 115s linux-sandbox ... (4 actions, 2 running)
+[3,993 / 4,071] 21 / 160 tests; Testing //tools/agents:api_credit_model_test; 118s linux-sandbox ... (4 actions, 3 running)
+[4,021 / 4,098] 22 / 160 tests; Testing //tools/agents:api_credit_model_test; 120s linux-sandbox ... (4 actions, 2 running)
+[4,021 / 4,098] 22 / 160 tests; Testing //tools/agents:api_credit_model_test; 122s linux-sandbox ... (4 actions, 3 running)
+[4,022 / 4,098] 23 / 160 tests; Testing //tools/agents:api_credit_model_test; 123s linux-sandbox ... (4 actions, 2 running)
+[4,022 / 4,098] 23 / 160 tests; Testing //tools/agents:api_credit_model_test; 125s linux-sandbox ... (4 actions, 3 running)
+[4,072 / 4,149] 25 / 160 tests; Testing //tools/agents:api_credit_model_test; 127s linux-sandbox ... (4 actions, 2 running)
+[4,072 / 4,149] 25 / 160 tests; Testing //tools/agents:api_credit_model_test; 133s linux-sandbox ... (4 actions, 3 running)
+[4,074 / 4,149] 27 / 160 tests; Testing //tools/agents:api_credit_model_test; 135s linux-sandbox ... (4 actions, 2 running)
+[4,074 / 4,149] 27 / 160 tests; Testing //tools/agents:api_credit_model_test; 139s linux-sandbox ... (4 actions, 3 running)
+[4,243 / 4,319] 28 / 160 tests; Testing //tools/agents:api_credit_model_test; 140s linux-sandbox ... (4 actions, 2 running)
+[4,243 / 4,319] 28 / 160 tests; Testing //tools/agents:api_credit_model_test; 141s linux-sandbox ... (4 actions, 3 running)
+[4,244 / 4,319] 29 / 160 tests; Testing //tools/agents:api_credit_model_test; 143s linux-sandbox ... (4 actions, 3 running)
+[4,247 / 4,319] 32 / 160 tests; Testing //tools/agents:api_credit_model_test; 144s linux-sandbox ... (4 actions, 2 running)
+[4,247 / 4,319] 32 / 160 tests; Testing //tools/agents:api_credit_model_test; 146s linux-sandbox ... (4 actions, 3 running)
+[4,248 / 4,319] 33 / 160 tests; Testing //tools/agents:api_credit_model_test; 148s linux-sandbox ... (4 actions, 2 running)
+[4,325 / 4,401] 34 / 160 tests; Testing //tools/agents:api_credit_model_test; 149s linux-sandbox ... (4 actions, 2 running)
+[4,325 / 4,401] 34 / 160 tests; Testing //tools/agents:api_credit_model_test; 152s linux-sandbox ... (4 actions, 3 running)
+[4,326 / 4,401] 35 / 160 tests; Testing //tools/agents:api_credit_model_test; 154s linux-sandbox ... (4 actions, 2 running)
+[4,326 / 4,401] 35 / 160 tests; Testing //tools/agents:api_credit_model_test; 164s linux-sandbox ... (4 actions, 2 running)
+[4,326 / 4,401] 35 / 160 tests; Testing //tools/agents:api_credit_model_test; 174s linux-sandbox ... (4 actions, 3 running)
+[4,328 / 4,401] 37 / 160 tests; Testing //tools/agents:api_credit_model_test; 175s linux-sandbox ... (4 actions, 3 running)
+[4,455 / 4,538] 38 / 160 tests; Testing //tools/agents:api_credit_model_test; 177s linux-sandbox ... (4 actions, 2 running)
+[4,455 / 4,538] 38 / 160 tests; Testing //tools/agents:api_credit_model_test; 179s linux-sandbox ... (4 actions, 2 running)
+[4,591 / 4,683] 40 / 160 tests; Testing //tools/agents:api_credit_model_test; 181s linux-sandbox ... (4 actions, 2 running)
+[4,651 / 4,745] 41 / 160 tests; Testing //tools/agents:api_credit_model_test; 183s linux-sandbox ... (4 actions, 2 running)
+[4,651 / 4,745] 41 / 160 tests; Testing //tools/agents:api_credit_model_test; 193s linux-sandbox ... (4 actions, 2 running)
+[4,651 / 4,745] 41 / 160 tests; Testing //tools/agents:api_credit_model_test; 213s linux-sandbox ... (4 actions, 3 running)
+[4,652 / 4,745] 42 / 160 tests; Testing //tools/agents:api_credit_model_test; 215s linux-sandbox ... (4 actions, 2 running)
+[4,652 / 4,745] 42 / 160 tests; Testing //tools/agents:api_credit_model_test; 220s linux-sandbox ... (4 actions, 3 running)
+[4,653 / 4,745] 43 / 160 tests; Testing //tools/agents:api_credit_model_test; 221s linux-sandbox ... (4 actions, 2 running)
+[4,653 / 4,745] 43 / 160 tests; Testing //tools/agents:api_credit_model_test; 223s linux-sandbox ... (4 actions, 3 running)
+[4,654 / 4,745] 44 / 160 tests; Testing //tools/agents:api_credit_model_test; 224s linux-sandbox ... (4 actions, 2 running)
+[4,654 / 4,745] 44 / 160 tests; Testing //tools/agents:api_credit_model_test; 225s linux-sandbox ... (4 actions, 3 running)
+[4,656 / 4,745] 46 / 160 tests; Testing //tools/agents:api_credit_model_test; 227s linux-sandbox ... (4 actions, 2 running)
+[4,656 / 4,745] 46 / 160 tests; Testing //tools/agents:api_credit_model_test; 237s linux-sandbox ... (4 actions, 2 running)
+[4,656 / 4,745] 46 / 160 tests; Testing //tools/agents:api_credit_model_test; 267s linux-sandbox ... (4 actions, 2 running)
+[4,656 / 4,745] 46 / 160 tests; Testing //tools/agents:api_credit_model_test; 287s linux-sandbox ... (4 actions, 3 running)
+[4,667 / 4,754] 48 / 160 tests; Testing //tools/agents:foreman_test; 63s linux-sandbox ... (4 actions, 2 running)
+[4,670 / 4,756] 49 / 160 tests; Testing //tools/agents:foreman_test; 64s linux-sandbox ... (4 actions, 2 running)
+[4,675 / 4,760] 50 / 160 tests; Testing //tools/agents:foreman_test; 65s linux-sandbox ... (4 actions, 2 running)
+[4,675 / 4,760] 50 / 160 tests; Testing //tools/agents:foreman_test; 68s linux-sandbox ... (4 actions, 3 running)
+[4,676 / 4,760] 51 / 160 tests; Testing //tools/agents:foreman_test; 69s linux-sandbox ... (4 actions, 3 running)
+[4,707 / 4,791] 53 / 160 tests; Testing //tools/agents:foreman_test; 70s linux-sandbox ... (4 actions, 3 running)
+[4,708 / 4,791] 54 / 160 tests; Testing //tools/agents:foreman_test; 72s linux-sandbox ... (4 actions, 2 running)
+[4,708 / 4,791] 54 / 160 tests; Testing //tools/agents:foreman_test; 75s linux-sandbox ... (4 actions, 3 running)
+[4,778 / 4,866] 55 / 160 tests; Testing //tools/agents:foreman_test; 76s linux-sandbox ... (4 actions, 2 running)
+[4,778 / 4,866] 55 / 160 tests; Testing //tools/agents:foreman_test; 86s linux-sandbox ... (4 actions, 2 running)
+[4,778 / 4,866] 55 / 160 tests; Testing //tools/agents:foreman_test; 116s linux-sandbox ... (4 actions, 2 running)
+[4,778 / 4,866] 55 / 160 tests; Testing //tools/agents:foreman_test; 142s linux-sandbox ... (4 actions, 3 running)
+[4,787 / 4,872] 58 / 160 tests; Testing //tools/agents:foreman_test; 143s linux-sandbox ... (4 actions, 2 running)
+[4,789 / 4,872] 60 / 160 tests; Testing //tools/agents:foreman_test; 145s linux-sandbox ... (4 actions, 2 running)
+[4,790 / 4,872] 61 / 160 tests; Testing //tools/agents:foreman_test; 146s linux-sandbox ... (4 actions, 2 running)
+[4,790 / 4,872] 61 / 160 tests; Testing //tools/agents:foreman_test; 155s linux-sandbox ... (4 actions, 2 running)
+[4,790 / 4,872] 61 / 160 tests; Testing //tools/agents:foreman_test; 176s linux-sandbox ... (4 actions, 3 running)
+[4,811 / 4,892] 62 / 160 tests; Testing //tools/agents:foreman_test; 178s linux-sandbox ... (4 actions, 2 running)
+[4,811 / 4,892] 62 / 160 tests; Testing //tools/agents:foreman_test; 181s linux-sandbox ... (4 actions, 3 running)
+[4,812 / 4,892] 63 / 160 tests; Testing //tools/agents:foreman_test; 182s linux-sandbox ... (4 actions, 2 running)
+[4,812 / 4,892] 63 / 160 tests; Testing //tools/agents:foreman_test; 192s linux-sandbox ... (4 actions, 3 running)
+[4,814 / 4,892] 65 / 160 tests; Testing //tools/agents:foreman_test; 193s linux-sandbox ... (4 actions, 2 running)
+[4,828 / 4,905] 68 / 160 tests; Testing //tools/agents:foreman_test; 194s linux-sandbox ... (4 actions, 2 running)
+[4,829 / 4,905] 69 / 160 tests; Testing //tools/agents:foreman_test; 196s linux-sandbox ... (4 actions, 2 running)
+[4,829 / 4,905] 69 / 160 tests; Testing //tools/agents:foreman_test; 197s linux-sandbox ... (4 actions, 3 running)
+[4,830 / 4,905] 70 / 160 tests; Testing //tools/agents:foreman_test; 199s linux-sandbox ... (4 actions, 2 running)
+[4,830 / 4,905] 70 / 160 tests; Testing //tools/agents:foreman_test; 207s linux-sandbox ... (4 actions, 3 running)
+[4,890 / 4,968] 71 / 160 tests; Testing //tools/agents:foreman_test; 209s linux-sandbox ... (4 actions, 2 running)
+[4,892 / 4,968] 74 / 160 tests; Testing //tools/agents:foreman_test; 210s linux-sandbox ... (4 actions, 3 running)
+[4,894 / 4,968] 75 / 160 tests; Testing //tools/agents:foreman_test; 212s linux-sandbox ... (4 actions, 2 running)
+[4,894 / 4,968] 75 / 160 tests; Testing //tools/agents:foreman_test; 219s linux-sandbox ... (4 actions, 3 running)
+[4,895 / 4,968] 76 / 160 tests; Testing //tools/agents:foreman_test; 221s linux-sandbox ... (4 actions, 2 running)
+[4,895 / 4,968] 76 / 160 tests; Testing //tools/agents:foreman_test; 223s linux-sandbox ... (4 actions, 3 running)
+[4,896 / 4,968] 77 / 160 tests; Testing //tools/agents:foreman_test; 225s linux-sandbox ... (4 actions, 3 running)
+[4,898 / 4,968] 79 / 160 tests; Testing //tools/agents:foreman_test; 226s linux-sandbox ... (4 actions, 2 running)
+[4,898 / 4,968] 79 / 160 tests; Testing //tools/agents:foreman_test; 227s linux-sandbox ... (4 actions, 3 running)
+[4,900 / 4,968] 81 / 160 tests; Testing //tools/agents:foreman_test; 228s linux-sandbox ... (4 actions, 2 running)
+[4,901 / 4,968] 82 / 160 tests; Testing //tools/agents:foreman_test; 229s linux-sandbox ... (4 actions, 3 running)
+[4,902 / 4,968] 83 / 160 tests; Testing //tools/agents:foreman_test; 231s linux-sandbox ... (4 actions, 2 running)
+[4,903 / 4,968] 84 / 160 tests; Testing //tools/agents:foreman_test; 232s linux-sandbox ... (4 actions, 2 running)
+[4,903 / 4,968] 84 / 160 tests; Testing //tools/agents:foreman_test; 243s linux-sandbox ... (4 actions, 2 running)
+[4,903 / 4,968] 85 / 160 tests; Testing //tools/agents:foreman_test; 244s linux-sandbox ... (4 actions, 3 running)
+[4,904 / 4,968] 85 / 160 tests; Testing //tools/agents:foreman_test; 245s linux-sandbox ... (4 actions, 3 running)
+[4,905 / 4,968] 86 / 160 tests; Testing //tools/agents:foreman_test; 247s linux-sandbox ... (4 actions, 3 running)
+[4,906 / 4,968] 87 / 160 tests; Testing //tools/agents:foreman_test; 248s linux-sandbox ... (4 actions, 2 running)
+[4,906 / 4,968] 87 / 160 tests; Testing //tools/agents:foreman_test; 249s linux-sandbox ... (4 actions, 3 running)
+[4,908 / 4,968] 89 / 160 tests; Testing //tools/agents:foreman_test; 251s linux-sandbox ... (4 actions, 2 running)
+[4,910 / 4,968] 91 / 160 tests; Testing //tools/agents:foreman_test; 252s linux-sandbox ... (4 actions, 2 running)
+[4,911 / 4,968] 92 / 160 tests; Testing //tools/agents:foreman_test; 253s linux-sandbox ... (4 actions, 2 running)
+[4,913 / 4,968] 94 / 160 tests; Testing //tools/agents:foreman_test; 254s linux-sandbox ... (4 actions, 2 running)
+[4,915 / 4,968] 96 / 160 tests; Testing //tools/agents:foreman_test; 256s linux-sandbox ... (4 actions, 3 running)
+[4,916 / 4,968] 97 / 160 tests; Testing //tools/agents:foreman_test; 257s linux-sandbox ... (4 actions, 2 running)
+[4,917 / 4,968] 98 / 160 tests; Testing //tools/agents:foreman_test; 259s linux-sandbox ... (4 actions, 2 running)
+[4,917 / 4,968] 98 / 160 tests; Testing //tools/agents:foreman_test; 264s linux-sandbox ... (4 actions, 3 running)
+[4,918 / 4,968] 99 / 160 tests; Testing //tools/agents:foreman_test; 265s linux-sandbox ... (4 actions, 3 running)
+[4,919 / 4,968] 100 / 160 tests; Testing //tools/agents:foreman_test; 267s linux-sandbox ... (4 actions, 2 running)
+[4,921 / 4,968] 102 / 160 tests; Testing //tools/agents:foreman_test; 269s linux-sandbox ... (4 actions, 2 running)
+[4,922 / 4,968] 103 / 160 tests; Testing //tools/agents:foreman_test; 271s linux-sandbox ... (4 actions, 2 running)
+[4,922 / 4,968] 103 / 160 tests; Testing //tools/agents:foreman_test; 281s linux-sandbox ... (4 actions, 2 running)
+[4,922 / 4,968] 103 / 160 tests; Testing //tools/agents:foreman_test; 283s linux-sandbox ... (4 actions, 3 running)
+[4,923 / 4,968] 104 / 160 tests; Testing //tools/agents:foreman_session_test; 15s linux-sandbox ... (4 actions, 2 running)
+[4,923 / 4,968] 104 / 160 tests; Testing //tools/agents:foreman_session_test; 25s linux-sandbox ... (4 actions, 2 running)
+[4,923 / 4,968] 104 / 160 tests; Testing //tools/agents:foreman_session_test; 41s linux-sandbox ... (4 actions, 3 running)
+[4,926 / 4,968] 107 / 160 tests; Testing //tools/agents:spool_client_test; 1s local ... (4 actions, 2 running)
+[4,927 / 4,968] 108 / 160 tests; Testing //tools/agents:foreman_opencode_test; 2s local ... (4 actions, 3 running)
+[4,998 / 5,043] 111 / 160 tests; Testing //tools:gated_files_test; 2s local ... (4 actions, 3 running)
+[5,001 / 5,043] 114 / 160 tests; Testing //tools:style_checks_test; 2s linux-sandbox ... (4 actions, 2 running)
+[5,002 / 5,043] 115 / 160 tests; Testing //tools:style_checks_test; 3s linux-sandbox ... (4 actions, 2 running)
+[5,002 / 5,043] 115 / 160 tests; Testing //tools:style_checks_test; 8s linux-sandbox ... (4 actions, 3 running)
+[5,004 / 5,043] 117 / 160 tests; Testing //tools:banned_symbols_test; 6s linux-sandbox ... (4 actions, 2 running)
+[5,004 / 5,043] 117 / 160 tests; Testing //tools:banned_symbols_test; 9s linux-sandbox ... (4 actions, 3 running)
+[5,007 / 5,043] 120 / 160 tests; Testing //tools/agents:gate_adversary_test; 0s linux-sandbox ... (4 actions, 2 running)
+[5,007 / 5,043] 120 / 160 tests; Testing //tools/agents:gate_adversary_test; 2s linux-sandbox ... (4 actions, 3 running)
+[5,078 / 5,120] 121 / 160 tests; Testing //tools/agents:foreman_history_test; 3s linux-sandbox ... (4 actions, 2 running)
+[5,080 / 5,120] 123 / 160 tests; Testing //tools/agents:spool_runner_main_test; 1s local ... (4 actions, 2 running)
+[5,081 / 5,120] 124 / 160 tests; Testing //tools/agents:spool_runner_main_test; 2s local ... (4 actions, 2 running)
+[5,082 / 5,120] 125 / 160 tests; Testing //tools/agents:foreman_owner_run_test; 2s linux-sandbox ... (4 actions, 2 running)
+[5,084 / 5,120] 127 / 160 tests; Testing //tools:coverage_gate_self_check_test; 0s linux-sandbox ... (4 actions, 2 running)
+[5,086 / 5,120] 129 / 160 tests; Testing //tools/agents:lane_sandbox_argv_test; 1s local ... (4 actions, 2 running)
+[5,088 / 5,120] 131 / 160 tests; Testing //tools/agents:bash_guard_test; 0s linux-sandbox ... (4 actions, 3 running)
+[5,090 / 5,120] 133 / 160 tests; Testing //tools:test_first_main_test; 1s local ... (4 actions, 3 running)
+[5,094 / 5,120] 137 / 160 tests; Testing //tools/agents:cost_model_test; 0s linux-sandbox ... (4 actions, 3 running)
+[5,096 / 5,120] 140 / 160 tests; Testing //tools/agents:wake_orchestrator_test; 1s disk-cache, linux-sandbox ... (4 actions, 3 running)
+[5,101 / 5,120] 144 / 160 tests; Testing //tools/agents:premerge_test; 1s linux-sandbox ... (4 actions, 3 running)
+[5,103 / 5,120] 146 / 160 tests; Testing //tools/agents:premerge_test; 2s linux-sandbox ... (4 actions, 3 running)
+[5,106 / 5,120] 149 / 160 tests; Testing //tools/agents:premerge_test; 4s linux-sandbox ... (4 actions, 2 running)
+[5,108 / 5,120] 151 / 160 tests; Testing //tools/agents:premerge_test; 6s linux-sandbox ... (4 actions, 2 running)
+[5,108 / 5,120] 151 / 160 tests; Testing //tools/agents:premerge_test; 16s linux-sandbox ... (4 actions, 2 running)
+[5,110 / 5,120] 152 / 160 tests; Testing //tools/agents:premerge_test; 18s linux-sandbox ... (4 actions, 2 running)
+[5,110 / 5,120] 152 / 160 tests; Testing //tools/agents:premerge_test; 22s linux-sandbox ... (4 actions, 3 running)
+[5,111 / 5,120] 153 / 160 tests; Testing //tools/agents:premerge_test; 24s linux-sandbox ... (4 actions, 2 running)
+[5,111 / 5,120] 153 / 160 tests; Testing //tools/agents:premerge_test; 33s linux-sandbox ... (4 actions, 3 running)
+[5,114 / 5,120] 155 / 160 tests; Testing //tools/agents:premerge_test; 35s linux-sandbox ... (4 actions, 2 running)
+[5,114 / 5,120] 155 / 160 tests; Testing //tools/agents:premerge_test; 39s linux-sandbox ... (4 actions, 3 running)
+[5,117 / 5,120] 158 / 160 tests; Testing //tools/agents:bazel_gate_test (shard 3 of 4); 7s linux-sandbox ... (3 actions, 2 running)
+[5,117 / 5,120] 158 / 160 tests; Testing //tools/agents:bazel_gate_test (shard 3 of 4); 10s linux-sandbox ... (3 actions running)
+[5,118 / 5,120] 158 / 160 tests; Testing //tools/agents:bazel_gate_test (shard 4 of 4); 6s linux-sandbox ... (2 actions running)
+[5,118 / 5,120] 158 / 160 tests; Testing //tools/agents:bazel_gate_test (shard 4 of 4); 10s disk-cache, linux-sandbox ... (2 actions running)
+[5,119 / 5,120] 159 / 160 tests; Testing //tools/agents:lane_acceptance_main_test; 8s local
+[5,119 / 5,120] 159 / 160 tests; Testing //tools/agents:lane_acceptance_main_test; 11s disk-cache, local
+INFO: Found 280 targets and 160 test targets...
+INFO: Elapsed time: 633.397s, Critical Path: 288.07s
+INFO: 166 processes: 4945 action cache hit, 57 disk cache hit, 1 internal, 195 linux-sandbox, 64 local.
+INFO: Build completed successfully, 166 total actions
+//tools:approved_macros_test                                             PASSED in 0.4s
+//tools:atime_results_main_test                                          PASSED in 1.4s
+//tools:atime_survey_test                                                PASSED in 2.9s
+//tools:backing_syscalls_users_test                                      PASSED in 0.2s
+//tools:banned_symbols_self_check_test                                   PASSED in 0.6s
+//tools:banned_symbols_test                                              PASSED in 9.3s
+//tools:ci_diff_coverage_test                                            PASSED in 0.3s
+//tools:ci_disk_cache_test                                               PASSED in 0.3s
+//tools:ci_profile_test                                                  PASSED in 0.2s
+//tools:clang_tidy_inventory_test                                        PASSED in 0.3s
+//tools:collect_logs_test                                                PASSED in 0.1s
+//tools:commit_subjects_test                                             PASSED in 0.8s
+//tools:coverage_diff_test                                               PASSED in 0.3s
+//tools:coverage_gate_self_check_test                                    PASSED in 0.9s
+//tools:downloader_config_test                                           PASSED in 0.2s
+//tools:fd_raw_users_test                                                PASSED in 0.3s
+//tools:flock_users_test                                                 PASSED in 0.2s
+//tools:format_test                                                      PASSED in 6.6s
+//tools:gate_trace_validate_progress_test                                PASSED in 0.3s
+//tools:gate_trace_validate_test                                         PASSED in 1.7s
+//tools:gated_files_test                                                 PASSED in 2.3s
+//tools:githooks_test                                                    PASSED in 0.7s
+//tools:gitignore_test                                                   PASSED in 0.4s
+//tools:google_stubs_current_test                                        PASSED in 0.2s
+//tools:google_stubs_test                                                PASSED in 0.4s
+//tools:gpl_link_self_check_test                                         PASSED in 0.3s
+//tools:gpl_link_test                                                    PASSED in 0.3s
+//tools:nfs_stock_trace_no_client_test                                   PASSED in 1.4s
+//tools:nfs_stock_trace_test                                             PASSED in 2.3s
+//tools:noisy_report_test                                                PASSED in 0.3s
+//tools:pinned_guides_test                                               PASSED in 0.2s
+//tools:pmu_report_test                                                  PASSED in 0.7s
+//tools:process_runner_test                                              PASSED in 2.0s
+//tools:raw_syscalls_finder_test                                         PASSED in 0.4s
+//tools:raw_syscalls_test                                                PASSED in 2.8s
+//tools:repo_shape_self_check_test                                       PASSED in 27.9s
+//tools:repo_shape_test                                                  PASSED in 32.3s
+//tools:repro_compare_self_check_test                                    PASSED in 0.2s
+//tools:rules_gen_test                                                   PASSED in 0.6s
+//tools:shard_test                                                       PASSED in 0.3s
+//tools:shipped_deps_self_check_test                                     PASSED in 0.2s
+//tools:shipped_deps_test                                                PASSED in 0.3s
+//tools:stress_phase_test                                                PASSED in 1.4s
+//tools:style_check_test                                                 PASSED in 0.5s
+//tools:style_checks_self_check_test                                     PASSED in 0.4s
+//tools:style_checks_test                                                PASSED in 8.4s
+//tools:style_fix_test                                                   PASSED in 0.2s
+//tools:style_matchers_test                                              PASSED in 0.3s
+//tools:test_first_buildozer_test                                        PASSED in 4.2s
+//tools:test_first_cli_test                                              PASSED in 3.5s
+//tools:test_first_main_test                                             PASSED in 1.6s
+//tools:test_first_test                                                  PASSED in 7.4s
+//tools:test_graph_test                                                  PASSED in 1.7s
+//tools:test_scope_test                                                  PASSED in 0.6s
+//tools:test_sh_test                                                     PASSED in 0.1s
+//tools:toolchain_hermetic_self_check_test                               PASSED in 0.3s
+//tools:toolchain_hermetic_test                                          PASSED in 0.1s
+//tools:toolchain_self_check_test                                        PASSED in 0.0s
+//tools:toolchain_test                                                   PASSED in 0.0s
+//tools:totw_citations_test                                              PASSED in 1.1s
+//tools:trim_disk_cache_test                                             PASSED in 0.2s
+//tools:weakens_main_test                                                PASSED in 1.6s
+//tools:weakens_test                                                     PASSED in 1.8s
+//tools/agents:admission_adversary_test                                  PASSED in 0.5s
+//tools/agents:admission_chain_test                                      PASSED in 0.3s
+//tools/agents:admission_reservations_test                               PASSED in 3.7s
+//tools/agents:admission_test                                            PASSED in 4.8s
+//tools/agents:agent_guard_test                                          PASSED in 0.9s
+//tools/agents:api_audit_test                                            PASSED in 7.9s
+//tools/agents:api_credit_adversary_test                                 PASSED in 0.6s
+//tools/agents:api_credit_model_test                                     PASSED in 287.6s
+//tools/agents:api_credit_test                                           PASSED in 1.6s
+//tools/agents:api_prices_test                                           PASSED in 0.4s
+//tools/agents:api_proxy_test                                            PASSED in 6.6s
+//tools/agents:api_route_test                                            PASSED in 5.3s
+//tools/agents:atomic_file_test                                          PASSED in 3.4s
+//tools/agents:bash_guard_adversary_test                                 PASSED in 1.5s
+//tools/agents:bash_guard_test                                           PASSED in 1.2s
+//tools/agents:citation_screen_test                                      PASSED in 0.6s
+//tools/agents:claude_usage_test                                         PASSED in 0.9s
+//tools/agents:cloudflare_meter_test                                     PASSED in 0.4s
+//tools/agents:codex_meter_test                                          PASSED in 0.8s
+//tools/agents:cold_boot_test                                            PASSED in 4.2s
+//tools/agents:console_balance_test                                      PASSED in 1.5s
+//tools/agents:cost_model_test                                           PASSED in 1.3s
+//tools/agents:cost_reserve_test                                         PASSED in 0.9s
+//tools/agents:cron_install_test                                         PASSED in 2.5s
+//tools/agents:dashboard_docs_test                                       PASSED in 0.9s
+//tools/agents:dashboard_lanes_test                                      PASSED in 8.6s
+//tools/agents:dashboard_test                                            PASSED in 5.4s
+//tools/agents:deferred_launch_test                                      PASSED in 2.2s
+//tools/agents:direct_invocation_test                                    PASSED in 7.0s
+//tools/agents:followups_test                                            PASSED in 8.0s
+//tools/agents:foreman_children_test                                     PASSED in 0.1s
+//tools/agents:foreman_claim_test                                        PASSED in 0.1s
+//tools/agents:foreman_finish_test                                       PASSED in 3.9s
+//tools/agents:foreman_history_test                                      PASSED in 4.6s
+//tools/agents:foreman_journal_test                                      PASSED in 0.1s
+//tools/agents:foreman_launch_test                                       PASSED in 2.6s
+//tools/agents:foreman_opencode_test                                     PASSED in 2.8s
+//tools/agents:foreman_outbox_test                                       PASSED in 0.9s
+//tools/agents:foreman_owner_backend_test                                PASSED in 0.5s
+//tools/agents:foreman_owner_run_test                                    PASSED in 3.1s
+//tools/agents:foreman_owner_test                                        PASSED in 0.3s
+//tools/agents:foreman_preflight_test                                    PASSED in 0.6s
+//tools/agents:foreman_prompt_test                                       PASSED in 2.9s
+//tools/agents:foreman_session_test                                      PASSED in 41.4s
+//tools/agents:foreman_test                                              PASSED in 283.7s
+//tools/agents:foreman_wait_test                                         PASSED in 0.2s
+//tools/agents:gate_adversary_test                                       PASSED in 2.2s
+//tools/agents:gate_queue_test                                           PASSED in 0.3s
+//tools/agents:gemini_watchdog_test                                      PASSED in 0.3s
+//tools/agents:harness_report_test                                       PASSED in 2.7s
+//tools/agents:hermetic_home_test                                        PASSED in 0.4s
+//tools/agents:install_lane_sandbox_test                                 PASSED in 0.8s
+//tools/agents:land_test                                                 PASSED in 67.0s
+//tools/agents:lane_acceptance_main_test                                 PASSED in 11.6s
+//tools/agents:lane_acceptance_runner_test                               PASSED in 1.7s
+//tools/agents:lane_acceptance_test                                      PASSED in 4.6s
+//tools/agents:lane_sandbox_argv_test                                    PASSED in 2.2s
+//tools/agents:lane_sandbox_guest_test                                   PASSED in 11.8s
+//tools/agents:lane_sandbox_launcher_test                                PASSED in 2.1s
+//tools/agents:live_briefs_test                                          PASSED in 1.1s
+//tools/agents:liveness_scan_test                                        PASSED in 0.8s
+//tools/agents:liveness_stall_test                                       PASSED in 5.6s
+//tools/agents:merge_lane_data_test                                      PASSED in 0.4s
+//tools/agents:merge_lane_test                                           PASSED in 31.8s
+//tools/agents:merge_lane_unbounded_test                                 PASSED in 4.1s
+//tools/agents:minimax_meter_test                                        PASSED in 0.3s
+//tools/agents:model_chain_test                                          PASSED in 1.7s
+//tools/agents:ollama_meter_test                                         PASSED in 0.3s
+//tools/agents:opencode_go_test                                          PASSED in 1.2s
+//tools/agents:pick_cost_test                                            PASSED in 0.3s
+//tools/agents:pool_draws_test                                           PASSED in 0.8s
+//tools/agents:pool_price_test                                           PASSED in 0.9s
+//tools/agents:premerge_set_test                                         PASSED in 2.7s
+//tools/agents:premerge_test                                             PASSED in 39.5s
+//tools/agents:priority_class_test                                       PASSED in 0.3s
+//tools/agents:python_script_test                                        PASSED in 0.8s
+//tools/agents:quota_reading_test                                        PASSED in 0.4s
+//tools/agents:quota_share_test                                          PASSED in 1.1s
+//tools/agents:research_check_test                                       PASSED in 0.4s
+//tools/agents:review_findings_test                                      PASSED in 0.7s
+//tools/agents:review_verdict_test                                       PASSED in 67.1s
+//tools/agents:screen_driver_test                                        PASSED in 12.3s
+//tools/agents:setup_lane_test                                           PASSED in 1.5s
+//tools/agents:site_edit_test                                            PASSED in 0.4s
+//tools/agents:slice_score_test                                          PASSED in 0.5s
+//tools/agents:spool_client_test                                         PASSED in 2.0s
+//tools/agents:spool_git_test                                            PASSED in 21.9s
+//tools/agents:spool_protocol_test                                       PASSED in 3.8s
+//tools/agents:spool_request_test                                        PASSED in 2.1s
+//tools/agents:spool_runner_main_test                                    PASSED in 3.4s
+//tools/agents:spool_runner_test                                         PASSED in 3.7s
+//tools/agents:stale_branches_test                                       PASSED in 1.1s
+//tools/agents:sweeps_test                                               PASSED in 10.1s
+//tools/agents:tell_test                                                 PASSED in 1.3s
+//tools/agents:test_sh_listing_test                                      PASSED in 11.1s
+//tools/agents:wake_orchestrator_test                                    PASSED in 0.9s
+//tools/agents:bazel_gate_test                                           PASSED in 12.1s
+  Stats over 4 runs: max = 12.1s, min = 10.1s, avg = 10.8s, dev = 0.8s
+
+Executed 160 out of 160 tests: 160 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
