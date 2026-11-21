@@ -32,8 +32,9 @@ reference; a change to the flag changes this list with it):
 - admission is asked at the first priority, as a deciding job. While
   `pace_week_pools` is on, the week-pool pace line exempts it as
   [week-pool pacing](/docs/rules/process/pace-week-pools-until-planning.md)
-  says (`admission.week_pace_exempt`); the API credit's pace line exempts it
-  only for a coordinator of class 1 or of none (`admission.pace_exempt`);
+  says (`admission.week_pace_exempt`). The API credit's pace line, which
+  `pace_week_pools` does not switch, exempts it only for a coordinator of
+  class 1 or of none (`admission.pace_exempt`);
 - a provider's non-deciding mark does not block it
   (`model_chain.Availability.blocking`);
 - the OpenCode Go reserve does not refuse it; a closed pool still does
