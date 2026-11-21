@@ -474,6 +474,10 @@ def drain_queue(env, owner, stdout, flock):
         with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
             state.restart()  # Restart: abandon current evidence, not admission.
         log = os.path.join(owner, STEP_LOG % PRESUBMIT)
+        # Each Reject split strictly reduces the next prefix (asserted by
+        # QueueState.apply); at most the batch size such retests can occur.
+        # Land/ejection consume admissions. Invalidate handles external moves,
+        # not infrastructure retries: formal/merge_queue.tla:Invalidate.
         while True:
             base = queue_base(owner, log)
             with queue_transaction(env, QUEUE_BATCH_SIZE) as state:

@@ -108,6 +108,10 @@ class QueueState:
             action = "landed"
         elif count > 1:
             self.limit = (count + 1) // 2
+            # Reject removes at least one member from the next tested prefix.
+            # Split retests are therefore bounded by the original batch size,
+            # not an infrastructure retry loop (formal/merge_queue.tla:Reject).
+            assert self.limit < count
             action = "split"
         else:
             self.ejected.append(dict(self.waiting.pop(0), target=target))
