@@ -1865,6 +1865,106 @@ class PremergeTest(lane_fixture.LaneFixture):
         self.assertEqual(git(self.main, "rev-parse", "HEAD"), tip)
 
 
+class BatchGateTest(lane_fixture.LaneFixture):
+    """Real member reviews and combined-tree evidence, no mocked gates."""
+
+    def setUp(self):
+        super().setUp()
+        self.base = git(self.main, "rev-parse", "HEAD")
+        self.other = os.path.join(self.env.lanes_root, "lane-4")
+        git(self.home, "clone", "--quiet", self.main, self.other)
+        self.workspace = os.path.join(self.home, "batch")
+        git(self.home, "clone", "--quiet", self.main, self.workspace)
+        members = []
+        for repo, lane, branch, name in ((self.lane, "3", "step-1", "first"),
+                                          (self.other, "4", "step-2", "second")):
+            git(repo, "checkout", "--quiet", "-b", branch)
+            tip = commit(repo, "1.2: independent change", name=name)
+            for role in ("dcfs-reviewer", "dcfs-style-reviewer"):
+                out, err = io.StringIO(), io.StringIO()
+                code = review_verdict.main(
+                    ["record", "--repo", repo, "--commit", tip, "--model",
+                     "claude-opus-5-5", "--role", role, "--verdict", "MERGE",
+                     "--round", "1"],
+                    environ={"DCFS_DASHBOARD_DIR": self.dashboard},
+                    stdout=out, stderr=err)
+                self.assertEqual(code, 0, err.getvalue())
+            members.append({"lane": lane, "branch": branch, "tip": tip})
+        git(self.workspace, "checkout", "--quiet", "-b", "batch")
+        parent = self.base
+        for member, repo in zip(members, (self.lane, self.other)):
+            git(self.workspace, "fetch", "--quiet", repo, member["branch"])
+            git(self.workspace, "cherry-pick", "--quiet", member["tip"])
+            integrated = git(self.workspace, "rev-parse", "HEAD")
+            member.update(parent=parent, integrated=integrated)
+            if git(self.workspace, "rev-parse", integrated + "^{tree}") != git(
+                    self.workspace, "rev-parse", member["tip"] + "^{tree}"):
+                for entry in review_verdict.rebased_entries(
+                        self.workspace, self.dashboard, integrated,
+                        member["tip"], parent, premerge.utc_now()):
+                    review_verdict.write_entry(self.dashboard, entry)
+            parent = integrated
+        self.batch = {"base": self.base, "members": members}
+        self.tip = parent
+        self.tree = git(self.workspace, "rev-parse", "HEAD^{tree}")
+        premerge.write_record(self.dashboard, {
+            "tree": self.tree, "result": "pass", "marker": True,
+            "listed": 1, "executed": 1,
+            "tests": {"small": {"executed": 1, "cached": 0}}})
+
+    def merge(self, graph=None):
+        return merge_lane.merge_lane(self.env, "3", "batch", graph=graph,
+                                     batch=self.batch,
+                                     batch_repo=self.workspace)
+
+    def test_both_reviewed_ranges_land_as_one_exact_fast_forward(self):
+        self.assertEqual(merge_lane.check_lane(
+            self.env, "3", "batch", batch=self.batch,
+            batch_repo=self.workspace), [])
+        self.merge()
+        self.assertEqual(git(self.main, "rev-parse", "HEAD"), self.tip)
+        for repo, member in zip((self.lane, self.other), self.batch["members"]):
+            self.assertEqual(git(repo, "rev-parse", "HEAD"), member["tip"])
+
+    def test_missing_second_member_review_refuses_without_moving_main(self):
+        tree = git(self.other, "rev-parse", "HEAD^{tree}")
+        shutil.rmtree(review_verdict.record_dir(self.dashboard, tree))
+        with self.assertRaisesRegex(merge_lane.Refusal, "no review verdict"):
+            self.merge()
+        self.assertEqual(git(self.main, "rev-parse", "HEAD"), self.base)
+
+    def test_red_target_reached_only_by_second_member_still_blocks(self):
+        merge_lane.mark_red(self.env, "//pkg:broken", "author", "F9")
+        graph = merge_lane.TestGraph({"//:second": {"//pkg:broken"}},
+                                     {"//pkg:broken"})
+        with self.assertRaisesRegex(merge_lane.Refusal, "//pkg:broken"):
+            self.merge(graph)
+        self.assertEqual(git(self.main, "rev-parse", "HEAD"), self.base)
+
+    def test_pass_for_an_intermediate_tree_is_not_combined_evidence(self):
+        os.unlink(premerge.record_path(self.dashboard, self.tree))
+        with self.assertRaisesRegex(merge_lane.Refusal, "pre-merge record"):
+            self.merge()
+        self.assertEqual(git(self.main, "rev-parse", "HEAD"), self.base)
+
+    def test_unreviewed_extra_commit_cannot_hide_in_a_member_range(self):
+        tip = commit(self.workspace, "1.3: hidden change", name="hidden")
+        self.batch["members"][-1]["integrated"] = tip
+        with self.assertRaisesRegex(merge_lane.Refusal, "patch-id"):
+            self.merge()
+        self.assertEqual(git(self.main, "rev-parse", "HEAD"), self.base)
+
+    def test_changed_base_or_dirty_member_refuses_before_main_moves(self):
+        self.batch["base"] = "wrong-base"
+        with self.assertRaisesRegex(merge_lane.Refusal, "tested base"):
+            self.merge()
+        self.batch["base"] = self.base
+        write(os.path.join(self.other, "second"), "uncommitted edit\n")
+        with self.assertRaisesRegex(merge_lane.Refusal, "not clean"):
+            self.merge()
+        self.assertEqual(git(self.main, "rev-parse", "HEAD"), self.base)
+
+
 class ReviewGateTest(lane_fixture.LaneFixture):
     """A merge needs a passing review verdict for the tree it lands
     (review_verdict.judge), however merge_lane is run: land checks it too,
