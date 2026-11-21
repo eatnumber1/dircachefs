@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Pure state transitions of formal/merge_queue.tla; land owns the I/O.
+"""Pure transitions of formal/merge_queue.tla (F1080); land owns the I/O.
 
 The reviewed tip is part of a member's identity. The model fixes branches
 at Enqueue; changing a real branch therefore requires a fresh admission.
@@ -35,6 +35,8 @@ class QueueState:
 
     def start_test(self, base):
         """StartTest: only the head prefix, capped by the split limit."""
+        if not isinstance(base, str) or not base:
+            raise ValueError("base must be a nonempty string")
         if self.current is not None:
             raise ValueError("test already in flight")
         if not self.waiting:
@@ -53,7 +55,9 @@ class QueueState:
         if not changed and not stale:
             return False
         self.waiting = [entry for entry in self.waiting if entry not in changed]
-        self.current = None
+        if stale or (self.current is not None and any(
+                entry in changed for entry in self.current["members"])):
+            self.current = None
         return True
 
     def restart(self):
@@ -73,7 +77,8 @@ class QueueState:
         if self.invalidate(base):
             return "invalidated"
         count = len(self.current["members"])
-        if not passed and count == 1 and not target:
+        if (not passed and count == 1
+                and (not isinstance(target, str) or not target)):
             raise ValueError("a singleton failure needs the failing target")
         if passed:
             self.waiting = self.waiting[count:]
@@ -120,8 +125,11 @@ class QueueState:
                     or set(current) != {"base", "members"}
                     or not isinstance(current["base"], str)
                     or not current["base"]
+                    or not isinstance(current["members"], list)
                     or not current["members"]
-                    or current["members"] != state.waiting[:limit]):
+                    or len(current["members"]) > limit
+                    or current["members"] != state.waiting[
+                        :len(current["members"])]):
                 raise ValueError("invalid merge queue current test")
             state.current = copy.deepcopy(current)
         ejected = record.get("ejected")
