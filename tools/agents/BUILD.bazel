@@ -1499,9 +1499,8 @@ py_test(
     ],
 )
 
-# Lands a lane's step branch: the four steps of the land spec, once each, in
-# order (ancestor, presubmit, merge_lane --check, merge_lane), stopping at
-# the first failure. See README.md in this directory.
+# Reviewed FIFO queue: admission in the author lane, one exact-tree presubmit
+# per batch, then member checks and ff under the land lock. See README.md.
 py_library(
     name = "land_lib",
     srcs = [
