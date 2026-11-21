@@ -324,9 +324,10 @@ class PaceTest(unittest.TestCase):
                 self.assertTrue(decision.admitted, decision.reason)
 
     def test_a_deciding_turn_keeps_the_class_gate(self):
-        # Main, 2026-11-20: the stopgap exempts a review on a change's path
-        # to landing, not a coordinator's turn; --deciding on a turn comes
-        # from wake commands and message text, which grant no exemption.
+        # Main 898: "877/878 exempt a review on a change's path to landing,
+        # not coordinator turns, and free text must never grant an
+        # exemption." A turn's --deciding comes from wake commands and
+        # message text.
         for kind in ("turn/cold", "turn/warm"):
             with self.subTest(kind=kind):
                 self.assertFalse(self.admit(

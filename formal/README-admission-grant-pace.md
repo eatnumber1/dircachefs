@@ -12,8 +12,9 @@ The line runs from the first reading at the meter's current level to the
 pool's target at the expiry. Until the meter moves, the unspent share of
 the time since that reading accrues; when it moves, the line starts again
 from the new reading. A deciding turn is not paced, as
-`admission.credit_pace_refusal` does not pace a deciding review of class
-1 (see Gaps), so the meter can stand above a line drawn from the window's start.
+`admission.credit_pace_refusal` does not pace a deciding review of
+class 1 (see Gaps), so the meter can stand above a line drawn from the
+window's start.
 
 ## Source map
 

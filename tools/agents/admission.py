@@ -545,13 +545,13 @@ def pace_exempt(pool, job):
 def week_pace_exempt(pool, job):
     """Whether the week pools' pace line (pace_refusal) leaves `job` alone:
     as pace_exempt, or a deciding review of any class that is not a turn,
-    which is on a change's path to landing. A stopgap (Main, 2026-11-20),
+    which is on a change's path to landing. A stopgap (Main 877),
     deleted with pacing by F985; until F948's naming of work items lands,
-    the deciding flag alone names that path. A turn (job_kind turn/*)
-    keeps pace_exempt's class gate: its --deciding comes from wake
-    commands and message text, which grant no exemption (Main,
-    2026-11-20). Outage work never reaches a pace line: admit returns
-    before it (F998). The API credit keeps pace_exempt."""
+    the deciding flag alone names that path (Main 878). A turn (job_kind
+    turn/*) keeps pace_exempt's class gate: its --deciding comes from wake
+    commands and message text, which grant no exemption (Main 898).
+    Outage work never reaches a pace line: admit returns before it
+    (F998). The API credit keeps pace_exempt."""
     return pace_exempt(pool, job) or bool(
         job.get("deciding")
         and not str(job.get("job_kind", "job")).startswith(
@@ -1593,7 +1593,8 @@ def _check_flags(check):
                         "estimate")
     check.add_argument("--job-kind", default=None,
                        help="work kind for cost samples; defaults to job or "
-                       "turn/cold or turn/warm, not a coordinator identity")
+                       "%scold or %swarm, not a coordinator identity"
+                       % (TURN_KIND_PREFIX, TURN_KIND_PREFIX))
     check.add_argument("--cost-measurements", default=None,
                        help="cited whole-job samples; "
                        "no implicit external read")

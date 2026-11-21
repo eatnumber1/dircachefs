@@ -2834,8 +2834,12 @@ first.
     ([non-perishable credits](/docs/rules/process/non-perishable-credits.md)),
     the last `ramp_hours` before a reset (the Thursday ramp of
     [Claude quota](/docs/rules/process/pace-claude-quota.md)), and a deciding
-    review of any class, which is on a change's path to landing. That last is a
-    stopgap, deleted with pacing by F985 (Main 877, 2026-11-20:
+    review of any class, which is on a change's path to landing. That last is
+    russ's choice (2026-11-20, relayed by Main: "Yes, apply now", to Main's
+    question whether "the other-family second review gets the same pacing
+    treatment as the deciding reviews, i.e. it may pass the pace line too";
+    and "I agree" to the scheduling principles, F1190). It is a stopgap,
+    deleted with pacing by F985 (Main 877, 2026-11-20:
     "admission.pace_refusal's exemption changes from 'a deciding review of
     class 1 or of no class' to 'an open outage row covers the item, or it is on
     a change's path to landing', test first, ... It is temporary and deleted
