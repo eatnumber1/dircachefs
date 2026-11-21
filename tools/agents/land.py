@@ -86,9 +86,8 @@ TAIL_LINES = 20
 # The advice a refusal names when the branch is not on main: the regate
 # rebases it by itself, so this is for a regate that failed.
 REBASE_ADVICE = "rebase onto origin/main in the lane and run land again"
-# What step 4 or 5 finds when main moved while the branch was gated: the
-# regate's trigger (a refusal only if the regate itself fails).
-MAIN_MOVED = "main moved while the branch was gated: regate once"
+# A move under a current batch discards its result, not its reviewed sources.
+MAIN_MOVED = "main moved during the batch: invalidate its result"
 # The lock that lands take, one at a time, in the directory of the lanes.
 LAND_LOCK = ".land.lock"
 # Like merge_lane.RED_RECORD, shared state belongs to the host dashboard,
@@ -295,9 +294,46 @@ def return_failed_member(env, member, target, log, stdout):
         destination.write(text)
     why = "%s failed %s; log %s" % (member["branch"], target, author_log)
     queue_outcome(env, member, {"ok": False, "why": why, "log": author_log})
-    dashboard_lanes.lane_state(env, ["lane-" + member["lane"], "needs-fix", why])
+    dashboard_lanes.lane_state(env, ["lane-" + member["lane"],
+                                    "needs-fix", why])
     stdout.write("land: returned to author: " + why + "\n")
     stdout.flush()
+
+
+def validate_landing_journal(pending):
+    """Corrupt recovery state is no answer, never a reason to discard it."""
+    if (not isinstance(pending, dict) or set(pending) != {"tip", "run"}
+            or not isinstance(pending["tip"], str)
+            or not review_verdict.OBJECT_ID.fullmatch(pending["tip"])
+            or not isinstance(pending["run"], dict)):
+        raise ValueError("invalid landing journal")
+    run = pending["run"]
+    shape = merge_queue.QueueState(QUEUE_BATCH_SIZE).record()
+    shape.update(waiting=run.get("members"), current=run)
+    try:
+        merge_queue.QueueState.from_record(shape)
+    except ValueError as error:
+        raise ValueError("invalid landing journal: %s" % error) from error
+    if (not review_verdict.OBJECT_ID.fullmatch(run["base"])
+            or not all(review_verdict.OBJECT_ID.fullmatch(m["tip"])
+                       for m in run["members"])):
+        raise ValueError("invalid landing journal commit ids")
+
+
+def acknowledge_landed(state, run):
+    """Complete Apply bookkeeping only after the exact tree already landed.
+
+    Admission may invalidate a source after ff but before this transaction.
+    That cannot undo the ff or justify applying its patches a second time.
+    Remove only the frozen identities, retaining newly reviewed admissions.
+    """
+    if state.current == run:
+        state.apply(run, run["base"], True)
+    elif state.current is None:
+        state.waiting = [m for m in state.waiting if m not in run["members"]]
+        state.limit = state.batch_size
+    else:
+        raise ValueError("another current batch conflicts with landing journal")
 
 
 def drain_queue(env, owner, stdout, flock):
@@ -317,16 +353,18 @@ def drain_queue(env, owner, stdout, flock):
         except FileNotFoundError:
             pending = None
         if pending is not None:
+            validate_landing_journal(pending)
             base = queue_base(owner, os.path.join(owner, STEP_LOG % PRESUBMIT))
-            if run_git(owner, os.path.join(owner, STEP_LOG % PRESUBMIT), "a",
-                       "merge-base", "--is-ancestor", pending["tip"],
-                       base).returncode == 0:
+            # A different lane may restart before ff; it need not have the
+            # abandoned scratch object. Enumerate main's fetched history so
+            # unknown-object errors are not mistaken for negative ancestry.
+            landed_history = git_out(3, PRESUBMIT, owner, os.path.join(
+                owner, STEP_LOG % PRESUBMIT), "rev-list", base).splitlines()
+            if pending["tip"] in landed_history:
                 # A crash after ff but before queue removal: acknowledge the
                 # already-landed exact tree, never merge or remove it twice.
                 with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
-                    if state.current == pending["run"]:
-                        state.apply(pending["run"],
-                                    pending["run"]["base"], True)
+                    acknowledge_landed(state, pending["run"])
                     for member in pending["run"]["members"]:
                         queue_outcome(env, member, {"ok": True})
             os.unlink(journal)
@@ -396,7 +434,7 @@ def drain_queue(env, owner, stdout, flock):
                              target_log, run["members"][0]["lane"], branch,
                              check, manifest)
                     with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
-                        state.apply(run, base, True)  # Apply/Land, no rebase.
+                        acknowledge_landed(state, run)  # Apply/Land, no rebase.
                         for member in run["members"]:
                             queue_outcome(env, member, {"ok": True})
                     os.unlink(journal)
@@ -416,8 +454,7 @@ class StepFailed(Exception):
 
 
 class MainMoved(StepFailed):
-    """Step 1, 4 or 5 found origin/main past the branch's base: the one
-    failure the regate answers (once at step 1, once under the lock)."""
+    """Pre-admission staleness, or a moved gate requiring source hand-over."""
 
 
 def gate_dir(lane_dir):
