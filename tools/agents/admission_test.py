@@ -85,12 +85,13 @@ def weekly(name="Claude week", **extra):
     return pool
 
 
-FITS = "fits"
-WAITS = "waits holding its pools"
-WAITS_HOLDING_NONE = "waits holding none"
-NO_ANSWER = "no answer"
-# decide's view of WAITS and NO_ANSWER alike: x's pools held, y waits.
-HELD = "x's pools held"
+CASE_FITS = "fits"
+CASE_WAITS = "waits holding its pools"
+CASE_WAITS_HOLDING_NONE = "waits holding none"
+CASE_NO_ANSWER = "no answer"
+# decide's view of CASE_WAITS and CASE_NO_ANSWER alike: x's pools held,
+# y waits.
+CASE_HELD = "x's pools held"
 
 
 class JudgementCase(typing.NamedTuple):
@@ -886,56 +887,63 @@ class WaitingSetTest(unittest.TestCase):
         draws, so x's inputs on bad leave y's judgement as it is.
         """
         fresh = reading("bad", 0, 10)
-        session = ('kind = "session"\nwindow_seconds = 0\nconcurrency = %s\n')
+        session = 'kind = "session"\nwindow_seconds = 0\nconcurrency = %s\n'
         mark = json.dumps({"marks": {"xtest/m": {
             "until": RESETS, "reason": "fixture"}}})
         api_mark = mark.replace("xtest/m", "api/model")
         stale = (reading("bad", 30, 10),)
         cases = {
-            "healthy": JudgementCase(FITS),
-            "busy": JudgementCase(WAITS, bad=session % 1, running=True),
-            "meter missing": JudgementCase(NO_ANSWER, rows=()),
-            "meter stale": JudgementCase(NO_ANSWER, rows=stale),
-            "meter resetless": JudgementCase(NO_ANSWER, rows=(
+            "healthy": JudgementCase(CASE_FITS),
+            "busy": JudgementCase(CASE_WAITS, bad=session % 1, running=True),
+            "meter missing": JudgementCase(CASE_NO_ANSWER, rows=()),
+            "meter stale": JudgementCase(CASE_NO_ANSWER, rows=stale),
+            "meter resetless": JudgementCase(CASE_NO_ANSWER, rows=(
                 {"pool": "bad", "when": fresh["when"], "used_pct": 10},)),
             # A reset within a window begins a new one (new_window_readings);
             # one a whole window ago or more has expired.
-            "meter reset this window": JudgementCase(FITS, rows=(reading(
+            "meter reset this window": JudgementCase(CASE_FITS, rows=(reading(
                 "bad", 1, 10, resets=fresh["when"]),)),
-            "meter expired": JudgementCase(NO_ANSWER, rows=(reading(
+            "meter expired": JudgementCase(CASE_NO_ANSWER, rows=(reading(
                 "bad", 1, 10, resets="2026-10-28T12:00:00Z"),)),
-            "when unreadable": JudgementCase(NO_ANSWER, rows=(
+            "when unreadable": JudgementCase(CASE_NO_ANSWER, rows=(
                 dict(fresh, when="yesterday"),)),
-            "when missing": JudgementCase(NO_ANSWER, rows=(
+            "when missing": JudgementCase(CASE_NO_ANSWER, rows=(
                 {"pool": "bad", "used_pct": 10, "resets": RESETS},)),
-            "when a number": JudgementCase(NO_ANSWER, rows=(
+            "when a number": JudgementCase(CASE_NO_ANSWER, rows=(
                 dict(fresh, when=1),)),
-            "concurrency 0": JudgementCase(WAITS_HOLDING_NONE,
-                                           bad=session % 0),
-            "concurrency inf": JudgementCase(FITS, bad=session % "inf"),
-            "bound -1": JudgementCase(NO_ANSWER, bound=-1),
-            "marked": JudgementCase(WAITS_HOLDING_NONE, marks=mark),
+            "used_pct missing": JudgementCase(CASE_NO_ANSWER, rows=(
+                {"pool": "bad", "when": fresh["when"], "resets": RESETS},)),
+            "used_pct a string": JudgementCase(CASE_NO_ANSWER, rows=(
+                dict(fresh, used_pct="10"),)),
+            "resets unreadable": JudgementCase(CASE_NO_ANSWER, rows=(
+                dict(fresh, resets="soon"),)),
+            "concurrency 0": JudgementCase(
+                CASE_WAITS_HOLDING_NONE, bad=session % 0),
+            "concurrency inf": JudgementCase(CASE_FITS, bad=session % "inf"),
+            "bound -1": JudgementCase(CASE_NO_ANSWER, bound=-1),
+            "marked": JudgementCase(CASE_WAITS_HOLDING_NONE, marks=mark),
             "marked, meter stale": JudgementCase(
-                NO_ANSWER, marks=mark, rows=stale),
-            "marked, bound -1": JudgementCase(NO_ANSWER, marks=mark,
-                                              bound=-1),
+                CASE_NO_ANSWER, marks=mark, rows=stale),
+            "marked, bound -1": JudgementCase(
+                CASE_NO_ANSWER, marks=mark, bound=-1),
             "marked, concurrency 1.5": JudgementCase(
-                NO_ANSWER, marks=mark, bad=session % 1.5),
-            "marks unreadable": JudgementCase(NO_ANSWER, marks="not json"),
+                CASE_NO_ANSWER, marks=mark, bad=session % 1.5),
+            "marks unreadable": JudgementCase(
+                CASE_NO_ANSWER, marks="not json"),
             "api ledger refusing": JudgementCase(
-                NO_ANSWER, model="api/model", api="refusing"),
+                CASE_NO_ANSWER, model="api/model", api="refusing"),
             "marked, api ledger refusing": JudgementCase(
-                NO_ANSWER, model="api/model", api="refusing",
+                CASE_NO_ANSWER, model="api/model", api="refusing",
                 marks=api_mark),
             "api model of no pool": JudgementCase(
-                NO_ANSWER, model="api/model", api="unpaced"),
+                CASE_NO_ANSWER, model="api/model", api="unpaced"),
             "marked, api model of no pool": JudgementCase(
-                NO_ANSWER, model="api/model", api="unpaced",
+                CASE_NO_ANSWER, model="api/model", api="unpaced",
                 marks=api_mark),
         }
         for limit in ('"two"', "nan", "-1", "true", "0.5", "1.5"):
             cases["concurrency " + limit] = JudgementCase(
-                NO_ANSWER, bad=session % limit)
+                CASE_NO_ANSWER, bad=session % limit)
         return cases
 
     def judgement_fixture(self, case):
@@ -997,22 +1005,22 @@ class WaitingSetTest(unittest.TestCase):
         if status == admission.NOT_CAPACITY:
             self.assertEqual((out, path.read_bytes()), ("", before))
             self.assertTrue(err.startswith("admission: no answer: "), err)
-            return NO_ANSWER, err.removeprefix("admission: no answer: ")
+            return CASE_NO_ANSWER, err.removeprefix("admission: no answer: ")
         if status == 0:
-            return FITS, None
+            return CASE_FITS, None
         self.assertEqual(status, 1, err)
         status, out, err = self.cli(self.judgement_argv(None, "y", True))
         if status == 0:
-            return WAITS_HOLDING_NONE, None
+            return CASE_WAITS_HOLDING_NONE, None
         self.assertEqual(err, "admission: waiting as entry y: blocked "
                          "behind x\n")
-        return WAITS, None
+        return CASE_WAITS, None
 
     def judged_by_walk(self, case, command):
         """x's outcome when x and y are stored and `command` (decide or
         waiting) walks them: (outcome, no-answer detail). decide shows
         only what it reserves, so it tells no answer from waiting by
-        neither: both hold x's pools (HELD)."""
+        neither: both hold x's pools (CASE_HELD)."""
         self.judgement_fixture(case)
         self.ledger.join("x", "owner", "launch", ["one", "bad"],
                          self.judgement_argv(case, "x"), NOW)
@@ -1025,20 +1033,21 @@ class WaitingSetTest(unittest.TestCase):
         if command == "decide":
             reserved = out.splitlines()
             if "reserved: x" in reserved:
-                return FITS, None
-            return (WAITS_HOLDING_NONE if "reserved: y" in reserved
-                    else HELD), None
+                return CASE_FITS, None
+            return (CASE_WAITS_HOLDING_NONE if "reserved: y" in reserved
+                    else CASE_HELD), None
         reasons = dict(line.removeprefix("waiting: ").split(" (launch): ")
                        for line in out.splitlines())
         if reasons["x"] == "fits now":
-            return FITS, None
+            return CASE_FITS, None
         if reasons["x"].startswith("no answer: "):
             self.assertEqual(reasons["y"], "blocked behind x")
-            return NO_ANSWER, reasons["x"].removeprefix("no answer: ") + "\n"
+            return CASE_NO_ANSWER, (
+                reasons["x"].removeprefix("no answer: ") + "\n")
         if reasons["y"] == "fits now":
-            return WAITS_HOLDING_NONE, None
+            return CASE_WAITS_HOLDING_NONE, None
         self.assertEqual(reasons["y"], "blocked behind x")
-        return WAITS, None
+        return CASE_WAITS, None
 
     def test_join_decide_and_waiting_judge_an_entry_alike(self):
         """Each failure input has one outcome at every entry point.
@@ -1058,9 +1067,32 @@ class WaitingSetTest(unittest.TestCase):
                 decided, _ = self.judged_by_walk(case, "decide")
                 self.assertEqual((joined, waited, decided), (
                     case.outcome, case.outcome,
-                    HELD if case.outcome in (WAITS, NO_ANSWER)
+                    CASE_HELD if case.outcome in (CASE_WAITS, CASE_NO_ANSWER)
                     else case.outcome))
                 self.assertEqual(detail, waited_detail)
+                self.assertNotIn("no answer", detail or "")
+
+    def test_an_entry_with_no_answer_ranks_last(self):
+        """Of x, of class 1, and y, of class 2, the waiting view walks
+        x first unless x has no answer, which ranks it last, as class 3.
+        """
+        for name, case in self.judgement_cases().items():
+            with self.subTest(case=name):
+                self.judgement_fixture(case)
+                for key, rank, pools in (("x", "1", ["one", "bad"]),
+                                         ("y", "2", ["one"])):
+                    argv = self.judgement_argv(case if key == "x" else None,
+                                               key)
+                    argv[argv.index("--priority") + 1] = rank
+                    self.ledger.join(key, "owner", "launch", pools, argv, NOW)
+                self.publish()
+                status, out, err = self.command(
+                    "waiting", "--running-from-proc", str(self.proc))
+                self.assertEqual(status, 0, err)
+                order = [line.removeprefix("waiting: ").split(" ")[0]
+                         for line in out.splitlines()]
+                self.assertEqual(order, ["y", "x"] if (
+                    case.outcome == CASE_NO_ANSWER) else ["x", "y"])
 
     def test_hopeless_ignores_readings_after_now(self):
         """formal/admission_waiting_set.tla:Hopeless reads this window.
