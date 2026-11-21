@@ -60,6 +60,11 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   "I agree, however this means we need to allow a coding agent to make multiple
   commits, with a review for each commit, before eventually asking for a PR into
   main."). [process](/docs/rules/process/reviewed-slices.md)
+- No file may be one that independent changes routinely all edit, so a reviewed
+  branch stays valid while main moves (russ, 2026-11-20, relayed in Main 835:
+  "I'd also like a rule and a mechanical heuristic that prevents us introducing
+  such confict-files."; the text is Main's, which russ approved).
+  [process](/docs/rules/process/no-conflict-files.md)
 - Files that change only by russ's ruling (`tools/gated_files.txt`: the macro
   allowlist, the binary-blob list) do not merge without his words in a
   `Russ-approved:` line of the merge record, which the orchestrator copies from
