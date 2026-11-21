@@ -113,6 +113,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard_lanes  # noqa: E402
 import followups  # noqa: E402
+from merge_queue import QueueState  # noqa: E402
 import review_findings  # noqa: E402
 import review_verdict  # noqa: E402
 
@@ -126,7 +127,7 @@ SELF_FILES = ("land.py", "review_verdict.py", "dashboard_lanes.py",
               "premerge.py", "followups.py", "priority_class.py", "tell.py",
               "slice_score.py", "review_findings.py", "main_inbox.py",
               "inbox.py", "liveness_scan.py", "admission_policy.py",
-              "admission_reservations.py", "api_credit.py")
+               "admission_reservations.py", "api_credit.py", "merge_queue.py")
 
 
 def read_sources(directory):

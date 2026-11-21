@@ -1504,7 +1504,10 @@ py_test(
 # the first failure. See README.md in this directory.
 py_library(
     name = "land_lib",
-    srcs = ["land.py"],
+    srcs = [
+        "land.py",
+        "merge_queue.py",
+    ],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
