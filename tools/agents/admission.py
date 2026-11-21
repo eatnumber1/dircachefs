@@ -1004,7 +1004,10 @@ def read_pools(path):
     that does not exist or cannot be read is an InputError, which main
     answers with a refusal: a wrong DCFS_POOLS would otherwise turn off every
     limit. Only the default file may be missing (the seed then stands).
-    Tables its readers cannot index are an InputError too (pool_table)."""
+    Tables its readers cannot index are an InputError too (pool_table), and
+    so is a window_seconds that is not a number of seconds at least 0
+    (admission_reservations.points: no bool, since False == 0), so no
+    reader downstream sees one."""
     real = expand(path)
     try:
         if real is None:
@@ -1019,6 +1022,11 @@ def read_pools(path):
             raise ValueError("[[pool]] is not a list of tables, each with a "
                              "string name and lists of strings for routes "
                              "and providers")
+        bad = [pool["name"] for pool in pools if "window_seconds" in pool
+               and not admission_reservations.points(pool["window_seconds"])]
+        if bad:
+            raise ValueError("the window_seconds of %s is not a number of "
+                             "seconds at least 0" % ", ".join(bad))
     except (OSError, ValueError) as error:
         raise InputError("pools file", error) from error
     return zero_windows(seed_ramps(pools, seeded))
@@ -1469,9 +1477,6 @@ def _price_pool(ledger, pool, history, job, now, key, owner, provider,
     rows = readings_at(history, name, now)
     latest = rows[-1] if rows else None
     window_seconds = pool.get("window_seconds")
-    if window_seconds is not None and not admission_reservations.points(
-            window_seconds):
-        raise ValueError("invalid window length for " + name)
     if (latest and latest.get("resets") and window_seconds != 0
             and parse_time(latest["resets"]) <= now):
         raise ValueError("expired quota window for " + name)
@@ -1739,10 +1744,10 @@ def _pool_answers(ledger, key, context, pool, now):
     """Raise ValueError unless `pool` can answer for the entry.
 
     A pool answers with a concurrency limit that is a count
-    (concurrency_is_count), a window length that is points
-    (admission_reservations.points) or absent, readable readings and a
-    price, and on a priced pool with a window a fresh reading at or before
-    `now` that names its reset; a zero-length window needs no reading.
+    (concurrency_is_count), readable readings and a price, and on a priced
+    pool with a window a fresh reading at or before `now` that names its
+    reset; a zero-length window needs no reading. read_pools has refused a
+    window length that is not one.
     admit refuses a missing meter or a limit that is not a count, which is
     no answer about capacity.
     """
@@ -1751,10 +1756,6 @@ def _pool_answers(ledger, key, context, pool, now):
     if limit is not None and not concurrency_is_count(limit):
         raise ValueError("invalid concurrency limit for " + name)
     window = pool.get("window_seconds")
-    # Check the type before comparing: False == 0, so a bool window is no
-    # answer.
-    if window is not None and not admission_reservations.points(window):
-        raise ValueError("invalid window length for " + name)
     rows = readings_at(context["history"], name, now)
     price = _price_pool(
         ledger, pool, context["history"], context["job"], now, key,

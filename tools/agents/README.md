@@ -1503,10 +1503,9 @@ when its judgement before its pools refuses (unreadable marks, a refusing
 API ledger, an `api/` model of no pool, an unknown pool) or when any of
 its pools cannot answer, each pool asked, a model mark notwithstanding: a
 concurrency limit that is not a count (a whole number at least 0, or inf
-for none), a window length that is not a number of seconds at least 0, a
-reading whose time, points or reset cannot be read, or, on a priced pool
-with a window, a latest reading at or before now that is more than a day
-old or names no reset. A join (`check --join-set`) with no
+for none), a reading whose time, points or reset cannot be read, or, on a
+priced pool with a window, a latest reading at or before now that is more
+than a day old or names no reset. A join (`check --join-set`) with no
 answer prints `admission: no answer: DETAIL`, exits 3 (`NOT_CAPACITY`) and
 writes nothing; the model has no such entry. An entry already stored with
 no answer stays waiting with the reason `no answer: DETAIL`: an entry with
@@ -1819,7 +1818,8 @@ and five-hour pools, and an agy Opus launch, of the Claude/GPT pools, does
 not hold them. An entry no pool charges keeps its provider's turn. When the
 pools file cannot be read, or holds tables its readers cannot index (each
 `[[pool]]` needs a string `name`, and `routes` and `providers` are lists of
-strings), admission refuses every launch as no answer, so the sweep starts
+strings) or a `window_seconds` that is not a number of seconds at least 0,
+admission refuses every launch as no answer, so the sweep starts
 nothing and exits 1, said on stderr. The sweep keeps on a record what it read
 of admission's inputs for its buckets when it tried it (`bucket_state`, from
 `pools_history.json` and `admission_reservations.json`): each pool's table;
