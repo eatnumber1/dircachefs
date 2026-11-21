@@ -168,7 +168,7 @@ def queue_outcome(env, member, outcome=None):
         return None
 
 
-def queued_tips(env, members, directory, log, refusals=None):
+def queued_tips(env, members, log, refusals=None):
     """Capture actual branch refs, not a remembered HEAD or a branch name.
 
     With `refusals` (a dict), a member that is dirty, off its branch or
@@ -338,6 +338,7 @@ def queue_workspace(env, owner, run, log):
 
 
 def queue_base(owner, log):
+    """Fetch and resolve the exact main identity used by StartTest/Invalidate."""
     git_out(3, PRESUBMIT, owner, log, "fetch", "--quiet", "origin")
     return git_out(3, PRESUBMIT, owner, log, "rev-parse", "origin/main").strip()
 
@@ -467,9 +468,15 @@ def drain_queue(env, owner, stdout, flock):
         while True:
             base = queue_base(owner, log)
             with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
-                refusals = {}
-                tips = queued_tips(env, state.waiting, owner, log, refusals)
-                removed = [m for m in state.waiting
+                snapshot = list(state.waiting)
+            refusals = {}
+            observed = queued_tips(env, snapshot, log, refusals)
+            with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+                # Admission can replace an identity while git runs. Never
+                # invalidate that new identity with an old observation.
+                tips = {m["lane"]: observed[m["lane"]] for m in snapshot
+                        if m in state.waiting}
+                removed = [m for m in snapshot if m in state.waiting
                            if tips[m["lane"]] != m["tip"]]
                 # Invalidate: tip moves, dirty trees, a switched or detached
                 # HEAD and a deleted branch evict only that member.
@@ -509,10 +516,12 @@ def process_queue_batch(env, owner, stdout, flock, journal, log, base, run,
     with land_lock(env, stdout, flock):
         current_base = queue_base(owner, log)
         refusals = {}
-        tips = queued_tips(env, run["members"], owner, log, refusals)
+        tips = queued_tips(env, run["members"], log, refusals)
         with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+            tips = {m["lane"]: tips[m["lane"]] for m in run["members"]
+                    if m in state.waiting}
             changed = [m for m in run["members"]
-                       if tips[m["lane"]] != m["tip"]]
+                       if m["lane"] in tips and tips[m["lane"]] != m["tip"]]
             invalidated = state.invalidate(current_base, tips)
             invalid = invalidated or state.current != run
             for member in changed:
@@ -1295,7 +1304,7 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
                 if admitted or terminal:
                     # Restart must not rebase a frozen admitted tip before
                     # reconciling an ff that may already have happened.
-                    queued_tips(env, [member], lane_dir, ancestor_log)
+                    queued_tips(env, [member], ancestor_log)
                     git_out(1, ANCESTOR, lane_dir, ancestor_log,
                             "fetch", "--quiet", "origin")
                     hand_over(lane_dir, ancestor_log, argv, stdout, reexec)
@@ -1323,6 +1332,8 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
         tip = git_out(2, REVIEW, lane_dir, review_log,
                       "rev-parse", "HEAD").strip()
         member = {"lane": lane, "branch": branch, "tip": tip}
+        admission_base = git_out(2, REVIEW, lane_dir, review_log,
+                                 "rev-parse", "origin/main").strip()
         with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
             replaced = [m for m in state.waiting
                         if m["lane"] == lane and m["tip"] != tip]
@@ -1331,8 +1342,7 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
                 # its old identity, without using an admission's stale fetch
                 # to discard an unrelated test already on a newer main.
                 base = (state.current["base"] if state.current is not None
-                        else git_out(2, REVIEW, lane_dir, review_log,
-                                     "rev-parse", "origin/main").strip())
+                        else admission_base)
                 state.invalidate(base, {lane: tip})
                 for old in replaced:
                     queue_outcome(env, old, {"ok": False,

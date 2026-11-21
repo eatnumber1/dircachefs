@@ -1095,6 +1095,22 @@ class LandTest(LandFixture):
                 write(os.path.join(gate, "tools/agents", name), source.read())
         return repo, member
 
+    def test_git_never_runs_under_the_dashboard_lock(self):
+        self.enqueue_other()
+        execute = land.run_git
+
+        def observe(*args, **kwargs):
+            with open(self.env.path("lock"), "a", encoding="utf-8") as handle:
+                try:
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    self.fail("git ran under the shared dashboard lock")
+            return execute(*args, **kwargs)
+
+        with mock.patch.object(land, "run_git", observe):
+            code, out, err = self.land()
+        self.assertEqual((code, err), (0, ""), out)
+
     def test_two_queued_members_test_once_and_land_the_exact_linear_tree(self):
         other, first = self.enqueue_other()
         base = self.origin_main()
