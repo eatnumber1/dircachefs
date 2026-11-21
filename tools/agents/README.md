@@ -1463,12 +1463,18 @@ of `check` or `decide`) and `start_time`, field 22 of `/proc/PID/stat`.
 Every `decide` and `check --join-set` releases uncompleted reservations
 whose recorded holder is missing or has a different start time, before
 the walk in the same transaction (`formal/admission_waiting_set.tla:Fail`).
+A join does so before its own judgement, and also records its pools'
+latest readings and expires the charges they end, as `check` does, so it
+may reuse the id of a dead holder's or an expired reservation.
 There is no start timeout: a live holder keeps its slot. Old reservations
 without a holder keep their existing behavior. `--running-from-proc ROOT`
 selects the process tree for holder checks as well as running-job counts;
 otherwise holders are checked in `/proc`. A running foreman's
 `--reservation-id ID` identifies its ledger copy, so the slot is counted
-once (`formal/admission_waiting_set.tla:Slot`).
+once (`formal/admission_waiting_set.tla:Slot`): on a pool where admit
+counts the process itself (by its provider under a concurrency limit, and
+as a screen on a pool no chain draws), its reserved slot is dropped, and
+elsewhere the slot stands for it.
 
 The walk is `admission.decide`, implementing
 `formal/admission_waiting_set.tla:WalkStep`: live inherited rank, then
@@ -1482,10 +1488,13 @@ line alone never makes work hopeless
 (`formal/admission_waiting_set.tla:PacedNeverHopeless`). A join
 (`check --join-set`) whose judgement before its pools refuses (unreadable
 marks, a refusing API ledger, an `api/` model of no pool, an unknown
-pool) has no answer: it exits 3 (`NOT_CAPACITY`) and writes nothing. An
-entry already stored that the judgement later refuses so stays waiting
-with the reason and blocks its stored pools; only a model mark skips it
-without blocking.
+pool) has no answer: it exits 3 (`NOT_CAPACITY`) and writes nothing. So
+has a join that any of its pools cannot answer, whichever pool refuses
+first: a concurrency limit that is not a count, or, on a priced pool with
+a window, a latest reading at or before now that is more than a day old or
+names no reset. An entry already stored that the judgement later refuses
+so stays waiting with the reason and blocks its stored pools; only a model
+mark skips it without blocking.
 
 ### Shared window reservation accounting
 
