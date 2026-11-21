@@ -140,9 +140,26 @@ def queue_outcome_path(env, member):
 
 
 def queue_outcome(env, member, outcome=None):
+    """Write a bounded completion receipt, or read one (None if expired).
+
+    The exclusive runner writes receipts; admissions only read them. Retain
+    the most recently written HISTORY_LIMIT identities and their evidence.
+    """
     path = queue_outcome_path(env, member)
     if outcome is not None:
         review_verdict.premerge.write_json(path, outcome)
+        directory = os.path.dirname(path)
+        receipts = [os.path.join(directory, name)
+                    for name in os.listdir(directory) if name.endswith(".json")]
+        receipts.sort(key=lambda name: (os.stat(name).st_mtime_ns, name))
+        expired = [name for name in receipts if name != path][
+            :max(0, len(receipts) - merge_queue.HISTORY_LIMIT)]
+        for old in expired:
+            os.unlink(old)
+            try:
+                os.unlink(old[:-5] + ".log")
+            except FileNotFoundError:
+                pass
         return outcome
     try:
         with open(path, encoding="utf-8") as source:

@@ -192,6 +192,16 @@ class QueueStateTest(unittest.TestCase):
                          ["0", "1", "2", "3"])
         self.assertEqual(state.start_test("main")["members"], state.waiting)
 
+    def test_ejection_history_is_bounded(self):
+        state = merge_queue.QueueState(1)
+        for number in range(256):
+            state.enqueue("1", "branch", "tip-" + str(number))
+            run = state.start_test("base")
+            state.apply(run, "base", False, "//pkg:broken")
+        self.assertLessEqual(len(state.ejected), 128)
+        restored = merge_queue.QueueState.from_record(state.record())
+        self.assertEqual(restored.ejected, state.ejected)
+
     def test_batch_choice_is_bounded_and_empty_queue_has_no_test(self):
         state = self.queue(0)
         self.assertIsNone(state.start_test("main"))
@@ -386,6 +396,15 @@ class QueueStateTest(unittest.TestCase):
 
 
 class QueuePersistenceTest(lane_fixture.LaneFixture):
+    def test_receipt_storage_is_bounded(self):
+        for number in range(256):
+            land.queue_outcome(self.env, {"tip": "%040x" % number},
+                               {"ok": True})
+        directory = self.env.path("merge_queue_results")
+        self.assertLessEqual(len(os.listdir(directory)), 128)
+        self.assertTrue(land.queue_outcome(
+            self.env, {"tip": "%040x" % 255})["ok"])
+
     """Queue transactions use the dashboard lock, as red_main.json does."""
 
     def test_admissions_survive_transactions_without_reordering(self):
