@@ -325,6 +325,14 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   do one screen at a time per pool or he'll burn through all the quota before
   any model passes").
   [process](/docs/rules/process/one-screen-per-unchained-pool.md)
+- Any run of a deciding review that foreman launches, a second run of the same
+  seat on the same tip included, may carry `foreman.py --deciding-review`, which
+  spares it the Go reserve unless the pool is closed and, while pacing is on and
+  its coordinator is of class 1 or of none, the pace line, but not the ceiling
+  or holds; a reviewer subagent is deciding by its type and takes no flag (russ,
+  2026-11-20: "Yes, the second run of a deciding review is part of the deciding
+  review, and may carry a --deciding-review.").
+  [process](/docs/rules/process/deciding-review-runs.md)
 - Mechanical first: for every incident, review finding, chore or own mistake,
   the first question is which check, script, type or skill stops it recurring
   (russ, 2026-10-18, "prioritize mechanical first"; the orchestrator's reading,
