@@ -8,7 +8,7 @@
 (* in one transaction, by class then arrival, and reserves each entry     *)
 (* that formal/admission_combined.tla:Allowed admits on every pool it     *)
 (* charges, counting the reservations the walk has made. A refused entry  *)
-(* blocks the later entries on its pools, unless it cannot fit before    *)
+(* blocks the later entries on its pools, unless it cannot fit before     *)
 (* the pool's reset (Hopeless): then it keeps its place and runs at the   *)
 (* reset. An entry the pace line alone holds blocks the ordinary entries  *)
 (* after it, not an exempt one (one an open outage covers, or one on a    *)
@@ -59,7 +59,8 @@ ASSUME /\ IsFiniteSet(Entries) /\ IsFiniteSet(Pools)
                           "keepClass", "turnDispatches", "hopelessHeld",
                           "launcherClass", "noInherit", "claimExempt",
                           "queuedReRank", "deadlocked",
-                          "deadlockedNoBypass"}
+                          "deadlockedNoBypass", "exemptByArrival",
+                          "oneExemptPerPool"}
 (* One order of work items (russ, 2026-11-20, "I agree" to work priority  *)
 (* alone, relayed in Main 871): russ's ranking, BaseRank (lower first,    *)
 (* ties by arrival; an unranked item is given the last rank). An outage   *)
@@ -90,7 +91,7 @@ Waiting == IF todo # <<>> THEN ws
 (* Priority passes backward through prerequisites (russ, 2026-11-14, P2,  *)
 (* docs/plan/followups/F941.tsv): an entry that unblocks other work       *)
 (* (UnlocksOf: a coordinator's turn that dispatches workers for those     *)
-(* items) takes the best rank among them; quota-control work             *)
+(* items) takes the best rank among them; quota-control work              *)
 (* (QuotaControl: F1030's duty) unblocks every other waiting entry, so it *)
 (* takes the best rank waiting (Main 867 and 871: a dependency edge).     *)
 DirectItems(e) == {own[e]} \cup UnlocksOf[e]
@@ -107,9 +108,13 @@ WorkRank(e) == RankOf(top, e)
 (* priority_class.py:class_of); unclassed ranks by the priority the job   *)
 (* asked with (tools/agents/admission_policy.py:inherited); noInherit     *)
 (* takes the item's rank and passes nothing back through prerequisites.   *)
+(* exemptByArrival ranks every exempt entry first, so exempt entries      *)
+(* order among themselves by arrival, not by their items' ranks.          *)
 NameClass(n) == IF n \in DOMAIN ClassTable THEN ClassTable[n]
                 ELSE DefaultClass
 Class(e) == CASE SetVariant = "launcherClass" -> NameClass(Owner[e])
+              [] SetVariant = "exemptByArrival"
+                 /\ own[e] \in eff \cup rev -> 0
               [] SetVariant = "unclassed" -> PriorityOf[e]
               [] SetVariant = "noInherit" -> RankIn(eff, own[e])
               [] OTHER -> RankOf(eff, e)
@@ -160,16 +165,16 @@ Held(st, p) == {x \in Entries : st[x] \in {"reserved", "running", "ended"}
                                 /\ p \in PoolsOf[x]}
 (* The combined model's predicate on pool p, for entry e, over status     *)
 (* map st: its meter is this pool's reading plus every held charge (the   *)
-(* reservations of this walk included), its running set the entries with *)
+(* reservations of this walk included), its running set the entries with  *)
 (* a slot; its time is tick t of a window of WindowTicks, with pacing on  *)
 (* or off (the pace line paces a chained pool only). The ramp, the        *)
 (* reserve, the chain holds and planning's preferred work are fixed at    *)
 (* nothing: the combined model checks those terms; this one checks the    *)
 (* order of the set. A free pool (FreeOf: Yubaba, the NVIDIA free tier)   *)
 (* is a pool with no meter, bounded by its slots alone; this model takes  *)
-(* that as given. The exemption is the claim map's (ClaimFor); Duty and  *)
-(* OutageRow, constants of the instance, feed only the combined model's  *)
-(* Request, which this instance never takes.                             *)
+(* that as given. The exemption is the claim map's (ClaimFor); Duty and   *)
+(* OutageRow, constants of the instance, feed only the combined model's   *)
+(* Request, which this instance never takes.                              *)
 P(p, e, st, t, pacing) == INSTANCE admission_combined WITH
     Coordinators <- Entries, Paused <- {}, MaxTurns <- 1,
     Cost <- CostOf[e], Spend <- 0, Ceiling <- CapOf[p] + TargetOf[p] + 1,
@@ -271,7 +276,7 @@ Walking == todo # <<>>
 (* and no event makes it decide (EmergencyServed).                        *)
 Stuck == SetVariant \in {"deadlocked", "deadlockedNoBypass"}
 
-(* The queued work is in the set from the start, an event pending: the   *)
+(* The queued work is in the set from the start, an event pending: the    *)
 (* starter of the set launches it when a decision admits it, with no turn *)
 (* of its coordinator (docs/plan/notes/f1100-waiting-set.md, "A held turn *)
 (* and a free pool"). turnDispatches is today's: such a job asks only     *)
@@ -289,7 +294,7 @@ Init == /\ status = [e \in Entries |->
         /\ ws = {} /\ top = Covers /\ eff = Covers /\ rev = Reviewed
 (* A request: admission's check and the refusal's record are one ledger   *)
 (* transaction, so a request joins the set and the set is decided in the  *)
-(* same transaction. A change of the order is no request (ReRank).       *)
+(* same transaction. A change of the order is no request (ReRank).        *)
 (* An entry's arrival is its place in the order of requests; a recurring  *)
 (* entry (Repeat) asks again at the last place.                           *)
 NextSeq == IF seq <= Cardinality(Entries) THEN seq + 1 ELSE seq
@@ -321,12 +326,17 @@ Decide ==
 (* exempt entry passes (ExemptAdmitted; the design is in                  *)
 (* docs/plan/notes/f1100-waiting-set.md, "An exempt entry and the pace    *)
 (* line"). paceBlocksExempt lets no exempt entry pass pblk: a paced entry *)
-(* blocks the exempt entries too. dropHopeless refuses a hopeless entry   *)
-(* for good instead of keeping it.                                        *)
+(* blocks the exempt entries too; oneExemptPerPool lets an exempt entry   *)
+(* pass it only while no other exempt entry holds a slot on its pools.    *)
+(* dropHopeless refuses a hopeless entry for good instead of keeping it.  *)
 WalkStep ==
     /\ Walking
     /\ LET e == Head(todo)
-           bar == IF Exempt(e) THEN blk ELSE blk \cup pblk
+           other == \E x \in Entries \ {e} :
+                        /\ Exempt(x) /\ Share(x, e)
+                        /\ status[x] \in {"admitted", "reserved", "running"}
+           bar == IF Exempt(e) /\ ~(SetVariant = "oneExemptPerPool" /\ other)
+                  THEN blk ELSE blk \cup pblk
            ok == PoolsOf[e] \cap bar = {} /\ AllowedIn(e, status)
            hard == \/ PoolsOf[e] \cap blk # {}
                    \/ ~AllowedAt(e, status, tick, FALSE)
@@ -341,7 +351,11 @@ WalkStep ==
           /\ pblk' = IF last THEN {}
                      ELSE IF ok \/ hard THEN pblk ELSE pblk \cup Blocks(e)
     /\ todo' = Tail(todo)
-    /\ UNCHANGED <<arr, seq, meter, pending, tick, window, own, sent, ws,
+    (* ws is read only while the walk runs (Waiting): clear it at the  *)
+    (* end, so that states differing only in a finished walk's set are *)
+    (* one.                                                            *)
+    /\ ws' = IF Tail(todo) = <<>> THEN {} ELSE ws
+    /\ UNCHANGED <<arr, seq, meter, pending, tick, window, own, sent,
                    top, eff, rev>>
 (* The break-glass path (EmergencyServed): foreman finds an open          *)
 (* emergency row covering the item before any admission code runs, and    *)
@@ -356,7 +370,7 @@ Bypass(e) ==
     /\ status' = [status EXCEPT ![e] = "running"]
     /\ UNCHANGED <<arr, seq, meter, pending, todo, blk, pblk, tick, window,
                    own, sent, ws, top, eff, rev>>
-(* The starter runs an admitted entry. Its charge is already held. In      *)
+(* The starter runs an admitted entry. Its charge is already held. In     *)
 (* queuedReRank the start of the order's job applies the order.           *)
 Start(e) ==
     /\ ~Walking /\ status[e] \in {"reserved", "admitted"}
@@ -508,11 +522,11 @@ TypeOK == /\ status \in [Entries -> Statuses]
           /\ top \subseteq Items /\ eff \subseteq Items
           /\ rev \subseteq Items
           /\ \A e \in Entries : sent[e] \subseteq SendersOf[e]
-(* What admission has let in on p: decided, reserved or running.         *)
+(* What admission has let in on p: decided, reserved or running.          *)
 In(p) == {x \in Entries : status[x] \in {"admitted", "reserved", "running"}
                           /\ p \in PoolsOf[x]}
-(* No over-admission, between the decision and the start too: the slots, *)
-(* the screen rule and the pool's own limit (never below its target,     *)
+(* No over-admission, between the decision and the start too: the slots,  *)
+(* the screen rule and the pool's own limit (never below its target,      *)
 (* formal/admission_combined.tla:ExemptCeiling) hold over everything let  *)
 (* in, decided but not yet started included.                              *)
 NoOverAdmission ==
@@ -534,14 +548,19 @@ HardHeld(f) ==
     /\ status[f] = "waiting" /\ ~Hopeless(f)
     /\ \/ ~AllowedAt(f, status, tick, FALSE)
        \/ \E g \in Entries : Blocker(g, f) /\ HardHeld(g)
-(* An exempt entry may pass an entry the pace line alone holds. Every     *)
+(* An exempt entry may pass an entry the pace line alone holds: one that  *)
+(* is not exempt itself, not held hard, and refused (the pace line at     *)
+(* first hand) or behind an earlier entry. Not an exempt entry, nor one   *)
+(* that fits and is merely later in a wrong walk (exemptByArrival). Every *)
 (* property that uses it is an action property judged on the state before *)
 (* the step that admits or leaves e, so only reservations made before e's *)
 (* turn in the walk count, and any number of exempt entries may share a   *)
-(* pool (row F1174; docs/plan/notes/f1100-waiting-set.md, "More than one  *)
-(* exempt entry").                                                        *)
-Passes(e, f) == WorkExempt(e) /\ ~HardHeld(f)
-(* No entry is admitted while an entry before it in the design's order,  *)
+(* pool (oneExemptPerPool breaks the second).                             *)
+Passes(e, f) ==
+    /\ WorkExempt(e) /\ ~WorkExempt(f) /\ ~HardHeld(f)
+    /\ \/ ~AllowedIn(f, status)
+       \/ \E g \in Entries : Blocker(g, f)
+(* No entry is admitted while an entry before it in the design's order,   *)
 (* sharing a pool, still waits and could be served by a release, unless   *)
 (* e is exempt and the pace line alone holds f. A step that admits e (it  *)
 (* was absent or waiting) leaves no such entry waiting.                   *)
@@ -555,7 +574,7 @@ PriorityOrder ==
       ]_vars
 (* A waiting turn holds its pools ahead of the launches that serve its    *)
 (* item, rank no better than it, and ask after it (F1083; docs/plan/      *)
-(* notes/f1100-waiting-set.md, "One class per name"). Stated by arrival  *)
+(* notes/f1100-waiting-set.md, "One class per name"). Stated by arrival   *)
 (* alone: the order must give the turn its item's rank. It has no         *)
 (* exception for exempt work: the exemption is the item's (OnPath,        *)
 (* Covers), so a turn and a launch of one item are exempt alike.          *)
@@ -591,11 +610,11 @@ ExemptAdmitted ==
           IN (WorkExempt(e) /\ AllowedAt(e, status, tick, FALSE))
              => \E f \in Entries : Blocker(f, e) /\ HardHeld(f)
       ]_vars
-(* Every waiting entry is served, unless it cannot fit at the reset.     *)
+(* Every waiting entry is served, unless it cannot fit at the reset.      *)
 EventuallyServed ==
     \A e \in Entries : status[e] = "waiting"
                        ~> (status[e] # "waiting" \/ Hopeless(e))
-(* A hopeless entry that later entries pass keeps its place and is       *)
+(* A hopeless entry that later entries pass keeps its place and is        *)
 (* served at the reset (where PriorityOrder runs it before every entry    *)
 (* after it that shares a pool), so passing never starves it: the work    *)
 (* conservation of docs/plan/notes/f1100-waiting-set.md, "The design"     *)
@@ -606,9 +625,9 @@ PassedServedAtReset ==
         (status[e] = "waiting" /\ Hopeless(e) /\ window < Windows)
         ~> (\/ status[e] \notin {"waiting", "refused"}
             \/ window = Windows /\ Hopeless(e))
-(* An entry the pace line alone refuses is never hopeless to the walk,   *)
+(* An entry the pace line alone refuses is never hopeless to the walk,    *)
 (* so it blocks the later entries on its pools: the pace line reaches the *)
-(* target by the reset (docs/plan/notes/f1100-waiting-set.md, "Hopeless, *)
+(* target by the reset (docs/plan/notes/f1100-waiting-set.md, "Hopeless,  *)
 (* made precise").                                                        *)
 PacedNeverHopeless ==
     \A e \in Entries :

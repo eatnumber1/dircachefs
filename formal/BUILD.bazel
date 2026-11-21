@@ -780,6 +780,64 @@ tlc_test(
 )
 
 tlc_test(
+    name = "admission_waiting_set_exempt2_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_admission_waiting_set_exempt2.cfg",
+    spec = "MC_admission_waiting_set_exempt2.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+)
+
+tlc_test(
+    name = "admission_waiting_set_exempt2_cost_two_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_admission_waiting_set_exempt2_cost_two.cfg",
+    spec = "MC_admission_waiting_set_exempt2.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+)
+
+tlc_test(
+    name = "known_bug_admission_waiting_set_exempt_by_arrival_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_waiting_set_exempt_by_arrival.cfg",
+    spec = "MC_admission_waiting_set_exempt2.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+    expect_violation = "Action property PriorityOrder is violated",
+)
+
+tlc_test(
+    name = "known_bug_admission_waiting_set_one_exempt_per_pool_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_waiting_set_one_exempt_per_pool.cfg",
+    spec = "MC_admission_waiting_set_exempt2.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+    expect_violation = "Action property ExemptAdmitted is violated",
+)
+
+tlc_test(
     name = "admission_waiting_set_emergency_test",
     resources = "small",
     size = "small",
