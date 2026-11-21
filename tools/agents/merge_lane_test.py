@@ -1965,6 +1965,15 @@ class BatchGateTest(lane_fixture.LaneFixture):
             self.merge()
         self.assertEqual(git(self.main, "rev-parse", "HEAD"), self.base)
 
+    def test_member_snapshot_requires_commit_ids_not_mutable_symbolic_refs(self):
+        for value in ("HEAD", None, ""):
+            with self.subTest(value=value):
+                self.batch["members"][-1]["integrated"] = value
+                with self.assertRaisesRegex(merge_lane.Refusal,
+                                             "invalid batch member chain"):
+                    self.merge()
+                self.assertEqual(git(self.main, "rev-parse", "HEAD"), self.base)
+
 
 class ReviewGateTest(lane_fixture.LaneFixture):
     """A merge needs a passing review verdict for the tree it lands
