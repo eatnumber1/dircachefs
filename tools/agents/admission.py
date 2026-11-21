@@ -1649,11 +1649,10 @@ def _judge_entry(ledger, key, context, now, blk, pblk, holder, detail):
     answer (`detail`, its _no_answer in `ledger` before the walk) is never
     admitted and holds no pool (russ, 2026-11-21: a job that cannot run
     holds no quota); the model has no such entry. A marked entry waits
-    holding nothing. Any
-    other entry fits, reserving in `ledger`, or waits: holding nothing if
-    hopeless (Hopeless, whose Blocks is {}), else its pools (PoolsOf),
-    hard or against paced work only. `blk` and `pblk` map a pool to the
-    entry already holding it hard and paced.
+    holding nothing. Any other entry fits, reserving in `ledger`, or
+    waits: holding nothing if hopeless (Hopeless, whose Blocks is {}),
+    else its pools (PoolsOf), hard or against paced work only. `blk` and
+    `pblk` map a pool to the entry already holding it hard and paced.
     """
     pools = [pool["name"] for pool in context.get("pools", ())]
     if detail is not None:
@@ -1735,22 +1734,26 @@ def _pool_answers(ledger, key, context, pool, now):
     """Raise ValueError unless `pool` can answer for the entry.
 
     A pool answers with a concurrency limit that is a count
-    (concurrency_is_count), a price, and on a priced pool with a window
-    readable readings and a fresh one at or before `now` that names its
-    reset. admit refuses a missing meter or a limit that is not a count,
-    which is no answer about capacity.
+    (concurrency_is_count), a window length that is points
+    (admission_reservations.points) or absent, readable readings and a
+    price, and on a priced pool with a window a fresh reading at or before
+    `now` that names its reset; a zero-length window needs no reading.
+    admit refuses a missing meter or a limit that is not a count, which is
+    no answer about capacity.
     """
     name = pool["name"]
     limit = pool.get("concurrency")
     if limit is not None and not concurrency_is_count(limit):
         raise ValueError("invalid concurrency limit for " + name)
-    if pool.get("window_seconds") == 0:
-        return
+    window = pool.get("window_seconds")
+    # Not a length first: False == 0, and a bool window is no answer.
+    if window is not None and not admission_reservations.points(window):
+        raise ValueError("invalid window length for " + name)
     rows = readings_at(context["history"], name, now)
     price = _price_pool(
         ledger, pool, context["history"], context["job"], now, key,
         context["owner"], context["provider"], context["bound"])
-    if price is None:
+    if price is None or window == 0:
         return
     if not rows or not rows[-1].get("resets"):
         raise ValueError("no quota window for " + name)
