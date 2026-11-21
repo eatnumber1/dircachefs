@@ -217,13 +217,14 @@ message number reached Church by a message that carries no number.
       number): today only `foreman_session.py` sets the work claims a run
       carries (`DCFS_WORK_CLAIMS`, from `tell.py --outage`). The check
       lives in `foreman.py`. Its shared set is the modules `admission.py`
-      imports that `foreman.py` also reaches with `admission.py` cut out
-      of the import graph, counting imports inside functions: 20 on
-      2026-11-21, among them `admission_policy`, `deferred_launch`,
-      `followups`, `model_chain`, `priority_class` and `tell`. A defect
-      in a shared module reaches this path too, a known limit. The set
-      is what the import graph gives, not a list kept by hand: row
-      F1198's test computes it from the import statements and pins it.
+      imports, directly or through other modules, that `foreman.py` also
+      reaches with `admission.py` cut out of the import graph, counting
+      imports inside functions: 20 on 2026-11-21, which row F1198 lists,
+      among them `admission_policy`, `deferred_launch`, `followups`,
+      `model_chain`, `priority_class` and `tell`. A defect in a shared
+      module reaches this path too, a known limit. The set is what the
+      import graph gives, not a list kept by hand: row F1198's test
+      computes it from the import statements and pins it.
       `admission.py` is cut out because an emergency launch never loads
       it: modules `foreman.py` uses import it inside functions, among
       them `model_chain.py`'s `default_admission_view`, `read_pools` and

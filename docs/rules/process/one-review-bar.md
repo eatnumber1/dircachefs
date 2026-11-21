@@ -10,7 +10,7 @@ layout: bullet
 title: One review bar
 index: process
 index_order: 265
-index_text: One review bar for every path: a model decides a step alone only if it holds status deciding for every review slice in docs/plan/slice-screen.tsv on main, or russ grants it the seat in docs/plan/deciding-grants.tsv until its screen reports; Opus holds the unscored seat, which neither table is read for (russ, 2026-11-07; grants 2026-11-14). A change an open emergency row covers may land before its reviews (scheduling principle 11).
+index_text: One review bar for every path: a model decides a step alone only if it holds status deciding for every review slice in docs/plan/slice-screen.tsv on main, or russ grants it the seat in docs/plan/deciding-grants.tsv until its screen reports; Opus holds the unscored seat, which neither table is read for (russ, 2026-11-07; grants 2026-11-14). A change an open emergency row covers may land before its reviews and is reviewed after, to this same bar (russ, 2026-11-20: "Standing, reviewed after"; scheduling principle 11); the gate refuses it until row F1199 lands.
 ---
 
 **One review bar for every path** (russ, 2026-11-07: "Why are you holding
