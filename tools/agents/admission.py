@@ -1524,9 +1524,10 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc", walked=None):
     mark (a model mark's reason, which blocks nothing), or refusal (any
     other pre-pool refusal, which blocks its pools, failing closed). A
     refusal is no answer about capacity, so cannot be hopeless or paced.
-    The judge must not reserve.
-    Returns (reserved ids, ordered mapping of waiting ids to reasons);
-    `walked`, if given, receives every waiting id in walk order.
+    The judge must not reserve. If `walked` is given, decide appends every
+    waiting id to it in walk order.
+
+    Returns (reserved ids, ordered mapping of waiting ids to reasons).
     """
     ledger.release_dead(proc_root)
 
@@ -1728,20 +1729,25 @@ def _waiting_context(key, entry, now, stderr, proc_root=None, exclude_pids=()):
 
 
 def _set_command(args, stdout, stderr):
-    """Decide or cancel under the lock; list against an in-memory copy."""
+    """Decide or cancel under the lock; list by decide's walk unwritten.
+
+    `waiting` runs decide's walk on a ledger that is never written back,
+    and prints the walk's order and reasons.
+    """
     try:
         path = expand(args.reservations)
+        if args.command == "cancel":
+            with admission_reservations.transaction(path) as ledger:
+                return 0 if ledger.remove(args.id) else 1
 
         def judge(key, entry, now):
             return _waiting_context(
-                key, entry, now, stderr,
-                getattr(args, "running_from_proc", None))
+                key, entry, now, stderr, args.running_from_proc)
 
-        # cancel takes no --running-from-proc.
-        proc_root = getattr(args, "running_from_proc", None) or "/proc"
+        proc_root = args.running_from_proc or "/proc"
         if args.command == "waiting":
-            # decide's walk on an in-memory copy: its validated order and
-            # reasons, with nothing written.
+            # decide's walk on a ledger that is never written back: its
+            # validated order and reasons, with nothing written.
             ledger = admission_reservations.read(path)
             entries = copy.deepcopy(ledger.waiting())
             holder = admission_reservations.process_holder(
@@ -1755,8 +1761,6 @@ def _set_command(args, stdout, stderr):
                       file=stdout)
             return 0
         with admission_reservations.transaction(path) as ledger:
-            if args.command == "cancel":
-                return 0 if ledger.remove(args.id) else 1
             if args.event == "start-failed":
                 if not args.reservation_id:
                     raise ValueError("start-failed requires --reservation-id")
@@ -1788,6 +1792,14 @@ def _waiting_argv(argv, key):
         elif name != "--join-set":
             result.append(arg)
     return result + ["--reservation-id=" + key]
+
+
+class _JoinRefused(Exception):
+    """A join's judgement before its pools refused.
+
+    It has no answer, so the transaction is abandoned and nothing is
+    written.
+    """
 
 
 def _join_check(args, argv, stdout, stderr):
@@ -1832,11 +1844,6 @@ def _join_check(args, argv, stdout, stderr):
         print("admission: waiting set gave no answer (%s: %s)" % (
             type(error).__name__, error), file=stderr)
         return NOT_CAPACITY
-
-
-class _JoinRefused(Exception):
-    """A join's judgement before its pools refused: no answer, so the
-    transaction is abandoned and nothing is written."""
 
 
 def reservation_report(path, now, stdout, stderr):
