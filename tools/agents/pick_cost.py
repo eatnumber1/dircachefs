@@ -103,8 +103,8 @@ def row_of(candidate, step_penalty, best_tier):
     None where the chain declares no tiers, and `total` (the loss plus the
     penalty) where the loss or the penalty is. `refused`, `window_end` and
     `service` are admission's view, None where it says nothing; a zero
-    window's end is ENDS_NOW (admission.pick_view), and so is an unpooled
-    local or free entry's.
+    window's end is ENDS_NOW (admission.pick_view), and so is the end of
+    a local or free entry that neither admission nor the plan gives one.
     """
     facts = candidate.facts or {}
     view = candidate.admission or {}
@@ -119,11 +119,13 @@ def row_of(candidate, step_penalty, best_tier):
     per_merge_why = reason(candidate.facts, per_merge, "per_merge_why")
     # Admission's reading of the window is newer than the plan's.
     end = view.get("window_end") or facts.get("window_end")
-    # formal/admission_pick_loss.tla:PoolEnd: an unpooled local or free
-    # entry has no window, so its capacity ends now, not at an unknown
-    # reset after every paced pool. A zero price alone does not imply
-    # that (a priced pool can have surplus).
-    if (facts.get("pool") in (None, "unpooled")
+    # formal/admission_pick_loss.tla:PoolEnd: a local or free entry the
+    # cost data leaves unpooled and no view gives an end has no window, so
+    # its capacity ends now, not at an unknown reset after every paced
+    # pool. One with an end, such as a free tier's daily pool, keeps it. A
+    # zero price alone does not imply either (a priced pool can have
+    # surplus).
+    if (end is None and facts.get("pool") in (None, "unpooled")
             and facts.get("kind") in KIND_ORDER):
         end = ENDS_NOW
     return {
