@@ -230,14 +230,19 @@ message number reached Church by a message that carries no number.
       them `model_chain.py`'s `default_admission_view`, `read_pools` and
       `pool_names` and `deferred_launch.py`'s `_admission`, and an
       emergency launch calls none of those nor anything else that imports
-      `admission.py`, since break-glass exists for when admission itself
-      is broken (Main, 2026-11-21, in a message with no number); row
-      F1198 tests that an emergency launch starts with `admission.py`
-      unimportable. The skip covers foreman's launches only: a
-      coordinator turn still passes admission's outage branch
+      `admission.py`, in its own process or in one it starts, since
+      break-glass exists for when admission itself is broken (Main,
+      2026-11-21, in a message with no number). The Go reserve's
+      `cost_model.py reserve`, which `foreman.py` starts before an
+      `opencode-go/` launch, loads `admission.py` today through
+      `dashboard.py`'s import at its top; row F1198 moves that import into
+      `read_measure_inputs` and `write_cost_measurements`, the two
+      functions that use it, and tests that an emergency launch, a
+      non-deciding `opencode-go/` launch among them, starts with
+      `admission.py` unimportable. The skip covers foreman's launches
+      only: a coordinator turn still passes admission's outage branch
       (`foreman_session.admission_refusal` calls `admission.py check`;
-      row F998). The check is a fix to the frozen
-      `foreman.py`, as [freeze
+      row F998). The check is a fix to the frozen `foreman.py`, as [freeze
       foreman.py](/docs/rules/process/foreman-py-freeze.md) records.
     - An emergency launch may use only a pool whose limit something
       outside admission enforces: a subscription, a free tier, a local
