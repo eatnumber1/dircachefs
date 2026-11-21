@@ -112,6 +112,17 @@ if done < int(os.environ.get("LAND_FAKE_MOVE", "0")):
     git("-C", origin, "update-ref", "refs/heads/main", moved)
     with open(counter, "w", encoding="utf-8") as f:
         f.write(str(done + 1))
+bad = os.environ.get("LAND_FAKE_BAD_PATH")
+if bad and os.path.exists(bad):
+    def here(*args):
+        return subprocess.check_output(["git", *args], text=True).strip()
+    os.makedirs(".review", exist_ok=True)
+    with open(".review/premerge_failure.json", "w", encoding="utf-8") as f:
+        json.dump({"commit": here("rev-parse", "HEAD"),
+                   "tree": here("rev-parse", "HEAD^{tree}"), "status": 3,
+                   "targets": ["//pkg:broken"], "marker": True}, f)
+    print("//pkg:broken FAILED")
+    sys.exit(3)
 sys.exit(1 if os.environ.get("LAND_FAKE_FAIL") == "presubmit" else 0)
 """
 
@@ -555,7 +566,8 @@ class LandTest(LandFixture):
         return git(self.lane, "log", "-1", "--format=%B", rev)
 
     def land(self, fail=None, move=0, lines=0, lane="3", gate=False,
-              move_path=None, grandchild=None, dry_run=False, real_merge=False):
+              move_path=None, grandchild=None, dry_run=False, real_merge=False,
+              bad_path=None):
         wanted = {"LAND_FAKE_CALLS": self.calls, "LAND_FAKE_OUT": self.out,
                   "LAND_FAKE_LANE": self.lane}
         if fail:
@@ -573,6 +585,8 @@ class LandTest(LandFixture):
         if real_merge:
             wanted["LAND_FAKE_REAL_MERGE"] = "1"
             wanted["LAND_FAKE_MAIN"] = self.main
+        if bad_path is not None:
+            wanted["LAND_FAKE_BAD_PATH"] = bad_path
         patch = mock.patch.dict(os.environ, wanted)
         patch.start()
         self.addCleanup(patch.stop)
@@ -1137,6 +1151,53 @@ class LandTest(LandFixture):
         self.assertEqual(len(submissions), 2)
         with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as source:
             self.assertEqual(json.load(source)["waiting"], [])
+
+    def test_failing_batch_bisects_and_returns_only_bad_member_with_target(self):
+        good_repo, good = self.enqueue_other()
+        bad_repo, bad = self.enqueue_other("5", "step-3", "bad-member")
+        code, out, err = self.land(real_merge=True, bad_path="bad-member")
+        self.assertEqual((code, err), (0, ""), out)
+        git(self.main, "cat-file", "-e", "HEAD:other-member")
+        absent = land.run_git(self.main, os.path.join(
+            self.lane, ".review/absent.log"), "w", "cat-file", "-e",
+            "HEAD:bad-member")
+        self.assertNotEqual(absent.returncode, 0)
+        git(self.main, "cat-file", "-e", "HEAD:tools/agents/bazel_gate.py")
+        self.assertTrue(land.queue_outcome(self.env, good)["ok"])
+        outcome = land.queue_outcome(self.env, bad)
+        self.assertFalse(outcome["ok"])
+        self.assertIn("//pkg:broken", outcome["why"])
+        self.assertIn("step-3", outcome["why"])
+        self.assertIn("//pkg:broken", out)
+        self.assertEqual(git(good_repo, "rev-parse", "HEAD"), good["tip"])
+        self.assertEqual(git(bad_repo, "rev-parse", "HEAD"), bad["tip"])
+        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as source:
+            record = json.load(source)
+        self.assertEqual(record["waiting"], [])
+        self.assertEqual([m["tip"] for m in record["ejected"]], [bad["tip"]])
+        self.assertEqual(record["ejected"][0]["target"], "//pkg:broken")
+        with open(os.path.join(bad_repo, ".review/land-queue-failure.log"),
+                  encoding="utf-8") as source:
+            self.assertIn("//pkg:broken FAILED", source.read())
+
+    def test_singleton_failure_returns_its_named_target_to_the_caller(self):
+        code, out, err = self.land(bad_path="tools/agents/bazel_gate.py")
+        self.assertEqual(code, 1)
+        self.assertIn("step-1", err)
+        self.assertIn("//pkg:broken", err)
+        self.assertNotIn("merged ", out)
+
+    def test_infrastructure_failure_does_not_split_or_eject(self):
+        self.enqueue_other()
+        code, out, err = self.land(fail="presubmit")
+        self.assertEqual(code, 1)
+        self.assertIn("exited with status 1", err)
+        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as source:
+            record = json.load(source)
+        self.assertEqual(len(record["waiting"]), 2)
+        self.assertEqual(record["ejected"], [])
+        self.assertEqual(record["limit"], record["batch_size"])
+        self.assertEqual(len(self.ran()), 1)
 
     def test_success_runs_the_steps_in_order(self):
         code, out, err = self.land()

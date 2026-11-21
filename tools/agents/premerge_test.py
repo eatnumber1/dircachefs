@@ -296,6 +296,7 @@ class RepoCase(unittest.TestCase):
         self.dashboard = str(self.root / "dashboard")
         self.repo.mkdir()
         git(self.repo, "init", "-q", "-b", "main")
+        write(self.repo / ".git/info/exclude", "/.review/\n")
         write(self.repo / "MODULE.bazel", "module(name = 'x')\n")
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "-m", "1.1: initial")
@@ -355,6 +356,37 @@ class RepoCase(unittest.TestCase):
 
 
 class RunTest(RepoCase):
+
+    def test_failed_targets_are_pinned_to_the_clean_run_commit_and_tree(self):
+        write(self.bep, bep_text(summary("//pkg:broken", "FAILED"),
+                                 summary("//pkg:good")))
+        self.start().finish(3, self.bep)
+        with open(self.repo / ".review/premerge_failure.json",
+                  encoding="utf-8") as source:
+            record = json.load(source)
+        self.assertEqual(record["targets"], ["//pkg:broken"])
+        self.assertEqual(record["commit"], git(self.repo, "rev-parse", "HEAD"))
+        self.assertEqual(record["tree"], self.tree())
+        self.assertIs(record["marker"], True)
+        self.assertEqual(record["status"], 3)
+        self.assertIsNone(self.record())
+
+    def test_infrastructure_or_malformed_events_do_not_blame_a_test(self):
+        for text in (bep_text(summary("//pkg:test", "REMOTE_FAILURE")),
+                     "not json", bep_text(summary("//pkg:test", "PASSED"))):
+            with self.subTest(text=text):
+                write(self.bep, text)
+                self.start().finish(1, self.bep)
+                with open(self.repo / ".review/premerge_failure.json",
+                          encoding="utf-8") as source:
+                    self.assertEqual(json.load(source)["targets"], [])
+
+    def test_failure_on_a_moved_commit_is_not_authoritative(self):
+        write(self.bep, bep_text(summary("//pkg:broken", "FAILED")))
+        run = self.start()
+        git(self.repo, "commit", "--quiet", "--allow-empty", "-m", "1.2: moved")
+        run.finish(3, self.bep)
+        self.assertFalse((self.repo / ".review/premerge_failure.json").exists())
 
     def test_a_pass_on_a_clean_tree_is_recorded_under_the_tree(self):
         run = self.start()
