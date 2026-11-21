@@ -354,8 +354,19 @@ def return_failed_member(env, member, target, log, stdout):
                               LOG_DIR, "land-queue-failure.log")
     with open(log, encoding="utf-8", errors="replace") as source:
         text = source.read()
-    with open(author_log, "w", encoding="utf-8") as destination:
+    # Preserve evidence before attempting a write into the author's lane.
+    durable_log = env.path("merge_queue_results/" + member["tip"] + ".log")
+    os.makedirs(os.path.dirname(durable_log), exist_ok=True)
+    with open(durable_log, "w", encoding="utf-8") as destination:
         destination.write(text)
+    try:
+        os.makedirs(os.path.dirname(author_log), exist_ok=True)
+        with open(author_log, "w", encoding="utf-8") as destination:
+            destination.write(text)
+    except OSError as error:
+        stdout.write("land: author log unavailable: %s; evidence at %s\n"
+                     % (error, durable_log))
+        author_log = durable_log
     why = "%s failed %s; log %s" % (member["branch"], target, author_log)
     queue_outcome(env, member, {"ok": False, "why": why, "log": author_log,
                                 "target": target})

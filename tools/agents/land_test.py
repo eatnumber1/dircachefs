@@ -1360,6 +1360,17 @@ class LandTest(LandFixture):
                 land.drain_for(self.env, other, self.lane, io.StringIO(),
                                None)
 
+    def test_failure_receipt_creates_the_author_review_directory(self):
+        other, member = self.enqueue_other()
+        shutil.rmtree(os.path.join(other, ".review"))
+        log = os.path.join(self.lane, ".review/failed-batch.log")
+        write(log, "//pkg:broken FAILED\n")
+        land.return_failed_member(self.env, member, "//pkg:broken", log,
+                                  io.StringIO())
+        receipt = land.queue_outcome(self.env, member)
+        with open(receipt["log"], encoding="utf-8") as source:
+            self.assertEqual(source.read(), "//pkg:broken FAILED\n")
+
     def test_singleton_failure_returns_its_named_target_to_the_caller(self):
         code, out, err = self.land(bad_path="tools/agents/bazel_gate.py")
         self.assertEqual(code, 1)
