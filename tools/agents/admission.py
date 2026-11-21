@@ -451,18 +451,21 @@ def judged_windows(pools, history, now):
 def _timed_readings(history, pool):
     """(when, reading) of each reading of `pool`, oldest first.
 
-    Raises ValueError unless each has a readable `when`, a `used_pct`
-    that is points (admission_reservations.points) and a `resets` that is
-    absent or a readable time, so no reader of a reading's fields raises
-    anything else.
+    Raises ValueError unless each element of `history` is an object and
+    each of `pool` has a readable `when`, a `used_pct` that is points
+    (admission_reservations.points) and a `resets` that is absent, null or
+    a readable time, so no reader of a reading's fields raises anything
+    else.
     """
     rows = []
     for row in history:
-        if not isinstance(row, dict) or row.get("pool") != pool:
+        if not isinstance(row, dict):
+            raise ValueError("a history element that is no reading")
+        if row.get("pool") != pool:
             continue
         try:
             when = parse_time(row["when"])
-            if row.get("resets"):
+            if row.get("resets") is not None:
                 parse_time(row["resets"])
         except (KeyError, ValueError) as error:
             raise ValueError("unreadable reading of " + pool) from error
@@ -518,7 +521,8 @@ def concurrency_refusal(pool, running, reserved=0):
 
 def priority_refusal(pool, job, queued, history, now):
     rows = [row for row in pool_readings(history, pool["name"])
-            if parse_time(row["when"]) <= now and row.get("resets")]
+            if parse_time(row["when"]) <= now
+            and row.get("resets") is not None]
     if not rows:
         return None
     ceiling = pool_target(pool, rows[-1]["resets"], now)
@@ -666,7 +670,8 @@ def pace_refusal(pool, history, job, now, pacing=None):
         return None
     name = pool["name"]
     latest = paced_reading(
-        [row for row in pool_readings(history, name) if row.get("resets")],
+        [row for row in pool_readings(history, name)
+         if row.get("resets") is not None],
         now)
     if latest is None:
         return None
@@ -737,7 +742,8 @@ def credit_pace_refusal(pool, history, job, now):
         return None
     name = pool["name"]
     rows = [row for row in pool_readings(history, name)
-            if parse_time(row["when"]) <= now and row.get("resets")]
+            if parse_time(row["when"]) <= now
+            and row.get("resets") is not None]
     latest = paced_reading(rows, now)
     if latest is None:
         return None
@@ -952,7 +958,8 @@ def pick_view(model, pools, history, ledger_body, measurements, running, now,
             zero = True
             continue
         rows = [row for row in pool_readings(history, name)
-                if parse_time(row["when"]) <= now and row.get("resets")]
+                if parse_time(row["when"]) <= now
+                and row.get("resets") is not None]
         if rows:
             ends.append(rows[-1]["resets"])
     end = None
@@ -1192,13 +1199,18 @@ def step_event(event, since):
 
 def read_history(path):
     """The readings of pools_history.json; none when the file does not exist
-    yet, so a pool with a ceiling has no reading and refuses."""
+    yet, so a pool with a ceiling has no reading and refuses. A history
+    that is not a list of objects is an InputError."""
     try:
-        return read_json(path, "history")
+        history = read_json(path, "history")
     except InputError as error:
         if isinstance(error.__cause__, FileNotFoundError):
             return []
         raise
+    if not (isinstance(history, list)
+            and all(isinstance(row, dict) for row in history)):
+        raise InputError("history", ValueError("not a list of readings"))
+    return history
 
 
 def read_classes(path):
@@ -2052,7 +2064,7 @@ NOT_CAPACITY = 3
 def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     args = _parser().parse_args(argv)
     try:
-        replay = parse_time(args.now) if args.now else None
+        replay = parse_time(args.now) if args.now is not None else None
     except ValueError as error:
         print("admission: cannot read --now (%s), which is no answer: "
               "refused" % error, file=stderr)
@@ -2073,7 +2085,9 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
 
 def _now(replay):
     """`replay`, the --now main read, or else the time now."""
-    return replay or datetime.datetime.now(datetime.timezone.utc)
+    if replay is not None:
+        return replay
+    return datetime.datetime.now(datetime.timezone.utc)
 
 
 def _parser():

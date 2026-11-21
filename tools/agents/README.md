@@ -1425,9 +1425,11 @@ a deferred launch (below) for the first, exit 2 for the rest and under
 `--no-defer`. A pools file named by `--pools` or `$DCFS_POOLS` must exist: a
 missing one is no answer, not "no pools". Only the default file may be
 missing; the seed pools then stand. Every time admission reads names its
-timezone, as `2026-11-04T12:00:00Z` does: a `--now` without one is no
-answer and exits 3 (`NOT_CAPACITY`) for every command, and a reading whose
-`when` or `resets` names none cannot be read.
+timezone, as `2026-11-04T12:00:00Z` does: a `--now` without one, or
+empty, is no answer and exits 3 (`NOT_CAPACITY`) for every command, and a
+reading whose `when` or `resets` names none cannot be read. Only an absent
+or null `resets` is no reset, and a history that is not a list of readings
+is no answer.
 
 ### Opt-in waiting set
 
