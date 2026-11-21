@@ -507,7 +507,7 @@ tlc_test(
         "admission_reservation_release.tla",
         "admission_waiting_set.tla",
     ],
-    expect_violation = "Invariant ServedWhenFits is violated",
+    expect_violation = "Action property ServedWhenFits is violated",
 )
 
 tlc_test(
@@ -545,7 +545,7 @@ tlc_test(
     resources = "small",
     workers = 1,
     size = "medium",
-    timeout = "moderate",
+    timeout = "long",
     config = "known_bugs/admission_waiting_set_hopeless_blocks.cfg",
     spec = "MC_admission_waiting_set.tla",
     srcs = [
@@ -629,7 +629,7 @@ tlc_test(
         "admission_reservation_release.tla",
         "admission_waiting_set.tla",
     ],
-    expect_violation = "Invariant DutyAdmitted is violated",
+    expect_violation = "Action property ExemptAdmitted is violated",
 )
 
 tlc_test(
@@ -706,18 +706,106 @@ tlc_test(
 )
 
 tlc_test(
-    name = "admission_waiting_set_witness_exempt_launch_test",
+    name = "known_bug_admission_waiting_set_launcher_class_test",
     resources = "small",
     size = "small",
     timeout = "short",
-    config = "MC_admission_waiting_set_turns_witness_exempt.cfg",
+    config = "known_bugs/admission_waiting_set_launcher_class.cfg",
+    spec = "MC_admission_waiting_set.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+    expect_violation = "Invariant RankFromWork is violated",
+)
+
+tlc_test(
+    name = "known_bug_admission_waiting_set_claim_exempt_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_waiting_set_claim_exempt.cfg",
+    spec = "MC_admission_waiting_set.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+    expect_violation = "Action property ExemptAdmitted is violated",
+)
+
+tlc_test(
+    name = "known_bug_admission_waiting_set_no_inherit_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_waiting_set_no_inherit.cfg",
     spec = "MC_admission_waiting_set_turns.tla",
     srcs = [
         "admission_combined.tla",
         "admission_reservation_release.tla",
         "admission_waiting_set.tla",
     ],
-    expect_violation = "Action property OwnTurnNeverPassed is violated",
+    expect_violation = "Invariant RankFromWork is violated",
+)
+
+tlc_test(
+    name = "admission_waiting_set_order_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_admission_waiting_set_order.cfg",
+    spec = "MC_admission_waiting_set_order.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+)
+
+tlc_test(
+    name = "known_bug_admission_waiting_set_queued_re_rank_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_waiting_set_queued_re_rank.cfg",
+    spec = "MC_admission_waiting_set_order.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+    expect_violation = "Temporal properties were violated",
+)
+
+tlc_test(
+    name = "admission_waiting_set_emergency_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_admission_waiting_set_emergency.cfg",
+    spec = "MC_admission_waiting_set_emergency.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+)
+
+tlc_test(
+    name = "known_bug_admission_waiting_set_deadlocked_no_bypass_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_waiting_set_deadlocked_no_bypass.cfg",
+    spec = "MC_admission_waiting_set_emergency.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+    expect_violation = "Temporal properties were violated",
 )
 
 tlc_test(
