@@ -278,7 +278,8 @@ class TieTest(unittest.TestCase):
         # "unpooled", Cloudflare's free tier among them, though its quota
         # is a 24-hour pool whose reset admission's view gives. Only an
         # entry with no window ends now (formal/admission_pick_loss.tla:
-        # PoolEnd), so a surplus resetting sooner wins the tie (Earliest).
+        # PoolEnd), so a surplus resetting sooner wins the tie
+        # (formal/admission_pick_loss.tla:Earliest).
         choice = pick_cost.choose([
             candidate("cloudflare", 0, 0, 0, pool="unpooled", kind="free",
                       admission={"window_end": "2026-11-05T00:00:00Z"}),

@@ -826,8 +826,9 @@ def pick_view(model, pools, history, ledger_body, measurements, running, now,
     the points the ledger `ledger_body` holds there and the job's bound,
     the pool's job_cost_bound_points or the measured maximum. The scarcity
     witness, which needs the queue, is not asked. `window_end` is the
-    earliest reset and `service` the longest measured service of such a
-    job there; each is None when nothing says.
+    earliest reset of those pools' latest readings and `service` the
+    longest measured service of such a job there; each is None when
+    nothing says.
 
     A zero window's end is pick_cost.ENDS_NOW.
 
