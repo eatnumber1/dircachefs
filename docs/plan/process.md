@@ -1182,9 +1182,12 @@ from the orchestrator on 2026-10-31).
   while an open emergency row covers it, it may land before its reviews, and
   every finding is fixed forward ([scheduling
   principles](/docs/rules/process/scheduling-principles.md), principle 11).
-  The land path carries that exception only once row F1199 builds it in
-  `bar_problem`; until then the gate refuses an emergency change without its
-  reviews, as it refuses any other.
+  The land path carries that exception only once row F1199 builds it into
+  `review_verdict.py`'s `judge`, whose `verdicts_problem` refuses a missing
+  review before `bar_problem` runs: the missing-review checks are skipped
+  while an open emergency row covers the change, and a recorded FIX or BLOCK
+  is still refused. Until then the gate refuses an emergency change without
+  its reviews, as it refuses any other.
 
   The table is written by the slice scorer (`tools/agents/slice_score.py`; the
   table itself is not on main yet), one row per model and slice, the model
@@ -1665,9 +1668,9 @@ foreman ports the call (F187's list: "call admission"). russ lifted the freeze
 for F414 on 2026-11-05 (cloudflare-workers-ai off `FORBIDDEN_PROVIDERS`, its
 quota guard on `cloudflare_meter.py`). russ counted the emergency check of
 [scheduling principles](/docs/rules/process/scheduling-principles.md),
-principle 11, as a fix (2026-11-20, relayed by Main: "Yes, count it as a
-fix"): `foreman.py` gains that check, and the C++ foreman ports it with the
-rest. None of these sets a precedent.
+principle 11, as a fix (2026-11-20, relayed by Main in a message with no
+number: "Yes, count it as a fix"): `foreman.py` gains that check, and the
+C++ foreman ports it with the rest. None of these sets a precedent.
 
 ## Tests exercise the production path (russ, 2026-10-29)
 
@@ -2928,19 +2931,22 @@ message number reached Church by a message that carries no number.
    relayed in Main 830: "Make sure that there's no deadlock (such as being
    unable to submit a work priority change because of work priority being
    poorly ordered)."). Changing the order (re-ranking an item, or opening
-   an outage, whose row Main alone lands directly), cancelling a waiting
-   job and admission's own decide step are to take effect without passing
-   admission, the gate or a land, and without a review once the checks of
-   10 are on main. The order is to live where Main or russ edit it
-   directly, as Main lands an outage row directly (russ, 2026-11-16: "Main
-   (and Main alone) may land a rows-only change directly when it opens an
-   outage."; rows F1000 and F1025), and admission reads it on its next
-   event. For a re-rank this is decided but not built (rows F1197, F948
-   and F1100): today the order is F941's lists in
+   an outage), cancelling a waiting job and admission's own decide step
+   are to take effect without passing admission, the gate or a land.
+   Two of these hold today: Main lands an outage row directly (russ,
+   2026-11-16: "Main (and Main alone) may land a rows-only change directly
+   when it opens an outage."; rows F1000 and F1025;
+   `admission.row_is_open_outage` reads it), and
+   `deferred_launch.py cancel` cancels a deferred launch. The rest is
+   decided but not built: the order as a file Main or russ edit directly,
+   a direct re-rank
+   needing no review once the checks of 10 are on main (row F1197),
+   admission's decide step and its reading of the order on its next event
+   (rows F948 and F1100), and the check, row F1100's liveness property: an
+   item ranked first is eventually admitted unless a physical limit or
+   money gate holds it (Main 830). Until then the order is F941's lists in
    `tools/agents/config/priority_classes.toml`, and a re-rank is an edit
-   of that file landed through `tools/agents:land`. The check is row
-   F1100's liveness property: an item ranked first is eventually admitted
-   unless a physical limit or money gate holds it (Main 830).
+   of that file landed through `tools/agents:land`.
 10. **A direct re-rank changes only the ranking**, mechanically enforced
     (russ, 2026-11-20, relayed in Main 831: "Either re-ranks need to not
     change the work item itself (just its ranking), mechanically enforced,
