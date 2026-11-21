@@ -489,6 +489,21 @@ tlc_test(
     expect_violation = "Temporal properties were violated",
 )
 
+tlc_test(
+    name = "admission_waiting_set_unexempt_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "MC_admission_waiting_set_unexempt.cfg",
+    spec = "MC_admission_waiting_set.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+)
+
 # Timeouts are hang guards sized from the captures in
 # docs/plan/notes/f1100-waiting-set/captures/ (the note's "The known
 # bugs", which states the margin). tlc_measured.tsv lists the design's
