@@ -162,7 +162,9 @@ message number reached Church by a message that carries no number.
     - An emergency row is an outage row, with the same `OUTAGE` marker
       (row F998; `admission.row_is_open_outage` reads it), and Main lands
       it directly (rows F1000 and F1025). One small tool of Main's adds
-      the row and ranks it first, and names a branch in an open emergency
+      the row and ranks it first (at the top of `docs/plan/ranking.tsv`
+      once row F1197 builds it; until then an outage row is itself the
+      top of the order, as 1 says), and names a branch in an open emergency
       row's status, with git plumbing alone, depending on no admission,
       gate, land or review code. An emergency row covers a job whose live
       work claim names it (`admission.outage_row` reads such claims) and a
@@ -203,12 +205,13 @@ russ's yes (russ, 2026-11-20: "Off is mine", applied to the date in Main's
 reading, row F985; and, relayed in Main 826: "We can delete pacing if it's
 unnecessary by the deletion date"). The aim of these principles is that
 it is unnecessary by then. Until then, and deleted with it, one stopgap
-is decided (Main 829). Its outage half is built (row F998): admission
-never paces the work of an open outage row and lets it pass the planning
-target up to `OUTAGE_CEILING` (`admission.admit`). Its other half is not
-built yet; Erlang builds it under row F1100: the pace line is to exempt
-an item on a change's path to landing, beyond the deciding review of
-class 1 or of no class it exempts today.
+is decided (Main 829) and not built yet; Erlang builds it under row
+F1100: the pace line is to exempt an item on a change's path to landing,
+beyond the deciding review of class 1 or of no class it exempts today.
+The work of an open outage row is already outside the pace line and may
+pass the planning target up to `OUTAGE_CEILING` (row F998;
+`admission.admit`); that exemption is not part of the stopgap, and an
+emergency row's path (11) does not end with the pace line.
 
 Why (Main, 2026-11-20): one order for every resource replaces decisions
 made case by case: the split between deciding and second reviews in
@@ -216,8 +219,17 @@ pacing, claims typed on every launch, `--deciding-review` as a pacing
 exemption, outages opened only to escape pacing waste, a hand-ordered
 "lands first", and hand routing to underused pools.
 
-None of principles 1 to 11 is mechanized yet, so the rule's
-`mechanized:` is `none`. Row F1100 (Erlang) puts the one order and its
+`mechanized:` is for the whole rule, so it stays `none` until each of
+principles 1 to 11 has a check; each row that adds a check names it in a
+sentence here when it lands. Row F1100 (Erlang) puts the one order and its
 inheritance, 1 to 3, into admission's model and then its code; row F948
 makes the priority follow the work item, as 2 asks; row F1197 (Hopper)
 builds 10, and rows F1198 (Fagan) and F1199 (Hopper) build 11.
+
+When one of those rows lands, the same change makes this rule, and the
+rules it links that describe the same thing, true again: every sentence
+that names the row as not built, or describes what the row changes, is
+rewritten or dropped in that change, which is reviewed like any other
+against the code it lands (Main, 2026-11-20, in a message with no
+number; [docs are code](/docs/rules/process/docs-are-code.md)). Each row
+names the principles it touches.
