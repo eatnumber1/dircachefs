@@ -631,7 +631,56 @@ def check_pinned_guides(env):
         raise Refusal(reason)
 
 
-def gates(env, lane, branch, gate, graph, graph_files, trace, fetch):
+def check_batch_members(env, repo, batch, old, tip, graph, graph_files, trace):
+    """Review and red-main gates for each exact member range, not the tip.
+
+    The caller supplies data, never authority: the chain and patch identity
+    are checked here using main's review_verdict, including source reviews.
+    """
+    if (not isinstance(batch, dict) or batch.get("base") != old
+            or not isinstance(batch.get("members"), list)
+            or not batch["members"]):
+        raise Refusal("invalid batch record or main moved from its tested base")
+    parent = old
+    events = []
+    seen = set()
+    for member in batch["members"]:
+        fields = ("lane", "branch", "tip", "parent", "integrated")
+        if (not isinstance(member, dict)
+                or not all(isinstance(member.get(key), str) and member[key]
+                           for key in fields)
+                or member["parent"] != parent or member["tip"] in seen):
+            raise Refusal("invalid batch member chain")
+        seen.add(member["tip"])
+        source = os.path.join(env.lanes_root, "lane-" + member["lane"])
+        actual = lane_tip(env.main_repo, source, member["branch"], False)
+        if actual != member["tip"]:
+            raise Refusal("queued member changed: " + member["branch"])
+        if git(source, "status", "--porcelain"):
+            raise Refusal("queued member is not clean: " + member["branch"])
+        integrated = member["integrated"]
+        if not is_ancestor(repo, parent, integrated):
+            raise Refusal("batch member is not a fast-forward: "
+                          + member["branch"])
+        why = review_verdict.same_patch_problem(
+            repo, parent, member["tip"], integrated)
+        if why is not None:
+            raise Refusal(why)
+        check_review(env, repo, member["branch"], parent, member["tip"])
+        check_review(env, repo, member["branch"], parent, integrated)
+        events.append(check_red_main(env, repo, member["branch"], parent,
+                                     integrated, graph, graph_files, trace))
+        parent = integrated
+    if parent != tip:
+        raise Refusal("batch tip is not the end of its reviewed chain")
+    return {"s": step_of(batch["members"][0]["branch"]),
+            "affects": sorted({t for e in events for t in e["affects"]}),
+            "global": any(e["global"] for e in events),
+            "docs": all(e["docs"] for e in events)}
+
+
+def gates(env, lane, branch, gate, graph, graph_files, trace, fetch,
+          batch=None, batch_repo=None):
     """Every gate that runs before main moves, through `gate` (Gates).
 
     Returns (old, tip, landing): tip is the branch's commit, None only when
@@ -642,7 +691,7 @@ def gates(env, lane, branch, gate, graph, graph_files, trace, fetch):
     """
     main = env.main_repo
     lane_name = "lane-" + lane
-    lane_dir = os.path.join(env.lanes_root, lane_name)
+    lane_dir = batch_repo or os.path.join(env.lanes_root, lane_name)
     gate.run(check_pinned_guides, env)
     if not os.path.isdir(lane_dir):
         gate.run(refuse, "no %s at %s" % (lane_name, lane_dir))
@@ -684,9 +733,13 @@ def gates(env, lane, branch, gate, graph, graph_files, trace, fetch):
     if not gate.run(fast_forward):
         return old, tip, None
     gate.run(untracked_in_the_way, main, old, tip)
-    gate.run(check_review, env, lane_dir, branch, old, tip)
-    landing = gate.run(check_red_main, env, main, branch, old, tip, graph,
-                       graph_files, trace)
+    if batch is None:
+        gate.run(check_review, env, lane_dir, branch, old, tip)
+        landing = gate.run(check_red_main, env, main, branch, old, tip, graph,
+                           graph_files, trace)
+    else:
+        landing = gate.run(check_batch_members, env, lane_dir, batch, old,
+                           tip, graph, graph_files, trace)
     gate.run(check_premerge, env, main, lane_dir, branch, old, tip,
              traced=fetch)
     gate.run(check, main, "commit_subjects.sh", "bash", SUBJECT_GATE,
@@ -752,7 +805,8 @@ def check_repo_shape(env, directory):
           "--pinned-guides=" + env.pinned_guides)
 
 
-def merge_lane(env, lane, branch, graph=None, graph_files=None, trace=None):
+def merge_lane(env, lane, branch, graph=None, graph_files=None, trace=None,
+               batch=None, batch_repo=None):
     """Fast-forwards main to lane-LANE's BRANCH; returns the report line.
 
     `graph` is the TestGraph (None: unknown) or `graph_files` the paths to
@@ -762,7 +816,8 @@ def merge_lane(env, lane, branch, graph=None, graph_files=None, trace=None):
     main = env.main_repo
     lane_name = "lane-" + lane
     old, tip, landing = gates(env, lane, branch, Gates(), graph,
-                              graph_files, trace, fetch=True)
+                              graph_files, trace, fetch=True,
+                              batch=batch, batch_repo=batch_repo)
     git(main, "merge", "--quiet", "--ff-only", tip)
     try:
         check_repo_shape(env, main)
@@ -774,7 +829,10 @@ def merge_lane(env, lane, branch, graph=None, graph_files=None, trace=None):
     if landing is not None:
         emit(trace, dict(landing, ev="land"))
     with dashboard_lanes.lock(env):
-        dashboard_lanes.lane_state(env, [lane_name, "clear"])
+        names = (["lane-" + member["lane"] for member in batch["members"]]
+                 if batch is not None else [lane_name])
+        for name in names:
+            dashboard_lanes.lane_state(env, [name, "clear"])
     count = git(main, "rev-list", "--count", "%s..%s" % (old, tip))
     return "merged %s of %s into main: %s..%s (%s commits)" % (
         branch, lane_name, old[:8], tip[:8], count)
@@ -835,7 +893,8 @@ def copy_untracked(main, checkout, path, is_tree, empty=False):
             "would pass repo_shape: %s: %s" % (path, error))
 
 
-def check_lane(env, lane, branch, graph=None, graph_files=None):
+def check_lane(env, lane, branch, graph=None, graph_files=None,
+               batch=None, batch_repo=None):
     """The reasons a merge of lane-LANE's BRANCH would be refused, all of
     them (an empty list: it would land). It runs the gates of merge_lane
     and changes nothing: no fetch, no merge, no lane state, and no trace
@@ -847,7 +906,7 @@ def check_lane(env, lane, branch, graph=None, graph_files=None):
     untracked files copied in (with_untracked_of).
     """
     reasons = []
-    lane_dir = os.path.join(env.lanes_root, "lane-" + lane)
+    lane_dir = batch_repo or os.path.join(env.lanes_root, "lane-" + lane)
     # A merge with DCFS_MERGE_TRACE set refuses when it has no test graph;
     # a tracer that writes nothing makes the check refuse alike.
     trace = (lambda event: None) if env.environ.get(
@@ -859,7 +918,8 @@ def check_lane(env, lane, branch, graph=None, graph_files=None):
         with (objects_of(lane_dir) if os.path.isdir(lane_dir)
               else contextlib.nullcontext()):
             _, tip, _ = gates(env, lane, branch, Gates(reasons), graph,
-                              graph_files, trace, fetch=False)
+                              graph_files, trace, fetch=False,
+                              batch=batch, batch_repo=batch_repo)
     except Refusal as refusal:
         reasons.append(str(refusal))
     # repo_shape reads the branch's tree, not old..tip, so it runs whenever
@@ -934,6 +994,9 @@ def main(argv, env=None, stdout=sys.stdout, stderr=sys.stderr):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--lane", help="the lane's number")
     parser.add_argument("--branch", help="the step branch")
+    parser.add_argument("--batch-record",
+                        help="the exact integrated member chain")
+    parser.add_argument("--batch-repo", help="the owned batch worktree")
     parser.add_argument("--test-graph",
                         help="//tools:test_graph's output (bazel run sets it)")
     parser.add_argument("--test-list",
@@ -971,17 +1034,28 @@ def main(argv, env=None, stdout=sys.stdout, stderr=sys.stderr):
             stdout.write(list_red(env))
         elif args.lane and args.branch:
             check_gate_source(env)
+            batch = None
+            if bool(args.batch_record) != bool(args.batch_repo):
+                raise Refusal("a batch needs both its record and worktree")
+            if args.batch_record:
+                try:
+                    with open(args.batch_record, encoding="utf-8") as source:
+                        batch = json.load(source)
+                except (OSError, ValueError) as error:
+                    raise Refusal("cannot read batch record: %s" % error)
             files = None
             if args.test_graph and args.test_list:
                 files = (runfile(args.test_graph, env.environ),
                          runfile(args.test_list, env.environ))
             if args.check:
                 reasons = check_lane(env, args.lane, args.branch,
-                                     graph_files=files)
+                                     graph_files=files, batch=batch,
+                                     batch_repo=args.batch_repo)
                 stdout.write(verdict(args.branch, args.lane, reasons))
                 return 1 if reasons else 0
             stdout.write(merge_lane(env, args.lane, args.branch,
-                                    graph_files=files, trace=trace) + "\n")
+                                    graph_files=files, trace=trace, batch=batch,
+                                    batch_repo=args.batch_repo) + "\n")
         else:
             parser.error("give --lane and --branch, or one of --mark-red, "
                          "--clear-red, --list-red")

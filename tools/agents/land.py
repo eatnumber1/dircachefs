@@ -1,103 +1,30 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Land a lane's step branch: review, presubmit, check, merge.
+"""Land reviewed branches through an exact-tree merge queue (F1080).
 
     python3 -I lanes/lane-N.gate/tools/agents/land.py --lane N --branch BRANCH
 
-With --dry-run added, it runs step 1 only (F867) and changes nothing: no
-regate, no tip rewrite, no hand over, no presubmit, no lock, no merge.
+Main's gate checkout supplies land, bazel_gate.py, premerge.py and merge_lane.
+A lane copy hands over before admission (F474). --dry-run runs only ancestor
+checks and changes nothing. Admission retains the existing ancestor/refusal
+and review steps, including followup numbers, retained findings, patch-id
+verdict carry and backed Reviewed-By trailers.
 
-Main's copy, in the gate checkout beside the lane (foreman.py makes it; it
-is a worktree at origin/main), never the branch's own tools/agents/land.py:
-a branch that edits land.py is landed by main's (F474). A copy started from
-the lane hands over to the gate's. Run with the branch checked out in the
-lane. The check and the merge run one land at a time: land takes the land lock
-(an flock(2) on `lanes/.land.lock`, let go when the process ends) before
-step 4 and holds it to the merge, saying "waiting for the land lock" while
-another land has it, so that a land that has passed its checks cannot lose
-to another land whose merge moves main (Main, msgs 588 and 589, 2026-11-07); the
-presubmit, the long part, runs outside it. The steps
-run in `lanes/lane-N`, the checkout `--lane` names, one attempt each (steps
-2 to 5 run a second time only after a regate), no retries,
-stopping at the first failure with
+Enqueue records the reviewed commit. One runner tests the FIFO head as one
+linear tree on origin/main, through main's bazel_gate.py and the batch's
+--config=presubmit. Author checkouts remain unchanged after admission.
+Check and merge run under the land lock, never the presubmit. A moved base
+invalidates the result; another StartTest integrates on the new base outside
+the lock. Main's merge_lane rechecks every member's source and integrated
+review, red-main refusal, combined-tree premerge evidence, commit subjects,
+clean main and repo shape before git merge --ff-only.
 
-    land: step K (NAME) failed: WHY
-
-and the last 20 lines of that step's log (`.review/land-NAME.log`, both
-streams, truncated, as `>| .review/land-NAME.log 2>&1` writes it), exit 1:
-
-1. ancestor: `git fetch -q origin`, then the tree must be clean (`git status
-   --porcelain` empty; else it names "rebase onto origin/main in the lane and
-   run land again") and origin/main an ancestor of HEAD. A main that moved
-   (another land merged) is the regate, here and before anything is gated:
-   land hands over to main's land.py if that is not this one, rebases the
-   branch, carries the verdicts and runs step 1 again; a conflict or a
-   record that cannot be carried is the refusal, the branch put back where
-   it was.
-   A followups row that is new in the branch needs a number
-   `dashboard_lanes.py f-number allocate` issued, and no number may be on two
-   rows (F524): the register is that host's file, which repo_shape cannot
-   read. Every row origin/main has must still be there, and once main holds
-   one file per row (docs/plan/followups/, F853) the single
-   docs/plan/followups.tsv may not come back.
-2. review: the branch adds a commit to origin/main, and the review verdicts
-   recorded for the tree of HEAD pass (review_verdict.judge, which merge_lane
-   runs again in steps 4 and 5; a step merges after its review,
-   docs/rules/process/step-review.md); a Reviewed-By
-   trailer of an earlier commit of the branch is one a record of that
-   commit's tree gives. Then the tip is rewritten with the trailers of the
-   records, its tree, parents, author and committer kept, unless it already
-   carries exactly those (tools/agents/README.md, "review_verdict").
-3. presubmit: GATE is first moved to origin/main, as in step 4; then
-   `python3 -I GATE/tools/agents/bazel_gate.py bazel test --config=presubmit
-   //... --ui_event_filters=+info,+stdout,+stderr,+fail
-   --test_output=errors` runs in the lane (its warm Bazel output base),
-   where GATE is `lanes/lane-N.gate`, main's tip: the harness that writes the
-   pre-merge record for the lane's tree is main's (F417; tools/agents/README.md,
-   "The pre-merge record").
-4. check: the land lock is taken here, then a fetch and the ancestor test of
-   step 1 again: a main that moved since the branch was gated (another land
-   merged) is the regate (F549, once under the lock; below), the review and
-   presubmit running again under the lock, where Bazel's cache holds what
-   the rebase left as it was. Then GATE is moved to origin/main (git only,
-   detached, forced).
-   Bazel builds //tools/agents:merge_lane in the lane, through GATE's
-   bazel_gate.py (the lane's warm base; Bazel never runs in GATE), and the
-   test graph, test list and pinned Google guide are read from that binary's
-   runfiles tree, then `python3 -I GATE/tools/agents/merge_lane.py
-   --check --lane N --branch BRANCH --test-graph ... --test-list ...
-   --pinned-file ...` runs in GATE, every reason a merge would be refused.
-   The lane is never switched to another commit.
-5. merge: first a fetch and the ancestor test of step 1 again. Under the
-   lock only a push that did not take it can have moved main; that, as the
-   move step 4 finds, is the regate (F549, once under the lock): land
-   rebases the branch onto origin/main in the lane, carries the
-   verdicts of the old tip to the new one (review_verdict.rebased_entries:
-   only a rebase that keeps the patch), and runs steps 2 to 5 again, the
-   gate checkout moving to the new main with step 3. A conflict, a record
-   that cannot be carried or a second move ("main moved again after the
-   regate") is refused; the first two put
-   the branch back where it was, any later failure leaves it rebased, its
-   records carried. Then the inputs and the merge command, the same
-   without --check, run as in step 4 after GATE is moved to origin/main
-   again, and land prints merge_lane's `merged BRANCH ... a..b` line and
-   exits 0.
-
-What is main's and what is the branch's: land.py itself and step 2's
-review_verdict are main's because the entry point is GATE's land.py, which
-starts again once if the move to origin/main changed its bytes (F474); the
-presubmit's own steps (//tools/diff_coverage:check, .github/ci/filter_lcov.sh,
-the test graph and the branch's `.bazelrc` --config=presubmit) are the
-branch's. The harness of steps 3 to 5 (bazel_gate.py, premerge.py) and
-merge_lane.py (with the review_verdict.py it loads) are main's, from GATE.
-
-Each step prints its name when it starts and its duration when it ends
-(time.monotonic, for the human; no timeout anywhere). The runner is dumb on
-purpose: no model calls, no polling, no loops, and it never pushes
-or resets, but for the regate (one at step 1, one under the lock) -- the
-merge itself is merge_lane's, which never pushes either. Its writes to the
-branch are the tip's message in step 2 and that rebase (undone when its
-verdicts cannot be carried).
+The actions and controls are formal/merge_queue.tla; the integration design
+is docs/plan/notes/merge-queue-design-2026-11-21.md. Dashboard queue state and
+commit-keyed receipts survive runner restarts; a pending-land journal closes
+the crash window between fast-forward and consuming the queue prefix.
+Each failed step names its reason and the last 20 lines of its .review log.
+Durations are observations only: no timer, polling or infrastructure retry.
 """
 
 import argparse
@@ -107,6 +34,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 
 # python3 -I leaves the script's directory off sys.path:
@@ -166,6 +94,9 @@ LAND_LOCK = ".land.lock"
 # Like merge_lane.RED_RECORD, shared state belongs to the host dashboard,
 # not a checkout which an author's rebase or a gate refresh can replace.
 QUEUE_RECORD = "merge_queue.json"
+# BatchSize of formal/MC_merge_queue.cfg. No fill timer or user setting:
+# take up to the modelled size from the currently available FIFO head.
+QUEUE_BATCH_SIZE = 3
 ANCESTOR = "ancestor"
 REVIEW = "review"
 PRESUBMIT = "presubmit"
@@ -195,6 +126,228 @@ def queue_transaction(env, batch_size):
                 raise ValueError("persisted merge queue batch size differs")
         yield state
         review_verdict.premerge.write_json(path, state.record())
+
+
+def queue_outcome_path(env, member):
+    """Commit-keyed receipts let waiting invocations observe another runner."""
+    if not review_verdict.OBJECT_ID.fullmatch(member["tip"]):
+        raise ValueError("queue receipt requires a full commit id")
+    return env.path(os.path.join("merge_queue_results",
+                                 member["tip"] + ".json"))
+
+
+def queue_outcome(env, member, outcome=None):
+    path = queue_outcome_path(env, member)
+    if outcome is not None:
+        review_verdict.premerge.write_json(path, outcome)
+        return outcome
+    try:
+        with open(path, encoding="utf-8") as source:
+            return json.load(source)
+    except FileNotFoundError:
+        return None
+
+
+def queued_tips(env, members, directory, log):
+    """Capture actual branch refs, not a remembered HEAD or a branch name."""
+    tips = {}
+    for member in members:
+        source = os.path.join(env.lanes_root, "lane-" + member["lane"])
+        if git_out(1, ANCESTOR, source, log, "status", "--porcelain"):
+            raise StepFailed(1, ANCESTOR,
+                             "queued member: the tree is not clean: "
+                             + member["branch"], log)
+        on = git_out(1, ANCESTOR, source, log, "symbolic-ref", "--short",
+                     "HEAD").strip()
+        if on != member["branch"]:
+            raise StepFailed(1, ANCESTOR, "queued member branch changed: "
+                             + member["branch"], log)
+        result = run_git(source, log, "a", "rev-parse", "--verify",
+                         "refs/heads/" + member["branch"])
+        if result.returncode != 0:
+            raise StepFailed(1, ANCESTOR, "cannot resolve queued branch "
+                             + member["branch"], log)
+        tips[member["lane"]] = result.stdout.strip()
+    return tips
+
+
+@contextlib.contextmanager
+def queue_workspace(env, owner, run, log):
+    """StartTest: linear integration of immutable reviewed tips, not authors.
+
+    A singleton already on this exact main needs no integration and retains
+    its warm lane. Otherwise git-rebase(1) --onto builds in an owned worktree.
+    The harness symlink selects the owner's main-only gate, never batch code.
+    """
+    members, base = run["members"], run["base"]
+    first = members[0]
+    source = os.path.join(env.lanes_root, "lane-" + first["lane"])
+    ancestor = run_git(source, log, "a", "merge-base", "--is-ancestor",
+                       base, first["tip"])
+    if len(members) == 1 and ancestor.returncode == 0:
+        manifest = os.path.join(owner, LOG_DIR, "merge_queue.batch.json")
+        review_verdict.premerge.write_json(manifest, {
+            "base": base, "members": [dict(first, integrated=first["tip"],
+                                           parent=base)]})
+        yield source, first["branch"], manifest
+        return
+    with tempfile.TemporaryDirectory(dir=os.path.join(owner, LOG_DIR),
+                                     prefix="merge-queue-") as temporary:
+        workspace = os.path.join(temporary, "tree")
+        branch = "merge-queue-" + os.path.basename(temporary)
+        added = False
+        try:
+            git_out(3, PRESUBMIT, owner, log, "worktree", "add", "--quiet",
+                    "--detach", workspace, base)
+            added = True
+            os.symlink(gate_dir(owner), gate_dir(workspace))
+            parent = base
+            integrated = []
+            for member in members:
+                source = os.path.join(env.lanes_root, "lane-" + member["lane"])
+                git_out(3, PRESUBMIT, workspace, log, "fetch", "--quiet",
+                        source, "refs/heads/" + member["branch"])
+                fetched = git_out(3, PRESUBMIT, workspace, log,
+                                  "rev-parse", "FETCH_HEAD").strip()
+                if fetched != member["tip"]:
+                    raise StepFailed(3, PRESUBMIT, "queued member changed: "
+                                     + member["branch"], log)
+                old_base = git_out(3, PRESUBMIT, workspace, log, "merge-base",
+                                   base, member["tip"]).strip()
+                git_out(3, PRESUBMIT, workspace, log, "checkout", "--quiet",
+                        "--detach", member["tip"])
+                result = run_git(workspace, log, "a", "rebase", "--quiet",
+                                 "--onto", parent, old_base)
+                if result.returncode != 0:
+                    run_git(workspace, log, "a", "rebase", "--abort")
+                    raise StepFailed(3, PRESUBMIT, "batch rebase conflicted: "
+                                     + member["branch"], log)
+                tip, tree = git_out(3, PRESUBMIT, workspace, log, "rev-parse",
+                                    "HEAD", "HEAD^{tree}").split()
+                old_tree = git_out(3, PRESUBMIT, workspace, log, "rev-parse",
+                                   member["tip"] + "^{tree}").strip()
+                if tree != old_tree:
+                    try:
+                        entries = review_verdict.rebased_entries(
+                            workspace, env.dashboard_dir, tip, member["tip"],
+                            parent, review_verdict.premerge.utc_now())
+                        for entry in entries:
+                            review_verdict.write_entry(env.dashboard_dir, entry)
+                    except (review_verdict.RecordError, OSError) as error:
+                        raise StepFailed(2, REVIEW, str(error), log)
+                problem = followups_ids_problem(
+                    1, ANCESTOR, workspace, log, env)
+                if problem is None:
+                    problem = findings_problem(1, ANCESTOR, workspace, log)
+                if problem is not None:
+                    raise StepFailed(1, ANCESTOR, problem, log)
+                integrated.append(dict(member, integrated=tip, parent=parent))
+                parent = tip
+            git_out(3, PRESUBMIT, workspace, log, "branch", branch, parent)
+            manifest = os.path.join(temporary, "batch.json")
+            review_verdict.premerge.write_json(
+                manifest, {"base": base, "members": integrated})
+            yield workspace, branch, manifest
+        finally:
+            if added:
+                run_git(owner, log, "a", "worktree", "remove", "--force",
+                        workspace)
+                # Only the private ref this invocation created is removed.
+                run_git(owner, log, "a", "update-ref", "-d",
+                        "refs/heads/" + branch)
+
+
+def queue_base(owner, log):
+    git_out(3, PRESUBMIT, owner, log, "fetch", "--quiet", "origin")
+    return git_out(3, PRESUBMIT, owner, log, "rev-parse", "origin/main").strip()
+
+
+def drain_queue(env, owner, stdout, flock):
+    """One exclusive runner; each iteration is a model action, not a retry.
+
+    StartTest/Apply/Invalidate consume a batch snapshot. Infrastructure and
+    gate refusals stop the runner; only Reject changes the split level.
+    """
+    os.makedirs(env.dashboard_dir, exist_ok=True)
+    runner = env.path("merge_queue.runner.lock")
+    with open(runner, "a", encoding="utf-8") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        journal = env.path("merge_queue_landing.json")
+        try:
+            with open(journal, encoding="utf-8") as source:
+                pending = json.load(source)
+        except FileNotFoundError:
+            pending = None
+        if pending is not None:
+            base = queue_base(owner, os.path.join(owner, STEP_LOG % PRESUBMIT))
+            if run_git(owner, os.path.join(owner, STEP_LOG % PRESUBMIT), "a",
+                       "merge-base", "--is-ancestor", pending["tip"],
+                       base).returncode == 0:
+                # A crash after ff but before queue removal: acknowledge the
+                # already-landed exact tree, never merge or remove it twice.
+                with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+                    if state.current == pending["run"]:
+                        state.apply(pending["run"],
+                                    pending["run"]["base"], True)
+                    for member in pending["run"]["members"]:
+                        queue_outcome(env, member, {"ok": True})
+            os.unlink(journal)
+        with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+            state.restart()  # Restart: abandon current evidence, not admission.
+        log = os.path.join(owner, STEP_LOG % PRESUBMIT)
+        while True:
+            base = queue_base(owner, log)
+            with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+                tips = queued_tips(env, state.waiting, owner, log)
+                removed = [m for m in state.waiting
+                           if tips[m["lane"]] != m["tip"]]
+                state.invalidate(base, tips)  # Invalidate, including tip moves.
+                for member in removed:
+                    queue_outcome(env, member, {"ok": False,
+                                  "why": "queued member changed; review again"})
+                run = state.start_test(base)  # StartTest: exactly this prefix.
+            if run is None:
+                return
+            with queue_workspace(env, owner, run, log) as (workspace, branch,
+                                                           manifest):
+                try:
+                    step(3, PRESUBMIT, run_presubmit, stdout, workspace, log)
+                except StepFailed:
+                    # Failure classification is added with Reject; a gate or
+                    # infrastructure error never counts as a passing result.
+                    raise
+                with land_lock(env, stdout, flock):
+                    current_base = queue_base(owner, log)
+                    tips = queued_tips(env, run["members"], owner, log)
+                    with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+                        changed = [m for m in run["members"]
+                                   if tips[m["lane"]] != m["tip"]]
+                        invalid = state.invalidate(current_base, tips)
+                        for member in changed:
+                            queue_outcome(env, member, {"ok": False,
+                                "why": "queued member changed; review again"})
+                    if invalid:
+                        moved = MainMoved(4, CHECK, MAIN_MOVED, log)
+                        if not same_land_as_main(owner, moved):
+                            raise moved
+                        continue  # Invalidate: do not apply a stale pass.
+                    for number, name, check in ((4, CHECK, True),
+                                                (5, MERGE, False)):
+                        target_log = os.path.join(owner, STEP_LOG % name)
+                        refresh_gate(number, name, workspace, target_log, "w")
+                        if not check:
+                            tested = git_out(5, MERGE, workspace, target_log,
+                                             "rev-parse", "HEAD").strip()
+                            review_verdict.premerge.write_json(
+                                journal, {"tip": tested, "run": run})
+                        step(number, name, run_merge_lane, stdout, workspace,
+                             target_log, run["members"][0]["lane"], branch,
+                             check, manifest)
+                    with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+                        state.apply(run, base, True)  # Apply/Land, no rebase.
+                        for member in run["members"]:
+                            queue_outcome(env, member, {"ok": True})
+                    os.unlink(journal)
 
 
 class StepFailed(Exception):
@@ -693,58 +846,19 @@ def run_presubmit(number, name, lane_dir, log_path):
                          log_path)
 
 
-def run_merge_lane(number, name, lane_dir, log_path, lane, branch, check):
+def run_merge_lane(number, name, lane_dir, log_path, lane, branch, check,
+                   manifest=None):
     """merge_lane from the gate checkout, as plain Python, on the inputs that
     Bazel built in the lane. Its stdout and stderr go to the step's log."""
     graph, tests, pinned = merge_lane_inputs(number, name, lane_dir, log_path)
     command = merge_lane_command(lane_dir, lane, branch, check, graph, tests,
-                                 pinned)
+                                  pinned)
+    if manifest is not None:
+        command += ["--batch-record", manifest, "--batch-repo", lane_dir]
     result = run_step_command(gate_dir(lane_dir), log_path, "a", command)
     if result.returncode != 0:
         raise StepFailed(number, name, status_why(result.returncode),
                          log_path)
-
-
-def still_current(number, name, lane_dir, log_path, regated, mode):
-    """Fetch and the ancestor test of step 1 again, under the land lock: a
-    main that moved since the branch was gated is MainMoved, which the regate
-    answers once under the lock; after that regate it is the refusal, as
-    one regate under the lock is all there is (only a push that did not
-    take the land lock can move main under the lock)."""
-    result = run_git(lane_dir, log_path, mode, "fetch", "-q", "origin")
-    if result.returncode != 0:
-        why = result.stderr.strip() or status_why(result.returncode)
-        raise StepFailed(number, name, "git fetch origin failed: %s" % why,
-                         log_path)
-    result = run_git(lane_dir, log_path, "a", "merge-base", "--is-ancestor",
-                     "origin/main", "HEAD")
-    if result.returncode == 1:
-        if regated:
-            raise StepFailed(number, name, "main moved again after the "
-                             "regate: " + REBASE_ADVICE, log_path)
-        raise MainMoved(number, name, MAIN_MOVED, log_path)
-    if result.returncode != 0:
-        why = result.stderr.strip() or status_why(result.returncode)
-        raise StepFailed(number, name, "git merge-base failed: %s"
-                         % why, log_path)
-
-
-def run_check(number, name, lane_dir, log_path, lane, branch, regated):
-    """Step 4, the first under the land lock: main must still be behind the
-    branch, then the gate checkout at origin/main, then merge_lane --check
-    from it."""
-    still_current(number, name, lane_dir, log_path, regated, "w")
-    refresh_gate(number, name, lane_dir, log_path, "a")
-    run_merge_lane(number, name, lane_dir, log_path, lane, branch, True)
-
-
-def run_merge(number, name, lane_dir, log_path, lane, branch, regated):
-    """Step 5: main must still be behind the branch (it is, with the lock
-    held, unless something else pushed), then the gate checkout at
-    origin/main again and the merge from it."""
-    still_current(number, name, lane_dir, log_path, regated, "w")
-    refresh_gate(number, name, lane_dir, log_path, "a")
-    run_merge_lane(number, name, lane_dir, log_path, lane, branch, False)
 
 
 def regate(lane_dir, log_path, dashboard, stdout, number, name):
@@ -873,30 +987,6 @@ def same_land_as_main(lane_dir, moved):
     return read_sources(tools) == STARTED_WITH
 
 
-def presubmit_steps(env, lane_dir, branch, stdout):
-    """Steps 2 and 3, outside the land lock: the review and the presubmit,
-    the long part of a land (102 s with the Bazel cache warm, 647 s cold:
-    the land runs of 2026-11-07,
-    docs/plan/notes/land-lock-evidence-2026-11-07.md)."""
-    review_log = os.path.join(lane_dir, STEP_LOG % REVIEW)
-    presubmit_log = os.path.join(lane_dir, STEP_LOG % PRESUBMIT)
-    step(2, REVIEW, run_review, stdout, lane_dir, review_log, branch,
-         env.dashboard_dir, stdout)
-    step(3, PRESUBMIT, run_presubmit, stdout, lane_dir, presubmit_log)
-
-
-def locked_steps(lane_dir, lane, branch, stdout, regated):
-    """Steps 4 and 5, under the land lock: the check against the main of now,
-    and the merge. The logs are the lane's, a later pass replacing an earlier
-    one's."""
-    check_log = os.path.join(lane_dir, STEP_LOG % CHECK)
-    merge_log = os.path.join(lane_dir, STEP_LOG % MERGE)
-    step(4, CHECK, run_check, stdout, lane_dir, check_log, lane, branch,
-         regated)
-    step(5, MERGE, run_merge, stdout, lane_dir, merge_log, lane, branch,
-         regated)
-
-
 def lock_path(env):
     """The land lock: one file for all the lanes of the host."""
     return os.path.join(env.lanes_root, LAND_LOCK)
@@ -933,9 +1023,11 @@ def land_lock(env, stdout, flock):
 
 def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
          flock=fcntl.flock, dry_run=False):
-    """The five steps in order (2 to 5 again after a regate); 0, or 1 at the
-    first failure. A main that moved before step 1 passed is the regate too.
-    The land lock is held from the check of step 4 to the merge."""
+    """Admit through ancestor/review, then observe this commit's queue result.
+
+    Only pre-admission staleness rebases the author. Once admitted, batch
+    integration and invalidation never rewrite an author's branch.
+    """
     lane_dir = os.path.join(env.lanes_root, "lane-" + lane)
     ancestor_log = os.path.join(lane_dir, STEP_LOG % ANCESTOR)
     merge_log = os.path.join(lane_dir, STEP_LOG % MERGE)
@@ -949,8 +1041,33 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
             step(1, ANCESTOR, run_ancestor, stdout, lane_dir, ancestor_log,
                  branch, env)
             stdout.write("land: dry run: step 1 passed; the review, the "
-                         "presubmit and the merge were not run\n")
+                          "presubmit and the merge were not run\n")
             return 0
+        if os.path.isfile(env.path(QUEUE_RECORD)) and os.path.isdir(lane_dir):
+            os.makedirs(os.path.join(lane_dir, LOG_DIR), exist_ok=True)
+            on = run_git(lane_dir, ancestor_log, "w", "symbolic-ref",
+                         "--short", "HEAD")
+            if on.returncode == 0 and on.stdout.strip() == branch:
+                tip = git_out(1, ANCESTOR, lane_dir, ancestor_log,
+                              "rev-parse", "HEAD").strip()
+                member = {"lane": lane, "branch": branch, "tip": tip}
+                with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+                    admitted = member in state.waiting
+                receipt = queue_outcome(env, member)
+                if admitted or receipt is not None:
+                    # Restart must not rebase a frozen admitted tip before
+                    # reconciling an ff that may already have happened.
+                    queued_tips(env, [member], lane_dir, ancestor_log)
+                    git_out(1, ANCESTOR, lane_dir, ancestor_log,
+                            "fetch", "--quiet", "origin")
+                    hand_over(lane_dir, ancestor_log, argv, stdout, reexec)
+                    if admitted:
+                        drain_queue(env, lane_dir, stdout, flock)
+                    result = queue_outcome(env, member)
+                    if result is None or not result.get("ok"):
+                        raise StepFailed(3, PRESUBMIT, (result or {}).get(
+                            "why", "queued; not landed"))
+                    return 0
         try:
             step(1, ANCESTOR, run_ancestor, stdout, lane_dir, ancestor_log,
                  branch, env)
@@ -963,36 +1080,34 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
             step(1, ANCESTOR, run_ancestor, stdout, lane_dir, ancestor_log,
                  branch, env)
         hand_over(lane_dir, ancestor_log, argv, stdout, reexec)
-        presubmit_steps(env, lane_dir, branch, stdout)
-        changed = None
-        with land_lock(env, stdout, flock):
-            try:
-                locked_steps(lane_dir, lane, branch, stdout, False)
-            except MainMoved as moved:
-                if not same_land_as_main(lane_dir, moved):
-                    # An exec would drop the lock: hand over after it.
-                    changed = moved
-                else:
-                    # The regate runs the review and the presubmit again,
-                    # under the lock: the Bazel cache holds what the rebase
-                    # left as it was. It reports as the step that found the
-                    # move.
-                    regate(lane_dir, moved.log, env.dashboard_dir, stdout,
-                           moved.number, moved.name)
-                    presubmit_steps(env, lane_dir, branch, stdout)
-                    locked_steps(lane_dir, lane, branch, stdout, True)
-        if changed is not None:
-            hand_over(lane_dir, changed.log, argv, stdout, reexec)
-            raise StepFailed(changed.number, changed.name, "main's land is "
-                             "the one this process started on again (it "
-                             "changed and changed back while the lock was "
-                             "held): run land again", changed.log)
+        review_log = os.path.join(lane_dir, STEP_LOG % REVIEW)
+        step(2, REVIEW, run_review, stdout, lane_dir, review_log, branch,
+             env.dashboard_dir, stdout)
+        tip = git_out(2, REVIEW, lane_dir, review_log,
+                      "rev-parse", "HEAD").strip()
+        member = {"lane": lane, "branch": branch, "tip": tip}
+        with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+            state.enqueue(**member)  # Enqueue, only after ancestor and review.
+        drain_queue(env, lane_dir, stdout, flock)
+        result = queue_outcome(env, member)
+        if result is None or not result.get("ok"):
+            raise StepFailed(3, PRESUBMIT,
+                             (result or {}).get("why", "queued; not landed"))
     except StepFailed as failed:
+        if isinstance(failed, MainMoved) and not dry_run:
+            # drain_queue released both locks before this source hand-over.
+            hand_over(lane_dir, failed.log, argv, stdout, reexec)
+            stderr.write("land: main's land is the one this process started "
+                         "on again; run land again\n")
+            return 1
         stderr.write("land: step %d (%s) failed: %s\n"
                      % (failed.number, failed.name, failed.why))
         tail = log_tail(failed.log)
         if tail:
             stderr.write(tail)
+        return 1
+    except (OSError, ValueError, review_verdict.RecordError) as error:
+        stderr.write("land: queue refused: %s\n" % error)
         return 1
     merged = log_text(merge_log)
     if merged:
