@@ -140,7 +140,7 @@ message number reached Church by a message that carries no number.
     ignore the ids of closed rows, and the tool prunes them on its next
     commit, so `tools/repo_shape.py` refuses a malformed line (not a bare
     id) but not the id of a closed row. The one other writer of the file
-    is principle 11's `emergency` subcommand, whose commit also adds an
+    is principle 11's break-glass binary, whose commit also adds an
     emergency row and does not go through land; neither the tool's
     refusals, land's refusal nor `tools/repo_shape.py`'s line check may
     refuse it. A new row is unranked, last until Main ranks it. A re-rank
@@ -169,25 +169,19 @@ message number reached Church by a message that carries no number.
     outage) onto the list while bypassing the normal gates (such as if the
     pacing tooling deadlocks)"). Main's reading (Main 832), not russ's
     words, unless quoted: the path depends on none of the code it bypasses
-    (the first two bullets name the modules it shares), and:
+    (the second bullet names the one module it shares), and:
     - An emergency row is an outage row, with the same `OUTAGE` marker
       (row F998; `admission.row_is_open_outage` reads it), and Main lands
-      it directly (rows F1000 and F1025). The `emergency` subcommand of
-      `tools/agents/followups.py` (a subcommand, not a new tool, since
-      [Python is frozen](/docs/rules/style/freeze-python.md), row F187)
+      it directly (rows F1000 and F1025). A C++ binary (russ, 2026-11-21,
+      relayed by Main in a message with no number, choosing "C++ tool")
       adds the row and ranks it first (it prepends the row's id to
       `docs/plan/ranking.tsv` only when main already holds that file,
       which row F1197 adds; until then an outage row is itself the top of
       the order, as 1 says), and names a branch in an open emergency
-      row's status, with git plumbing alone. `followups.py` imports only
-      the standard library, so the subcommand depends on no admission,
-      gate, land or review code, and it calls no function of
-      `followups.py` that `admission.py`, `land.py` or
-      `tools/repo_shape.py` call (row F1198's test pins this). It shares
-      that module with them, though: a defect that stops `followups.py`
-      from loading breaks land and this path together. That is a known
-      limit of putting the tool there (Fagan's choice, relayed by Main in
-      a message with no number). An emergency row covers a job
+      row's status, with git plumbing alone. It shares no module with
+      admission, the gate, land, review or `tools/repo_shape.py`. An
+      emergency needs the binary built beforehand; row F1198 says how it
+      runs when Bazel is the broken thing. An emergency row covers a job
       whose live work claim names it (`admission.outage_row` reads such
       claims) and a change whose branch the row's status names
       (`open: branch NAME`, NAME being the token after "branch " up to
@@ -200,11 +194,12 @@ message number reached Church by a message that carries no number.
       `foreman_session.py` sets the work claims a run carries
       (`DCFS_WORK_CLAIMS`, from `tell.py --outage`). `foreman.py` imports
       `admission_policy`, which `admission.py` also imports, and calls it
-      before the check, so a defect there reaches this path too, a second
-      known limit. The skip covers foreman's launches only: a coordinator
-      turn still passes admission's outage branch
-      (`foreman_session.admission_refusal` calls `admission.py check`; row
-      F998). The check is a fix to the frozen `foreman.py`, as [freeze
+      before the check, so a defect there reaches this path too: the
+      path's one known limit, since the check lives in `foreman.py`. The
+      skip covers foreman's launches only: a coordinator turn still passes
+      admission's outage branch (`foreman_session.admission_refusal` calls
+      `admission.py check`; row F998). The check is a fix to the frozen
+      `foreman.py`, as [freeze
       foreman.py](/docs/rules/process/foreman-py-freeze.md) records.
     - An emergency launch may use only a pool whose limit something
       outside admission enforces: a subscription, a free tier, a local
