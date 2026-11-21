@@ -1,0 +1,39 @@
+INFO: Invocation ID: 5e6cecb9-1021-47c5-b47e-f8b98444bebd
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:land_test (0 packages loaded, 9 targets configured).
+[10 / 11] Testing //tools/agents:land_test; 0s disk-cache, linux-sandbox
+FAIL: //tools/agents:land_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log)
+INFO: From Testing //tools/agents:land_test:
+==================== Test output for //tools/agents:land_test:
+E
+======================================================================
+ERROR: test_unavailable_author_log_keeps_dashboard_evidence_and_receipt (__main__.LandTest.test_unavailable_author_log_keeps_dashboard_evidence_and_receipt)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/263/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1417, in test_unavailable_author_log_keeps_dashboard_evidence_and_receipt
+    land.return_failed_member(self.env, member, "//pkg:broken", log, out)
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/263/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land.py", line 392, in return_failed_member
+    os.makedirs(os.path.dirname(author_log), exist_ok=True)
+  File "<frozen os>", line 225, in makedirs
+FileExistsError: [Errno 17] File exists: '/home/russ/Sources/dircachefs/lanes/lane-199/.review/tmp/tmpevjqg4_r/Sources/dircachefs/lanes/lane-4/.review'
+
+----------------------------------------------------------------------
+Ran 1 test in 0.312s
+
+FAILED (errors=1)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:land_test up-to-date:
+  bazel-bin/tools/agents/land_test
+INFO: Elapsed time: 3.155s, Critical Path: 1.21s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:land_test                                                 FAILED in 1.0s
+  /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

@@ -1407,6 +1407,22 @@ class LandTest(LandFixture):
         with open(receipt["log"], encoding="utf-8") as source:
             self.assertEqual(source.read(), "//pkg:broken FAILED\n")
 
+    def test_unavailable_author_log_keeps_dashboard_evidence_and_receipt(self):
+        other, member = self.enqueue_other()
+        shutil.rmtree(os.path.join(other, ".review"))
+        write(os.path.join(other, ".review"), "not a directory\n")
+        log = os.path.join(self.lane, ".review/failed-batch.log")
+        write(log, "//pkg:broken FAILED\n")
+        out = io.StringIO()
+        land.return_failed_member(self.env, member, "//pkg:broken", log, out)
+        receipt = land.queue_outcome(self.env, member)
+        self.assertFalse(receipt["ok"])
+        self.assertEqual(receipt["target"], "//pkg:broken")
+        self.assertTrue(receipt["log"].startswith(self.dashboard + os.sep))
+        with open(receipt["log"], encoding="utf-8") as source:
+            self.assertEqual(source.read(), "//pkg:broken FAILED\n")
+        self.assertIn("author log unavailable", out.getvalue())
+
     def test_singleton_failure_returns_its_named_target_to_the_caller(self):
         code, out, err = self.land(bad_path="tools/agents/bazel_gate.py")
         self.assertEqual(code, 1)
