@@ -23,10 +23,11 @@ run of it that foreman launches may carry `foreman.py --deciding-review`.
 A reviewer subagent of Claude Code's Agent tool (`dcfs-reviewer` or
 `dcfs-style-reviewer`) does not go through foreman and takes no flag:
 `tools/agents/agent_guard.py` makes it a deciding review by its
-`subagent_type`. What the flag does
-(`foreman.deciding_refusal` and `tools/agents/README.md`, "OpenCode
-backend" and "API backend", are its reference; a change to the flag
-changes this list with it):
+`subagent_type`. What the flag does (`foreman.run_foreman`'s
+`deciding_review`, which reaches `foreman.admission_refusal`,
+`foreman.go_reserve_refused` and `foreman.record_ledger_row`, and
+`tools/agents/README.md`, "OpenCode backend" and "API backend", are its
+reference; a change to the flag changes this list with it):
 
 - admission is asked at the first priority, as a deciding job. While
   `pace_week_pools` is on, the week-pool pace line does not refuse a
