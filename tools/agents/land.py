@@ -234,6 +234,8 @@ def queue_workspace(env, owner, run, log):
                             review_verdict.write_entry(env.dashboard_dir, entry)
                     except (review_verdict.RecordError, OSError) as error:
                         raise StepFailed(2, REVIEW, str(error), log)
+                check_earlier_trailers(2, REVIEW, workspace, log,
+                                       env.dashboard_dir, main=parent)
                 problem = followups_ids_problem(
                     1, ANCESTOR, workspace, log, env)
                 if problem is None:
@@ -830,14 +832,15 @@ def git_out(number, name, lane_dir, log_path, *args):
     return result.stdout
 
 
-def check_earlier_trailers(number, name, lane_dir, log_path, dashboard):
+def check_earlier_trailers(number, name, lane_dir, log_path, dashboard,
+                          main="origin/main"):
     """Every Reviewed-By trailer of a commit of the branch below the tip is
     one that a record of that commit's tree gives (review_verdict
     .backed_trailers): only land writes them, and only from the records. A
     record of such a tree that cannot be read is no answer and refuses
     (docs/rules/process/fail-no-answer.md)."""
     out = git_out(number, name, lane_dir, log_path, "log", "-z",
-                  "--format=%H %T%n%B", "origin/main..HEAD^")
+                  "--format=%H %T%n%B", main + "..HEAD^")
     for entry in filter(None, out.split("\0")):
         ids, _, message = entry.partition("\n")
         commit, _, tree = ids.partition(" ")

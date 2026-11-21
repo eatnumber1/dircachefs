@@ -50,6 +50,10 @@ in for review of every member. `tools/agents/merge_lane.py:check_batch_members`
 checks the entire integration chain, each source ref and clean checkout,
 each source and integrated review, patch identity and each red-main range.
 The common gates then check combined-tree evidence and the whole merge.
+`tools/agents/land.py:check_earlier_trailers` also checks each integrated
+member range against its own parent. A trailer on an earlier commit still
+needs a record of that integrated tree; batch integration does not relax
+the existing refusal.
 
 The alternative of calling today's merge once per member is insufficient:
 only the combined tree passed, not every intermediate tree. The alternative
