@@ -1401,7 +1401,8 @@ python3 -I tools/agents/admission.py decide \
     [--event reading|run-end|cancel|start-failed|reset-token|request] \
     [--reservation-id ID] [--running-from-proc ROOT] \
     [--reservations FILE] [--now WHEN]
-python3 -I tools/agents/admission.py waiting [--reservations FILE] [--now WHEN]
+python3 -I tools/agents/admission.py waiting [--running-from-proc ROOT] \
+    [--reservations FILE] [--now WHEN]
 python3 -I tools/agents/admission.py cancel ID [--reservations FILE] [--now WHEN]
 python3 -I tools/agents/admission.py measure [--sessions DIR] \
     [--main-transcripts DIR] [--runs DIR] [--pools FILE] [--history FILE] \
@@ -1478,10 +1479,12 @@ not the existing deciding-review or outage exemptions. Hopeless work
 holds) blocks nothing and keeps its place for the next window
 (`formal/admission_waiting_set.tla:PassedServedAtReset`). The current pace
 line alone never makes work hopeless
-(`formal/admission_waiting_set.tla:PacedNeverHopeless`). An entry the
-judgement before its pools refuses (unreadable marks, a refusing API
-ledger, an `api/` model of no pool, an unknown pool) stays waiting with
-the reason and blocks its stored pools; only a model mark skips it
+(`formal/admission_waiting_set.tla:PacedNeverHopeless`). A join
+(`check --join-set`) whose judgement before its pools refuses (unreadable
+marks, a refusing API ledger, an `api/` model of no pool, an unknown
+pool) has no answer: it exits 3 (`NOT_CAPACITY`) and writes nothing. An
+entry already stored that the judgement later refuses so stays waiting
+with the reason and blocks its stored pools; only a model mark skips it
 without blocking.
 
 ### Shared window reservation accounting

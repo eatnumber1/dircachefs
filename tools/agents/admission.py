@@ -22,6 +22,7 @@
         reset-token|request] [--reservations FILE] [--now WHEN]
         [--reservation-id ID] [--running-from-proc ROOT]
     admission.py waiting [--reservations FILE] [--now WHEN]
+        [--running-from-proc ROOT]
     admission.py cancel ID [--reservations FILE] [--now WHEN]
     admission.py measure [--sessions DIR] [--main-transcripts DIR]
         [--runs DIR] [--pools FILE] [--history FILE] [--out FILE]
@@ -1514,7 +1515,7 @@ def _judge_waiting(judge, key, entry, now):
                 "error": "%s: %s" % (type(error).__name__, error)}
 
 
-def decide(ledger, judge, now, holder=None, proc_root="/proc"):
+def decide(ledger, judge, now, holder=None, proc_root="/proc", walked=None):
     """Reserve fit waiting work in rank/arrival order in the caller's lock.
 
     Implements formal/admission_waiting_set.tla:WalkStep. `judge(key,
@@ -1524,7 +1525,8 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc"):
     other pre-pool refusal, which blocks its pools, failing closed). A
     refusal is no answer about capacity, so cannot be hopeless or paced.
     The judge must not reserve.
-    Returns (reserved ids, ordered mapping of waiting ids to reasons).
+    Returns (reserved ids, ordered mapping of waiting ids to reasons);
+    `walked`, if given, receives every waiting id in walk order.
     """
     ledger.release_dead(proc_root)
 
@@ -1539,6 +1541,8 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc"):
     work.sort(key=lambda item: (
         admission_policy.inherited(item[2]["job"], now)[0],
         item[1]["arrival"]))
+    if walked is not None:
+        walked.extend(key for key, _, _ in work)
     blk, pblk, reserved, reasons = {}, {}, [], {}
     for key, entry, context in work:
         decision = _decide_entry(
@@ -1733,18 +1737,19 @@ def _set_command(args, stdout, stderr):
                 key, entry, now, stderr,
                 getattr(args, "running_from_proc", None))
 
+        # cancel takes no --running-from-proc.
+        proc_root = getattr(args, "running_from_proc", None) or "/proc"
         if args.command == "waiting":
+            # decide's walk on an in-memory copy: its validated order and
+            # reasons, with nothing written.
             ledger = admission_reservations.read(path)
             entries = copy.deepcopy(ledger.waiting())
-            now = _now(args)
-            contexts = {key: _judge_waiting(judge, key, entry, now)
-                        for key, entry in entries.items()}
+            holder = admission_reservations.process_holder(
+                os.getppid(), proc_root)
+            walked = []
             _, reasons = decide(
-                ledger, lambda key, entry, at: contexts[key], now)
-            order = sorted(entries, key=lambda key: (
-                admission_policy.inherited(contexts[key]["job"], now)[0],
-                entries[key]["arrival"]))
-            for key in order:
+                ledger, judge, _now(args), holder, proc_root, walked)
+            for key in walked:
                 print("waiting: %s (%s): %s" % (
                     key, entries[key]["kind"], reasons.get(key, "fits now")),
                       file=stdout)
@@ -1756,7 +1761,6 @@ def _set_command(args, stdout, stderr):
                 if not args.reservation_id:
                     raise ValueError("start-failed requires --reservation-id")
                 ledger.fail(args.reservation_id)
-            proc_root = args.running_from_proc or "/proc"
             holder = admission_reservations.process_holder(
                 os.getppid(), proc_root)
             reserved, _ = decide(ledger, judge, _now(args), holder, proc_root)
@@ -1790,24 +1794,30 @@ def _join_check(args, argv, stdout, stderr):
     """Make Request's join and full-set decision one ledger transaction."""
     key = args.reservation_id or str(uuid.uuid4())
     stored = _waiting_argv(argv, key)
+    proc_root = args.running_from_proc or "/proc"
+
+    def judge(entry_id, entry, at):
+        return _waiting_context(entry_id, entry, at, stderr,
+                                exclude_pids=args.exclude_pid)
+
     try:
         with admission_reservations.transaction(
                 expand(args.reservations)) as ledger:
             now = _now(args)
-            context = _waiting_context(key, {"argv": stored}, now, stderr)
-            _validate_waiting(ledger, key, context, now)
+            holder = admission_reservations.process_holder(
+                os.getppid(), proc_root)
+            context = judge(key, {"argv": stored}, now)
+            if context.get("refusal"):
+                # A join with no answer fails before anything is written;
+                # only an entry already stored waits with a refusal.
+                raise _JoinRefused(context["refusal"])
+            _validate_waiting(ledger, key, context, now, holder=holder)
             label = args.model or args.pool
             kind = "turn" if args.turn else "launch"
             ledger.join(key, args.coordinator or context["owner"], kind,
                         [pool["name"] for pool in context["pools"]],
                         stored, now)
-            reserved, reasons = decide(
-                ledger, lambda entry_id, entry, at: _waiting_context(
-                    entry_id, entry, at, stderr,
-                    exclude_pids=args.exclude_pid), now,
-                admission_reservations.process_holder(
-                    os.getppid(), args.running_from_proc or "/proc"),
-                args.running_from_proc or "/proc")
+            reserved, reasons = decide(ledger, judge, now, holder, proc_root)
         if key not in reserved:
             print("admission: waiting as entry %s: %s" % (
                 key, reasons[key]), file=stderr)
@@ -1815,10 +1825,18 @@ def _join_check(args, argv, stdout, stderr):
         print("admitted: " + label, file=stdout)
         print("reservation: " + key, file=stdout)
         return 0
+    except _JoinRefused as refusal:
+        print("admission: %s" % refusal, file=stderr)
+        return NOT_CAPACITY
     except (OSError, ValueError, KeyError, TypeError, InputError) as error:
         print("admission: waiting set gave no answer (%s: %s)" % (
             type(error).__name__, error), file=stderr)
         return NOT_CAPACITY
+
+
+class _JoinRefused(Exception):
+    """A join's judgement before its pools refused: no answer, so the
+    transaction is abandoned and nothing is written."""
 
 
 def reservation_report(path, now, stdout, stderr):
@@ -1884,6 +1902,8 @@ def _parser():
                                 metavar="ROOT",
                                 help="process holders and running jobs")
     waiting = sub.add_parser("waiting", help="read-only waiting-set view")
+    waiting.add_argument("--running-from-proc", default=None, metavar="ROOT",
+                         help="process holders and running jobs")
     cancel = sub.add_parser("cancel", help="remove waiting work")
     cancel.add_argument("id")
     for command in (decide_command, waiting, cancel):
