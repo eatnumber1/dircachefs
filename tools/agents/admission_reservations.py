@@ -564,7 +564,9 @@ class Ledger:
 
     def reserve(self, key, owner, provider, charges, now, cost_sources=None,
                 slot_pools=None, holder=None):
-        """Reserve charges and slots with the caller's holder, if supplied."""
+        """Reserve charges and slots. `holder` is the caller's
+        (pid, start_time) identity; without it, the parent process is read
+        from /proc."""
         self.check_identity(key, owner, provider, charges)
         # No point charge is held for a zero-length/already-ended window.
         live = {pool: charge for pool, charge in charges.items()

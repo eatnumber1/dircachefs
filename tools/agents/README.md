@@ -1478,7 +1478,10 @@ not the existing deciding-review or outage exemptions. Hopeless work
 holds) blocks nothing and keeps its place for the next window
 (`formal/admission_waiting_set.tla:PassedServedAtReset`). The current pace
 line alone never makes work hopeless
-(`formal/admission_waiting_set.tla:PacedNeverHopeless`).
+(`formal/admission_waiting_set.tla:PacedNeverHopeless`). An entry the
+judgement before its pools refuses (unreadable marks, an `api/` model of
+no pool) stays waiting with the reason and blocks its stored pools; only
+a model mark skips it without blocking.
 
 ### Shared window reservation accounting
 

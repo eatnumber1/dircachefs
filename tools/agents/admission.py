@@ -1544,6 +1544,8 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc"):
         decision = _decide_entry(
             ledger, key, entry, context, now, blk, pblk, holder)
         if decision.admitted:
+            # Ledger.reserve owns removal from the waiting set, atomically
+            # with the slot and charge reservation.
             reserved.append(key)
         else:
             reasons[key] = decision.reason
@@ -1707,10 +1709,6 @@ def _waiting_context(key, entry, now, stderr, proc_root=None, exclude_pids=()):
     diagnostics = io.StringIO()
     status, selected, label, provider = _judged_pools(
         args, pools, now, diagnostics)
-    if status is None and not selected:
-        status = NOT_CAPACITY
-        print("admission: %s matches no pool: refused" % label,
-              file=diagnostics)
     if selected is None:
         selected = (pools_of(args.model, pools) if args.model else
                     [pool for pool in pools if pool["name"] == args.pool])
