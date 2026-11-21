@@ -323,9 +323,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   landing, fix rounds and the other-family second review included, has the
   landing class (russ, 2026-11-20: "A change's path to landing includes fix
   rounds if it needs fix rounds"; "Yes, apply now"); no pacing knob (russ,
-  2026-11-20: "I don't need a knob like this"); ceilings and money gates are
-  hard limits (russ, 2026-11-08: "We have to live within it."); Main's
-  principles, row F1190. [process](/docs/rules/process/scheduling-principles.md)
+  2026-11-20: "I don't need a knob like this"); the pool's physical limit and
+  the money gates are hard limits, the planning target not (russ, 2026-11-08:
+  "We have to live within it."; row F998); Main's principles, row F1190.
+  [process](/docs/rules/process/scheduling-principles.md)
 - The week-pool pacing F976 added back sits behind one tracked setting,
   `pace_week_pools` (russ re-enabled it, 2026-11-16: "Do it. Re-enable pacing";
   2026-11-17: "Once I use the reset I want the protections re-enabled"); on its
