@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import tempfile
 import tomllib
+import typing
 import unittest
 from unittest import mock
 
@@ -23,6 +24,8 @@ import model_chain
 import pick_cost
 
 NOW = datetime.datetime(2026, 11, 4, 12, 0, 0, tzinfo=datetime.timezone.utc)
+SESSION_POOL = ('[[pool]]\nname = "one"\nkind = "session"\n'
+                'window_seconds = 0\n')
 RESETS = "2026-11-06T12:00:00Z"  # 48 hours after NOW.
 # F1152 (russ, 2026-11-20: "Spend promotional deliberately"): the
 # promotional API credit, granted 2026-11-07 and expiring 2026-12-10, read
@@ -82,6 +85,36 @@ def weekly(name="Claude week", **extra):
     return pool
 
 
+FITS = "fits"
+WAITS = "waits holding its pools"
+WAITS_HOLDING_NONE = "waits holding none"
+NO_ANSWER = "no answer"
+# decide's view of WAITS and NO_ANSWER alike: x's pools held, y waits.
+HELD = "x's pools held"
+
+
+class JudgementCase(typing.NamedTuple):
+    """One row of the judgement table: x's inputs and its outcome."""
+
+    outcome: str
+    bad: str = 'kind = "weekly"\ntarget = 95\n'
+    rows: tuple = (reading("bad", 0, 10),)
+    model: str = "xtest/m"
+    marks: str = ""
+    bound: float = 2
+    api: str = ""
+    running: bool = False
+
+
+class SlotCell(typing.NamedTuple):
+    """A pool where a started job keeps its reserved slot."""
+
+    pools: str
+    reason: str
+    which: tuple = ("--model", "test/m")
+    chain_model: str = "test/m"
+
+
 class WaitingSetTest(unittest.TestCase):
     """The waiting-set walk uses the ordinary reservation predicate."""
 
@@ -111,9 +144,10 @@ class WaitingSetTest(unittest.TestCase):
         (self.root / "history.json").write_text(
             json.dumps(self.history), encoding="utf-8")
 
-    def argv(self, key, bound=2, extra=()):
-        """A check with all external inputs pinned inside this fixture."""
-        return ["check", "--model", "test/m", "--priority", "3",
+    def argv(self, key, bound=2, extra=(), which=("--model", "test/m")):
+        """A check with all external inputs pinned inside this fixture;
+        `which` names the work (--model or --pool)."""
+        return ["check", *which, "--priority", "3",
                 "--pools", str(self.root / "pools.toml"),
                 "--history", str(self.root / "history.json"),
                 "--chains", str(self.root / "chains.toml"),
@@ -122,10 +156,11 @@ class WaitingSetTest(unittest.TestCase):
                 "--reservation-id", key, "--reservation-owner", "owner",
                 "--cost-bound-points", str(bound), *extra]
 
-    def join(self, key, bound=2, pools=("one",), kind="launch", **job):
+    def join(self, key, bound=2, pools=("one",), kind="launch",
+             which=("--model", "test/m"), **job):
         """Add work and its injected, fully priced admission inputs."""
         self.ledger.join(key, "owner", kind, list(pools),
-                         self.argv(key, bound), NOW)
+                         self.argv(key, bound, which=which), NOW)
         self.contexts[key] = {
             "job": dict({"priority": 3, "class": 3}, **job),
             "pools": [pool for pool in self.pools if pool["name"] in pools],
@@ -705,12 +740,20 @@ class WaitingSetTest(unittest.TestCase):
                 self.assertEqual(set(self.saved().body["reservations"]),
                                  {"head", "next"})
 
-    def started_head(self, pools_toml):
+    def started_head(self, pools_toml, chain_model,
+                     which=("--model", "test/m")):
         """head reserved one slot of pool one, and its foreman runs.
 
         The foreman process carries --reservation-id head and no --parent,
-        so it is no screen; next waits behind it on pool one.
+        so it is no screen; next, named by `which`, waits behind it on pool
+        one. The one chain draws `chain_model` alone.
         """
+        self.ledger = admission_reservations.Ledger({
+            "version": 1, "reservations": {}, "breaches": {}})
+        shutil.rmtree(self.root / "proc", ignore_errors=True)
+        (self.root / "chains.toml").write_text(
+            '[dcfs-implementer]\nmodels = ["%s"]\n' % chain_model,
+            encoding="utf-8")
         (self.root / "pools.toml").write_text(pools_toml, encoding="utf-8")
         self.proc = self.root / "proc"
         self.proc.mkdir(exist_ok=True)
@@ -718,7 +761,7 @@ class WaitingSetTest(unittest.TestCase):
         self.ledger.reserve("head", "owner", "test", {}, NOW, holder={
             "pid": os.getppid(), "start_time": "100"})
         self.holder_stat(os.getppid())
-        self.join("next")
+        self.join("next", which=which)
         directory = self.proc / "987653"
         directory.mkdir()
         (directory / "cmdline").write_bytes("\0".join((
@@ -736,34 +779,45 @@ class WaitingSetTest(unittest.TestCase):
         a providerless pool and a non-screen job on an unchained pool keep
         the reservation's slot, and next waits.
         """
-        session = ('[[pool]]\nname = "one"\nkind = "session"\n'
-                   'window_seconds = 0\n')
         cells = {
-            "route-only": (session + 'routes = ["test/"]\nconcurrency = 1\n',
-                           "concurrency", ()),
-            "providerless": (session + "concurrency = 1\n", "concurrency",
-                             ("--pool", "one")),
-            "unchained": (session + 'providers = ["test"]\n', "screen", ()),
+            "route-only": SlotCell(
+                pools=SESSION_POOL + 'routes = ["test/"]\nconcurrency = 1\n',
+                reason="concurrency"),
+            "providerless": SlotCell(
+                pools=SESSION_POOL + "concurrency = 1\n",
+                reason="concurrency", which=("--pool", "one")),
+            "unchained": SlotCell(
+                pools=SESSION_POOL + 'providers = ["test"]\n',
+                reason="screen", chain_model="other/m"),
         }
-        for cell, (pools, reason, pool_flags) in cells.items():
-            with self.subTest(cell=cell):
-                self.ledger = admission_reservations.Ledger({
-                    "version": 1, "reservations": {}, "breaches": {}})
-                shutil.rmtree(self.root / "proc", ignore_errors=True)
-                (self.root / "chains.toml").write_text(
-                    '[dcfs-implementer]\nmodels = ["%s"]\n' % (
-                        "other/m" if cell == "unchained" else "test/m"),
-                    encoding="utf-8")
-                self.started_head(pools)
-                if pool_flags:
-                    self.ledger.waiting()["next"]["argv"][1:3] = pool_flags
-                    self.publish()
+        for name, cell in cells.items():
+            with self.subTest(cell=name):
+                self.started_head(cell.pools, cell.chain_model,
+                                  which=cell.which)
                 status, out, err = self.command(
                     "waiting", "--running-from-proc", str(self.proc))
                 self.assertEqual((status, err), (0, ""))
                 self.assertIn("waiting: next (launch): ", out)
-                self.assertIn(reason, out)
+                self.assertIn(cell.reason, out)
                 self.assertNotIn("fits now", out)
+
+    def test_a_started_job_counts_once_under_a_concurrency_limit(self):
+        """A started job counted by provider is not counted by its slot too.
+
+        formal/admission_waiting_set.tla:Start/Slot: on a pool no chain
+        draws, with a limit of 2, one started job that is no screen leaves
+        room under the limit; its slot still stands for it under the
+        screen rule, which counts only screens, so next waits on that.
+        """
+        self.started_head(
+            SESSION_POOL + 'providers = ["test"]\nconcurrency = 2\n',
+            "other/m")
+        status, out, err = self.command(
+            "waiting", "--running-from-proc", str(self.proc))
+        self.assertEqual((status, err), (0, ""))
+        self.assertIn(
+            "waiting: next (launch): a screen is reserved on one, which no "
+            "chain draws: one screen at a time per pool: refused\n", out)
 
     def test_join_set_reuses_the_id_of_a_dead_holder(self):
         """A rejoin under the id of a dead holder's reservation is admitted.
@@ -799,17 +853,6 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual(self.join_cli("head"), (
             0, "admitted: test/m\nreservation: head\n", ""))
 
-    def assert_join_has_no_answer(self, reason):
-        """A join of `later` exits 3, says `reason` and writes nothing."""
-        self.publish()
-        path = self.root / "ledger.json"
-        before = path.read_bytes()
-        status, out, err = self.cli(self.argv("later", extra=(
-            "--join-set", "--now", NOW.isoformat())))
-        self.assertEqual((status, out), (admission.NOT_CAPACITY, ""))
-        self.assertIn(reason, err)
-        self.assertEqual(path.read_bytes(), before)
-
     def test_join_set_judges_every_pool_behind_a_busy_one(self):
         """A full pool does not hide a later pool's stale meter.
 
@@ -836,33 +879,188 @@ class WaitingSetTest(unittest.TestCase):
         self.assertIn("no fresh quota meter for two", err)
         self.assertEqual(path.read_bytes(), before)
 
-    def test_join_set_on_a_stale_weekly_meter_has_no_answer(self):
-        """A weekly pool's stale meter is no answer, not a full pool.
+    def judgement_cases(self):
+        """The judgement table's rows: x's inputs and its one outcome.
 
-        formal/admission_waiting_set.tla:Request: the join fails and
-        writes nothing, instead of waiting ranked by a refusal that is
-        no answer about capacity.
+        x draws pool one, which y draws alone, and pool bad, which only x
+        draws, so x's inputs on bad leave y's judgement as it is.
         """
-        self.history = [reading("one", 30, 10)]
-        self.save_history()
-        self.assert_join_has_no_answer("no fresh quota meter for one")
+        fresh = reading("bad", 0, 10)
+        session = ('kind = "session"\nwindow_seconds = 0\nconcurrency = %s\n')
+        mark = json.dumps({"marks": {"xtest/m": {
+            "until": RESETS, "reason": "fixture"}}})
+        api_mark = mark.replace("xtest/m", "api/model")
+        stale = (reading("bad", 30, 10),)
+        cases = {
+            "healthy": JudgementCase(FITS),
+            "busy": JudgementCase(WAITS, bad=session % 1, running=True),
+            "meter missing": JudgementCase(NO_ANSWER, rows=()),
+            "meter stale": JudgementCase(NO_ANSWER, rows=stale),
+            "meter resetless": JudgementCase(NO_ANSWER, rows=(
+                {"pool": "bad", "when": fresh["when"], "used_pct": 10},)),
+            # A reset within a window begins a new one (new_window_readings);
+            # one a whole window ago or more has expired.
+            "meter reset this window": JudgementCase(FITS, rows=(reading(
+                "bad", 1, 10, resets=fresh["when"]),)),
+            "meter expired": JudgementCase(NO_ANSWER, rows=(reading(
+                "bad", 1, 10, resets="2026-10-28T12:00:00Z"),)),
+            "when unreadable": JudgementCase(NO_ANSWER, rows=(
+                dict(fresh, when="yesterday"),)),
+            "when missing": JudgementCase(NO_ANSWER, rows=(
+                {"pool": "bad", "used_pct": 10, "resets": RESETS},)),
+            "when a number": JudgementCase(NO_ANSWER, rows=(
+                dict(fresh, when=1),)),
+            "concurrency 0": JudgementCase(WAITS_HOLDING_NONE,
+                                           bad=session % 0),
+            "concurrency inf": JudgementCase(FITS, bad=session % "inf"),
+            "bound -1": JudgementCase(NO_ANSWER, bound=-1),
+            "marked": JudgementCase(WAITS_HOLDING_NONE, marks=mark),
+            "marked, meter stale": JudgementCase(
+                NO_ANSWER, marks=mark, rows=stale),
+            "marked, bound -1": JudgementCase(NO_ANSWER, marks=mark,
+                                              bound=-1),
+            "marked, concurrency 1.5": JudgementCase(
+                NO_ANSWER, marks=mark, bad=session % 1.5),
+            "marks unreadable": JudgementCase(NO_ANSWER, marks="not json"),
+            "api ledger refusing": JudgementCase(
+                NO_ANSWER, model="api/model", api="refusing"),
+            "marked, api ledger refusing": JudgementCase(
+                NO_ANSWER, model="api/model", api="refusing",
+                marks=api_mark),
+            "api model of no pool": JudgementCase(
+                NO_ANSWER, model="api/model", api="unpaced"),
+            "marked, api model of no pool": JudgementCase(
+                NO_ANSWER, model="api/model", api="unpaced",
+                marks=api_mark),
+        }
+        for limit in ('"two"', "nan", "-1", "true", "0.5", "1.5"):
+            cases["concurrency " + limit] = JudgementCase(
+                NO_ANSWER, bad=session % limit)
+        return cases
 
-    def test_join_set_with_a_resetless_latest_reading_has_no_answer(self):
-        """A latest reading with no reset time is no answer on its pool."""
-        self.history.append({"pool": "one", "when": NOW.isoformat(),
-                             "used_pct": 60})
+    def judgement_fixture(self, case):
+        """Write one row's files: pools, readings, chains, marks, ledgers
+        and, for a busy pool, x's model running in the proc tree."""
+        self.ledger = admission_reservations.Ledger({
+            "version": 1, "reservations": {}, "breaches": {}})
+        shutil.rmtree(self.root / "proc", ignore_errors=True)
+        self.free_pool()
+        api = ["api"] if case.api == "refusing" else []
+        (self.root / "pools.toml").write_text(
+            '[[pool]]\nname = "one"\nkind = "weekly"\nproviders = %s\n'
+            'target = 95\n[[pool]]\nname = "bad"\nproviders = %s\n%s' % (
+                json.dumps(["test", "xtest", *api]),
+                json.dumps(["xtest", *api]), case.bad),
+            encoding="utf-8")
+        self.history = [reading("one", 0, 60), *case.rows]
         self.save_history()
-        self.assert_join_has_no_answer("no quota window for one")
+        (self.root / "chains.toml").write_text(
+            '[dcfs-implementer]\nmodels = ["test/m", "xtest/m", '
+            '"api/model"]\n', encoding="utf-8")
+        marks = self.root / "marks-x.json"
+        marks.unlink(missing_ok=True)
+        if case.marks:
+            marks.write_text(case.marks, encoding="utf-8")
+        credit = self.root / "api.json"
+        credit.write_text("{}", encoding="utf-8")
+        poisoned = self.root / "api.json.poisoned"
+        poisoned.unlink(missing_ok=True)
+        if case.api == "refusing":
+            poisoned.write_text("unaccounted spend", encoding="utf-8")
+        if case.running:
+            running = self.proc / "987650"
+            running.mkdir()
+            (running / "cmdline").write_bytes(
+                b"python3\0foreman.py\0--model\0xtest/m\0")
+        self.publish()
 
-    def test_join_set_with_an_invalid_concurrency_has_no_answer(self):
-        """A concurrency limit that is not a count is no answer."""
-        for limit in ('"two"', "nan", "-1", "true"):
-            with self.subTest(limit=limit):
-                (self.root / "pools.toml").write_text(
-                    '[[pool]]\nname = "one"\nkind = "session"\n'
-                    'providers = ["test"]\nwindow_seconds = 0\n'
-                    "concurrency = %s\n" % limit, encoding="utf-8")
-                self.assert_join_has_no_answer("concurrency")
+    def judgement_argv(self, case, key, join=False):
+        """x's check under `case`, or y's (case None), stored or joined."""
+        extra = []
+        if case is not None:
+            extra = ["--availability", str(self.root / "marks-x.json")]
+            if case.api:
+                extra += ["--api-ledger", str(self.root / "api.json")]
+        if join:
+            extra += ["--join-set", "--now", NOW.isoformat(),
+                      "--running-from-proc", str(self.proc)]
+        return self.argv(
+            key, bound=case.bound if case is not None else 2, extra=extra,
+            which=("--model", case.model if case is not None else "test/m"))
+
+    def judged_by_join(self, case):
+        """x's outcome when x joins, then y: (outcome, no-answer detail)."""
+        self.judgement_fixture(case)
+        path = self.root / "ledger.json"
+        before = path.read_bytes()
+        status, out, err = self.cli(self.judgement_argv(case, "x", True))
+        if status == admission.NOT_CAPACITY:
+            self.assertEqual((out, path.read_bytes()), ("", before))
+            self.assertTrue(err.startswith("admission: no answer: "), err)
+            return NO_ANSWER, err.removeprefix("admission: no answer: ")
+        if status == 0:
+            return FITS, None
+        self.assertEqual(status, 1, err)
+        status, out, err = self.cli(self.judgement_argv(None, "y", True))
+        if status == 0:
+            return WAITS_HOLDING_NONE, None
+        self.assertEqual(err, "admission: waiting as entry y: blocked "
+                         "behind x\n")
+        return WAITS, None
+
+    def judged_by_walk(self, case, command):
+        """x's outcome when x and y are stored and `command` (decide or
+        waiting) walks them: (outcome, no-answer detail). decide shows
+        only what it reserves, so it tells no answer from waiting by
+        neither: both hold x's pools (HELD)."""
+        self.judgement_fixture(case)
+        self.ledger.join("x", "owner", "launch", ["one", "bad"],
+                         self.judgement_argv(case, "x"), NOW)
+        self.ledger.join("y", "owner", "launch", ["one"],
+                         self.judgement_argv(None, "y"), NOW)
+        self.publish()
+        status, out, err = self.command(
+            command, "--running-from-proc", str(self.proc))
+        self.assertEqual(status, 0, err)
+        if command == "decide":
+            reserved = out.splitlines()
+            if "reserved: x" in reserved:
+                return FITS, None
+            return (WAITS_HOLDING_NONE if "reserved: y" in reserved
+                    else HELD), None
+        reasons = dict(line.removeprefix("waiting: ").split(" (launch): ")
+                       for line in out.splitlines())
+        if reasons["x"] == "fits now":
+            return FITS, None
+        if reasons["x"].startswith("no answer: "):
+            self.assertEqual(reasons["y"], "blocked behind x")
+            return NO_ANSWER, reasons["x"].removeprefix("no answer: ") + "\n"
+        if reasons["y"] == "fits now":
+            return WAITS_HOLDING_NONE, None
+        self.assertEqual(reasons["y"], "blocked behind x")
+        return WAITS, None
+
+    def test_join_decide_and_waiting_judge_an_entry_alike(self):
+        """Each failure input has one outcome at every entry point.
+
+        The outcomes: x fits; x waits holding its pools
+        (formal/admission_waiting_set.tla:Blocks, PoolsOf[e]); x waits
+        holding none, hopeless (Hopeless, whose Blocks is {}) or marked;
+        or x has no answer. The model has no entry without an answer: a
+        join of one writes nothing, and a stored one holds its pools,
+        failing closed. No answer is judged on every pool, a model mark
+        or a busy pool notwithstanding.
+        """
+        for name, case in self.judgement_cases().items():
+            with self.subTest(case=name):
+                joined, detail = self.judged_by_join(case)
+                waited, waited_detail = self.judged_by_walk(case, "waiting")
+                decided, _ = self.judged_by_walk(case, "decide")
+                self.assertEqual((joined, waited, decided), (
+                    case.outcome, case.outcome,
+                    HELD if case.outcome in (WAITS, NO_ANSWER)
+                    else case.outcome))
+                self.assertEqual(detail, waited_detail)
 
     def test_hopeless_ignores_readings_after_now(self):
         """formal/admission_waiting_set.tla:Hopeless reads this window.
@@ -2116,6 +2314,17 @@ class ModelTest(unittest.TestCase):
         jobs = [["ollama-cloud/a", "ollama-cloud/b"]]
 
         self.assertIsNone(admission.concurrency_refusal(pool, jobs))
+
+    def test_a_fractional_limit_is_not_a_count(self):
+        """A limit of 1.5 refuses, as the waiting set reads it, instead of
+        admitting a second job."""
+        pool = {"name": "Ollama Pro", "concurrency": 1.5,
+                "providers": ["ollama-cloud"]}
+
+        self.assertEqual(
+            admission.concurrency_refusal(pool, [["ollama-cloud/a"]]),
+            "pool Ollama Pro has a concurrency limit that is not a count "
+            "(1.5): refused")
 
     def test_the_backend_of_a_process_names_its_pool_provider(self):
         with tempfile.TemporaryDirectory() as proc:
