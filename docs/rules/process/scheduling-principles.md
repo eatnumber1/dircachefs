@@ -10,7 +10,7 @@ layout: block
 title: Scheduling principles
 index: process
 index_order: 638
-index_text: On russ's goals of 2026-11-14, P1 (no quota expires unused while fit work was queued) and P2 (scarce spend follows russ's work order, priority passing backward through prerequisites; row F941): one order of work items, russ's ranking, gets every scarce resource, with no priority classes (russ, 2026-11-20: "Is priority classes worth keeping? Or should we just have work priority?", then "I agree"); an outage is an item put at the top; a change's path to landing, fix rounds and the other-family second review included, inherits the change's priority (russ, 2026-11-20: "A change's path to landing includes fix rounds if it needs fix rounds"; "Yes, apply now"); no pacing knob (russ, 2026-11-20: "I don't need a knob like this"); the pool's physical limit and the money gates are hard limits, the planning target not (russ, 2026-11-08: "We have to live within it."; row F998); the scheduler's controls are never scheduled (russ, 2026-11-20: "Make sure that there's no deadlock"), and a direct re-rank changes only the ranking file, mechanically enforced (russ, 2026-11-20: "Either re-ranks need to not change the work item itself (just its ranking), mechanically enforced, or I want reviews after the fact."); Main's principles, row F1190.
+index_text: On russ's goals of 2026-11-14, P1 (no quota expires unused while fit work was queued) and P2 (scarce spend follows russ's work order, priority passing backward through prerequisites; row F941): one order of work items, russ's ranking, gets every scarce resource, with no priority classes (russ, 2026-11-20: "Is priority classes worth keeping? Or should we just have work priority?", then "I agree"); an outage is an item put at the top; a change's path to landing, fix rounds and the other-family second review included, inherits the change's priority (russ, 2026-11-20: "A change's path to landing includes fix rounds if it needs fix rounds"; "Yes, apply now"); no pacing knob (russ, 2026-11-20: "I don't need a knob like this"); the pool's physical limit and the money gates are hard limits, the planning target not (russ, 2026-11-08: "We have to live within it."; row F998); the scheduler's controls are never scheduled (russ, 2026-11-20: "Make sure that there's no deadlock"), and a direct re-rank changes only the ranking file, mechanically enforced (russ, 2026-11-20: "Either re-ranks need to not change the work item itself (just its ranking), mechanically enforced, or I want reviews after the fact."), no branch edits the ranking; emergency work has a break-glass path sharing no code with what it bypasses (russ, 2026-11-20: "we also need a way to get emergency work (e.g. an outage) onto the list while bypassing the normal gates"); Main's principles, row F1190.
 ---
 
 The base is russ's goals of 2026-11-14, as row F941 records them (relayed
@@ -35,7 +35,7 @@ it needs fix rounds. Otherwise it's not a 'path to landing'." He first
 kept priority classes, then dropped them for work priority alone: "Is
 priority classes worth keeping? Or should we just have work priority?",
 and, to Main's proposal of one order, "I agree". The principles are
-Main's words, 2026-11-20 (Main 826 to 831), with russ's answers applied;
+Main's words, 2026-11-20 (Main 826 to 833), with russ's answers applied;
 russ's words are quoted where they are his.
 
 1. **One order of work items.** Every scarce resource (quota pools, Bazel
@@ -93,12 +93,40 @@ russ's words are quoted where they are his.
     after the fact."; Main chose the mechanical one, Main 831). The order
     is its own file, for example `docs/plan/ranking.tsv`, holding only
     item ids in order, separate from every row. One tool makes a re-rank
-    commit and refuses a diff touching anything else, or a line that is
-    not the bare id of an existing open row; `tools/repo_shape.py`
-    refuses a malformed ranking file, and land refuses a commit not made
-    by that tool that edits the file alongside anything else. A re-rank
-    then cannot change a work item, so it needs no review. Hopper builds
-    the tool and the checks, test first, in Hopper's own row (Main 831).
+    commit, directly on main, and refuses a diff touching anything else
+    or a line that is not the bare id of an existing open row. No branch
+    edits the file: land refuses a branch whose diff touches it, so a
+    reviewed branch's patch never holds the ranking and a re-rank on
+    main does not change it or its verdicts (russ, 2026-11-20, asking:
+    "Will a single file like ranking.tsv invalidate reviewed branches
+    when things get removed from it?"; Main 833). Closing a row does not
+    edit the file: readers ignore the ids of closed rows, and the tool
+    prunes them on its next commit, so `tools/repo_shape.py` refuses a
+    malformed line (not a bare id) but not the id of a closed row. A new
+    row is unranked, last until Main ranks it. A re-rank then cannot
+    change a work item, so it needs no review. Hopper builds the tool
+    and the checks, test first, in Hopper's own row, with a test that a
+    branch reviewed before a re-rank and a prune on main still lands with
+    its verdicts carried (Main 831 and 833).
+11. **Emergency work has a break-glass path** that shares no code with
+    what it bypasses (russ, 2026-11-20: "Oh we also need a way to get
+    emergency work (e.g. an outage) onto the list while bypassing the
+    normal gates (such as if the pacing tooling deadlocks)"). Main's
+    reading (Main 832), not russ's words: one small tool of Main's adds
+    an emergency row and ranks it first with git plumbing alone,
+    depending on no admission, gate, land or review code; foreman checks
+    for an open emergency row covering the item before any admission
+    code runs and, if there is one, skips admission's pace line, target
+    and queue, while the physical limits and money gates, which sit
+    outside admission, still hold; the launch is recorded in the ledger.
+    The change may land without its reviews first, as russ allowed once
+    (2026-11-18: "they have my permission to skip all our normal tooling
+    and commit directly to main"), and is reviewed after the fact, every
+    finding fixed forward. Main tells russ of each use, and closing the
+    row ends the bypass. Fagan builds the tool and foreman's check, test
+    first, in Fagan's own row; Hopper the land path; row F1100's model
+    checks that an emergency item stays live with admission's decide
+    step disabled.
 
 **Pacing has no availability knob** (russ: "I don't need a knob like
 this"). The pace line stays as
