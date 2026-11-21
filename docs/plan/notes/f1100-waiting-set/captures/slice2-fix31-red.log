@@ -1,0 +1,318 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=short --test_output=errors --ui_event_filters=+info --keep_going //tools/agents:all //tools:all
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: 0fb8bb5fe, tree fcac90f64559
+exit: 3
+date: 2026-11-21T21:22:45Z
+---
+INFO: Invocation ID: 5c9d8398-1d55-47f1-80fb-42c0304459d4
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 440 targets (0 packages loaded)
+Analyzing: 440 targets (4 packages loaded, 6 targets configured)
+Analyzing: 440 targets (4 packages loaded, 7 targets configured)
+
+Analyzing: 440 targets (26 packages loaded, 195 targets configured)
+[1 / 2] checking cached actions
+Analyzing: 440 targets (73 packages loaded, 892 targets configured)
+[1 / 2] checking cached actions
+Analyzing: 440 targets (134 packages loaded, 1117 targets configured)
+[1 / 2] checking cached actions
+Analyzing: 440 targets (215 packages loaded, 1392 targets configured)
+[2 / 2] no actions running
+Analyzing: 440 targets (256 packages loaded, 1741 targets configured)
+[2 / 3] checking cached actions
+Analyzing: 440 targets (288 packages loaded, 1847 targets configured)
+[2 / 3] checking cached actions
+Analyzing: 440 targets (328 packages loaded, 1847 targets configured)
+[2 / 3] checking cached actions
+Analyzing: 440 targets (399 packages loaded, 2093 targets configured)
+[2 / 3] checking cached actions
+Analyzing: 440 targets (436 packages loaded, 3168 targets configured)
+[3 / 3] no actions running
+Analyzing: 440 targets (441 packages loaded, 5138 targets configured)
+[3 / 3] no actions running
+Analyzing: 440 targets (452 packages loaded, 6472 targets configured)
+[20 / 23] checking cached actions
+Analyzing: 440 targets (457 packages loaded, 8501 targets configured)
+[68 / 72] 9 / 9 tests; checking cached actions
+Analyzing: 440 targets (461 packages loaded, 8807 targets configured, 4 aspect applications)
+[94 / 127] 9 / 18 tests; checking cached actions
+Analyzing: 440 targets (461 packages loaded, 9419 targets configured, 4 aspect applications)
+[144 / 164] 9 / 65 tests; checking cached actions
+Analyzing: 440 targets (461 packages loaded, 9740 targets configured, 5 aspect applications)
+[177 / 208] 9 / 103 tests; checking cached actions
+Analyzing: 440 targets (461 packages loaded, 9835 targets configured, 5 aspect applications)
+[286 / 332] 9 / 106 tests; checking cached actions
+Analyzing: 440 targets (461 packages loaded, 9945 targets configured, 5 aspect applications)
+[370 / 432] 9 / 106 tests; checking cached actions
+Analyzing: 440 targets (461 packages loaded, 10063 targets configured, 5 aspect applications)
+[428 / 487] 9 / 106 tests; checking cached actions
+Analyzing: 440 targets (461 packages loaded, 10145 targets configured, 6 aspect applications)
+[478 / 543] 9 / 108 tests; checking cached actions
+Analyzing: 440 targets (461 packages loaded, 10212 targets configured, 6 aspect applications)
+[509 / 584] 9 / 108 tests; checking cached actions
+Analyzing: 440 targets (461 packages loaded, 10303 targets configured, 75 aspect applications)
+[521 / 594] 9 / 112 tests; checking cached actions
+Analyzing: 440 targets (461 packages loaded, 10372 targets configured, 291 aspect applications)
+[521 / 594] 9 / 126 tests; checking cached actions
+Analyzing: 440 targets (461 packages loaded, 10479 targets configured, 391 aspect applications)
+[521 / 594] 9 / 155 tests; checking cached actions
+Analyzing: 440 targets (461 packages loaded, 10493 targets configured, 500 aspect applications)
+[521 / 726] 9 / 158 tests; checking cached actions
+INFO: Analyzed 440 targets (461 packages loaded, 10500 targets configured, 537 aspect applications).
+[547 / 772] 9 / 160 tests; checking cached actions
+[1,023 / 2,073] 9 / 160 tests; [Prepa] Reticulating //test/qemu:mkmodules_bin build data [for tool]
+[1,225 / 2,472] 9 / 160 tests; checking cached actions
+[2,367 / 4,445] 10 / 160 tests; checking cached actions
+[2,514 / 4,605] 11 / 160 tests; Testing //tools/agents:bash_guard_test; 1s linux-sandbox ... (2 actions, 1 running)
+[2,565 / 4,662] 11 / 160 tests; Testing //tools/agents:bash_guard_test; 2s disk-cache, linux-sandbox ... (2 actions running)
+[2,570 / 4,662] 15 / 160 tests; Testing //tools:repo_shape_test; 1s linux-sandbox
+[2,572 / 4,664] 15 / 160 tests; Testing //tools:repo_shape_test; 3s linux-sandbox ... (2 actions, 1 running)
+[2,616 / 4,712] 22 / 160 tests; Testing //tools:repo_shape_test; 5s linux-sandbox
+[2,713 / 4,862] 25 / 160 tests; Testing //tools:repo_shape_test; 6s linux-sandbox
+[2,715 / 4,862] 27 / 160 tests; Testing //tools:repo_shape_test; 7s linux-sandbox ... (3 actions, 2 running)
+[2,716 / 4,863] 28 / 160 tests; Testing //tools:repo_shape_test; 8s linux-sandbox ... (3 actions, 2 running)
+[2,720 / 4,863] 31 / 160 tests; Testing //tools:repo_shape_test; 10s linux-sandbox ... (4 actions, 2 running)
+[2,720 / 4,863] 31 / 160 tests; Testing //tools:repo_shape_test; 19s linux-sandbox ... (4 actions, 2 running)
+[2,720 / 4,863] 31 / 160 tests; Testing //tools:repo_shape_test; 47s linux-sandbox ... (4 actions, 3 running)
+[2,828 / 4,966] 42 / 160 tests; Testing //tools:repo_shape_self_check_test; 42s linux-sandbox ... (3 actions, 2 running)
+[2,884 / 4,970] 47 / 160 tests; Testing //tools:repo_shape_self_check_test; 43s linux-sandbox ... (2 actions running)
+[3,080 / 5,052] 55 / 160 tests; Testing //tools:repo_shape_self_check_test; 45s linux-sandbox ... (3 actions, 2 running)
+[3,084 / 5,053] 55 / 160 tests; Testing //tools:repo_shape_self_check_test; 47s linux-sandbox ... (4 actions, 2 running)
+[3,095 / 5,058] 61 / 160 tests; Testing //tools:repo_shape_self_check_test; 49s linux-sandbox ... (4 actions, 2 running)
+[3,098 / 5,058] 64 / 160 tests; Testing //tools:format_test; 6s linux-sandbox ... (3 actions, 2 running)
+[3,109 / 5,058] 75 / 160 tests; Testing //tools:format_test; 7s linux-sandbox ... (3 actions, 2 running)
+[3,114 / 5,059] 79 / 160 tests; Testing //tools:format_test; 8s linux-sandbox ... (4 actions, 2 running)
+[3,114 / 5,059] 79 / 160 tests; Testing //tools:format_test; 12s linux-sandbox ... (4 actions, 3 running)
+[3,131 / 5,063] 93 / 160 tests; Testing //tools/agents:admission_test; 6s disk-cache, linux-sandbox ... (3 actions, 2 running)
+[3,137 / 5,063] 98 / 160 tests; Testing //tools/agents:admission_test; 7s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[3,137 / 5,063] 98 / 160 tests; Testing //tools/agents:admission_test; 8s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[3,137 / 5,063] 98 / 160 tests; Testing //tools/agents:admission_test; 14s disk-cache, linux-sandbox ... (4 actions, 3 running)
+[3,139 / 5,063] 100 / 160 tests; Testing //tools/agents:admission_test; 15s disk-cache, linux-sandbox ... (3 actions running)
+[3,338 / 5,064] 101 / 160 tests; Testing //tools/agents:admission_test; 16s disk-cache, linux-sandbox ... (2 actions running)
+[4,618 / 5,070] 101 / 160 tests; Testing //tools/agents:admission_test; 22s disk-cache, linux-sandbox ... (2 actions running)
+FAIL: //tools/agents:admission_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log)
+INFO: From Testing //tools/agents:admission_test:
+==================== Test output for //tools/agents:admission_test:
+................................................................................................................................................................................................................usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --join
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --no 2026-11-04T12:00:00+00:00
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --no x
+........usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --parent F158
+............FF..........................usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+........
+======================================================================
+FAIL: test_join_set_asks_every_pool_after_one_has_no_answer (__main__.WaitingSetTest.test_join_set_asks_every_pool_after_one_has_no_answer) (case='window_seconds false')
+A pool with no answer does not hide a later pool's bad data.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/16/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 943, in test_join_set_asks_every_pool_after_one_has_no_answer
+    self.assertIn(reason, err)
+AssertionError: 'invalid window length for two' not found in 'admission: no answer: ValueError: no fresh quota meter for one\n'
+
+======================================================================
+FAIL: test_join_set_asks_every_pool_after_one_has_no_answer (__main__.WaitingSetTest.test_join_set_asks_every_pool_after_one_has_no_answer) (case='unreadable reading')
+A pool with no answer does not hide a later pool's bad data.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/16/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 943, in test_join_set_asks_every_pool_after_one_has_no_answer
+    self.assertIn(reason, err)
+AssertionError: 'unreadable reading of two' not found in 'admission: no answer: ValueError: no fresh quota meter for one\n'
+
+----------------------------------------------------------------------
+Ran 263 tests in 20.588s
+
+FAILED (failures=2)
+================================================================================
+[4,776 / 5,076] 109 / 160 tests, 1 failed; Testing //tools/agents:cold_boot_test; 8s local
+[4,891 / 5,078] 110 / 160 tests, 1 failed; checking cached actions
+[5,052 / 5,112] 111 / 160 tests, 1 failed; checking cached actions
+[5,119 / 5,120] 160 / 160 tests, 1 failed; Testing //tools:test_scope_test; 0s linux-sandbox
+INFO: Found 280 targets and 160 test targets...
+INFO: Elapsed time: 137.065s, Critical Path: 53.99s
+INFO: 18 processes: 5102 action cache hit, 6 disk cache hit, 3 internal, 19 linux-sandbox, 2 local.
+INFO: Build completed, 1 test FAILED, 18 total actions
+//tools:approved_macros_test                                    (cached) PASSED in 0.4s
+//tools:atime_results_main_test                                 (cached) PASSED in 2.5s
+//tools:atime_survey_test                                       (cached) PASSED in 1.8s
+//tools:backing_syscalls_users_test                             (cached) PASSED in 0.2s
+//tools:banned_symbols_self_check_test                          (cached) PASSED in 0.3s
+//tools:banned_symbols_test                                     (cached) PASSED in 9.6s
+//tools:ci_diff_coverage_test                                   (cached) PASSED in 0.3s
+//tools:ci_disk_cache_test                                      (cached) PASSED in 0.2s
+//tools:ci_profile_test                                         (cached) PASSED in 0.2s
+//tools:clang_tidy_inventory_test                               (cached) PASSED in 0.3s
+//tools:collect_logs_test                                       (cached) PASSED in 0.1s
+//tools:commit_subjects_test                                    (cached) PASSED in 0.5s
+//tools:coverage_diff_test                                      (cached) PASSED in 0.3s
+//tools:coverage_gate_self_check_test                           (cached) PASSED in 1.6s
+//tools:downloader_config_test                                  (cached) PASSED in 0.2s
+//tools:fd_raw_users_test                                       (cached) PASSED in 0.2s
+//tools:flock_users_test                                        (cached) PASSED in 0.2s
+//tools:gate_trace_validate_progress_test                       (cached) PASSED in 0.3s
+//tools:gate_trace_validate_test                                (cached) PASSED in 2.7s
+//tools:gated_files_test                                        (cached) PASSED in 2.8s
+//tools:githooks_test                                           (cached) PASSED in 0.5s
+//tools:gitignore_test                                          (cached) PASSED in 0.3s
+//tools:google_stubs_test                                       (cached) PASSED in 0.4s
+//tools:gpl_link_self_check_test                                (cached) PASSED in 0.3s
+//tools:nfs_stock_trace_no_client_test                          (cached) PASSED in 2.5s
+//tools:nfs_stock_trace_test                                    (cached) PASSED in 2.4s
+//tools:noisy_report_test                                       (cached) PASSED in 0.2s
+//tools:pinned_guides_test                                      (cached) PASSED in 0.2s
+//tools:pmu_report_test                                         (cached) PASSED in 0.2s
+//tools:process_runner_test                                     (cached) PASSED in 2.7s
+//tools:raw_syscalls_finder_test                                (cached) PASSED in 0.2s
+//tools:raw_syscalls_test                                       (cached) PASSED in 1.9s
+//tools:repro_compare_self_check_test                           (cached) PASSED in 0.3s
+//tools:rules_gen_test                                          (cached) PASSED in 0.7s
+//tools:shard_test                                              (cached) PASSED in 0.2s
+//tools:shipped_deps_self_check_test                            (cached) PASSED in 0.3s
+//tools:shipped_deps_test                                       (cached) PASSED in 0.2s
+//tools:stress_phase_test                                       (cached) PASSED in 2.6s
+//tools:style_check_test                                        (cached) PASSED in 0.6s
+//tools:style_checks_self_check_test                            (cached) PASSED in 0.2s
+//tools:style_checks_test                                       (cached) PASSED in 9.4s
+//tools:style_fix_test                                          (cached) PASSED in 0.2s
+//tools:style_matchers_test                                     (cached) PASSED in 0.2s
+//tools:test_first_buildozer_test                               (cached) PASSED in 5.0s
+//tools:test_first_cli_test                                     (cached) PASSED in 2.5s
+//tools:test_first_main_test                                    (cached) PASSED in 3.0s
+//tools:test_first_test                                         (cached) PASSED in 5.3s
+//tools:test_graph_test                                         (cached) PASSED in 1.8s
+//tools:test_sh_test                                            (cached) PASSED in 0.1s
+//tools:toolchain_hermetic_self_check_test                      (cached) PASSED in 0.2s
+//tools:toolchain_hermetic_test                                 (cached) PASSED in 0.1s
+//tools:toolchain_self_check_test                               (cached) PASSED in 0.1s
+//tools:toolchain_test                                          (cached) PASSED in 0.1s
+//tools:trim_disk_cache_test                                    (cached) PASSED in 0.2s
+//tools:weakens_main_test                                       (cached) PASSED in 3.0s
+//tools:weakens_test                                            (cached) PASSED in 1.9s
+//tools/agents:admission_adversary_test                         (cached) PASSED in 0.4s
+//tools/agents:admission_chain_test                             (cached) PASSED in 0.2s
+//tools/agents:admission_reservations_test                      (cached) PASSED in 2.1s
+//tools/agents:api_audit_test                                   (cached) PASSED in 0.5s
+//tools/agents:api_credit_adversary_test                        (cached) PASSED in 0.3s
+//tools/agents:api_credit_model_test                            (cached) PASSED in 143.1s
+//tools/agents:api_credit_test                                  (cached) PASSED in 1.6s
+//tools/agents:api_prices_test                                  (cached) PASSED in 0.2s
+//tools/agents:api_proxy_test                                   (cached) PASSED in 4.2s
+//tools/agents:api_route_test                                   (cached) PASSED in 0.7s
+//tools/agents:atomic_file_test                                 (cached) PASSED in 2.9s
+//tools/agents:bash_guard_adversary_test                        (cached) PASSED in 1.4s
+//tools/agents:bazel_gate_test                                  (cached) PASSED in 9.7s
+  Stats over 4 runs: max = 9.7s, min = 7.0s, avg = 8.5s, dev = 1.0s
+//tools/agents:citation_screen_test                             (cached) PASSED in 0.3s
+//tools/agents:claude_usage_test                                (cached) PASSED in 1.0s
+//tools/agents:cloudflare_meter_test                            (cached) PASSED in 0.3s
+//tools/agents:codex_meter_test                                 (cached) PASSED in 0.7s
+//tools/agents:console_balance_test                             (cached) PASSED in 0.5s
+//tools/agents:cost_model_test                                  (cached) PASSED in 1.4s
+//tools/agents:cost_reserve_test                                (cached) PASSED in 0.7s
+//tools/agents:cron_install_test                                (cached) PASSED in 2.1s
+//tools/agents:dashboard_lanes_test                             (cached) PASSED in 8.4s
+//tools/agents:dashboard_test                                   (cached) PASSED in 3.5s
+//tools/agents:deferred_launch_test                             (cached) PASSED in 1.4s
+//tools/agents:followups_test                                   (cached) PASSED in 5.9s
+//tools/agents:foreman_children_test                            (cached) PASSED in 0.1s
+//tools/agents:foreman_claim_test                               (cached) PASSED in 0.1s
+//tools/agents:foreman_finish_test                              (cached) PASSED in 2.4s
+//tools/agents:foreman_history_test                             (cached) PASSED in 5.2s
+//tools/agents:foreman_journal_test                             (cached) PASSED in 0.1s
+//tools/agents:foreman_launch_test                              (cached) PASSED in 2.5s
+//tools/agents:foreman_opencode_test                            (cached) PASSED in 3.5s
+//tools/agents:foreman_outbox_test                              (cached) PASSED in 0.7s
+//tools/agents:foreman_owner_backend_test                       (cached) PASSED in 0.5s
+//tools/agents:foreman_owner_run_test                           (cached) PASSED in 3.7s
+//tools/agents:foreman_owner_test                               (cached) PASSED in 0.2s
+//tools/agents:foreman_preflight_test                           (cached) PASSED in 0.6s
+//tools/agents:foreman_prompt_test                              (cached) PASSED in 2.1s
+//tools/agents:foreman_session_test                             (cached) PASSED in 49.9s
+//tools/agents:foreman_test                                     (cached) PASSED in 267.8s
+//tools/agents:foreman_wait_test                                (cached) PASSED in 0.1s
+//tools/agents:gate_adversary_test                              (cached) PASSED in 2.2s
+//tools/agents:gate_queue_test                                  (cached) PASSED in 0.3s
+//tools/agents:gemini_watchdog_test                             (cached) PASSED in 0.2s
+//tools/agents:harness_report_test                              (cached) PASSED in 2.7s
+//tools/agents:hermetic_home_test                               (cached) PASSED in 0.3s
+//tools/agents:install_lane_sandbox_test                        (cached) PASSED in 0.6s
+//tools/agents:land_test                                        (cached) PASSED in 50.4s
+//tools/agents:lane_acceptance_main_test                        (cached) PASSED in 10.2s
+//tools/agents:lane_acceptance_runner_test                      (cached) PASSED in 2.0s
+//tools/agents:lane_acceptance_test                             (cached) PASSED in 2.7s
+//tools/agents:lane_sandbox_argv_test                           (cached) PASSED in 2.5s
+//tools/agents:lane_sandbox_guest_test                          (cached) PASSED in 9.1s
+//tools/agents:lane_sandbox_launcher_test                       (cached) PASSED in 3.4s
+//tools/agents:live_briefs_test                                 (cached) PASSED in 0.7s
+//tools/agents:liveness_scan_test                               (cached) PASSED in 0.4s
+//tools/agents:liveness_stall_test                              (cached) PASSED in 3.8s
+//tools/agents:merge_lane_data_test                             (cached) PASSED in 0.3s
+//tools/agents:merge_lane_test                                  (cached) PASSED in 32.7s
+//tools/agents:merge_lane_unbounded_test                        (cached) PASSED in 2.9s
+//tools/agents:minimax_meter_test                               (cached) PASSED in 0.3s
+//tools/agents:model_chain_test                                 (cached) PASSED in 1.7s
+//tools/agents:ollama_meter_test                                (cached) PASSED in 0.3s
+//tools/agents:opencode_go_test                                 (cached) PASSED in 0.6s
+//tools/agents:pick_cost_test                                   (cached) PASSED in 0.3s
+//tools/agents:pool_draws_test                                  (cached) PASSED in 0.6s
+//tools/agents:pool_price_test                                  (cached) PASSED in 0.6s
+//tools/agents:premerge_set_test                                (cached) PASSED in 2.7s
+//tools/agents:premerge_test                                    (cached) PASSED in 38.4s
+//tools/agents:priority_class_test                              (cached) PASSED in 0.2s
+//tools/agents:python_script_test                               (cached) PASSED in 0.7s
+//tools/agents:quota_reading_test                               (cached) PASSED in 0.3s
+//tools/agents:quota_share_test                                 (cached) PASSED in 0.4s
+//tools/agents:research_check_test                              (cached) PASSED in 0.4s
+//tools/agents:review_findings_test                             (cached) PASSED in 0.5s
+//tools/agents:review_verdict_test                              (cached) PASSED in 43.0s
+//tools/agents:screen_driver_test                               (cached) PASSED in 12.0s
+//tools/agents:setup_lane_test                                  (cached) PASSED in 1.4s
+//tools/agents:site_edit_test                                   (cached) PASSED in 0.4s
+//tools/agents:slice_score_test                                 (cached) PASSED in 0.4s
+//tools/agents:spool_client_test                                (cached) PASSED in 2.4s
+//tools/agents:spool_git_test                                   (cached) PASSED in 16.9s
+//tools/agents:spool_protocol_test                              (cached) PASSED in 2.5s
+//tools/agents:spool_request_test                               (cached) PASSED in 2.3s
+//tools/agents:spool_runner_main_test                           (cached) PASSED in 4.2s
+//tools/agents:spool_runner_test                                (cached) PASSED in 5.1s
+//tools/agents:stale_branches_test                              (cached) PASSED in 1.3s
+//tools/agents:sweeps_test                                      (cached) PASSED in 14.5s
+//tools/agents:tell_test                                        (cached) PASSED in 1.2s
+//tools/agents:test_sh_listing_test                             (cached) PASSED in 10.3s
+//tools/agents:wake_orchestrator_test                           (cached) PASSED in 0.8s
+//tools:format_test                                                      PASSED in 12.9s
+//tools:google_stubs_current_test                                        PASSED in 0.4s
+//tools:gpl_link_test                                                    PASSED in 0.6s
+//tools:repo_shape_self_check_test                                       PASSED in 49.8s
+//tools:repo_shape_test                                                  PASSED in 47.3s
+//tools:test_scope_test                                                  PASSED in 0.9s
+//tools:totw_citations_test                                              PASSED in 1.0s
+//tools/agents:agent_guard_test                                          PASSED in 1.9s
+//tools/agents:bash_guard_test                                           PASSED in 2.3s
+//tools/agents:cold_boot_test                                            PASSED in 8.2s
+//tools/agents:dashboard_docs_test                                       PASSED in 1.3s
+//tools/agents:direct_invocation_test                                    PASSED in 9.3s
+//tools/agents:admission_test                                            FAILED in 22.1s
+  /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log
+
+Executed 13 out of 160 tests: 159 tests pass and 1 fails locally.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
