@@ -1178,6 +1178,11 @@ from the orchestrator on 2026-10-31).
   relaying russ, 2026-11-07). A branch with a DeepSeek or kimi MERGE as its
   deciding round is refused now.
 
+  An emergency change is reviewed after it lands, to this same bar: while an
+  open emergency row covers it, it may land before its reviews, and every
+  finding is fixed forward ([scheduling
+  principles](/docs/rules/process/scheduling-principles.md), principle 11).
+
   The table is written by the slice scorer (`tools/agents/slice_score.py`; the
   table itself is not on main yet), one row per model and slice, the model
   being the chain entry with every run of characters outside `[A-Za-z0-9._-]`
@@ -1655,7 +1660,11 @@ module with a CLI, and `foreman.py` gains only the hook that asks it, so that
 perishable pools land near target at reset with no manual holds. The C++
 foreman ports the call (F187's list: "call admission"). russ lifted the freeze
 for F414 on 2026-11-05 (cloudflare-workers-ai off `FORBIDDEN_PROVIDERS`, its
-quota guard on `cloudflare_meter.py`). Neither sets a precedent.
+quota guard on `cloudflare_meter.py`). russ counted the emergency check of
+[scheduling principles](/docs/rules/process/scheduling-principles.md),
+principle 11, as a fix (2026-11-20, relayed by Main: "Yes, count it as a
+fix"): `foreman.py` gains that check, and the C++ foreman ports it with the
+rest. None of these sets a precedent.
 
 ## Tests exercise the production path (russ, 2026-10-29)
 
@@ -2848,25 +2857,30 @@ F941) stand with them: no reserved share, aging or chosen wait constants,
 and a reserve only where it emerges from a dependency. The numbered
 principles below serve P1 and P2.
 
-russ, 2026-11-20, asking for them: "Help me develop a cogent design for
-pacing. What's our goals here? Something like 'work has priorities, and
-important work gets quota and Bazel time before less important'. ... I
-think that once we write down these principles, these incoherent decisions
-we've been making go away." He answered Main's questions: "2. We can
-delete pacing if it's unnecessary by the deletion date. I don't need a
-knob like this." and "3. A change's path to landing includes fix rounds if
-it needs fix rounds. Otherwise it's not a 'path to landing'." He first
-kept priority classes, then dropped them for work priority alone: "Is
+russ, 2026-11-20, asking for them (relayed in Main 826): "Help me develop a
+cogent design for pacing. What's our goals here? Something like 'work has
+priorities, and important work gets quota and Bazel time before less
+important'. ... I think that once we write down these principles, these
+incoherent decisions we've been making go away." He answered Main's
+questions (relayed in Main 826): "2. We can delete pacing if it's
+unnecessary by the deletion date. I don't need a knob like this." and "3. A
+change's path to landing includes fix rounds if it needs fix rounds.
+Otherwise it's not a 'path to landing'." He first kept priority classes,
+then dropped them for work priority alone (relayed in Main 829): "Is
 priority classes worth keeping? Or should we just have work priority?",
-and, to Main's proposal of one order, "I agree". The principles are
-Main's words, 2026-11-20 (Main 826 to 833), with russ's answers applied;
-russ's words are quoted where they are his.
+and, to Main's proposal of one order, "I agree". The principles are Main's
+words, 2026-11-20 (Main 826 to 833), with russ's answers applied; russ's
+words are quoted where they are his.
 
-1. **One order of work items.** Every scarce resource (quota pools, Bazel
-   gate slots, lanes, review seats) goes to the work items in one order:
-   russ's ranking (P2: "spend follows russ's work order"), ties broken by
-   age, an unranked item last. There are no priority classes. An outage
-   is russ or Main putting an item at the top of the order.
+1. **One order of work items.** Every scarce resource goes to the work
+   items in one order: russ's ranking (P2: "spend follows russ's work
+   order"), ties broken by age, an unranked item last. P1 and P2 name
+   quota; that the one order also gives out Bazel gate slots, lanes and
+   review seats is Main's reading (Main 826). There are no priority
+   classes: row F948 replaces F941's lists with the one order, and the
+   lists stay as the fallback until it lands. An outage is russ or Main
+   putting an item at the top of the order, and F998's standing exemption
+   for an open outage row stays.
 2. **Priority belongs to the work item** (its row or change), not to the
    launcher or the role. Whoever launches a job for an item, the job has
    the item's priority. Quota-control work and every other prerequisite
@@ -2879,16 +2893,18 @@ russ's words are quoted where they are his.
    Otherwise it's not a 'path to landing'."). That is inheritance, not a
    class: landing a low-priority change does not outrank starting a
    higher-priority item. The other-family second review is on the path
-   now, not only once row F1100 lands (russ, choosing that option: "Yes,
-   apply now").
-4. **Work conservation.** A resource never sits idle or expires unspent
-   while admissible work waits. This is P1: free and paid pools are one
-   kind, with the window a parameter down to zero (russ, 2026-11-20:
+   now, not only once row F1100 lands (russ, 2026-11-20, relayed in Main
+   826, choosing that option: "Yes, apply now").
+4. **Work conservation.** A pool's quota never expires unspent while
+   admissible work waits. This is P1: free and paid pools are one kind,
+   with the window a parameter down to zero (russ, 2026-11-20, row F1156:
    "Holding Erlang while quota expires unspent is a waste"; [spend
-   perishable quota](/docs/rules/process/spend-perishable-quota.md)).
+   perishable quota](/docs/rules/process/spend-perishable-quota.md)). That
+   gate slots and lanes likewise never sit idle while admissible work
+   waits is Main's reading (Main 826).
 5. **Scarcity picks the pool.** Among pools whose models are screened for
    the role, the one whose capacity expires soonest unused comes first;
-   Max last when another fits.
+   Max last when another fits (Main 826).
 6. **Quota never lowers the bar**: scarcity delays work, never skips a
    required review or check ([one quality
    bar](/docs/rules/process/one-quality-bar.md)).
@@ -2898,71 +2914,93 @@ russ's words are quoted where they are his.
    priority overrides (russ, 2026-11-08, on a DeepSeek top-up, relayed in
    Main 827: "No top-up. Our subscriptions provide plenty of quota over
    time. We have to live within it."). The planning target is not one of
-   them.
-9. **The scheduler's controls are never scheduled** (russ, 2026-11-20:
-   "Make sure that there's no deadlock (such as being unable to submit a
-   work priority change because of work priority being poorly
-   ordered)."). Changing the order (re-ranking an item, opening or closing
-   an outage), cancelling a waiting job and admission's own decide step
-   take effect without passing admission, the gate, a review or a land.
-   The order lives where Main or russ edit it directly, as Main lands an
-   outage row directly (russ, 2026-11-16: "Main (and Main alone) may land
-   a rows-only change directly when it opens an outage."; rows F1000 and
-   F1025), and admission
-   reads it on its next event. The check is row F1100's liveness
-   property: an item ranked first is eventually admitted unless a
-   physical limit or money gate holds it (Main 830).
+   them. An emergency launch (11) skips admission, so for it the hard
+   limits are the ones enforced outside admission: the providers' own
+   quota enforcement and the money gates of `tools/agents/api_proxy.py`.
+9. **The scheduler's controls are never scheduled** (russ, 2026-11-20,
+   relayed in Main 830: "Make sure that there's no deadlock (such as being
+   unable to submit a work priority change because of work priority being
+   poorly ordered)."). Changing the order (re-ranking an item, or opening
+   an outage, which Main alone does), cancelling a waiting job and
+   admission's own decide step take effect without passing admission, the
+   gate, a review or a land. The order lives where Main or russ edit it
+   directly, as Main lands an outage row directly (russ, 2026-11-16: "Main
+   (and Main alone) may land a rows-only change directly when it opens an
+   outage."; rows F1000 and F1025), and admission reads it on its next
+   event. The check is row F1100's liveness property: an item ranked first
+   is eventually admitted unless a physical limit or money gate holds it
+   (Main 830).
 10. **A direct re-rank changes only the ranking**, mechanically enforced
-    (russ, 2026-11-20: "Either re-ranks need to not change the work item
-    itself (just its ranking), mechanically enforced, or I want reviews
-    after the fact."; Main chose the mechanical one, Main 831). The order
-    is its own file, for example `docs/plan/ranking.tsv`, holding only
+    (russ, 2026-11-20, relayed in Main 831: "Either re-ranks need to not
+    change the work item itself (just its ranking), mechanically enforced,
+    or I want reviews after the fact."; Main chose the mechanical one, Main
+    831). The order is its own file, `docs/plan/ranking.tsv`, holding only
     item ids in order, separate from every row. One tool makes a re-rank
-    commit, directly on main, and refuses a diff touching anything else
-    or a line that is not the bare id of an existing open row. No branch
-    edits the file: land refuses a branch whose diff touches it, so a
-    reviewed branch's patch never holds the ranking and a re-rank on
-    main does not change it or its verdicts (russ, 2026-11-20, asking:
-    "Will a single file like ranking.tsv invalidate reviewed branches
-    when things get removed from it?"; Main 833). Closing a row does not
-    edit the file: readers ignore the ids of closed rows, and the tool
-    prunes them on its next commit, so `tools/repo_shape.py` refuses a
-    malformed line (not a bare id) but not the id of a closed row. A new
-    row is unranked, last until Main ranks it. A re-rank then cannot
-    change a work item, so it needs no review. Hopper builds the tool
-    and the checks, test first, in Hopper's own row, with a test that a
-    branch reviewed before a re-rank and a prune on main still lands with
-    its verdicts carried (Main 831 and 833).
+    commit on a branch in its user's lane and merges it into main with
+    `git merge --ff-only`, the form of [the main checkout is never
+    dirty](/docs/rules/process/main-checkout-never-dirty.md); it refuses
+    a diff touching anything else or a line that is not the bare id of an
+    existing open row. No branch edits the file: land refuses a branch
+    whose diff touches it, so a reviewed branch's patch never holds the
+    ranking and a re-rank on main does not change it or its verdicts
+    (russ, 2026-11-20, relayed in Main 833, asking: "Will a single file
+    like ranking.tsv invalidate reviewed branches when things get removed
+    from it?"; Main 833). Closing a row does not edit the file: readers
+    ignore the ids of closed rows, and the tool prunes them on its next
+    commit, so `tools/repo_shape.py` refuses a malformed line (not a bare
+    id) but not the id of a closed row. A new row is unranked, last until
+    Main ranks it. A re-rank then cannot change a work item, so it needs no
+    review. Hopper builds the tool and the checks, test first, in Hopper's
+    own row, with a test that a branch reviewed before a re-rank and a
+    prune on main still lands with its verdicts carried (Main 831 and 833).
 11. **Emergency work has a break-glass path** that shares no code with
-    what it bypasses (russ, 2026-11-20: "Oh we also need a way to get
-    emergency work (e.g. an outage) onto the list while bypassing the
-    normal gates (such as if the pacing tooling deadlocks)"). Main's
-    reading (Main 832), not russ's words: one small tool of Main's adds
-    an emergency row and ranks it first with git plumbing alone,
-    depending on no admission, gate, land or review code; foreman checks
-    for an open emergency row covering the item before any admission
-    code runs and, if there is one, skips admission's pace line, target
-    and queue, while the physical limits and money gates, which sit
-    outside admission, still hold; the launch is recorded in the ledger.
-    The change may land without its reviews first, as russ allowed once
-    (2026-11-18: "they have my permission to skip all our normal tooling
-    and commit directly to main"), and is reviewed after the fact, every
-    finding fixed forward. Main tells russ of each use, and closing the
-    row ends the bypass. Fagan builds the tool and foreman's check, test
-    first, in Fagan's own row; Hopper the land path; row F1100's model
-    checks that an emergency item stays live with admission's decide
-    step disabled.
+    what it bypasses (russ, 2026-11-20, relayed in Main 832: "Oh we also
+    need a way to get emergency work (e.g. an outage) onto the list while
+    bypassing the normal gates (such as if the pacing tooling
+    deadlocks)"). Main's reading (Main 832), not russ's words, unless
+    quoted:
+    - An emergency row is an outage row, with the same `OUTAGE` marker
+      (row F998; `admission.row_is_open_outage` reads it), and Main lands
+      it directly (rows F1000 and F1025). One small tool of Main's adds
+      the row and ranks it first with git plumbing alone, depending on no
+      admission, gate, land or review code.
+    - Foreman checks for an open emergency row covering the item before
+      any admission code runs and, if there is one, skips admission
+      entirely; the launch is recorded in the ledger. russ counted this
+      check as a fix to the frozen `foreman.py` (2026-11-20, relayed by
+      Main: "Yes, count it as a fix"; [freeze
+      foreman.py](/docs/rules/process/foreman-py-freeze.md)).
+    - An emergency launch may use only a pool whose limit something
+      outside admission enforces: a subscription, a free tier, or the
+      `api/` route through `api_proxy.py`. A static list in the emergency
+      check refuses a pay-per-token route with no gate outside admission.
+      Admission's concurrency and screen limits do not apply to it; that
+      is acceptable because Main tells russ of every use.
+    - The change may land before its reviews while an open emergency row
+      covers it (russ, 2026-11-20, relayed by Main, choosing "Standing,
+      reviewed after"),
+      and is reviewed after the fact to [one review
+      bar](/docs/rules/process/one-review-bar.md), every finding fixed
+      forward. Main tells russ of each use, and closing the row ends the
+      bypass.
+    - Fagan builds the tool and foreman's check, test first, in Fagan's
+      own row; Hopper the land path; row F1100's model checks that an
+      emergency item stays live with admission's decide step disabled.
 
-**Pacing has no availability knob** (russ: "I don't need a knob like
-this"). The pace line stays as
-[pace week pools](/docs/rules/process/pace-week-pools-until-planning.md)
-has it until its deletion date, and is deleted then if it is unnecessary
-(russ: "We can delete pacing if it's unnecessary by the deletion date").
-The aim of these principles is that it is unnecessary by then. Until then, and
-deleted with it, one stopgap (Main 829): the pace line exempts an item
-that an open outage row covers or that is on a change's path to landing,
-and an outage's item also passes the planning target up to the pool's
-own limit (row F998).
+**Pacing gets no new knob beyond `pace_week_pools`** (russ, 2026-11-20,
+relayed in Main 826: "I don't need a knob like this"). [Pace week
+pools](/docs/rules/process/pace-week-pools-until-planning.md) describes
+the pace line as today's code has it, until its deletion date; on that
+date row F985 has Main ask russ, and the pace line is deleted only on
+russ's yes (russ, 2026-11-20: "Off is mine", applied to the date in Main's
+reading, row F985; and, relayed in Main 826: "We can delete pacing if it's
+unnecessary by the deletion date"). The aim of
+these principles is that it is unnecessary by then. Until then, and
+deleted with it, one stopgap is decided (Main 829) but not built yet;
+Erlang builds it under row F1100: the pace line exempts an item that an
+open outage row covers or that is on a change's path to landing, and an
+outage's item also passes the planning target up to the pool's own limit
+(row F998).
 
 Why (Main, 2026-11-20): one order for every resource replaces decisions
 made case by case: the split between deciding and second reviews in
@@ -2970,10 +3008,11 @@ pacing, claims typed on every launch, `--deciding-review` as a pacing
 exemption, outages opened only to escape pacing waste, a hand-ordered
 "lands first", and hand routing to underused pools.
 
-Row F1100 (Erlang) puts the one order and its inheritance, 1 to 3, into
-admission's model and then its code; row F948 makes the priority follow
-the work item, as 2 asks. Until they enforce 2 and 3, the rule is
-mechanized: none.
+None of principles 1 to 11 is mechanized yet, so the rule's
+`mechanized:` is `none`. Row F1100 (Erlang) puts the one order and its
+inheritance, 1 to 3, into admission's model and then its code; row F948
+makes the priority follow the work item, as 2 asks; Hopper's and Fagan's
+rows, for 10 and 11, are cited here once they are numbered.
 
 ## Quota management, Claude and Gemini together (russ, 2026-10-16)
 

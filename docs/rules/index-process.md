@@ -315,26 +315,14 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   models (russ, 2026-10-24, "Please adopt this chain and the
   researcher-plus-fact-checker-split").
   [process](/docs/rules/process/research-notes-fact-checked.md)
-- On russ's goals of 2026-11-14, P1 (no quota expires unused while fit work was
-  queued) and P2 (scarce spend follows russ's work order, priority passing
-  backward through prerequisites; row F941): one order of work items, russ's
-  ranking, gets every scarce resource, with no priority classes (russ,
-  2026-11-20: "Is priority classes worth keeping? Or should we just have work
-  priority?", then "I agree"); an outage is an item put at the top; a change's
-  path to landing, fix rounds and the other-family second review included,
-  inherits the change's priority (russ, 2026-11-20: "A change's path to landing
-  includes fix rounds if it needs fix rounds"; "Yes, apply now"); no pacing knob
-  (russ, 2026-11-20: "I don't need a knob like this"); the pool's physical limit
-  and the money gates are hard limits, the planning target not (russ,
-  2026-11-08: "We have to live within it."; row F998); the scheduler's controls
-  are never scheduled (russ, 2026-11-20: "Make sure that there's no deadlock"),
-  and a direct re-rank changes only the ranking file, mechanically enforced
-  (russ, 2026-11-20: "Either re-ranks need to not change the work item itself
-  (just its ranking), mechanically enforced, or I want reviews after the
-  fact."), no branch edits the ranking; emergency work has a break-glass path
-  sharing no code with what it bypasses (russ, 2026-11-20: "we also need a way
-  to get emergency work (e.g. an outage) onto the list while bypassing the
-  normal gates"); Main's principles, row F1190.
+- On russ's goals P1 and P2 of 2026-11-14 (row F941), one order of work items,
+  russ's ranking, gets every scarce resource, with no priority classes (russ,
+  2026-11-20, relayed in Main 829: "Is priority classes worth keeping? Or should
+  we just have work priority?", then "I agree"); priority passes backward
+  through prerequisites and along a change's path to landing; the pool's
+  physical limit and the money gates are hard; the scheduler's controls are
+  never scheduled, a re-rank changes only the ranking file, and emergency work
+  has a break-glass path reviewed after the fact; Main's principles, row F1190.
   [process](/docs/rules/process/scheduling-principles.md)
 - The week-pool pacing F976 added back sits behind one tracked setting,
   `pace_week_pools` (russ re-enabled it, 2026-11-16: "Do it. Re-enable pacing";
