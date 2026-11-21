@@ -154,6 +154,86 @@ def started_text(sources, name):
     return sources[name].decode("utf-8")
 
 
+class QueueStateTest(unittest.TestCase):
+    """Pure transitions of formal/merge_queue.tla (including bug controls)."""
+
+    def queue(self, count=4):
+        state = land.QueueState(batch_size=4)
+        for number in range(count):
+            state.enqueue(str(number), "step-" + str(number), "tip-" + str(number))
+        return state
+
+    def test_enqueue_is_fifo_and_duplicate_does_not_jump_queue(self):
+        # Enqueue: a reviewed identity joins once, at the tail.
+        state = self.queue()
+        state.enqueue("1", "step-1", "tip-1")
+        self.assertEqual([entry["lane"] for entry in state.waiting],
+                         ["0", "1", "2", "3"])
+        self.assertEqual(state.start_test("main")["members"], state.waiting)
+
+    def test_batch_choice_is_bounded_and_empty_queue_has_no_test(self):
+        state = self.queue(0)
+        self.assertIsNone(state.start_test("main"))
+        for number in range(6):
+            state.enqueue(str(number), "branch" + str(number), str(number))
+        self.assertEqual(len(state.start_test("main")["members"]), 4)
+        with self.assertRaisesRegex(ValueError, "test already in flight"):
+            state.start_test("main")
+
+    def test_split_tests_head_half_and_pass_lands_only_that_half(self):
+        # Reject/Apply: the halfLandsWhole and ejectBatch controls must fail.
+        state = self.queue()
+        whole = state.start_test("main")
+        self.assertEqual(state.apply(whole, "main", False), "split")
+        half = state.start_test("main")
+        self.assertEqual(len(half["members"]), 2)
+        self.assertEqual(state.apply(half, "main", True), "landed")
+        self.assertEqual([entry["lane"] for entry in state.waiting], ["2", "3"])
+        self.assertEqual(len(state.start_test("new-main")["members"]), 2)
+
+    def test_odd_split_rounds_up_then_single_failure_ejects_only_head(self):
+        state = self.queue(3)
+        state.apply(state.start_test("main"), "main", False)
+        self.assertEqual(len(state.start_test("main")["members"]), 2)
+        state.apply(state.current, "main", False)
+        single = state.start_test("main")
+        self.assertEqual(len(single["members"]), 1)
+        self.assertEqual(state.apply(single, "main", False,
+                                     "//pkg:broken"), "ejected")
+        self.assertEqual(state.ejected[0]["target"], "//pkg:broken")
+        self.assertEqual([entry["lane"] for entry in state.waiting], ["1", "2"])
+        self.assertEqual(state.limit, 4)
+
+    def test_main_move_invalidates_pass_and_old_result_cannot_answer_retest(self):
+        # Invalidate/Matches: noRetest and stalePass controls must fail.
+        state = self.queue()
+        old = state.start_test("old-main")
+        self.assertEqual(state.apply(old, "new-main", True), "invalidated")
+        new = state.start_test("new-main")
+        self.assertEqual(state.apply(old, "new-main", True), "dropped")
+        self.assertEqual(state.current, new)
+        self.assertEqual(len(state.waiting), 4)
+
+    def test_changed_member_invalidates_and_requires_new_review(self):
+        state = self.queue()
+        old = state.start_test("main")
+        self.assertTrue(state.invalidate("main", {"1": "unreviewed-tip"}))
+        self.assertIsNone(state.current)
+        self.assertEqual([entry["lane"] for entry in state.waiting], ["0", "2", "3"])
+        self.assertEqual(state.apply(old, "main", True), "dropped")
+
+    def test_restart_preserves_fifo_but_forgets_inflight_and_split_level(self):
+        # Restart: neither an abandoned result nor a split is a durable pass.
+        state = self.queue()
+        state.apply(state.start_test("main"), "main", False)
+        state.start_test("main")
+        restored = land.QueueState.from_record(state.record())
+        restored.restart()
+        self.assertEqual(restored.waiting, state.waiting)
+        self.assertIsNone(restored.current)
+        self.assertEqual(len(restored.start_test("main")["members"]), 4)
+
+
 class HandedOver(Exception):
     """The fake exec: the process image is gone, nothing after it runs."""
 
