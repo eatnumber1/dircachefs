@@ -122,6 +122,8 @@ TURN_LOG_OFFSETS = "turn_log_offsets"
 # A coordinator turn's job_kind is this prefix and the turn's kind
 # (check --turn cold or warm).
 TURN_KIND_PREFIX = "turn/"
+# The job_kind of a job that names none and is not a turn.
+DEFAULT_JOB_KIND = "job"
 PACED_KINDS = ("weekly", "monthly", "daily")
 DEFAULT_TARGET = 95
 # The names the claude backend takes besides claude-* ids (foreman.py,
@@ -534,10 +536,11 @@ def pacing_on():
 
 
 def pace_exempt(pool, job):
-    """Whether no pace line holds `job` on `pool` (pace_refusal,
-    credit_pace_refusal): a pool no model_chains entry draws (`chained`
-    False, set by `check` from chained_pools), or a deciding review of
-    class 1 (or of no class), which gates a landing."""
+    """Whether no pace line holds `job` on `pool`: a pool no model_chains
+    entry draws (`chained` False, set by `check` from chained_pools), or
+    a deciding review of class 1 (or of no class), which gates a landing.
+    credit_pace_refusal asks it; pace_refusal asks week_pace_exempt,
+    which widens it."""
     return (pool.get("chained") is False
             or bool(job.get("deciding") and job.get("class") in (None, 1)))
 
@@ -555,7 +558,7 @@ def week_pace_exempt(pool, job):
     (F998). The API credit keeps pace_exempt."""
     return pace_exempt(pool, job) or bool(
         job.get("deciding")
-        and not str(job.get("job_kind", "job")).startswith(
+        and not str(job.get("job_kind", DEFAULT_JOB_KIND)).startswith(
             TURN_KIND_PREFIX))
 
 
@@ -665,9 +668,10 @@ def credit_pace_refusal(pool, history, job, now):
     (credit_anchor) to its target by the expiry, not from the window's
     start: a pool above that line is not held off until it catches up, and
     a job far above the share the time since that reading has earned is
-    refused. It is not pace_week_pools' to switch off, and as in
-    pace_refusal the jobs pace_exempt names are not paced, nor is a job
-    with no fresh reading (paced_reading)."""
+    refused. It is not pace_week_pools' to switch off. The jobs
+    pace_exempt names are not paced (not week_pace_exempt's wider set,
+    which pace_refusal uses), nor is a job with no fresh reading
+    (paced_reading)."""
     if not funds_api(pool) or pace_exempt(pool, job):
         return None
     name = pool["name"]
@@ -837,7 +841,7 @@ def admit(pool, history, job, running, queued, now):
 
 
 def pick_view(model, pools, history, ledger_body, measurements, running, now,
-              job_kind="job"):
+              job_kind=DEFAULT_JOB_KIND):
     """What the model chain's pick weighs of admission for `model` now,
     changing nothing: {"refused", "window_end", "service"}.
 
@@ -1328,7 +1332,7 @@ def reserved_decision(ledger, pools, history, job, running, queued, now,
     charges = {}
     bounds = {}
     sources = {}
-    job_kind = job.get("job_kind", "job")
+    job_kind = job.get("job_kind", DEFAULT_JOB_KIND)
     for pool in pools:
         price = _price_pool(ledger, pool, history, job, now, key, owner,
                             provider, supplied_bound)
@@ -1386,7 +1390,7 @@ def _price_pool(ledger, pool, history, job, now, key, owner, provider,
         return None
     if latest and latest.get("resets"):
         ledger.observe(name, latest)
-    job_kind = job.get("job_kind", "job")
+    job_kind = job.get("job_kind", DEFAULT_JOB_KIND)
     bound = (supplied_bound if supplied_bound is not None
              else pool.get("job_cost_bound_points"))
     if bound is not None and not admission_reservations.points(bound):
@@ -1838,7 +1842,7 @@ def _check_job(args, pools, cls, now):
     if outage:
         job["outage"] = outage
     job["job_kind"] = args.job_kind or (
-        TURN_KIND_PREFIX + args.turn if args.turn else "job")
+        TURN_KIND_PREFIX + args.turn if args.turn else DEFAULT_JOB_KIND)
     if args.cost_measurements:
         try:
             job["cost_measurements"] = read_json(

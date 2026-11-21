@@ -230,9 +230,10 @@ exception (`formal/admission_waiting_set.tla:Passes`); `paceBlocksExempt`
 is the walk without it, and breaks `DutyAdmitted`.
 
 `formal/admission_combined.tla:Paced` exempts a deciding claim of every
-class from pacing; that is the combined model's abstraction, not the
-code's rule, `tools/agents/admission.py:week_pace_exempt`. No entry in
-these cells has a deciding claim.
+class from pacing. The code now has the same rule except for turns,
+whose deciding claim keeps the class gate (see
+`tools/agents/admission.py:week_pace_exempt`). No entry in these cells
+has a deciding claim.
 
 The reservation is made before the start. An admitted job that has not
 started yet already holds its charge and its slot, so the next walk
