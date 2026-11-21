@@ -101,14 +101,13 @@ message number reached Church by a message that carries no number.
    `deferred_launch.py cancel` cancels a deferred launch. The rest is
    decided but not built: the order as a file Main or russ edit directly,
    a direct re-rank needing no review once the checks of 10 are on main
-   (row F1197),
-   admission's decide step and its reading of the order on its next event
-   (rows F948 and F1100), and the check, row F1100's liveness property: an
-   item ranked first is eventually admitted unless a physical limit or
-   money gate holds it (Main 830). Until then the order is F941's lists in
-   `tools/agents/config/priority_classes.toml`, and a re-rank is an edit
-   of that file landed through `tools/agents:land`; 10 says how Main
-   raises work the order itself holds back meanwhile.
+   (row F1197), admission's decide step and its reading of the order on
+   its next event (rows F948 and F1100), and the check, row F1100's
+   liveness property: an item ranked first is eventually admitted unless a
+   physical limit or money gate holds it (Main 830). Until then the order
+   is F941's lists in `tools/agents/config/priority_classes.toml`, and a
+   re-rank is an edit of that file landed through `tools/agents:land`; 10
+   says how Main raises work the order itself holds back meanwhile.
 10. **A direct re-rank changes only the ranking**, mechanically enforced
     (russ, 2026-11-20, relayed in Main 831: "Either re-ranks need to not
     change the work item itself (just its ranking), mechanically enforced,
@@ -226,10 +225,14 @@ inheritance, 1 to 3, into admission's model and then its code; row F948
 makes the priority follow the work item, as 2 asks; row F1197 (Hopper)
 builds 10, and rows F1198 (Fagan) and F1199 (Hopper) build 11.
 
-When one of those rows lands, the same change makes this rule, and the
+When one of those rows, or row F985 (the pace line's deletion), lands,
+the same change makes this rule (its `index_text` included), and the
 rules it links that describe the same thing, true again: every sentence
 that names the row as not built, or describes what the row changes, is
 rewritten or dropped in that change, which is reviewed like any other
 against the code it lands (Main, 2026-11-20, in a message with no
-number; [docs are code](/docs/rules/process/docs-are-code.md)). Each row
-names the principles it touches.
+number; [docs are code](/docs/rules/process/docs-are-code.md)). A
+sentence that names several rows is rewritten when the first lands to
+name those still open, and dropped when the last lands. Rows F1197,
+F1198, F1199 and F985 name the principles they touch; F948 and F1100
+gain that line before they land (Main).
