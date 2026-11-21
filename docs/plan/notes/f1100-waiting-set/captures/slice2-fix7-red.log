@@ -1,0 +1,296 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --ui_event_filters=+info //tools/agents:admission_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: 29f3a5791
+exit: 3
+date: 2026-11-21T08:27:18Z
+---
+INFO: Invocation ID: 427ca71e-d959-4b0e-8bfb-fec656f0f900
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:admission_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:admission_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:admission_test (0 packages loaded, 8 targets configured).
+[10 / 11] Testing //tools/agents:admission_test; 1s linux-sandbox, disk-cache
+[10 / 11] Testing //tools/agents:admission_test; 5s linux-sandbox, disk-cache
+FAIL: //tools/agents:admission_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log)
+INFO: From Testing //tools/agents:admission_test:
+==================== Test output for //tools/agents:admission_test:
+......................................................................................................................................................................................................usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --join
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --no 2026-11-04T12:00:00+00:00
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --no x
+....usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --parent F158
+...........FF...FFFFFFFF.................usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+....Fusage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --running-from-proc /home/russ/Sources/dircachefs/lanes/lane-180/.review/tmp/tmpfv9hbzxu/proc
+E.
+======================================================================
+ERROR: test_waiting_reads_holders_from_the_given_proc_root (__main__.WaitingSetTest.test_waiting_reads_holders_from_the_given_proc_root)
+`waiting --running-from-proc ROOT` judges as decide does there.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/1145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 846, in test_waiting_reads_holders_from_the_given_proc_root
+    status, out, err = self.command(
+                       ^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/1145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 150, in command
+    return self.cli([name, *extra, "--reservations",
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/1145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 145, in cli
+    status = admission.main(argv, out, err)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/1145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission.py", line 1769, in main
+    args = _parser().parse_args(argv)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1908, in parse_args
+    self.error(msg)
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2650, in error
+    self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2637, in exit
+    _sys.exit(status)
+SystemExit: 2
+
+======================================================================
+FAIL: test_join_set_judges_with_the_callers_exclusions_first (__main__.WaitingSetTest.test_join_set_judges_with_the_callers_exclusions_first)
+The pre-join judgement excludes the caller as decide does.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/1145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 329, in test_join_set_judges_with_the_callers_exclusions_first
+    self.assertEqual((status, out), (admission.NOT_CAPACITY, ""))
+AssertionError: Tuples differ: (1, '') != (3, '')
+
+First differing element 0:
+1
+3
+
+- (1, '')
+?  ^
+
++ (3, '')
+?  ^
+
+
+======================================================================
+FAIL: test_join_set_probes_a_rejoin_with_the_given_proc_root (__main__.WaitingSetTest.test_join_set_probes_a_rejoin_with_the_given_proc_root)
+A rejoin's probe names its holder from --running-from-proc.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/1145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 345, in test_join_set_probes_a_rejoin_with_the_given_proc_root
+    self.assertEqual((status, out, err), (
+AssertionError: Tuples differ: (3, '', 'admission: waiting set gave no an[44 chars])\n') != (0, 'admitted: test/m\nreservation: head\n', '')
+
+First differing element 0:
+3
+0
+
++ (0, 'admitted: test/m\nreservation: head\n', '')
+- (3,
+-  '',
+-  'admission: waiting set gave no answer (ValueError: reservation holder is '
+-  'gone)\n')
+
+======================================================================
+FAIL: test_join_set_with_a_pre_pool_refusal_fails_and_writes_nothing (__main__.WaitingSetTest.test_join_set_with_a_pre_pool_refusal_fails_and_writes_nothing) (refusal='unreadable marks', key='fresh')
+A fresh join or a rejoin with no answer exits 3 unwritten.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/1145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 301, in test_join_set_with_a_pre_pool_refusal_fails_and_writes_nothing
+    self.assertEqual((status, out),
+AssertionError: Tuples differ: (1, '') != (3, '')
+
+First differing element 0:
+1
+3
+
+- (1, '')
+?  ^
+
++ (3, '')
+?  ^
+
+
+======================================================================
+FAIL: test_join_set_with_a_pre_pool_refusal_fails_and_writes_nothing (__main__.WaitingSetTest.test_join_set_with_a_pre_pool_refusal_fails_and_writes_nothing) (refusal='unreadable marks', key='head')
+A fresh join or a rejoin with no answer exits 3 unwritten.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/1145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 301, in test_join_set_with_a_pre_pool_refusal_fails_and_writes_nothing
+    self.assertEqual((status, out),
+AssertionError: Tuples differ: (1, '') != (3, '')
+
+First differing element 0:
+1
+3
+
+- (1, '')
+?  ^
+
++ (3, '')
+?  ^
+
+
+======================================================================
+FAIL: test_join_set_with_a_pre_pool_refusal_fails_and_writes_nothing (__main__.WaitingSetTest.test_join_set_with_a_pre_pool_refusal_fails_and_writes_nothing) (refusal='api model of no pool', key='fresh')
+A fresh join or a rejoin with no answer exits 3 unwritten.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/1145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 301, in test_join_set_with_a_pre_pool_refusal_fails_and_writes_nothing
+    self.assertEqual((status, out),
+AssertionError: Tuples differ: (1, '') != (3, '')
+
+First differing element 0:
+1
+3
+
+- (1, '')
+?  ^
+
++ (3, '')
+?  ^
+
+
+======================================================================
+FAIL: test_join_set_with_a_pre_pool_refusal_fails_and_writes_nothing (__main__.WaitingSetTest.test_join_set_with_a_pre_pool_refusal_fails_and_writes_nothing) (refusal='api model of no pool', key='head')
+A fresh join or a rejoin with no answer exits 3 unwritten.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/1145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 301, in test_join_set_with_a_pre_pool_refusal_fails_and_writes_nothing
+    self.assertEqual((status, out),
+AssertionError: Tuples differ: (1, '') != (3, '')
+
+First differing element 0:
+1
+3
+
+- (1, '')
+?  ^
+
++ (3, '')
+?  ^
+
+
+======================================================================
+FAIL: test_join_set_with_a_pre_pool_refusal_fails_and_writes_nothing (__main__.WaitingSetTest.test_join_set_with_a_pre_pool_refusal_fails_and_writes_nothing) (refusal='refusing API ledger', key='fresh')
+A fresh join or a rejoin with no answer exits 3 unwritten.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/1145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 301, in test_join_set_with_a_pre_pool_refusal_fails_and_writes_nothing
+    self.assertEqual((status, out),
+AssertionError: Tuples differ: (1, '') != (3, '')
+
+First differing element 0:
+1
+3
+
+- (1, '')
+?  ^
+
++ (3, '')
+?  ^
+
+
+======================================================================
+FAIL: test_join_set_with_a_pre_pool_refusal_fails_and_writes_nothing (__main__.WaitingSetTest.test_join_set_with_a_pre_pool_refusal_fails_and_writes_nothing) (refusal='refusing API ledger', key='head')
+A fresh join or a rejoin with no answer exits 3 unwritten.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/1145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 301, in test_join_set_with_a_pre_pool_refusal_fails_and_writes_nothing
+    self.assertEqual((status, out),
+AssertionError: Tuples differ: (1, '') != (3, '')
+
+First differing element 0:
+1
+3
+
+- (1, '')
+?  ^
+
++ (3, '')
+?  ^
+
+
+======================================================================
+FAIL: test_join_set_with_a_pre_pool_refusal_fails_and_writes_nothing (__main__.WaitingSetTest.test_join_set_with_a_pre_pool_refusal_fails_and_writes_nothing) (refusal='unknown pool', key='fresh')
+A fresh join or a rejoin with no answer exits 3 unwritten.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/1145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 301, in test_join_set_with_a_pre_pool_refusal_fails_and_writes_nothing
+    self.assertEqual((status, out),
+AssertionError: Tuples differ: (1, '') != (3, '')
+
+First differing element 0:
+1
+3
+
+- (1, '')
+?  ^
+
++ (3, '')
+?  ^
+
+
+======================================================================
+FAIL: test_join_set_with_a_pre_pool_refusal_fails_and_writes_nothing (__main__.WaitingSetTest.test_join_set_with_a_pre_pool_refusal_fails_and_writes_nothing) (refusal='unknown pool', key='head')
+A fresh join or a rejoin with no answer exits 3 unwritten.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/1145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 301, in test_join_set_with_a_pre_pool_refusal_fails_and_writes_nothing
+    self.assertEqual((status, out),
+AssertionError: Tuples differ: (1, '') != (3, '')
+
+First differing element 0:
+1
+3
+
+- (1, '')
+?  ^
+
++ (3, '')
+?  ^
+
+
+======================================================================
+FAIL: test_waiting_prints_the_validated_walk_order (__main__.WaitingSetTest.test_waiting_prints_the_validated_walk_order)
+An entry that fails validation ranks 3, in `waiting` as in decide.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/1145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 837, in test_waiting_prints_the_validated_walk_order
+    self.assertLess(out.index("first"), out.index("broken"))
+AssertionError: 87 not less than 9
+
+----------------------------------------------------------------------
+Ran 243 tests in 4.573s
+
+FAILED (failures=11, errors=1)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:admission_test up-to-date:
+  bazel-bin/tools/agents/admission_test
+INFO: Elapsed time: 7.011s, Critical Path: 5.70s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:admission_test                                            FAILED in 5.5s
+  /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
