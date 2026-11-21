@@ -2702,10 +2702,10 @@ class CommandTest(unittest.TestCase):
         self.assertIn("no pool named Nope", err)
 
     def test_a_now_naming_no_timezone_is_no_answer_and_refuses(self):
-        """Every command refuses a --now without a timezone.
+        """Every command refuses a --now without a timezone, or empty.
 
-        It is not read in the host's: exit 3 (NOT_CAPACITY), not exit 1,
-        which foreman.py reads as a full pool.
+        It is not read in the host's, nor taken for no --now: exit 3
+        (NOT_CAPACITY), not exit 1, which foreman.py reads as a full pool.
         """
         root = os.path.dirname(self.pools)
         ledger = os.path.join(root, "ledger.json")
@@ -2730,11 +2730,12 @@ class CommandTest(unittest.TestCase):
                         "--coverage-measurements",
                         os.path.join(root, "coverage.json")],
         }
-        for name, argv in commands.items():
-            with self.subTest(command=name):
+        cases = [(name, argv, now) for name, argv in commands.items()
+                 for now in ("2026-11-04T12:00:00", "")]
+        for name, argv, now in cases:
+            with self.subTest(command=name, now=now):
                 out, err = io.StringIO(), io.StringIO()
-                code = admission.main(
-                    [*argv, "--now", "2026-11-04T12:00:00"], out, err)
+                code = admission.main([*argv, "--now", now], out, err)
 
                 self.assertEqual((code, out.getvalue()),
                                  (admission.NOT_CAPACITY, ""))
@@ -2754,6 +2755,51 @@ class CommandTest(unittest.TestCase):
         self.assertEqual((code, out), (admission.NOT_CAPACITY, ""))
         self.assertIn("no answer", err)
         self.assertNotIn("Traceback", err)
+
+    def test_a_reset_that_is_not_a_time_is_no_answer_and_refuses(self):
+        """A reading's `resets` that is there but no time is no answer.
+
+        Only an absent or null `resets` is no reset; a falsy one ("", 0,
+        false) is not skipped, though a later reading has a good reset.
+        """
+        for resets in ("", 0, False):
+            with self.subTest(resets=resets):
+                with open(self.history, "w", encoding="utf-8") as f:
+                    json.dump([reading("Claude week", 1, 46.0, resets),
+                               reading("Claude week", 0, 47.0)], f)
+
+                code, out, err = self.run_main("--pool", "Claude week",
+                                               "--priority", "3")
+
+                self.assertEqual((code, out), (admission.NOT_CAPACITY, ""))
+                self.assertIn("no answer", err)
+                self.assertNotIn("Traceback", err)
+
+    def test_a_history_not_a_list_of_readings_is_no_answer(self):
+        """A history that is not a list of readings refuses, exit 3."""
+        shapes = {"an object": {}, "null": None,
+                  "a null reading": [reading("Claude week", 0, 47.0), None],
+                  "a number": [reading("Claude week", 0, 47.0), 1]}
+        for name, body in shapes.items():
+            with self.subTest(history=name):
+                with open(self.history, "w", encoding="utf-8") as f:
+                    json.dump(body, f)
+
+                code, out, err = self.run_main("--pool", "Claude week",
+                                               "--priority", "3")
+
+                self.assertEqual((code, out), (admission.NOT_CAPACITY, ""))
+                self.assertIn("history", err)
+                self.assertNotIn("Traceback", err)
+
+    def test_a_reading_that_is_not_an_object_is_unreadable(self):
+        """pool_readings refuses a history element that is no reading."""
+        for element in (None, 1, "x", []):
+            with self.subTest(element=element):
+                with self.assertRaises(ValueError):
+                    admission.pool_readings(
+                        [reading("Claude week", 0, 47.0), element],
+                        "Claude week")
 
     def test_an_unreadable_history_is_no_answer_and_refuses(self):
         with open(self.history, "w", encoding="utf-8") as f:
