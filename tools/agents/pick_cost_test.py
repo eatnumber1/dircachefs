@@ -4,7 +4,7 @@
 Every figure is worked out by hand. An entry costs `price x per_merge` pool
 points a merged step; its loss is that cost, or zero where the pool is free or
 has a surplus that would expire unspent; it totals its loss plus `penalty`
-for each tier below the best available tier (F965, Main 431-433).
+for each tier below the best available tier.
 """
 
 import datetime
@@ -247,7 +247,7 @@ class AdmissionTest(unittest.TestCase):
 
 class TieTest(unittest.TestCase):
     """Equal totals go to the window that ends first, then the shortest
-    measured service, then the name (Main 431)."""
+    measured service, then the name."""
 
     def test_a_zero_window_ends_now_before_geminis_window(self):
         for extra in ({"admission": {"window_end": pick_cost.ENDS_NOW}},
@@ -264,9 +264,8 @@ class TieTest(unittest.TestCase):
 
     def test_a_zero_window_ends_first_whatever_the_wall_clock(self):
         # The zero window's end is pick_cost.ENDS_NOW, as admission's
-        # view gives it (admission.pick_view), so it ranks before Gemini's
-        # whatever the host's clock; Gemini's recorded end is fixed in the
-        # fixture, at 2026-11-05 (formal/admission_pick_loss.tla:PoolEnd).
+        # view gives it, so it ranks before Gemini's whatever the host's
+        # clock (formal/admission_pick_loss.tla:PoolEnd).
         choice = pick_cost.choose([
             candidate("gemini", 0, 1, 1, surplus=True,
                       window_end="2026-11-05T00:00:00Z"),

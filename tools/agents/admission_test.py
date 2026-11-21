@@ -1699,8 +1699,8 @@ class CreditPaceTest(unittest.TestCase):
 
 class PickViewTest(unittest.TestCase):
     """pick_view: what the model chain's pick weighs of admission for an
-    entry now, changing nothing (F965, Main 431: the pick skips or ranks
-    last an entry admission would refuse now)."""
+    entry now, changing nothing: the pick skips or ranks last an entry
+    admission would refuse now."""
 
     POOLS = [weekly(providers=["claude"]),
              {"name": "Ollama Pro", "kind": "session", "concurrency": 1,
@@ -1743,12 +1743,9 @@ class PickViewTest(unittest.TestCase):
         # model_chain's pick weighs these views and the dashboard plan's
         # facts. The local pool has no facts; admission admits Ollama Pro
         # (a session pool, no ceiling) but has no reading of it, so its
-        # end is the plan's, an hour before NOW. The zero window ends no
-        # later than every other window, at the end of the pick's own tick
-        # (formal/admission_pick_loss.tla:PoolEnd: now + 1), whatever the
-        # clock; a tie with a paced window ending then goes to the zero
-        # window, one of the pools Earliest allows. The name alone would
-        # put ollama-cloud/model first.
+        # end is the plan's, an hour before NOW. The zero window's
+        # pick_cost.ENDS_NOW still ranks before that earlier end; the name
+        # alone would put ollama-cloud/model first.
         local = {"name": "Local", "kind": "session", "window_seconds": 0,
                  "providers": ["yubaba"], "concurrency": 1}
         views = {model: admission.pick_view(

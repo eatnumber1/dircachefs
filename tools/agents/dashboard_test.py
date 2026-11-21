@@ -4388,8 +4388,7 @@ class PlanCollectTest(Fixture):
         # A step costs a share of 20 points of the Claude week, the local
         # server none; but the week's demand leaves a surplus that would
         # expire, so it loses nothing either. The local server's window is
-        # zero, so it ends now, before the week's end (F965), whatever the
-        # host's clock reads.
+        # zero, so its end is pick_cost.ENDS_NOW, before the week's end.
         claude = facts["max/claude-sonnet-5-5#medium"]
         self.assertEqual((claude["surplus"], claude["window_end"]),
                          (True, "2026-10-30T08:00:00Z"))

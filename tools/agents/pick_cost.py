@@ -45,11 +45,10 @@ NO_FIGURE = "no usable figure"
 # The order of the tie-breaks after the loss: Main 432 keeps them separate so
 # that russ may swap them.
 TIE_BREAKS = ("window_end", "service")
-# The window_end of a zero window (a free or local pool): it ends no later
-# than every other window, at the end of the pick's own tick
-# (formal/admission_pick_loss.tla:PoolEnd: now + 1), whatever the host's
-# clock; a tie with a paced window ending then goes to the zero window, one
-# of the pools Earliest allows.
+# The window_end of a zero window (a free or local pool). A zero window ends
+# no later than every other window, at now + 1
+# (formal/admission_pick_loss.tla:PoolEnd). A paced window ending then ties
+# with it, and the pick takes the zero window.
 ENDS_NOW = "now"
 TIE_TEXT = {"window_end": "its window ends first",
             "service": "its jobs have the shortest measured service"}

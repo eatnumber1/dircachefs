@@ -829,10 +829,7 @@ def pick_view(model, pools, history, ledger_body, measurements, running, now,
     earliest reset and `service` the longest measured service of such a
     job there; each is None when nothing says.
 
-    A zero window's end is pick_cost.ENDS_NOW: it ends no later than every
-    other window, at now + 1 (formal/admission_pick_loss.tla:PoolEnd). A
-    paced window ending then ties with it, and the pick takes the zero
-    window, one of the pools Earliest allows.
+    A zero window's end is pick_cost.ENDS_NOW.
 
     The pools and readings are those check judges (judged_windows): a
     retired window is not weighed, and a window reset less than a window
