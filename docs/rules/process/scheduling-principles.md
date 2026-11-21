@@ -128,29 +128,30 @@ message number reached Church by a message that carries no number.
     `git merge --ff-only`, the form of [the main checkout is never
     dirty](/docs/rules/process/main-checkout-never-dirty.md); it refuses
     a diff touching anything else or a line that is not the bare id of an
-    existing open row. The one other writer of the file is principle 11's
-    `emergency` subcommand, whose commit also adds an emergency row; it is
-    not this tool, and none of these checks may refuse it. No branch edits
-    the file: land refuses a branch whose diff touches it, so a reviewed
-    branch's patch never holds the ranking and a re-rank on main does not
-    change it or its verdicts (russ, 2026-11-20, relayed in Main 833,
-    asking: "Will a single file like ranking.tsv invalidate reviewed
-    branches when things get removed from it?"; Main 833). Closing a row
-    does not edit the file: readers ignore the ids of closed rows, and the
-    tool prunes them on its next commit, so `tools/repo_shape.py` refuses
-    a malformed line (not a bare id) but not the id of a closed row. A new
-    row is unranked, last until Main ranks it. A re-rank by the tool then
-    cannot change a work item, so it needs no review. Row F1197 includes a
-    test that a branch reviewed before a re-rank and a prune on main still
-    lands with its verdicts carried (Main 831 and 833). Until that tool
-    and its checks are on main, a re-rank is reviewed before it lands,
-    through land like any change. Where the order itself holds back the
-    work a re-rank would raise (the deadlock russ named, Main 830), Main
-    opens an outage row for that work: Main lands it directly (rows F1000
-    and F1025 cover that rows-only change, not an edit of
-    `priority_classes.toml`), and admission admits the work it claims
-    without the priority check (row F998). Using an outage row for this is
-    Main's reading (2026-11-20, in a message with no number),
+    existing open row. No branch edits the file: land refuses a branch
+    whose diff touches it, so a reviewed branch's patch never holds the
+    ranking and a re-rank on main does not change it or its verdicts
+    (russ, 2026-11-20, relayed in Main 833, asking: "Will a single file
+    like ranking.tsv invalidate reviewed branches when things get removed
+    from it?"; Main 833). Closing a row does not edit the file: readers
+    ignore the ids of closed rows, and the tool prunes them on its next
+    commit, so `tools/repo_shape.py` refuses a malformed line (not a bare
+    id) but not the id of a closed row. The one other writer of the file
+    is principle 11's `emergency` subcommand, whose commit also adds an
+    emergency row and does not go through land; neither the tool's
+    refusals, land's refusal nor `tools/repo_shape.py`'s line check may
+    refuse it. A new row is unranked, last until Main ranks it. A re-rank
+    by the tool then cannot change a work item, so it needs no review. Row
+    F1197 includes a test that a branch reviewed before a re-rank and a
+    prune on main still lands with its verdicts carried (Main 831 and
+    833). Until that tool and its checks are on main, a re-rank is
+    reviewed before it lands, through land like any change. Where the
+    order itself holds back the work a re-rank would raise (the deadlock
+    russ named, Main 830), Main opens an outage row for that work: Main
+    lands it directly (rows F1000 and F1025 cover that rows-only change,
+    not an edit of `priority_classes.toml`), and admission admits the work
+    it claims without the priority check (row F998). Using an outage row
+    for this is Main's reading (2026-11-20, in a message with no number),
     not russ's words. The row exempts only what F998 exempts today: jobs
     that claim it skip the pace line, the credit's pace line and the
     priority refusal, with the budget checked against `OUTAGE_CEILING`
@@ -164,20 +165,26 @@ message number reached Church by a message that carries no number.
     in Main 832: "Oh we also need a way to get emergency work (e.g. an
     outage) onto the list while bypassing the normal gates (such as if the
     pacing tooling deadlocks)"). Main's reading (Main 832), not russ's
-    words, unless quoted: the path shares no code with what it bypasses,
-    and:
+    words, unless quoted: the path depends on none of the code it bypasses
+    (the first bullet names the one module it shares), and:
     - An emergency row is an outage row, with the same `OUTAGE` marker
       (row F998; `admission.row_is_open_outage` reads it), and Main lands
       it directly (rows F1000 and F1025). The `emergency` subcommand of
       `tools/agents/followups.py` (a subcommand, not a new tool, since
-      [Python is frozen](/docs/rules/style/freeze-python.md), row F187;
-      it imports only the standard library, so it shares no code with
-      what it bypasses) adds the row and ranks it first (it prepends the
-      row's id to `docs/plan/ranking.tsv` only when main already holds
-      that file, which row F1197 adds; until then an outage row is itself
-      the top of the order, as 1 says), and names a branch in an open
-      emergency row's status, with git plumbing alone, depending on no
-      admission, gate, land or review code. An emergency row covers a job
+      [Python is frozen](/docs/rules/style/freeze-python.md), row F187)
+      adds the row and ranks it first (it prepends the row's id to
+      `docs/plan/ranking.tsv` only when main already holds that file,
+      which row F1197 adds; until then an outage row is itself the top of
+      the order, as 1 says), and names a branch in an open emergency
+      row's status, with git plumbing alone. `followups.py` imports only
+      the standard library, so the subcommand depends on no admission,
+      gate, land or review code, and it calls no function of
+      `followups.py` that `admission.py`, `land.py` or
+      `tools/repo_shape.py` call (row F1198's test pins this). It shares
+      that module with them, though: a defect that stops `followups.py`
+      from loading breaks land and this path together. That is a known
+      limit of putting the tool there (Fagan's choice, relayed by Main in
+      a message with no number). An emergency row covers a job
       whose live work claim names it (`admission.outage_row` reads such
       claims) and a change whose branch the row's status names
       (`open: branch NAME`, NAME being the token after "branch " up to
