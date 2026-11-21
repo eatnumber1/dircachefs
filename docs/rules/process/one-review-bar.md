@@ -56,9 +56,12 @@ An emergency change is to be reviewed after it lands, to this same bar:
 while an open emergency row covers it, it may land before its reviews, and
 every finding is fixed forward ([scheduling
 principles](/docs/rules/process/scheduling-principles.md), principle 11).
-The land path carries that exception only once row F1199 builds it in
-`bar_problem`; until then the gate refuses an emergency change without its
-reviews, as it refuses any other.
+The land path carries that exception only once row F1199 builds it into
+`review_verdict.py`'s `judge`, whose `verdicts_problem` refuses a missing
+review before `bar_problem` runs: the missing-review checks are skipped
+while an open emergency row covers the change, and a recorded FIX or BLOCK
+is still refused. Until then the gate refuses an emergency change without
+its reviews, as it refuses any other.
 
 The table is written by the slice scorer (`tools/agents/slice_score.py`; the
 table itself is not on main yet), one row per model and slice, the model
