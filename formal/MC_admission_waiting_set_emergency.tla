@@ -1,12 +1,12 @@
 \* SPDX-License-Identifier: MIT
 ---------------- MODULE MC_admission_waiting_set_emergency ----------------
 (* The waiting set's cell for the break-glass path (docs/plan/notes/      *)
-(* f1100-waiting-set.md, "Emergency work"): synthetic points and slots,   *)
-(* never production defaults. e1 serves item iE, which an open emergency  *)
-(* row covers; w1 is ordinary work (item iW). Both draw pool pA, one      *)
-(* slot, a target of 2 under a limit of 3, one window of two ticks.       *)
-(* The cell is run with admission stuck (deadlocked: Decide never runs),  *)
-(* so only the bypass can start anything.                                 *)
+(* f1100-waiting-set.md, "The emergency's cell"): synthetic points and    *)
+(* slots, never production defaults. e1 serves item iE, which an open     *)
+(* emergency row covers; w1 is ordinary work (item iW). Both draw pool    *)
+(* pA, one slot, a target of 2 under a limit of 3, one window of two      *)
+(* ticks. The cell is run with admission stuck (deadlocked: Decide never  *)
+(* runs), so only the bypass can start anything.                          *)
 EXTENDS admission_waiting_set
 CellEntries == {"e1", "w1"}
 CellPools == {"pA"}

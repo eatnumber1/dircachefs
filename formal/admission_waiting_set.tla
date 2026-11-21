@@ -621,10 +621,10 @@ PriorityOrder ==
       ]_vars
 (* A waiting turn holds its pools ahead of the launches that serve an     *)
 (* item it serves, rank no better than it, and ask after it (F1083;       *)
-(* docs/plan/notes/f1100-waiting-set.md, "One class per name"). Stated by *)
-(* arrival alone: the order must give the turn its items' rank. It has no *)
-(* exception for exempt work: the exemption is the item's (OnPath,        *)
-(* Covers), so a turn and a launch of one item are exempt alike.          *)
+(* docs/plan/notes/f1100-waiting-set.md, "What OwnTurnFirst guarantees"). *)
+(* Stated by arrival alone: the order must give the turn its items' rank. *)
+(* It has no exception for exempt work: the exemption is the item's       *)
+(* (OnPath, Covers), so a turn and a launch of one item are exempt alike. *)
 OwnTurnFirst ==
     [][\A l, t \in Entries :
           (/\ Kind[t] = "turn" /\ Kind[l] = "launch"
