@@ -1,0 +1,279 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_summary=short --test_output=errors --ui_event_filters=+info --keep_going //tools/agents:all //tools:all
+cwd: /home/russ/Sources/dircachefs/lanes/lane-176
+code: 6d0a7a773
+exit: 3
+date: 2026-11-21T04:17:13Z
+---
+INFO: Invocation ID: 17485a07-1847-4615-b2a5-33e769920346
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 440 targets (0 packages loaded, 0 targets configured)
+Analyzing: 440 targets (0 packages loaded, 0 targets configured)
+
+Analyzing: 440 targets (0 packages loaded, 1480 targets configured, 4 aspect applications)
+[4 / 5] checking cached actions
+Analyzing: 440 targets (0 packages loaded, 2422 targets configured, 61 aspect applications)
+[4 / 5] checking cached actions
+Analyzing: 440 targets (0 packages loaded, 2614 targets configured, 422 aspect applications)
+[199 / 341] checking cached actions
+INFO: Analyzed 440 targets (0 packages loaded, 2617 targets configured, 422 aspect applications).
+[654 / 739] Creating runfiles tree bazel-out/k8-fastbuild/bin/tools/agents/harness_report.runfiles; 0s local ... (3 actions, 2 running)
+[1,781 / 1,959] [Prepa] Writing repo mapping manifest for //tools/agents:merge_lane
+[2,077 / 2,246] 2 / 160 tests; Creating runfiles tree bazel-out/k8-fastbuild/bin/tools/agents/liveness_stall.runfiles; 0s local ... (2 actions, 1 running)
+[2,491 / 2,670] 2 / 160 tests; Creating runfiles tree bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles; 0s local ... (2 actions, 1 running)
+[2,753 / 2,955] 3 / 160 tests; [Prepa] Writing repo mapping manifest for //tools/agents:wake_orchestrator
+[2,965 / 3,193] 12 / 160 tests; Testing //tools/agents:cold_boot_test; 0s local ... (2 actions, 1 running)
+[3,733 / 3,978] 12 / 160 tests; Testing //tools/agents:cold_boot_test; 1s local ... (3 actions, 2 running)
+[4,044 / 4,268] 15 / 160 tests; Testing //tools/agents:cold_boot_test; 2s local ... (2 actions, 1 running)
+[4,130 / 4,340] 26 / 160 tests; Testing //tools/agents:cold_boot_test; 3s local ... (4 actions, 2 running)
+[4,195 / 4,414] 26 / 160 tests; Testing //tools/agents:cold_boot_test; 4s local ... (4 actions, 2 running)
+[4,429 / 4,723] 33 / 160 tests; Testing //tools/agents:cold_boot_test; 5s local ... (4 actions, 3 running)
+[4,641 / 4,982] 37 / 160 tests; Testing //tools/agents:dashboard_docs_test; 2s linux-sandbox, disk-cache ... (3 actions running)
+[4,745 / 5,046] 48 / 160 tests; Testing //tools/agents:api_proxy_test; 1s linux-sandbox, disk-cache ... (3 actions, 2 running)
+[4,783 / 5,053] 55 / 160 tests; Testing //tools/agents:api_proxy_test; 2s linux-sandbox, disk-cache ... (2 actions running)
+[4,913 / 5,092] 65 / 160 tests; Testing //tools/agents:api_proxy_test; 3s linux-sandbox, disk-cache
+[4,993 / 5,102] 100 / 160 tests; Testing //tools/agents:api_proxy_test; 4s linux-sandbox, disk-cache ... (3 actions, 2 running)
+[5,060 / 5,120] 101 / 160 tests; Testing //tools/agents:api_proxy_test; 6s linux-sandbox, disk-cache ... (3 actions, 2 running)
+FAIL: //tools/agents:api_proxy_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/api_proxy_test/test.log)
+INFO: From Testing //tools/agents:api_proxy_test:
+==================== Test output for //tools/agents:api_proxy_test:
+...............................................................FFFFF........................................................
+======================================================================
+FAIL: test_a_reservation_can_fill_but_not_exceed_the_measured_cap (__main__.MeasuredRunCapTest.test_a_reservation_can_fill_but_not_exceed_the_measured_cap)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/147/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/api_proxy_test.runfiles/_main/tools/agents/api_proxy_test.py", line 507, in test_a_reservation_can_fill_but_not_exceed_the_measured_cap
+    self.assertIsNone(error)
+AssertionError: (403, 'API run limit reached: this run has spent or reserved $10.44 and this request reserves $7.56 of the $10.00 a run may use') is not None
+
+======================================================================
+FAIL: test_a_run_at_the_measured_limit_is_refused (__main__.MeasuredRunCapTest.test_a_run_at_the_measured_limit_is_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/147/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/api_proxy_test.runfiles/_main/tools/agents/api_proxy_test.py", line 494, in test_a_run_at_the_measured_limit_is_refused
+    self.assertEqual(error, (403, (
+AssertionError: Tuples differ: (403,[61 chars]0 and this request reserves $7.56 of the $10.00 a run may use') != (403,[61 chars]0 and this request reserves $7.56 of the $18.00 a run may use')
+
+First differing element 1:
+'API [54 chars]00 and this request reserves $7.56 of the $10.00 a run may use'
+'API [54 chars]00 and this request reserves $7.56 of the $18.00 a run may use'
+
+  (403,
+   'API run limit reached: this run has spent or reserved $18.00 and this '
+-  'request reserves $7.56 of the $10.00 a run may use')
+?                                   ^
+
++  'request reserves $7.56 of the $18.00 a run may use')
+?                                   ^
+
+
+======================================================================
+FAIL: test_a_run_spent_279_admits_a_756_reservation (__main__.MeasuredRunCapTest.test_a_run_spent_279_admits_a_756_reservation)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/147/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/api_proxy_test.runfiles/_main/tools/agents/api_proxy_test.py", line 480, in test_a_run_spent_279_admits_a_756_reservation
+    self.assertIsNone(error)
+AssertionError: (403, 'API run limit reached: this run has spent or reserved $2.79 and this request reserves $7.56 of the $10.00 a run may use') is not None
+
+======================================================================
+FAIL: test_the_larger_run_cap_still_refuses_insufficient_credit (__main__.MeasuredRunCapTest.test_the_larger_run_cap_still_refuses_insufficient_credit)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/147/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/api_proxy_test.runfiles/_main/tools/agents/api_proxy_test.py", line 525, in test_the_larger_run_cap_still_refuses_insufficient_credit
+    self.assertIn("API credit exhausted", error[1])
+AssertionError: 'API credit exhausted' not found in 'API run limit reached: this run has spent or reserved $2.79 and this request reserves $7.56 of the $10.00 a run may use'
+
+======================================================================
+FAIL: test_the_larger_run_cap_still_refuses_insufficient_unread_room (__main__.MeasuredRunCapTest.test_the_larger_run_cap_still_refuses_insufficient_unread_room)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/sandbox/linux-sandbox/147/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/api_proxy_test.runfiles/_main/tools/agents/api_proxy_test.py", line 536, in test_the_larger_run_cap_still_refuses_insufficient_unread_room
+    self.assertIn("API unread limit reached", error[1])
+AssertionError: 'API unread limit reached' not found in 'API run limit reached: this run has spent or reserved $2.79 and this request reserves $7.56 of the $10.00 a run may use'
+
+----------------------------------------------------------------------
+Ran 124 tests in 6.641s
+
+FAILED (failures=5)
+================================================================================
+[5,090 / 5,120] 130 / 160 tests, 1 failed; Testing //tools:repo_shape_test; 4s linux-sandbox ... (4 actions, 2 running)
+[5,090 / 5,120] 130 / 160 tests, 1 failed; Testing //tools:repo_shape_test; 14s linux-sandbox ... (4 actions, 2 running)
+[5,090 / 5,120] 130 / 160 tests, 1 failed; Testing //tools:repo_shape_test; 29s linux-sandbox ... (4 actions, 3 running)
+[5,106 / 5,120] 147 / 160 tests, 1 failed; Testing //tools:repo_shape_self_check_test; 27s linux-sandbox ... (4 actions, 2 running)
+[5,117 / 5,120] 157 / 160 tests, 1 failed; Testing //tools:repo_shape_self_check_test; 29s linux-sandbox ... (3 actions, 2 running)
+[5,118 / 5,120] 158 / 160 tests, 1 failed; Testing //tools:format_test; 3s linux-sandbox ... (2 actions running)
+[5,118 / 5,120] 158 / 160 tests, 1 failed; Testing //tools:format_test; 7s linux-sandbox, disk-cache ... (2 actions running)
+[5,119 / 5,120] 159 / 160 tests, 1 failed; Testing //tools/agents:api_credit_model_test; 6s linux-sandbox, disk-cache
+[5,119 / 5,120] 159 / 160 tests, 1 failed; Testing //tools/agents:api_credit_model_test; 16s linux-sandbox, disk-cache
+[5,119 / 5,120] 159 / 160 tests, 1 failed; Testing //tools/agents:api_credit_model_test; 46s linux-sandbox, disk-cache
+[5,119 / 5,120] 159 / 160 tests, 1 failed; Testing //tools/agents:api_credit_model_test; 68s linux-sandbox, disk-cache
+INFO: Found 280 targets and 160 test targets...
+INFO: Elapsed time: 121.377s, Critical Path: 71.29s
+INFO: 356 processes: 3607 action cache hit, 145 disk cache hit, 244 internal, 19 linux-sandbox, 2 local.
+INFO: Build completed, 1 test FAILED, 356 total actions
+//tools:approved_macros_test                                    (cached) PASSED in 0.9s
+//tools:atime_results_main_test                                 (cached) PASSED in 4.9s
+//tools:atime_survey_test                                       (cached) PASSED in 10.9s
+//tools:backing_syscalls_users_test                             (cached) PASSED in 0.2s
+//tools:banned_symbols_self_check_test                          (cached) PASSED in 0.8s
+//tools:banned_symbols_test                                     (cached) PASSED in 19.9s
+//tools:ci_diff_coverage_test                                   (cached) PASSED in 0.4s
+//tools:ci_disk_cache_test                                      (cached) PASSED in 0.3s
+//tools:ci_profile_test                                         (cached) PASSED in 0.6s
+//tools:clang_tidy_inventory_test                               (cached) PASSED in 0.9s
+//tools:collect_logs_test                                       (cached) PASSED in 0.2s
+//tools:commit_subjects_test                                    (cached) PASSED in 0.9s
+//tools:coverage_diff_test                                      (cached) PASSED in 0.9s
+//tools:coverage_gate_self_check_test                           (cached) PASSED in 0.8s
+//tools:downloader_config_test                                  (cached) PASSED in 0.3s
+//tools:fd_raw_users_test                                       (cached) PASSED in 0.2s
+//tools:flock_users_test                                        (cached) PASSED in 0.3s
+//tools:gate_trace_validate_progress_test                       (cached) PASSED in 0.2s
+//tools:gate_trace_validate_test                                (cached) PASSED in 8.2s
+//tools:gated_files_test                                        (cached) PASSED in 8.3s
+//tools:githooks_test                                           (cached) PASSED in 1.7s
+//tools:gitignore_test                                          (cached) PASSED in 0.2s
+//tools:google_stubs_test                                       (cached) PASSED in 0.5s
+//tools:gpl_link_self_check_test                                (cached) PASSED in 0.3s
+//tools:nfs_stock_trace_no_client_test                          (cached) PASSED in 5.2s
+//tools:nfs_stock_trace_test                                    (cached) PASSED in 5.9s
+//tools:noisy_report_test                                       (cached) PASSED in 0.6s
+//tools:pinned_guides_test                                      (cached) PASSED in 0.3s
+//tools:pmu_report_test                                         (cached) PASSED in 0.8s
+//tools:process_runner_test                                     (cached) PASSED in 7.3s
+//tools:raw_syscalls_finder_test                                (cached) PASSED in 1.0s
+//tools:raw_syscalls_test                                       (cached) PASSED in 3.0s
+//tools:repro_compare_self_check_test                           (cached) PASSED in 1.3s
+//tools:rules_gen_test                                          (cached) PASSED in 0.6s
+//tools:shard_test                                              (cached) PASSED in 0.4s
+//tools:shipped_deps_self_check_test                            (cached) PASSED in 0.2s
+//tools:shipped_deps_test                                       (cached) PASSED in 0.3s
+//tools:stress_phase_test                                       (cached) PASSED in 10.1s
+//tools:style_check_test                                        (cached) PASSED in 0.8s
+//tools:style_checks_self_check_test                            (cached) PASSED in 1.1s
+//tools:style_checks_test                                       (cached) PASSED in 11.4s
+//tools:style_fix_test                                          (cached) PASSED in 0.7s
+//tools:style_matchers_test                                     (cached) PASSED in 0.8s
+//tools:test_first_buildozer_test                               (cached) PASSED in 11.2s
+//tools:test_first_cli_test                                     (cached) PASSED in 6.5s
+//tools:test_first_main_test                                    (cached) PASSED in 6.3s
+//tools:test_first_test                                         (cached) PASSED in 12.5s
+//tools:test_graph_test                                         (cached) PASSED in 6.0s
+//tools:test_sh_test                                            (cached) PASSED in 0.1s
+//tools:toolchain_hermetic_self_check_test                      (cached) PASSED in 0.4s
+//tools:toolchain_hermetic_test                                 (cached) PASSED in 0.2s
+//tools:toolchain_self_check_test                               (cached) PASSED in 0.1s
+//tools:toolchain_test                                          (cached) PASSED in 0.2s
+//tools:trim_disk_cache_test                                    (cached) PASSED in 0.2s
+//tools:weakens_main_test                                       (cached) PASSED in 6.9s
+//tools:weakens_test                                            (cached) PASSED in 6.0s
+//tools/agents:admission_adversary_test                         (cached) PASSED in 0.6s
+//tools/agents:admission_chain_test                             (cached) PASSED in 0.3s
+//tools/agents:admission_reservations_test                      (cached) PASSED in 3.8s
+//tools/agents:admission_test                                   (cached) PASSED in 6.8s
+//tools/agents:api_audit_test                                   (cached) PASSED in 1.2s
+//tools/agents:api_credit_adversary_test                        (cached) PASSED in 0.5s
+//tools/agents:api_credit_test                                  (cached) PASSED in 1.0s
+//tools/agents:api_prices_test                                  (cached) PASSED in 0.2s
+//tools/agents:api_route_test                                   (cached) PASSED in 2.9s
+//tools/agents:atomic_file_test                                 (cached) PASSED in 9.3s
+//tools/agents:bash_guard_adversary_test                        (cached) PASSED in 1.8s
+//tools/agents:bazel_gate_test                                  (cached) PASSED in 12.5s
+  Stats over 4 runs: max = 12.5s, min = 11.1s, avg = 11.7s, dev = 0.5s
+//tools/agents:citation_screen_test                             (cached) PASSED in 2.7s
+//tools/agents:claude_usage_test                                (cached) PASSED in 1.3s
+//tools/agents:cloudflare_meter_test                            (cached) PASSED in 0.8s
+//tools/agents:codex_meter_test                                 (cached) PASSED in 1.6s
+//tools/agents:console_balance_test                             (cached) PASSED in 0.6s
+//tools/agents:cost_model_test                                  (cached) PASSED in 1.7s
+//tools/agents:cost_reserve_test                                (cached) PASSED in 1.4s
+//tools/agents:cron_install_test                                (cached) PASSED in 4.3s
+//tools/agents:dashboard_lanes_test                             (cached) PASSED in 17.9s
+//tools/agents:dashboard_test                                   (cached) PASSED in 8.7s
+//tools/agents:deferred_launch_test                             (cached) PASSED in 2.6s
+//tools/agents:direct_invocation_test                           (cached) PASSED in 6.7s
+//tools/agents:followups_test                                   (cached) PASSED in 5.3s
+//tools/agents:foreman_children_test                            (cached) PASSED in 0.1s
+//tools/agents:foreman_claim_test                               (cached) PASSED in 0.1s
+//tools/agents:foreman_finish_test                              (cached) PASSED in 6.2s
+//tools/agents:foreman_history_test                             (cached) PASSED in 5.9s
+//tools/agents:foreman_journal_test                             (cached) PASSED in 0.1s
+//tools/agents:foreman_launch_test                              (cached) PASSED in 2.2s
+//tools/agents:foreman_opencode_test                            (cached) PASSED in 8.8s
+//tools/agents:foreman_outbox_test                              (cached) PASSED in 0.6s
+//tools/agents:foreman_owner_backend_test                       (cached) PASSED in 0.4s
+//tools/agents:foreman_owner_run_test                           (cached) PASSED in 2.7s
+//tools/agents:foreman_owner_test                               (cached) PASSED in 0.1s
+//tools/agents:foreman_preflight_test                           (cached) PASSED in 0.7s
+//tools/agents:foreman_prompt_test                              (cached) PASSED in 5.0s
+//tools/agents:foreman_session_test                             (cached) PASSED in 65.8s
+//tools/agents:foreman_test                                     (cached) PASSED in 323.6s
+//tools/agents:foreman_wait_test                                (cached) PASSED in 0.2s
+//tools/agents:gate_adversary_test                              (cached) PASSED in 2.2s
+//tools/agents:gate_queue_test                                  (cached) PASSED in 0.3s
+//tools/agents:gemini_watchdog_test                             (cached) PASSED in 1.1s
+//tools/agents:harness_report_test                              (cached) PASSED in 6.8s
+//tools/agents:hermetic_home_test                               (cached) PASSED in 0.2s
+//tools/agents:install_lane_sandbox_test                        (cached) PASSED in 0.9s
+//tools/agents:land_test                                        (cached) PASSED in 49.1s
+//tools/agents:lane_acceptance_main_test                        (cached) PASSED in 21.7s
+//tools/agents:lane_acceptance_runner_test                      (cached) PASSED in 5.2s
+//tools/agents:lane_acceptance_test                             (cached) PASSED in 6.9s
+//tools/agents:lane_sandbox_argv_test                           (cached) PASSED in 8.4s
+//tools/agents:lane_sandbox_guest_test                          (cached) PASSED in 20.7s
+//tools/agents:lane_sandbox_launcher_test                       (cached) PASSED in 11.4s
+//tools/agents:live_briefs_test                                 (cached) PASSED in 0.6s
+//tools/agents:liveness_scan_test                               (cached) PASSED in 0.4s
+//tools/agents:liveness_stall_test                              (cached) PASSED in 7.2s
+//tools/agents:merge_lane_data_test                             (cached) PASSED in 1.4s
+//tools/agents:merge_lane_test                                  (cached) PASSED in 36.2s
+//tools/agents:merge_lane_unbounded_test                        (cached) PASSED in 3.2s
+//tools/agents:minimax_meter_test                               (cached) PASSED in 0.7s
+//tools/agents:model_chain_test                                 (cached) PASSED in 5.1s
+//tools/agents:ollama_meter_test                                (cached) PASSED in 0.4s
+//tools/agents:opencode_go_test                                 (cached) PASSED in 1.3s
+//tools/agents:pick_cost_test                                   (cached) PASSED in 0.4s
+//tools/agents:pool_draws_test                                  (cached) PASSED in 1.6s
+//tools/agents:pool_price_test                                  (cached) PASSED in 1.1s
+//tools/agents:premerge_set_test                                (cached) PASSED in 4.3s
+//tools/agents:premerge_test                                    (cached) PASSED in 35.5s
+//tools/agents:priority_class_test                              (cached) PASSED in 0.4s
+//tools/agents:python_script_test                               (cached) PASSED in 1.6s
+//tools/agents:quota_reading_test                               (cached) PASSED in 0.3s
+//tools/agents:quota_share_test                                 (cached) PASSED in 0.8s
+//tools/agents:research_check_test                              (cached) PASSED in 0.5s
+//tools/agents:review_findings_test                             (cached) PASSED in 1.2s
+//tools/agents:review_verdict_test                              (cached) PASSED in 43.4s
+//tools/agents:screen_driver_test                               (cached) PASSED in 25.5s
+//tools/agents:setup_lane_test                                  (cached) PASSED in 2.6s
+//tools/agents:site_edit_test                                   (cached) PASSED in 1.6s
+//tools/agents:slice_score_test                                 (cached) PASSED in 1.0s
+//tools/agents:spool_client_test                                (cached) PASSED in 8.8s
+//tools/agents:spool_git_test                                   (cached) PASSED in 30.3s
+//tools/agents:spool_protocol_test                              (cached) PASSED in 7.8s
+//tools/agents:spool_request_test                               (cached) PASSED in 8.1s
+//tools/agents:spool_runner_main_test                           (cached) PASSED in 8.1s
+//tools/agents:spool_runner_test                                (cached) PASSED in 11.1s
+//tools/agents:stale_branches_test                              (cached) PASSED in 1.9s
+//tools/agents:sweeps_test                                      (cached) PASSED in 22.8s
+//tools/agents:tell_test                                        (cached) PASSED in 2.5s
+//tools/agents:test_sh_listing_test                             (cached) PASSED in 25.5s
+//tools/agents:wake_orchestrator_test                           (cached) PASSED in 1.7s
+//tools:format_test                                                      PASSED in 7.0s
+//tools:google_stubs_current_test                                        PASSED in 0.3s
+//tools:gpl_link_test                                                    PASSED in 0.3s
+//tools:repo_shape_self_check_test                                       PASSED in 29.8s
+//tools:repo_shape_test                                                  PASSED in 29.5s
+//tools:test_scope_test                                                  PASSED in 0.7s
+//tools:totw_citations_test                                              PASSED in 0.5s
+//tools/agents:agent_guard_test                                          PASSED in 1.4s
+//tools/agents:api_credit_model_test                                     PASSED in 68.2s
+//tools/agents:bash_guard_test                                           PASSED in 1.6s
+//tools/agents:cold_boot_test                                            PASSED in 5.9s
+//tools/agents:dashboard_docs_test                                       PASSED in 1.9s
+//tools/agents:api_proxy_test                                            FAILED in 7.1s
+  /home/russ/.cache/bazel/_bazel_russ/ffc41651aba13f90b972bb33c121e07d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/api_proxy_test/test.log
+
+Executed 13 out of 160 tests: 159 tests pass and 1 fails locally.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
