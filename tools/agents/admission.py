@@ -827,16 +827,18 @@ def pick_view(model, pools, history, ledger_body, measurements, running, now,
     the points the ledger `ledger_body` holds there and the job's bound,
     the pool's job_cost_bound_points or the measured maximum. The scarcity
     witness, which needs the queue, is not asked. `window_end` is the
-    earliest reset (pick_cost.ENDS_NOW for a zero window, which ends no
-    later than every other window, at the end of the pick's own tick, as
-    in formal/admission_pick_loss.tla:PoolEnd: now + 1; a tie with a paced
+    earliest reset and `service` the longest measured service of such a
+    job there; each is None when nothing says.
+
+    A zero window's end is pick_cost.ENDS_NOW: it ends no later than every
+    other window, at the end of the pick's own tick, as in
+    formal/admission_pick_loss.tla:PoolEnd (now + 1); a tie with a paced
     window ending then goes to the zero window, one of the pools Earliest
-    allows) and `service` the longest
-    measured service of such a job there; each is None when nothing says.
+    allows.
+
     The pools and readings are those check judges (judged_windows): a
     retired window is not weighed, and a window reset less than a window
-    ago is the new window.
-    A malformed ledger raises ValueError.
+    ago is the new window. A malformed ledger raises ValueError.
     """
     ledger = admission_reservations.Ledger(copy.deepcopy(ledger_body))
     ledger.reconcile(now, measurements)
