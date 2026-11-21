@@ -136,7 +136,10 @@ message number reached Church by a message that carries no number.
     review. Row F1197 includes a test that a branch reviewed before a
     re-rank and a prune on main still lands with its verdicts carried (Main
     831 and 833). Until that tool and its checks are on main, a re-rank is
-    reviewed before it lands, through land like any change. Which order
+    reviewed before it lands, through land like any change, and a priority
+    change that cannot wait for review goes in as an outage row, which
+    Main lands directly (rows F1000 and F1025) and which admission exempts
+    (row F998), so the interim has no deadlock. Which order
     admission reads in the meantime is principle 1's: F941's lists until
     rows F948 and F1100 land.
 11. **Emergency work has a break-glass path** that shares no code with
