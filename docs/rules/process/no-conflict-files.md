@@ -60,7 +60,8 @@ per review, not per finding, as [track review
 findings](/docs/rules/process/track-review-findings.md) has them (russ,
 2026-11-13: "One file per finding will generate a TON of files").
 
-The bullets are the redesign's end state, so until its rows land:
+(Church's reading, row F1193, not russ's or Main's words:) The bullets
+are the redesign's end state, so until its rows land:
 
 - the single files that live rules or checks have agents edit stay as they
   are, among them the allowlists, registries, ratchets, ledgers and tables
@@ -72,9 +73,9 @@ The bullets are the redesign's end state, so until its rows land:
   which `tools/repo_shape.py` checks with `disabled_checks_listed`), each
   under its own rule.
   Row F1195 (Hopper, Main 834's item 4) moves the lists it names to one
-  file per entry; another moves when its own row says how: an item of
-  the redesign Main 834 gives, or a file row F1196's check finds a
-  conflict file;
+  file per entry; another moves when its own row says how, whether that
+  row is for an item of the redesign Main 834 gives or for a file that
+  row F1196's check finds to be a conflict file;
 - a branch commits every derived file whose check requires it today,
   among them `//tools:rules_gen`'s output, which `tools/repo_shape.py`
   (`rule_indexes_stale`) checks, until land generates those documents on
