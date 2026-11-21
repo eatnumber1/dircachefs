@@ -114,16 +114,21 @@ hopeless until a reset
 (`formal/admission_waiting_set.tla:HopelessUntilReset`), and the
 exception never lets a later entry take room that a release could have
 given it. At a reset the meter is zero and the entry is judged again.
+A change of its claim may also lift its ceiling: an order that puts an
+item it serves first makes it an outage's, up to the pool's limit
+(`ClaimFor`). That change is an event, so the set is decided again
+then too.
 
 A reset token zeroes a pool's meter mid-window and leaves its reset time
 where it was (F1057; `tools/agents/dashboard_lanes.py:meter_reset`
 records one, and `tools/agents/dashboard_lanes.py:recorded_resets` reads
-the records). To the set a recorded token is an event that acts as the
-model's `Reset` (`formal/admission_waiting_set.tla:Reset`): the meter is
-zero and the set re-judges every hopeless entry on it. The model takes
-a reset only at tick `WindowTicks`, where it also starts the next window;
-a token's zeroed meter mid-window, with the time and the pace line
-unmoved, is not modeled (below).
+the records). To the set a recorded token is an event:
+`formal/admission_waiting_set.tla:TokenReset` zeroes the one pool's
+meter mid-window, with the tick, the window and the pace line unmoved,
+and the set re-judges every entry on it, the hopeless ones included.
+The window's own reset (`formal/admission_waiting_set.tla:Reset`) comes
+only at tick `WindowTicks`, where it also starts the next window. "Reset
+tokens" below says what the token cells check.
 
 The pace line rises to the pool's target by the reset
 (`tools/agents/admission.py:pace_line`, the target by the share of the
@@ -236,17 +241,20 @@ for the line as surely as if it were paced itself. So the walk keeps two
 blocked sets, `blk` for entries held hard and `pblk` for entries the
 pace line alone holds, and an exempt entry is blocked by `blk` only.
 `formal/admission_waiting_set.tla:ExemptAdmitted` states the guarantee
-over the set: with no event pending, an exempt entry that fits the
-physical meter (`formal/admission_combined.tla:Fits`) waits only behind
-an earlier entry held hard.
+over the set, as an action property judged at the entry's own turn in
+the walk: an exempt entry that the predicate with pacing off admits
+(`AllowedAt(e, status, tick, FALSE)`, on the reservations the walk has
+made before it) is left waiting only behind an earlier entry, on a pool
+they share, that is held hard.
 
 The trade-off: an exempt entry passes ordinary entries before it in the
 order, of a better rank too, while the pace line holds them; they keep
 their places and run as the line rises (`EventuallyServed`), but the
 exempt entry may take the room they were pacing toward.
-`PriorityOrder`, `OwnTurnFirst` and `ServedWhenFits` carry that one
-exception (`formal/admission_waiting_set.tla:Passes`); `paceBlocksExempt`
-is the walk without it, and breaks `ExemptAdmitted`.
+`PriorityOrder` and `ServedWhenFits` carry that one exception
+(`formal/admission_waiting_set.tla:Passes`); `OwnTurnFirst` needs none,
+since a turn and a launch of one item are exempt alike.
+`paceBlocksExempt` is the walk without it, and breaks `ExemptAdmitted`.
 
 `formal/admission_combined.tla:Paced` exempts a deciding claim of every
 class from pacing. The code has the same rule except for turns,
@@ -274,9 +282,12 @@ release is an event. Running work is never displaced.
 **The events.** A request; a run's end (a slot frees); a meter reading
 (a lag passes and held charges are released,
 `tools/agents/admission_reservations.py:Ledger.reconcile`, and the pace
-line has risen); the pool's reset; a recorded reset token (it acts as
-the reset, "Hopeless, made precise"); a failed start; a cancel; a
-message that joins a waiting turn. Never a timer.
+line has risen); the pool's reset; a recorded reset token (it zeroes
+one pool's meter mid-window, "Hopeless, made precise"); a failed start;
+a cancel; a message that joins a waiting turn; a change of the order
+(an outage opened or closed, a re-rank: `SetOrder`, `ReRank`, `Close`);
+a review round recorded for a step (`ReachReview`), which puts its later
+runs on its path to landing. Never a timer.
 
 **A message to a waiting turn.** The
 entry is in the ledger; the messages stay in the coordinator's inbox. A
@@ -294,11 +305,19 @@ own. That choice is pinned through the production function by
 (a class-1 sender's deciding message makes the turn the sender's; a
 message that is not deciding, a sender of no better class, a sender in
 no list and no recorded sender leave it the coordinator's own), so no
-test is added. The model: `Message` joins a deciding sender to a waiting
-turn and keeps its arrival;
-`formal/admission_waiting_set.tla:InheritsBetterClass` says the entry is
-never in a worse class than a sender that joined it; `keepClass` keeps
-the old class and breaks it.
+test is added. The model: `Message` joins a sender's item to a waiting
+turn and keeps its arrival; the entry then serves its own item and every
+item whose message joined it (`formal/admission_waiting_set.tla:Served`,
+from `ItemOf` and `sent`), and its rank, its exemption and its claim are
+judged over that set in whatever order is set later, so a re-rank of
+either item moves the turn. Keeping one item, overwritten only when the
+message's item ranked better on arrival, lost the turn's own item: with
+iX re-rankable in the held turn's cell
+(`formal/MC_admission_waiting_set_turns_rerank.cfg`), putting iX first
+after a message about iR left the turn at iR's rank, and
+`RankFromWork` failed. `formal/admission_waiting_set.tla:InheritsBetterClass`
+says the entry is never in a worse class than a sender that joined it;
+`keepClass` judges the entry by its own item alone and breaks it.
 
 **One class per name.**
 An entry's owner is the `--coordinator` NAME its request carries, not a
@@ -351,21 +370,21 @@ inherited from a deciding sender. For a coordinator in no list both are
 3; the set, which orders entries by the class the request carried,
 retires that sweep (below).
 
-**What OwnTurnFirst guarantees** (F1083). Per name: no launch that
-carries NAME is admitted while a turn that carries NAME, asked before it
-on a pool they share, waits (unless the launch is exempt and the pace
-line alone holds the turn). A coordinator whose jobs all carry its own
-name gets F1083's order from the set: its waiting turn comes before the
-launches it asks for after it. That needs the turn to be in the set:
-today a drainer's refused turn is in none, and the new launch is
-admitted past it. For a coordinator whose jobs span names the property
-says less. A turn that inherited a deciding sender's class carries the
-sender's name, and so do the workers it starts; they rank with the
-sender's jobs, not the coordinator's. The coordinator's next turn, under
-its own name, is another name's: its earlier workers, of the better
-class, come before it in the order and may take the pool it waits for.
-F1083 is then not given by the order, and no property of this model
-claims it.
+**What OwnTurnFirst guarantees** (F1083). Per work item: no launch that
+serves an item is admitted while a turn that serves it too (its own
+item, or one whose message joined it), ranked no worse and asked before
+it on a pool they share, waits and could be served before the reset.
+There is no exception for exempt work: the exemption is the item's, so
+a turn and a launch of one item are exempt alike. A coordinator whose
+turn and launches serve one item gets F1083's order from the set: its
+waiting turn comes before the launches it asks for after it. That needs
+the turn to be in the set: today a drainer's refused turn is in none,
+and the new launch is admitted past it. For a coordinator whose turn
+and workers serve different items the property says less: each worker
+ranks by its own item, so a worker of a better-ranked item comes before
+the coordinator's next turn in the order and may take the pool it waits
+for. F1083 is then not given by the order, and no property of this
+model claims it.
 
 **A held turn and a free pool.** On 2026-11-20 (row
 `docs/plan/followups/F1156.tsv` gives the time as "04:3x PST")
@@ -488,9 +507,17 @@ pool pF (one slot, no meter); c2 launches l2 on pA for iR (rank 1), and
 a message about iR may join t1. Nothing is covered. pA is as in the
 first cell; every cost and spend is 1. iR may reach review once l2 has
 run (`ReachReview`); `CellReviewedR` has it there from the start, so l2
-is exempt, and once the message gives t1 iR, l2 is an exempt launch of
-t1's item (`formal/MC_admission_waiting_set_turns_exempt.cfg`, the
-design with every property).
+is exempt, and once the message joins iR to t1, l2 is an exempt launch
+of an item t1 serves (`formal/MC_admission_waiting_set_turns_exempt.cfg`,
+the design with every property). `CellReRankableX` lets russ or Main put
+t1's own item iX first and take it back, before or after the message
+(`formal/MC_admission_waiting_set_turns_rerank.cfg`, the design with
+`TopServed` and `ArrivalsDistinct` as well). Changes of the order come
+without fairness, and each starts a walk, during which no time passes;
+an endless run of them would hold a paced entry at the window's first
+tick for ever. So, as in the order's cell, `TopServed` is the only
+liveness property this cell checks; the turns cell checks
+`EventuallyServed` and `PassedServedAtReset` with the order fixed.
 
 **The order's cell** (`formal/MC_admission_waiting_set_order.tla`). x,
 recurring, serves iA (rank 1); y serves iB (rank 2), which russ or Main
@@ -498,14 +525,52 @@ may put first and take back (`ReRank`, `Close`); rr is the order's own
 job (rank 3), which only `queuedReRank` sends through the set. All share
 one pool.
 
+**Arrivals** (`formal/MC_admission_waiting_set_repeat.tla`). An entry's
+arrival is its place among the waiting entries in the order of their
+requests: on each arrival (`Request`, and the order's own job in
+`queuedReRank`'s `SetOrder`) the entry takes the last place and the
+others keep their order, numbered from 1
+(`formal/admission_waiting_set.tla:Arrive`); an entry out of the set has
+arrival 0. A counter that stopped at the number of entries plus one gave
+recurring work the same arrival again and again: in this cell two
+streams a and b, both of rank 1, ask again each time they are done on
+one pool's one slot, and once the counter stopped, a's arrival was b's
+and the walk's order (`Sorted`) had no first entry. The pool is free, so
+no pace line holds a stream: a paced one would wait for ever at the
+window's first tick while the other cancels and asks again without end,
+since each request starts a walk. The cell checks `ArrivalsDistinct`
+with `PriorityOrder` and `EventuallyServed`.
+
 **The emergency's cell** (`formal/MC_admission_waiting_set_emergency.tla`).
 e1 serves iE, which an open emergency row covers; w1 serves iW. The cell
 is run `deadlocked`: no request and no event makes admission decide.
 
+**Reset tokens** (`formal/MC_admission_waiting_set_tokens.tla`).
+`formal/admission_waiting_set.tla:TokenReset` zeroes one pool's meter
+without moving the tick, window or pace line. It makes an event
+pending, so `Decide` re-judges the whole set, hopeless entries included.
+Unlike `Reset`, it keeps ended runs' charges until `Read`:
+`tools/agents/dashboard_lanes.py:meter_reset` only records an event;
+`tools/agents/admission_reservations.py:Ledger.reconcile` still needs
+a covering reading or the window's end to release a charge.
+`HopelessUntilReset` and `WaitingHopelessUntilReset` require neither
+the window nor the token counter to change: the reading only grows
+until a reset, the window's or a token's. Tokens have no fairness.
+`formal/MC_admission_waiting_set_tokens.cfg` allows two tokens total,
+enough to reset both pools, over two entries in one window; this
+smaller cell avoids multiplying the design cell's search, measured at
+8 min 20 s with one worker. The turns cell allows one token over its
+two windows. The token cell checks both hopeless-until-reset properties
+and `EventuallyServed`; `tokenNoRejudge` leaves a newly fitting entry
+waiting with no event pending and breaks `EventuallyServed` when no
+later event comes. The guards and measured costs are in
+`formal/BUILD.bazel` and `formal/tlc_measured.tsv`.
+
 | Property | Says |
 |---|---|
 | `NoOverAdmission` | on every pool, what admission has let in (decided, reserved or running) never passes the slots, the screen rule or the pool's own limit, never below its target (`formal/admission_combined.tla:ExemptCeiling`), counting the reading and the held charges; also between a decision and its start; a free pool's slots only |
-| `RankFromWork` | F948: an entry that has asked ranks no worse than its own item, nor than any item it unblocks (for quota-control work, every item waiting), whoever launched it |
+| `RankFromWork` | F948: an entry that has asked ranks no worse than any item it serves (its own and every item whose message joined it), nor than any item it unblocks (for quota-control work, every item waiting), whoever launched it |
+| `ArrivalsDistinct` | no two waiting entries share an arrival, so the walk's order is total however often recurring work asks again |
 | `PriorityOrder` | no step admits an entry while an entry before it in the order russ and Main set (rank, then arrival) that shares a pool with it, and that is not hopeless, still waits, unless the admitted entry is exempt and the pace line alone holds the other (`Passes`) |
 | `OwnTurnFirst` | F1083, per item: no step admits a launch for an item while a turn for it, of no worse rank, asked before it and sharing a pool, still waits; no exception, since the exemption is the item's and a turn and a launch of one item are exempt alike |
 | `ServedWhenFits` | Decide is maximal: the walk leaves an entry waiting only when the predicate refuses it, or an entry before it on a pool it shares, and that a release could serve (not hopeless), still waits and is one it may not pass; judged at its own turn in the walk |
@@ -514,7 +579,7 @@ is run `deadlocked`: no request and no event makes admission decide.
 | `PassedServedAtReset` | a hopeless entry waiting before the model's last window is admitted or cancelled, unless it is hopeless again in the last window; it is never refused for good |
 | `PacedNeverHopeless` | an entry the pace line alone refuses (admitted with pacing off) is never hopeless to the walk |
 | `PacedBlocks` | such an entry, reached unblocked by the walk, blocks its pools (for the ordinary entries at least) for the rest of the walk |
-| `HopelessUntilReset` | an entry hopeless in a window stays hopeless until a reset (the model's `Reset`, which a recorded token acts as) |
+| `HopelessUntilReset` | an entry hopeless in a window stays hopeless until a reset, the window's (`Reset`) or a recorded token's (`TokenReset`), or a change of its claim (`ClaimFor`) |
 | `WaitingHopelessUntilReset` | the same for an entry that waits in both states, the only one the walk and the properties judge `Hopeless` of; `HopelessUntilReset` implies it, and `hopelessHeld` breaks it |
 | `InheritsBetterClass` | a waiting turn's entry never ranks worse than an item whose message joined it |
 | `FreePoolNotIdle` | with no event pending, while a coordinator's turn waits, the work it queued for a free pool with a free slot is not left unasked or waiting |
@@ -1038,8 +1103,9 @@ cell, an exempt entry may pass a paced one, so `PriorityOrder` there
 checks little of the order itself.
 `formal/MC_admission_waiting_set_unexempt.cfg` runs the design on the
 main cell with nothing covered and nothing on a path to landing
-(`CellCoversNone`, `CellReviewedNone`) and one window, under every
-property that holds without an exemption. It failed first: t1, the
+(`CellCoversNone`, `CellReviewedNone`) and one window, under the
+design cell's invariants and properties but `PassedServedAtReset`, which
+one window leaves no reset to serve at. It failed first: t1, the
 quota-control turn, waits on pA's pace line at tick 0; at tick 1 l2
 (rank 1) asks, and the walk reserves l2 ahead of t1, which ranks as l2
 does and asked first.
@@ -1223,27 +1289,6 @@ Not modeled, and what each would add:
   in the code, start one tick later. A contract the model leaves out is
   a defect: row F1159 gives `PaceLine` the floor,
   after this lands.
-- **Reset tokens (now checked).**
-  `formal/admission_waiting_set.tla:TokenReset` zeroes one pool's meter
-  without moving the tick, window or pace line. It makes an event
-  pending, so `Decide` re-judges the whole set, hopeless entries included.
-  Unlike `Reset`, it retains ended runs' charges until `Read`:
-  `tools/agents/dashboard_lanes.py:meter_reset` only records an event;
-  `tools/agents/admission_reservations.py:Ledger.reconcile` still needs
-  a covering reading or the window's end to release a charge.
-  `HopelessUntilReset` and `WaitingHopelessUntilReset` require neither
-  the window nor the token counter to change: the reading only grows
-  until a reset, the window's or a token's. Tokens have no fairness.
-  `formal/MC_admission_waiting_set_tokens.cfg` allows two tokens total,
-  enough to reset both pools, over two entries in one window; this
-  smaller cell avoids multiplying the full design cell's measured
-  16-minute search. The turns cell allows one token over its two windows.
-  The token cell checks both hopeless-until-reset properties and
-  `EventuallyServed`; `tokenNoRejudge` leaves a newly fitting entry
-  waiting with no event pending and breaks `EventuallyServed` when no
-  later event comes. The guards and measured costs are in
-  `formal/BUILD.bazel` and `formal/tlc_measured.tsv`. This supersedes the
-  earlier "Hopeless, made precise" paragraph's unmodeled-token caveat.
 - **More than two windows.** One reset is enough to show a passed entry
   served at it; `PassedServedAtReset` lets an entry wait on in the last
   window only if it is hopeless there.
@@ -1297,8 +1342,14 @@ Exit 2 stays a refusal for good (a check that gives no answer).
 - a refusal: the request itself, in its own transaction;
 - a cancel, and a failed start;
 - a recorded reset token (`tools/agents/dashboard_lanes.py:meter_reset`,
-  F1057), which zeroes the meter as the window's reset does, so every
-  hopeless entry on the pool is judged again.
+  F1057), which zeroes the pool's meter mid-window, so every entry on
+  the pool, hopeless or not, is judged again;
+- a message that joins a waiting turn, which changes the items the entry
+  serves and so its rank;
+- a change of the order: an outage opened or closed, or a re-rank
+  (`SetOrder`, `ReRank`, `Close`), which passes no admission;
+- a review round recorded for a step (`ReachReview`), which exempts the
+  step's later runs from the pace line.
 
 A request decides the whole set, not only itself, so an entry can be
 admitted at another job's request; the starter starts it.

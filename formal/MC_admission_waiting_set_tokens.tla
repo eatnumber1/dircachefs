@@ -1,11 +1,11 @@
 \* SPDX-License-Identifier: MIT
 ---------------- MODULE MC_admission_waiting_set_tokens ----------------
-(* A small token cell instead of multiplying the four-entry design cell. *)
-(* Synthetic points: a small run spends one point, making a two-point    *)
-(* launch hopeless on a target of two. Tokens can make it fit again in   *)
-(* the same window. Two pools also exercise resetting only one reading.  *)
-(* Two tokens let both pools reset, exposing a missing event, without    *)
-(* assuming that any token comes. No messages or changes of work rank.   *)
+(* A small token cell instead of multiplying the four-entry design cell.  *)
+(* Synthetic points: a small run spends one point, making a two-point     *)
+(* launch hopeless on a target of two. Tokens can make it fit again in    *)
+(* the same window. Two pools also exercise resetting only one reading.   *)
+(* Two tokens let both pools reset, exposing a missing event, without     *)
+(* assuming that any token comes. No messages or changes of work rank.    *)
 EXTENDS admission_waiting_set
 CellEntries == {"small", "large"}
 CellPools == {"pA", "pB"}

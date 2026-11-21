@@ -10,8 +10,8 @@
 (* inherits rank 2 (noInherit); l2 serves iR (ranked 1), and a message    *)
 (* about iR may join t1 (keepClass). Nothing is exempt. pA has one slot,  *)
 (* a target of 2 under a limit of 3, and two windows of two ticks: the    *)
-(* pace line is 0, 1 and 2. iR may reach review once l2 has run          *)
-(* (CellReviewable), after which its runs are on its path to landing;    *)
+(* pace line is 0, 1 and 2. iR may reach review once l2 has run           *)
+(* (CellReviewable), after which its runs are on its path to landing;     *)
 (* CellReviewedR has it there from the start. CellReRankableX lets russ   *)
 (* or Main put t1's own item iX first, after a message about iR.          *)
 EXTENDS admission_waiting_set

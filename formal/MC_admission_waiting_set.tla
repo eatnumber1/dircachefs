@@ -2,7 +2,7 @@
 -------------------- MODULE MC_admission_waiting_set --------------------
 (* The waiting set's cell (docs/plan/notes/f1100-waiting-set.md):         *)
 (* synthetic points and slots, never production defaults.                 *)
-(* Coordinator c1, in no list of the class table (the default class 3,   *)
+(* Coordinator c1, in no list of the class table (the default class 3,    *)
 (* tools/agents/priority_class.py:UNKNOWN_CLASS), launches a turn t1, a   *)
 (* launch l1 and a screen s1; c2 (class 1 in the table) launches l2,      *)
 (* which draws both pools. The items: t1 serves iT, the quota-control row *)
@@ -17,7 +17,7 @@
 (* limit 2. Two windows of two ticks: the pace line is 0, 1 and 2 at      *)
 (* ticks 0, 1 and 2. No free pool, no queued work, no messages, no change *)
 (* of the order and no emergency: formal/MC_admission_waiting_set_turns,  *)
-(* _order and _emergency have those. CellCoversNone and CellReviewedNone *)
+(* _order and _emergency have those. CellCoversNone and CellReviewedNone  *)
 (* take the exemptions away, for the controls that need none.             *)
 (* CellItemOfShared has l1 serve t1's item iT, for the controls whose bug *)
 (* is a launch passing the turn of its own item (OwnTurnFirst).           *)

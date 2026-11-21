@@ -8,7 +8,7 @@
 (* Pool pA is chained, two slots, a target of 2 under a limit of 3; one   *)
 (* window of two ticks, so at tick 0 the pace line holds p1. With every   *)
 (* cost 1 both exempt entries fit beside each other; with CellCostTwo     *)
-(* only one of them fits, so their order decides which.                  *)
+(* only one of them fits, so their order decides which.                   *)
 EXTENDS admission_waiting_set
 CellEntries == {"p1", "x1", "x2"}
 CellPools == {"pA"}
