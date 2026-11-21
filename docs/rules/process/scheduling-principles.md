@@ -149,6 +149,8 @@ message number reached Church by a message that carries no number.
     priority refusal, with the budget checked against `OUTAGE_CEILING`
     (`admission.admit`). Every change that work makes still goes through
     land's review gate, since landing before review waits for row F1199.
+    Main tells russ of each use, as for 11 (Main, 2026-11-20, in a message
+    with no number), so every bypass of review or pacing reaches russ.
     Which order admission reads in the meantime is principle 1's: F941's
     lists until rows F948 and F1100 land.
 11. **Emergency work has a break-glass path** (russ, 2026-11-20, relayed
