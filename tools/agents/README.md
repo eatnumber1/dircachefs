@@ -1463,7 +1463,7 @@ of `check` or `decide`) and `start_time`, field 22 of `/proc/PID/stat`.
 Every `decide` and `check --join-set` releases uncompleted reservations
 whose recorded holder is missing or has a different start time, before
 the walk in the same transaction (`formal/admission_waiting_set.tla:Fail`).
-A join does so before its own judgement, and also records its pools'
+A join does so before its judgement, and also records its pools'
 latest readings and expires the charges they end, as `check` does, so it
 may reuse the id of a dead holder's or an expired reservation.
 There is no start timeout: a live holder keeps its slot. Old reservations
@@ -1471,30 +1471,40 @@ without a holder keep their existing behavior. `--running-from-proc ROOT`
 selects the process tree for holder checks as well as running-job counts;
 otherwise holders are checked in `/proc`. A running foreman's
 `--reservation-id ID` identifies its ledger copy, so the slot is counted
-once (`formal/admission_waiting_set.tla:Slot`): on a pool where admit
-counts the process itself (by its provider under a concurrency limit, and
-as a screen on a pool no chain draws), its reserved slot is dropped, and
-elsewhere the slot stands for it.
+once (`formal/admission_waiting_set.tla:Slot`). The concurrency limit
+counts the process by its provider, so the reserved slot it reads is
+dropped on a pool of that provider; the one-screen check counts a running
+screen on a pool it draws, so the slot that check reads is dropped there
+when the job is a screen. Elsewhere the slot stands for the job.
 
 The walk is `admission.decide`, implementing
 `formal/admission_waiting_set.tla:WalkStep`: live inherited rank, then
-arrival, with no kind tier. Each reservation counts against later work.
+arrival, with no kind tier. A join, `decide` and `waiting` judge an entry
+alike, with one judgement whose outcome is one of three: it fits; it
+waits, holding its pools (the model's `Blocks`, `PoolsOf[e]`) or none
+(hopeless, the model's `Hopeless`, or marked); or it has no answer,
+and then ranks last, as class 3. Each reservation counts against later
+work.
 A hard hold blocks its pools; a pace-only hold blocks ordinary work but
 not the existing deciding-review or outage exemptions. Hopeless work
 (this window's reading plus bound above the reset ceiling, with no other
 holds) blocks nothing and keeps its place for the next window
 (`formal/admission_waiting_set.tla:PassedServedAtReset`). The current pace
 line alone never makes work hopeless
-(`formal/admission_waiting_set.tla:PacedNeverHopeless`). A join
-(`check --join-set`) whose judgement before its pools refuses (unreadable
-marks, a refusing API ledger, an `api/` model of no pool, an unknown
-pool) has no answer: it exits 3 (`NOT_CAPACITY`) and writes nothing. So
-has a join that any of its pools cannot answer, whichever pool refuses
-first: a concurrency limit that is not a count, or, on a priced pool with
+(`formal/admission_waiting_set.tla:PacedNeverHopeless`), and a pool whose
+concurrency limit is 0 always does. An entry has no answer when its
+judgement before its pools refuses (unreadable marks, a refusing API
+ledger, an `api/` model of no pool, an unknown pool) or when any of its
+pools cannot answer, each pool asked, a model mark notwithstanding: a
+concurrency limit that is not a count (a whole number at least 0, or inf
+for none), a reading whose time cannot be read, or, on a priced pool with
 a window, a latest reading at or before now that is more than a day old or
-names no reset. An entry already stored that the judgement later refuses
-so stays waiting with the reason and blocks its stored pools; only a model
-mark skips it without blocking.
+names no reset. A join (`check --join-set`) with no answer prints
+`admission: no answer: DETAIL`, exits 3 (`NOT_CAPACITY`) and writes
+nothing; the model has no such entry. An entry already stored with no
+answer stays waiting with the reason `no answer: DETAIL` and holds its
+judged and stored pools, failing closed. A marked entry waits holding
+nothing.
 
 ### Shared window reservation accounting
 
@@ -1906,7 +1916,9 @@ holds a record until a time and is set by no caller yet.
   (F755).
 - A pool with `concurrency` and `providers` keys in `pools.toml` starts a
   job only while fewer jobs run on those providers than the limit; a job's
-  provider is the part of its model before the slash.
+  provider is the part of its model before the slash. The limit is a
+  count, a whole number at least 0 or inf for none; any other value
+  refuses every job.
 - A pool with a `routes` key (a list of entry prefixes such as `agy/gemini`,
   `agy/claude`, `agy/gpt`) also judges every entry that starts with one:
   agy serves two weekly meters under one provider, so a pool of the Gemini

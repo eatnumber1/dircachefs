@@ -422,7 +422,7 @@ class WaitingSetTest(unittest.TestCase):
         self.contexts["head"]["refusal"] = "money gate refused"
         reserved, reasons = self.walk()
         self.assertEqual(reserved, ["other"])
-        self.assertEqual(reasons["head"], "money gate refused")
+        self.assertEqual(reasons["head"], "no answer: money gate refused")
         self.assertEqual(reasons["same"], "blocked behind head")
 
     def assert_stored_refusal_blocks(self, reason):
@@ -442,7 +442,7 @@ class WaitingSetTest(unittest.TestCase):
         self.assertIn(reason, context.get("refusal") or "")
         status, out, err = self.command("waiting")
         self.assertEqual(status, 0, err)
-        self.assertIn("waiting: head (launch): " + reason, out)
+        self.assertIn("waiting: head (launch): no answer: " + reason, out)
         self.assertIn("waiting: same (launch): blocked behind head", out)
         self.assertEqual(set(self.saved().body["reservations"]), {"other"})
 
@@ -546,7 +546,7 @@ class WaitingSetTest(unittest.TestCase):
         saved = path.read_bytes()
         for error in (KeyError, TypeError):
             validating = False
-            validate = admission._validate_waiting
+            validate = admission._no_answer
 
             def probe(*args, **kwargs):
                 nonlocal validating
@@ -566,7 +566,7 @@ class WaitingSetTest(unittest.TestCase):
 
             self.contexts["head"]["running"] = Running()
             with self.subTest(error=error), self.assertRaises(error), \
-                    mock.patch.object(admission, "_validate_waiting", probe):
+                    mock.patch.object(admission, "_no_answer", probe):
                 with admission_reservations.transaction(str(path)) as ledger:
                     admission.decide(ledger, self.judge, NOW)
             self.assertEqual(path.read_bytes(), saved)
