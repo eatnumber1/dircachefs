@@ -1519,9 +1519,13 @@ def _chain_holds(ledger, history, job, now):
 
 
 def _headroom_decision(pool, history, priced, held, holders, now, ceiling=None):
-    """Whether the job's bound on `pool` fits under its ceiling beside the
-    pool's meter, the shared reservations and the chain holds. A
-    zero-length window has no ceiling, so it needs no reading (Main 485)."""
+    """Whether the job's bound on `pool` fits under its ceiling.
+
+    The bound is judged beside the pool's meter, the shared reservations
+    and the chain holds. `ceiling`, if given, overrides the pool's own
+    target (_hopeless asks against the reset's). A zero-length window has
+    no ceiling, so it needs no reading (Main 485).
+    """
     if pool.get("window_seconds") == 0:
         return Decision(True, "a zero-length window has no ceiling")
     name = pool["name"]
@@ -1559,7 +1563,7 @@ def _judge_waiting(judge, key, entry, now):
     # read_pools/read_history/read_classes raise InputError for bad files,
     # and running_models raises OSError when it cannot list proc_root.
     except (ValueError, OSError, InputError) as error:
-        return {"job": {"class": 3},
+        return {"job": {"class": priority_class.UNKNOWN_CLASS},
                 "error": "%s: %s" % (type(error).__name__, error)}
 
 
@@ -1583,8 +1587,9 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc", walked=None):
     refusal (any other refusal before the pools are judged, which is no
     answer). The judge must not reserve. Whether an entry has an answer
     (_no_answer) is judged once, before the walk, and an entry without
-    one ranks last, as class 3. If `walked` is given, decide appends every
-    waiting id to it in walk order.
+    one ranks last, as an unknown coordinator does
+    (priority_class.UNKNOWN_CLASS). If `walked` is given, decide appends
+    every waiting id to it in walk order.
 
     Returns (reserved ids, ordered mapping of waiting ids to reasons).
     """
@@ -1593,7 +1598,7 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc", walked=None):
     for key, entry in ledger.waiting().items():
         context = _judge_waiting(judge, key, entry, now)
         detail = _no_answer(ledger, key, context, now, holder)
-        rank = (3 if detail is not None
+        rank = (priority_class.UNKNOWN_CLASS if detail is not None
                 else admission_policy.inherited(context["job"], now)[0])
         work.append(((rank, entry["arrival"]), key, entry, context, detail))
     work.sort(key=lambda item: item[0])
@@ -1900,7 +1905,7 @@ def _refusal_detail(text):
         ", which is no answer: refused")
 
 
-def _set_command(args, stdout, stderr):
+def _set_command(args, stdout, stderr, replay):
     """Decide or cancel under the lock; list by decide's walk unwritten.
 
     `waiting` runs decide's walk on a ledger that is never written back,
@@ -1926,7 +1931,7 @@ def _set_command(args, stdout, stderr):
                 os.getppid(), proc_root)
             walked = []
             _, reasons = decide(
-                ledger, judge, _now(args), holder, proc_root, walked)
+                ledger, judge, _now(replay), holder, proc_root, walked)
             for key in walked:
                 print("waiting: %s (%s): %s" % (
                     key, entries[key]["kind"], reasons.get(key, "fits now")),
@@ -1939,7 +1944,7 @@ def _set_command(args, stdout, stderr):
                 ledger.fail(args.reservation_id)
             holder = admission_reservations.process_holder(
                 os.getppid(), proc_root)
-            reserved, _ = decide(ledger, judge, _now(args), holder, proc_root)
+            reserved, _ = decide(ledger, judge, _now(replay), holder, proc_root)
         print("admission: decide event %s" % args.event, file=stderr)
         for key in reserved:
             print("reserved: " + key, file=stdout)
@@ -1970,7 +1975,7 @@ class _JoinRefused(Exception):
     """A join that has no answer (_judge_entry): nothing is written."""
 
 
-def _join_check(args, argv, stdout, stderr):
+def _join_check(args, argv, stdout, stderr, replay):
     """Make Request's join and full-set decision one ledger transaction."""
     key = args.reservation_id or str(uuid.uuid4())
     stored = _waiting_argv(argv, key)
@@ -1983,7 +1988,7 @@ def _join_check(args, argv, stdout, stderr):
     try:
         with admission_reservations.transaction(
                 expand(args.reservations)) as ledger:
-            now = _now(args)
+            now = _now(replay)
             holder = admission_reservations.process_holder(
                 os.getppid(), proc_root)
             context = _judge_waiting(judge, key, {"argv": stored}, now)
@@ -2046,23 +2051,29 @@ NOT_CAPACITY = 3
 
 def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     args = _parser().parse_args(argv)
+    try:
+        replay = parse_time(args.now) if args.now else None
+    except ValueError as error:
+        print("admission: cannot read --now (%s), which is no answer: "
+              "refused" % error, file=stderr)
+        return NOT_CAPACITY
     if args.command in ("decide", "waiting", "cancel"):
-        return _set_command(args, stdout, stderr)
+        return _set_command(args, stdout, stderr, replay)
     if args.command == "check" and args.join_set:
-        return _join_check(args, argv, stdout, stderr)
+        return _join_check(args, argv, stdout, stderr, replay)
     if args.command == "reservation-complete":
-        return _complete(args, stderr)
+        return _complete(args, stderr, replay)
     if args.command == "reservation-report":
         return reservation_report(
-            expand(args.reservations), _now(args), stdout, stderr)
+            expand(args.reservations), _now(replay), stdout, stderr)
     if args.command == "measure":
-        return _measure(args, stderr)
-    return _check(args, stdout, stderr)
+        return _measure(args, stderr, replay)
+    return _check(args, stdout, stderr, replay)
 
 
-def _now(args):
-    return (parse_time(args.now) if args.now
-            else datetime.datetime.now(datetime.timezone.utc))
+def _now(replay):
+    """`replay`, the --now main read, or else the time now."""
+    return replay or datetime.datetime.now(datetime.timezone.utc)
 
 
 def _parser():
@@ -2199,8 +2210,8 @@ def _check_flags(check):
                        help="the queued worker launches: chain demand")
 
 
-def _complete(args, stderr):
-    now = _now(args)
+def _complete(args, stderr, replay):
+    now = _now(replay)
     try:
         path = expand(args.reservations)
         with admission_reservations.transaction(path) as ledger:
@@ -2212,8 +2223,8 @@ def _complete(args, stderr):
     return 0
 
 
-def _measure(args, stderr):
-    now = _now(args)
+def _measure(args, stderr, replay):
+    now = _now(replay)
     try:
         pools = read_pools(args.pools)
         history = read_history(args.history)
@@ -2329,7 +2340,7 @@ def _coverage(args, pools, now):
     return coverage
 
 
-def _check(args, stdout, stderr):
+def _check(args, stdout, stderr, replay):
     try:
         pools = read_pools(args.pools)
         history = read_history(args.history)
@@ -2349,7 +2360,7 @@ def _check(args, stdout, stderr):
         return NOT_CAPACITY
     mark_chained(pools, model_chain.chains_path(args.chains, os.environ),
                  stderr)
-    now = _now(args)
+    now = _now(replay)
     every_pool = pools
     retired = retired_pools(every_pool, history, now)
     pools = [pool for pool in pools if pool["name"] not in retired]
@@ -2376,7 +2387,7 @@ def _check(args, stdout, stderr):
             # A contended lock may span a reset. Explicit --now is a replay
             # input; live checks sample time after obtaining the lock, and
             # judge the windows that ended and began at that time.
-            locked_now = _now(args)
+            locked_now = _now(replay)
             live, view = judged_windows(every_pool, history, locked_now)
             names = {pool["name"] for pool in live}
             judged = [pool for pool in selected if pool["name"] in names]
