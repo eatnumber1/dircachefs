@@ -60,6 +60,21 @@ The alternative of calling today's merge once per member is insufficient:
 only the combined tree passed, not every intermediate tree. The alternative
 of reusing a pass after rebasing violates `formal/merge_queue.tla:LandsTested`.
 
+## Captured test-first evidence
+
+The sibling `merge-queue-design-2026-11-21/captures/` directory preserves
+the `.review/f1080-*.log` files cited by this branch's append-only history.
+The captures are copied without changing their bytes; missing historical
+command/date headers have not been invented after the fact.
+
+`captures/queue-fix-red.log` preserves the red run over `772573549` for the
+tests added before `0ebb7d60c`: dirty/detached admission invalidation,
+persistent batch workspace, completed receipts, review-table provenance,
+lane object visibility and failed build-target attribution. It records
+failures in all three touched agent targets, contradicting that later
+commit body's statement that no red run was shown. This note supplies the
+missing evidence without rewriting that commit or any tests-only commit.
+
 ## Model mapping
 
 The source names the batch-test action `StartTest` and the split action

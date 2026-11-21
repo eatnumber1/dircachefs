@@ -1,0 +1,172 @@
+Starting local Bazel server (9.2.0) and connecting to it...
+INFO: Invocation ID: 9adc481e-ac2d-4de3-98ea-eeeff90089cd
+Computing main repo mapping: 
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:land_test (1 packages loaded)
+Analyzing: target //tools/agents:land_test (5 packages loaded, 6 targets configured)
+Analyzing: target //tools/agents:land_test (5 packages loaded, 6 targets configured)
+
+Analyzing: target //tools/agents:land_test (12 packages loaded, 13 targets configured)
+
+Analyzing: target //tools/agents:land_test (96 packages loaded, 164 targets configured)
+
+Analyzing: target //tools/agents:land_test (113 packages loaded, 1569 targets configured)
+
+Analyzing: target //tools/agents:land_test (134 packages loaded, 4278 targets configured)
+
+INFO: Analyzed target //tools/agents:land_test (139 packages loaded, 5397 targets configured).
+[6 / 10] checking cached actions
+[9 / 10] [Prepa] runfiles for //tools/agents:land_test
+[10 / 11] Testing //tools/agents:land_test; 0s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 11s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 41s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 46s disk-cache, linux-sandbox
+FAIL: //tools/agents:land_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log)
+INFO: From Testing //tools/agents:land_test:
+==================== Test output for //tools/agents:land_test:
+...............................................................................................FFFF.FF...F.F.FF....FF........
+======================================================================
+FAIL: test_existing_record_does_not_hide_invalid_or_changed_batch_size (__main__.QueuePersistenceTest.test_existing_record_does_not_hide_invalid_or_changed_batch_size) (size=None)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 401, in test_existing_record_does_not_hide_invalid_or_changed_batch_size
+    self.fail("invalid or inconsistent batch size admitted")
+AssertionError: invalid or inconsistent batch size admitted
+
+======================================================================
+FAIL: test_existing_record_does_not_hide_invalid_or_changed_batch_size (__main__.QueuePersistenceTest.test_existing_record_does_not_hide_invalid_or_changed_batch_size) (size=0)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 401, in test_existing_record_does_not_hide_invalid_or_changed_batch_size
+    self.fail("invalid or inconsistent batch size admitted")
+AssertionError: invalid or inconsistent batch size admitted
+
+======================================================================
+FAIL: test_existing_record_does_not_hide_invalid_or_changed_batch_size (__main__.QueuePersistenceTest.test_existing_record_does_not_hide_invalid_or_changed_batch_size) (size=True)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 401, in test_existing_record_does_not_hide_invalid_or_changed_batch_size
+    self.fail("invalid or inconsistent batch size admitted")
+AssertionError: invalid or inconsistent batch size admitted
+
+======================================================================
+FAIL: test_existing_record_does_not_hide_invalid_or_changed_batch_size (__main__.QueuePersistenceTest.test_existing_record_does_not_hide_invalid_or_changed_batch_size) (size=3)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 401, in test_existing_record_does_not_hide_invalid_or_changed_batch_size
+    self.fail("invalid or inconsistent batch size admitted")
+AssertionError: invalid or inconsistent batch size admitted
+
+======================================================================
+FAIL: test_apply_requires_a_base_and_boolean_verdict_without_contradiction (__main__.QueueStateTest.test_apply_requires_a_base_and_boolean_verdict_without_contradiction) (base='', passed=True)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 335, in test_apply_requires_a_base_and_boolean_verdict_without_contradiction
+    with self.subTest(base=base, passed=passed), self.assertRaises(
+                                                 ^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_apply_requires_a_base_and_boolean_verdict_without_contradiction (__main__.QueueStateTest.test_apply_requires_a_base_and_boolean_verdict_without_contradiction)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 338, in test_apply_requires_a_base_and_boolean_verdict_without_contradiction
+    self.assertEqual(state.record(), before)
+AssertionError: {'ver[109 chars]nt': None, 'ejected': []} != {'ver[109 chars]nt': {'base': 'main', 'members': [{'lane': '0'[50 chars]: []}
+  {'batch_size': 4,
+-  'current': None,
++  'current': {'base': 'main',
++              'members': [{'branch': 'step-0', 'lane': '0', 'tip': 'tip-0'}]},
+   'ejected': [],
+   'limit': 4,
+   'version': 1,
+   'waiting': [{'branch': 'step-0', 'lane': '0', 'tip': 'tip-0'}]}
+
+======================================================================
+FAIL: test_ejected_tip_needs_a_new_reviewed_commit (__main__.QueueStateTest.test_ejected_tip_needs_a_new_reviewed_commit)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 310, in test_ejected_tip_needs_a_new_reviewed_commit
+    with self.assertRaisesRegex(ValueError, "tip was already ejected"):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_evicted_split_prefix_resets_full_batch_size (__main__.QueueStateTest.test_evicted_split_prefix_resets_full_batch_size)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 345, in test_evicted_split_prefix_resets_full_batch_size
+    self.assertEqual(state.limit, state.batch_size)
+AssertionError: 2 != 4
+
+======================================================================
+FAIL: test_invalid_invalidation_inputs_preserve_the_test (__main__.QueueStateTest.test_invalid_invalidation_inputs_preserve_the_test) (base=None, tips={})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 322, in test_invalid_invalidation_inputs_preserve_the_test
+    with self.subTest(base=base, tips=tips), self.assertRaises(
+                                             ^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_invalid_invalidation_inputs_preserve_the_test (__main__.QueueStateTest.test_invalid_invalidation_inputs_preserve_the_test)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 325, in test_invalid_invalidation_inputs_preserve_the_test
+    self.assertEqual(state.record(), before)
+AssertionError: {'ver[109 chars]nt': None, 'ejected': []} != {'ver[109 chars]nt': {'base': 'main', 'members': [{'lane': '0'[50 chars]: []}
+  {'batch_size': 4,
+-  'current': None,
++  'current': {'base': 'main',
++              'members': [{'branch': 'step-0', 'lane': '0', 'tip': 'tip-0'}]},
+   'ejected': [],
+   'limit': 4,
+   'version': 1,
+   'waiting': [{'branch': 'step-0', 'lane': '0', 'tip': 'tip-0'}]}
+
+======================================================================
+FAIL: test_other_lane_cannot_duplicate_a_branch_or_tip (__main__.QueueStateTest.test_other_lane_cannot_duplicate_a_branch_or_tip) (branch='step-0')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 301, in test_other_lane_cannot_duplicate_a_branch_or_tip
+    with self.subTest(branch=branch), self.assertRaisesRegex(
+                                      ^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_other_lane_cannot_duplicate_a_branch_or_tip (__main__.QueueStateTest.test_other_lane_cannot_duplicate_a_branch_or_tip)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 304, in test_other_lane_cannot_duplicate_a_branch_or_tip
+    self.assertEqual(state.record(), before)
+AssertionError: {'ver[95 chars]p-0'}, {'lane': 'another-lane', 'branch': 'ste[54 chars]: []} != {'ver[95 chars]p-0'}], 'current': None, 'ejected': []}
+  {'batch_size': 4,
+   'current': None,
+   'ejected': [],
+   'limit': 4,
+   'version': 1,
+-  'waiting': [{'branch': 'step-0', 'lane': '0', 'tip': 'tip-0'},
+?                                                               ^
+
++  'waiting': [{'branch': 'step-0', 'lane': '0', 'tip': 'tip-0'}]}
+?                                                               ^^
+
+-              {'branch': 'step-0', 'lane': 'another-lane', 'tip': 'different'}]}
+
+----------------------------------------------------------------------
+Ran 119 tests in 46.092s
+
+FAILED (failures=12)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:land_test up-to-date:
+  bazel-bin/tools/agents/land_test
+INFO: Elapsed time: 60.615s, Critical Path: 47.04s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:land_test                                                 FAILED in 46.5s
+  /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

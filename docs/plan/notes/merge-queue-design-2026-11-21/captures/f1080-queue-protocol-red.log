@@ -1,0 +1,291 @@
+INFO: Invocation ID: fd1c8068-e3a6-4a20-ae43-95808c921bb9
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:land_test (0 packages loaded, 0 targets configured).
+[2 / 3] Testing //tools/agents:land_test; 1s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 11s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 38s disk-cache, linux-sandbox
+FAIL: //tools/agents:land_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log)
+INFO: From Testing //tools/agents:land_test:
+==================== Test output for //tools/agents:land_test:
+F......F........F...........FF..........F...............F.FF............FE....EF.......F.F.F............................
+======================================================================
+ERROR: test_main_moving_during_the_presubmit_is_regated_once (__main__.LandTest.test_main_moving_during_the_presubmit_is_regated_once)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land.py", line 970, in land
+    locked_steps(lane_dir, lane, branch, stdout, False)
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land.py", line 894, in locked_steps
+    step(4, CHECK, run_check, stdout, lane_dir, check_log, lane, branch,
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land.py", line 809, in step
+    return body(number, name, *args)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land.py", line 736, in run_check
+    still_current(number, name, lane_dir, log_path, regated, "w")
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land.py", line 725, in still_current
+    raise MainMoved(number, name, MAIN_MOVED, log_path)
+land.MainMoved: main moved while the branch was gated: regate once
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1548, in test_main_moving_during_the_presubmit_is_regated_once
+    code, out, err = self.land(move=1)
+                     ^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 571, in land
+    code = land.main(["--lane", lane, "--branch", "step-1"]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land.py", line 1012, in main
+    return land(env, args.lane, args.branch, stdout, stderr, argv, reexec,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land.py", line 983, in land
+    locked_steps(lane_dir, lane, branch, stdout, True)
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land.py", line 894, in locked_steps
+    step(4, CHECK, run_check, stdout, lane_dir, check_log, lane, branch,
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land.py", line 809, in step
+    return body(number, name, *args)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land.py", line 738, in run_check
+    run_merge_lane(number, name, lane_dir, log_path, lane, branch, True)
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1544, in observe
+    batches.append(json.load(source))
+                   ^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+                 ^^^^^^^^^
+OSError: [Errno 9] Bad file descriptor
+
+======================================================================
+ERROR: test_reviewed_admission_is_durable_before_presubmit_starts (__main__.LandTest.test_reviewed_admission_is_durable_before_presubmit_starts)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1012, in test_reviewed_admission_is_durable_before_presubmit_starts
+    code, out, err = self.land()
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 571, in land
+    code = land.main(["--lane", lane, "--branch", "step-1"]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land.py", line 1012, in main
+    return land(env, args.lane, args.branch, stdout, stderr, argv, reexec,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land.py", line 966, in land
+    presubmit_steps(env, lane_dir, branch, stdout)
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land.py", line 885, in presubmit_steps
+    step(3, PRESUBMIT, run_presubmit, stdout, lane_dir, presubmit_log)
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land.py", line 809, in step
+    return body(number, name, *args)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land.py", line 689, in run_presubmit
+    result = run_step_command(lane_dir, log_path, "a",
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/unittest/mock.py", line 1139, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/unittest/mock.py", line 1143, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/unittest/mock.py", line 1204, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1000, in observe
+    with open(self.env.path(land.QUEUE_RECORD),
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-199/.review/tmp/tmp7v2xfahw/dashboard/merge_queue.json'
+
+======================================================================
+FAIL: test_a_branch_behind_origin_main_is_rebased_at_step_1 (__main__.LandTest.test_a_branch_behind_origin_main_is_rebased_at_step_1)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1100, in test_a_branch_behind_origin_main_is_rebased_at_step_1
+    self.assertEqual([call["argv"] for call in self.ran()],
+AssertionError: Lists differ: [['ba[658 chars]html'], ['--lane', '3', '--branch', 'step-1', [491 chars]ml']] != [['ba[658 chars]html', '--batch-record', '/home/russ/Sources/d[1037 chars]-3']]
+
+First differing element 1:
+['--c[533 chars]html']
+['--c[533 chars]html', '--batch-record', '/home/russ/Sources/d[228 chars]e-3']
+
+Diff is 2739 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_a_branch_that_edits_a_gate_source_lands (__main__.LandTest.test_a_branch_that_edits_a_gate_source_lands)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1222, in test_a_branch_that_edits_a_gate_source_lands
+    self.assertEqual([call["argv"] for call in self.ran()],
+AssertionError: Lists differ: [['ba[658 chars]html'], ['--lane', '3', '--branch', 'step-1', [491 chars]ml']] != [['ba[658 chars]html', '--batch-record', '/home/russ/Sources/d[1037 chars]-3']]
+
+First differing element 1:
+['--c[533 chars]html']
+['--c[533 chars]html', '--batch-record', '/home/russ/Sources/d[228 chars]e-3']
+
+Diff is 2739 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_a_conflicting_regate_is_refused_and_changes_nothing (__main__.LandTest.test_a_conflicting_regate_is_refused_and_changes_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1588, in test_a_conflicting_regate_is_refused_and_changes_nothing
+    self.assertIn("batch rebase conflicted: step-1", err)
+AssertionError: 'batch rebase conflicted: step-1' not found in 'land: step 4 (check) failed: regate: rebase onto origin/main conflicted: error: could not apply 17b5720... 1.2: the fake gate\nhint: Resolve all conflicts manually, mark them as resolved with\nhint: "git add/rm <conflicted_files>", then run "git rebase --continue".\nhint: You can instead skip this commit: run "git rebase --skip".\nhint: To abort and get back to the state before "git rebase", run "git rebase --abort".\nCould not apply 17b5720... 1.2: the fake gate: rebase onto origin/main in the lane and run land again\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-199/.review/tmp/tmp8id9knrw/Sources/dircachefs/lanes/lane-3\n/home/russ/Sources/dircachefs/lanes/lane-199/.review/tmp/tmp8id9knrw/Sources/dircachefs/lanes/lane-3/.git\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-199/.review/tmp/tmp8id9knrw/Sources/dircachefs/lanes/lane-3.gate\n/home/russ/Sources/dircachefs/lanes/lane-199/.review/tmp/tmp8id9knrw/Sources/dircachefs/lanes/lane-3/.git\n$ git checkout -q --force --detach origin/main\n$ git status --porcelain\n$ git rev-parse HEAD\n17b57205d5ed0718d9a91d1103827cf6b78ae291\n$ git rebase -q origin/main\nAuto-merging .gitignore\nCONFLICT (add/add): Merge conflict in .gitignore\nerror: could not apply 17b5720... 1.2: the fake gate\nhint: Resolve all conflicts manually, mark them as resolved with\nhint: "git add/rm <conflicted_files>", then run "git rebase --continue".\nhint: You can instead skip this commit: run "git rebase --skip".\nhint: To abort and get back to the state before "git rebase", run "git rebase --abort".\nCould not apply 17b5720... 1.2: the fake gate\n$ git rebase --abort\n'
+
+======================================================================
+FAIL: test_a_failing_check_stops_the_sequence (__main__.LandTest.test_a_failing_check_stops_the_sequence)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1205, in test_a_failing_check_stops_the_sequence
+    self.assertEqual([call["argv"] for call in self.ran()],
+AssertionError: Lists differ: [['ba[658 chars]html']] != [['ba[658 chars]html', '--batch-record', '/home/russ/Sources/d[229 chars]-3']]
+
+First differing element 1:
+['--c[533 chars]html']
+['--c[533 chars]html', '--batch-record', '/home/russ/Sources/d[228 chars]e-3']
+
+Diff is 1536 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_a_failing_merge_stops_at_step_5 (__main__.LandTest.test_a_failing_merge_stops_at_step_5)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1530, in test_a_failing_merge_stops_at_step_5
+    self.assertEqual([call["argv"] for call in self.ran()],
+AssertionError: Lists differ: [['ba[658 chars]html'], ['--lane', '3', '--branch', 'step-1', [491 chars]ml']] != [['ba[658 chars]html', '--batch-record', '/home/russ/Sources/d[1037 chars]-3']]
+
+First differing element 1:
+['--c[533 chars]html']
+['--c[533 chars]html', '--batch-record', '/home/russ/Sources/d[228 chars]e-3']
+
+Diff is 2739 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_a_land_waits_for_the_land_before_it_and_says_so (__main__.LandTest.test_a_land_waits_for_the_land_before_it_and_says_so)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1898, in test_a_land_waits_for_the_land_before_it_and_says_so
+    self.assertEqual([call["argv"] for call in self.ran()],
+AssertionError: Lists differ: [['ba[658 chars]html'], ['--lane', '3', '--branch', 'step-1', [491 chars]ml']] != [['ba[658 chars]html', '--batch-record', '/home/russ/Sources/d[1037 chars]-3']]
+
+First differing element 1:
+['--c[533 chars]html']
+['--c[533 chars]html', '--batch-record', '/home/russ/Sources/d[228 chars]e-3']
+
+Diff is 2739 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_a_record_that_cannot_be_written_restores_the_branch (__main__.LandTest.test_a_record_that_cannot_be_written_restores_the_branch)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1616, in test_a_record_that_cannot_be_written_restores_the_branch
+    self.assertIn("step 2 (review) failed: No space left", err)
+AssertionError: 'step 2 (review) failed: No space left' not found in 'land: step 4 (check) failed: regate: the verdicts cannot be carried: No space left\n$ git fetch -q origin\n$ git merge-base --is-ancestor origin/main HEAD\n$ git worktree prune\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-199/.review/tmp/tmpqhvq773w/Sources/dircachefs/lanes/lane-3\n/home/russ/Sources/dircachefs/lanes/lane-199/.review/tmp/tmpqhvq773w/Sources/dircachefs/lanes/lane-3/.git\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-199/.review/tmp/tmpqhvq773w/Sources/dircachefs/lanes/lane-3.gate\n/home/russ/Sources/dircachefs/lanes/lane-199/.review/tmp/tmpqhvq773w/Sources/dircachefs/lanes/lane-3/.git\n$ git checkout -q --force --detach origin/main\n$ git status --porcelain\n$ git rev-parse HEAD\nf1e783391a7df20c1698d44d8e9f034978c60516\n$ git rebase -q origin/main\n$ git rev-parse HEAD\n38f2b81b5864feb7e6d3a36e060cb9c3f289c18a\n$ git reset -q --hard f1e783391a7df20c1698d44d8e9f034978c60516\n'
+
+======================================================================
+FAIL: test_a_regate_runs_the_presubmit_again_under_the_lock (__main__.LandTest.test_a_regate_runs_the_presubmit_again_under_the_lock)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1678, in test_a_regate_runs_the_presubmit_again_under_the_lock
+    self.assertEqual(seen, [False, False])
+AssertionError: Lists differ: [False, True] != [False, False]
+
+First differing element 1:
+True
+False
+
+- [False, True]
++ [False, False]
+
+======================================================================
+FAIL: test_a_regate_whose_verdicts_cannot_be_carried_is_refused (__main__.LandTest.test_a_regate_whose_verdicts_cannot_be_carried_is_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1603, in test_a_regate_whose_verdicts_cannot_be_carried_is_refused
+    self.assertIn("step 2 (review) failed: the patch differs", err)
+AssertionError: 'step 2 (review) failed: the patch differs' not found in 'land: step 4 (check) failed: regate: the verdicts cannot be carried: the patch differs\n$ git fetch -q origin\n$ git merge-base --is-ancestor origin/main HEAD\n$ git worktree prune\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-199/.review/tmp/tmpe5qfhk1b/Sources/dircachefs/lanes/lane-3\n/home/russ/Sources/dircachefs/lanes/lane-199/.review/tmp/tmpe5qfhk1b/Sources/dircachefs/lanes/lane-3/.git\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-199/.review/tmp/tmpe5qfhk1b/Sources/dircachefs/lanes/lane-3.gate\n/home/russ/Sources/dircachefs/lanes/lane-199/.review/tmp/tmpe5qfhk1b/Sources/dircachefs/lanes/lane-3/.git\n$ git checkout -q --force --detach origin/main\n$ git status --porcelain\n$ git rev-parse HEAD\ne8e4035dfbbdd89ffe76e982f2f73e4e91a0e072\n$ git rebase -q origin/main\n$ git rev-parse HEAD\nd0d554f95dbc0f856bc566a53a9b60a72552a599\n$ git reset -q --hard e8e4035dfbbdd89ffe76e982f2f73e4e91a0e072\n'
+
+======================================================================
+FAIL: test_main_moving_again_after_the_regate_is_refused (__main__.LandTest.test_main_moving_again_after_the_regate_is_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1623, in test_main_moving_again_after_the_regate_is_refused
+    self.assertEqual((code, err), (0, ""))
+AssertionError: Tuples differ: (1, 'land: step 4 (check) failed: main mov[152 chars]D\n') != (0, '')
+
+First differing element 0:
+1
+0
+
++ (0, '')
+- (1,
+-  'land: step 4 (check) failed: main moved again after the regate: rebase onto '
+-  'origin/main in the lane and run land again\n'
+-  '$ git fetch -q origin\n'
+-  '$ git merge-base --is-ancestor origin/main HEAD\n')
+
+======================================================================
+FAIL: test_success_runs_the_steps_in_order (__main__.LandTest.test_success_runs_the_steps_in_order)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1023, in test_success_runs_the_steps_in_order
+    self.assertEqual([call["argv"] for call in self.ran()],
+AssertionError: Lists differ: [['ba[658 chars]html'], ['--lane', '3', '--branch', 'step-1', [491 chars]ml']] != [['ba[658 chars]html', '--batch-record', '/home/russ/Sources/d[1037 chars]-3']]
+
+First differing element 1:
+['--c[533 chars]html']
+['--c[533 chars]html', '--batch-record', '/home/russ/Sources/d[228 chars]e-3']
+
+Diff is 2739 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_the_old_way_past_is_gone (__main__.LandTest.test_the_old_way_past_is_gone)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1512, in test_the_old_way_past_is_gone
+    self.assertEqual([call["argv"] for call in self.ran()],
+AssertionError: Lists differ: [['ba[658 chars]html']] != [['ba[658 chars]html', '--batch-record', '/home/russ/Sources/d[229 chars]-3']]
+
+First differing element 1:
+['--c[533 chars]html']
+['--c[533 chars]html', '--batch-record', '/home/russ/Sources/d[228 chars]e-3']
+
+Diff is 1536 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_the_regate_under_the_lock_names_the_step_that_found_the_move (__main__.LandTest.test_the_regate_under_the_lock_names_the_step_that_found_the_move)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1823, in test_the_regate_under_the_lock_names_the_step_that_found_the_move
+    self.assertIn("step 3 (presubmit) failed: batch rebase conflicted", err)
+AssertionError: 'step 3 (presubmit) failed: batch rebase conflicted' not found in 'land: step 4 (check) failed: regate: rebase onto origin/main conflicted: error: could not apply c15c310... 1.2: the fake gate\nhint: Resolve all conflicts manually, mark them as resolved with\nhint: "git add/rm <conflicted_files>", then run "git rebase --continue".\nhint: You can instead skip this commit: run "git rebase --skip".\nhint: To abort and get back to the state before "git rebase", run "git rebase --abort".\nCould not apply c15c310... 1.2: the fake gate: rebase onto origin/main in the lane and run land again\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-199/.review/tmp/tmpahsv095r/Sources/dircachefs/lanes/lane-3\n/home/russ/Sources/dircachefs/lanes/lane-199/.review/tmp/tmpahsv095r/Sources/dircachefs/lanes/lane-3/.git\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-199/.review/tmp/tmpahsv095r/Sources/dircachefs/lanes/lane-3.gate\n/home/russ/Sources/dircachefs/lanes/lane-199/.review/tmp/tmpahsv095r/Sources/dircachefs/lanes/lane-3/.git\n$ git checkout -q --force --detach origin/main\n$ git status --porcelain\n$ git rev-parse HEAD\nc15c3107e83ce4afb81338f1d58cd8eb6441440c\n$ git rebase -q origin/main\nAuto-merging .gitignore\nCONFLICT (add/add): Merge conflict in .gitignore\nerror: could not apply c15c310... 1.2: the fake gate\nhint: Resolve all conflicts manually, mark them as resolved with\nhint: "git add/rm <conflicted_files>", then run "git rebase --continue".\nhint: You can instead skip this commit: run "git rebase --skip".\nhint: To abort and get back to the state before "git rebase", run "git rebase --abort".\nCould not apply c15c310... 1.2: the fake gate\n$ git rebase --abort\n'
+
+======================================================================
+FAIL: test_the_tip_gets_the_trailers_and_keeps_its_tree (__main__.LandTest.test_the_tip_gets_the_trailers_and_keeps_its_tree)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1977, in test_the_tip_gets_the_trailers_and_keeps_its_tree
+    self.assertEqual([call["argv"] for call in self.ran()],
+AssertionError: Lists differ: [['ba[658 chars]html'], ['--lane', '3', '--branch', 'step-1', [491 chars]ml']] != [['ba[658 chars]html', '--batch-record', '/home/russ/Sources/d[1037 chars]-3']]
+
+First differing element 1:
+['--c[533 chars]html']
+['--c[533 chars]html', '--batch-record', '/home/russ/Sources/d[228 chars]e-3']
+
+Diff is 2739 characters long. Set self.maxDiff to None to see it.
+
+----------------------------------------------------------------------
+Ran 120 tests in 38.454s
+
+FAILED (failures=14, errors=2)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:land_test up-to-date:
+  bazel-bin/tools/agents/land_test
+INFO: Elapsed time: 39.441s, Critical Path: 39.17s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:land_test                                                 FAILED in 38.9s
+  /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

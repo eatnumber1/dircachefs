@@ -1,0 +1,25 @@
+INFO: Invocation ID: e3aca354-b47e-46d9-887d-0a20108c8b65
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 10 targets (0 packages loaded, 0 targets configured)
+Analyzing: 10 targets (0 packages loaded, 22 targets configured)
+
+INFO: Analyzed 10 targets (0 packages loaded, 22 targets configured).
+INFO: Found 10 test targets...
+INFO: Elapsed time: 0.745s, Critical Path: 0.03s
+INFO: 1 process: 60 action cache hit, 1 internal.
+INFO: Build completed successfully, 1 total action
+//formal:known_bug_merge_queue_eject_batch_test                 (cached) PASSED in 4.6s
+//formal:known_bug_merge_queue_half_lands_whole_test            (cached) PASSED in 1.8s
+//formal:known_bug_merge_queue_no_retest_test                   (cached) PASSED in 2.4s
+//formal:known_bug_merge_queue_no_split_test                    (cached) PASSED in 4.2s
+//formal:known_bug_merge_queue_stale_pass_test                  (cached) PASSED in 2.6s
+//formal:merge_queue_reach_batch_test                           (cached) PASSED in 1.7s
+//formal:merge_queue_reach_retest_test                          (cached) PASSED in 1.7s
+//formal:merge_queue_reach_split_test                           (cached) PASSED in 1.7s
+//formal:merge_queue_test                                       (cached) PASSED in 14.1s
+//formal:merge_queue_two_bad_test                               (cached) PASSED in 265.0s
+
+Executed 0 out of 10 tests: 10 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

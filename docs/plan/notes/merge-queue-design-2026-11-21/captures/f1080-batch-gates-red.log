@@ -1,0 +1,92 @@
+INFO: Invocation ID: cffb64be-f161-42b9-a685-c0d44d30cc25
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:merge_lane_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:merge_lane_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:merge_lane_test (0 packages loaded, 10 targets configured).
+[10 / 11] Testing //tools/agents:merge_lane_test; 1s disk-cache, linux-sandbox
+FAIL: //tools/agents:merge_lane_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/merge_lane_test/test.log)
+INFO: From Testing //tools/agents:merge_lane_test:
+==================== Test output for //tools/agents:merge_lane_test:
+EEEEEE
+======================================================================
+ERROR: test_both_reviewed_ranges_land_as_one_exact_fast_forward (__main__.BatchGateTest.test_both_reviewed_ranges_land_as_one_exact_fast_forward)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 1921, in test_both_reviewed_ranges_land_as_one_exact_fast_forward
+    self.assertEqual(merge_lane.check_lane(
+                     ^^^^^^^^^^^^^^^^^^^^^^
+TypeError: check_lane() got an unexpected keyword argument 'batch'
+
+======================================================================
+ERROR: test_changed_base_or_dirty_member_refuses_before_main_moves (__main__.BatchGateTest.test_changed_base_or_dirty_member_refuses_before_main_moves)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 1960, in test_changed_base_or_dirty_member_refuses_before_main_moves
+    self.merge()
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 1916, in merge
+    return merge_lane.merge_lane(self.env, "3", "batch", graph=graph,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: merge_lane() got an unexpected keyword argument 'batch'
+
+======================================================================
+ERROR: test_missing_second_member_review_refuses_without_moving_main (__main__.BatchGateTest.test_missing_second_member_review_refuses_without_moving_main)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 1933, in test_missing_second_member_review_refuses_without_moving_main
+    self.merge()
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 1916, in merge
+    return merge_lane.merge_lane(self.env, "3", "batch", graph=graph,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: merge_lane() got an unexpected keyword argument 'batch'
+
+======================================================================
+ERROR: test_pass_for_an_intermediate_tree_is_not_combined_evidence (__main__.BatchGateTest.test_pass_for_an_intermediate_tree_is_not_combined_evidence)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 1947, in test_pass_for_an_intermediate_tree_is_not_combined_evidence
+    self.merge()
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 1916, in merge
+    return merge_lane.merge_lane(self.env, "3", "batch", graph=graph,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: merge_lane() got an unexpected keyword argument 'batch'
+
+======================================================================
+ERROR: test_red_target_reached_only_by_second_member_still_blocks (__main__.BatchGateTest.test_red_target_reached_only_by_second_member_still_blocks)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 1941, in test_red_target_reached_only_by_second_member_still_blocks
+    self.merge(graph)
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 1916, in merge
+    return merge_lane.merge_lane(self.env, "3", "batch", graph=graph,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: merge_lane() got an unexpected keyword argument 'batch'
+
+======================================================================
+ERROR: test_unreviewed_extra_commit_cannot_hide_in_a_member_range (__main__.BatchGateTest.test_unreviewed_extra_commit_cannot_hide_in_a_member_range)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 1954, in test_unreviewed_extra_commit_cannot_hide_in_a_member_range
+    self.merge()
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/19/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 1916, in merge
+    return merge_lane.merge_lane(self.env, "3", "batch", graph=graph,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: merge_lane() got an unexpected keyword argument 'batch'
+
+----------------------------------------------------------------------
+Ran 6 tests in 1.489s
+
+FAILED (errors=6)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:merge_lane_test up-to-date:
+  bazel-bin/tools/agents/merge_lane_test
+INFO: Elapsed time: 2.922s, Critical Path: 2.11s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:merge_lane_test                                           FAILED in 1.9s
+  /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/merge_lane_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

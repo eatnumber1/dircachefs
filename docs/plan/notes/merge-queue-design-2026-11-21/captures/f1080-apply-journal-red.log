@@ -1,0 +1,72 @@
+INFO: Invocation ID: 0c36fa77-e8f6-44c4-aedb-abb2490e8bd5
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:land_test (0 packages loaded, 9 targets configured).
+[10 / 11] Testing //tools/agents:land_test; 1s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 2s disk-cache, linux-sandbox
+FAIL: //tools/agents:land_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log)
+INFO: From Testing //tools/agents:land_test:
+==================== Test output for //tools/agents:land_test:
+FF
+======================================================================
+FAIL: test_invalidation_after_ff_does_not_repeat_already_landed_members (__main__.LandTest.test_invalidation_after_ff_does_not_repeat_already_landed_members)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/284/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1187, in test_invalidation_after_ff_does_not_repeat_already_landed_members
+    self.assertEqual((code, err), (0, ""), out)
+AssertionError: Tuples differ: (1, 'land: step 2 (review) failed: --rebas[1627 chars]x\n') != (0, '')
+
+First differing element 0:
+1
+0
+
+Diff is 1870 characters long. Set self.maxDiff to None to see it. : land: step 1 (ancestor) started
+land: step 1 (ancestor) done in 0.0s
+land: step 2 (review) started
+land: review: Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)
+land: review: Reviewed-By: claude-opus-5-5 (dcfs-style-reviewer, MERGE)
+land: review: the tip is bd3be239cbee, was 15b07dc27155 (tree a0022a75c181 kept)
+land: step 2 (review) done in 0.0s
+land: step 3 (presubmit) started
+land: step 3 (presubmit) done in 0.1s
+land: step 4 (check) started
+land: step 4 (check) done in 0.2s
+land: step 5 (merge) started
+land: step 5 (merge) done in 0.2s
+land: held the land lock for 0.5s
+
+
+======================================================================
+FAIL: test_invalid_landing_journal_refuses_without_discarding_recovery (__main__.LandTest.test_invalid_landing_journal_refuses_without_discarding_recovery)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/284/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1209, in test_invalid_landing_journal_refuses_without_discarding_recovery
+    self.assertEqual(code, 1, out)
+AssertionError: 0 != 1 : land: step 3 (presubmit) started
+land: step 3 (presubmit) done in 0.1s
+land: step 4 (check) started
+land: step 4 (check) done in 0.2s
+land: step 5 (merge) started
+land: step 5 (merge) done in 0.2s
+land: held the land lock for 0.5s
+
+
+----------------------------------------------------------------------
+Ran 2 tests in 2.375s
+
+FAILED (failures=2)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:land_test up-to-date:
+  bazel-bin/tools/agents/land_test
+INFO: Elapsed time: 3.610s, Critical Path: 2.90s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:land_test                                                 FAILED in 2.8s
+  /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

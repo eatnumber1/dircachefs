@@ -1,0 +1,23 @@
+INFO: Invocation ID: 02809328-b2de-4990-9cdf-799f75c20564
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 2 targets (0 packages loaded, 14 targets configured).
+[19 / 21] Testing //tools:repo_shape_test; 1s linux-sandbox ... (2 actions running)
+[19 / 21] Testing //tools:repo_shape_test; 11s linux-sandbox ... (2 actions running)
+[19 / 21] Testing //tools:repo_shape_test; 23s disk-cache, linux-sandbox ... (2 actions running)
+[20 / 21] 1 / 2 tests; Testing //tools/agents:land_test; 25s disk-cache, linux-sandbox
+[20 / 21] 1 / 2 tests; Testing //tools/agents:land_test; 35s disk-cache, linux-sandbox
+[20 / 21] 1 / 2 tests; Testing //tools/agents:land_test; 55s disk-cache, linux-sandbox
+INFO: Found 2 test targets...
+INFO: Elapsed time: 56.380s, Critical Path: 56.00s
+INFO: 4 processes: 17 action cache hit, 2 internal, 4 linux-sandbox.
+INFO: Build completed successfully, 4 total actions
+//tools:repo_shape_test                                                  PASSED in 23.7s
+//tools/agents:land_test                                                 PASSED in 55.8s
+
+Executed 2 out of 2 tests: 2 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
