@@ -871,13 +871,14 @@ and one reviewer index per audience.
 How it applies today (Church's reading, row F1193, not russ's or Main's
 words): russ asked for a rule against introducing such files, so a change
 may neither add one nor turn a file into one. The author says why in the
-commit that adds the file, where row F1196's check 3 will read it. The
-files already shared are split by the conflict-files redesign russ agreed
-to on 2026-11-20 (relayed in Main 834: "I agree to all your
-recommendations for conflict-files redesign."), whose items Main 834 gives
-Hopper and Church (items 1 and 4 are quoted in row F1193):
-`tools/agents/README.md` among them, the generated rule documents and the
-append-only allowlists and ratchets.
+commit that adds the file; for a list-shaped `.txt` or `.tsv` under
+`tools/` or `docs/`, row F1196's check 3 will read it. The files already
+shared are split by the conflict-files redesign russ agreed to on
+2026-11-20 (relayed in Main 834: "I agree to all your recommendations for
+conflict-files redesign."), whose items Main 834 gives Hopper and Church
+(items 1 and 4 are quoted in row F1193): `tools/agents/README.md` among
+them, the generated rule documents and the append-only allowlists and
+ratchets.
 
 (Church's reading, row F1193, not russ's or Main's words:) For review
 findings the item is the review, for good: they are one file
@@ -918,8 +919,10 @@ What a rule branch regenerates depends on the rule (`tools/rules_gen.py`,
 the topic index its `index:` key names, the authors' guide when its
 audience has author, a reviewer index for each reviewing audience when it
 is not mechanized, `docs/rules/mechanized.md` when it is, and a slice page
-for each slice it is in. A Google stub updates none of those. The Why's
-list is Main's summary of the common case.
+for each slice it is in. A Google stub has no topic document and no
+`index:` key, but it is in the authors' guide and the reviewer index of
+each audience it has, which `//tools:google_stubs -- --write` rewrites
+with it. The Why's list is Main's summary of the common case.
 
 The mechanical heuristics are Hopper's, row F1196 (Main 835's checks 1 to
 3); until they land `mechanized:` stays `none`, and the reviewer
