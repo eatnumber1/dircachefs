@@ -28,4 +28,8 @@ module with a CLI, and `foreman.py` gains only the hook that asks it, so that
 perishable pools land near target at reset with no manual holds. The C++
 foreman ports the call (F187's list: "call admission"). russ lifted the freeze
 for F414 on 2026-11-05 (cloudflare-workers-ai off `FORBIDDEN_PROVIDERS`, its
-quota guard on `cloudflare_meter.py`). Neither sets a precedent.
+quota guard on `cloudflare_meter.py`). russ counted the emergency check of
+[scheduling principles](/docs/rules/process/scheduling-principles.md),
+principle 11, as a fix (2026-11-20, relayed by Main: "Yes, count it as a
+fix"): `foreman.py` gains that check, and the C++ foreman ports it with the
+rest. None of these sets a precedent.
