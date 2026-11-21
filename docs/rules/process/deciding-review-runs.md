@@ -10,21 +10,23 @@ layout: bullet
 title: A foreman run of a deciding review may carry --deciding-review
 index: process
 index_order: 647
-index_text: Any run of a deciding review that foreman launches, a second run of the same seat on the same tip included, may carry `foreman.py --deciding-review`, which spares it the Go reserve unless the pool is closed and, while pacing is on and its coordinator is of class 1 or of none, the pace line, but not the ceiling; a reviewer subagent is deciding by its type and takes no flag (russ, 2026-11-20: "Yes, the second run of a deciding review is part of the deciding review, and may carry a --deciding-review.").
+index_text: Any run of a deciding review that foreman launches, a second run of the same seat on the same tip included, may carry `foreman.py --deciding-review`, which spares it the Go reserve unless the pool is closed and, while pacing is on and its coordinator is of class 1 or of none, the pace line, but not the ceiling or holds; a reviewer subagent is deciding by its type and takes no flag (russ, 2026-11-20: "Yes, the second run of a deciding review is part of the deciding review, and may carry a --deciding-review.").
 ---
 
 **A foreman run of a deciding review may carry `--deciding-review`.** A
 deciding review is a review whose verdict gates a landing, run by a
 deciding entry (in a chain's `models` list, not `non_deciding`) of a
-reviewer chain foreman accepts for the flag (`tools/agents/README.md`, the
-foreman flags; today `dcfs-reviewer`, `dcfs-style-reviewer` and
-`dcfs-rules-reviewer`). Each run of it that foreman launches may carry
-`foreman.py --deciding-review`. A reviewer subagent of Claude Code's Agent
-tool (`dcfs-reviewer` or `dcfs-style-reviewer`) does not go through
-foreman and takes no flag: `tools/agents/agent_guard.py` makes it a
-deciding review by its `subagent_type`. What the flag does (`foreman.py`
-and `tools/agents/README.md`, the foreman flags, are its reference; a
-change to the flag changes this list with it):
+reviewer chain foreman accepts for the flag (`foreman.deciding_refusal`;
+`tools/agents/README.md`, "OpenCode backend" and "API backend"; today
+`dcfs-reviewer`, `dcfs-style-reviewer` and `dcfs-rules-reviewer`). Each
+run of it that foreman launches may carry `foreman.py --deciding-review`.
+A reviewer subagent of Claude Code's Agent tool (`dcfs-reviewer` or
+`dcfs-style-reviewer`) does not go through foreman and takes no flag:
+`tools/agents/agent_guard.py` makes it a deciding review by its
+`subagent_type`. What the flag does
+(`foreman.deciding_refusal` and `tools/agents/README.md`, "OpenCode
+backend" and "API backend", are its reference; a change to the flag
+changes this list with it):
 
 - admission is asked at the first priority, as a deciding job. While
   `pace_week_pools` is on, the week-pool pace line does not refuse a
@@ -41,8 +43,11 @@ change to the flag changes this list with it):
 - its ledger note says `deciding-review;`, so `cost_model.py` counts the row
   as a review.
 
-The ceiling of [Claude quota](/docs/rules/process/pace-claude-quota.md)
-(F941) still binds it, as do the physical checks and the OpenRouter and
+The ceiling and the holds of [Claude
+quota](/docs/rules/process/pace-claude-quota.md) (F941;
+`admission._headroom_decision`, `admission_policy.scarcity_refusal`) still
+bind it, as do the shared window reservations
+(`admission.reserved_decision`), the physical checks and the OpenRouter and
 DeepSeek money gates (`tools/agents/README.md`). Foreman refuses the flag
 (exit 2, nothing started) unless the run is `--read-only` and the resolved
 backend and `--model` are a deciding entry of one of those chains.
