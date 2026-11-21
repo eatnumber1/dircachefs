@@ -23,7 +23,8 @@ class QueueState:
     def enqueue(self, lane, branch, tip):
         """Enqueue: an identical admission is idempotent, never reordered."""
         member = {"lane": lane, "branch": branch, "tip": tip}
-        if not all(isinstance(value, str) and value for value in member.values()):
+        if not all(isinstance(value, str) and value
+                   for value in member.values()):
             raise ValueError("a member needs lane, branch and reviewed tip")
         for entry in self.waiting:
             if entry["lane"] == lane:
@@ -46,7 +47,8 @@ class QueueState:
         """Invalidate: a move drops evidence, not the remaining FIFO order."""
         tips = tips or {}
         changed = [entry for entry in self.waiting
-                   if entry["lane"] in tips and tips[entry["lane"]] != entry["tip"]]
+                   if entry["lane"] in tips
+                   and tips[entry["lane"]] != entry["tip"]]
         stale = self.current is not None and self.current["base"] != base
         if not changed and not stale:
             return False
@@ -55,7 +57,7 @@ class QueueState:
         return True
 
     def restart(self):
-        """Restart: forget in-flight work and the split level, not admissions."""
+        """Restart: forget in-flight work and split level, not admissions."""
         self.current = None
         self.limit = self.batch_size
 
@@ -104,7 +106,8 @@ class QueueState:
         if not isinstance(record.get("waiting"), list):
             raise ValueError("invalid merge queue membership")
         for entry in record["waiting"]:
-            if not isinstance(entry, dict) or set(entry) != {"lane", "branch", "tip"}:
+            if (not isinstance(entry, dict)
+                    or set(entry) != {"lane", "branch", "tip"}):
                 raise ValueError("invalid merge queue member")
             before = len(state.waiting)
             state.enqueue(**entry)
@@ -113,16 +116,20 @@ class QueueState:
         state.limit = limit
         current = record.get("current")
         if current is not None:
-            if (not isinstance(current, dict) or set(current) != {"base", "members"}
-                    or not isinstance(current["base"], str) or not current["base"]
+            if (not isinstance(current, dict)
+                    or set(current) != {"base", "members"}
+                    or not isinstance(current["base"], str)
+                    or not current["base"]
                     or not current["members"]
                     or current["members"] != state.waiting[:limit]):
                 raise ValueError("invalid merge queue current test")
             state.current = copy.deepcopy(current)
         ejected = record.get("ejected")
         if not isinstance(ejected, list) or not all(
-                isinstance(entry, dict) and set(entry) == {"lane", "branch", "tip", "target"}
-                and all(isinstance(value, str) and value for value in entry.values())
+                isinstance(entry, dict)
+                and set(entry) == {"lane", "branch", "tip", "target"}
+                and all(isinstance(value, str) and value
+                        for value in entry.values())
                 for entry in ejected):
             raise ValueError("invalid merge queue ejections")
         state.ejected = copy.deepcopy(ejected)

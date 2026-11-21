@@ -103,6 +103,7 @@ verdicts cannot be carried).
 import argparse
 import contextlib
 import fcntl
+import json
 import os
 import subprocess
 import sys
@@ -162,11 +163,35 @@ REBASE_ADVICE = "rebase onto origin/main in the lane and run land again"
 MAIN_MOVED = "main moved while the branch was gated: regate once"
 # The lock that lands take, one at a time, in the directory of the lanes.
 LAND_LOCK = ".land.lock"
+# Like merge_lane.RED_RECORD, shared state belongs to the host dashboard,
+# not a checkout which an author's rebase or a gate refresh can replace.
+QUEUE_RECORD = "merge_queue.json"
 ANCESTOR = "ancestor"
 REVIEW = "review"
 PRESUBMIT = "presubmit"
 CHECK = "check"
 MERGE = "merge"
+
+
+@contextlib.contextmanager
+def queue_transaction(env, batch_size):
+    """Read/modify/write admissions under the existing dashboard lock.
+
+    A missing file is Init; corrupt or unreadable state is no answer.
+    Loading does not perform Restart: ordinary Enqueue callers must not
+    discard another runner's current test or its split level.
+    """
+    with dashboard_lanes.lock(env):
+        path = env.path(QUEUE_RECORD)
+        try:
+            with open(path, encoding="utf-8") as source:
+                record = json.load(source)
+        except FileNotFoundError:
+            state = QueueState(batch_size)
+        else:
+            state = QueueState.from_record(record)
+        yield state
+        review_verdict.premerge.write_json(path, state.record())
 
 
 class StepFailed(Exception):
