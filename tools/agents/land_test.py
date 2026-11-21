@@ -1088,6 +1088,56 @@ class LandTest(LandFixture):
         for path in ("other-member", "tools/agents/bazel_gate.py"):
             git(self.main, "cat-file", "-e", "HEAD:" + path)
 
+    def test_restart_after_fast_forward_consumes_prefix_without_retesting(self):
+        self.enqueue_other()
+        merge = land.run_merge_lane
+
+        def crash_after_merge(*args, **kwargs):
+            value = merge(*args, **kwargs)
+            if not args[6]:
+                raise RuntimeError("runner died after fast-forward")
+            return value
+
+        with mock.patch.object(land, "run_merge_lane", crash_after_merge):
+            with self.assertRaisesRegex(RuntimeError, "died after"):
+                self.land(real_merge=True)
+        landed = self.origin_main()
+        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as source:
+            self.assertEqual(len(json.load(source)["waiting"]), 2)
+        code, out, err = self.land(real_merge=True)
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(self.origin_main(), landed)
+        submissions = [c for c in self.calls_of("bazel_gate")
+                       if c["argv"][1] == "test"]
+        self.assertEqual(len(submissions), 1)
+        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as source:
+            self.assertEqual(json.load(source)["waiting"], [])
+        self.assertFalse(os.path.exists(
+            self.env.path("merge_queue_landing.json")))
+
+    def test_restart_before_fast_forward_retests_without_losing_members(self):
+        self.enqueue_other()
+        base = self.origin_main()
+        merge = land.run_merge_lane
+
+        def crash_before_merge(*args, **kwargs):
+            if not args[6]:
+                raise RuntimeError("runner died before fast-forward")
+            return merge(*args, **kwargs)
+
+        with mock.patch.object(land, "run_merge_lane", crash_before_merge):
+            with self.assertRaisesRegex(RuntimeError, "died before"):
+                self.land(real_merge=True)
+        self.assertEqual(self.origin_main(), base)
+        code, out, err = self.land(real_merge=True)
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertNotEqual(self.origin_main(), base)
+        submissions = [c for c in self.calls_of("bazel_gate")
+                       if c["argv"][1] == "test"]
+        self.assertEqual(len(submissions), 2)
+        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as source:
+            self.assertEqual(json.load(source)["waiting"], [])
+
     def test_success_runs_the_steps_in_order(self):
         code, out, err = self.land()
 
@@ -1374,14 +1424,16 @@ class LandTest(LandFixture):
         # call; the second moves nothing.
         self.assertEqual(self.land()[0], 0)
         tip = git(self.lane, "rev-parse", "HEAD")
+        self.assertGreaterEqual(len(self.calls_of()), 9)
+        for call in self.calls_of():
+            self.assertEqual((call["head"], call["branch"]), (tip, "step-1"))
         write(self.calls, "")
 
         code, out, err = self.land()
 
         self.assertEqual(code, 0, err)
-        self.assertGreaterEqual(len(self.calls_of()), 9)
-        for call in self.calls_of():
-            self.assertEqual((call["head"], call["branch"]), (tip, "step-1"))
+        # NoRepeat: a completed admission is acknowledged without retesting.
+        self.assertEqual(self.calls_of(), [])
         self.assertEqual(git(self.lane, "rev-parse", "HEAD"), tip)
         self.assertEqual(git(self.lane, "symbolic-ref", "--short", "HEAD"),
                          "step-1")

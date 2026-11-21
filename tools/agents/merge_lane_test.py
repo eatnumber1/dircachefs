@@ -1876,8 +1876,9 @@ class BatchGateTest(lane_fixture.LaneFixture):
         self.workspace = os.path.join(self.home, "batch")
         git(self.home, "clone", "--quiet", self.main, self.workspace)
         members = []
-        for repo, lane, branch, name in ((self.lane, "3", "step-1", "first"),
-                                          (self.other, "4", "step-2", "second")):
+        sources = ((self.lane, "3", "step-1", "first"),
+                   (self.other, "4", "step-2", "second"))
+        for repo, lane, branch, name in sources:
             git(repo, "checkout", "--quiet", "-b", branch)
             tip = commit(repo, "1.2: independent change", name=name)
             for role in ("dcfs-reviewer", "dcfs-style-reviewer"):
