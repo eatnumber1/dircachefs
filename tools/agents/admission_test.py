@@ -944,6 +944,74 @@ class WaitingSetTest(unittest.TestCase):
                 self.assertIn(reason, err)
                 self.assertEqual(path.read_bytes(), before)
 
+    def test_join_set_admits_on_a_zero_length_window_of_any_kind(self):
+        """A zero-length window has no ceiling and no pace line.
+
+        zero_windows gives a pool metered only by availability marks
+        window_seconds = 0 (tools/agents/config/pools.toml's OpenCode free
+        tier, a daily pool); _pool_answers asks such a pool for no
+        reading, so admit holds it only by its physical checks, with no
+        reading or with one over its ceiling and its pace line.
+        """
+        cases = {
+            "daily, marks only, no reading": (
+                'kind = "daily"\nmeter = "availability_mark"\n'
+                'mark = "test"\n', []),
+            "weekly, zero window, reading over": (
+                'kind = "weekly"\ntarget = 95\nwindow_seconds = 0\n',
+                [reading("free", 0, 99)]),
+        }
+        for name, (body, rows) in cases.items():
+            with self.subTest(case=name):
+                self.free_pool()
+                (self.root / "pools.toml").write_text(
+                    '[[pool]]\nname = "free"\nproviders = ["test"]\n'
+                    'concurrency = 1\n' + body, encoding="utf-8")
+                self.history = rows
+                self.save_history()
+                self.ledger = admission_reservations.Ledger({
+                    "version": 1, "reservations": {}, "breaches": {}})
+                self.publish()
+                self.assertEqual(self.join_cli("x"), (
+                    0, "admitted: test/m\nreservation: x\n", ""))
+
+    def test_the_credit_pace_line_skips_a_zero_length_window(self):
+        """The API credit's pace line holds no zero-length window either."""
+        pool = {"name": "free", "kind": "weekly", "providers": ["api"],
+                "target": 95, "window_seconds": 0}
+        history = [reading("free", 20, 0), reading("free", 0, 99)]
+        self.assertIsNone(admission.credit_pace_refusal(
+            pool, history, {"cost_bound_points": 2}, NOW))
+
+    def test_join_set_under_now_reads_no_later_reading(self):
+        """A reading taken after --now is not yet taken, at every check.
+
+        _pool_answers reads a pool at or before now (readings_at); so do
+        the ceiling (budget_refusal) and the pace line (pace_refusal). One
+        is at 60% at --now, under its ceiling and its pace line; a reading
+        an hour later names no reset, is over its ceiling or is over its
+        pace line, and the join is admitted all the same.
+        """
+        later = {
+            "no reset": reading("one", -1, 60, resets=None),
+            "over the ceiling": reading("one", -1, 99),
+            "over the pace line": reading("one", -1, 66),
+        }
+        for name, row in later.items():
+            with self.subTest(later=name):
+                self.free_pool()
+                (self.root / "pools.toml").write_text(
+                    '[[pool]]\nname = "one"\nkind = "weekly"\n'
+                    'providers = ["test"]\ntarget = 95\nconcurrency = 1\n',
+                    encoding="utf-8")
+                self.history = [reading("one", 0, 60), row]
+                self.save_history()
+                self.ledger = admission_reservations.Ledger({
+                    "version": 1, "reservations": {}, "breaches": {}})
+                self.publish()
+                self.assertEqual(self.join_cli("x"), (
+                    0, "admitted: test/m\nreservation: x\n", ""))
+
     def judgement_cases(self):
         """The judgement table's rows: x's inputs and its one outcome.
 
