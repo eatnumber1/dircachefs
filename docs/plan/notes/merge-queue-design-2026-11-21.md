@@ -1,17 +1,12 @@
 # Merge queue: exact-tree batching
 
-## Intent and status
+## Intent
 
 F1080 replaces one presubmit per waiting branch with one presubmit of a
 batch integrated onto main. A passing batch must land **exactly** the tree
 tested; rebasing a pass onto a newer main is not an optimization. The model
 is `formal/merge_queue.tla`, with its scope and controls described in
 `formal/README-merge_queue.md`.
-
-`tools/agents/land.py:land` now admits reviewed commits and drives the queue
-through `tools/agents/land.py:drain_queue`. The production path is built and
-tested with real repositories and a fake Bazel boundary; this is not a claim
-that this branch has been deployed to the live fleet or benchmarked there.
 
 ## Production path and existing gates
 
@@ -26,8 +21,11 @@ that this branch has been deployed to the live fleet or benchmarked there.
    onto the preceding member, preserving linear history. The author checkouts
    are not the batch workspace. A singleton already on exactly that base uses
    its unchanged warm author checkout; its gate still checks the exact base.
-   Conflicts and gate refusals name the offending member and stop the runner,
-   retaining admissions rather than ejecting an untested batch.
+   Its presubmit may write `.review/premerge_failure.json` and refresh the
+   adjacent `.gate`, but never rewrites the reviewed source branch.
+   Attributed construction refusals return only the offending member with a
+   receipt and `needs-fix`; the remaining admissions continue in FIFO order
+   (`tools/agents/land_test.py:LandTest.test_conflicting_member_returns_to_author_and_tail_still_lands`).
 3. Carry each member's verdicts to its integrated commit, then check each
    member's review against its own integration parent. Run the presubmit once
    on the final combined tree, outside the land lock, using main's gate.
@@ -42,7 +40,7 @@ that this branch has been deployed to the live fleet or benchmarked there.
    The diagnostic is pinned to the unchanged clean commit and tree. A stale,
    missing or malformed diagnostic is no answer, not an author ejection.
 
-Today's gates must remain authoritative: `tools/agents/land.py:run_ancestor`,
+The existing gates remain authoritative: `tools/agents/land.py:run_ancestor`,
 `tools/agents/land.py:run_review`, and `tools/agents/merge_lane.py:gates`,
 including red-main refusal, premerge evidence, commit subjects, clean main
 and repo shape. In particular,
@@ -56,7 +54,7 @@ member range against its own parent. A trailer on an earlier commit still
 needs a record of that integrated tree; batch integration does not relax
 the existing refusal.
 
-The alternative of calling today's merge once per member is insufficient:
+The alternative of calling merge once per member is insufficient:
 only the combined tree passed, not every intermediate tree. The alternative
 of reusing a pass after rebasing violates `formal/merge_queue.tla:LandsTested`.
 
@@ -154,10 +152,11 @@ available head prefix; there is no fill timer. Main movement is observed at
 the fetch after a test finishes, so a stale test completes before its result
 is discarded. This avoids polling and never kills another run.
 
-Measurements for fleet throughput and cache reuse remain deployment work.
-Trace refinement is still open. Conflicts, unavailable review evidence,
-coverage-check errors without BEP test failures and infrastructure failures
-stop the runner without automatic retries; their admissions remain for an
-explicit corrected invocation. This is deliberately different from blaming
-an author without authoritative failing-target evidence. The model's flake
-and interaction limitations in `formal/README-merge_queue.md` still apply.
+Infrastructure failures stop the runner without automatic retries; their
+admissions remain for an explicit corrected invocation. A valid targetless
+batch failure splits, but a singleton without a named target is not ejected
+(`tools/agents/land_test.py:LandTest.test_targetless_test_failure_splits_before_stopping_at_singleton`).
+Construction conflicts and unavailable verdict carry identify the refused
+source rather than attributing a presubmit failure to another caller.
+The model's flake and interaction limitations in
+`formal/README-merge_queue.md` still apply.

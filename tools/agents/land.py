@@ -12,7 +12,9 @@ verdict carry and backed Reviewed-By trailers.
 
 Enqueue records the reviewed commit. One runner tests the FIFO head as one
 linear tree on origin/main, through main's bazel_gate.py and the batch's
---config=presubmit. Author checkouts remain unchanged after admission.
+--config=presubmit. Integration never rewrites author branches. A singleton
+on the exact base runs presubmit in its warm author checkout: that writes
+`.review/premerge_failure.json` and refreshes the adjacent `.gate` checkout.
 Check and merge run under the land lock, never the presubmit. A moved base
 invalidates the result; another StartTest integrates on the new base outside
 the lock. Main's merge_lane rechecks every member's source and integrated

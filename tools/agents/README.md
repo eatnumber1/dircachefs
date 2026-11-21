@@ -1121,6 +1121,8 @@ origin/main that the foreman makes), with the branch checked out in the
 lane: never the branch's own `tools/agents/land.py` (F474). Admission runs in
 `lanes/lane-N`; integrated batches run in the reserved `lanes/lane-200`.
 A singleton already on the exact base retains its warm author checkout.
+Its presubmit writes `.review/premerge_failure.json` there on failure and
+refreshes its adjacent `.gate`; the source branch itself is not rewritten.
 Each step's commands write both streams to
 `.review/land-NAME.log` in the lane, truncated at the step's first
 command, as `> .review/land-NAME.log 2>&1` writes; that is the evidence
@@ -1184,8 +1186,11 @@ a refusal main's land would give first.
 A failed presubmit with authoritative BEP failing-target evidence applies
 `Reject`: halve the batch, test its head half, or return the failing singleton
 with its target and `.review/land-queue-failure.log` at the author lane.
-Infrastructure failures and construction/gate refusals stop without ejecting
-untested members. The state files, recovery protocol, batch-size choice and
+An attributed construction refusal returns only its named member to the
+author with a receipt and `needs-fix`; unrelated members continue. A valid
+targetless batch diagnostic still permits a split, but cannot blame a
+singleton. Missing or invalid diagnostics stop as infrastructure errors.
+The state files, recovery protocol, batch-size choice and
 remaining trace gap are in
 `docs/plan/notes/merge-queue-design-2026-11-21.md`.
 
@@ -1219,7 +1224,11 @@ after land fetched: merge_lane compares its loaded source with the actual
 main checkout, not a remembered remote ref. That refusal never lands a stale
 tree. A subsequent invocation resumes the admitted commit from queue state.
 
-Before steps 3, 4 and 5 land moves the gate checkout with git only
+Before each presubmit, check and merge, land refreshes the tested checkout's
+adjacent gate with git only (the reserved batch lane links to its owner's
+main-only gate; a singleton uses its own). A changed base triggers batch
+integration and presubmit outside the land lock, not an under-lock regate.
+The refresh uses
 (`git checkout -q --force --detach origin/main` in it, `git worktree add`
 when it is missing) and never switches the working lane: a `git switch`
 there would invalidate its warm Bazel output base. It first checks that

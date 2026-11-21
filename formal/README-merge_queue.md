@@ -141,9 +141,10 @@ branch would pass every property.
   alone and fail together are not modelled; bisection would eject the later
   one (the head half passes and lands), which is the author to ask.
 - **Conflicts.** A batch that does not rebase cleanly is not modelled. The
-  implementation names the conflicting member and stops the runner with
-  admissions preserved; it does not blame or eject an untested batch. A new
-  reviewed source can replace the refused admission before an explicit run.
+  implementation names and returns the conflicting member with a refusal
+  receipt, retaining unrelated admissions. This construction refusal is not
+  a presubmit Reject of an untested batch; no failing target is invented.
+  A corrected reviewed source can be admitted again.
 - **Kills and crashes** of the runner are `Restart`; a crash in the middle of
   the fast-forward is not (`git merge --ff-only` is one ref update). One
   runner is assumed (the runner flock); the land lock covers only apply.
