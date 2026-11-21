@@ -331,7 +331,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   and a direct re-rank changes only the ranking file, mechanically enforced
   (russ, 2026-11-20: "Either re-ranks need to not change the work item itself
   (just its ranking), mechanically enforced, or I want reviews after the
-  fact."); Main's principles, row F1190.
+  fact."), no branch edits the ranking; emergency work has a break-glass path
+  sharing no code with what it bypasses (russ, 2026-11-20: "we also need a way
+  to get emergency work (e.g. an outage) onto the list while bypassing the
+  normal gates"); Main's principles, row F1190.
   [process](/docs/rules/process/scheduling-principles.md)
 - The week-pool pacing F976 added back sits behind one tracked setting,
   `pace_week_pools` (russ re-enabled it, 2026-11-16: "Do it. Re-enable pacing";
