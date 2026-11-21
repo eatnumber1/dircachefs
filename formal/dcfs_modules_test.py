@@ -1070,30 +1070,42 @@ class TlcTimeoutBudgetTest(unittest.TestCase):
     def test_the_waiting_set_design_cell_is_measured(self):
         """The waiting set's design cell is in tlc_measured.tsv with its run.
 
-        Its hang guard is sized from its captured run of 462 s
-        (docs/plan/notes/f1100-waiting-set.md, "The known bugs"), so the
-        table lists it and the budget check holds the timeout above it.
+        Its hang guard is sized from its captured run of 500 s with reset
+        tokens in the model (docs/plan/notes/f1100-waiting-set.md, "The
+        known bugs"), so the table lists it and the budget check holds the
+        timeout above it.
         """
         self.assertEqual(
-            (85678, 462.0, 1), self.measured().get("admission_waiting_set_test")
+            (87953, 500.0, 1), self.measured().get("admission_waiting_set_test")
+        )
+
+    def test_the_waiting_set_token_turns_cell_is_measured(self):
+        """A reset token enlarges the turns cell beyond the short guard.
+
+        Its captured run of 57 s is within 3 s of `short`'s 60 s, so the
+        table lists it and the budget check holds its timeout above it.
+        """
+        self.assertEqual(
+            (16222, 57.0, 1),
+            self.measured().get("admission_waiting_set_turns_test"),
         )
 
     def test_the_waiting_set_liveness_cells_are_measured(self):
         """hopelessBlocks and dropHopeless are in tlc_measured.tsv.
 
-        Their `moderate` guards are sized from captured runs of 127 s and
-        65 s (docs/plan/notes/f1100-waiting-set.md, "The known bugs"), so
-        the table lists them and the budget check holds each timeout above
-        its run and requires its `workers`.
+        Their guards are sized from captured runs of 237 s and 65 s
+        (docs/plan/notes/f1100-waiting-set.md, "The known bugs"), so the
+        table lists them and the budget check holds each timeout above its
+        run and requires its `workers`.
         """
         measured = self.measured()
         target_format = "known_bug_admission_waiting_set_%s_test"
         self.assertEqual(
-            (78336, 127.0, 1),
+            (87527, 237.0, 1),
             measured.get(target_format % "hopeless_blocks"),
         )
         self.assertEqual(
-            (31737, 65.0, 1),
+            (40074, 65.0, 1),
             measured.get(target_format % "drop_hopeless"),
         )
 
