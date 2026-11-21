@@ -112,8 +112,16 @@ ControlItems(e) == ControlItemsIn(Waiting, e)
 RankOfIn(S, W, e) == SetMin({RankIn(S, i) : i \in DirectItems(e)
                                                  \cup ControlItemsIn(W, e)})
 RankOf(S, e) == RankOfIn(S, Waiting, e)
+(* The same, on WorkServed, for the properties: a variant that changes    *)
+(* Served changes the walk's ranks, not the ranks it is judged by.        *)
+WorkDirectItems(e) == WorkServed(e) \cup UnlocksOf[e]
+WorkControlItems(e) ==
+    IF e \in QuotaControl
+    THEN UNION {WorkDirectItems(x) : x \in Waiting \ QuotaControl}
+    ELSE {}
 (* The rank in the order russ and Main set, which the properties judge.   *)
-WorkRank(e) == RankOf(top, e)
+WorkRank(e) == SetMin({RankIn(top, i) : i \in WorkDirectItems(e)
+                                           \cup WorkControlItems(e)})
 (* The rank the walk orders by. launcherClass is today's code: the class  *)
 (* table's class of the launcher's name (tools/agents/                    *)
 (* priority_class.py:class_of); unclassed ranks by the priority the job   *)
@@ -158,6 +166,14 @@ ClaimFor(e) == IF SetVariant = "claimExempt" THEN ClaimOf[e]
                ELSE IF Served(e) \cap eff # {} THEN "outage"
                ELSE IF OnPath(e) THEN "deciding"
                ELSE "none"
+(* The claim the properties judge by: the work's, in the order russ and   *)
+(* Main set (top), whatever claim, order or Served the walk uses. In the  *)
+(* design it is ClaimFor: eff is top and Served is WorkServed.            *)
+WorkClaimFor(e) == IF WorkServed(e) \cap top # {} THEN "outage"
+                   ELSE IF WorkServed(e) \cap rev # {} THEN "deciding"
+                   ELSE "none"
+ClaimMap == [x \in Entries |-> ClaimFor(x)]
+WorkClaimMap == [x \in Entries |-> WorkClaimFor(x)]
 RECURSIVE SumOver(_)
 SumOver(S) == IF S = {} THEN 0
               ELSE LET x == CHOOSE x \in S : TRUE
@@ -186,10 +202,11 @@ Held(st, p) == {x \in Entries : st[x] \in {"reserved", "running", "ended"}
 (* nothing: the combined model checks those terms; this one checks the    *)
 (* order of the set. A free pool (FreeOf: Yubaba, the NVIDIA free tier)   *)
 (* is a pool with no meter, bounded by its slots alone; this model takes  *)
-(* that as given. The exemption is the claim map's (ClaimFor); Duty and   *)
-(* OutageRow, constants of the instance, feed only the combined model's   *)
-(* Request, which this instance never takes.                              *)
-P(p, e, st, t, pacing) == INSTANCE admission_combined WITH
+(* that as given. The exemption is the claim map cm's (ClaimMap for the   *)
+(* walk, WorkClaimMap for the properties); Duty and OutageRow, constants  *)
+(* of the instance, feed only the combined model's Request, which this    *)
+(* instance never takes.                                                  *)
+P(p, e, st, t, pacing, cm) == INSTANCE admission_combined WITH
     Coordinators <- Entries, Paused <- {}, MaxTurns <- 1,
     Cost <- CostOf[e], Spend <- 0, Ceiling <- CapOf[p] + TargetOf[p] + 1,
     Release <- "lag", HoldPaused <- FALSE,
@@ -204,18 +221,22 @@ P(p, e, st, t, pacing) == INSTANCE admission_combined WITH
     done <- [x \in Entries |-> 0], spent <- 0,
     meter <- meter[p] + SumOver(Held(st, p)),
     held <- {}, ended <- {}, aged <- {},
-    tick <- t, claim <- [x \in Entries |-> ClaimFor(x)], chainHold <- 0,
+    tick <- t, claim <- cm, chainHold <- 0,
     planned <- 0,
     readSince <- [x \in Entries |-> FALSE]
 FreeSlot(p, st) == Cardinality(Slot(st, p)) < ConcOf[p]
 (* x ranges over Entries so that the instance's constant Cost is          *)
 (* substituted by a constant-level expression.                            *)
-AllowedAt(e, st, t, pacing) ==
+AllowedBy(e, st, t, pacing, cm) ==
     \A x \in Entries :
         x = e => \A p \in PoolsOf[x] :
                      IF FreeOf[p] THEN FreeSlot(p, st)
-                     ELSE P(p, x, st, t, pacing)!Allowed(x)
+                     ELSE P(p, x, st, t, pacing, cm)!Allowed(x)
+(* The walk's predicate, and the properties' (on the work's claim).       *)
+AllowedAt(e, st, t, pacing) == AllowedBy(e, st, t, pacing, ClaimMap)
 AllowedIn(e, st) == AllowedAt(e, st, tick, TRUE)
+WorkAllowedAt(e, st, t, pacing) == AllowedBy(e, st, t, pacing, WorkClaimMap)
+WorkAllowedIn(e, st) == WorkAllowedAt(e, st, tick, TRUE)
 (* Fits the physical meter on every pool it charges                       *)
 (* (formal/admission_combined.tla:Fits): a free slot, no screen in the    *)
 (* way, and the reading and the held charges leave room under the pool's  *)
@@ -224,7 +245,7 @@ FitsPhysical(e, st) ==
     \A x \in Entries :
         x = e => \A p \in PoolsOf[x] :
                      IF FreeOf[p] THEN FreeSlot(p, st)
-                     ELSE P(p, x, st, tick, TRUE)!Fits
+                     ELSE P(p, x, st, tick, TRUE, ClaimMap)!Fits
 Nothing == [x \in Entries |-> "done"]
 (* Hopeless: no release before the pool's reset lets it in. It is judged  *)
 (* on this window's reading of the pool (the spend counted so far, which  *)
@@ -239,11 +260,12 @@ Nothing == [x \in Entries |-> "done"]
 (* judges it with the held charges and the slots counted, not as          *)
 (* released, so a release in the window can make it fit again.            *)
 HeldView == IF SetVariant = "hopelessHeld" THEN status ELSE Nothing
-Hopeless(e) == ~AllowedAt(e, HeldView, WindowTicks, TRUE)
+(* The properties judge it on the work's claim, the walk on its own.      *)
+Hopeless(e) == ~WorkAllowedAt(e, HeldView, WindowTicks, TRUE)
 (* hopelessNow's looser judgement: on the pace line of this reading.      *)
 WalkHopeless(e) == IF SetVariant = "hopelessNow"
                    THEN ~AllowedAt(e, Nothing, tick, TRUE)
-                   ELSE Hopeless(e)
+                   ELSE ~AllowedAt(e, HeldView, WindowTicks, TRUE)
 (* Refused by the pace line alone: admitted with pacing off.              *)
 PaceOnly(e, st) ==
     ~AllowedAt(e, st, tick, TRUE) /\ AllowedAt(e, st, tick, FALSE)
@@ -596,7 +618,7 @@ Blocker(f, e) == /\ status[f] = "waiting" /\ f # e /\ Share(f, e)
 RECURSIVE HardHeld(_)
 HardHeld(f) ==
     /\ status[f] = "waiting" /\ ~Hopeless(f)
-    /\ \/ ~AllowedAt(f, status, tick, FALSE)
+    /\ \/ ~WorkAllowedAt(f, status, tick, FALSE)
        \/ \E g \in Entries : Blocker(g, f) /\ HardHeld(g)
 (* An exempt entry may pass an entry the pace line alone holds: one that  *)
 (* is not exempt itself, not held hard, and refused (the pace line at     *)
@@ -608,7 +630,7 @@ HardHeld(f) ==
 (* pool (oneExemptPerPool breaks the second).                             *)
 Passes(e, f) ==
     /\ WorkExempt(e) /\ ~WorkExempt(f) /\ ~HardHeld(f)
-    /\ \/ ~AllowedIn(f, status)
+    /\ \/ ~WorkAllowedIn(f, status)
        \/ \E g \in Entries : Blocker(g, f)
 (* No entry is admitted while an entry before it in the design's order,   *)
 (* sharing a pool, still waits and could be served by a release, unless   *)
@@ -645,7 +667,7 @@ OwnTurnFirst ==
 ServedWhenFits ==
     [][Walking /\ status'[Head(todo)] = "waiting"
        => LET e == Head(todo)
-          IN \/ ~AllowedIn(e, status)
+          IN \/ ~WorkAllowedIn(e, status)
              \/ \E f \in Entries : Blocker(f, e) /\ ~Passes(e, f)
       ]_vars
 (* F888's guarantee over the set, as formal/admission_combined.tla:       *)
@@ -658,7 +680,7 @@ ServedWhenFits ==
 ExemptAdmitted ==
     [][Walking /\ status'[Head(todo)] = "waiting"
        => LET e == Head(todo)
-          IN (WorkExempt(e) /\ AllowedAt(e, status, tick, FALSE))
+          IN (WorkExempt(e) /\ WorkAllowedAt(e, status, tick, FALSE))
              => \E f \in Entries : Blocker(f, e) /\ HardHeld(f)
       ]_vars
 (* Every waiting entry is served, unless it cannot fit at the reset.      *)
@@ -694,13 +716,13 @@ PacedBlocks ==
 (* hopeless stays hopeless until a reset, so no release before that reset *)
 (* could serve it (the reading only grows until a reset, the window's or  *)
 (* a token's; held charges and slots are already counted as released).    *)
-(* A change of its claim may lift its ceiling too (ClaimFor: an order     *)
+(* A change of its claim may lift its ceiling too (WorkClaimFor: an order *)
 (* that puts an item it serves first makes it an outage's, up to the      *)
 (* pool's limit); that change is an event, so the set is decided again.   *)
 HopelessUntilReset ==
     [][\A e \in Entries :
           (/\ Hopeless(e) /\ window' = window /\ tokens' = tokens
-           /\ ClaimFor(e)' = ClaimFor(e))
+           /\ WorkClaimFor(e)' = WorkClaimFor(e))
           => Hopeless(e)']_vars
 (* HopelessUntilReset for a waiting entry, the only one the walk and the  *)
 (* properties judge Hopeless of; HopelessUntilReset implies it. The       *)
@@ -711,7 +733,7 @@ WaitingHopelessUntilReset ==
     [][\A e \in Entries :
           (/\ status[e] = "waiting" /\ status'[e] = "waiting"
            /\ Hopeless(e) /\ window' = window /\ tokens' = tokens
-           /\ ClaimFor(e)' = ClaimFor(e))
+           /\ WorkClaimFor(e)' = WorkClaimFor(e))
           => Hopeless(e)'
       ]_vars
 (* Priority belongs to the work (F948): an entry that has asked ranks no  *)
@@ -722,7 +744,7 @@ WaitingHopelessUntilReset ==
 RankFromWork ==
     \A e \in Entries :
         status[e] # "absent"
-        => \A i \in WorkServed(e) \cup UnlocksOf[e] \cup ControlItems(e) :
+        => \A i \in WorkDirectItems(e) \cup WorkControlItems(e) :
                Class(e) <= RankIn(eff, i)
 (* Two waiting entries never share an arrival, so the order of the set is *)
 (* total however often recurring work asks again.                         *)

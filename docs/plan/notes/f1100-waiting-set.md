@@ -116,7 +116,7 @@ exception never lets a later entry take room that a release could have
 given it. At a reset the meter is zero and the entry is judged again.
 A change of its claim may also lift its ceiling: an order that puts an
 item it serves first makes it an outage's, up to the pool's limit
-(`ClaimFor`). That change is an event, so the set is decided again
+(`WorkClaimFor`). That change is an event, so the set is decided again
 then too.
 
 A reset token zeroes a pool's meter mid-window and leaves its reset time
@@ -243,7 +243,7 @@ pace line alone holds, and an exempt entry is blocked by `blk` only.
 `formal/admission_waiting_set.tla:ExemptAdmitted` states the guarantee
 over the set, as an action property judged at the entry's own turn in
 the walk: an exempt entry that the predicate with pacing off admits
-(`AllowedAt(e, status, tick, FALSE)`, on the reservations the walk has
+(`WorkAllowedAt(e, status, tick, FALSE)`, on the reservations the walk has
 made before it) is left waiting only behind an earlier entry, on a pool
 they share, that is held hard.
 
@@ -270,7 +270,12 @@ outage's work or an exempt claim passes the hold of a paced entry that
 draws it (in `tools/agents/admission_test.py`,
 `test_ordinary_work_waits_behind_a_paced_hold_on_an_unchained_pool`
 and `test_ordinary_work_waits_behind_a_paced_hold_on_unchained_credit`).
-No entry in these cells has a deciding claim.
+The cells have deciding claims of a worse rank: in the first cell l1
+serves iL, reviewed from the start and of rank 3
+(`formal/MC_admission_waiting_set.tla:CellReviewed`, `CellBaseRank`), so
+`ClaimFor` gives it "deciding". The model checks the design's
+exemption, a change's path to landing at any rank (Main 871), and not
+the class gate the code keeps for turns and on the API credit.
 
 The reservation is made before the start. An admitted job that has not
 started yet already holds its charge and its slot, so the next walk
@@ -582,7 +587,7 @@ later event comes. The guards and measured costs are in
 | `PassedServedAtReset` | a hopeless entry waiting before the model's last window is admitted or cancelled, unless it is hopeless again in the last window; it is never refused for good |
 | `PacedNeverHopeless` | an entry the pace line alone refuses (admitted with pacing off) is never hopeless to the walk |
 | `PacedBlocks` | such an entry, reached unblocked by the walk, blocks its pools (for the ordinary entries at least) for the rest of the walk |
-| `HopelessUntilReset` | an entry hopeless in a window stays hopeless until a reset, the window's (`Reset`) or a recorded token's (`TokenReset`), or a change of its claim (`ClaimFor`) |
+| `HopelessUntilReset` | an entry hopeless in a window stays hopeless until a reset, the window's (`Reset`) or a recorded token's (`TokenReset`), or a change of its claim (`WorkClaimFor`) |
 | `WaitingHopelessUntilReset` | the same for an entry that waits in both states, the only one the walk and the properties judge `Hopeless` of; `HopelessUntilReset` implies it, and `hopelessHeld` breaks it |
 | `InheritsBetterClass` | a waiting turn's entry never ranks worse than an item whose message joined it |
 | `FreePoolNotIdle` | with no event pending, while a coordinator's turn waits, the work it queued for a free pool with a free slot is not left unasked or waiting |
@@ -638,12 +643,15 @@ hopeless.
 The design's runs. The first cell checks every property but
 `WaitingHopelessUntilReset` (which `HopelessUntilReset` implies),
 `InheritsBetterClass` and `FreePoolNotIdle` (it has no message and no
-free pool) and `TopServed` and `EmergencyServed` (no change of the order
-and no emergency); the held turn's cell, run with iR reaching review and
-with it reviewed from the start (`admission_waiting_set_turns_exempt_test`),
-checks those but the last two; the order's cell checks `PriorityOrder`
-and `TopServed`, and the emergency's cell `EmergencyServed`, each with
-`NoOverAdmission`:
+free pool), `TopServed` and `EmergencyServed` (no change of the order
+and no emergency) and `ArrivalsDistinct` (no recurring work); the held
+turn's cell, run with iR reaching review and with it reviewed from the
+start (`admission_waiting_set_turns_exempt_test`), checks
+`InheritsBetterClass` and `FreePoolNotIdle` too and omits the other
+four; the order's cell checks `PriorityOrder` and `TopServed`, and the
+emergency's cell `EmergencyServed`, each with `NoOverAdmission`;
+`ArrivalsDistinct` is checked where work recurs, by the repeat cell and
+the held turn's re-rank cell:
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/admission_waiting_set_test.log
 260987 states generated, 78723 distinct states found, 0 states left on queue.
