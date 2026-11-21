@@ -315,11 +315,24 @@ class WaitingSetTest(unittest.TestCase):
             'providers = ["test"]', 'providers = ["replacement"]'),
             encoding="utf-8")
 
-    def test_model_losing_all_pools_blocks_its_stored_pool(self):
-        """A removed provider is no answer, not an empty reservation."""
+    def test_model_losing_all_pools_is_judged_as_check_judges_it(self):
+        """A model of no pool is admitted, as check admits it (README,
+        "a model of no pool is admitted"): its entry is reserved with no
+        slot and leaves the set, and the work behind it is judged on its
+        own pools, with no KeyError on the dropped reservation."""
         self.join("head")
+        self.join("same")
+        self.join("other", pools=("two",))
+        self.ledger.waiting()["same"]["argv"][1:3] = ["--pool", "one"]
+        self.ledger.waiting()["other"]["argv"][2] = "other/m"
+        self.publish()
         self.replace_test_provider()
-        self.assert_stored_refusal_blocks("test/m matches no pool: refused")
+        status, out, err = self.command("decide")
+        self.assertEqual(
+            (status, out), (0, "reserved: head\nreserved: same\n"
+                            "reserved: other\n"), err)
+        self.assertEqual(self.saved().waiting(), {})
+        self.assertNotIn("matches no pool", err)
 
     def test_unreadable_marks_block_the_stored_pool(self):
         """ChainError is a blocking no-answer, not a skippable model mark."""
