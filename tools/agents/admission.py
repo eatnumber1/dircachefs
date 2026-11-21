@@ -1575,7 +1575,7 @@ def _judge_waiting(judge, key, entry, now):
     # read_pools/read_history/read_classes raise InputError for bad files,
     # and running_models raises OSError when it cannot list proc_root.
     except (ValueError, OSError, InputError) as error:
-        return {"job": {"class": priority_class.UNKNOWN_CLASS},
+        return {"job": {},
                 "error": "%s: %s" % (type(error).__name__, error)}
 
 
@@ -1599,9 +1599,9 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc", walked=None):
     refusal (any other refusal before the pools are judged, which is no
     answer). The judge must not reserve. Whether an entry has an answer
     (_no_answer) is judged once, before the walk, and an entry without
-    one ranks last, as an unknown coordinator does
-    (priority_class.UNKNOWN_CLASS). If `walked` is given, decide appends
-    every waiting id to it in walk order.
+    one walks last, after every entry with one, whatever its rank. If
+    `walked` is given, decide appends every waiting id to it in walk
+    order.
 
     Returns (reserved ids, ordered mapping of waiting ids to reasons).
     """
@@ -1610,16 +1610,20 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc", walked=None):
     for key, entry in ledger.waiting().items():
         context = _judge_waiting(judge, key, entry, now)
         detail = _no_answer(ledger, key, context, now, holder)
-        rank = (priority_class.UNKNOWN_CLASS if detail is not None
+        # No answer cannot be admitted, so it walks after all answered
+        # work, of any rank, and holds no pool ahead of it.
+        last = detail is not None
+        rank = (0 if last
                 else admission_policy.inherited(context["job"], now)[0])
-        work.append(((rank, entry["arrival"]), key, entry, context, detail))
+        work.append(((last, rank, entry["arrival"]), key, entry, context,
+                     detail))
     work.sort(key=lambda item: item[0])
     if walked is not None:
         walked.extend(item[1] for item in work)
     blk, pblk, reserved, reasons = {}, {}, [], {}
     for _, key, entry, context, detail in work:
         judgement = _judge_entry(
-            ledger, key, entry, context, now, blk, pblk, holder, detail)
+            ledger, key, context, now, blk, pblk, holder, detail)
         if judgement.outcome == FITS:
             # Ledger.reserve owns removal from the waiting set, atomically
             # with the slot and charge reservation.
@@ -1637,24 +1641,23 @@ def _block_waiting(key, pools, blocked):
         blocked.setdefault(pool, key)
 
 
-def _judge_entry(ledger, key, entry, context, now, blk, pblk, holder,
-                 detail):
+def _judge_entry(ledger, key, context, now, blk, pblk, holder, detail):
     """Judge one waiting entry: it fits, waits, or has no answer.
 
     The one judgement of an entry, at a join, in decide's walk and in
     waiting's (formal/admission_waiting_set.tla:WalkStep). An entry with no
-    answer (`detail`, its _no_answer in `ledger` before the walk) holds
-    its judged and stored pools, failing closed;
-    the model has no such entry. A marked entry waits holding nothing. Any
+    answer (`detail`, its _no_answer in `ledger` before the walk) is never
+    admitted and holds no pool (russ, 2026-11-21: a job that cannot run
+    holds no quota); the model has no such entry. A marked entry waits
+    holding nothing. Any
     other entry fits, reserving in `ledger`, or waits: holding nothing if
     hopeless (Hopeless, whose Blocks is {}), else its pools (PoolsOf),
     hard or against paced work only. `blk` and `pblk` map a pool to the
     entry already holding it hard and paced.
     """
     pools = [pool["name"] for pool in context.get("pools", ())]
-    held = sorted(set(pools) | set(entry.get("pools", ())))
     if detail is not None:
-        return Judgement(NO_ANSWER, "no answer: " + detail, held, [])
+        return Judgement(NO_ANSWER, "no answer: " + detail, [], [])
     if context.get("mark"):
         return Judgement(WAITS, context["mark"], [], [])
     decision, hard, hopeless = _waiting_decision(
@@ -1921,7 +1924,8 @@ def _set_command(args, stdout, stderr, replay):
     """Decide or cancel under the lock; list by decide's walk unwritten.
 
     `waiting` runs decide's walk on a ledger that is never written back,
-    and prints the walk's order and reasons.
+    and prints the walk's order and reasons. `replay` is main's parsed
+    --now, or None.
     """
     try:
         path = expand(args.reservations)
@@ -2010,11 +2014,11 @@ def _join_check(args, argv, stdout, stderr, replay):
                 ledger.release_dead(proc_root)
                 _settle(ledger, context, now)
             # A join with no answer fails before anything is written; only
-            # an entry already stored holds its pools without one.
+            # an entry already stored waits without one.
             probe = admission_reservations.Ledger(
                 copy.deepcopy(ledger.body))
             judgement = _judge_entry(
-                probe, key, {}, context, now, {}, {}, holder,
+                probe, key, context, now, {}, {}, holder,
                 _no_answer(probe, key, context, now, holder))
             if judgement.outcome == NO_ANSWER:
                 raise _JoinRefused(judgement.reason)
@@ -2084,7 +2088,7 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
 
 
 def _now(replay):
-    """`replay`, the --now main read, or else the time now."""
+    """Return `replay`, the time `main` read from --now, or the time now."""
     if replay is not None:
         return replay
     return datetime.datetime.now(datetime.timezone.utc)

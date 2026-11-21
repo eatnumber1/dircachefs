@@ -1489,7 +1489,7 @@ alike, with one judgement whose outcome is one of three: it fits; it
 waits, holding its pools (the model's `Blocks`, `PoolsOf[e]`) or none
 (hopeless, the model's `Hopeless`, or marked); or it has no answer.
 Whether an entry has an answer is judged once, before the walk, and an
-entry without one ranks last, as class 3 (`UNKNOWN_CLASS`). Each
+entry without one walks after every entry with one, whatever its rank. Each
 reservation counts against later work. A hard hold blocks its pools; a
 pace-only hold blocks ordinary work but not the existing deciding-review
 or outage exemptions. Hopeless work (this window's reading plus bound
@@ -1508,9 +1508,9 @@ priced pool with a window, a latest reading at or before now that is more
 than a day old or names no reset. A join (`check --join-set`) with no
 answer prints `admission: no answer: DETAIL`, exits 3 (`NOT_CAPACITY`) and
 writes nothing; the model has no such entry. An entry already stored with
-no answer stays waiting with the reason `no answer: DETAIL` and holds its
-judged and stored pools, failing closed. A marked entry waits holding
-nothing.
+no answer stays waiting with the reason `no answer: DETAIL`: an entry with
+no answer is never admitted; it walks after all answered work and holds no
+pools. A marked entry waits holding nothing.
 
 ### Shared window reservation accounting
 

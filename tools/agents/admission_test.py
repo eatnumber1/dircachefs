@@ -235,8 +235,8 @@ class WaitingSetTest(unittest.TestCase):
     def test_an_entry_with_no_answer_leaves_the_ledger_unchanged(self):
         """An entry with no answer reserves nothing and changes nothing.
 
-        formal/admission_waiting_set.tla:WalkStep holds such an entry's
-        pools without writing to the ledger.
+        The model has no such entry; decide walks it last, holding no
+        pool, without writing to the ledger.
         """
         self.join("broken", bound=-1)
         before = copy.deepcopy(self.ledger.body)
