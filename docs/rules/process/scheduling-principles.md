@@ -234,22 +234,25 @@ message number reached Church by a message that carries no number.
       break-glass exists for when admission itself is broken (Main,
       2026-11-21, in a message with no number). That this holds up to the
       agent's start, and not at the run's end, is the reading, not Main's
-      words. The Go reserve's
-      `cost_model.py reserve`, which `foreman.py` starts before an
-      `opencode-go/` launch, loads `admission.py` today through
-      `dashboard.py`'s import at its top; row F1198 moves that import into
-      `read_measure_inputs` and `write_cost_measurements`, the two
-      functions that use it, and tests that an emergency launch, a
-      non-deciding `opencode-go/` launch among them, starts with
+      words. The Go reserve's `cost_model.py reserve`, which `foreman.py`
+      starts before an `opencode-go/` launch, loads `admission.py` today
+      through `dashboard.py`'s import at its top; row F1198 moves that
+      import into `read_measure_inputs` and `write_cost_measurements`,
+      the two functions that use it, and tests that an emergency launch,
+      a non-deciding `opencode-go/` launch among them, starts with
       `admission.py` unimportable. The run's end is outside this: there
       `foreman.finish` starts `dashboard.py refresh`, whose
-      `read_measure_inputs` and `write_cost_measurements` call into
-      `admission.py` and fail with it broken, and `refresh_dashboard`
-      only reports that failure, so the run's result stands; `finish`
-      still wakes the launcher, whose notice is queued, and the
-      launcher's turn waits for admission. Row F1198 tests that too. The
-      skip covers foreman's launches only: a coordinator turn still
-      passes admission's outage branch
+      `read_measure_inputs` and `write_cost_measurements` always call
+      into `admission.py` (`Env.from_environ` sets their sessions
+      directory from `HOME`) and fail with it broken, and
+      `refresh_dashboard` only reports that failure, so the run's result
+      stands. `finish` then wakes the launcher: under a foreman session
+      (`DCFS_DISPATCHER_STATE` set) it runs `foreman_session.py` with
+      `--deciding`, which queues the notice, and that session's turn waits
+      for admission; otherwise it runs `wake_orchestrator.py` or russ's
+      wake script, neither of which asks admission. Row F1198 tests the
+      run's end too. The skip covers foreman's launches only: a
+      coordinator turn still passes admission's outage branch
       (`foreman_session.admission_refusal` calls `admission.py check`;
       row F998). The check is a fix to the frozen `foreman.py`, as [freeze
       foreman.py](/docs/rules/process/foreman-py-freeze.md) records.
