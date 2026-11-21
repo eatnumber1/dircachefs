@@ -310,19 +310,23 @@ def queue_workspace(env, owner, run, log):
                     for entry in entries:
                         review_verdict.write_entry(env.dashboard_dir, entry)
                 except review_verdict.RecordError as error:
-                    raise MemberRefused(member, str(error), log) from error
+                    raise MemberRefused(member, str(error), log, 2,
+                                        REVIEW) from error
+                except OSError as error:
+                    raise StepFailed(2, REVIEW, str(error), log) from error
             try:
                 with lane_objects(source):
                     check_earlier_trailers(2, REVIEW, workspace, log,
                                            env.dashboard_dir, main=parent)
             except StepFailed as error:
-                raise MemberRefused(member, error.why, log) from error
+                raise MemberRefused(member, error.why, log, error.number,
+                                    error.name) from error
             problem = followups_ids_problem(
                 1, ANCESTOR, workspace, log, env)
             if problem is None:
                 problem = findings_problem(1, ANCESTOR, workspace, log)
             if problem is not None:
-                raise MemberRefused(member, problem, log)
+                raise MemberRefused(member, problem, log, 1, ANCESTOR)
             integrated.append(dict(member, integrated=tip, parent=parent))
             parent = tip
         git_out(3, PRESUBMIT, workspace, log, "branch", "--force", branch,
@@ -366,7 +370,7 @@ def queue_failure_targets(workspace, failed):
         return []
 
 
-def return_failed_member(env, member, target, log, stdout):
+def return_failed_member(env, member, target, log, stdout, refusal=None):
     """Keep the singleton's failure at its author, even after later batches."""
     author_log = os.path.join(env.lanes_root, "lane-" + member["lane"],
                               LOG_DIR, "land-queue-failure.log")
@@ -385,9 +389,13 @@ def return_failed_member(env, member, target, log, stdout):
         stdout.write("land: author log unavailable: %s; evidence at %s\n"
                      % (error, durable_log))
         author_log = durable_log
-    why = "%s failed %s; log %s" % (member["branch"], target, author_log)
+    why = (refusal.why if refusal is not None else
+           "%s failed %s; log %s" % (member["branch"], target, author_log))
     queue_outcome(env, member, {"ok": False, "why": why, "log": author_log,
-                                "target": target})
+                                "target": target,
+                                "refused": refusal is not None,
+                                "number": refusal.number if refusal else 3,
+                                "name": refusal.name if refusal else PRESUBMIT})
     dashboard_lanes.lane_state(env, ["lane-" + member["lane"],
                                     "needs-fix", why])
     stdout.write("land: returned to author: " + why + "\n")
@@ -499,7 +507,8 @@ def drain_queue(env, owner, stdout, flock):
                 # Invalidate only that identity; GoodLands retains its tail.
                 with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
                     state.invalidate(base, {error.member["lane"]: None})
-                return_failed_member(env, error.member, error.why, log, stdout)
+                return_failed_member(env, error.member, None, log, stdout,
+                                     refusal=error)
 
 
 def process_queue_batch(env, owner, stdout, flock, journal, log, base, run,
@@ -583,8 +592,8 @@ class MainMoved(StepFailed):
 class MemberRefused(StepFailed):
     """A construction refusal attributable to one immutable reviewed member."""
 
-    def __init__(self, member, why, log):
-        super().__init__(3, PRESUBMIT, why, log)
+    def __init__(self, member, why, log, number=3, name=PRESUBMIT):
+        super().__init__(number, name, why, log)
         self.member = member
 
 
@@ -1260,7 +1269,8 @@ def queue_result(env, member):
     """The member's receipt as a landed summary, or the refusal it holds."""
     result = queue_outcome(env, member)
     if result is None or not result.get("ok"):
-        raise StepFailed(3, PRESUBMIT, (result or {}).get(
+        raise StepFailed((result or {}).get("number", 3),
+                         (result or {}).get("name", PRESUBMIT), (result or {}).get(
             "why", "queued; not landed"), (result or {}).get("log"))
     return result.get("merged") or ""
 
@@ -1300,7 +1310,8 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
                 # Invalidate is temporary, not Reject: a clean checkout may
                 # admit the same reviewed commit after a targetless refusal.
                 terminal = receipt is not None and (
-                    receipt.get("ok") or receipt.get("target"))
+                    receipt.get("ok") or receipt.get("target")
+                    or receipt.get("refused"))
                 if admitted or terminal:
                     # Restart must not rebase a frozen admitted tip before
                     # reconciling an ff that may already have happened.

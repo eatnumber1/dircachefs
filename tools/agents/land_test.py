@@ -1450,7 +1450,14 @@ class LandTest(LandFixture):
         self.assertEqual(code, 1, out)
         self.assertIn("no recorded verdict of its tree gives", err)
         self.assertIn("only land writes Reviewed-By trailers", err)
-        self.assertEqual(self.calls_of(), [])
+        submissions = [c for c in self.calls_of("bazel_gate")
+                       if c["argv"][1] == "test"]
+        self.assertEqual([c["cwd"] for c in submissions],
+                         [os.path.join(self.env.lanes_root, "lane-4")])
+        receipt = land.queue_outcome(self.env, {
+            "tip": git(self.lane, "rev-parse", "HEAD")})
+        self.assertFalse(receipt["ok"])
+        self.assertIn("no recorded verdict of its tree gives", receipt["why"])
 
     def test_success_runs_the_steps_in_order(self):
         code, out, err = self.land()
