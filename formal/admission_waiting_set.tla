@@ -85,7 +85,9 @@ SetMin(S) == CHOOSE m \in S : \A x \in S : m <= x
 (* about a better-ranked item joins a waiting turn, which then carries    *)
 (* that item (Message).                                                   *)
 (* The waiting set a rank is judged on: the one the walk started from     *)
-(* while it walks (ws), so that the order is fixed for the walk.          *)
+(* while it walks (ws), so that the order is fixed for the walk. The      *)
+(* order itself is judged on the set it orders (Order), the one after a   *)
+(* request.                                                               *)
 Waiting == IF todo # <<>> THEN ws
            ELSE {x \in Entries : status[x] = "waiting"}
 (* Priority passes backward through prerequisites (russ, 2026-11-14, P2,  *)
@@ -95,12 +97,14 @@ Waiting == IF todo # <<>> THEN ws
 (* (QuotaControl: F1030's duty) unblocks every other waiting entry, so it *)
 (* takes the best rank waiting (Main 867 and 871: a dependency edge).     *)
 DirectItems(e) == {own[e]} \cup UnlocksOf[e]
-ControlItems(e) ==
+ControlItemsIn(W, e) ==
     IF e \in QuotaControl
-    THEN UNION {DirectItems(x) : x \in Waiting \ QuotaControl}
+    THEN UNION {DirectItems(x) : x \in W \ QuotaControl}
     ELSE {}
-RankOf(S, e) == SetMin({RankIn(S, i) : i \in DirectItems(e)
-                                              \cup ControlItems(e)})
+ControlItems(e) == ControlItemsIn(Waiting, e)
+RankOfIn(S, W, e) == SetMin({RankIn(S, i) : i \in DirectItems(e)
+                                                 \cup ControlItemsIn(W, e)})
+RankOf(S, e) == RankOfIn(S, Waiting, e)
 (* The rank in the order russ and Main set, which the properties judge.   *)
 WorkRank(e) == RankOf(top, e)
 (* The rank the walk orders by. launcherClass is today's code: the class  *)
@@ -112,12 +116,13 @@ WorkRank(e) == RankOf(top, e)
 (* order among themselves by arrival, not by their items' ranks.          *)
 NameClass(n) == IF n \in DOMAIN ClassTable THEN ClassTable[n]
                 ELSE DefaultClass
-Class(e) == CASE SetVariant = "launcherClass" -> NameClass(Owner[e])
-              [] SetVariant = "exemptByArrival"
-                 /\ own[e] \in eff \cup rev -> 0
-              [] SetVariant = "unclassed" -> PriorityOf[e]
-              [] SetVariant = "noInherit" -> RankIn(eff, own[e])
-              [] OTHER -> RankOf(eff, e)
+ClassIn(W, e) ==
+    CASE SetVariant = "launcherClass" -> NameClass(Owner[e])
+      [] SetVariant = "exemptByArrival" /\ own[e] \in eff \cup rev -> 0
+      [] SetVariant = "unclassed" -> PriorityOf[e]
+      [] SetVariant = "noInherit" -> RankIn(eff, own[e])
+      [] OTHER -> RankOfIn(eff, W, e)
+Class(e) == ClassIn(Waiting, e)
 (* On a change's path to landing (Main 878): derived from the item's own  *)
 (* state, never a flag on the launch. rev holds the items that have       *)
 (* reached review (a review round recorded for the step under             *)
@@ -241,19 +246,19 @@ FreeWork == {e \in Range(Queued) : \A p \in PoolsOf[e] : FreeOf[p]}
 (* ownLaunchFirst ranks a launch before a turn of its rank.               *)
 Tier(e) == IF SetVariant = "ownLaunchFirst" /\ Kind[e] = "turn" THEN 1
            ELSE 0
-Before(x, y, a) ==
-    \/ Class(x) < Class(y)
-    \/ Class(x) = Class(y) /\ Tier(x) < Tier(y)
-    \/ Class(x) = Class(y) /\ Tier(x) = Tier(y) /\ a[x] < a[y]
+Before(W, x, y, a) ==
+    \/ ClassIn(W, x) < ClassIn(W, y)
+    \/ ClassIn(W, x) = ClassIn(W, y) /\ Tier(x) < Tier(y)
+    \/ ClassIn(W, x) = ClassIn(W, y) /\ Tier(x) = Tier(y) /\ a[x] < a[y]
 (* The design's order, in the order russ and Main set (top), which the    *)
 (* properties judge by.                                                   *)
 Earlier(x, y, a) == \/ WorkRank(x) < WorkRank(y)
                     \/ WorkRank(x) = WorkRank(y) /\ a[x] < a[y]
-RECURSIVE Sorted(_, _)
-Sorted(S, a) ==
+RECURSIVE Sorted(_, _, _)
+Sorted(W, S, a) ==
     IF S = {} THEN <<>>
-    ELSE LET m == CHOOSE m \in S : \A y \in S \ {m} : Before(m, y, a)
-         IN <<m>> \o Sorted(S \ {m}, a)
+    ELSE LET m == CHOOSE m \in S : \A y \in S \ {m} : Before(W, m, y, a)
+         IN <<m>> \o Sorted(W, S \ {m}, a)
 Share(x, y) == PoolsOf[x] \cap PoolsOf[y] # {}
 
 (* The pools a refused entry blocks for the rest of the walk: for every   *)
@@ -266,7 +271,8 @@ Blocks(e) ==
       [] OTHER -> IF WalkHopeless(e) THEN {} ELSE PoolsOf[e]
 Admits == IF SetVariant = "startBeforeReserve" THEN "admitted"
           ELSE "reserved"
-Order(st, a) == Sorted({x \in Entries : st[x] = "waiting"}, a)
+Order(st, a) == LET W == {x \in Entries : st[x] = "waiting"}
+                IN Sorted(W, W, a)
 (* Decide is one ledger transaction. The model takes it as one entry per  *)
 (* step (WalkStep, while todo is not empty) and lets no other action in   *)
 (* until the walk ends, which is the same as one atomic step and keeps    *)
