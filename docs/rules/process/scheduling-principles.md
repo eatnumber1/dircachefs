@@ -100,14 +100,15 @@ message number reached Church by a message that carries no number.
    `admission.row_is_open_outage` reads it), and
    `deferred_launch.py cancel` cancels a deferred launch. The rest is
    decided but not built: the order as a file Main or russ edit directly,
-   a direct re-rank
-   needing no review once the checks of 10 are on main (row F1197),
+   a direct re-rank needing no review once the checks of 10 are on main
+   (row F1197),
    admission's decide step and its reading of the order on its next event
    (rows F948 and F1100), and the check, row F1100's liveness property: an
    item ranked first is eventually admitted unless a physical limit or
    money gate holds it (Main 830). Until then the order is F941's lists in
    `tools/agents/config/priority_classes.toml`, and a re-rank is an edit
-   of that file landed through `tools/agents:land`.
+   of that file landed through `tools/agents:land`; 10 says how Main
+   raises work the order itself holds back meanwhile.
 10. **A direct re-rank changes only the ranking**, mechanically enforced
     (russ, 2026-11-20, relayed in Main 831: "Either re-ranks need to not
     change the work item itself (just its ranking), mechanically enforced,
@@ -136,18 +137,26 @@ message number reached Church by a message that carries no number.
     review. Row F1197 includes a test that a branch reviewed before a
     re-rank and a prune on main still lands with its verdicts carried (Main
     831 and 833). Until that tool and its checks are on main, a re-rank is
-    reviewed before it lands, through land like any change, and a priority
-    change that cannot wait for review goes in as an outage row, which
-    Main lands directly (rows F1000 and F1025) and which admission exempts
-    (row F998), so the interim has no deadlock. Which order
-    admission reads in the meantime is principle 1's: F941's lists until
-    rows F948 and F1100 land.
-11. **Emergency work has a break-glass path** that shares no code with
-    what it bypasses (russ, 2026-11-20, relayed in Main 832: "Oh we also
-    need a way to get emergency work (e.g. an outage) onto the list while
-    bypassing the normal gates (such as if the pacing tooling
-    deadlocks)"). Main's reading (Main 832), not russ's words, unless
-    quoted:
+    reviewed before it lands, through land like any change. Where the
+    order itself holds back the work a re-rank would raise (the deadlock
+    russ named, Main 830), Main opens an outage row for that work: Main
+    lands it directly (rows F1000 and F1025 cover that rows-only change,
+    not an edit of `priority_classes.toml`), and admission admits the work
+    it claims without the priority check (row F998). Using an outage row
+    for this is Main's reading (2026-11-20, in a message with no number),
+    not russ's words. The row exempts only what F998 exempts today: jobs
+    that claim it skip the pace line, the credit's pace line and the
+    priority refusal, with the budget checked against `OUTAGE_CEILING`
+    (`admission.admit`). Every change that work makes still goes through
+    land's review gate, since landing before review waits for row F1199.
+    Which order admission reads in the meantime is principle 1's: F941's
+    lists until rows F948 and F1100 land.
+11. **Emergency work has a break-glass path** (russ, 2026-11-20, relayed
+    in Main 832: "Oh we also need a way to get emergency work (e.g. an
+    outage) onto the list while bypassing the normal gates (such as if the
+    pacing tooling deadlocks)"). Main's reading (Main 832), not russ's
+    words, unless quoted: the path shares no code with what it bypasses,
+    and:
     - An emergency row is an outage row, with the same `OUTAGE` marker
       (row F998; `admission.row_is_open_outage` reads it), and Main lands
       it directly (rows F1000 and F1025). One small tool of Main's adds
@@ -166,11 +175,9 @@ message number reached Church by a message that carries no number.
       unchained pool](/docs/rules/process/one-screen-per-unchained-pool.md)
       do not apply to it; that is acceptable because Main tells russ of
       every use. A model still runs only in a role it is screened for (5).
-    - The change may land before its reviews while an open emergency row
-      covers it, and is reviewed after the fact; [one review
-      bar](/docs/rules/process/one-review-bar.md) holds that exception
-      (russ, 2026-11-20, relayed by Main, choosing "Standing, reviewed
-      after"). Main tells russ of each use, and closing the row ends the
+    - Landing before the reviews while an open emergency row covers the
+      change is [one review bar](/docs/rules/process/one-review-bar.md)'s
+      exception. Main tells russ of each use, and closing the row ends the
       bypass.
     - None of this is built yet. Fagan builds the tool and foreman's
       check, test first, in row F1198, and Hopper the land path in row
@@ -188,12 +195,13 @@ date row F985 has Main ask russ, and the pace line is deleted only on
 russ's yes (russ, 2026-11-20: "Off is mine", applied to the date in Main's
 reading, row F985; and, relayed in Main 826: "We can delete pacing if it's
 unnecessary by the deletion date"). The aim of these principles is that
-it is unnecessary by then. Until then, and
-deleted with it, one stopgap is decided (Main 829) but not built yet;
-Erlang builds it under row F1100: the pace line exempts an item that an
-open outage row covers or that is on a change's path to landing, and an
-outage's item also passes the planning target up to the pool's own limit
-(row F998).
+it is unnecessary by then. Until then, and deleted with it, one stopgap
+is decided (Main 829). Its outage half is built (row F998): admission
+never paces the work of an open outage row and lets it pass the planning
+target up to `OUTAGE_CEILING` (`admission.admit`). Its other half is not
+built yet; Erlang builds it under row F1100: the pace line is to exempt
+an item on a change's path to landing, beyond the deciding review of
+class 1 or of no class it exempts today.
 
 Why (Main, 2026-11-20): one order for every resource replaces decisions
 made case by case: the split between deciding and second reviews in

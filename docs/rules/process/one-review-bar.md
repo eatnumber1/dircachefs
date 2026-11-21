@@ -52,10 +52,12 @@ table row, would replace that seat. The rule replaces
 relaying russ, 2026-11-07). A branch with a DeepSeek or kimi MERGE as its
 deciding round is refused now.
 
-An emergency change is to be reviewed after it lands, to this same bar:
-while an open emergency row covers it, it may land before its reviews, and
-every finding is fixed forward ([scheduling
-principles](/docs/rules/process/scheduling-principles.md), principle 11).
+An emergency change is to be reviewed after it lands, to this same bar
+(russ, 2026-11-20, relayed by Main in a message with no number, choosing
+"Standing, reviewed after"; [scheduling
+principles](/docs/rules/process/scheduling-principles.md), principle 11):
+while an open emergency row covers it, it may land before its reviews.
+That every finding is then fixed forward is Main's reading.
 The land path carries that exception only once row F1199 builds it into
 `review_verdict.py`'s `judge`, whose `verdicts_problem` refuses a missing
 review before `bar_problem` runs: the missing-review checks are skipped
