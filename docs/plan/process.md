@@ -2863,9 +2863,9 @@ first.
     the coordinator's role in the roles table, from wake commands and from the
     first line of a message (`foreman_session.admission_refusal`). Work an open
     outage covers is already exempt: `admit` returns before any pace line
-    (F998). The API credit's own pace line keeps its gate, a deciding review of
-    class 1 or of no class (`admission.pace_exempt`).
-    Which runs count as part of a deciding review is in
+    (F998). The API credit's pace line is not this setting's
+    (`pace_week_pools` does not switch it). Which runs count as part of a
+    deciding review, and how the credit's line treats one, is in
     [A foreman run of a deciding review may carry --deciding-review](/docs/rules/process/deciding-review-runs.md).
   - **A pool no chain draws is not paced** (russ, 2026-11-15, relayed by Main
     in Main 463 to Erlang, verbatim: "I want Knuth driving all applicable
