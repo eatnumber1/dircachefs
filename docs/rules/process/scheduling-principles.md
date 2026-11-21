@@ -37,7 +37,8 @@ then dropped them for work priority alone (relayed in Main 829): "Is
 priority classes worth keeping? Or should we just have work priority?",
 and, to Main's proposal of one order, "I agree". The principles are Main's
 words, 2026-11-20 (Main 826 to 833), with russ's answers applied; russ's
-words are quoted where they are his.
+words are quoted where they are his. A quote "relayed by Main" with no
+message number reached Church by a message that carries no number.
 
 1. **One order of work items.** Every scarce resource goes to the work
    items in one order: russ's ranking (P2: "spend follows russ's work
@@ -92,15 +93,18 @@ words are quoted where they are his.
    unable to submit a work priority change because of work priority being
    poorly ordered)."). Changing the order (re-ranking an item, or opening
    an outage, whose row Main alone lands directly), cancelling a waiting
-   job and admission's own decide step take effect without passing
+   job and admission's own decide step are to take effect without passing
    admission, the gate or a land, and without a review once the checks of
-   10 are on main. The order lives where Main or russ edit it
+   10 are on main. The order is to live where Main or russ edit it
    directly, as Main lands an outage row directly (russ, 2026-11-16: "Main
    (and Main alone) may land a rows-only change directly when it opens an
    outage."; rows F1000 and F1025), and admission reads it on its next
-   event. The check is row F1100's liveness property: an item ranked first
-   is eventually admitted unless a physical limit or money gate holds it
-   (Main 830).
+   event. For a re-rank this is decided but not built (rows F1197, F948
+   and F1100): today the order is F941's lists in
+   `tools/agents/config/priority_classes.toml`, and a re-rank is an edit
+   of that file landed through `tools/agents:land`. The check is row
+   F1100's liveness property: an item ranked first is eventually admitted
+   unless a physical limit or money gate holds it (Main 830).
 10. **A direct re-rank changes only the ranking**, mechanically enforced
     (russ, 2026-11-20, relayed in Main 831: "Either re-ranks need to not
     change the work item itself (just its ranking), mechanically enforced,
@@ -111,9 +115,9 @@ words are quoted where they are his.
     separate from every row. A plan step that is ranked gets an open row
     that points to the step (its phase file and step id) without restating
     it, so the step's text keeps one home (Main, 2026-11-20: one id kind,
-    as assigned work is a row). One tool makes a re-rank commit on a branch in its user's
-    lane and merges it into main with `git merge --ff-only`, the form of
-    [the main checkout is never
+    as assigned work is a row). One tool makes a re-rank commit on a
+    branch in its user's lane and merges it into main with
+    `git merge --ff-only`, the form of [the main checkout is never
     dirty](/docs/rules/process/main-checkout-never-dirty.md); it refuses
     a diff touching anything else or a line that is not the bare id of an
     existing open row. No branch edits the file: land refuses a branch
@@ -128,9 +132,10 @@ words are quoted where they are his.
     Main ranks it. A re-rank then cannot change a work item, so it needs no
     review. Row F1197 includes a test that a branch reviewed before a
     re-rank and a prune on main still lands with its verdicts carried (Main
-    831 and 833). Until that tool and its checks are on main, a direct
-    re-rank is reviewed after the fact (russ's other option), and the order
-    stays F941's lists, as 1 says.
+    831 and 833). Until that tool and its checks are on main, a re-rank is
+    reviewed before it lands, through land like any change. Which order
+    admission reads in the meantime is principle 1's: F941's lists until
+    rows F948 and F1100 land.
 11. **Emergency work has a break-glass path** that shares no code with
     what it bypasses (russ, 2026-11-20, relayed in Main 832: "Oh we also
     need a way to get emergency work (e.g. an outage) onto the list while
@@ -144,10 +149,9 @@ words are quoted where they are his.
       admission, gate, land or review code.
     - Foreman checks for an open emergency row covering the item before
       any admission code runs and, if there is one, skips admission
-      entirely; the launch is recorded in the ledger. russ counted this
-      check as a fix to the frozen `foreman.py` (2026-11-20, relayed by
-      Main: "Yes, count it as a fix"; [freeze
-      foreman.py](/docs/rules/process/foreman-py-freeze.md)).
+      entirely; the launch is recorded in the ledger. The check is a fix
+      to the frozen `foreman.py`, as [freeze
+      foreman.py](/docs/rules/process/foreman-py-freeze.md) records.
     - An emergency launch may use only a pool whose limit something
       outside admission enforces: a subscription, a free tier, or the
       `api/` route through `api_proxy.py`. A static list in the emergency
@@ -157,19 +161,18 @@ words are quoted where they are his.
       do not apply to it; that is acceptable because Main tells russ of
       every use. A model still runs only in a role it is screened for (5).
     - The change may land before its reviews while an open emergency row
-      covers it (russ, 2026-11-20, relayed by Main, choosing "Standing,
-      reviewed after"), and is reviewed after the fact to [one review
-      bar](/docs/rules/process/one-review-bar.md), every finding fixed
-      forward. Main tells russ of each use, and closing the row ends the
+      covers it, and is reviewed after the fact; [one review
+      bar](/docs/rules/process/one-review-bar.md) holds that exception
+      (russ, 2026-11-20, relayed by Main, choosing "Standing, reviewed
+      after"). Main tells russ of each use, and closing the row ends the
       bypass.
     - None of this is built yet. Fagan builds the tool and foreman's
       check, test first, in row F1198, and Hopper the land path in row
       F1199, both right after F1080 lands (russ, 2026-11-20, relayed by
       Main: "Land the break-glass path right after F1080, as that lets us
-      escape if any of the rest of the work goes awry"); until F1199 lands,
-      land refuses an emergency change without its reviews, as for any
-      other. Row F1100's model checks that an emergency item stays live
-      with admission's decide step disabled.
+      escape if any of the rest of the work goes awry"). Row F1100's model
+      checks that an emergency item stays live with admission's decide
+      step disabled.
 
 **Pacing gets no new knob beyond `pace_week_pools`** (russ, 2026-11-20,
 relayed in Main 826: "I don't need a knob like this"). [Pace week
