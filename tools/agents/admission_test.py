@@ -146,8 +146,10 @@ class WaitingSetTest(unittest.TestCase):
             json.dumps(self.history), encoding="utf-8")
 
     def argv(self, key, bound=2, extra=(), which=("--model", "test/m")):
-        """A check with all external inputs pinned inside this fixture;
-        `which` names the work (--model or --pool)."""
+        """A check with all external inputs pinned inside this fixture.
+
+        `which` names the work (--model or --pool).
+        """
         return ["check", *which, "--priority", "3",
                 "--pools", str(self.root / "pools.toml"),
                 "--history", str(self.root / "history.json"),
@@ -211,8 +213,12 @@ class WaitingSetTest(unittest.TestCase):
         self.assertIn("invalid whole-job cost envelope", reasons["broken"])
         self.assertEqual(reasons["same"], "blocked behind broken")
 
-    def test_failed_predicate_rolls_back_meter_changes(self):
-        """formal/admission_waiting_set.tla:WalkStep is atomic per entry."""
+    def test_an_entry_with_no_answer_leaves_the_ledger_unchanged(self):
+        """An entry with no answer reserves nothing and changes nothing.
+
+        formal/admission_waiting_set.tla:WalkStep holds such an entry's
+        pools without writing to the ledger.
+        """
         self.join("broken", bound=-1)
         before = copy.deepcopy(self.ledger.body)
         reserved, reasons = self.walk()
@@ -951,8 +957,11 @@ class WaitingSetTest(unittest.TestCase):
         return cases
 
     def judgement_fixture(self, case):
-        """Write one row's files: pools, readings, chains, marks, ledgers
-        and, for a busy pool, x's model running in the proc tree."""
+        """Write one row's files.
+
+        They are its pools, readings, chains, marks and ledgers and, for a
+        busy pool, x's model running in the proc tree.
+        """
         self.ledger = admission_reservations.Ledger({
             "version": 1, "reservations": {}, "breaches": {}})
         shutil.rmtree(self.root / "proc", ignore_errors=True)
@@ -1021,10 +1030,12 @@ class WaitingSetTest(unittest.TestCase):
         return CASE_WAITS, None
 
     def judged_by_walk(self, case, command):
-        """x's outcome when x and y are stored and `command` (decide or
-        waiting) walks them: (outcome, no-answer detail). decide shows
-        only what it reserves, so it tells no answer from waiting by
-        neither: both hold x's pools (CASE_HELD)."""
+        """x's (outcome, no-answer detail) when `command` walks x and y.
+
+        `command` is decide or waiting. decide shows only what it reserves,
+        so it tells no answer from waiting by neither: both hold x's pools
+        (CASE_HELD).
+        """
         self.judgement_fixture(case)
         self.ledger.join("x", "owner", "launch", ["one", "bad"],
                          self.judgement_argv(case, "x"), NOW)
@@ -1077,8 +1088,10 @@ class WaitingSetTest(unittest.TestCase):
                 self.assertNotIn("no answer", detail or "")
 
     def test_an_entry_with_no_answer_ranks_last(self):
-        """Of x, of class 1, and y, of class 2, the waiting view walks
-        x first unless x has no answer, which ranks it last, as class 3.
+        """An entry with no answer ranks last.
+
+        Of x, of class 1, and y, of class 2, the waiting view walks x first
+        unless x has no answer.
         """
         for name, case in self.judgement_cases().items():
             with self.subTest(case=name):
@@ -1099,9 +1112,12 @@ class WaitingSetTest(unittest.TestCase):
                     case.outcome == CASE_NO_ANSWER) else ["x", "y"])
 
     def test_an_unpaced_probe_with_no_answer_ranks_last(self):
-        """A paced entry has no answer when its probe with pacing off
-        (_waiting_decision's, which tells a hard hold from a paced one)
-        has none, even when marked: it ranks last, as class 3."""
+        """A paced entry whose unpaced probe has no answer ranks last.
+
+        The probe with pacing off is _waiting_decision's, which tells a
+        hard hold from a paced one; the entry has no answer, even when
+        marked, and ranks last.
+        """
         reserve = admission_reservations.Ledger.reserve
 
         def refusing(ledger, key, *args, **kwargs):
@@ -1128,9 +1144,11 @@ class WaitingSetTest(unittest.TestCase):
                                  "reservation holder is gone")
 
     def test_join_set_on_a_live_reservation_id_has_no_answer(self):
-        """formal/admission_waiting_set.tla:Request joins an absent entry:
-        a join reusing a live reservation's id, its arguments the same,
-        has no answer and writes nothing."""
+        """A join reusing a live reservation's id has no answer.
+
+        formal/admission_waiting_set.tla:Request joins an absent entry; the
+        join, its arguments the same, writes nothing.
+        """
         self.free_pool()
         self.publish()
         argv = self.argv("again", extra=(
@@ -2400,8 +2418,10 @@ class ModelTest(unittest.TestCase):
         self.assertIsNone(admission.concurrency_refusal(pool, jobs))
 
     def test_a_time_names_its_timezone(self):
-        """A time without a timezone is not read in the host's: --now and
-        a reading's times mean the same on every machine."""
+        """A time without a timezone is not read in the host's.
+
+        --now and a reading's times mean the same on every machine.
+        """
         self.assertEqual(admission.parse_time("2026-11-04T12:00:00Z"),
                          datetime.datetime(2026, 11, 4, 12,
                                            tzinfo=datetime.timezone.utc))
@@ -2409,8 +2429,10 @@ class ModelTest(unittest.TestCase):
             admission.parse_time("2026-11-04T12:00:00")
 
     def test_a_fractional_limit_is_not_a_count(self):
-        """A limit of 1.5 refuses, as the waiting set reads it, instead of
-        admitting a second job."""
+        """A limit of 1.5 refuses instead of admitting a second job.
+
+        The waiting set reads it so too.
+        """
         pool = {"name": "Ollama Pro", "concurrency": 1.5,
                 "providers": ["ollama-cloud"]}
 
@@ -2678,6 +2700,60 @@ class CommandTest(unittest.TestCase):
 
         self.assertEqual(code, admission.NOT_CAPACITY)
         self.assertIn("no pool named Nope", err)
+
+    def test_a_now_naming_no_timezone_is_no_answer_and_refuses(self):
+        """Every command refuses a --now without a timezone.
+
+        It is not read in the host's: exit 3 (NOT_CAPACITY), not exit 1,
+        which foreman.py reads as a full pool.
+        """
+        root = os.path.dirname(self.pools)
+        ledger = os.path.join(root, "ledger.json")
+        check = ["check", "--pool", "Claude week", "--priority", "3",
+                 "--pools", self.pools, "--history", self.history,
+                 "--reservations", ledger]
+        commands = {
+            "check": check,
+            "check --join-set": [*check, "--join-set"],
+            "decide": ["decide", "--reservations", ledger],
+            "waiting": ["waiting", "--reservations", ledger],
+            "cancel": ["cancel", "x", "--reservations", ledger],
+            "reservation-complete": ["reservation-complete",
+                                     "--reservation-id", "x",
+                                     "--reservations", ledger],
+            "reservation-report": ["reservation-report",
+                                   "--reservations", ledger],
+            "measure": ["measure", "--sessions", root,
+                        "--main-transcripts", root, "--runs", root,
+                        "--pools", self.pools, "--history", self.history,
+                        "--out", os.path.join(root, "measured.json"),
+                        "--coverage-measurements",
+                        os.path.join(root, "coverage.json")],
+        }
+        for name, argv in commands.items():
+            with self.subTest(command=name):
+                out, err = io.StringIO(), io.StringIO()
+                code = admission.main(
+                    [*argv, "--now", "2026-11-04T12:00:00"], out, err)
+
+                self.assertEqual((code, out.getvalue()),
+                                 (admission.NOT_CAPACITY, ""))
+                self.assertIn("--now", err.getvalue())
+                self.assertNotIn("Traceback", err.getvalue())
+                self.assertFalse(os.path.exists(ledger))
+
+    def test_a_reading_naming_no_timezone_is_no_answer_and_refuses(self):
+        """A reading whose time names no timezone is no answer."""
+        with open(self.history, "w", encoding="utf-8") as f:
+            json.dump([dict(reading("Claude week", 0, 47.0),
+                            when="2026-11-04T11:00:00")], f)
+
+        code, out, err = self.run_main("--pool", "Claude week",
+                                       "--priority", "3")
+
+        self.assertEqual((code, out), (admission.NOT_CAPACITY, ""))
+        self.assertIn("no answer", err)
+        self.assertNotIn("Traceback", err)
 
     def test_an_unreadable_history_is_no_answer_and_refuses(self):
         with open(self.history, "w", encoding="utf-8") as f:
