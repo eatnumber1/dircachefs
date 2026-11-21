@@ -231,10 +231,8 @@ is the walk without it, and breaks `DutyAdmitted`.
 
 `formal/admission_combined.tla:Paced` exempts a deciding claim of every
 class from pacing; that is the combined model's abstraction, not the
-code's rule: `tools/agents/admission.py:pace_refusal` lets
-pass only `if job.get("deciding") and job.get("class") in (None, 1)`, a
-deciding review of class 1 or of no class. No entry in these cells has
-a deciding claim.
+code's rule, `tools/agents/admission.py:week_pace_exempt`. No entry in
+these cells has a deciding claim.
 
 The reservation is made before the start. An admitted job that has not
 started yet already holds its charge and its slot, so the next walk

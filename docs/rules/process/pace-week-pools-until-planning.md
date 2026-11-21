@@ -52,9 +52,24 @@ How to apply while `pace_week_pools` is on (Main's reading, 2026-11-14, of
   458 asked about week pools; Main's reading), the bought Anthropic API credit
   ([non-perishable credits](/docs/rules/process/non-perishable-credits.md)),
   the last `ramp_hours` before a reset (the Thursday ramp of
-  [Claude quota](/docs/rules/process/pace-claude-quota.md)), and, as before
-  F941, a deciding review of class 1 or of no class, which gates a landing;
-  which runs count as part of that review is in
+  [Claude quota](/docs/rules/process/pace-claude-quota.md)), and a deciding
+  review of any class, which is on a change's path to landing. That last is a
+  stopgap, deleted with pacing by F985 (Main, 2026-11-20:
+  "admission.pace_refusal's exemption changes from 'a deciding review of
+  class 1 or of no class' to 'an open outage row covers the item, or it is on
+  a change's path to landing', test first, ... It is temporary and deleted
+  with pacing."). The path is derived, not flagged (Main, 2026-11-20:
+  "derive it, don't flag it ... Until the item naming lands, the stopgap's
+  path half reads --deciding only, as today."): until F948 names work items,
+  `--deciding` alone names that path (`admission.week_pace_exempt`). A
+  coordinator's turn is not such a review: a deciding turn keeps the gate of
+  class 1 or of no class, since its `--deciding` comes from wake commands
+  and the first line of a message (Main, 2026-11-20: "free text must never
+  grant an exemption"). Work an open outage covers is already exempt:
+  `admit` returns before any pace line (F998). The API credit's own pace
+  line keeps its gate, a deciding review of class 1 or of no class
+  (`admission.pace_exempt`).
+  Which runs count as part of a deciding review is in
   [A foreman run of a deciding review may carry --deciding-review](/docs/rules/process/deciding-review-runs.md).
 - **A pool no chain draws is not paced** (russ, 2026-11-15, relayed by Main
   in Main 463 to Erlang, verbatim: "I want Knuth driving all applicable
@@ -102,7 +117,7 @@ How to apply while `pace_week_pools` is on (Main's reading, 2026-11-14, of
   F985 has Main ask russ whatever the value: deleting pacing is switching
   it off for good, which is russ's call ("Off is mine"; its application to
   the date is the reading, not russ's words). On russ's yes, F985 deletes
-  `admission.pace_refusal`, its setting, its tests (`PaceTest` and the
-  F976 cases in `AgyRoutesTest`), this file and whatever else row F985
-  lists. The one-screen limit, `chained_pools`, `mark_chained` and
-  `check`'s `--chains` stay.
+  `admission.pace_refusal`, its stopgap `week_pace_exempt`, its setting, its
+  tests (`PaceTest` and the F976 cases in `AgyRoutesTest`), this file and
+  whatever else row F985 lists. The one-screen limit, `chained_pools`,
+  `mark_chained` and `check`'s `--chains` stay.

@@ -1855,10 +1855,12 @@ holds a record until a time and is set by no caller yet.
   Admission compares the draw with the larger of that line and the job's
   own bound, so at the start of a window, where the line and the reading
   are 0, one job fits and a second waits for the line (F1082).
-  Five-hour and daily windows, the last `ramp_hours` before a reset and a
-  deciding review of class 1 or of no class are not paced, nor is a pool no
-  entry of the chain file draws (`admission.chained_pools`; russ,
-  2026-11-15, Main 463). A pace refusal is a capacity refusal (exit 1)
+  Five-hour and daily windows, the last `ramp_hours` before a reset, a
+  deciding review of any class that is not a turn (a stopgap until F985)
+  and a deciding turn of class 1 or of no class are not paced
+  (`admission.week_pace_exempt`), nor is a pool no entry of the chain file
+  draws (`admission.chained_pools`; russ, 2026-11-15, Main 463). A pace
+  refusal is a capacity refusal (exit 1)
   ([the rule](../../docs/rules/process/pace-week-pools-until-planning.md)).
 - The API credit (a pool that `admission.funds_api`: its `providers` list
   `api` or a `routes` prefix takes `api/`) is a promotional grant that
@@ -1871,8 +1873,9 @@ holds a record until a time and is set by no caller yet.
   share of the time since that reading accrues; after it moves the line
   starts again. A pool above a line from the window's start is not held
   until that line catches up. A deciding review of class 1 or of no class
-  and a pool no chain entry draws are not paced, as above
-  (`formal/admission_grant_pace.tla`).
+  and a pool no chain entry draws are not paced (`admission.pace_exempt`;
+  `formal/admission_grant_pace.tla`); the week pools' stopgap for other
+  classes does not reach the credit.
 - On a pool no entry of the chain file draws, screens run one at a time
   (Main 466), with or without pacing (Main 514): `check` reads the chain
   file each time (`--chains`, else as `model_chain.py`), and with

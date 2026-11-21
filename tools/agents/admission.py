@@ -539,6 +539,21 @@ def pace_exempt(pool, job):
             or bool(job.get("deciding") and job.get("class") in (None, 1)))
 
 
+def week_pace_exempt(pool, job):
+    """Whether the week pools' pace line (pace_refusal) leaves `job` alone:
+    as pace_exempt, or a deciding review of any class that is not a turn,
+    which is on a change's path to landing. A stopgap (Main, 2026-11-20),
+    deleted with pacing by F985; until F948's naming of work items lands,
+    the deciding flag alone names that path. A turn (job_kind turn/*)
+    keeps pace_exempt's class gate: its --deciding comes from wake
+    commands and message text, which grant no exemption (Main,
+    2026-11-20). Outage work never reaches a pace line: admit returns
+    before it (F998). The API credit keeps pace_exempt."""
+    return pace_exempt(pool, job) or bool(
+        job.get("deciding")
+        and not str(job.get("job_kind", "job")).startswith("turn/"))
+
+
 def paced_reading(rows, now):
     """The last of `rows` (a pool's readings with a reset, oldest first),
     or None when there is none or it is older than STALE: budget_refusal
@@ -567,18 +582,19 @@ def pace_refusal(pool, history, job, now):
     (PACED_LINE_KINDS), and not the API credit, a grant that
     credit_pace_refusal paces from its last reading (F1152).
     The draw is the points held for other jobs and the job's bound
-    (job_draw). As before F941, a deciding review of class 1 (or of no
-    class) is not paced (pace_exempt). The last ramp_hours before the reset
-    are not paced: the ceiling is the ramp's (russ, 2026-10-18: "ramp up
-    spend on Thursday"). A pool no model_chains entry draws is not paced
-    until one does (pace_exempt; russ, 2026-11-15, Main 463). The draw is
+    (job_draw). A deciding review of any class that is not a turn is not
+    paced, a stopgap until F985 (week_pace_exempt). The last ramp_hours
+    before the reset are not paced: the ceiling is the ramp's (russ,
+    2026-10-18: "ramp up spend on Thursday"). A pool no model_chains
+    entry draws is not paced until one does (pace_exempt; russ,
+    2026-11-15, Main 463). The draw is
     compared with the larger of that line and the job's own bound, so at
     the start of a window, where the line and the reading are 0, one job
     fits and a second waits for the line (F1082). With no fresh reading
     there is nothing to pace (paced_reading)."""
     if pool.get("kind") not in PACED_LINE_KINDS or funds_api(pool):
         return None
-    if pace_exempt(pool, job) or not pacing_on():
+    if week_pace_exempt(pool, job) or not pacing_on():
         return None
     name = pool["name"]
     latest = paced_reading(
