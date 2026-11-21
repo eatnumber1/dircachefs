@@ -316,14 +316,15 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   researcher-plus-fact-checker-split").
   [process](/docs/rules/process/research-notes-fact-checked.md)
 - On russ's goals P1 and P2 of 2026-11-14 (row F941), one order of work items,
-  russ's ranking, gets every scarce resource, with no priority classes (russ,
-  2026-11-20, relayed in Main 829: "Is priority classes worth keeping? Or should
-  we just have work priority?", then "I agree"); priority passes backward
-  through prerequisites and along a change's path to landing; the pool's
-  physical limit and the money gates are hard; the scheduler's controls are
-  never scheduled, a re-rank changes only the ranking file, and emergency work
-  has a break-glass path reviewed after the fact; Main's principles, row F1190.
-  [process](/docs/rules/process/scheduling-principles.md)
+  russ's ranking, is to give out every scarce resource, with no priority classes
+  (russ, 2026-11-20, relayed in Main 829: "Is priority classes worth keeping? Or
+  should we just have work priority?", then "I agree"), F941's lists and classes
+  staying in the code until rows F948 and F1100 build the order; priority passes
+  backward through prerequisites and along a change's path to landing; the
+  pool's physical limit and the money gates are hard; the scheduler's controls
+  are never scheduled, a re-rank changes only the ranking file, and emergency
+  work has a break-glass path reviewed after the fact; Main's principles, row
+  F1190. [process](/docs/rules/process/scheduling-principles.md)
 - The week-pool pacing F976 added back sits behind one tracked setting,
   `pace_week_pools` (russ re-enabled it, 2026-11-16: "Do it. Re-enable pacing";
   2026-11-17: "Once I use the reset I want the protections re-enabled"); on its
