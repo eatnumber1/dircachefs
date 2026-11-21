@@ -1,0 +1,41 @@
+"""Read-only measurement of the foreman's frozen ledger copy."""
+import collections
+import decimal
+import hashlib
+import json
+import pathlib
+import statistics
+
+path = pathlib.Path('.review/f1169-ledger-snapshot.jsonl')
+data = path.read_bytes()
+rows = [json.loads(line, parse_float=decimal.Decimal)
+        for line in data.splitlines()]
+print('path:', path)
+print('rows:', len(rows))
+print('sha256:', hashlib.sha256(data).hexdigest())
+print('date range:', min(r['when'] for r in rows),
+      max(r['when'] for r in rows))
+reserves = collections.defaultdict(list)
+runs = collections.defaultdict(lambda: collections.defaultdict(decimal.Decimal))
+excluded = 0
+for row in rows:
+    if 'reserve_usd' in row:
+        reserves[row['model']].append(row['reserve_usd'])
+    if 'cost_usd' in row:
+        if 'model' not in row or 'run' not in row:
+            excluded += 1
+            continue
+        runs[row['model']][row['run']] += row['cost_usd']
+for model in sorted(reserves.keys() | runs.keys()):
+    for label, values in [('request reserve', reserves[model]),
+                          ('run settled total', list(runs[model].values()))]:
+        print(model, label, 'count', len(values), 'median',
+              statistics.median(values), 'max', max(values))
+print('unattributed cost rows excluded:', excluded)
+settled = {r['settles'] for r in rows if 'settles' in r}
+print('unsettled reservations:', sum('reserve_usd' in r and
+      r['id'] not in settled for r in rows))
+print('bound cost rows:', sum(r.get('bound') is True for r in rows))
+print('mixed-model runs:', sum(len(models) > 1 for models in
+      ({run: {m for m in runs if run in runs[m]}
+        for model in runs.values() for run in model}).values()))

@@ -1,0 +1,20 @@
+command: python3 -I docs/plan/notes/f1169-run-cap/captures/measure-script.txt
+cwd: /home/russ/Sources/dircachefs/lanes/lane-176
+code: 6e65e43bc
+exit: 0
+date: 2026-11-21T04:04:29Z
+---
+path: .review/f1169-ledger-snapshot.jsonl
+rows: 5574
+sha256: cd52b71e89aca5f0b1f3e47da68933a538374dfd80581d1062dee2011467d362
+date range: 2026-11-08T06:44:08Z 2026-11-20T15:53:39Z
+claude-haiku-5-5 request reserve count 91 median 0.336709 max 0.945
+claude-haiku-5-5 run settled total count 24 median 0.00664530000000000005 max 0.02830660000000000054
+claude-opus-5-5 request reserve count 2694 median 7.56 max 7.56
+claude-opus-5-5 run settled total count 218 median 0.5780413000000000005 max 2.786906200000000051
+claude-sonnet-5-5 request reserve count 1 median 1.38884 max 1.38884
+claude-sonnet-5-5 run settled total count 1 median 0.0404275 max 0.0404275
+unattributed cost rows excluded: 2
+unsettled reservations: 0
+bound cost rows: 0
+mixed-model runs: 23

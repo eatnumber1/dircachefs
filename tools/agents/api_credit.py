@@ -51,7 +51,8 @@ MAX_UNAUDITED runs x RUN_MAX_MICRO (the proxy refuses past it, 403 "unread
 limit", under the same flock as the admission: runs that overlap share it).
 MARGIN_MICRO is UNREAD_MAX_MICRO x MISPRICE + 2 x CENT_MICRO = $54 x 5% + 2
 x $0.01 = $2.72 (Main, 2026-11-08: derive it, do not keep $10 by habit).
-api_audit_test.py:MarginTest checks both the unread and margin arithmetic.
+api_audit_test.py:MarginTest pins the unread limit and the margin at these
+values, so a change to either fails until this text is changed with it.
 
 The Console's lag, the first assumption: a reading is confirmed (it restarts
 the unread count) only when the ledger has been still for LAG_SETTLE_SECONDS
@@ -91,7 +92,7 @@ RUN_MAX_MICRO is enforced too: a request that would take its run past it is
 refused (403, "run limit"), including every outstanding reservation, so
 there is no overshoot. RUN_MAX_MICRO is $18: the largest observed Opus run
 ($2.7869062) plus two maximum reservations ($7.56 each), rounded up to whole
-dollars (docs/plan/notes/f1169-run-cap.md, snapshot through 2026-11-20).
+dollars (docs/plan/notes/f1169-run-cap.md, which dates the ledger read).
 This allows the observed session cost alongside one request in flight and
 the next admission, not unbounded concurrency or session cost;
 api_proxy_test.py:MeasuredRunCapTest checks the incident and hard boundary.
@@ -135,8 +136,6 @@ import time
 UTC = datetime.timezone.utc
 LEDGER = "~/.cache/dcfs/anthropic_api_ledger.jsonl"
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
-# What admission keeps back of the Console's reading, derived in the module
-# docstring ("The margin"); api_audit_test.MarginTest checks the sum.
 # Largest observed Opus run plus two maximum reservations, rounded up to
 # dollars: ceil(2.7869062 + 2 * 7.56), docs/plan/notes/f1169-run-cap.md.
 # api_proxy enforces this hard spent-or-reserved bound; MISPRICE is chosen.
@@ -172,6 +171,8 @@ LAG_SETTLE_MEASURED = "2026-11-09"
 # MAX_UNAUDITED (api_audit.py) runs at the run limit. api_proxy refuses
 # past it.
 UNREAD_MAX_MICRO = 3 * RUN_MAX_MICRO
+# What admission keeps back of the Console's reading, derived in the module
+# docstring ("The margin"); api_audit_test.MarginTest pins the stated value.
 MARGIN_MICRO = round(UNREAD_MAX_MICRO * MISPRICE) + 2 * CENT_MICRO
 # Beside the ledger: the credit's window, one JSON object with the grant
 # (`start`) and the expiry (`end`) of the promotional tranche.

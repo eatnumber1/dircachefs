@@ -401,15 +401,13 @@ class MarginTest(unittest.TestCase):
         self.assertEqual(api_credit.UNREAD_MAX_MICRO,
                          api_audit.MAX_UNAUDITED * api_credit.RUN_MAX_MICRO)
 
-    def test_the_margin_is_what_the_unread_limit_can_hide(self):
-        # api_credit.MARGIN_MICRO is derived in the module docstring: a
-        # confirmed reading is the Console's, current after LAG_SETTLE, so
-        # only the mispricing of the most the ledger admits since it can
-        # hide, plus two readings' rounding.
-        hidden = api_credit.UNREAD_MAX_MICRO * api_credit.MISPRICE
-
-        self.assertEqual(api_credit.MARGIN_MICRO,
-                         round(hidden) + 2 * api_audit.CENT_MICRO)
+    def test_the_margin_is_the_value_the_docs_state(self):
+        # api_credit's docstring ("The margin"), tools/agents/README.md and
+        # docs/plan/notes/f1169-run-cap.md state $54 unread and a $2.72
+        # margin: $54 x 5% hidden mispricing plus two readings' cents. A
+        # change to RUN_MAX_MICRO or MISPRICE fails here until they say so.
+        self.assertEqual(api_credit.UNREAD_MAX_MICRO, 54_000_000)
+        self.assertEqual(api_credit.MARGIN_MICRO, 2_720_000)
 
 
 if __name__ == "__main__":

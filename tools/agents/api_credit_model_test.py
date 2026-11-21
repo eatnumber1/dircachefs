@@ -61,25 +61,9 @@ LAG_SECONDS = MODEL_SETTLE // 2
 # there are fewer of them to keep the test inside its timeout.
 SEQUENCES = 100
 OPS = 60
-# Largest observed Opus run plus two maximum reservations, rounded up to
-# dollars (docs/plan/notes/f1169-run-cap.md). Independent of production so
-# the proposed design can be checked before changing admission's constants.
-MODEL_RUN_MAX = 18_000_000
 
 setUpModule = hermetic_home.set_up_module
 tearDownModule = hermetic_home.tear_down_module
-
-
-def run_admissible(held, reserve, limit=MODEL_RUN_MAX):
-    return held + reserve <= limit
-
-
-class RunCapTest(unittest.TestCase):
-
-    def test_the_old_cap_refuses_the_measured_opus_case(self):
-        self.assertFalse(run_admissible(2_790_000, 7_560_000, 10_000_000))
-        self.assertTrue(run_admissible(2_790_000, 7_560_000))
-        self.assertTrue(run_admissible(2_790_000 + 7_560_000, 7_560_000))
 
 
 class World:
@@ -208,7 +192,7 @@ class World:
         for _ in range(self.rng.randrange(1, 5)):
             reserve = self.rng.choice(
                 [7_560_000, self.rng.randrange(500_000, 6_000_000, 10_000)])
-            if not run_admissible(run_spent, reserve):
+            if run_spent + reserve > api_credit.RUN_MAX_MICRO:
                 continue
             left = api_credit.remaining_micro(self.ledger, self.now)
             unread = api_credit.unread_micro(self.ledger, self.now)

@@ -3,24 +3,32 @@
 ## Intent and measurement
 
 Let a normal Opus worker continue without reaching purchased credit. The
-production path is `api_proxy.py:Handler.admit_locked`: under the ledger
-flock it checks the run's settled costs and outstanding reservations, then
-`api_credit.py:admissible` checks credit remaining and unread spend, before
-writing the reservation. `api_proxy.py:reserve_micro` bounds input at the
-highest input-side price and maximum output at the highest output price;
+production path is `tools/agents/api_proxy.py:admit_locked`: under the
+ledger flock it checks the run's settled costs and outstanding
+reservations, then `tools/agents/api_credit.py:admissible` checks credit
+remaining and unread spend, before writing the reservation.
+`tools/agents/api_proxy.py:reserve_micro` bounds input at the highest
+input-side price and maximum output at the highest output price;
 settlement replaces that bound with usage cost. No reservation is relaxed.
 
-Source: read-only `.review/f1169-ledger-snapshot.jsonl`, copied by the
-foreman at **2026-11-21T03:26:48Z** from
-`~/.cache/dcfs/anthropic_api_ledger.jsonl`. Its **5,574 rows** span
-**2026-11-08T06:44:08Z through 2026-11-20T15:53:39Z**, SHA-256
-`cd52b71e89aca5f0b1f3e47da68933a538374dfd80581d1062dee2011467d362`.
-The live ledger was not read.
+Source: a read-only copy of the whole of
+`~/.cache/dcfs/anthropic_api_ledger.jsonl`, made by the foreman at
+**2026-11-21T03:26:48Z** into the lane's `.review/` (gitignored). Its
+**5,574 rows** span **2026-11-08T06:44:08Z through 2026-11-20T15:53:39Z**,
+SHA-256 `cd52b71e89aca5f0b1f3e47da68933a538374dfd80581d1062dee2011467d362`:
+the ledger had no rows after 15:53:39Z when it was copied. The copy is not
+committed: it is the maintainer's record of API use, kept outside the
+repository; its hash identifies it. The live ledger was not read.
 
-Exact command, from the lane:
+The script, as run, is
+`docs/plan/notes/f1169-run-cap/captures/measure-script.txt`, and its output,
+with the command, the directory and the date it ran, is
+`docs/plan/notes/f1169-run-cap/captures/measure.log`:
 
-```sh
-cd /home/russ/Sources/dircachefs/lanes/lane-176 && python3 -I .review/f1169-measure.py >| .review/f1169-measure.log 2>&1
+```capture=docs/plan/notes/f1169-run-cap/captures/measure.log
+rows: 5574
+sha256: cd52b71e89aca5f0b1f3e47da68933a538374dfd80581d1062dee2011467d362
+date range: 2026-11-08T06:44:08Z 2026-11-20T15:53:39Z
 ```
 
 Dollar distributions (rounded to ten decimal places for presentation):
@@ -40,51 +48,8 @@ and no bound cost rows. Decimal preserves the stored JSON values, including
 small floating-point artifacts. Totals are observed prefixes, not proof
 that the runs completed: the old cap censors the distribution.
 
-The throwaway, uncommitted script `.review/f1169-measure.py` was:
-
-```python
-"""Read-only measurement of the foreman's frozen ledger copy."""
-import collections
-import decimal
-import hashlib
-import pathlib
-import statistics
-
-path = pathlib.Path('.review/f1169-ledger-snapshot.jsonl')
-data = path.read_bytes()
-import json
-rows = [json.loads(line, parse_float=decimal.Decimal)
-        for line in data.splitlines()]
-print('path:', path)
-print('rows:', len(rows))
-print('sha256:', hashlib.sha256(data).hexdigest())
-print('date range:', min(r['when'] for r in rows),
-      max(r['when'] for r in rows))
-reserves = collections.defaultdict(list)
-runs = collections.defaultdict(lambda: collections.defaultdict(decimal.Decimal))
-excluded = 0
-for row in rows:
-    if 'reserve_usd' in row:
-        reserves[row['model']].append(row['reserve_usd'])
-    if 'cost_usd' in row:
-        if 'model' not in row or 'run' not in row:
-            excluded += 1
-            continue
-        runs[row['model']][row['run']] += row['cost_usd']
-for model in sorted(reserves.keys() | runs.keys()):
-    for label, values in [('request reserve', reserves[model]),
-                          ('run settled total', list(runs[model].values()))]:
-        print(model, label, 'count', len(values), 'median',
-              statistics.median(values), 'max', max(values))
-print('unattributed cost rows excluded:', excluded)
-settled = {r['settles'] for r in rows if 'settles' in r}
-print('unsettled reservations:', sum('reserve_usd' in r and
-      r['id'] not in settled for r in rows))
-print('bound cost rows:', sum(r.get('bound') is True for r in rows))
-print('mixed-model runs:', sum(len(models) > 1 for models in
-      ({run: {m for m in runs if run in runs[m]}
-        for model in runs.values() for run in model}).values()))
-```
+The table rounds the script's output
+(`docs/plan/notes/f1169-run-cap/captures/measure.log`, above).
 
 ## Choice and safety argument
 
@@ -101,14 +66,15 @@ Longer or more concurrent sessions may still hit the cap; exhausted credit,
 unread spend, unaudited runs and poison remain independent refusals.
 
 The fence being widened is the 403 run-limit check in
-`api_proxy.py:Handler.admit_locked`, originally $10, explicitly chosen, not
-measured, in `api_credit.py`'s module docstring. Its safety purpose is the
-unread/mispricing bound in that docstring's "The margin", enforcing russ's
-standing prohibition on reaching purchased balance; no separate rule file
-requiring the $10 value was found. Design (b), checking settled spend alone,
-would require bounding concurrent reservations and re-deriving overshoot.
-It is unnecessary here: changing the measured capacity leaves the existing
-hard invariant and refusal path intact.
+`tools/agents/api_proxy.py:admit_locked`, originally $10, explicitly
+chosen, not measured, in `tools/agents/api_credit.py`'s module docstring.
+Its safety purpose is the unread/mispricing bound in that docstring's "The
+margin", enforcing russ's standing prohibition on reaching purchased
+balance; no separate rule file requiring the $10 value was found. Design
+(b), checking settled spend alone, would require bounding concurrent
+reservations and re-deriving overshoot. It is unnecessary here: changing
+the measured capacity leaves the existing hard invariant and refusal path
+intact.
 
 Worst cases under the existing lag and 5% mispricing assumptions:
 
@@ -123,8 +89,9 @@ Worst cases under the existing lag and 5% mispricing assumptions:
 
 Checks: `tools/agents/api_credit_model_test.py:ContractTest` and
 `LiveValueTest` exercise purchased-balance safety, confirmation and the lag
-assumption; the new `RunCapTest` exercises the proposed hard cap and old-cap
-counterexample. `tools/agents/api_audit_test.py:MarginTest` checks the unread
-and margin arithmetic. Proxy regression tests exercise the incident,
-the $18 boundary and independent money gates. These are bounded checks,
-not a proof about future worker costs or a new measurement of MISPRICE.
+assumption, run against production's `RUN_MAX_MICRO`.
+`tools/agents/api_audit_test.py:MarginTest` pins the unread limit ($54) and
+the margin ($2.72) at the values stated here. Proxy regression tests
+exercise the incident, the $18 boundary and independent money gates.
+These are bounded checks, not a proof about future worker costs or a new
+measurement of MISPRICE.
