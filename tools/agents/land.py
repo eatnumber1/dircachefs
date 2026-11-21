@@ -125,7 +125,8 @@ import review_verdict  # noqa: E402
 SELF_FILES = ("land.py", "review_verdict.py", "dashboard_lanes.py",
               "premerge.py", "followups.py", "priority_class.py", "tell.py",
               "slice_score.py", "review_findings.py", "main_inbox.py",
-              "inbox.py", "liveness_scan.py")
+              "inbox.py", "liveness_scan.py", "admission_policy.py",
+              "admission_reservations.py", "api_credit.py")
 
 
 def read_sources(directory):
