@@ -24,11 +24,11 @@ CONSTANTS Entries, Pools, Owner, Kind, ClassTable, DefaultClass, PriorityOf,
           ChainedOf, FreeOf, Queued, SendersOf, WindowTicks, Windows,
           SetVariant, Items, ItemOf, BaseRank, Covers, UnlocksOf,
           Reviewed, Reviewable, QuotaControl, ReRankable, Recurring,
-          Emergency
+          Emergency, Tokens
 VARIABLES status, arr, seq, meter, pending, todo, blk, pblk, tick, window,
-          own, sent, ws, top, eff, rev
+          own, sent, ws, top, eff, rev, tokens
 vars == <<status, arr, seq, meter, pending, todo, blk, pblk, tick, window,
-          own, sent, ws, top, eff, rev>>
+          own, sent, ws, top, eff, rev, tokens>>
 Range(f) == {f[x] : x \in DOMAIN f}
 ASSUME /\ IsFiniteSet(Entries) /\ IsFiniteSet(Pools)
        /\ Kind \in [Entries -> {"launch", "turn", "screen", "control"}]
@@ -42,7 +42,7 @@ ASSUME /\ IsFiniteSet(Entries) /\ IsFiniteSet(Pools)
        /\ UnlocksOf \in [Entries -> SUBSET Items]
        /\ Reviewed \subseteq Items /\ Reviewable \subseteq Items
        /\ QuotaControl \subseteq Entries /\ Recurring \subseteq Entries
-       /\ Emergency \subseteq Covers
+       /\ Emergency \subseteq Covers /\ Tokens \in Nat
        /\ PoolsOf \in [Entries -> (SUBSET Pools) \ {{}}]
        /\ CostOf \in [Entries -> Nat] /\ SpendOf \in [Entries -> Nat]
        /\ \A e \in Entries : SpendOf[e] <= CostOf[e]
@@ -60,7 +60,7 @@ ASSUME /\ IsFiniteSet(Entries) /\ IsFiniteSet(Pools)
                           "launcherClass", "noInherit", "claimExempt",
                           "queuedReRank", "deadlocked",
                           "deadlockedNoBypass", "exemptByArrival",
-                          "oneExemptPerPool"}
+                          "oneExemptPerPool", "tokenNoRejudge"}
 (* One order of work items (russ, 2026-11-20, "I agree" to work priority  *)
 (* alone, relayed in Main 871): russ's ranking, BaseRank (lower first,    *)
 (* ties by arrival; an unranked item is given the last rank). An outage   *)
@@ -289,7 +289,7 @@ Init == /\ status = [e \in Entries |->
         /\ seq = Cardinality(InSet) + 1
         /\ meter = [p \in Pools |-> 0] /\ pending = (InSet # {})
         /\ todo = <<>> /\ blk = {} /\ pblk = {}
-        /\ tick = 0 /\ window = 1
+        /\ tick = 0 /\ window = 1 /\ tokens = 0
         /\ own = ItemOf /\ sent = [e \in Entries |-> {}]
         /\ ws = {} /\ top = Covers /\ eff = Covers /\ rev = Reviewed
 (* A request: admission's check and the refusal's record are one ledger   *)
@@ -421,12 +421,7 @@ Tick ==
                    sent, ws, top, eff, rev>>
 (* The pool's reset, at the window's end: a reading that counts nothing   *)
 (* and releases the ended runs' charges; the reserved and running keep    *)
-(* theirs into the new window. The model has Windows windows. A recorded  *)
-(* reset token (tools/agents/dashboard_lanes.py:meter_reset, F1057)       *)
-(* zeroes the meter mid-window and leaves the reset time where it was; to *)
-(* the set it is this action, an event on which every hopeless entry is   *)
-(* judged again. The model takes the reset at tick WindowTicks only; row  *)
-(* F1175 adds the token (docs/plan/followups/F1175.tsv).                  *)
+(* theirs into the new window. TokenReset leaves time unchanged instead.  *)
 Reset ==
     /\ ~Walking /\ tick = WindowTicks /\ window < Windows
     /\ tick' = 0 /\ window' = window + 1
@@ -435,6 +430,20 @@ Reset ==
                                     ELSE status[x]]
     /\ pending' = TRUE
     /\ UNCHANGED <<arr, seq, todo, blk, pblk, own, sent, ws, top, eff, rev>>
+(* A recorded token zeroes one pool without moving its reset time         *)
+(* (tools/agents/dashboard_lanes.py:meter_reset). That function records    *)
+(* only an event, not a ledger release: ended charges stay until Read, as *)
+(* tools/agents/admission_reservations.py:Ledger.reconcile still needs a *)
+(* covering reading or the window's end. Reserved and running stay too.   *)
+(* Tokens bounds events per behaviour, not per window; none need come.    *)
+(* tokenNoRejudge leaves the set asleep when a token makes room.          *)
+TokenReset(p) ==
+    /\ ~Walking /\ ~FreeOf[p] /\ tokens < Tokens
+    /\ meter' = [meter EXCEPT ![p] = 0]
+    /\ tokens' = tokens + 1
+    /\ pending' = IF SetVariant = "tokenNoRejudge" THEN pending ELSE TRUE
+    /\ UNCHANGED <<status, arr, seq, todo, blk, pblk, tick, window, own,
+                   sent, ws, top, eff, rev>>
 (* Cancelling a waiting job passes no admission: an event.                *)
 Cancel(e) ==
     /\ ~Walking /\ status[e] = "waiting"
@@ -494,22 +503,30 @@ Repeat(e) ==
     /\ status' = [status EXCEPT ![e] = "absent"]
     /\ UNCHANGED <<arr, seq, meter, pending, todo, blk, pblk, tick, window,
                    own, sent, ws, top, eff, rev>>
-Next == \/ Decide \/ WalkStep \/ Read \/ Tick \/ Reset
+NonTokenNext ==
+        \/ Decide \/ WalkStep \/ Read \/ Tick \/ Reset
         \/ \E i \in ReRankable : ReRank(i) \/ Close(i)
         \/ \E i \in Reviewable : ReachReview(i)
         \/ \E e \in Entries : \/ Request(e) \/ Start(e) \/ Fail(e)
                               \/ End(e) \/ Cancel(e) \/ Repeat(e)
                               \/ Bypass(e)
                               \/ \E s \in SendersOf[e] : Message(e, s)
+Next == \/ NonTokenNext /\ UNCHANGED tokens
+        \/ \E p \in Pools : TokenReset(p)
 (* No fairness for requests, messages, failed starts, cancels, changes of *)
-(* the order, repeats or reviews; a                                       *)
+(* the order, repeats, reviews or tokens; a                              *)
 (* decision with an event pending, the walk, readings, time, the reset,   *)
 (* starts and ends come.                                                  *)
 Spec == /\ Init /\ [][Next]_vars
-        /\ WF_vars(Decide) /\ WF_vars(WalkStep) /\ WF_vars(Read)
-        /\ WF_vars(Tick) /\ WF_vars(Reset)
-        /\ \A e \in Entries : /\ WF_vars(Start(e)) /\ WF_vars(End(e))
-                              /\ WF_vars(Bypass(e))
+        /\ WF_vars(Decide /\ UNCHANGED tokens)
+        /\ WF_vars(WalkStep /\ UNCHANGED tokens)
+        /\ WF_vars(Read /\ UNCHANGED tokens)
+        /\ WF_vars(Tick /\ UNCHANGED tokens)
+        /\ WF_vars(Reset /\ UNCHANGED tokens)
+        /\ \A e \in Entries :
+               /\ WF_vars(Start(e) /\ UNCHANGED tokens)
+               /\ WF_vars(End(e) /\ UNCHANGED tokens)
+               /\ WF_vars(Bypass(e) /\ UNCHANGED tokens)
 
 TypeOK == /\ status \in [Entries -> Statuses]
           /\ arr \in [Entries -> 0..(Cardinality(Entries) + 1)]
@@ -520,7 +537,7 @@ TypeOK == /\ status \in [Entries -> Statuses]
           /\ tick \in 0..WindowTicks /\ window \in 1..Windows
           /\ own \in [Entries -> Items] /\ ws \subseteq Entries
           /\ top \subseteq Items /\ eff \subseteq Items
-          /\ rev \subseteq Items
+          /\ rev \subseteq Items /\ tokens \in 0..Tokens
           /\ \A e \in Entries : sent[e] \subseteq SendersOf[e]
 (* What admission has let in on p: decided, reserved or running.          *)
 In(p) == {x \in Entries : status[x] \in {"admitted", "reserved", "running"}
@@ -639,13 +656,15 @@ PacedBlocks ==
               /\ Tail(todo) # <<>>)
              => PoolsOf[e] \subseteq blk' \cup pblk'
       ]_vars
-(* Why judging Hopeless on this window's reading is sound: within a       *)
-(* window an entry once hopeless stays hopeless, so no release before the *)
-(* reset could serve it (the reading only grows until a reset, the        *)
+(* Why judging Hopeless on this window's reading is sound: an entry once  *)
+(* hopeless stays hopeless until a reset, so no release before that reset *)
+(* could serve it (the reading only grows until a reset, the             *)
 (* window's or a token's; held charges and slots are already counted as   *)
 (* released).                                                             *)
 HopelessUntilReset ==
-    [][\A e \in Entries : Hopeless(e) /\ window' = window => Hopeless(e)']_vars
+    [][\A e \in Entries :
+          Hopeless(e) /\ window' = window /\ tokens' = tokens
+          => Hopeless(e)']_vars
 (* HopelessUntilReset for a waiting entry, the only one the walk and the  *)
 (* properties judge Hopeless of; HopelessUntilReset implies it. The       *)
 (* control formal/known_bugs/admission_waiting_set_hopeless_held.cfg      *)
@@ -654,7 +673,7 @@ HopelessUntilReset ==
 WaitingHopelessUntilReset ==
     [][\A e \in Entries :
           (/\ status[e] = "waiting" /\ status'[e] = "waiting"
-           /\ Hopeless(e) /\ window' = window)
+           /\ Hopeless(e) /\ window' = window /\ tokens' = tokens)
           => Hopeless(e)'
       ]_vars
 (* Priority belongs to the work (F948): an entry that has asked ranks no  *)

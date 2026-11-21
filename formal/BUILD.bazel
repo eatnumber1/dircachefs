@@ -458,13 +458,43 @@ tlc_test(
 ]
 
 # Admission's waiting set, over the combined model's predicate.
+tlc_test(
+    name = "admission_waiting_set_tokens_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "MC_admission_waiting_set_tokens.cfg",
+    spec = "MC_admission_waiting_set_tokens.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+)
+
+tlc_test(
+    name = "known_bug_admission_waiting_set_token_no_rejudge_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_waiting_set_token_no_rejudge.cfg",
+    spec = "MC_admission_waiting_set_tokens.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+    expect_violation = "Temporal properties were violated",
+)
+
 # Timeouts are hang guards sized from the captures in
 # docs/plan/notes/f1100-waiting-set/captures/ (the note's "The known
-# bugs", which states the margin). tlc_measured.tsv lists the three cells
-# below: the design cell took 7 min 42 s (admission_waiting_set_test.log),
-# so "eternal"; "moderate": hopelessBlocks 2 min 7 s
-# (known_bug_admission_waiting_set_hopeless_blocks_test.log), dropHopeless
-# 1 min 5 s (known_bug_admission_waiting_set_drop_hopeless_test.log).
+# bugs", which states the margin). tlc_measured.tsv lists the design's
+# current run: 16 min 13 s, so "eternal". The controls' current runs size
+# "long": hopelessBlocks 6 min 52 s; "moderate": dropHopeless 2 min 7 s.
+# Tokens make the turns cell take 2 min 36 s; "long" leaves headroom.
 tlc_test(
     name = "admission_waiting_set_test",
     resources = "small",
@@ -635,8 +665,9 @@ tlc_test(
 tlc_test(
     name = "admission_waiting_set_turns_test",
     resources = "small",
-    size = "small",
-    timeout = "short",
+    workers = 1,
+    size = "medium",
+    timeout = "long",
     config = "MC_admission_waiting_set_turns.cfg",
     spec = "MC_admission_waiting_set_turns.tla",
     srcs = [
