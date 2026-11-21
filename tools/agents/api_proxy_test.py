@@ -459,6 +459,83 @@ class CeilingTest(ProxyCase):
         self.assertEqual(self.upstream.requests, [])
 
 
+class MeasuredRunCapTest(ProxyCase):
+
+    def setUp(self):
+        limits = {name: getattr(api_credit, name)
+                  for name in ("RUN_MAX_MICRO", "UNREAD_MAX_MICRO")}
+        super().setUp()
+        # Exercise the live bounds, not ProxyCase's unrelated-test allowance.
+        for name, value in limits.items():
+            patch = mock.patch.object(api_credit, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_a_run_spent_279_admits_a_756_reservation(self):
+        api_credit.record(self.ledger, NOW, "claude-opus-5-5", 2.79, "run-1")
+        proxy = self.start()
+
+        reservation, error = proxy.admit("claude-opus-5-5", 7_560_000)
+
+        self.assertIsNone(error)
+        self.assertIsNotNone(reservation)
+        self.assertAlmostEqual(api_credit.run_spent(self.ledger, "run-1"),
+                               10.35)
+
+    def test_a_run_at_the_measured_limit_is_refused(self):
+        # ceil(maximum observed Opus run + two maximum reservations), from
+        # docs/plan/notes/f1169-run-cap.md.
+        api_credit.record(self.ledger, NOW, "claude-opus-5-5", 18.0, "run-1")
+        proxy = self.start()
+
+        reservation, error = proxy.admit("claude-opus-5-5", 7_560_000)
+
+        self.assertIsNone(reservation)
+        self.assertEqual(error, (403, (
+            "API run limit reached: this run has spent or reserved "
+            "$18.00 and this request reserves $7.56 of the $18.00 a run "
+            "may use")))
+        self.assertAlmostEqual(api_credit.run_spent(self.ledger, "run-1"),
+                               18.0)
+
+    def test_a_reservation_can_fill_but_not_exceed_the_measured_cap(self):
+        api_credit.record(self.ledger, NOW, "claude-opus-5-5", 10.44, "run-1")
+        proxy = self.start()
+
+        reservation, error = proxy.admit("claude-opus-5-5", 7_560_000)
+
+        self.assertIsNone(error)
+        self.assertIsNotNone(reservation)
+        self.assertAlmostEqual(api_credit.run_spent(self.ledger, "run-1"),
+                               18.0)
+        reservation, error = proxy.admit("claude-opus-5-5", 1)
+        self.assertIsNone(reservation)
+        self.assertEqual(error[0], 403)
+        self.assertIn("API run limit reached", error[1])
+
+    def test_the_larger_run_cap_still_refuses_insufficient_credit(self):
+        self.set_credit(10.0)
+        api_credit.record(self.ledger, NOW, "claude-opus-5-5", 2.79, "run-1")
+        proxy = self.start()
+
+        reservation, error = proxy.admit("claude-opus-5-5", 7_560_000)
+
+        self.assertIsNone(reservation)
+        self.assertEqual(error[0], 403)
+        self.assertIn("API credit exhausted", error[1])
+
+    def test_the_larger_run_cap_still_refuses_insufficient_unread_room(self):
+        api_credit.record(self.ledger, NOW, "claude-opus-5-5", 46.5, "earlier")
+        api_credit.record(self.ledger, NOW, "claude-opus-5-5", 2.79, "run-1")
+        proxy = self.start()
+
+        reservation, error = proxy.admit("claude-opus-5-5", 7_560_000)
+
+        self.assertIsNone(reservation)
+        self.assertEqual(error[0], 403)
+        self.assertIn("API unread limit reached", error[1])
+
+
 class KeyLeakTest(ProxyCase):
 
     def run_captured(self, proxy):
