@@ -2460,8 +2460,8 @@ and a cost settled meanwhile is dated at the reading.
 Under continuous use no reading is quiet and
 the unread limit refuses until one is: pause, then run
 `console_balance.py read --record`. The margin is the limit's mispricing plus
-two cents, $1.52, and `api_credit_model_test` checks the contract against a
-Console that lags.
+two cents, $54 x 5% + $0.02 = $2.72, and `api_credit_model_test` checks the
+contract against a Console that lags.
 A bound row's unused slack expires after one later `ok`.
 The state is `ledger.jsonl.audit`.
 

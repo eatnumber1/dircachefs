@@ -49,8 +49,9 @@ last reading the Console confirmed, and by the cent each of the audit's two
 readings is off. What it admits since then is held to UNREAD_MAX_MICRO,
 MAX_UNAUDITED runs x RUN_MAX_MICRO (the proxy refuses past it, 403 "unread
 limit", under the same flock as the admission: runs that overlap share it).
-MARGIN_MICRO is UNREAD_MAX_MICRO x MISPRICE + 2 x CENT_MICRO = $30 x 5% + 2
-x $0.01 = $1.52 (Main, 2026-11-08: derive it, do not keep $10 by habit).
+MARGIN_MICRO is UNREAD_MAX_MICRO x MISPRICE + 2 x CENT_MICRO = $54 x 5% + 2
+x $0.01 = $2.72 (Main, 2026-11-08: derive it, do not keep $10 by habit).
+api_audit_test.py:MarginTest checks both the unread and margin arithmetic.
 
 The Console's lag, the first assumption: a reading is confirmed (it restarts
 the unread count) only when the ledger has been still for LAG_SETTLE_SECONDS
@@ -87,8 +88,14 @@ ledger.jsonl.measuring exists, which the maintainer makes for a measurement run
 contract against a Console that lags by up to half of LAG_SETTLE_SECONDS, and
 overdraws at twice it.
 RUN_MAX_MICRO is enforced too: a request that would take its run past it is
-refused (403, "run limit"). RUN_MAX_MICRO and MISPRICE are chosen, not
-measured: the runs so far cost $0.11 to $0.63, and the three real calls
+refused (403, "run limit"), including every outstanding reservation, so
+there is no overshoot. RUN_MAX_MICRO is $18: the largest observed Opus run
+($2.7869062) plus two maximum reservations ($7.56 each), rounded up to whole
+dollars (docs/plan/notes/f1169-run-cap.md, snapshot through 2026-11-20).
+This allows the observed session cost alongside one request in flight and
+the next admission, not unbounded concurrency or session cost;
+api_proxy_test.py:MeasuredRunCapTest checks the incident and hard boundary.
+MISPRICE remains chosen, not measured: the original three real calls
 showed no premium beyond a cent over $0.63 (about 1.6%), against 5%.
 
 Poisoned: when a reply used what the price table lacks, when a reply costs
@@ -130,8 +137,10 @@ LEDGER = "~/.cache/dcfs/anthropic_api_ledger.jsonl"
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 # What admission keeps back of the Console's reading, derived in the module
 # docstring ("The margin"); api_audit_test.MarginTest checks the sum.
-# RUN_MAX_MICRO (enforced by api_proxy) and MISPRICE are chosen, not measured.
-RUN_MAX_MICRO = 10_000_000
+# Largest observed Opus run plus two maximum reservations, rounded up to
+# dollars: ceil(2.7869062 + 2 * 7.56), docs/plan/notes/f1169-run-cap.md.
+# api_proxy enforces this hard spent-or-reserved bound; MISPRICE is chosen.
+RUN_MAX_MICRO = 18_000_000
 MISPRICE = 0.05
 # One cent in micro-dollars, the Console's resolution.
 CENT_MICRO = 10_000
@@ -163,7 +172,7 @@ LAG_SETTLE_MEASURED = "2026-11-09"
 # MAX_UNAUDITED (api_audit.py) runs at the run limit. api_proxy refuses
 # past it.
 UNREAD_MAX_MICRO = 3 * RUN_MAX_MICRO
-MARGIN_MICRO = 1_520_000
+MARGIN_MICRO = round(UNREAD_MAX_MICRO * MISPRICE) + 2 * CENT_MICRO
 # Beside the ledger: the credit's window, one JSON object with the grant
 # (`start`) and the expiry (`end`) of the promotional tranche.
 WINDOW_SUFFIX = ".window"

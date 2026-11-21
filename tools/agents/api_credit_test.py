@@ -324,8 +324,10 @@ class MeasuredTest(unittest.TestCase):
     def test_the_other_limits_still_apply_when_measured(self):
         with mock.patch.object(api_credit, "LAG_SETTLE_MEASURED",
                                "2026-11-09"):
+            self.assertIsNone(api_credit.admissible(
+                self.ledger, 100_000_000, 29_000_000, 2_000_000))
             self.assertEqual(api_credit.admissible(
-                self.ledger, 100_000_000, 29_000_000, 2_000_000), "unread")
+                self.ledger, 100_000_000, 53_000_000, 2_000_000), "unread")
             self.assertEqual(api_credit.admissible(
                 self.ledger, 1_000_000, 0, 1_000_000), "credit")
 
