@@ -249,12 +249,16 @@ message number reached Church by a message that carries no number.
       stands. `finish` then wakes the launcher: under a foreman session
       (`DCFS_DISPATCHER_STATE` set) it runs `foreman_session.py` with
       `--deciding`, which queues the notice, and that session's turn waits
-      for admission; otherwise it runs `wake_orchestrator.py` or russ's
-      wake script, neither of which asks admission. Row F1198 tests the
-      run's end too. The skip covers foreman's launches only: a
-      coordinator turn still passes admission's outage branch
-      (`foreman_session.admission_refusal` calls `admission.py check`;
-      row F998). The check is a fix to the frozen `foreman.py`, as [freeze
+      for admission. With `DCFS_DISPATCHER` alone it runs
+      `wake_orchestrator.py`, which for a `claude` or `agy` route whose
+      foreman session state it finds also hands the notice to
+      `foreman_session.py` with `--deciding`, whose turn waits for
+      admission; its other routes, and russ's wake script (the switch
+      route), ask none. Row F1198 tests the run's end too. The skip
+      covers foreman's launches only: a coordinator turn still passes
+      admission's outage branch (`foreman_session.admission_refusal`
+      calls `admission.py check`; row F998). The check is a fix to the
+      frozen `foreman.py`, as [freeze
       foreman.py](/docs/rules/process/foreman-py-freeze.md) records.
     - An emergency launch may use only a pool whose limit something
       outside admission enforces: a subscription, a free tier, a local
