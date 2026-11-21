@@ -48,22 +48,40 @@ may neither add one nor turn a file into one. The files already shared are
 split by the conflict-files redesign russ agreed to on 2026-11-20 (relayed
 in Main 834: "I agree to all your recommendations for conflict-files
 redesign."), whose items Main 834 gives Hopper and Church (items 1 and 4
-are quoted in row F1193):
-`tools/agents/README.md` among them, the generated rule documents and the
-append-only allowlists and ratchets. The bullets are that redesign's end
-state, so until its rows land:
+are quoted in row F1193): `tools/agents/README.md` among them, the
+generated rule documents and the append-only allowlists and ratchets.
 
-- the single-file allowlists, registries and ratchets that live rules have
-  authors edit (the `tools/repo_shape_*.txt` lists among them) stay as
-  they are, until row F1195 (Hopper, Main 834's item 4) moves each to one
-  file per entry;
-- review findings are one file per review, not per finding, as [track
-  review findings](/docs/rules/process/track-review-findings.md) has them
-  (russ, 2026-11-13: "One file per finding will generate a TON of
-  files");
-- a branch commits `//tools:rules_gen`'s output, and `tools/repo_shape.py`
-  (`rule_indexes_stale`) checks it is current, until land generates those
-  documents on the merged tree (row F1194, Hopper, Main 834's item 1).
+For review findings the item is the review, for good: they are one file
+per review, not per finding, as [track review
+findings](/docs/rules/process/track-review-findings.md) has them (russ,
+2026-11-13: "One file per finding will generate a TON of files").
+
+The bullets are the redesign's end state, so until its rows land:
+
+- the single files that live rules have agents edit stay as they are: the
+  allowlists, registries, ratchets, ledgers and tables (the
+  `tools/repo_shape_*.txt` lists, `tools/gated_files.txt` with the files
+  it gates, `dcfs/coverage_baseline.txt` and
+  `docs/plan/deciding-grants.tsv` among them), each under its own rule.
+  Row F1195 (Hopper, Main 834's item 4) moves the lists it names to one
+  file per entry; another moves only when its own row says how, after
+  row F1196's check finds it a conflict file;
+- a branch commits every derived file whose check requires it today:
+  `//tools:rules_gen`'s output, which `tools/repo_shape.py`
+  (`rule_indexes_stale`) checks, until land generates those documents on
+  the merged tree (row F1194, Hopper, Main 834's item 1); and the
+  `.clang-tidy` lines `//tools:approved_macros -- --write` writes, the
+  `docs/rules/google/` stubs `//tools:google_stubs -- --write` writes and
+  `MODULE.bazel.lock`, which no row moves into land yet.
+  (`dcfs/shipped_deps.txt` is not derived: it is a golden that a new
+  shipped dependency edits on purpose.)
+
+What a rule branch regenerates depends on the rule (`tools/rules_gen.py`,
+`generate`): its topic's document, its topic index where the topic has
+one, the authors' guide when its audience has author, a reviewer index for
+each reviewing audience, `docs/rules/mechanized.md` when it is mechanized
+and a slice page for each slice it is in. The Why's list is Main's
+summary of the common case.
 
 The mechanical heuristics are Hopper's, row F1196 (Main 835's checks 1 to
 3); until they land `mechanized:` stays `none`, and the reviewer
