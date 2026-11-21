@@ -1,0 +1,37 @@
+INFO: Invocation ID: 0ca614c7-aba7-41f0-89df-9ceed1038370
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:land_test (0 packages loaded, 9 targets configured).
+[10 / 11] Testing //tools/agents:land_test; 1s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 2s disk-cache, linux-sandbox
+FAIL: //tools/agents:land_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log)
+INFO: From Testing //tools/agents:land_test:
+==================== Test output for //tools/agents:land_test:
+F
+======================================================================
+FAIL: test_repeated_moves_keep_only_final_pass_and_backed_trailers (__main__.LandTest.test_repeated_moves_keep_only_final_pass_and_backed_trailers)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/61/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 2062, in test_repeated_moves_keep_only_final_pass_and_backed_trailers
+    self.assertEqual(out.count("land: invalidated batch"), 2)
+AssertionError: 0 != 2
+
+----------------------------------------------------------------------
+Ran 1 test in 1.984s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:land_test up-to-date:
+  bazel-bin/tools/agents/land_test
+INFO: Elapsed time: 3.743s, Critical Path: 2.73s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:land_test                                                 FAILED in 2.6s
+  /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

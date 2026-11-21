@@ -558,6 +558,8 @@ def process_queue_batch(env, owner, stdout, flock, journal, log, base, run,
             moved = MainMoved(4, CHECK, MAIN_MOVED, log)
             if not same_land_as_main(owner, moved):
                 raise moved
+            stdout.write("land: invalidated batch; integrate and test the "
+                         "new snapshot outside the land lock\n")
             return  # Invalidate: do not apply a stale pass.
         if failed is not None:
             with queue_transaction(env, QUEUE_BATCH_SIZE) as state:

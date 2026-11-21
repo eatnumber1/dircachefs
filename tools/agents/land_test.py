@@ -2027,6 +2027,43 @@ class LandTest(LandFixture):
         for entry in entries:
             self.assertEqual(entry["rebased_from"], member["tip"])
 
+    def test_repeated_moves_keep_only_final_pass_and_backed_trailers(self):
+        tested = []
+        submit, merge = land.run_presubmit, land.run_merge_lane
+
+        def observe_test(number, name, repo, log):
+            self.assertFalse(self.lock_is_taken())
+            tested.append(git(repo, "rev-parse", "HEAD"))
+            return submit(number, name, repo, log)
+
+        def observe_merge(*args, **kwargs):
+            self.assertEqual(len(tested), 3)
+            with open(args[-1], encoding="utf-8") as source:
+                batch = json.load(source)
+            member = batch["members"][0]
+            self.assertEqual(member["integrated"], tested[-1])
+            self.assertEqual(batch["base"], self.origin_main())
+            message = git(args[2], "log", "-1", "--format=%B", tested[-1])
+            for trailer in TRAILERS.splitlines():
+                self.assertIn(trailer, message)
+            tree = git(args[2], "rev-parse", tested[-1] + "^{tree}")
+            entries = review_verdict.read_entries(self.dashboard, tree)
+            self.assertEqual({e["role"] for e in entries},
+                             {"dcfs-reviewer", STYLE})
+            self.assertTrue(all(e["rebased_from"] == member["tip"]
+                                for e in entries))
+            return merge(*args, **kwargs)
+
+        with mock.patch.object(land, "run_presubmit", observe_test):
+            with mock.patch.object(land, "run_merge_lane", observe_merge):
+                code, out, err = self.land(move=2)
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(len(set(tested)), 3)
+        self.assertEqual(out.count("land: invalidated batch"), 2)
+        for trailer in TRAILERS.splitlines():
+            self.assertIn("land: review: " + trailer, out)
+            self.assertIn(trailer, self.message())
+
     def assert_not_rebased(self, base, tip=None):
         """The branch is still on its old base, checked out, tree clean.
         With `tip` (a refusal of step 1, before step 2 can rewrite anything)
