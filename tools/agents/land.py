@@ -1103,7 +1103,7 @@ def run_merge_lane(number, name, lane_dir, log_path, lane, branch, check,
     Bazel built in the lane. Its stdout and stderr go to the step's log."""
     graph, tests, pinned = merge_lane_inputs(number, name, lane_dir, log_path)
     command = merge_lane_command(lane_dir, lane, branch, check, graph, tests,
-                                  pinned)
+                                 pinned)
     if manifest is not None:
         command += ["--batch-record", manifest, "--batch-repo", lane_dir]
     result = run_step_command(gate_dir(lane_dir), log_path, "a", command)
@@ -1286,9 +1286,10 @@ def queue_result(env, member):
     """The member's receipt as a landed summary, or the refusal it holds."""
     result = queue_outcome(env, member)
     if result is None or not result.get("ok"):
-        raise StepFailed((result or {}).get("number", 3),
-                         (result or {}).get("name", PRESUBMIT), (result or {}).get(
-            "why", "queued; not landed"), (result or {}).get("log"))
+        result = result or {}
+        raise StepFailed(result.get("number", 3), result.get("name", PRESUBMIT),
+                         result.get("why", "queued; not landed"),
+                         result.get("log"))
     return result.get("merged") or ""
 
 
@@ -1330,7 +1331,7 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
             step(1, ANCESTOR, run_ancestor, stdout, lane_dir, ancestor_log,
                  branch, env)
             stdout.write("land: dry run: step 1 passed; the review, the "
-                          "presubmit and the merge were not run\n")
+                         "presubmit and the merge were not run\n")
             return 0
         if os.path.isfile(env.path(QUEUE_RECORD)) and os.path.isdir(lane_dir):
             os.makedirs(os.path.join(lane_dir, LOG_DIR), exist_ok=True)

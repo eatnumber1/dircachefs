@@ -511,7 +511,7 @@ def count_evidence(path):
             sizes.get(label, "unknown"), {"executed": 0, "cached": 0})
         entry[kind] += 1
     return {"listed": len(tier - skips), "executed": len(results),
-             "skipped": len(tier & skips), "tests": counts}
+            "skipped": len(tier & skips), "tests": counts}
 
 
 def failed_targets(path):

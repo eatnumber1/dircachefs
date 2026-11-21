@@ -587,8 +587,8 @@ class LandTest(LandFixture):
         return git(self.lane, "log", "-1", "--format=%B", rev)
 
     def land(self, fail=None, move=0, lines=0, lane="3", gate=False,
-              move_path=None, grandchild=None, dry_run=False, real_merge=False,
-              bad_path=None):
+             move_path=None, grandchild=None, dry_run=False, real_merge=False,
+             bad_path=None):
         wanted = {"LAND_FAKE_CALLS": self.calls, "LAND_FAKE_OUT": self.out,
                   "LAND_FAKE_LANE": self.lane, "LAND_FAKE_FAIL": ""}
         if fail:
