@@ -85,10 +85,14 @@ message number reached Church by a message that carries no number.
    priority overrides (russ, 2026-11-08, on a DeepSeek top-up, relayed in
    Main 827: "No top-up. Our subscriptions provide plenty of quota over
    time. We have to live within it."). The planning target is not one of
-   them. An emergency launch (11) skips admission, so for it the hard
-   limits are the ones enforced outside admission: the providers' own
-   quota enforcement, the money gates of `tools/agents/api_proxy.py` and
-   `foreman.py`'s OpenRouter and DeepSeek balance gates.
+   them. An emergency launch by foreman (11) skips admission, so for it
+   the hard limits are the ones enforced outside admission: the
+   providers' own quota enforcement, the money gates of
+   `tools/agents/api_proxy.py`, and `foreman.py`'s OpenRouter and
+   DeepSeek balance gates and its Workers AI neuron guard
+   (`cloudflare_refusal`). A coordinator turn does not skip admission:
+   `foreman_session.py` admits it through `admission.py check`, where the
+   outage branch of `admission.admit` applies (row F998).
 9. **The scheduler's controls are never scheduled** (russ, 2026-11-20,
    relayed in Main 830: "Make sure that there's no deadlock (such as being
    unable to submit a work priority change because of work priority being
@@ -161,8 +165,11 @@ message number reached Church by a message that carries no number.
     and:
     - An emergency row is an outage row, with the same `OUTAGE` marker
       (row F998; `admission.row_is_open_outage` reads it), and Main lands
-      it directly (rows F1000 and F1025). One small tool of Main's adds
-      the row and ranks it first (it prepends the row's id to
+      it directly (rows F1000 and F1025). The `emergency` subcommand of
+      `tools/agents/followups.py` (stdlib only, per F187: [Python is
+      frozen](/docs/rules/style/freeze-python.md), so no new tool, and
+      russ's exception covers only `foreman.py`'s check) adds the row and
+      ranks it first (it prepends the row's id to
       `docs/plan/ranking.tsv` only when main already holds that file,
       which row F1197 adds; until then an outage row is itself the top of
       the order, as 1 says), and names a branch in an open emergency
@@ -173,8 +180,12 @@ message number reached Church by a message that carries no number.
       NAME being the token after "branch " up to the first space); it
       covers no other job or change.
     - Foreman checks for an open emergency row covering the item before
-      any admission code runs and, if there is one, skips admission
-      entirely; the launch is recorded in the ledger. The check is a fix
+      any admission code runs and, if there is one, skips its call into
+      admission (`admission_refusal`) entirely; its own gates (8) still
+      run, and the launch is recorded in the ledger. The skip covers
+      foreman's launches only: a coordinator turn still passes admission's
+      outage branch (`foreman_session.admission_refusal` calls
+      `admission.py check`; row F998). The check is a fix
       to the frozen `foreman.py`, as [freeze
       foreman.py](/docs/rules/process/foreman-py-freeze.md) records.
     - An emergency launch may use only a pool whose limit something
