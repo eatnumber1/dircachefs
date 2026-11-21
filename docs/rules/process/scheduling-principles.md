@@ -198,16 +198,16 @@ message number reached Church by a message that carries no number.
       dirty](/docs/rules/process/main-checkout-never-dirty.md), and
       refuses a dirty main checkout, so main stays clean and foreman's
       check of main and land do not refuse the emergency work that
-      follows. It shares no module with
-      admission, the gate, land, review or `tools/repo_shape.py`. An
-      emergency needs the binary built beforehand. Where the built binary
-      is kept and how it runs when Bazel is the broken thing are not
-      decided yet; row F1198 does not close until this rule names both.
-      An emergency row covers a job whose live work claim names it
-      (`admission.outage_row` reads such claims) and a change whose branch
-      the row's status names (`open: branch NAME`, NAME being the token
-      after "branch " up to the first space); it covers no other job or
-      change.
+      follows. It shares no module with admission, the gate, land, review
+      or `tools/repo_shape.py`. An emergency needs the binary built
+      beforehand. Where the built binary is kept and how it runs when
+      Bazel is the broken thing are not decided yet; row F1198 does not
+      close until this rule names both. An emergency row covers a job
+      whose live work claim names it (`admission.outage_row` reads such
+      claims), a direct `foreman.py` call that names it with the flag of
+      the next bullet, and a change whose branch the row's status names
+      (`open: branch NAME`, NAME being the token after "branch " up to
+      the first space); it covers no other job or change.
     - Foreman checks for an open emergency row covering the item before
       its call into admission (`admission_refusal`) and, if there is one,
       skips that call; every refusal of its own (8) still runs, and the
@@ -219,20 +219,21 @@ message number reached Church by a message that carries no number.
       lives in `foreman.py`, and `foreman.py` and `admission.py` import,
       directly or through other modules and counting imports inside
       functions, 23 of the same modules (on 2026-11-21, among them
-      `admission_policy`, `deferred_launch`, `model_chain`,
+      `admission_policy`, `deferred_launch`, `followups`, `model_chain`,
       `priority_class` and `tell`). A defect in a shared module reaches
-      this path too, a known limit; row F1198's test computes the shared
-      set from the import statements and pins it. `admission.py` itself
-      is not among them: `model_chain.py` imports it inside
+      this path too, a known limit. The set is what the import graph
+      gives, not a list kept by hand: row F1198's test computes it from
+      the import statements and pins it. `admission.py` itself is not
+      among them: `model_chain.py` imports it inside
       `default_admission_view`, `read_pools` and `pool_names`, and an
       emergency launch calls none of those nor anything else that imports
       `admission.py`, since break-glass exists for when admission itself
       is broken (Main, 2026-11-21, in a message with no number); row
       F1198 tests that an emergency launch starts with `admission.py`
-      unimportable. The skip covers
-      foreman's launches only: a coordinator turn still passes admission's
-      outage branch (`foreman_session.admission_refusal` calls
-      `admission.py check`; row F998). The check is a fix to the frozen
+      unimportable. The skip covers foreman's launches only: a
+      coordinator turn still passes admission's outage branch
+      (`foreman_session.admission_refusal` calls `admission.py check`;
+      row F998). The check is a fix to the frozen
       `foreman.py`, as [freeze
       foreman.py](/docs/rules/process/foreman-py-freeze.md) records.
     - An emergency launch may use only a pool whose limit something
