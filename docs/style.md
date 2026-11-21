@@ -1934,7 +1934,9 @@ idle 256 core supercomputer to a 1 core raspberry pi under 40 loadavg."
   thing that cannot refresh: the meter reading. The dashboard doesn't
   need a timer since the meter reading can signal once complete"). A
   check that every periodic job runs only what cannot signal is row
-  F1189 of `docs/plan/followups/`; `mechanized:` names it once it lands.
+  F1189 of `docs/plan/followups/`; the Mechanically bullet below names
+  it once it lands, and `mechanized:` stays `none`, since it covers this
+  bullet only (`tools/rules_gen.py`).
 - **A timeout is permitted only where the thing waited for cannot signal**, and
   then it is named and justified in a comment: say what cannot signal and what
   the duration is a bound on. In the daemon each use is an `allow` line of
