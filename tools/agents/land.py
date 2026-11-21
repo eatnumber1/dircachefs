@@ -43,6 +43,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard_lanes  # noqa: E402
 import followups  # noqa: E402
 import merge_queue  # noqa: E402
+import premerge  # noqa: E402
 import review_findings  # noqa: E402
 import review_verdict  # noqa: E402
 
@@ -128,7 +129,7 @@ def queue_transaction(env, batch_size):
             if state.batch_size != batch_size:
                 raise ValueError("persisted merge queue batch size differs")
         yield state
-        review_verdict.premerge.write_json(path, state.record())
+        premerge.write_json(path, state.record())
 
 
 def queue_outcome_path(env, member):
@@ -147,7 +148,7 @@ def queue_outcome(env, member, outcome=None):
     """
     path = queue_outcome_path(env, member)
     if outcome is not None:
-        review_verdict.premerge.write_json(path, outcome)
+        premerge.write_json(path, outcome)
         directory = os.path.dirname(path)
         receipts = [os.path.join(directory, name)
                     for name in os.listdir(directory) if name.endswith(".json")]
@@ -248,7 +249,7 @@ def queue_workspace(env, owner, run, log):
                        base, first["tip"])
     if len(members) == 1 and ancestor.returncode == 0:
         manifest = os.path.join(owner, LOG_DIR, "merge_queue.batch.json")
-        review_verdict.premerge.write_json(manifest, {
+        premerge.write_json(manifest, {
             "base": base, "members": [dict(first, integrated=first["tip"],
                                            parent=base)]})
         yield source, first["branch"], manifest
@@ -306,7 +307,7 @@ def queue_workspace(env, owner, run, log):
                         entries = review_verdict.rebased_entries(
                             workspace, env.dashboard_dir, tip,
                             member["tip"], parent,
-                            review_verdict.premerge.utc_now())
+                            premerge.utc_now())
                     for entry in entries:
                         review_verdict.write_entry(env.dashboard_dir, entry)
                 except review_verdict.RecordError as error:
@@ -331,7 +332,7 @@ def queue_workspace(env, owner, run, log):
             parent = tip
         git_out(3, PRESUBMIT, workspace, log, "branch", "--force", branch,
                 parent)
-        review_verdict.premerge.write_json(
+        premerge.write_json(
             manifest, {"base": base, "members": integrated})
         yield workspace, branch, manifest
     finally:
@@ -350,23 +351,23 @@ def queue_base(owner, log):
 def queue_failure_targets(workspace, failed):
     """Reject uses main's commit-pinned BEP diagnostic, never log scraping."""
     try:
-        with open(os.path.join(workspace, review_verdict.premerge.FAILURE_FILE),
+        with open(os.path.join(workspace, premerge.FAILURE_FILE),
                   encoding="utf-8") as source:
             record = json.load(source)
         if (not isinstance(record, dict) or record.get("marker") is not True
                 or type(record.get("status")) is not int
                 or record["status"] == 0
                 or failed.why != status_why(record["status"])
-                or record.get("commit") != review_verdict.premerge.git(
+                or record.get("commit") != premerge.git(
                     workspace, "rev-parse", "HEAD")
-                or record.get("tree") != review_verdict.premerge.git(
+                or record.get("tree") != premerge.git(
                     workspace, "rev-parse", "HEAD^{tree}")
                 or not isinstance(record.get("targets"), list)
                 or not all(isinstance(t, str) and "//" in t and ":" in t
                            for t in record["targets"])):
             return None
         return sorted(set(record["targets"]))
-    except (OSError, ValueError, review_verdict.premerge.GitFailure):
+    except (OSError, ValueError, premerge.GitFailure):
         return None
 
 
@@ -560,7 +561,7 @@ def process_queue_batch(env, owner, stdout, flock, journal, log, base, run,
             if not check:
                 tested = git_out(5, MERGE, workspace, target_log,
                                  "rev-parse", "HEAD").strip()
-                review_verdict.premerge.write_json(
+                premerge.write_json(
                     journal, {"tip": tested, "run": run})
             step(number, name, run_merge_lane, stdout, workspace,
                  target_log, run["members"][0]["lane"], branch,
@@ -1071,7 +1072,7 @@ def run_presubmit(number, name, lane_dir, log_path):
     and its log carries the reason."""
     refresh_gate(number, name, lane_dir, log_path, "w")
     try:
-        os.unlink(os.path.join(lane_dir, review_verdict.premerge.FAILURE_FILE))
+        os.unlink(os.path.join(lane_dir, premerge.FAILURE_FILE))
     except FileNotFoundError:
         pass
     result = run_step_command(lane_dir, log_path, "a",
@@ -1129,7 +1130,7 @@ def regate(lane_dir, log_path, dashboard, stdout, number, name):
     try:
         entries = review_verdict.rebased_entries(
             lane_dir, dashboard, new, old, "origin/main",
-            review_verdict.premerge.utc_now())
+            premerge.utc_now())
         for entry in entries:
             review_verdict.writable_path(dashboard, entry)
         for entry in entries:
