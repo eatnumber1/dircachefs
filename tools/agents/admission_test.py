@@ -17,6 +17,7 @@ import admission
 import foreman
 import foreman_session
 import model_chain
+import pick_cost
 
 NOW = datetime.datetime(2026, 11, 4, 12, 0, 0, tzinfo=datetime.timezone.utc)
 RESETS = "2026-11-06T12:00:00Z"  # 48 hours after NOW.
@@ -1735,9 +1736,35 @@ class PickViewTest(unittest.TestCase):
                 "providers": ["yubaba"], "concurrency": 1}
         view = admission.pick_view(
             "yubaba/model", [pool], [], self.EMPTY, None, [], NOW)
-        self.assertEqual(view["window_end"], NOW.strftime(
-            "%Y-%m-%dT%H:%M:%SZ"))
+        self.assertEqual(view["window_end"], pick_cost.ENDS_NOW)
         self.assertIsNone(view["refused"])
+
+    def test_the_pick_ranks_a_zero_window_before_an_earlier_planned_end(self):
+        # model_chain's pick weighs these views and the dashboard plan's
+        # facts. The local pool has no facts; admission admits Ollama Pro
+        # (a session pool, no ceiling) but has no reading of it, so its
+        # end is the plan's, an hour before NOW. The zero window still
+        # ends first, at the pick's own now
+        # (formal/admission_pick_loss.tla:PoolEnd), whatever the clock;
+        # the name alone would put ollama-cloud/model first.
+        local = {"name": "Local", "kind": "session", "window_seconds": 0,
+                 "providers": ["yubaba"], "concurrency": 1}
+        views = {model: admission.pick_view(
+            model, self.POOLS + [local], [], self.EMPTY, None, [], NOW)
+            for model in ("ollama-cloud/model", "yubaba/model")}
+        self.assertEqual(views["ollama-cloud/model"],
+                         {"refused": None, "window_end": None,
+                          "service": None})
+        planned = {"pool": "Ollama Pro", "window_end": (
+            NOW - datetime.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        # model_chain asks admission only for a chain with tiers; with
+        # none, the chain's order alone decides.
+        choice = pick_cost.choose([
+            pick_cost.Candidate("ollama-cloud/model", 0, planned,
+                                views["ollama-cloud/model"]),
+            pick_cost.Candidate("yubaba/model", 0, None,
+                                views["yubaba/model"])], 1.0)
+        self.assertEqual(choice.entry, "yubaba/model")
 
     def test_points_held_by_other_jobs_count_against_the_ceiling(self):
         view = self.view("max/opus", used=90, body=self.HELD)

@@ -1797,6 +1797,7 @@ py_test(
     deps = [
         ":admission_lib",
         ":foreman_lib",
+        ":pick_cost_lib",
         ":tell_lib",
     ],
 )
