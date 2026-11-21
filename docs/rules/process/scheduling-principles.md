@@ -169,9 +169,10 @@ message number reached Church by a message that carries no number.
     in Main 832: "Oh we also need a way to get emergency work (e.g. an
     outage) onto the list while bypassing the normal gates (such as if the
     pacing tooling deadlocks)"). Main's reading (Main 832), not russ's
-    words, unless quoted: the path depends on none of the code it
-    bypasses but for the modules the second bullet lists, a known limit,
-    and:
+    words, unless quoted: the binary depends on none of the code it
+    bypasses; foreman's check shares modules with admission, a known
+    limit the bullet on that check states; and land's exception sits in
+    the gate it relaxes (row F1199). Further:
     - An emergency row is an outage row whose trigger starts
       `OUTAGE EMERGENCY` (Main, 2026-11-21, in a message with no number,
       superseding Main's earlier ruling that it needs no marker of its
@@ -180,20 +181,23 @@ message number reached Church by a message that carries no number.
       directly: a rows-only commit under russ's words in rows F1000 and
       F1025, and, once `docs/plan/ranking.tsv` is on main, the binary's
       commit of the row and its ranking, which is Main's reading of russ's
-      Main 832 request, not his F1000 words. Only that prefix takes
-      foreman's break-glass check and land's exception below; an ordinary
-      outage row keeps F998's behaviour and never takes this path. A C++
-      binary (russ, 2026-11-21, relayed by Main in a message with no
-      number, choosing "C++ tool") adds the row, with that prefix, and
-      ranks it first (it prepends the row's id to `docs/plan/ranking.tsv`
-      only when main already holds that file, which row F1197 adds; until
-      then an outage row is itself the top of the order, as 1 says), and
-      names a branch in an open emergency row's status, with git plumbing
-      alone. It shares no module with admission, the gate, land, review
-      or `tools/repo_shape.py`. An emergency needs the binary built
-      beforehand; row F1198 is to say where the built binary is kept and
-      how it runs when Bazel is the broken thing, and must before it
-      closes. An emergency row covers a job whose live work claim names it
+      Main 832 request, not his F1000 words; both are exceptions to
+      [commit to main](/docs/rules/agents/commit-to-main.md), which has
+      every other change land through `tools/agents:land`. Only that
+      prefix takes foreman's break-glass check and land's exception
+      below; an ordinary outage row keeps F998's behaviour and never takes
+      this path. A C++ binary (russ, 2026-11-21, relayed by Main in a
+      message with no number, choosing "C++ tool") adds the row, with
+      that prefix, and ranks it first (it prepends the row's id to
+      `docs/plan/ranking.tsv` only when main already holds that file,
+      which row F1197 adds; until then an outage row is itself the top of
+      the order, as 1 says), and names a branch in an open emergency
+      row's status, with git plumbing alone. It shares no module with
+      admission, the gate, land, review or `tools/repo_shape.py`. An
+      emergency needs the binary built beforehand. Where the built binary
+      is kept and how it runs when Bazel is the broken thing are not
+      decided yet; row F1198 does not close until this rule names both.
+      An emergency row covers a job whose live work claim names it
       (`admission.outage_row` reads such claims) and a change whose branch
       the row's status names (`open: branch NAME`, NAME being the token
       after "branch " up to the first space); it covers no other job or
@@ -203,16 +207,21 @@ message number reached Church by a message that carries no number.
       skips that call; every refusal of its own (8) still runs, and the
       launch is recorded in the ledger. The check reads the row from the
       run's work claims or, for a direct `foreman.py` call, from a flag
-      that row F1198 adds: today only `foreman_session.py` sets the work
-      claims a run carries (`DCFS_WORK_CLAIMS`, from `tell.py --outage`).
-      The check lives in `foreman.py`, which loads modules `admission.py`
-      also loads, so a defect in one of them reaches this path too, a
-      known limit. As of 2026-11-21 both import `admission_policy`,
-      `api_credit`, `deferred_launch`, `model_chain` and `tell`, and
-      through them `admission_reservations` and the modules those import;
-      row F1198's test pins the list. The
-      skip covers foreman's launches only: a coordinator turn still passes
-      admission's outage branch (`foreman_session.admission_refusal` calls
+      that row F1198 adds (Main, 2026-11-21, in a message with no
+      number): today only `foreman_session.py` sets the work claims a run
+      carries (`DCFS_WORK_CLAIMS`, from `tell.py --outage`). The check
+      lives in `foreman.py`, and `foreman.py` and `admission.py` import,
+      directly or through other modules and counting imports inside
+      functions, 23 of the same modules (on 2026-11-21, among them
+      `admission_policy`, `deferred_launch`, `model_chain`,
+      `priority_class` and `tell`), and `model_chain.py` imports
+      `admission.py` itself inside `default_admission_view`, `read_pools`
+      and `pool_names`. A defect in a shared module reaches this path too,
+      a known limit. Row F1198's test computes the shared set from the
+      import statements and pins it, and the row says which of those
+      three functions an emergency launch reaches. The skip covers
+      foreman's launches only: a coordinator turn still passes admission's
+      outage branch (`foreman_session.admission_refusal` calls
       `admission.py check`; row F998). The check is a fix to the frozen
       `foreman.py`, as [freeze
       foreman.py](/docs/rules/process/foreman-py-freeze.md) records.
