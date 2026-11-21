@@ -192,7 +192,13 @@ message number reached Church by a message that carries no number.
       `docs/plan/ranking.tsv` only when main already holds that file,
       which row F1197 adds; until then an outage row is itself the top of
       the order, as 1 says), and names a branch in an open emergency
-      row's status, with git plumbing alone. It shares no module with
+      row's status, with git alone. It commits each change on a branch in
+      its user's lane and merges it into main with `git merge --ff-only`,
+      the form of [the main checkout is never
+      dirty](/docs/rules/process/main-checkout-never-dirty.md), and
+      refuses a dirty main checkout, so main stays clean and foreman's
+      check of main and land do not refuse the emergency work that
+      follows. It shares no module with
       admission, the gate, land, review or `tools/repo_shape.py`. An
       emergency needs the binary built beforehand. Where the built binary
       is kept and how it runs when Bazel is the broken thing are not
