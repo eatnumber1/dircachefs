@@ -145,30 +145,37 @@ def queue_outcome_path(env, member):
 def queue_outcome(env, member, outcome=None):
     """Write a bounded completion receipt, or read one (None if expired).
 
-    The exclusive runner writes receipts; admissions only read them. Retain
-    the most recently written HISTORY_LIMIT identities and their evidence.
+    Admission invalidations and the runner serialize writes/pruning using a
+    separate results lock, never acquiring the dashboard lock inside it.
+    Retain HISTORY_LIMIT recent identities and their evidence.
     """
     path = queue_outcome_path(env, member)
     if outcome is not None:
-        premerge.write_json(path, outcome)
-        directory = os.path.dirname(path)
-        receipts = [os.path.join(directory, name)
-                    for name in os.listdir(directory) if name.endswith(".json")]
-        receipts.sort(key=lambda name: (os.stat(name).st_mtime_ns, name))
-        expired = [name for name in receipts if name != path][
-            :max(0, len(receipts) - merge_queue.HISTORY_LIMIT)]
-        for old in expired:
-            os.unlink(old)
-            try:
-                os.unlink(old[:-5] + ".log")
-            except FileNotFoundError:
-                pass
+        with dashboard_lanes.lock(env, "merge_queue.results.lock"):
+            write_queue_outcome(path, outcome)
         return outcome
     try:
         with open(path, encoding="utf-8") as source:
             return json.load(source)
     except FileNotFoundError:
         return None
+
+
+def write_queue_outcome(path, outcome):
+    """Write and bound receipts while the caller holds the results lock."""
+    premerge.write_json(path, outcome)
+    directory = os.path.dirname(path)
+    receipts = [os.path.join(directory, name)
+                for name in os.listdir(directory) if name.endswith(".json")]
+    receipts.sort(key=lambda name: (os.stat(name).st_mtime_ns, name))
+    expired = [name for name in receipts if name != path][
+        :max(0, len(receipts) - merge_queue.HISTORY_LIMIT)]
+    for old in expired:
+        os.unlink(old)
+        try:
+            os.unlink(old[:-5] + ".log")
+        except FileNotFoundError:
+            pass
 
 
 def queued_tips(env, members, log, refusals=None):

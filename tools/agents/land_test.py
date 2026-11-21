@@ -397,6 +397,20 @@ class QueueStateTest(unittest.TestCase):
 
 
 class QueuePersistenceTest(lane_fixture.LaneFixture):
+    def test_receipt_writes_and_pruning_exclude_other_writers(self):
+        os.makedirs(self.dashboard, exist_ok=True)
+        write_json = land.premerge.write_json
+
+        def observe(path, record):
+            with open(self.env.path("merge_queue.results.lock"), "a",
+                      encoding="utf-8") as handle:
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return write_json(path, record)
+
+        with mock.patch.object(land.premerge, "write_json", observe):
+            land.queue_outcome(self.env, {"tip": "a" * 40}, {"ok": True})
+
     def test_receipt_storage_is_bounded(self):
         for number in range(256):
             land.queue_outcome(self.env, {"tip": "%040x" % number},
