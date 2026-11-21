@@ -8,6 +8,7 @@ import io
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import tempfile
 import tomllib
@@ -703,6 +704,176 @@ class WaitingSetTest(unittest.TestCase):
                                  "reserved: next\n")
                 self.assertEqual(set(self.saved().body["reservations"]),
                                  {"head", "next"})
+
+    def started_head(self, pools_toml):
+        """head reserved one slot of pool one, and its foreman runs.
+
+        The foreman process carries --reservation-id head and no --parent,
+        so it is no screen; next waits behind it on pool one.
+        """
+        (self.root / "pools.toml").write_text(pools_toml, encoding="utf-8")
+        self.proc = self.root / "proc"
+        self.proc.mkdir(exist_ok=True)
+        self.join("head")
+        self.ledger.reserve("head", "owner", "test", {}, NOW, holder={
+            "pid": os.getppid(), "start_time": "100"})
+        self.holder_stat(os.getppid())
+        self.join("next")
+        directory = self.proc / "987653"
+        directory.mkdir()
+        (directory / "cmdline").write_bytes("\0".join((
+            "python3", "foreman.py", "--model", "test/m",
+            "--reservation-id", "head")).encode() + b"\0")
+        self.publish()
+
+    def test_a_started_job_keeps_its_slot_where_its_process_is_not_counted(
+            self):
+        """A reservation's slot is dropped only where its process counts.
+
+        formal/admission_waiting_set.tla:Start/Slot count a started entry
+        once: the concurrency check counts a running process by provider
+        and the screen rule counts only the screens, so a route-only pool,
+        a providerless pool and a non-screen job on an unchained pool keep
+        the reservation's slot, and next waits.
+        """
+        session = ('[[pool]]\nname = "one"\nkind = "session"\n'
+                   'window_seconds = 0\n')
+        cells = {
+            "route-only": (session + 'routes = ["test/"]\nconcurrency = 1\n',
+                           "concurrency", ()),
+            "providerless": (session + "concurrency = 1\n", "concurrency",
+                             ("--pool", "one")),
+            "unchained": (session + 'providers = ["test"]\n', "screen", ()),
+        }
+        for cell, (pools, reason, pool_flags) in cells.items():
+            with self.subTest(cell=cell):
+                self.ledger = admission_reservations.Ledger({
+                    "version": 1, "reservations": {}, "breaches": {}})
+                shutil.rmtree(self.root / "proc", ignore_errors=True)
+                (self.root / "chains.toml").write_text(
+                    '[dcfs-implementer]\nmodels = ["%s"]\n' % (
+                        "other/m" if cell == "unchained" else "test/m"),
+                    encoding="utf-8")
+                self.started_head(pools)
+                if pool_flags:
+                    self.ledger.waiting()["next"]["argv"][1:3] = pool_flags
+                    self.publish()
+                status, out, err = self.command(
+                    "waiting", "--running-from-proc", str(self.proc))
+                self.assertEqual((status, err), (0, ""))
+                self.assertIn("waiting: next (launch): ", out)
+                self.assertIn(reason, out)
+                self.assertNotIn("fits now", out)
+
+    def test_join_set_reuses_the_id_of_a_dead_holder(self):
+        """A rejoin under the id of a dead holder's reservation is admitted.
+
+        formal/admission_waiting_set.tla:Fail/Request: the dead holder is
+        released in the join's own transaction, before its judgement and
+        its join.
+        """
+        self.free_pool()
+        self.join("head")
+        self.ledger.reserve("head", "owner", "test", {}, NOW, holder={
+            "pid": 987654, "start_time": "100"})
+        self.publish()
+        self.assertEqual(self.join_cli("head"), (
+            0, "admitted: test/m\nreservation: head\n", ""))
+        self.assertEqual(self.saved().body["reservations"]["head"]["holder"],
+                         {"pid": os.getppid(), "start_time": "100"})
+
+    def test_join_set_reuses_the_id_of_an_expired_reservation(self):
+        """A completed reservation whose window ended frees its id.
+
+        formal/admission_waiting_set.tla:Read/Request: the join reconciles
+        its ledger before its judgement and its join, as check does.
+        """
+        self.free_pool()
+        self.join("head")
+        self.ledger.reserve("head", "owner", "test", {}, NOW, holder={
+            "pid": os.getppid(), "start_time": "100"})
+        self.ledger.body["reservations"]["head"].update(
+            completed_at=NOW.isoformat(),
+            charges={"one": {"points": 2, "window_end": NOW.isoformat()}})
+        self.publish()
+        self.assertEqual(self.join_cli("head"), (
+            0, "admitted: test/m\nreservation: head\n", ""))
+
+    def assert_join_has_no_answer(self, reason):
+        """A join of `later` exits 3, says `reason` and writes nothing."""
+        self.publish()
+        path = self.root / "ledger.json"
+        before = path.read_bytes()
+        status, out, err = self.cli(self.argv("later", extra=(
+            "--join-set", "--now", NOW.isoformat())))
+        self.assertEqual((status, out), (admission.NOT_CAPACITY, ""))
+        self.assertIn(reason, err)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_join_set_judges_every_pool_behind_a_busy_one(self):
+        """A full pool does not hide a later pool's stale meter.
+
+        formal/admission_waiting_set.tla:Request requires an answer on
+        every pool the entry draws, whichever pool refuses it first.
+        """
+        self.free_pool()
+        with (self.root / "pools.toml").open("a", encoding="utf-8") as f:
+            f.write('[[pool]]\nname = "two"\nkind = "weekly"\n'
+                    'providers = ["test"]\ntarget = 95\n')
+        self.history = [reading("two", 30, 10)]
+        self.save_history()
+        running = self.proc / "987650"
+        running.mkdir()
+        (running / "cmdline").write_bytes(
+            b"python3\0foreman.py\0--model\0test/m\0")
+        self.publish()
+        path = self.root / "ledger.json"
+        before = path.read_bytes()
+        status, out, err = self.cli(self.argv("later", extra=(
+            "--join-set", "--now", NOW.isoformat(),
+            "--running-from-proc", str(self.proc))))
+        self.assertEqual((status, out), (admission.NOT_CAPACITY, ""))
+        self.assertIn("no fresh quota meter for two", err)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_join_set_on_a_stale_weekly_meter_has_no_answer(self):
+        """A weekly pool's stale meter is no answer, not a full pool.
+
+        formal/admission_waiting_set.tla:Request: the join fails and
+        writes nothing, instead of waiting ranked by a refusal that is
+        no answer about capacity.
+        """
+        self.history = [reading("one", 30, 10)]
+        self.save_history()
+        self.assert_join_has_no_answer("no fresh quota meter for one")
+
+    def test_join_set_with_a_resetless_latest_reading_has_no_answer(self):
+        """A latest reading with no reset time is no answer on its pool."""
+        self.history.append({"pool": "one", "when": NOW.isoformat(),
+                             "used_pct": 60})
+        self.save_history()
+        self.assert_join_has_no_answer("no quota window for one")
+
+    def test_join_set_with_an_invalid_concurrency_has_no_answer(self):
+        """A concurrency limit that is not a count is no answer."""
+        for limit in ('"two"', "nan", "-1", "true"):
+            with self.subTest(limit=limit):
+                (self.root / "pools.toml").write_text(
+                    '[[pool]]\nname = "one"\nkind = "session"\n'
+                    'providers = ["test"]\nwindow_seconds = 0\n'
+                    "concurrency = %s\n" % limit, encoding="utf-8")
+                self.assert_join_has_no_answer("concurrency")
+
+    def test_hopeless_ignores_readings_after_now(self):
+        """formal/admission_waiting_set.tla:Hopeless reads this window.
+
+        Under --now a later reading is not yet taken: the job fits the
+        reading at now, so it is not hopeless.
+        """
+        self.history.append(reading("one", -1, 94))
+        self.join("head", bound=2)
+        self.assertFalse(admission._hopeless(
+            self.ledger, "head", self.contexts["head"], NOW))
 
     def test_live_claims_rank_but_expired_claims_do_not(self):
         """formal/admission_waiting_set.tla:PriorityOrder, live claims."""
