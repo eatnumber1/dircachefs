@@ -3013,9 +3013,9 @@ message number reached Church by a message that carries no number.
       bypass.
     - None of this is built yet. Fagan builds the tool and foreman's
       check, test first, in row F1198, and Hopper the land path in row
-      F1199, both right after F1080 lands (russ, 2026-11-20, relayed by
-      Main: "Land the break-glass path right after F1080, as that lets us
-      escape if any of the rest of the work goes awry"). Row F1100's model
+      F1199, each landing as soon as it is ready (russ, 2026-11-21,
+      relayed in Main 842, choosing "Land break-glass as soon as ready":
+      the escape is most useful before risky work lands). Row F1100's model
       checks that an emergency item stays live with admission's decide
       step disabled.
 
