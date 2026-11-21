@@ -60,10 +60,11 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   "I agree, however this means we need to allow a coding agent to make multiple
   commits, with a review for each commit, before eventually asking for a PR into
   main."). [process](/docs/rules/process/reviewed-slices.md)
-- No file may be one that independent changes routinely all edit, so a reviewed
-  branch stays valid while main moves (russ, 2026-11-20, relayed in Main 835:
-  "I'd also like a rule and a mechanical heuristic that prevents us introducing
-  such confict-files."; the text is Main's, which russ approved).
+- No change introduces a file that independent changes routinely all edit (russ,
+  2026-11-20, relayed in Main 835: "I'd also like a rule and a mechanical
+  heuristic that prevents us introducing such confict-files."; the rule is
+  Main's text, to which russ answered "I agree"); the files that are already
+  shared are split by the conflict-files redesign (Main 834).
   [process](/docs/rules/process/no-conflict-files.md)
 - Files that change only by russ's ruling (`tools/gated_files.txt`: the macro
   allowlist, the binary-blob list) do not merge without his words in a

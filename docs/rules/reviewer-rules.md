@@ -14,6 +14,7 @@ the guide. A rule a check enforces is in
 ## Docs are code
 
 - [One quality bar for all code](/docs/rules/process/one-quality-bar.md)
+- [No file every change must edit](/docs/rules/process/no-conflict-files.md)
 
 ## Parallelism and budget
 

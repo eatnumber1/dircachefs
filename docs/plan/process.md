@@ -839,31 +839,60 @@ The dcfs-reviewer round on every step is checked by
 [one review bar](/docs/rules/process/one-review-bar.md) (`review_verdict`,
 row F744).
 
+russ, 2026-11-20, relayed in Main 835: "I'd also like a rule and a
+mechanical heuristic that prevents us introducing such confict-files. Can
+you propose some language for a rule?" Main proposed the text below, from
+the headline to the end of the Why paragraph, and russ answered "I agree";
+Main corrected the Why's figures on 2026-11-20 (row F1193).
+
 **No file every change must edit.** A reviewed branch stays valid while
 main moves, so no file may be one that independent changes routinely all
-edit (russ, 2026-11-20, relayed in Main 835: "I'd also like a rule and a
-mechanical heuristic that prevents us introducing such confict-files. Can
-you propose some language for a rule?"; and, on Main's text below: "I
-agree").
+edit.
 
-- State kept per item is one file per item, as rows are (F853): review
-  findings, allowlists, ledgers, registries and ratchet entries included.
-- A derived file is never committed by a branch: land generates it on the
+- Per-item state lives one file per item, as rows (F853) and review
+  findings already do: allowlists, ledgers, registries and ratchet entries.
+- A derived file is never committed by a branch; land generates it on the
   merged tree.
-- A total is computed, not stored.
-- A document grows per subject.
+- A total is computed, not stored: a count, a list of everything, or an
+  index is derived from the per-item files.
+- A document grows per subject (one file per tool or rule), not as one
+  file every change to the area appends to.
 
 When a change needs a new shared file, its author says why independent
 changes won't routinely edit it, or splits it.
 
-Why (Main, 2026-11-20): a shared file turns unrelated changes into
-conflicting ones; each conflict forces a rebase, which changes the patch
-and resets every review on it. On 2026-11-20, `tools/agents/README.md` had
-been touched by 87 steps in 14 days, and every rule branch regenerated the
-same seven documents.
+Why: a shared file turns unrelated changes into conflicting ones; each
+conflict forces a rebase, which changes the patch and resets every review
+on it. On 2026-11-20, tools/agents/README.md had been touched by commits
+of 87 distinct steps in 14 days (Main's count, 2026-11-20), and every rule
+branch regenerated its topic's guide page and index, the authors' guide
+and one reviewer index per audience.
 
-The mechanical heuristics are Hopper's checks, not yet built (row F1193
-names them); until they land `mechanized:` stays `none`, and the reviewer
+How it applies today (Church's reading, row F1193, not russ's or Main's
+words): russ asked for a rule against introducing such files, so a change
+may neither add one nor turn a file into one. The files already shared are
+split by the conflict-files redesign russ agreed to on 2026-11-20 (relayed
+in Main 834: "I agree to all your recommendations for conflict-files
+redesign."), whose items Main 834 gives Hopper and Church (items 1 and 4
+are quoted in row F1193):
+`tools/agents/README.md` among them, the generated rule documents and the
+append-only allowlists and ratchets. The bullets are that redesign's end
+state, so until its rows land:
+
+- the single-file allowlists, registries and ratchets that live rules have
+  authors edit (the `tools/repo_shape_*.txt` lists among them) stay as
+  they are, until row F1195 (Hopper, Main 834's item 4) moves each to one
+  file per entry;
+- review findings are one file per review, not per finding, as [track
+  review findings](/docs/rules/process/track-review-findings.md) has them
+  (russ, 2026-11-13: "One file per finding will generate a TON of
+  files");
+- a branch commits `//tools:rules_gen`'s output, and `tools/repo_shape.py`
+  (`rule_indexes_stale`) checks it is current, until land generates those
+  documents on the merged tree (row F1194, Hopper, Main 834's item 1).
+
+The mechanical heuristics are Hopper's, row F1196 (Main 835's checks 1 to
+3); until they land `mechanized:` stays `none`, and the reviewer
 checklist asks the question ([reviewer](/docs/rules/checklist-reviewer.md)).
 
 ## Running tests
