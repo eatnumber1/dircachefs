@@ -1,8 +1,8 @@
 command: python3 -I docs/plan/notes/f1169-run-cap/captures/measure-script.txt
 cwd: /home/russ/Sources/dircachefs/lanes/lane-176
-code: 6e65e43bc
+code: 3d734d7bf
 exit: 0
-date: 2026-11-21T04:04:29Z
+date: 2026-11-21T05:00:17Z
 ---
 path: .review/f1169-ledger-snapshot.jsonl
 rows: 5574
