@@ -2907,7 +2907,8 @@ russ's words are quoted where they are his.
    take effect without passing admission, the gate, a review or a land.
    The order lives where Main or russ edit it directly, as Main lands an
    outage row directly (russ, 2026-11-16: "Main (and Main alone) may land
-   a rows-only change directly when it opens an outage."), and admission
+   a rows-only change directly when it opens an outage."; rows F1000 and
+   F1025), and admission
    reads it on its next event. The check is row F1100's liveness
    property: an item ranked first is eventually admitted unless a
    physical limit or money gate holds it (Main 830).
