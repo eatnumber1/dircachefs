@@ -994,13 +994,27 @@ Not modeled, and what each would add:
   held only by entries held hard. Row F1174
   (`docs/plan/followups/F1174.tsv`) removes the cells' ASSUME and closes
   this.
-- **A reset token mid-window.** The model's `Reset` comes at tick
-  `WindowTicks` and starts the next window. A recorded token
-  (`tools/agents/dashboard_lanes.py:meter_reset`, F1057) zeroes the
-  meter with the time and the pace line unmoved; the design re-judges
-  every hopeless entry on it ("Hopeless, made precise"), but no cell
-  takes a zeroed meter at a tick before the window's end. Row F1175
-  (`docs/plan/followups/F1175.tsv`) adds that event and closes this.
+- **Reset tokens (now checked).**
+  `formal/admission_waiting_set.tla:TokenReset` zeroes one pool's meter
+  without moving the tick, window or pace line. It makes an event
+  pending, so `Decide` re-judges the whole set, hopeless entries included.
+  Unlike `Reset`, it retains ended runs' charges until `Read`:
+  `tools/agents/dashboard_lanes.py:meter_reset` only records an event;
+  `tools/agents/admission_reservations.py:Ledger.reconcile` still needs
+  a covering reading or the window's end to release a charge.
+  `HopelessUntilReset` and `WaitingHopelessUntilReset` require neither
+  the window nor the token counter to change: the reading only grows
+  until a reset, the window's or a token's. Tokens have no fairness.
+  `formal/MC_admission_waiting_set_tokens.cfg` allows two tokens total,
+  enough to reset both pools, over two entries in one window; this
+  smaller cell avoids multiplying the full design cell's measured
+  16-minute search. The turns cell allows one token over its two windows.
+  The token cell checks both hopeless-until-reset properties and
+  `EventuallyServed`; `tokenNoRejudge` leaves a newly fitting entry
+  waiting with no event pending and breaks `EventuallyServed` when no
+  later event comes. The guards and measured costs are in
+  `formal/BUILD.bazel` and `formal/tlc_measured.tsv`. This supersedes the
+  earlier "Hopeless, made precise" paragraph's unmodeled-token caveat.
 - **More than two windows.** One reset is enough to show a passed entry
   served at it; `PassedServedAtReset` lets an entry wait on in the last
   window only if it is hopeless there.
