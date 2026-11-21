@@ -60,7 +60,8 @@ ASSUME /\ IsFiniteSet(Entries) /\ IsFiniteSet(Pools)
                           "launcherClass", "noInherit", "claimExempt",
                           "queuedReRank", "deadlocked",
                           "deadlockedNoBypass", "exemptByArrival",
-                          "oneExemptPerPool", "tokenNoRejudge"}
+                          "oneExemptPerPool", "tokenNoRejudge",
+                          "meterDrop"}
 (* One order of work items (russ, 2026-11-20, "I agree" to work priority  *)
 (* alone, relayed in Main 871): russ's ranking, BaseRank (lower first,    *)
 (* ties by arrival; an unranked item is given the last rank). An outage   *)
@@ -466,6 +467,15 @@ TokenReset(p) ==
     /\ pending' = IF SetVariant = "tokenNoRejudge" THEN pending ELSE TRUE
     /\ UNCHANGED <<status, arr, todo, blk, pblk, tick, window,
                    sent, ws, top, eff, rev>>
+(* meterDrop's bug: a pool's reading falls within its window, with no    *)
+(* reset and no token (F948). It is neither of the steps that may end     *)
+(* hopelessness, so HopelessUntilReset must catch it.                     *)
+MeterDrop(p) ==
+    /\ SetVariant = "meterDrop" /\ ~Walking /\ meter[p] > 0
+    /\ meter' = [meter EXCEPT ![p] = 0]
+    /\ pending' = TRUE
+    /\ UNCHANGED <<status, arr, todo, blk, pblk, tick, window,
+                   sent, ws, top, eff, rev>>
 (* Cancelling a waiting job passes no admission: an event.                *)
 Cancel(e) ==
     /\ ~Walking /\ status[e] = "waiting"
@@ -532,6 +542,7 @@ NonTokenNext ==
                               \/ End(e) \/ Cancel(e) \/ Repeat(e)
                               \/ Bypass(e)
                               \/ \E s \in SendersOf[e] : Message(e, s)
+        \/ \E p \in Pools : MeterDrop(p)
 Next == \/ NonTokenNext /\ UNCHANGED tokens
         \/ \E p \in Pools : TokenReset(p)
 (* No fairness for requests, messages, failed starts, cancels, changes of *)

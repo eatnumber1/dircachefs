@@ -1,0 +1,427 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=all --ui_event_filters=+info --nocache_test_results --keep_going //formal:known_bug_admission_waiting_set_meter_drop_test //formal:known_bug_admission_waiting_set_meter_drop_waiting_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-174
+code: 0729cc71b, tree dd9e14b48ce7 (formal/ clean: yes)
+exit: 0
+date: 2026-11-21T13:44:10Z
+---
+INFO: Invocation ID: 305973a1-6fbd-4fe4-bc8b-ff0823b308b6
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 2 targets (0 packages loaded, 0 targets configured).
+[3 / 5] Testing //formal:known_bug_admission_waiting_set_meter_drop_waiting_test; 1s linux-sandbox ... (2 actions running)
+INFO: From Testing //formal:known_bug_admission_waiting_set_meter_drop_test:
+==================== Test output for //formal:known_bug_admission_waiting_set_meter_drop_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 113 and seed 5308388659982988903 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/2328/execroot/_main/_tmp/70e58b3a48d36e102fceae2777be0548/tlc/MC_admission_waiting_set_tokens.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/2328/execroot/_main/_tmp/70e58b3a48d36e102fceae2777be0548/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/2328/execroot/_main/_tmp/70e58b3a48d36e102fceae2777be0548/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/2328/execroot/_main/_tmp/70e58b3a48d36e102fceae2777be0548/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/2328/execroot/_main/_tmp/70e58b3a48d36e102fceae2777be0548/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/2328/execroot/_main/_tmp/70e58b3a48d36e102fceae2777be0548/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/2328/execroot/_main/_tmp/70e58b3a48d36e102fceae2777be0548/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/2328/execroot/_main/_tmp/70e58b3a48d36e102fceae2777be0548/tmp/Integers.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_combined
+Semantic processing of module admission_waiting_set
+Semantic processing of module MC_admission_waiting_set_tokens
+Starting... (2026-11-21 13:44:09)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-21 13:44:09.
+Error: Action property HopelessUntilReset is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ rev = {}
+/\ tick = 0
+/\ arr = [small |-> 0, large |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [small |-> "absent", large |-> "absent"]
+/\ sent = [small |-> {}, large |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+State 2: <Next line 546, col 12 to line 546, col 43 of module admission_waiting_set>
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [small |-> 0, large |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [small |-> "absent", large |-> "absent"]
+/\ sent = [small |-> {}, large |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+State 3: <Next line 546, col 12 to line 546, col 43 of module admission_waiting_set>
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [small |-> 1, large |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<"small">>
+/\ status = [small |-> "waiting", large |-> "absent"]
+/\ sent = [small |-> {}, large |-> {}]
+/\ ws = {"small"}
+/\ top = {}
+/\ tokens = 0
+
+State 4: <Next line 546, col 12 to line 546, col 43 of module admission_waiting_set>
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [small |-> 1, large |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [small |-> "reserved", large |-> "absent"]
+/\ sent = [small |-> {}, large |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+State 5: <Next line 546, col 12 to line 546, col 43 of module admission_waiting_set>
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [small |-> 1, large |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [small |-> "running", large |-> "absent"]
+/\ sent = [small |-> {}, large |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+State 6: <Next line 546, col 12 to line 546, col 43 of module admission_waiting_set>
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [small |-> 1, large |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [small |-> "ended", large |-> "absent"]
+/\ sent = [small |-> {}, large |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+State 7: <Next line 546, col 12 to line 546, col 43 of module admission_waiting_set>
+/\ meter = [pA |-> 1, pB |-> 1]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [small |-> 1, large |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [small |-> "done", large |-> "absent"]
+/\ sent = [small |-> {}, large |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+State 8: <Next line 546, col 12 to line 546, col 43 of module admission_waiting_set>
+/\ meter = [pA |-> 0, pB |-> 1]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [small |-> 1, large |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [small |-> "done", large |-> "absent"]
+/\ sent = [small |-> {}, large |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+State 9: <Next line 546, col 12 to line 546, col 43 of module admission_waiting_set>
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [small |-> 1, large |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [small |-> "done", large |-> "absent"]
+/\ sent = [small |-> {}, large |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+252 states generated, 161 distinct states found, 52 states left on queue.
+The depth of the complete state graph search is 9.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 4 and the 95th percentile is 4).
+Finished in 01s at (2026-11-21 13:44:10)
+tlc_test: TLC exited with status 13
+tlc_test: PASS: found the expected violation: Action property HopelessUntilReset is violated
+================================================================================
+INFO: From Testing //formal:known_bug_admission_waiting_set_meter_drop_waiting_test:
+==================== Test output for //formal:known_bug_admission_waiting_set_meter_drop_waiting_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 12 and seed 2530737477091996131 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/2329/execroot/_main/_tmp/2541c6be70c9b8b87876da7c93073fb5/tlc/MC_admission_waiting_set_tokens.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/2329/execroot/_main/_tmp/2541c6be70c9b8b87876da7c93073fb5/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/2329/execroot/_main/_tmp/2541c6be70c9b8b87876da7c93073fb5/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/2329/execroot/_main/_tmp/2541c6be70c9b8b87876da7c93073fb5/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/2329/execroot/_main/_tmp/2541c6be70c9b8b87876da7c93073fb5/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/2329/execroot/_main/_tmp/2541c6be70c9b8b87876da7c93073fb5/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/2329/execroot/_main/_tmp/2541c6be70c9b8b87876da7c93073fb5/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/2329/execroot/_main/_tmp/2541c6be70c9b8b87876da7c93073fb5/tmp/Integers.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_combined
+Semantic processing of module admission_waiting_set
+Semantic processing of module MC_admission_waiting_set_tokens
+Starting... (2026-11-21 13:44:09)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-21 13:44:09.
+Error: Action property WaitingHopelessUntilReset is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ rev = {}
+/\ tick = 0
+/\ arr = [small |-> 0, large |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [small |-> "absent", large |-> "absent"]
+/\ sent = [small |-> {}, large |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+State 2: <Next line 546, col 12 to line 546, col 43 of module admission_waiting_set>
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [small |-> 0, large |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [small |-> "absent", large |-> "absent"]
+/\ sent = [small |-> {}, large |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+State 3: <Next line 546, col 12 to line 546, col 43 of module admission_waiting_set>
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [small |-> 1, large |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<"small">>
+/\ status = [small |-> "waiting", large |-> "absent"]
+/\ sent = [small |-> {}, large |-> {}]
+/\ ws = {"small"}
+/\ top = {}
+/\ tokens = 0
+
+State 4: <Next line 546, col 12 to line 546, col 43 of module admission_waiting_set>
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [small |-> 1, large |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [small |-> "reserved", large |-> "absent"]
+/\ sent = [small |-> {}, large |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+State 5: <Next line 546, col 12 to line 546, col 43 of module admission_waiting_set>
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [small |-> 1, large |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [small |-> "running", large |-> "absent"]
+/\ sent = [small |-> {}, large |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+State 6: <Next line 546, col 12 to line 546, col 43 of module admission_waiting_set>
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [small |-> 1, large |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [small |-> "ended", large |-> "absent"]
+/\ sent = [small |-> {}, large |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+State 7: <Next line 546, col 12 to line 546, col 43 of module admission_waiting_set>
+/\ meter = [pA |-> 1, pB |-> 1]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [small |-> 1, large |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [small |-> "done", large |-> "absent"]
+/\ sent = [small |-> {}, large |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+State 8: <Next line 546, col 12 to line 546, col 43 of module admission_waiting_set>
+/\ meter = [pA |-> 1, pB |-> 1]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [small |-> 0, large |-> 1]
+/\ blk = {}
+/\ window = 1
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<"large">>
+/\ status = [small |-> "done", large |-> "waiting"]
+/\ sent = [small |-> {}, large |-> {}]
+/\ ws = {"large"}
+/\ top = {}
+/\ tokens = 0
+
+State 9: <Next line 546, col 12 to line 546, col 43 of module admission_waiting_set>
+/\ meter = [pA |-> 1, pB |-> 1]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [small |-> 0, large |-> 1]
+/\ blk = {}
+/\ window = 1
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [small |-> "done", large |-> "waiting"]
+/\ sent = [small |-> {}, large |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+State 10: <Next line 546, col 12 to line 546, col 43 of module admission_waiting_set>
+/\ meter = [pA |-> 0, pB |-> 1]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [small |-> 0, large |-> 1]
+/\ blk = {}
+/\ window = 1
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [small |-> "done", large |-> "waiting"]
+/\ sent = [small |-> {}, large |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+State 11: <Next line 546, col 12 to line 546, col 43 of module admission_waiting_set>
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [small |-> 0, large |-> 1]
+/\ blk = {}
+/\ window = 1
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [small |-> "done", large |-> "waiting"]
+/\ sent = [small |-> {}, large |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+492 states generated, 265 distinct states found, 48 states left on queue.
+The depth of the complete state graph search is 11.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 4 and the 95th percentile is 3).
+Finished in 01s at (2026-11-21 13:44:10)
+tlc_test: TLC exited with status 13
+tlc_test: PASS: found the expected violation: Action property WaitingHopelessUntilReset is violated
+================================================================================
+INFO: Found 2 test targets...
+INFO: Elapsed time: 2.981s, Critical Path: 2.32s
+INFO: 5 processes: 3 internal, 4 linux-sandbox.
+INFO: Build completed successfully, 5 total actions
+//formal:known_bug_admission_waiting_set_meter_drop_test                 PASSED in 2.3s
+//formal:known_bug_admission_waiting_set_meter_drop_waiting_test         PASSED in 2.3s
+
+Executed 2 out of 2 tests: 2 tests pass.

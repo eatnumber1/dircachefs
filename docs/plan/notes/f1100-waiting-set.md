@@ -735,6 +735,8 @@ and finds its counterexample:
 | `queuedReRank` | a change of the order is a job of the set, applied only when it starts | `TopServed` | russ puts y's item first; the change is a job, rr, that waits behind x for pA's one slot and is cancelled; x, recurring at rank 1, asks again each time it ends and takes the slot before y for ever |
 | `deadlockedNoBypass` | admission is stuck, and the emergency work goes through it too | `EmergencyServed` | admission decides nothing; e1, which an open emergency row covers, asks with pA free and waits for ever |
 | `tokenNoRejudge` | a recorded reset token frees the pools but wakes no walk | `EventuallyServed` | small's spend leaves both pools at 1; large (cost 2) asks and waits, hopeless; tokens reset pA and pB to 0, and nothing judges large again |
+| `meterDrop` | a pool's reading falls within its window, with no reset and no token; tokens cell, no tokens | `HopelessUntilReset` | small's spend leaves both pools at 1, so large (cost 2) is hopeless; pA's reading falls to 0, then pB's, and large fits in the same window |
+| `meterDrop` (`meter_drop_waiting.cfg`) | the same, for an entry that waits | `WaitingHopelessUntilReset` | the same, with large waiting through both drops |
 
 These are the model's red: each failing run shows the property catching
 the mistake it names.
@@ -1017,6 +1019,25 @@ State 5: <Next line 535, col 12 to line 535, col 43 of module admission_waiting_
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_keep_class_test.log
 tlc_test: PASS: found the expected violation: Invariant InheritsBetterClass is violated
+```
+
+`meterDrop` is the control of F948's narrowing of the two hopeless
+properties (russ, 2026-11-21, relayed by Main): an entry may leave
+hopeless only by a reset or a change of its claim, and a step that is
+neither, here a reading that falls, is still caught. Both targets'
+runs are in one capture:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_meter_drop_test.log
+State 9: <Next line 546, col 12 to line 546, col 43 of module admission_waiting_set>
+/\ meter = [pA |-> 0, pB |-> 0]
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_meter_drop_test.log
+tlc_test: PASS: found the expected violation: Action property HopelessUntilReset is violated
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_meter_drop_test.log
+tlc_test: PASS: found the expected violation: Action property WaitingHopelessUntilReset is violated
 ```
 
 `hopelessHeld`: l2 waits behind t1's reserved slot, and t1's failed
