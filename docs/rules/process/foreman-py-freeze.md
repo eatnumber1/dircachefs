@@ -31,6 +31,10 @@ for F414 on 2026-11-05 (cloudflare-workers-ai off `FORBIDDEN_PROVIDERS`, its
 quota guard on `cloudflare_meter.py`). russ counted the emergency check of
 [scheduling principles](/docs/rules/process/scheduling-principles.md),
 principle 11, as a fix (2026-11-20, relayed by Main in a message with no
-number: "Yes, count it as a fix"): `foreman.py` gains that check; that
-the C++ foreman ports it with the rest is the reading, not russ's words.
+number: "Yes, count it as a fix"): `foreman.py` gains that check. That
+the fix also covers the parts row F1198 builds with the check, the flag
+naming the emergency row (Main, 2026-11-21) and the static list of
+routes (Main, 2026-11-20), is Main's reading, given in messages with no
+number, and that the C++ foreman ports it with the rest is the reading
+too, not russ's words.
 None of these sets a precedent.

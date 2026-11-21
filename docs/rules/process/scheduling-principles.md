@@ -93,9 +93,9 @@ message number reached Church by a message that carries no number.
    gates and OpenRouter's price cap, the paid-API refusal, the quota
    meters, the opencode-go job cap and reserve, and the Workers AI neuron
    guard (`cloudflare_refusal`). A coordinator turn does not skip
-   admission:
-   `foreman_session.py` admits it through `admission.py check`, where the
-   outage branch of `admission.admit` applies (row F998).
+   admission: `foreman_session.py` admits it through
+   `admission.py check`, where the outage branch of `admission.admit`
+   applies (row F998).
 9. **The scheduler's controls are never scheduled** (russ, 2026-11-20,
    relayed in Main 830: "Make sure that there's no deadlock (such as being
    unable to submit a work priority change because of work priority being
@@ -169,26 +169,31 @@ message number reached Church by a message that carries no number.
     in Main 832: "Oh we also need a way to get emergency work (e.g. an
     outage) onto the list while bypassing the normal gates (such as if the
     pacing tooling deadlocks)"). Main's reading (Main 832), not russ's
-    words, unless quoted: the path depends on none of the code it bypasses
-    (the second bullet names the one module it shares), and:
+    words, unless quoted: the path depends on none of the code it
+    bypasses but for the modules the second bullet lists, a known limit,
+    and:
     - An emergency row is an outage row whose trigger starts
       `OUTAGE EMERGENCY` (Main, 2026-11-21, in a message with no number,
       superseding Main's earlier ruling that it needs no marker of its
       own). `admission.row_is_open_outage` reads it as an outage row (row
-      F998), so F998's exemptions hold for it, and Main lands it directly
-      (rows F1000 and F1025). Only that prefix takes foreman's break-glass
-      check and land's exception below; an ordinary outage row keeps
-      F998's behaviour and never takes this path. A C++ binary (russ,
-      2026-11-21, relayed by Main in a message with no number, choosing
-      "C++ tool") adds the row, with that prefix, and ranks it first (it
-      prepends the row's id to `docs/plan/ranking.tsv` only when main
-      already holds that file, which row F1197 adds; until then an outage
-      row is itself the top of the order, as 1 says), and names a branch
-      in an open emergency row's status, with git plumbing alone. It
-      shares no module with admission, the gate, land, review or
-      `tools/repo_shape.py`. An emergency needs the binary built
-      beforehand; row F1198 says how it runs when Bazel is the broken
-      thing. An emergency row covers a job whose live work claim names it
+      F998), so F998's exemptions hold for it. Main alone lands it
+      directly: a rows-only commit under russ's words in rows F1000 and
+      F1025, and, once `docs/plan/ranking.tsv` is on main, the binary's
+      commit of the row and its ranking, which is Main's reading of russ's
+      Main 832 request, not his F1000 words. Only that prefix takes
+      foreman's break-glass check and land's exception below; an ordinary
+      outage row keeps F998's behaviour and never takes this path. A C++
+      binary (russ, 2026-11-21, relayed by Main in a message with no
+      number, choosing "C++ tool") adds the row, with that prefix, and
+      ranks it first (it prepends the row's id to `docs/plan/ranking.tsv`
+      only when main already holds that file, which row F1197 adds; until
+      then an outage row is itself the top of the order, as 1 says), and
+      names a branch in an open emergency row's status, with git plumbing
+      alone. It shares no module with admission, the gate, land, review
+      or `tools/repo_shape.py`. An emergency needs the binary built
+      beforehand; row F1198 is to say where the built binary is kept and
+      how it runs when Bazel is the broken thing, and must before it
+      closes. An emergency row covers a job whose live work claim names it
       (`admission.outage_row` reads such claims) and a change whose branch
       the row's status names (`open: branch NAME`, NAME being the token
       after "branch " up to the first space); it covers no other job or
@@ -196,13 +201,16 @@ message number reached Church by a message that carries no number.
     - Foreman checks for an open emergency row covering the item before
       its call into admission (`admission_refusal`) and, if there is one,
       skips that call; every refusal of its own (8) still runs, and the
-      launch is recorded in the ledger. A direct `foreman.py` call names
-      the row with a flag, which row F1198 adds: today only
-      `foreman_session.py` sets the work claims a run carries
-      (`DCFS_WORK_CLAIMS`, from `tell.py --outage`). `foreman.py` imports
-      `admission_policy`, which `admission.py` also imports, and calls it
-      before the check, so a defect there reaches this path too: the
-      path's one known limit, since the check lives in `foreman.py`. The
+      launch is recorded in the ledger. The check reads the row from the
+      run's work claims or, for a direct `foreman.py` call, from a flag
+      that row F1198 adds: today only `foreman_session.py` sets the work
+      claims a run carries (`DCFS_WORK_CLAIMS`, from `tell.py --outage`).
+      The check lives in `foreman.py`, which loads modules `admission.py`
+      also loads, so a defect in one of them reaches this path too, a
+      known limit. As of 2026-11-21 both import `admission_policy`,
+      `api_credit`, `deferred_launch`, `model_chain` and `tell`, and
+      through them `admission_reservations` and the modules those import;
+      row F1198's test pins the list. The
       skip covers foreman's launches only: a coordinator turn still passes
       admission's outage branch (`foreman_session.admission_refusal` calls
       `admission.py check`; row F998). The check is a fix to the frozen
@@ -246,8 +254,8 @@ F1100: the pace line is to exempt an item on a change's path to landing,
 beyond the deciding review of class 1 or of no class it exempts today.
 The work of an open outage row is already outside the pace line and may
 pass the planning target up to `OUTAGE_CEILING` (row F998;
-`admission.admit`); that exemption is not part of the stopgap, and an
-emergency row's path (11) does not end with the pace line.
+`admission.admit`); that exemption is not part of the stopgap, and
+neither is an emergency row's path (11).
 
 Why (Main, 2026-11-20): one order for every resource replaces decisions
 made case by case: the split between deciding and second reviews in
