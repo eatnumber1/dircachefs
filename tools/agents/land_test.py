@@ -1041,13 +1041,14 @@ class LandTest(LandFixture):
         with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as source:
             self.assertEqual(json.load(source)["waiting"], [])
 
-    def enqueue_other(self, number="4", branch="step-2", name="other-member"):
+    def enqueue_other(self, number="4", branch="step-2", name="other-member",
+                      text="x\n"):
         """A second author: real admission gates, with recorded review."""
         repo = os.path.join(self.env.lanes_root, "lane-" + number)
         git(self.home, "clone", "--quiet", self.main, repo)
         write(os.path.join(repo, ".git/info/exclude"), "/.review/\n")
         git(repo, "checkout", "--quiet", "-b", branch)
-        commit(repo, "1.5: independent queued change", name=name)
+        commit(repo, "1.5: independent queued change", name=name, text=text)
         for role in ("dcfs-reviewer", STYLE):
             out, err = io.StringIO(), io.StringIO()
             code = review_verdict.main(
@@ -1236,6 +1237,20 @@ class LandTest(LandFixture):
         self.assertEqual(len(submissions), 2)
         with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as source:
             self.assertEqual(json.load(source)["waiting"], [])
+
+    def test_conflicting_member_returns_to_author_and_tail_still_lands(self):
+        _, good = self.enqueue_other(name="shared")
+        _, bad = self.enqueue_other("5", "step-3", "shared", "conflict\n")
+        code, out, err = self.land(real_merge=True)
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertTrue(land.queue_outcome(self.env, good)["ok"])
+        refusal = land.queue_outcome(self.env, bad)
+        self.assertFalse(refusal["ok"])
+        self.assertIn("step-3", refusal["why"])
+        self.assertIn("batch rebase conflicted", refusal["why"])
+        git(self.main, "cat-file", "-e", "HEAD:tools/agents/bazel_gate.py")
+        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as src:
+            self.assertEqual(json.load(src)["waiting"], [])
 
     def test_failing_batch_bisects_and_returns_only_bad_member_with_target(
             self):

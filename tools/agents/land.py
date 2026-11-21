@@ -277,8 +277,8 @@ def queue_workspace(env, owner, run, log):
                              "--onto", parent, old_base)
             if result.returncode != 0:
                 run_git(workspace, log, "a", "rebase", "--abort")
-                raise StepFailed(3, PRESUBMIT, "batch rebase conflicted: "
-                                 + member["branch"], log)
+                raise MemberRefused(member, "batch rebase conflicted: "
+                                    + member["branch"], log)
             tip, tree = git_out(3, PRESUBMIT, workspace, log, "rev-parse",
                                 "HEAD", "HEAD^{tree}").split()
             old_tree = git_out(3, PRESUBMIT, workspace, log, "rev-parse",
@@ -292,17 +292,20 @@ def queue_workspace(env, owner, run, log):
                             review_verdict.premerge.utc_now())
                     for entry in entries:
                         review_verdict.write_entry(env.dashboard_dir, entry)
-                except (review_verdict.RecordError, OSError) as error:
-                    raise StepFailed(2, REVIEW, str(error), log)
-            with lane_objects(source):
-                check_earlier_trailers(2, REVIEW, workspace, log,
-                                       env.dashboard_dir, main=parent)
+                except review_verdict.RecordError as error:
+                    raise MemberRefused(member, str(error), log) from error
+            try:
+                with lane_objects(source):
+                    check_earlier_trailers(2, REVIEW, workspace, log,
+                                           env.dashboard_dir, main=parent)
+            except StepFailed as error:
+                raise MemberRefused(member, error.why, log) from error
             problem = followups_ids_problem(
                 1, ANCESTOR, workspace, log, env)
             if problem is None:
                 problem = findings_problem(1, ANCESTOR, workspace, log)
             if problem is not None:
-                raise StepFailed(1, ANCESTOR, problem, log)
+                raise MemberRefused(member, problem, log)
             integrated.append(dict(member, integrated=tip, parent=parent))
             parent = tip
         git_out(3, PRESUBMIT, workspace, log, "branch", "--force", branch,
@@ -450,68 +453,77 @@ def drain_queue(env, owner, stdout, flock):
                 run = state.start_test(base)  # StartTest: exactly this prefix.
             if run is None:
                 return
-            with queue_workspace(env, owner, run, log) as (workspace, branch,
-                                                           manifest):
-                failed = None
-                try:
-                    step(3, PRESUBMIT, run_presubmit, stdout, workspace, log)
-                except StepFailed as error:
-                    targets = queue_failure_targets(workspace, error)
-                    if not targets:
-                        raise  # Infrastructure is no answer, never blame.
-                    failed = error
-                with land_lock(env, stdout, flock):
-                    current_base = queue_base(owner, log)
-                    refusals = {}
-                    tips = queued_tips(env, run["members"], owner, log,
-                                       refusals)
-                    with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
-                        changed = [m for m in run["members"]
-                                   if tips[m["lane"]] != m["tip"]]
-                        invalidated = state.invalidate(current_base, tips)
-                        invalid = invalidated or state.current != run
-                        for member in changed:
-                            queue_outcome(env, member, {
-                                "ok": False, "why": refusals.get(
-                                    member["lane"],
-                                    "queued member changed; review again")})
-                    if invalid:
-                        moved = MainMoved(4, CHECK, MAIN_MOVED, log)
-                        if not same_land_as_main(owner, moved):
-                            raise moved
-                        continue  # Invalidate: do not apply a stale pass.
-                    if failed is not None:
-                        with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
-                            action = state.apply(run, base, False, targets[0])
-                            if action == "ejected":
-                                return_failed_member(
-                                    env, run["members"][0], targets[0], log,
-                                    stdout)
-                            else:
-                                stdout.write("land: split failing batch; "
-                                             "test its head half next\n")
-                        continue  # Reject, followed by a new StartTest.
-                    for number, name, check in ((4, CHECK, True),
-                                                (5, MERGE, False)):
-                        target_log = os.path.join(owner, STEP_LOG % name)
-                        refresh_gate(number, name, workspace, target_log, "w")
-                        if not check:
-                            tested = git_out(5, MERGE, workspace, target_log,
-                                             "rev-parse", "HEAD").strip()
-                            review_verdict.premerge.write_json(
-                                journal, {"tip": tested, "run": run})
-                        step(number, name, run_merge_lane, stdout, workspace,
-                             target_log, run["members"][0]["lane"], branch,
-                             check, manifest)
-                    merged = log_text(target_log)
-                    with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
-                        acknowledge_landed(state, run)  # Apply/Land, no rebase.
-                        for member in run["members"]:
-                            # The summary is part of each member's receipt, so
-                            # a caller another runner drained still reports it.
-                            queue_outcome(env, member, {"ok": True,
-                                                        "merged": merged})
-                    os.unlink(journal)
+            try:
+                with queue_workspace(env, owner, run, log) as prepared:
+                    workspace, branch, manifest = prepared
+                    process_queue_batch(env, owner, stdout, flock, journal,
+                                        log, base, run, workspace, branch,
+                                        manifest)
+            except MemberRefused as error:
+                # Construction has identified one source, not a failed tree.
+                # Invalidate only that identity; GoodLands retains its tail.
+                with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+                    state.invalidate(base, {error.member["lane"]: None})
+                return_failed_member(env, error.member, error.why, log, stdout)
+
+
+def process_queue_batch(env, owner, stdout, flock, journal, log, base, run,
+                        workspace, branch, manifest):
+    """Finish/Apply one constructed tree, without rebuilding its tested tip."""
+    failed = None
+    try:
+        step(3, PRESUBMIT, run_presubmit, stdout, workspace, log)
+    except StepFailed as error:
+        targets = queue_failure_targets(workspace, error)
+        if not targets:
+            raise  # Infrastructure is no answer, never blame.
+        failed = error
+    with land_lock(env, stdout, flock):
+        current_base = queue_base(owner, log)
+        refusals = {}
+        tips = queued_tips(env, run["members"], owner, log, refusals)
+        with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+            changed = [m for m in run["members"]
+                       if tips[m["lane"]] != m["tip"]]
+            invalidated = state.invalidate(current_base, tips)
+            invalid = invalidated or state.current != run
+            for member in changed:
+                queue_outcome(env, member, {
+                    "ok": False, "why": refusals.get(
+                        member["lane"],
+                        "queued member changed; review again")})
+        if invalid:
+            moved = MainMoved(4, CHECK, MAIN_MOVED, log)
+            if not same_land_as_main(owner, moved):
+                raise moved
+            return  # Invalidate: do not apply a stale pass.
+        if failed is not None:
+            with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+                action = state.apply(run, base, False, targets[0])
+            if action == "ejected":
+                return_failed_member(env, run["members"][0], targets[0],
+                                     log, stdout)
+            else:
+                stdout.write("land: split failing batch; "
+                             "test its head half next\n")
+            return  # Reject, followed by a new StartTest.
+        for number, name, check in ((4, CHECK, True), (5, MERGE, False)):
+            target_log = os.path.join(owner, STEP_LOG % name)
+            refresh_gate(number, name, workspace, target_log, "w")
+            if not check:
+                tested = git_out(5, MERGE, workspace, target_log,
+                                 "rev-parse", "HEAD").strip()
+                review_verdict.premerge.write_json(
+                    journal, {"tip": tested, "run": run})
+            step(number, name, run_merge_lane, stdout, workspace,
+                 target_log, run["members"][0]["lane"], branch,
+                 check, manifest)
+        merged = log_text(target_log)
+        with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+            acknowledge_landed(state, run)  # Apply/Land, no rebase.
+            for member in run["members"]:
+                queue_outcome(env, member, {"ok": True, "merged": merged})
+        os.unlink(journal)
 
 
 class StepFailed(Exception):
@@ -529,6 +541,14 @@ class StepFailed(Exception):
 
 class MainMoved(StepFailed):
     """Pre-admission staleness, or a moved gate requiring source hand-over."""
+
+
+class MemberRefused(StepFailed):
+    """A construction refusal attributable to one immutable reviewed member."""
+
+    def __init__(self, member, why, log):
+        super().__init__(3, PRESUBMIT, why, log)
+        self.member = member
 
 
 def gate_dir(lane_dir):
