@@ -360,12 +360,11 @@ def pool_target(pool, resets, now):
 def window_length(pool):
     """A pool's window, its window_seconds or its kind's length, or None
     where neither says (a monthly pool's month varies) or the length is
-    no number of seconds a timedelta holds."""
+    more seconds than a timedelta holds. read_pools has refused a length
+    that is not a number of seconds at least 0."""
     seconds = pool.get("window_seconds")
     if seconds is None:
         return KIND_WINDOWS.get(pool.get("kind"))
-    if not admission_reservations.points(seconds):
-        return None
     try:
         return datetime.timedelta(seconds=seconds)
     except OverflowError:

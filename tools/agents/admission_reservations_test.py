@@ -937,9 +937,11 @@ class ReservationTest(unittest.TestCase):
         self.assertIn("cannot read the pools file", why)
 
     def test_unrepresentable_window_lengths_are_no_answer_not_a_crash(self):
-        # The window of a reset meter is read before the ledger is: a
-        # length timedelta cannot hold, or not a number of points, must
-        # refuse as no answer there too (Hamming, F966 S1).
+        # A length that is not a number of seconds at least 0 (inf, nan,
+        # -1) is refused by read_pools as an unreadable pools file; 1e300,
+        # a number timedelta cannot hold, passes it and reaches the reset
+        # meter's window_length, read before the ledger, which must refuse
+        # as no answer too (Hamming, F966 S1).
         for seconds in ("1e300", "inf", "nan", "-1"):
             with self.subTest(seconds=seconds):
                 with open(self.pools, "w", encoding="utf-8") as stream:
