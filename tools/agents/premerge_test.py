@@ -371,6 +371,17 @@ class RunTest(RepoCase):
         self.assertEqual(record["status"], 3)
         self.assertIsNone(self.record())
 
+    def test_a_target_that_fails_to_build_is_named_without_a_summary(self):
+        failed = {"id": {"targetCompleted": {"label": "//pkg:lib"}},
+                  "completed": {}}
+        ok = {"id": {"targetCompleted": {"label": "//pkg:fine"}},
+              "completed": {"success": True}}
+        write(self.bep, bep_text(skipped("//pkg:skip"), ok, failed))
+        self.start().finish(1, self.bep)
+        with open(self.repo / ".review/premerge_failure.json",
+                  encoding="utf-8") as source:
+            self.assertEqual(json.load(source)["targets"], ["//pkg:lib"])
+
     def test_infrastructure_or_malformed_events_do_not_blame_a_test(self):
         for text in (bep_text(summary("//pkg:test", "REMOTE_FAILURE")),
                      "not json", bep_text(summary("//pkg:test", "PASSED"))):

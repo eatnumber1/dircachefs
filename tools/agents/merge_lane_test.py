@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Tests for merge_lane, run against fake repositories (lane_fixture)."""
 
+import contextlib
 import io
 import json
 import os
@@ -1965,7 +1966,8 @@ class BatchGateTest(lane_fixture.LaneFixture):
             self.merge()
         self.assertEqual(git(self.main, "rev-parse", "HEAD"), self.base)
 
-    def test_member_snapshot_requires_commit_ids_not_mutable_symbolic_refs(self):
+    def test_member_snapshot_requires_commit_ids_not_mutable_symbolic_refs(
+            self):
         for value in ("HEAD", None, ""):
             with self.subTest(value=value):
                 self.batch["members"][-1]["integrated"] = value
@@ -1973,6 +1975,54 @@ class BatchGateTest(lane_fixture.LaneFixture):
                                              "invalid batch member chain"):
                     self.merge()
                 self.assertEqual(git(self.main, "rev-parse", "HEAD"), self.base)
+
+
+class BatchTablesTest(unittest.TestCase):
+
+    def test_a_batch_member_reads_the_review_bar_from_main_not_its_parent(
+            self):
+        env = mock.Mock(dashboard_dir="dash")
+        with mock.patch.object(review_verdict, "judge",
+                               return_value=(None, [])) as judge:
+            merge_lane.check_review(env, "repo", "step-2", "parent", "tip",
+                                    "old")
+        judge.assert_called_once_with("repo", "dash", "tip", "parent",
+                                      tables="old")
+
+    def test_every_batch_member_lane_is_exposed_while_ranges_are_judged(
+            self):
+        batch = {"base": "b" * 40, "members": [
+            {"lane": n, "branch": "s", "tip": c * 40, "parent": p * 40,
+             "integrated": c * 40}
+            for n, c, p in (("1", "c", "b"), ("2", "d", "c"))]}
+        env = mock.Mock(lanes_root="/lanes", main_repo="/main")
+        opened = []
+
+        @contextlib.contextmanager
+        def objects(lane_dir):
+            opened.append(lane_dir)
+            yield
+
+        with mock.patch.object(merge_lane, "objects_of", objects), \
+                mock.patch.object(merge_lane, "lane_tip",
+                                  side_effect=lambda m, s, b, f: (
+                                      "c" * 40 if s.endswith("1")
+                                      else "d" * 40)), \
+                mock.patch.object(merge_lane, "git", return_value=""), \
+                mock.patch.object(merge_lane, "is_ancestor",
+                                  return_value=True), \
+                mock.patch.object(review_verdict, "same_patch_problem",
+                                  return_value=None), \
+                mock.patch.object(merge_lane, "check_review") as review, \
+                mock.patch.object(merge_lane, "check_red_main",
+                                  return_value={"affects": [], "global":
+                                                False, "docs": True}):
+            merge_lane.check_batch_members(env, "/repo", batch, "b" * 40,
+                                           "d" * 40, None, None, None)
+
+        self.assertEqual(opened, ["/lanes/lane-1", "/lanes/lane-2"])
+        self.assertTrue(all(call.args[-1] == "b" * 40
+                            for call in review.call_args_list))
 
 
 class ReviewGateTest(lane_fixture.LaneFixture):

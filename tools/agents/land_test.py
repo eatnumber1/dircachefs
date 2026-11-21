@@ -344,7 +344,8 @@ class QueueStateTest(unittest.TestCase):
                 state.invalidate(base, tips)
             self.assertEqual(state.record(), before)
 
-    def test_apply_requires_a_base_and_boolean_verdict_without_contradiction(self):
+    def test_apply_requires_a_base_and_boolean_verdict_without_contradiction(
+            self):
         for base, passed, target in (("", True, None), (None, False, None),
                                      ("main", "fail", None),
                                      ("main", 1, None),
@@ -1236,7 +1237,8 @@ class LandTest(LandFixture):
         with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as source:
             self.assertEqual(json.load(source)["waiting"], [])
 
-    def test_failing_batch_bisects_and_returns_only_bad_member_with_target(self):
+    def test_failing_batch_bisects_and_returns_only_bad_member_with_target(
+            self):
         good_repo, good = self.enqueue_other()
         bad_repo, bad = self.enqueue_other("5", "step-3", "bad-member")
         code, out, err = self.land(real_merge=True, bad_path="bad-member")
@@ -1263,6 +1265,67 @@ class LandTest(LandFixture):
         with open(os.path.join(bad_repo, ".review/land-queue-failure.log"),
                   encoding="utf-8") as source:
             self.assertIn("//pkg:broken FAILED", source.read())
+
+    def test_a_dirty_queued_member_is_evicted_and_clean_ones_still_land(self):
+        other, member = self.enqueue_other()
+        write(os.path.join(other, "other-member"), "edited after review\n")
+
+        code, out, err = self.land()
+
+        self.assertEqual((code, err), (0, ""), out)
+        outcome = land.queue_outcome(self.env, member)
+        self.assertFalse(outcome["ok"])
+        self.assertIn("the tree is not clean", outcome["why"])
+        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as src:
+            self.assertEqual(json.load(src)["waiting"], [])
+
+    def test_a_detached_or_deleted_queued_branch_is_evicted_not_wedged(self):
+        other, member = self.enqueue_other()
+        git(other, "checkout", "--quiet", "--detach")
+
+        code, out, err = self.land()
+
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertIn("branch changed", land.queue_outcome(
+            self.env, member)["why"])
+
+    def test_the_batch_tree_is_persistent_and_leaves_no_temporary_tree(self):
+        self.enqueue_other()
+
+        code, out, err = self.land(real_merge=True)
+
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertTrue(os.path.isdir(os.path.join(
+            self.env.lanes_root, land.QUEUE_TREE)))
+        leftovers = [name for name in os.listdir(
+            os.path.join(self.lane, land.LOG_DIR))
+            if name.startswith("merge-queue-")]
+        self.assertEqual(leftovers, [])
+
+    def test_a_landed_member_receipt_carries_the_merged_line(self):
+        _, member = self.enqueue_other()
+
+        code, out, err = self.land(real_merge=True)
+
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertTrue(land.queue_outcome(self.env, member)[
+            "merged"].startswith("merged "))
+        self.assertIn("merged ", out)
+
+    def test_a_landed_caller_succeeds_when_a_later_batch_fails(self):
+        member = {"lane": "3", "branch": "step-1", "tip": "a" * 40}
+
+        def lands_then_fails(*args):
+            land.queue_outcome(self.env, member, {"ok": True})
+            raise land.StepFailed(3, land.PRESUBMIT, "later batch failed")
+
+        with mock.patch.object(land, "drain_queue", lands_then_fails):
+            land.drain_for(self.env, member, self.lane, io.StringIO(), None)
+        other = dict(member, tip="b" * 40)
+        with mock.patch.object(land, "drain_queue", lands_then_fails):
+            with self.assertRaises(land.StepFailed):
+                land.drain_for(self.env, other, self.lane, io.StringIO(),
+                               None)
 
     def test_singleton_failure_returns_its_named_target_to_the_caller(self):
         code, out, err = self.land(bad_path="tools/agents/bazel_gate.py")
@@ -1913,7 +1976,7 @@ class LandTest(LandFixture):
         self.assertIn("step 2 (review) failed: No space left", err)
         self.assert_not_rebased(base)
 
-    def test_main_moving_again_after_the_regate_is_refused(self):
+    def test_main_moving_again_after_invalidation_retests_and_lands(self):
         base = git(self.lane, "rev-parse", "HEAD~1")
         code, out, err = self.land(move=2)
         # Bounded Move eventually stops: GoodLands, not a one-regate limit.
@@ -1959,7 +2022,7 @@ class LandTest(LandFixture):
         # What the lock costs is measured on every land.
         self.assertRegex(out, r"land: held the land lock for [0-9.]+s")
 
-    def test_a_regate_runs_the_presubmit_again_under_the_lock(self):
+    def test_an_invalidated_run_retests_outside_the_land_lock(self):
         seen = []
         presubmit = land.run_presubmit
 
@@ -2110,7 +2173,7 @@ class LandTest(LandFixture):
         with open(log, encoding="utf-8") as f:
             self.assertNotIn("an earlier land's line", f.read())
 
-    def test_the_regate_under_the_lock_names_the_step_that_found_the_move(
+    def test_a_batch_rebase_conflict_after_invalidation_fails_at_presubmit(
             self):
         base = git(self.lane, "rev-parse", "HEAD~1")
 
