@@ -13,12 +13,13 @@ settlement replaces that bound with usage cost. No reservation is relaxed.
 
 Source: a read-only copy of the whole of
 `~/.cache/dcfs/anthropic_api_ledger.jsonl`, made by the foreman at
-**2026-11-21T03:26:48Z** into the lane's `.review/` (gitignored). Its
-**5,574 rows** span **2026-11-08T06:44:08Z through 2026-11-20T15:53:39Z**,
-SHA-256 `cd52b71e89aca5f0b1f3e47da68933a538374dfd80581d1062dee2011467d362`:
-the ledger had no rows after 15:53:39Z when it was copied. The copy is not
-committed: it is the maintainer's record of API use, kept outside the
-repository; its hash identifies it. The live ledger was not read.
+**2026-11-21T03:26:48Z**: an uncommitted, gitignored copy in a lane's
+`.review/`. Its **5,574 rows** span **2026-11-08T06:44:08Z through
+2026-11-20T15:53:39Z**, SHA-256
+`cd52b71e89aca5f0b1f3e47da68933a538374dfd80581d1062dee2011467d362`: the
+ledger had no rows after 15:53:39Z when it was copied. The copy stays
+uncommitted because it is the maintainer's record of API use; its hash
+identifies it. The live ledger was not read.
 
 The script, as run, is
 `docs/plan/notes/f1169-run-cap/captures/measure-script.txt`, and its output,

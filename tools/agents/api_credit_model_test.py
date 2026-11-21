@@ -190,6 +190,9 @@ class World:
         open_ = []
         run_spent = 0
         for _ in range(self.rng.randrange(1, 5)):
+            # 7_560_000 micro-dollars is $7.56, the incident's Opus request
+            # reservation and the largest measured
+            # (docs/plan/notes/f1169-run-cap.md).
             reserve = self.rng.choice(
                 [7_560_000, self.rng.randrange(500_000, 6_000_000, 10_000)])
             if run_spent + reserve > api_credit.RUN_MAX_MICRO:
