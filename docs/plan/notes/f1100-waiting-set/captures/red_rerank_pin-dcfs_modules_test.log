@@ -1,0 +1,42 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --ui_event_filters=+info //formal:dcfs_modules_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-174
+code: 71c2796b5, tree e77a729d2c26 (formal/ clean: yes)
+exit: 3
+date: 2026-11-21T11:15:50Z
+---
+INFO: Invocation ID: b1027a23-838e-4050-a7a6-847bdea70b70
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //formal:dcfs_modules_test (0 packages loaded, 0 targets configured)
+Analyzing: target //formal:dcfs_modules_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //formal:dcfs_modules_test (0 packages loaded, 0 targets configured).
+FAIL: //formal:dcfs_modules_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/dcfs_modules_test/test.log)
+INFO: From Testing //formal:dcfs_modules_test:
+==================== Test output for //formal:dcfs_modules_test:
+.......F...............
+======================================================================
+FAIL: test_the_waiting_set_turns_rerank_cell_is_measured (__main__.TlcTimeoutBudgetTest.test_the_waiting_set_turns_rerank_cell_is_measured)
+The re-rank cell is in tlc_measured.tsv with its run.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1688/execroot/_main/bazel-out/k8-fastbuild/bin/formal/dcfs_modules_test.runfiles/_main/formal/dcfs_modules_test.py", line 1086, in test_the_waiting_set_turns_rerank_cell_is_measured
+    self.assertEqual(
+AssertionError: (71088, 158.0, 1) != None
+
+----------------------------------------------------------------------
+Ran 23 tests in 0.445s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 1 test target...
+Target //formal:dcfs_modules_test up-to-date:
+  bazel-bin/formal/dcfs_modules_test
+INFO: Elapsed time: 1.888s, Critical Path: 0.87s
+INFO: 2 processes: 142 action cache hit, 1 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 2 total actions
+//formal:dcfs_modules_test                                               FAILED in 0.7s
+  /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/dcfs_modules_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
