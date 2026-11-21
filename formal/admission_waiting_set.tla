@@ -311,8 +311,8 @@ Init == /\ status = [e \in Entries |->
 (* An entry's arrival is its place among the waiting entries in the order *)
 (* of their requests: e, arriving, takes the last place, and the others   *)
 (* keep their order, numbered from 1 (ArrivalsDistinct). A recurring      *)
-(* entry (Repeat) asks again at the last place. An entry out of the set   *)
-(* has arrival 0.                                                         *)
+(* entry (Repeat) asks again at the last place. An entry that has left    *)
+(* the set keeps its number until the next arrival renumbers it to 0.     *)
 Arrive(e, st) ==
     LET W == {y \in Entries : st[y] = "waiting"}
     IN [x \in Entries |->

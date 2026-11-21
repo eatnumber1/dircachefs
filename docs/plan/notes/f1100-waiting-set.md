@@ -532,9 +532,10 @@ arrival is its place among the waiting entries in the order of their
 requests: on each arrival (`Request`, and the order's own job in
 `queuedReRank`'s `SetOrder`) the entry takes the last place and the
 others keep their order, numbered from 1
-(`formal/admission_waiting_set.tla:Arrive`); an entry out of the set has
-arrival 0. A counter that stopped at the number of entries plus one gave
-recurring work the same arrival again and again: in this cell two
+(`formal/admission_waiting_set.tla:Arrive`); an entry that has left the
+set keeps its number until the next arrival renumbers it to 0. A
+counter that stopped at the number of entries plus one gave recurring
+work the same arrival again and again: in this cell two
 streams a and b, both of rank 1, ask again each time they are done on
 one pool's one slot, and once the counter stopped, a's arrival was b's
 and the walk's order (`Sorted`) had no first entry. The pool is free, so
@@ -1141,7 +1142,9 @@ are the captures' (`docs/plan/notes/f1100-waiting-set/captures/`), and
 (`known_bug_admission_waiting_set_drop_hopeless_test.log`), so it is
 `medium` and `moderate` (300 s). The held turn's cell, 28,032 distinct
 states in 1 min 18 s (`admission_waiting_set_turns_test.log`, above),
-is `medium` and `long`. The cell with nothing exempt, which checks
+is `medium` and `long`, and so is the re-rank cell, 71,088 distinct
+states in 2 min 38 s (`admission_waiting_set_turns_rerank_test.log`).
+The cell with nothing exempt, which checks
 liveness too, took 4 min 14 s
 (`admission_waiting_set_unexempt_test.log`), and the design's cell,
 78,723 distinct states in 7 min 26 s with one worker
@@ -1150,6 +1153,10 @@ liveness too, took 4 min 14 s
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/admission_waiting_set_unexempt_test.log
 Finished in 04min 14s at (2026-11-21 09:45:36)
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/admission_waiting_set_turns_rerank_test.log
+Finished in 02min 38s at (2026-11-21 10:10:20)
 ```
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_hopeless_blocks_test.log
@@ -1167,7 +1174,7 @@ the reset were modeled:
 //formal:known_bug_admission_waiting_set_hopeless_blocks_test           TIMEOUT in 60.3s
 ```
 
-The margin: each of these five cells is listed in
+The margin: each of these six cells is listed in
 `formal/tlc_measured.tsv` with its captured run, and
 `formal/dcfs_modules_test.py:TlcTimeoutBudgetTest` holds its timeout to
 at least `moderate` and above that run, with its `workers` named. That
