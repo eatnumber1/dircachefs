@@ -447,20 +447,33 @@ def judged_windows(pools, history, now):
     return live, new_window_readings(live, history, now)
 
 
-def pool_readings(history, pool):
-    """The readings of `pool`, oldest first.
+def _timed_readings(history, pool):
+    """(when, reading) of each reading of `pool`, oldest first.
 
-    Raises ValueError when one of them has no readable `when`.
+    Raises ValueError unless each has a readable `when`, a `used_pct`
+    that is points (admission_reservations.points) and a `resets` that is
+    absent or a readable time, so no reader of a reading's fields raises
+    anything else.
     """
     rows = []
     for row in history:
         if not isinstance(row, dict) or row.get("pool") != pool:
             continue
         try:
-            rows.append((parse_time(row["when"]), row))
+            when = parse_time(row["when"])
+            if row.get("resets"):
+                parse_time(row["resets"])
         except (KeyError, ValueError) as error:
             raise ValueError("unreadable reading of " + pool) from error
-    return [row for _, row in sorted(rows, key=lambda pair: pair[0])]
+        if not admission_reservations.points(row.get("used_pct")):
+            raise ValueError("unreadable reading of " + pool)
+        rows.append((when, row))
+    return sorted(rows, key=lambda pair: pair[0])
+
+
+def pool_readings(history, pool):
+    """The readings of `pool`, oldest first (_timed_readings)."""
+    return [row for _, row in _timed_readings(history, pool)]
 
 
 def readings_at(history, pool, now):
@@ -468,8 +481,8 @@ def readings_at(history, pool, now):
 
     Under --now a later reading is not yet taken.
     """
-    return [row for row in pool_readings(history, pool)
-            if parse_time(row["when"]) <= now]
+    return [row for when, row in _timed_readings(history, pool)
+            if when <= now]
 
 
 def concurrency_is_count(limit):
@@ -1567,30 +1580,30 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc", walked=None):
     job, pools, history, running, queued, owner, provider and bound (the
     reserved_decision inputs), optionally mark (a model mark's reason) or
     refusal (any other refusal before the pools are judged, which is no
-    answer). An entry with no answer ranks last, as class 3. The judge
-    must not reserve. If `walked` is given, decide
-    appends every waiting id to it in walk order.
+    answer). The judge must not reserve. Whether an entry has an answer
+    (_no_answer) is judged once, before the walk, and an entry without
+    one ranks last, as class 3. An entry whose reservation an earlier one
+    of the walk refuses has no answer where it stands (_judge_entry). If
+    `walked` is given, decide appends every waiting id to it in walk
+    order.
 
     Returns (reserved ids, ordered mapping of waiting ids to reasons).
     """
     ledger.release_dead(proc_root)
-    work = [(key, entry, _judge_waiting(judge, key, entry, now))
-            for key, entry in ledger.waiting().items()]
-
-    def rank(item):
-        """An entry with no answer ranks last, as class 3."""
-        key, entry, context = item
-        cls = (3 if _no_answer(ledger, key, context, now, holder) is not None
-               else admission_policy.inherited(context["job"], now)[0])
-        return cls, entry["arrival"]
-
-    work.sort(key=rank)
+    work = []
+    for key, entry in ledger.waiting().items():
+        context = _judge_waiting(judge, key, entry, now)
+        detail = _no_answer(ledger, key, context, now, holder)
+        rank = (3 if detail is not None
+                else admission_policy.inherited(context["job"], now)[0])
+        work.append(((rank, entry["arrival"]), key, entry, context, detail))
+    work.sort(key=lambda item: item[0])
     if walked is not None:
-        walked.extend(key for key, _, _ in work)
+        walked.extend(item[1] for item in work)
     blk, pblk, reserved, reasons = {}, {}, [], {}
-    for key, entry, context in work:
+    for _, key, entry, context, detail in work:
         judgement = _judge_entry(
-            ledger, key, entry, context, now, blk, pblk, holder)
+            ledger, key, entry, context, now, blk, pblk, holder, detail)
         if judgement.outcome == FITS:
             # Ledger.reserve owns removal from the waiting set, atomically
             # with the slot and charge reservation.
@@ -1608,12 +1621,15 @@ def _block_waiting(key, pools, blocked):
         blocked.setdefault(pool, key)
 
 
-def _judge_entry(ledger, key, entry, context, now, blk, pblk, holder):
+def _judge_entry(ledger, key, entry, context, now, blk, pblk, holder,
+                 detail):
     """Judge one waiting entry: it fits, waits, or has no answer.
 
     The one judgement of an entry, at a join, in decide's walk and in
     waiting's (formal/admission_waiting_set.tla:WalkStep). An entry with no
-    answer (_no_answer) holds its judged and stored pools, failing closed;
+    answer (`detail`, its _no_answer in `ledger` before the walk, or a
+    reservation the walk's earlier ones refuse) holds its judged and
+    stored pools, failing closed;
     the model has no such entry. A marked entry waits holding nothing. Any
     other entry fits, reserving in `ledger`, or waits: holding nothing if
     hopeless (Hopeless, whose Blocks is {}), else its pools (PoolsOf),
@@ -1622,11 +1638,10 @@ def _judge_entry(ledger, key, entry, context, now, blk, pblk, holder):
     """
     pools = [pool["name"] for pool in context.get("pools", ())]
     held = sorted(set(pools) | set(entry.get("pools", ())))
-    detail = _no_answer(ledger, key, context, now, holder)
     if detail is not None:
-        return Judgement(NO_ANSWER, "no answer: " + detail, held, ())
+        return Judgement(NO_ANSWER, "no answer: " + detail, held, [])
     if context.get("mark"):
-        return Judgement(WAITS, context["mark"], (), ())
+        return Judgement(WAITS, context["mark"], [], [])
     before = copy.deepcopy(ledger.body)
     try:
         decision, hard, hopeless = _waiting_decision(
@@ -1636,13 +1651,14 @@ def _judge_entry(ledger, key, entry, context, now, blk, pblk, holder):
     except ValueError as error:
         ledger.body = before
         return Judgement(NO_ANSWER, "no answer: ValueError: %s" % error,
-                         held, ())
+                         held, [])
     if decision.admitted:
-        return Judgement(FITS, None, (), ())
+        return Judgement(FITS, None, [], [])
     if hopeless:
-        return Judgement(WAITS, decision.reason, (), ())
-    return Judgement(WAITS, decision.reason, *(
-        (pools, ()) if hard else ((), pools)))
+        return Judgement(WAITS, decision.reason, [], [])
+    if hard:
+        return Judgement(WAITS, decision.reason, pools, [])
+    return Judgement(WAITS, decision.reason, [], pools)
 
 
 def _waiting_decision(ledger, key, context, now, pools, blk, pblk, holder):
@@ -1728,16 +1744,16 @@ def _settle(ledger, context, now):
 
     Records each pool's latest reading at or before `now` that names a
     reset, and expires or releases the charges they cover
-    (reserved_decision). A pool whose readings cannot be read is left
-    for _no_answer to report.
+    (reserved_decision). A pool whose readings cannot be read or observed
+    is left for _no_answer to report.
     """
     for pool in context["pools"]:
         try:
             rows = readings_at(context["history"], pool["name"], now)
+            if rows and rows[-1].get("resets"):
+                ledger.observe(pool["name"], rows[-1])
         except ValueError:
             continue
-        if rows and rows[-1].get("resets"):
-            ledger.observe(pool["name"], rows[-1])
     ledger.reconcile(now, context["job"].get("cost_measurements"))
 
 
@@ -1794,30 +1810,32 @@ def _hopeless(ledger, key, context, now):
     """
     probe = admission_reservations.Ledger(copy.deepcopy(ledger.body))
     for pool in context["pools"]:
-        if concurrency_is_count(pool.get("concurrency")) and (
-                pool["concurrency"] == 0):
+        limit = pool.get("concurrency")
+        # Not a count first: False == 0, and a bool limit is no answer.
+        if concurrency_is_count(limit) and limit == 0:
             return True
         if pool.get("window_seconds") == 0:
             continue
-        # Under --now a later reading is not yet taken.
-        rows = readings_at(context["history"], pool["name"], now)
-        if (not rows or not rows[-1].get("resets")
-                or now - parse_time(rows[-1]["when"]) > STALE):
+        # The readers below take a history; this one holds only the
+        # readings taken by now.
+        taken = readings_at(context["history"], pool["name"], now)
+        if (not taken or not taken[-1].get("resets")
+                or now - parse_time(taken[-1]["when"]) > STALE):
             continue
         price = _price_pool(
-            probe, pool, rows, context["job"], now, key,
+            probe, pool, taken, context["job"], now, key,
             context["owner"], context["provider"], context["bound"])
         if price is None:
             continue
-        latest = rows[-1]
+        latest = taken[-1]
         ceiling = (OUTAGE_CEILING if context["job"].get("outage") else
                    pool_target(pool, latest["resets"],
                                parse_time(latest["resets"])))
         priced = dict(context["job"], cost_bounds={pool["name"]: price[0]},
                       reserved_points={pool["name"]: 0})
-        if (budget_refusal(pool, rows, priced, now, ceiling)
+        if (budget_refusal(pool, taken, priced, now, ceiling)
                 or not _headroom_decision(
-                    pool, rows, priced, {}, {}, now,
+                    pool, taken, priced, {}, {}, now,
                     ceiling=ceiling).admitted):
             return True
     return False
@@ -1869,8 +1887,18 @@ def _waiting_context(key, entry, now, stderr, proc_root=None, exclude_pids=()):
             "owner": args.reservation_owner or args.coordinator or label,
             "provider": provider, "bound": args.cost_bound_points,
             "mark" if status == 1 else "refusal": (
-                diagnostics.getvalue().strip().removeprefix(
-                "admission: ") if status is not None else None)}
+                _refusal_detail(diagnostics.getvalue())
+                if status is not None else None)}
+
+
+def _refusal_detail(text):
+    """A refusal _judged_pools printed, as an entry's reason.
+
+    _judge_entry says "no answer: " before a refusal, so the detail drops
+    the refusal's own "admission: " and ", which is no answer: refused".
+    """
+    return text.strip().removeprefix("admission: ").removesuffix(
+        ", which is no answer: refused")
 
 
 def _set_command(args, stdout, stderr):
@@ -1940,11 +1968,7 @@ def _waiting_argv(argv, key):
 
 
 class _JoinRefused(Exception):
-    """A join that has no answer (_judge_entry).
-
-    So the transaction is abandoned and nothing is
-    written.
-    """
+    """A join that has no answer (_judge_entry): nothing is written."""
 
 
 def _join_check(args, argv, stdout, stderr):
@@ -1971,9 +1995,11 @@ def _join_check(args, argv, stdout, stderr):
                 _settle(ledger, context, now)
             # A join with no answer fails before anything is written; only
             # an entry already stored holds its pools without one.
+            probe = admission_reservations.Ledger(
+                copy.deepcopy(ledger.body))
             judgement = _judge_entry(
-                admission_reservations.Ledger(copy.deepcopy(ledger.body)),
-                key, {}, context, now, {}, {}, holder)
+                probe, key, {}, context, now, {}, {}, holder,
+                _no_answer(probe, key, context, now, holder))
             if judgement.outcome == NO_ANSWER:
                 raise _JoinRefused(judgement.reason)
             label = args.model or args.pool
