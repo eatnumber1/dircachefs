@@ -10,7 +10,7 @@ layout: block
 title: Scheduling principles
 index: process
 index_order: 638
-index_text: On russ's goals of 2026-11-14, P1 (no quota expires unused while fit work was queued) and P2 (scarce spend follows russ's work order, priority passing backward through prerequisites; row F941): work has priority classes, and every scarce resource goes to the highest first (russ, 2026-11-20: "Priority classes: yes"); the class belongs to the work item, and a change's path to landing, fix rounds and the other-family second review included, has the landing class (russ, 2026-11-20: "A change's path to landing includes fix rounds if it needs fix rounds"; "Yes, apply now"); no pacing knob (russ, 2026-11-20: "I don't need a knob like this"); the pool's physical limit and the money gates are hard limits, the planning target not (russ, 2026-11-08: "We have to live within it."; row F998); Main's principles, row F1190.
+index_text: On russ's goals of 2026-11-14, P1 (no quota expires unused while fit work was queued) and P2 (scarce spend follows russ's work order, priority passing backward through prerequisites; row F941): one order of work items, russ's ranking, gets every scarce resource, with no priority classes (russ, 2026-11-20: "Is priority classes worth keeping? Or should we just have work priority?", then "I agree"); an outage is an item put at the top; a change's path to landing, fix rounds and the other-family second review included, inherits the change's priority (russ, 2026-11-20: "A change's path to landing includes fix rounds if it needs fix rounds"; "Yes, apply now"); no pacing knob (russ, 2026-11-20: "I don't need a knob like this"); the pool's physical limit and the money gates are hard limits, the planning target not (russ, 2026-11-08: "We have to live within it."; row F998); the scheduler's controls are never scheduled (russ, 2026-11-20: "Make sure that there's no deadlock"), and a direct re-rank changes only the ranking file, mechanically enforced (russ, 2026-11-20: "Either re-ranks need to not change the work item itself (just its ranking), mechanically enforced, or I want reviews after the fact."); Main's principles, row F1190.
 ---
 
 The base is russ's goals of 2026-11-14, as row F941 records them (relayed
@@ -28,29 +28,35 @@ russ, 2026-11-20, asking for them: "Help me develop a cogent design for
 pacing. What's our goals here? Something like 'work has priorities, and
 important work gets quota and Bazel time before less important'. ... I
 think that once we write down these principles, these incoherent decisions
-we've been making go away." Main proposed eight principles and three
-questions; russ answered: "1. Priority classes: yes", "2. We can delete
-pacing if it's unnecessary by the deletion date. I don't need a knob like
-this." and "3. A change's path to landing includes fix rounds if it needs
-fix rounds. Otherwise it's not a 'path to landing'." The principles are
-Main's words, 2026-11-20 (Main 826), with russ's answers applied; russ's
-words are quoted where they are his.
+we've been making go away." He answered Main's questions: "2. We can
+delete pacing if it's unnecessary by the deletion date. I don't need a
+knob like this." and "3. A change's path to landing includes fix rounds if
+it needs fix rounds. Otherwise it's not a 'path to landing'." He first
+kept priority classes, then dropped them for work priority alone: "Is
+priority classes worth keeping? Or should we just have work priority?",
+and, to Main's proposal of one order, "I agree". The principles are
+Main's words, 2026-11-20 (Main 826 to 831), with russ's answers applied;
+russ's words are quoted where they are his.
 
-1. **Priority.** More important work gets every scarce resource first
-   (quota pools, Bazel gate slots, lanes, review seats), in one order. The
-   classes, highest first (russ: "Priority classes: yes"): an outage;
-   landing work; the work russ has ranked; screens and studies; the rest.
+1. **One order of work items.** Every scarce resource (quota pools, Bazel
+   gate slots, lanes, review seats) goes to the work items in one order:
+   russ's ranking (P2: "spend follows russ's work order"), ties broken by
+   age, an unranked item last. There are no priority classes. An outage
+   is russ or Main putting an item at the top of the order.
 2. **Priority belongs to the work item** (its row or change), not to the
-   launcher or the role, and passes backward through prerequisites (P2).
-   Whoever launches a job for an item, the job has the item's class. Row
-   F948 builds this.
-3. **A change's path to landing has the landing class**: its review
-   rounds, every reviewer on it (deciding and other-family alike), its
-   gate runs and its land, and its fix rounds when it needs them (russ: "A
+   launcher or the role. Whoever launches a job for an item, the job has
+   the item's priority. Quota-control work and every other prerequisite
+   take the highest priority of what they unblock (P2: "priority passes
+   backward through prerequisites"). Row F948 builds this.
+3. **A change's path to landing inherits the change's priority**: its
+   review rounds, every reviewer on it (deciding and other-family alike),
+   its fix rounds when it needs them, its gate runs and its land (russ: "A
    change's path to landing includes fix rounds if it needs fix rounds.
-   Otherwise it's not a 'path to landing'."). The other-family second
-   review has it now, not only once row F1100 lands (russ, choosing that
-   option: "Yes, apply now").
+   Otherwise it's not a 'path to landing'."). That is inheritance, not a
+   class: landing a low-priority change does not outrank starting a
+   higher-priority item. The other-family second review is on the path
+   now, not only once row F1100 lands (russ, choosing that option: "Yes,
+   apply now").
 4. **Work conservation.** A resource never sits idle or expires unspent
    while admissible work waits. This is P1: free and paid pools are one
    kind, with the window a parameter down to zero (russ, 2026-11-20:
@@ -65,19 +71,45 @@ words are quoted where they are his.
 7. **Events, not timers**: a waiting job is reconsidered when something
    changes ([no timers](/docs/rules/style/no-timers.md)).
 8. **The pool's physical limit and the money gates are hard limits** no
-   class overrides (russ, 2026-11-08, on a DeepSeek top-up, relayed in
+   priority overrides (russ, 2026-11-08, on a DeepSeek top-up, relayed in
    Main 827: "No top-up. Our subscriptions provide plenty of quota over
    time. We have to live within it."). The planning target is not one of
-   them: the outage class passes the target up to the pool's own limit
-   (row F998), and the landing class passes the pace line only (Main
-   828).
+   them.
+9. **The scheduler's controls are never scheduled** (russ, 2026-11-20:
+   "Make sure that there's no deadlock (such as being unable to submit a
+   work priority change because of work priority being poorly
+   ordered)."). Changing the order (re-ranking an item, opening or closing
+   an outage), cancelling a waiting job and admission's own decide step
+   take effect without passing admission, the gate, a review or a land.
+   The order lives where Main or russ edit it directly, as Main lands an
+   outage row directly (russ, 2026-11-16: "Main (and Main alone) may land
+   a rows-only change directly when it opens an outage."), and admission
+   reads it on its next event. The check is row F1100's liveness
+   property: an item ranked first is eventually admitted unless a
+   physical limit or money gate holds it (Main 830).
+10. **A direct re-rank changes only the ranking**, mechanically enforced
+    (russ, 2026-11-20: "Either re-ranks need to not change the work item
+    itself (just its ranking), mechanically enforced, or I want reviews
+    after the fact."; Main chose the mechanical one, Main 831). The order
+    is its own file, for example `docs/plan/ranking.tsv`, holding only
+    item ids in order, separate from every row. One tool makes a re-rank
+    commit and refuses a diff touching anything else, or a line that is
+    not the bare id of an existing open row; `tools/repo_shape.py`
+    refuses a malformed ranking file, and land refuses a commit not made
+    by that tool that edits the file alongside anything else. A re-rank
+    then cannot change a work item, so it needs no review. Hopper builds
+    the tool and the checks, test first, in Hopper's own row (Main 831).
 
 **Pacing has no availability knob** (russ: "I don't need a knob like
 this"). The pace line stays as
 [pace week pools](/docs/rules/process/pace-week-pools-until-planning.md)
 has it until its deletion date, and is deleted then if it is unnecessary
 (russ: "We can delete pacing if it's unnecessary by the deletion date").
-The aim of 1 to 8 is that it is unnecessary by then.
+The aim of these principles is that it is unnecessary by then. Until then, and
+deleted with it, one stopgap (Main 829): the pace line exempts an item
+that an open outage row covers or that is on a change's path to landing,
+and an outage's item also passes the planning target up to the pool's
+own limit (row F998).
 
 Why (Main, 2026-11-20): one order for every resource replaces decisions
 made case by case: the split between deciding and second reviews in
@@ -85,6 +117,7 @@ pacing, claims typed on every launch, `--deciding-review` as a pacing
 exemption, outages opened only to escape pacing waste, a hand-ordered
 "lands first", and hand routing to underused pools.
 
-Row F1100 (Erlang) puts 1 to 3 into admission's model and then its code;
-row F948 makes the class follow the work item, as 2 asks. Until they
-enforce 2 and 3, the rule is mechanized: none.
+Row F1100 (Erlang) puts the one order and its inheritance, 1 to 3, into
+admission's model and then its code; row F948 makes the priority follow
+the work item, as 2 asks. Until they enforce 2 and 3, the rule is
+mechanized: none.
