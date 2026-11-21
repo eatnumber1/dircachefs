@@ -26,6 +26,8 @@ import tempfile
 # Where the records are: a directory of the dashboard directory, one file per
 # tree. merge_lane keeps its own records there (tools/agents/merge_lane.py).
 RECORD_DIR = "premerge"
+# Diagnostic evidence for Reject, never a passing pre-merge record.
+FAILURE_FILE = os.path.join(".review", "premerge_failure.json")
 # The tests the presubmit tier runs: `test:presubmit --test_size_filters=` in
 # .bazelrc, which premerge_set_test checks against merge_lane.PRESUBMIT_SIZES
 # (the same tuple). A configured test of another size is not in the listing.
@@ -509,7 +511,36 @@ def count_evidence(path):
             sizes.get(label, "unknown"), {"executed": 0, "cached": 0})
         entry[kind] += 1
     return {"listed": len(tier - skips), "executed": len(results),
-            "skipped": len(tier & skips), "tests": counts}
+             "skipped": len(tier & skips), "tests": counts}
+
+
+def failed_targets(path):
+    """BEP TestSummary failures, not text scraped from a Bazel console log.
+
+    build_event_stream.proto's TestStatus distinguishes a failing test or
+    build from REMOTE_FAILURE, INCOMPLETE and TOOL_HALTED_BEFORE_TESTING.
+    Those infrastructure outcomes must not eject an author (F1080).
+    """
+    targets = set()
+    try:
+        with open(path, encoding="utf-8") as source:
+            for line in source:
+                if not line.strip():
+                    continue
+                event = json.loads(line)
+                ident = event.get("id", {}).get("testSummary")
+                if ident is None:
+                    continue
+                status = event.get("testSummary", {}).get("overallStatus")
+                if status in ("FAILED", "TIMEOUT", "FAILED_TO_BUILD"):
+                    label = ident.get("label")
+                    if (not isinstance(label, str) or "//" not in label
+                            or ":" not in label):
+                        return []
+                    targets.add(label)
+    except (OSError, ValueError, AttributeError, TypeError):
+        return []
+    return sorted(targets)
 
 
 class GitFailure(Exception):
@@ -635,12 +666,29 @@ class Run:
         elif not clean:
             self.why_not = ("the tree was not clean when the run started "
                             "(git status --porcelain)")
+        if self.why_not is None:
+            try:
+                os.unlink(os.path.join(root, FAILURE_FILE))
+            except FileNotFoundError:
+                pass
 
     def finish(self, status, bep_path):
         """Writes the record if Bazel exited 0 on a tree that was clean at the
         start and at the end with HEAD unmoved; returns the line to print."""
         why_not = self.why_not
         if why_not is None and status != 0:
+            # Finish: diagnostics describe only an unchanged, clean run.
+            # An empty target set records no answer, overwriting any earlier
+            # failure so a later infrastructure error cannot reuse its blame.
+            try:
+                after = tree_state(self.cwd)
+            except GitFailure:
+                after = None
+            if after is not None and after[1] == self.before[1] and after[3]:
+                write_json(os.path.join(self.root, FAILURE_FILE), {
+                    "commit": self.before[1], "tree": self.before[2],
+                    "status": status, "targets": failed_targets(bep_path),
+                    "marker": True})
             why_not = "bazel exited with status %d" % status
         if why_not is None:
             try:

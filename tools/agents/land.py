@@ -262,6 +262,44 @@ def queue_base(owner, log):
     return git_out(3, PRESUBMIT, owner, log, "rev-parse", "origin/main").strip()
 
 
+def queue_failure_targets(workspace, failed):
+    """Reject uses main's commit-pinned BEP diagnostic, never log scraping."""
+    try:
+        with open(os.path.join(workspace, review_verdict.premerge.FAILURE_FILE),
+                  encoding="utf-8") as source:
+            record = json.load(source)
+        if (not isinstance(record, dict) or record.get("marker") is not True
+                or type(record.get("status")) is not int
+                or record["status"] == 0
+                or failed.why != status_why(record["status"])
+                or record.get("commit") != review_verdict.premerge.git(
+                    workspace, "rev-parse", "HEAD")
+                or record.get("tree") != review_verdict.premerge.git(
+                    workspace, "rev-parse", "HEAD^{tree}")
+                or not isinstance(record.get("targets"), list)
+                or not all(isinstance(t, str) and "//" in t and ":" in t
+                           for t in record["targets"])):
+            return []
+        return sorted(set(record["targets"]))
+    except (OSError, ValueError, review_verdict.premerge.GitFailure):
+        return []
+
+
+def return_failed_member(env, member, target, log, stdout):
+    """Keep the singleton's failure at its author, even after later batches."""
+    author_log = os.path.join(env.lanes_root, "lane-" + member["lane"],
+                              LOG_DIR, "land-queue-failure.log")
+    with open(log, encoding="utf-8", errors="replace") as source:
+        text = source.read()
+    with open(author_log, "w", encoding="utf-8") as destination:
+        destination.write(text)
+    why = "%s failed %s; log %s" % (member["branch"], target, author_log)
+    queue_outcome(env, member, {"ok": False, "why": why, "log": author_log})
+    dashboard_lanes.lane_state(env, ["lane-" + member["lane"], "needs-fix", why])
+    stdout.write("land: returned to author: " + why + "\n")
+    stdout.flush()
+
+
 def drain_queue(env, owner, stdout, flock):
     """One exclusive runner; each iteration is a model action, not a retry.
 
@@ -310,19 +348,22 @@ def drain_queue(env, owner, stdout, flock):
                 return
             with queue_workspace(env, owner, run, log) as (workspace, branch,
                                                            manifest):
+                failed = None
                 try:
                     step(3, PRESUBMIT, run_presubmit, stdout, workspace, log)
-                except StepFailed:
-                    # Failure classification is added with Reject; a gate or
-                    # infrastructure error never counts as a passing result.
-                    raise
+                except StepFailed as error:
+                    targets = queue_failure_targets(workspace, error)
+                    if not targets:
+                        raise  # Infrastructure is no answer, never blame.
+                    failed = error
                 with land_lock(env, stdout, flock):
                     current_base = queue_base(owner, log)
                     tips = queued_tips(env, run["members"], owner, log)
                     with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
                         changed = [m for m in run["members"]
                                    if tips[m["lane"]] != m["tip"]]
-                        invalid = state.invalidate(current_base, tips)
+                        invalidated = state.invalidate(current_base, tips)
+                        invalid = invalidated or state.current != run
                         for member in changed:
                             queue_outcome(env, member, {"ok": False,
                                 "why": "queued member changed; review again"})
@@ -331,6 +372,17 @@ def drain_queue(env, owner, stdout, flock):
                         if not same_land_as_main(owner, moved):
                             raise moved
                         continue  # Invalidate: do not apply a stale pass.
+                    if failed is not None:
+                        with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+                            action = state.apply(run, base, False, targets[0])
+                            if action == "ejected":
+                                return_failed_member(
+                                    env, run["members"][0], targets[0], log,
+                                    stdout)
+                            else:
+                                stdout.write("land: split failing batch; "
+                                             "test its head half next\n")
+                        continue  # Reject, followed by a new StartTest.
                     for number, name, check in ((4, CHECK, True),
                                                 (5, MERGE, False)):
                         target_log = os.path.join(owner, STEP_LOG % name)
@@ -839,6 +891,10 @@ def run_presubmit(number, name, lane_dir, log_path):
     lane with that checkout's harness; a status other than 0 fails the step,
     and its log carries the reason."""
     refresh_gate(number, name, lane_dir, log_path, "w")
+    try:
+        os.unlink(os.path.join(lane_dir, review_verdict.premerge.FAILURE_FILE))
+    except FileNotFoundError:
+        pass
     result = run_step_command(lane_dir, log_path, "a",
                               presubmit_command(lane_dir))
     if result.returncode != 0:
@@ -1066,7 +1122,8 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
                     result = queue_outcome(env, member)
                     if result is None or not result.get("ok"):
                         raise StepFailed(3, PRESUBMIT, (result or {}).get(
-                            "why", "queued; not landed"))
+                            "why", "queued; not landed"),
+                            (result or {}).get("log"))
                     return 0
         try:
             step(1, ANCESTOR, run_ancestor, stdout, lane_dir, ancestor_log,
@@ -1087,12 +1144,26 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
                       "rev-parse", "HEAD").strip()
         member = {"lane": lane, "branch": branch, "tip": tip}
         with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+            replaced = [m for m in state.waiting
+                        if m["lane"] == lane and m["tip"] != tip]
+            if replaced:
+                # Enqueue of a newly reviewed commit explicitly invalidates
+                # its old identity, without using an admission's stale fetch
+                # to discard an unrelated test already on a newer main.
+                base = (state.current["base"] if state.current is not None
+                        else git_out(2, REVIEW, lane_dir, review_log,
+                                     "rev-parse", "origin/main").strip())
+                state.invalidate(base, {lane: tip})
+                for old in replaced:
+                    queue_outcome(env, old, {"ok": False,
+                        "why": "queued member replaced by a new reviewed tip"})
             state.enqueue(**member)  # Enqueue, only after ancestor and review.
         drain_queue(env, lane_dir, stdout, flock)
         result = queue_outcome(env, member)
         if result is None or not result.get("ok"):
             raise StepFailed(3, PRESUBMIT,
-                             (result or {}).get("why", "queued; not landed"))
+                             (result or {}).get("why", "queued; not landed"),
+                             (result or {}).get("log"))
     except StepFailed as failed:
         if isinstance(failed, MainMoved) and not dry_run:
             # drain_queue released both locks before this source hand-over.
