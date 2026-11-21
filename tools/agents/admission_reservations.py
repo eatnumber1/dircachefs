@@ -161,6 +161,10 @@ def process_start_time(pid, proc_root="/proc"):
 
 
 def process_holder(pid, proc_root="/proc"):
+    """Return {"pid", "start_time"} for a live process.
+
+    Raises ValueError when the process is missing.
+    """
     started = process_start_time(pid, proc_root)
     if started is None:
         raise ValueError("reservation holder is gone")
@@ -564,9 +568,11 @@ class Ledger:
 
     def reserve(self, key, owner, provider, charges, now, cost_sources=None,
                 slot_pools=None, holder=None):
-        """Reserve charges and slots. `holder` is the caller's
-        (pid, start_time) identity; without it, the parent process is read
-        from /proc."""
+        """Reserve charges and slots for a key.
+
+        `holder` is the caller's (pid, start_time) identity; without it,
+        the parent process is read from /proc.
+        """
         self.check_identity(key, owner, provider, charges)
         # No point charge is held for a zero-length/already-ended window.
         live = {pool: charge for pool, charge in charges.items()

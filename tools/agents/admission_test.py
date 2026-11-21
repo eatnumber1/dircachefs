@@ -316,10 +316,13 @@ class WaitingSetTest(unittest.TestCase):
             encoding="utf-8")
 
     def test_model_losing_all_pools_is_judged_as_check_judges_it(self):
-        """A model of no pool is admitted, as check admits it (README,
-        "a model of no pool is admitted"): its entry is reserved with no
-        slot and leaves the set, and the work behind it is judged on its
-        own pools, with no KeyError on the dropped reservation."""
+        """A model that loses every pool is judged as check judges it.
+
+        A model of no pool is admitted, as check admits it (README, "a
+        model of no pool is admitted"): its entry is reserved with no slot
+        and leaves the set, and the work behind it is judged on its own
+        pools, with no KeyError on the dropped reservation.
+        """
         self.join("head")
         self.join("same")
         self.join("other", pools=("two",))
