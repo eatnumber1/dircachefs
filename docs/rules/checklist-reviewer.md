@@ -26,7 +26,8 @@ is a "suspect", not a "verified". The rules live where the links go; the
    [no step
    numbers](/docs/rules/style/no-step-numbers-in-comments.md)
 6. Is the backing's behaviour known for each operation the diff touches, does
-   each branch it adds have a named input that reaches it, and does a design
+   each branch it adds have a named input that reaches it, is the code, rows
+   and agent-read text that nothing uses any more deleted, and does a design
    or model rely on nothing the target architecture removes?
    [behave like the backing](/docs/rules/design/behave-like-backing.md),
    [reachable cause](/docs/rules/style/reachable-cause.md),

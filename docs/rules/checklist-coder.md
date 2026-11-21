@@ -49,7 +49,8 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
    claiming](/docs/rules/orchestrator/check-before-claiming.md)
 7. Did you ask what the backing does for each operation you touched, and can
    you name the input that reaches each branch you added and the test that
-   fails if it flips?
+   fails if it flips, and did you delete the code, rows and agent-read text
+   that nothing uses any more?
    [behave like the backing](/docs/rules/design/behave-like-backing.md),
    [reachable cause](/docs/rules/style/reachable-cause.md)
 8. Does the change copy a limit another component owns, add a branch where
