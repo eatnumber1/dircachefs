@@ -114,7 +114,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard_lanes  # noqa: E402
 import followups  # noqa: E402
-from merge_queue import QueueState  # noqa: E402
+import merge_queue  # noqa: E402
 import review_findings  # noqa: E402
 import review_verdict  # noqa: E402
 
@@ -181,15 +181,18 @@ def queue_transaction(env, batch_size):
     Loading does not perform Restart: ordinary Enqueue callers must not
     discard another runner's current test or its split level.
     """
+    initial = merge_queue.QueueState(batch_size)
     with dashboard_lanes.lock(env):
         path = env.path(QUEUE_RECORD)
         try:
             with open(path, encoding="utf-8") as source:
                 record = json.load(source)
         except FileNotFoundError:
-            state = QueueState(batch_size)
+            state = initial
         else:
-            state = QueueState.from_record(record)
+            state = merge_queue.QueueState.from_record(record)
+            if state.batch_size != batch_size:
+                raise ValueError("persisted merge queue batch size differs")
         yield state
         review_verdict.premerge.write_json(path, state.record())
 

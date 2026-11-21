@@ -17,7 +17,8 @@ The production path below is the integration design, not a deployment claim.
 
 1. Admission runs land's ancestor and review steps, including clean checkout,
    followup-number and retained-findings checks, review verdicts and backed
-   trailers. After `run_review` rewrites trailers, capture the resulting
+   trailers. After `tools/agents/land.py:run_review` rewrites trailers, capture
+   the resulting
    immutable commit, lane and branch. `Enqueue` appends that identity once.
 2. One runner snapshots the FIFO head and main's exact commit. In a scratch
    checkout under its lane's `.review/`, it integrates each captured member
@@ -35,10 +36,12 @@ The production path below is the integration design, not a deployment claim.
    author with the actual failing target and log. A build/infrastructure error
    without a named failing target is not evidence for blaming a singleton.
 
-Today's gates must remain authoritative: `land.py:run_ancestor`,
-`land.py:run_review`, and `merge_lane.py:gates`, including red-main refusal,
+Today's gates must remain authoritative: `tools/agents/land.py:run_ancestor`,
+`tools/agents/land.py:run_review`, and `tools/agents/merge_lane.py:gates`,
+including red-main refusal,
 premerge evidence, commit subjects, clean main and repo shape. In particular,
-`merge_lane.py:check_review` of the final tip alone cannot stand in for review
+`tools/agents/merge_lane.py:check_review` of the final tip alone cannot stand
+in for review
 of every batch member. The batch gate needs a checked chain of member ranges;
 it must not turn off review or accept a fabricated aggregate verdict.
 
@@ -61,24 +64,32 @@ The source names the batch-test action `StartTest` and the split action
 | `Invalidate` | `QueueState.invalidate` | Observe changed base/member and discard the result |
 | `Restart` | `QueueState.restart` | Exclusive runner ownership before forgetting abandoned work |
 
-`land_test.py:QueueStateTest` pins FIFO order, split rounding, singleton
+`tools/agents/land_test.py:QueueStateTest` pins FIFO order, split rounding,
+singleton
 ejection, restart and stale-result rejection. Matching includes base and
 reviewed members, not just branch names. The tests target the model controls
-`stalePass`, `noRetest`, `ejectBatch` and `halfLandsWhole`. They are not a
+`stalePass`, `noRetest`, `ejectBatch`, `noSplit` and `halfLandsWhole`.
+They are not a
 substitute for end-to-end batch gate tests or trace refinement.
 
 ## State and recovery
 
-`land.py:queue_transaction` keeps `merge_queue.json` in `DCFS_DASHBOARD_DIR`,
-beside `merge_lane.py:RED_RECORD`. It uses `dashboard_lanes.lock` and
-`premerge.write_json`, not a per-lane file. The record holds the FIFO,
+`tools/agents/land.py:queue_transaction` keeps `merge_queue.json` in
+`DCFS_DASHBOARD_DIR`, beside `tools/agents/merge_lane.py:RED_RECORD`.
+It uses `tools/agents/dashboard_lanes.py:lock` and
+`tools/agents/premerge.py:write_json`, not a per-lane file. The record holds
+the FIFO,
 reviewed commit identities, split limit, current base/member snapshot and
 singleton ejections with targets. Corrupt state refuses; it is not an empty
-queue. `land_test.py:QueuePersistenceTest` checks round trips and interrupted
+queue. `tools/agents/land_test.py:QueuePersistenceTest` checks round trips
+and interrupted
 transactions. Ordinary admission must not perform `Restart` on load.
 
-`Invalidate` drops the current test while retaining waiting order and the
-split limit. A member whose tip changed cannot inherit admission for its new
+`Invalidate` drops the current test only when its base or a tested member
+changes. A changed waiting tail does not discard a valid current test.
+Evicting a member of a split prefix resets the next batch to full size;
+otherwise the split limit is retained. A changed tip cannot inherit admission
+for its new
 tip: it leaves the reviewed queue and needs review and admission again. This
 is the concrete pinned-commit extension described in
 `formal/README-merge_queue.md`, which fixes branches at enqueue time.
@@ -90,8 +101,9 @@ removal; the current pure state does not implement that reconciliation.
 
 ## Verdict carry and remaining integration
 
-Reuse `review_verdict.py:rebased_entries`: it requires a passing source review
-and equal `git patch-id --verbatim` deltas (`same_patch_problem`). Supply the
+Reuse `tools/agents/review_verdict.py:rebased_entries`: it requires a passing
+source review and equal `git patch-id --verbatim` deltas
+(`tools/agents/review_verdict.py:same_patch_problem`). Supply the
 preceding integrated member as the new base, so each proof covers that member's
 own patch rather than the whole batch. The premerge record is different: it
 belongs only to the final tested tree and is never carried by patch-id.

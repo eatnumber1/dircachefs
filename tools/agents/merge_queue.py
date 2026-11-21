@@ -31,6 +31,10 @@ class QueueState:
                 if entry != member:
                     raise ValueError("queued member changed: invalidate first")
                 return
+            if entry["branch"] == branch or entry["tip"] == tip:
+                raise ValueError("duplicate queued branch or tip")
+        if any(entry["tip"] == tip for entry in self.ejected):
+            raise ValueError("tip was already ejected; review a new commit")
         self.waiting.append(member)
 
     def start_test(self, base):
@@ -47,14 +51,22 @@ class QueueState:
 
     def invalidate(self, base, tips=None):
         """Invalidate: a move drops evidence, not the remaining FIFO order."""
-        tips = tips or {}
+        if not isinstance(base, str) or not base:
+            raise ValueError("base must be a nonempty string")
+        if tips is None:
+            tips = {}
+        if not isinstance(tips, dict):
+            raise ValueError("tips must be a dictionary")
         changed = [entry for entry in self.waiting
                    if entry["lane"] in tips
                    and tips[entry["lane"]] != entry["tip"]]
         stale = self.current is not None and self.current["base"] != base
         if not changed and not stale:
             return False
+        split_prefix = self.waiting[:self.limit]
         self.waiting = [entry for entry in self.waiting if entry not in changed]
+        if not self.waiting or any(entry in changed for entry in split_prefix):
+            self.limit = self.batch_size
         if stale or (self.current is not None and any(
                 entry in changed for entry in self.current["members"])):
             self.current = None
@@ -72,6 +84,12 @@ class QueueState:
         excludes the stalePass control. Land removes exactly that prefix,
         excluding halfLandsWhole. Only a named singleton failure is ejected.
         """
+        if not isinstance(base, str) or not base:
+            raise ValueError("base must be a nonempty string")
+        if not isinstance(passed, bool):
+            raise ValueError("passed must be a boolean")
+        if passed and target is not None:
+            raise ValueError("a passing result cannot name a failing target")
         if self.current is None or result != self.current:
             return "dropped"
         if self.invalidate(base):

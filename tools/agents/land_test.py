@@ -29,6 +29,7 @@ from unittest import mock
 import lane_fixture
 from lane_fixture import commit, git, write
 import land
+import merge_queue
 import review_verdict
 
 STYLE = "dcfs-style-reviewer"
@@ -158,7 +159,7 @@ class QueueStateTest(unittest.TestCase):
     """Pure transitions of formal/merge_queue.tla (including bug controls)."""
 
     def queue(self, count=4):
-        state = land.QueueState(batch_size=4)
+        state = merge_queue.QueueState(batch_size=4)
         for number in range(count):
             state.enqueue(str(number), "step-" + str(number),
                           "tip-" + str(number))
@@ -229,7 +230,7 @@ class QueueStateTest(unittest.TestCase):
         state = self.queue()
         state.apply(state.start_test("main"), "main", False)
         state.start_test("main")
-        restored = land.QueueState.from_record(state.record())
+        restored = merge_queue.QueueState.from_record(state.record())
         restored.restart()
         self.assertEqual(restored.waiting, state.waiting)
         self.assertIsNone(restored.current)
@@ -243,7 +244,7 @@ class QueueStateTest(unittest.TestCase):
         record["waiting"].clear()
         self.assertEqual(len(state.waiting), 4)
         self.assertEqual(state.current["members"][0]["tip"], "tip-0")
-        restored = land.QueueState.from_record(state.record())
+        restored = merge_queue.QueueState.from_record(state.record())
         restored.waiting[0]["tip"] = "other"
         self.assertEqual(state.waiting[0]["tip"], "tip-0")
 
@@ -351,7 +352,7 @@ class QueueStateTest(unittest.TestCase):
     def test_invalid_size_and_corrupt_records_are_refused(self):
         for size in (0, -1, True, "4", None):
             with self.subTest(size=size), self.assertRaises(ValueError):
-                land.QueueState(size)
+                merge_queue.QueueState(size)
         good = self.queue().record()
         corrupt = [None, {}, dict(good, version=2), dict(good, limit=0),
                    dict(good, limit=True), dict(good, waiting={}),
@@ -361,7 +362,7 @@ class QueueStateTest(unittest.TestCase):
                    dict(good, ejected={}), dict(good, ejected=[{}])]
         for record in corrupt:
             with self.subTest(record=record), self.assertRaises(ValueError):
-                land.QueueState.from_record(record)
+                merge_queue.QueueState.from_record(record)
 
 
 class QueuePersistenceTest(lane_fixture.LaneFixture):
