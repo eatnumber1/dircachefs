@@ -533,11 +533,13 @@ def priority_refusal(pool, job, queued, history, now):
 def budget_refusal(pool, history, job, now, ceiling=None):
     """The reason the job's reserved and bounded points do not fit under
     `pool`'s ceiling (pool_target, or `ceiling` when given), or None. Only a
-    pool of a PACED_KINDS kind has a ceiling."""
-    if pool.get("kind") not in PACED_KINDS:
+    pool of a PACED_KINDS kind with a window has a ceiling, read from its
+    readings taken by `now` (readings_at): a zero-length window has none
+    (Main 485)."""
+    if pool.get("kind") not in PACED_KINDS or pool.get("window_seconds") == 0:
         return None
     name = pool["name"]
-    readings = [row for row in pool_readings(history, name)
+    readings = [row for row in readings_at(history, name, now)
                 if now - parse_time(row["when"]) <= STALE]
     if not readings:
         return ("no reading of %s in the last day, which is no answer: "
@@ -661,8 +663,10 @@ def pace_refusal(pool, history, job, now, pacing=None):
     Main 463). The draw is compared with the larger of that line and the
     job's own bound, so at the start of a window, where the line and the
     reading are 0, one job fits and a second waits for the line (F1082).
-    With no fresh reading there is nothing to pace (paced_reading)."""
-    if pool.get("kind") not in PACED_LINE_KINDS or funds_api(pool):
+    With no fresh reading taken by `now` (readings_at, paced_reading), or
+    on a zero-length window, there is nothing to pace."""
+    if (pool.get("kind") not in PACED_LINE_KINDS or funds_api(pool)
+            or pool.get("window_seconds") == 0):
         return None
     if pacing is None:
         pacing = pacing_on()
@@ -670,7 +674,7 @@ def pace_refusal(pool, history, job, now, pacing=None):
         return None
     name = pool["name"]
     latest = paced_reading(
-        [row for row in pool_readings(history, name)
+        [row for row in readings_at(history, name, now)
          if row.get("resets") is not None],
         now)
     if latest is None:
@@ -737,8 +741,9 @@ def credit_pace_refusal(pool, history, job, now):
     refused. It is not pace_week_pools' to switch off. The jobs
     pace_exempt names are not paced (not week_pace_exempt's wider set,
     which pace_refusal uses), nor is a job with no fresh reading
-    (paced_reading)."""
-    if not funds_api(pool) or pace_exempt(pool, job):
+    (paced_reading) or on a zero-length window."""
+    if (not funds_api(pool) or pool.get("window_seconds") == 0
+            or pace_exempt(pool, job)):
         return None
     name = pool["name"]
     rows = [row for row in pool_readings(history, name)
