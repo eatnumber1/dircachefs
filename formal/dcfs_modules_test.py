@@ -1079,7 +1079,7 @@ class TlcTimeoutBudgetTest(unittest.TestCase):
             (78723, 446.0, 1), self.measured().get("admission_waiting_set_test")
         )
 
-    def test_the_waiting_set_token_turns_cell_is_measured(self):
+    def test_the_waiting_set_turns_cell_is_measured(self):
         """The held turn's cell is in tlc_measured.tsv with its run.
 
         Its captured run of 78 s is above `short`'s 60 s, so the table
@@ -1088,6 +1088,17 @@ class TlcTimeoutBudgetTest(unittest.TestCase):
         self.assertEqual(
             (28032, 78.0, 1),
             self.measured().get("admission_waiting_set_turns_test"),
+        )
+
+    def test_the_waiting_set_turns_rerank_cell_is_measured(self):
+        """The re-rank cell is in tlc_measured.tsv with its run.
+
+        Its captured run of 158 s is above `short`'s 60 s, so the table
+        lists it and the budget check holds its timeout above it.
+        """
+        self.assertEqual(
+            (71088, 158.0, 1),
+            self.measured().get("admission_waiting_set_turns_rerank_test"),
         )
 
     def test_the_waiting_set_unexempt_cell_is_measured(self):
