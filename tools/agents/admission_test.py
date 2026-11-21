@@ -89,8 +89,9 @@ CASE_FITS = "fits"
 CASE_WAITS = "waits holding its pools"
 CASE_WAITS_HOLDING_NONE = "waits holding none"
 CASE_NO_ANSWER = "no answer"
-# decide's view of CASE_WAITS and CASE_NO_ANSWER alike: x's pools held,
-# y waits.
+# decide's view of CASE_WAITS: x's pools held, y waits. x with no answer
+# holds no pool (russ, 2026-11-21), so decide reserves y as for
+# CASE_WAITS_HOLDING_NONE.
 CASE_HELD = "x's pools held"
 
 
@@ -202,16 +203,34 @@ class WaitingSetTest(unittest.TestCase):
         self.join("better", **{"class": 1})
         self.assertEqual(self.walk()[0], ["better", "old"])
 
-    def test_predicate_no_answer_is_local_and_rank_three(self):
-        """formal/admission_waiting_set.tla:WalkStep/PriorityOrder."""
+    def test_predicate_no_answer_is_local_and_holds_no_pool(self):
+        """A no-answer entry walks last and holds no pool.
+
+        Of class 1, it is still walked after every answered entry, and
+        the work behind it on its pool is served (russ, 2026-11-21).
+        """
         self.join("broken", bound=-1, **{"class": 1})
         self.join("better", **{"class": 2})
         self.join("same")
         self.join("other", pools=("two",))
         reserved, reasons = self.walk()
-        self.assertEqual(reserved, ["better", "other"])
+        self.assertEqual(reserved, ["better", "same", "other"])
         self.assertIn("invalid whole-job cost envelope", reasons["broken"])
-        self.assertEqual(reasons["same"], "blocked behind broken")
+
+    def test_an_entry_with_no_answer_walks_after_every_rank(self):
+        """An entry with no answer walks after every answered entry.
+
+        A rank is not only a class of 1 to 3: --priority and work claims
+        take any positive number. An answered entry of rank 4 still walks
+        before an entry with no answer on its pool, and is served.
+        """
+        self.join("broken", bound=-1)
+        self.join("four", priority=4, **{"class": 4})
+        walked = []
+        reserved, reasons = admission.decide(
+            self.ledger, self.judge, NOW, walked=walked)
+        self.assertEqual((walked, reserved), (["four", "broken"], ["four"]))
+        self.assertIn("no answer", reasons["broken"])
 
     def test_an_entry_with_no_answer_leaves_the_ledger_unchanged(self):
         """An entry with no answer reserves nothing and changes nothing.
@@ -421,28 +440,28 @@ class WaitingSetTest(unittest.TestCase):
                 self.assertEqual(self.command("decide")[1],
                                  "reserved: healthy\n")
 
-    def test_money_gate_refusal_blocks_only_its_pools(self):
-        """A pre-pool no-answer must not let same-pool work pass."""
+    def test_money_gate_refusal_holds_no_pool(self):
+        """A pre-pool no-answer is never admitted and holds no pool."""
         self.join("head")
         self.join("same")
         self.join("other", pools=("two",))
         self.contexts["head"]["refusal"] = "money gate refused"
         reserved, reasons = self.walk()
-        self.assertEqual(reserved, ["other"])
+        self.assertEqual(reserved, ["same", "other"])
         self.assertEqual(reasons["head"], "no answer: money gate refused")
-        self.assertEqual(reasons["same"], "blocked behind head")
 
-    def assert_stored_refusal_blocks(self, reason):
-        """A pre-pool refusal keeps its place but not unrelated pools idle."""
+    def assert_stored_refusal_holds_no_pool(self, reason):
+        """A pre-pool refusal keeps its place and holds no pool idle."""
         self.join("same")
         self.join("other", pools=("two",))
         self.ledger.waiting()["same"]["argv"][1:3] = ["--pool", "one"]
         self.ledger.waiting()["other"]["argv"][2] = "other/m"
         self.publish()
         status, out, err = self.command("decide")
-        self.assertEqual((status, out), (0, "reserved: other\n"), err)
+        self.assertEqual(
+            (status, out), (0, "reserved: same\nreserved: other\n"), err)
         waiting = self.saved().waiting()
-        self.assertEqual(set(waiting), {"head", "same"})
+        self.assertEqual(set(waiting), {"head"})
         context = admission._waiting_context(
             "head", waiting["head"], NOW, io.StringIO())
         self.assertEqual(context.get("mark"), None)
@@ -450,8 +469,8 @@ class WaitingSetTest(unittest.TestCase):
         status, out, err = self.command("waiting")
         self.assertEqual(status, 0, err)
         self.assertIn("waiting: head (launch): no answer: " + reason, out)
-        self.assertIn("waiting: same (launch): blocked behind head", out)
-        self.assertEqual(set(self.saved().body["reservations"]), {"other"})
+        self.assertEqual(set(self.saved().body["reservations"]),
+                         {"same", "other"})
 
     def replace_test_provider(self):
         """Change pool ownership after a test/m entry joined."""
@@ -482,25 +501,25 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual(self.saved().waiting(), {})
         self.assertNotIn("matches no pool", err)
 
-    def test_unreadable_marks_block_the_stored_pool(self):
-        """ChainError is a blocking no-answer, not a skippable model mark."""
+    def test_unreadable_marks_are_no_answer_holding_no_pool(self):
+        """ChainError is a no-answer, not a skippable model mark."""
         self.join("head")
         broken = self.root / "broken-marks.json"
         broken.write_text("{not json", encoding="utf-8")
         self.ledger.waiting()["head"]["argv"] += [
             "--availability", str(broken)]
-        self.assert_stored_refusal_blocks("cannot read the marks")
+        self.assert_stored_refusal_holds_no_pool("cannot read the marks")
 
-    def test_api_model_without_pool_blocks_the_stored_pool(self):
-        """An API model without pacing is a blocking pre-pool refusal."""
+    def test_api_model_without_pool_is_no_answer_holding_no_pool(self):
+        """An API model without pacing is a pre-pool no-answer."""
         self.join("head")
         self.ledger.waiting()["head"]["argv"][2] = "api/model"
         self.ledger.waiting()["head"]["argv"] += [
             "--api-ledger", str(self.root / "api.json")]
-        self.assert_stored_refusal_blocks(
+        self.assert_stored_refusal_holds_no_pool(
             "api/model matches no pool, so nothing paces it: refused")
 
-    def test_api_ledger_refusal_reaches_walk_as_blocking_refusal(self):
+    def test_api_ledger_refusal_reaches_walk_as_no_answer(self):
         """A poisoned credit ledger is no answer, not a model mark."""
         path = self.root / "pools.toml"
         path.write_text(path.read_text(encoding="utf-8").replace(
@@ -525,9 +544,11 @@ class WaitingSetTest(unittest.TestCase):
             return admission._waiting_context(key, entry, now, io.StringIO())
 
         reserved, reasons = admission.decide(self.ledger, judge, NOW)
+        # same is judged on pool one alone, which the api provider
+        # paces; head holds no pool.
         self.assertEqual(reserved, ["other"])
         self.assertIn("unaccounted spend", reasons["head"])
-        self.assertEqual(reasons["same"], "blocked behind head")
+        self.assertNotIn("behind head", reasons["same"])
 
     def test_judge_programming_errors_propagate_without_ledger_changes(self):
         """Bad judge code is not an unreadable rank-three entry."""
@@ -1033,8 +1054,8 @@ class WaitingSetTest(unittest.TestCase):
         """x's (outcome, no-answer detail) when `command` walks x and y.
 
         `command` is decide or waiting. decide shows only what it reserves,
-        so it tells no answer from waiting by neither: both hold x's pools
-        (CASE_HELD).
+        so it tells no answer from waiting holding none by neither: both
+        leave y reserved as when x is absent (y_reserved_alone).
         """
         self.judgement_fixture(case)
         self.ledger.join("x", "owner", "launch", ["one", "bad"],
@@ -1049,20 +1070,36 @@ class WaitingSetTest(unittest.TestCase):
             reserved = out.splitlines()
             if "reserved: x" in reserved:
                 return CASE_FITS, None
-            return (CASE_WAITS_HOLDING_NONE if "reserved: y" in reserved
-                    else CASE_HELD), None
+            if "reserved: y" in reserved or not self.y_reserved_alone(case):
+                return CASE_WAITS_HOLDING_NONE, None
+            return CASE_HELD, None
         reasons = dict(line.removeprefix("waiting: ").split(" (launch): ")
                        for line in out.splitlines())
         if reasons["x"] == "fits now":
             return CASE_FITS, None
         if reasons["x"].startswith("no answer: "):
-            self.assertEqual(reasons["y"], "blocked behind x")
+            # x holds no pool: y is judged on its own pools alone.
+            self.assertNotIn("behind x", reasons["y"])
             return CASE_NO_ANSWER, (
                 reasons["x"].removeprefix("no answer: ") + "\n")
         if reasons["y"] == "fits now":
             return CASE_WAITS_HOLDING_NONE, None
         self.assertEqual(reasons["y"], "blocked behind x")
         return CASE_WAITS, None
+
+    def y_reserved_alone(self, case):
+        """Whether decide reserves y with no x, on `case`'s files.
+
+        On a pool an api/ provider draws, y may wait on its own pace.
+        """
+        self.judgement_fixture(case)
+        self.ledger.join("y", "owner", "launch", ["one"],
+                         self.judgement_argv(None, "y"), NOW)
+        self.publish()
+        status, out, err = self.command(
+            "decide", "--running-from-proc", str(self.proc))
+        self.assertEqual(status, 0, err)
+        return "reserved: y" in out.splitlines()
 
     def test_join_decide_and_waiting_judge_an_entry_alike(self):
         """Each failure input has one outcome at every entry point.
@@ -1071,9 +1108,9 @@ class WaitingSetTest(unittest.TestCase):
         (formal/admission_waiting_set.tla:Blocks, PoolsOf[e]); x waits
         holding none, hopeless (Hopeless, whose Blocks is {}) or marked;
         or x has no answer. The model has no entry without an answer: a
-        join of one writes nothing, and a stored one holds its pools,
-        failing closed. No answer is judged on every pool, a model mark
-        or a busy pool notwithstanding.
+        join of one writes nothing, and a stored one is never admitted and
+        holds no pool. No answer is judged on every pool, a model mark or
+        a busy pool notwithstanding.
         """
         for name, case in self.judgement_cases().items():
             with self.subTest(case=name):
@@ -1082,10 +1119,42 @@ class WaitingSetTest(unittest.TestCase):
                 decided, _ = self.judged_by_walk(case, "decide")
                 self.assertEqual((joined, waited, decided), (
                     case.outcome, case.outcome,
-                    CASE_HELD if case.outcome in (CASE_WAITS, CASE_NO_ANSWER)
-                    else case.outcome))
+                    CASE_HELD if case.outcome == CASE_WAITS
+                    else CASE_WAITS_HOLDING_NONE
+                    if case.outcome == CASE_NO_ANSWER else case.outcome))
                 self.assertEqual(detail, waited_detail)
                 self.assertNotIn("no answer", detail or "")
+
+    def test_a_pool_with_bad_data_answers_no_job(self):
+        """Every job on a pool whose data is bad has no answer.
+
+        A no-answer entry holds no pool, but nothing is admitted on bad
+        data: z, unmarked, draws only x's pool bad, and its own
+        judgement has no answer, so decide reserves neither.
+        """
+        default = JudgementCase(CASE_NO_ANSWER)
+        for name, case in self.judgement_cases().items():
+            if (case.outcome != CASE_NO_ANSWER or case.marks
+                    or (case.bad, case.rows) == (default.bad, default.rows)):
+                continue
+            with self.subTest(case=name):
+                self.judgement_fixture(case)
+                self.ledger.join("x", "owner", "launch", ["one", "bad"],
+                                 self.judgement_argv(case, "x"), NOW)
+                self.ledger.join("z", "owner", "launch", ["bad"], self.argv(
+                    "z", which=("--pool", "bad")), NOW)
+                self.publish()
+                status, out, err = self.command(
+                    "decide", "--running-from-proc", str(self.proc))
+                self.assertEqual((status, out), (0, ""), err)
+                status, out, err = self.command(
+                    "waiting", "--running-from-proc", str(self.proc))
+                self.assertEqual(status, 0, err)
+                reasons = dict(
+                    line.removeprefix("waiting: ").split(" (launch): ")
+                    for line in out.splitlines())
+                self.assertTrue(reasons["z"].startswith("no answer: "),
+                                reasons)
 
     def test_an_entry_with_no_answer_ranks_last(self):
         """An entry with no answer ranks last.
@@ -1320,8 +1389,12 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual((status, out, err),
                          (0, "waiting: head (launch): fits now\n", ""))
 
-    def test_unjudgeable_entry_refuses_only_its_recorded_pools(self):
-        """formal/admission_waiting_set.tla:WalkStep blocks only PoolsOf."""
+    def test_unjudgeable_entry_holds_no_pool(self):
+        """An entry that cannot be judged keeps its place, holding nothing.
+
+        It is never admitted, and the work on its recorded pools is served
+        (russ, 2026-11-21).
+        """
         for fault in ("unknown-pool", "missing-file", "queue", "argv"):
             with self.subTest(fault=fault):
                 self.ledger = admission_reservations.Ledger({
@@ -1347,25 +1420,24 @@ class WaitingSetTest(unittest.TestCase):
                 self.ledger.waiting()["other"]["argv"][2] = "other/m"
                 self.publish()
                 status, out, err = self.command("decide")
-                self.assertEqual((status, out), (0, "reserved: other\n"))
+                self.assertEqual(
+                    (status, out), (0, "reserved: same\nreserved: other\n"))
                 saved = admission_reservations.read(
                     str(self.root / "ledger.json"))
                 self.assertEqual(saved.waiting()["broken"]["arrival"], arrival)
                 status, out, err = self.command("waiting")
                 self.assertEqual(status, 0)
                 self.assertIn(reason, out)
-                self.assertIn("same (launch): blocked behind broken", out)
 
-    def test_unjudgeable_entry_has_worst_rank_then_arrival(self):
-        """formal/admission_waiting_set.tla:PriorityOrder, no-answer rank."""
+    def test_unjudgeable_entry_walks_last_holding_nothing(self):
+        """An unjudgeable entry of class 1 walks last and holds nothing."""
         self.join("broken", **{"class": 1})
         self.join("better", **{"class": 2})
         self.join("later")
         self.contexts["broken"]["bound"] = -1
         reserved, reasons = self.walk()
-        self.assertEqual(reserved, ["better"])
+        self.assertEqual(reserved, ["better", "later"])
         self.assertIn("ValueError", reasons["broken"])
-        self.assertEqual(reasons["later"], "blocked behind broken")
 
     def test_check_kinds_are_launch_or_turn_and_parent_is_rejected(self):
         """formal/admission_waiting_set.tla:Request, launch or turn here."""
@@ -2709,6 +2781,8 @@ class CommandTest(unittest.TestCase):
         """
         root = os.path.dirname(self.pools)
         ledger = os.path.join(root, "ledger.json")
+        measured = os.path.join(root, "measured.json")
+        coverage = os.path.join(root, "coverage.json")
         check = ["check", "--pool", "Claude week", "--priority", "3",
                  "--pools", self.pools, "--history", self.history,
                  "--reservations", ledger]
@@ -2726,9 +2800,8 @@ class CommandTest(unittest.TestCase):
             "measure": ["measure", "--sessions", root,
                         "--main-transcripts", root, "--runs", root,
                         "--pools", self.pools, "--history", self.history,
-                        "--out", os.path.join(root, "measured.json"),
-                        "--coverage-measurements",
-                        os.path.join(root, "coverage.json")],
+                        "--out", measured,
+                        "--coverage-measurements", coverage],
         }
         cases = [(name, argv, now) for name, argv in commands.items()
                  for now in ("2026-11-04T12:00:00", "")]
@@ -2741,7 +2814,8 @@ class CommandTest(unittest.TestCase):
                                  (admission.NOT_CAPACITY, ""))
                 self.assertIn("--now", err.getvalue())
                 self.assertNotIn("Traceback", err.getvalue())
-                self.assertFalse(os.path.exists(ledger))
+                for path in (ledger, measured, coverage):
+                    self.assertFalse(os.path.exists(path), path)
 
     def test_a_reading_naming_no_timezone_is_no_answer_and_refuses(self):
         """A reading whose time names no timezone is no answer."""
