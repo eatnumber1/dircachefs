@@ -294,6 +294,60 @@ class QueueStateTest(unittest.TestCase):
             state.enqueue("0", "step-0", "changed-tip")
         self.assertEqual(state.waiting[0]["tip"], "tip-0")
 
+    def test_other_lane_cannot_duplicate_a_branch_or_tip(self):
+        for branch, tip in (("step-0", "different"), ("different", "tip-0")):
+            state = self.queue(1)
+            before = state.record()
+            with self.subTest(branch=branch), self.assertRaisesRegex(
+                    ValueError, "duplicate queued branch or tip"):
+                state.enqueue("another-lane", branch, tip)
+            self.assertEqual(state.record(), before)
+
+    def test_ejected_tip_needs_a_new_reviewed_commit(self):
+        state = self.queue(1)
+        state.apply(state.start_test("main"), "main", False, "//pkg:bad")
+        before = state.record()
+        with self.assertRaisesRegex(ValueError, "tip was already ejected"):
+            state.enqueue("other", "other-branch", "tip-0")
+        self.assertEqual(state.record(), before)
+        state.enqueue("0", "step-0", "new-reviewed-tip")
+        self.assertEqual(state.waiting[0]["tip"], "new-reviewed-tip")
+
+    def test_invalid_invalidation_inputs_preserve_the_test(self):
+        for base, tips in ((None, {}), ("", {}), (1, {}),
+                           ("main", []), ("main", ""), ("main", 0)):
+            state = self.queue(1)
+            state.start_test("main")
+            before = state.record()
+            with self.subTest(base=base, tips=tips), self.assertRaises(
+                    ValueError):
+                state.invalidate(base, tips)
+            self.assertEqual(state.record(), before)
+
+    def test_apply_requires_a_base_and_boolean_verdict_without_contradiction(self):
+        for base, passed, target in (("", True, None), (None, False, None),
+                                     ("main", "fail", None),
+                                     ("main", 1, None),
+                                     ("main", True, "//pkg:bad")):
+            state = self.queue(1)
+            run = state.start_test("main")
+            before = state.record()
+            with self.subTest(base=base, passed=passed), self.assertRaises(
+                    ValueError):
+                state.apply(run, base, passed, target)
+            self.assertEqual(state.record(), before)
+
+    def test_evicted_split_prefix_resets_full_batch_size(self):
+        state = self.queue()
+        state.apply(state.start_test("main"), "main", False)
+        self.assertEqual(state.limit, 2)
+        state.invalidate("main", {"0": "changed"})
+        self.assertEqual(state.limit, state.batch_size)
+        state.apply(state.start_test("main"), "main", False)
+        state.invalidate("main", {str(n): "changed" for n in range(4)})
+        self.assertEqual(state.waiting, [])
+        self.assertEqual(state.limit, state.batch_size)
+
     def test_invalid_size_and_corrupt_records_are_refused(self):
         for size in (0, -1, True, "4", None):
             with self.subTest(size=size), self.assertRaises(ValueError):
@@ -337,6 +391,16 @@ class QueuePersistenceTest(lane_fixture.LaneFixture):
         with land.queue_transaction(self.env, batch_size=4) as state:
             self.assertEqual(state.current, run)
             self.assertEqual(len(state.waiting), 2)
+
+    def test_existing_record_does_not_hide_invalid_or_changed_batch_size(self):
+        with land.queue_transaction(self.env, batch_size=4) as state:
+            state.enqueue("1", "step-1", "reviewed-1")
+        for size in (None, 0, True, 3):
+            with self.subTest(size=size), self.assertRaises(ValueError):
+                with land.queue_transaction(self.env, batch_size=size):
+                    self.fail("invalid or inconsistent batch size admitted")
+        with land.queue_transaction(self.env, batch_size=4) as state:
+            self.assertEqual(len(state.waiting), 1)
 
     def test_failed_transaction_does_not_replace_durable_state(self):
         with land.queue_transaction(self.env, batch_size=4) as state:
