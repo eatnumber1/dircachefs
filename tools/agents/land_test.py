@@ -1323,6 +1323,7 @@ class LandTest(LandFixture):
 
     def test_the_batch_tree_is_persistent_and_leaves_no_temporary_tree(self):
         self.enqueue_other()
+        self.assertEqual(land.QUEUE_TREE, "lane-200")
 
         code, out, err = self.land(real_merge=True)
 

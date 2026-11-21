@@ -21,7 +21,8 @@ that this branch has been deployed to the live fleet or benchmarked there.
    the resulting immutable commit, lane and branch. `Enqueue` appends that
    identity once. A second invocation for that identity observes its receipt.
 2. One runner snapshots the FIFO head and main's exact commit. In a scratch
-   checkout under its lane's `.review/`, it integrates each captured member
+   checkout at `/home/russ/Sources/dircachefs/lanes/lane-200`, the trusted
+   numbered lane reserved for the queue, it integrates each captured member
    onto the preceding member, preserving linear history. The author checkouts
    are not the batch workspace. A singleton already on exactly that base uses
    its unchanged warm author checkout; its gate still checks the exact base.

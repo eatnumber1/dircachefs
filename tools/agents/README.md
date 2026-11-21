@@ -1106,7 +1106,9 @@ other error is not skipped and fails the tool. The tests are
 ## land
 
 Admits a lane's reviewed step branch to the FIFO merge queue. One runner tests
-the head batch as one tree and fast-forwards main to that exact tested tip.
+the head batch as one tree in the reserved trusted lane
+`/home/russ/Sources/dircachefs/lanes/lane-200`, then fast-forwards main to that
+exact tested tip.
 Failing batches are bisected; only a failing singleton returns to its author
 with the failing target named (F1080):
 
@@ -1117,8 +1119,7 @@ python3 -I lanes/lane-N.gate/tools/agents/land.py --lane N --branch BRANCH
 Main's copy, from the gate checkout beside the lane (a worktree at
 origin/main that the foreman makes), with the branch checked out in the
 lane: never the branch's own `tools/agents/land.py` (F474). Admission runs in
-`lanes/lane-N`; integrated batches run in an owned worktree below its
-`.review/`.
+`lanes/lane-N`; integrated batches run in the reserved `lanes/lane-200`.
 A singleton already on the exact base retains its warm author checkout.
 Each step's commands write both streams to
 `.review/land-NAME.log` in the lane, truncated at the step's first

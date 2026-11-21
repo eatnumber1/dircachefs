@@ -98,7 +98,7 @@ QUEUE_RECORD = "merge_queue.json"
 QUEUE_BATCH_SIZE = 3
 # One persistent worktree under merge_queue.runner.lock, so every batch
 # shares one warm Bazel output_base (bazel-kvm.md, warm-lanes-only.md).
-QUEUE_TREE = "merge-queue"
+QUEUE_TREE = "lane-200"
 QUEUE_BRANCH = "merge-queue-tested"
 ANCESTOR = "ancestor"
 REVIEW = "review"

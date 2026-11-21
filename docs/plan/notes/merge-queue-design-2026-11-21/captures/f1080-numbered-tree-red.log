@@ -1,0 +1,40 @@
+INFO: Invocation ID: a50c64ec-7537-45b3-93e3-9d54a6a3067f
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:land_test (0 packages loaded, 9 targets configured).
+[10 / 11] [Prepa] Testing //tools/agents:land_test
+[10 / 11] Testing //tools/agents:land_test; 1s disk-cache, linux-sandbox
+FAIL: //tools/agents:land_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log)
+INFO: From Testing //tools/agents:land_test:
+==================== Test output for //tools/agents:land_test:
+F
+======================================================================
+FAIL: test_the_batch_tree_is_persistent_and_leaves_no_temporary_tree (__main__.LandTest.test_the_batch_tree_is_persistent_and_leaves_no_temporary_tree)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/11/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1326, in test_the_batch_tree_is_persistent_and_leaves_no_temporary_tree
+    self.assertEqual(land.QUEUE_TREE, "lane-200")
+AssertionError: 'merge-queue' != 'lane-200'
+- merge-queue
++ lane-200
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.598s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:land_test up-to-date:
+  bazel-bin/tools/agents/land_test
+INFO: Elapsed time: 4.276s, Critical Path: 2.33s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:land_test                                                 FAILED in 1.7s
+  /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
