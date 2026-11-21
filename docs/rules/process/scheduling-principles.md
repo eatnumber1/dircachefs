@@ -228,11 +228,13 @@ builds 10, and rows F1198 (Fagan) and F1199 (Hopper) build 11.
 When one of those rows, or row F985 (the pace line's deletion), lands,
 the same change makes this rule (its `index_text` included), and the
 rules it links that describe the same thing, true again: every sentence
-that names the row as not built, or describes what the row changes, is
-rewritten or dropped in that change, which is reviewed like any other
+that names the row as not built, or that the row's change makes false,
+is rewritten or dropped in that change, which is reviewed like any other
 against the code it lands (Main, 2026-11-20, in a message with no
-number; [docs are code](/docs/rules/process/docs-are-code.md)). A
-sentence that names several rows is rewritten when the first lands to
-name those still open, and dropped when the last lands. Rows F1197,
-F1198, F1199 and F985 name the principles they touch; F948 and F1100
-gain that line before they land (Main).
+number; [docs are code](/docs/rules/process/docs-are-code.md)); russ's
+quoted words stay, as the record of what he decided. A sentence that
+names several rows is rewritten as each lands, to name those still open;
+when the last lands, it is rewritten to say what is now built, or
+dropped if nothing in it remains true. Rows F1197, F1198, F1199 and F985
+name the parts they touch; Erlang, who owns rows F948 and F1100, adds
+that line to each before it lands (Main).

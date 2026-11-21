@@ -32,5 +32,5 @@ quota guard on `cloudflare_meter.py`). russ counted the emergency check of
 [scheduling principles](/docs/rules/process/scheduling-principles.md),
 principle 11, as a fix (2026-11-20, relayed by Main in a message with no
 number: "Yes, count it as a fix"): `foreman.py` gains that check; that
-the C++ foreman ports it with the rest (F187's list) is the reading, not
-russ's words. None of these sets a precedent.
+the C++ foreman ports it with the rest is the reading, not russ's words.
+None of these sets a precedent.
