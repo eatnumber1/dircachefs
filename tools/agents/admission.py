@@ -1746,7 +1746,8 @@ def _pool_answers(ledger, key, context, pool, now):
     if limit is not None and not concurrency_is_count(limit):
         raise ValueError("invalid concurrency limit for " + name)
     window = pool.get("window_seconds")
-    # Not a length first: False == 0, and a bool window is no answer.
+    # Check the type before comparing: False == 0, so a bool window is no
+    # answer.
     if window is not None and not admission_reservations.points(window):
         raise ValueError("invalid window length for " + name)
     rows = readings_at(context["history"], name, now)
@@ -1833,7 +1834,8 @@ def _hopeless(ledger, key, context, now):
     probe = admission_reservations.Ledger(copy.deepcopy(ledger.body))
     for pool in context["pools"]:
         limit = pool.get("concurrency")
-        # Not a count first: False == 0, and a bool limit is no answer.
+        # Check the type before comparing: False == 0, so a bool limit is
+        # no answer.
         if concurrency_is_count(limit) and limit == 0:
             return True
         if pool.get("window_seconds") == 0:

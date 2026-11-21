@@ -1503,9 +1503,10 @@ when its judgement before its pools refuses (unreadable marks, a refusing
 API ledger, an `api/` model of no pool, an unknown pool) or when any of
 its pools cannot answer, each pool asked, a model mark notwithstanding: a
 concurrency limit that is not a count (a whole number at least 0, or inf
-for none), a reading whose time, points or reset cannot be read, or, on a
-priced pool with a window, a latest reading at or before now that is more
-than a day old or names no reset. A join (`check --join-set`) with no
+for none), a window length that is not a number of seconds at least 0, a
+reading whose time, points or reset cannot be read, or, on a priced pool
+with a window, a latest reading at or before now that is more than a day
+old or names no reset. A join (`check --join-set`) with no
 answer prints `admission: no answer: DETAIL`, exits 3 (`NOT_CAPACITY`) and
 writes nothing; the model has no such entry. An entry already stored with
 no answer stays waiting with the reason `no answer: DETAIL`: an entry with

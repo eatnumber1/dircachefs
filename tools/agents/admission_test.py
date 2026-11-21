@@ -910,8 +910,8 @@ class WaitingSetTest(unittest.TestCase):
     def test_join_set_asks_every_pool_after_one_has_no_answer(self):
         """A pool with no answer does not hide a later pool's bad data.
 
-        One's meter is stale; two, a zero-length window, carries
-        window_seconds = false (not a count of seconds: False == 0) or an
+        One's meter is stale; two carries either window_seconds = false
+        (not a length: False == 0) or, with a zero-length window, an
         unreadable reading. The README and _no_answer say every pool is
         asked, so the refusal names both.
         """
