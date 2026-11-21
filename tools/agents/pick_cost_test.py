@@ -7,6 +7,7 @@ has a surplus that would expire unspent; it totals its loss plus `penalty`
 for each tier below the best available tier (F965, Main 431-433).
 """
 
+import datetime
 import unittest
 from unittest import mock
 
@@ -248,6 +249,30 @@ class TieTest(unittest.TestCase):
     """Equal totals go to the window that ends first, then the shortest
     measured service, then the name (Main 431)."""
 
+    def test_a_zero_window_ends_now_before_geminis_window(self):
+        before = datetime.datetime.now(datetime.timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ")
+        for extra in ({"window_seconds": 0},
+                      {"pool": "unpooled", "kind": "free"},
+                      {"pool": None, "kind": "local"}):
+            with self.subTest(extra=extra):
+                choice = pick_cost.choose([
+                    candidate("gemini", 0, 1, 1, surplus=True,
+                              window_end="2099-11-22T00:00:00Z"),
+                    candidate("zero", 0, 0, 0, **extra)], 2)
+                self.assertEqual(choice.entry, "zero")
+                end = row_of(choice, "zero")["window_end"]
+                self.assertGreaterEqual(end, before)
+                self.assertLessEqual(end, datetime.datetime.now(
+                    datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+
+    def test_a_busy_zero_window_does_not_queue_other_pools(self):
+        choice = pick_cost.choose([
+            candidate("free", 0, 0, 0, kind="free", pool="unpooled",
+                      admission={"refused": "at its concurrency limit"}),
+            candidate("paid", 0, 1, 1)], 2)
+        self.assertEqual(choice.entry, "paid")
+
     def test_the_window_that_ends_first_wins_a_tie(self):
         choice = pick_cost.choose([
             candidate("a", 0, 0.0, 3.0,
@@ -323,6 +348,64 @@ class TieTest(unittest.TestCase):
             candidate("b", 0, 0.0, 3.0), candidate("a", 0, 0.0, 3.0)], 2.0)
         self.assertEqual(choice.entry, "a")
         self.assertIn("by name", choice.why)
+
+
+class ModelConformanceTest(unittest.TestCase):
+    """Keep pick_cost and admission_pick_loss.tla:Picks from drifting.
+
+    Restate formal/MC_admission_pick_loss.tla's Busy and Expiry constants,
+    selected by MC_admission_pick_loss.cfg and its _expiry.cfg. Both known
+    bugs use these same cells, changing only PickPolicy. Durations are
+    Busy a=3, b=1 and Expiry early=late=1; arrivals are Busy a=b=0,
+    Expiry early=0, late=2 (late is eligible only for long).
+    """
+
+    def test_loss_matches_the_design_and_both_counterexample_cells(self):
+        now = datetime.datetime(2099, 11, 19, tzinfo=datetime.timezone.utc)
+        # (pool, price, window length, room, pending demand, occupants).
+        # Busy: ceiling=2, slots=1, cost=1 for each job on each pool.
+        design = [("free", 0, 0, 2, 2, 0), ("paid", 1, 4, 2, 2, 0)]
+        busy = [("free", 0, 0, 1, 1, 1), ("paid", 1, 4, 2, 1, 0)]
+        # Expiry: ceiling=slots=cost=1; only early has arrived at now=0.
+        expiry = [("short", 0, 2, 1, 1, 0), ("long", 0, 4, 1, 1, 0)]
+        for name, cells, expected, broken in (
+                ("design", design, "free", None),
+                ("ignore-busy", busy, "paid", set()),
+                ("ignore-expiry", expiry, "short", {"long", "short"})):
+            with self.subTest(cell=name):
+                candidates = []
+                ends, losses, idle = {}, {}, set()
+                for pool, price, window, room, demand, occupants in cells:
+                    # PoolEnd's zero window is the next model tick; in
+                    # production instantaneous capacity ends now.
+                    ends[pool] = window or 1
+                    losses[pool] = 0 if price == 0 or room >= demand else price
+                    if occupants < 1:
+                        idle.add(pool)
+                    end = (now + datetime.timedelta(seconds=window)).strftime(
+                        "%Y-%m-%dT%H:%M:%SZ") if window else None
+                    candidates.append(candidate(
+                        pool, 0, price, 1, window_seconds=window,
+                        surplus=room >= demand, admission={
+                            "window_end": end,
+                            "refused": None if occupants < 1 else "busy"}))
+                free = {p for p in idle if losses[p] == 0}
+                least = {p for p in losses if losses[p] == min(losses.values())}
+                eligible = free or (least & idle)
+                picks = {p for p in eligible if ends[p] == min(
+                    ends[q] for q in eligible)}
+                choice = pick_cost.choose(candidates, 0)
+                self.assertEqual(picks, {expected})
+                self.assertEqual(choice.entry, expected)
+                if name == "ignore-busy":
+                    wrong = {p for p in least if ends[p] == min(
+                        ends[q] for q in least)} & idle
+                    self.assertEqual(wrong, broken)
+                    self.assertNotIn(choice.entry, wrong)
+                if name == "ignore-expiry":
+                    wrong = free or (least & idle)
+                    self.assertEqual(wrong, broken)
+                    self.assertNotIn(choice.entry, wrong - picks)
 
 
 class OrderTest(unittest.TestCase):

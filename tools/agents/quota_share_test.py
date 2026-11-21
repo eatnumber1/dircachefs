@@ -60,6 +60,11 @@ class PoolOfTest(unittest.TestCase):
                                     "opencode-go/glm#high")),
             quota_share.GO_WEEK)
 
+    def test_openai_oauth_draws_the_chatgpt_plus_week(self):
+        self.assertEqual(quota_share.pool_of(row(
+            "dcfs-mechanical", "openai/gpt-6.1-sol#medium")),
+            "ChatGPT Plus week")
+
     def test_an_api_run_draws_no_weekly_pool(self):
         # F1152: foreman's api backend writes the claude CLI's row (agent
         # claude-cli, the bare model that answered) with the requested

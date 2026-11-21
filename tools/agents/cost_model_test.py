@@ -1398,6 +1398,15 @@ class FactsTest(unittest.TestCase):
     def setUp(self):
         self.result = plan_of(chains=TIERED, role_costs=role_costs_of())
 
+    def test_sol_is_priced_from_chatgpt_plus_not_as_paid_unpooled(self):
+        facts = cost_data.entry_facts(
+            "openai/gpt-6.1-sol", "dcfs-mechanical", "subscription",
+            {"ChatGPT Plus week": {"price": 0.5, "unit": "pp",
+                                   "load": 0.5}}, {})
+        self.assertEqual(facts["pool"], "ChatGPT Plus week")
+        self.assertEqual(facts["price"], 0.5)
+        self.assertTrue(facts["surplus"])
+
     def test_a_subscription_entry_is_its_pools_price_and_its_cost(self):
         facts = facts_of(self.result, "max/claude-sonnet-5-5#medium")
         self.assertEqual(facts["pool"], "Claude week")

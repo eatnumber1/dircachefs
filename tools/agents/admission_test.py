@@ -1730,6 +1730,15 @@ class PickViewTest(unittest.TestCase):
         self.assertEqual(view, {"refused": None, "window_end": RESETS,
                                 "service": 420.0})
 
+    def test_a_zero_window_ends_now_even_without_a_reset_reading(self):
+        pool = {"name": "Local", "kind": "session", "window_seconds": 0,
+                "providers": ["yubaba"], "concurrency": 1}
+        view = admission.pick_view(
+            "yubaba/model", [pool], [], self.EMPTY, None, [], NOW)
+        self.assertEqual(view["window_end"], NOW.strftime(
+            "%Y-%m-%dT%H:%M:%SZ"))
+        self.assertIsNone(view["refused"])
+
     def test_points_held_by_other_jobs_count_against_the_ceiling(self):
         view = self.view("max/opus", used=90, body=self.HELD)
         self.assertIn("Claude week", view["refused"])
