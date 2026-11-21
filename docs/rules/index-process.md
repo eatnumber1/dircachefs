@@ -148,7 +148,8 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   status deciding for every review slice in docs/plan/slice-screen.tsv on main,
   or russ grants it the seat in docs/plan/deciding-grants.tsv until its screen
   reports; Opus holds the unscored seat, which neither table is read for (russ,
-  2026-11-07; grants 2026-11-14).
+  2026-11-07; grants 2026-11-14). A change an open emergency row covers may land
+  before its reviews (scheduling principle 11).
   [process](/docs/rules/process/one-review-bar.md)
 - A pointer row is reviewed against what it holds (the decision, its source
   words and date, its home and the tool it names); a finding that asks it for
@@ -270,7 +271,8 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/handoff-cites-repo-tools.md)
 - tools/agents/foreman.py is frozen: fixes only. Every new foreman feature is
   written in the C++ foreman (F187), not added to foreman.py (russ, 2026-10-28:
-  "You make the call", delegated to Main).
+  "You make the call", delegated to Main). The emergency-row check of scheduling
+  principle 11 counts as a fix (russ, 2026-11-20).
   [process](/docs/rules/process/foreman-py-freeze.md)
 - Every agent's file changes, a worker's included, go through the harness's own
   file-edit tool, not a script (russ, 2026-10-09; the reach to every author is
