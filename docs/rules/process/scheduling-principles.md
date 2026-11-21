@@ -107,8 +107,11 @@ words are quoted where they are his.
     or I want reviews after the fact."; Main chose the mechanical one, Main
     831). All of what follows is decided but not built yet; Hopper builds
     it, test first, in row F1197. The order is to be its own file,
-    `docs/plan/ranking.tsv`, holding only item ids in order, separate from
-    every row. One tool makes a re-rank commit on a branch in its user's
+    `docs/plan/ranking.tsv`, holding only row ids (`F<n>`) in order,
+    separate from every row. A plan step that is ranked gets an open row
+    that points to the step (its phase file and step id) without restating
+    it, so the step's text keeps one home (Main, 2026-11-20: one id kind,
+    as assigned work is a row). One tool makes a re-rank commit on a branch in its user's
     lane and merges it into main with `git merge --ff-only`, the form of
     [the main checkout is never
     dirty](/docs/rules/process/main-checkout-never-dirty.md); it refuses
