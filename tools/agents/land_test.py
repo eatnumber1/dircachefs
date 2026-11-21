@@ -604,7 +604,10 @@ class LandTest(LandFixture):
     def merge_lane_argv(self, check):
         return ([*(["--check"] if check else []), "--lane", "3", "--branch",
                  "step-1", "--test-graph", self.graph, "--test-list",
-                 self.tests, "--pinned-file", self.pinned])
+                 self.tests, "--pinned-file", self.pinned,
+                 "--batch-record", os.path.join(
+                     self.lane, ".review/merge_queue.batch.json"),
+                 "--batch-repo", self.lane])
 
     @property
     def CHECK(self):
@@ -1532,34 +1535,36 @@ class LandTest(LandFixture):
         return git(self.main, "rev-parse", "main")
 
     def test_main_moving_during_the_presubmit_is_regated_once(self):
-        old_tip = git(self.lane, "rev-parse", "HEAD")
+        base = git(self.lane, "rev-parse", "HEAD~1")
+        batches = []
+        execute = land.run_merge_lane
 
-        code, out, err = self.land(move=1)
+        def observe(*args, **kwargs):
+            with open(args[-1], encoding="utf-8") as source:
+                batches.append(json.load(source))
+            return execute(*args, **kwargs)
 
+        with mock.patch.object(land, "run_merge_lane", observe):
+            code, out, err = self.land(move=1)
         self.assertEqual((code, err), (0, ""))
-        # The first pass's check was never run: the fetch under the lock
-        # saw the move, the branch was rebased and steps 2 to 5 ran again.
-        self.assertEqual([call["argv"] for call in self.ran()],
-                         [self.PRESUBMIT, self.PRESUBMIT, self.CHECK,
-                          self.MERGE])
-        self.assertIn("land: regate: main moved", out)
-        new_tip = git(self.lane, "rev-parse", "HEAD")
-        self.assertNotEqual(new_tip, old_tip)
-        self.assertEqual(git(self.lane, "rev-parse", "step-1"), new_tip)
-        self.assertEqual(git(self.lane, "rev-parse", "step-1~1"),
-                         self.origin_main())
-        # The gate checkout the merge ran from is the new main.
+        calls = self.ran()
+        self.assertEqual([c["argv"] for c in calls[:2]],
+                         [self.PRESUBMIT, self.PRESUBMIT])
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(batches[0], batches[1])
+        self.assertEqual(batches[0]["base"], self.origin_main())
+        member = batches[0]["members"][0]
+        self.assertEqual(member["parent"], self.origin_main())
+        self.assertEqual(git(self.lane, "rev-parse", "HEAD~1"), base)
+        self.assertEqual(git(self.lane, "rev-parse", "HEAD"), member["tip"])
+        self.assertNotEqual(member["integrated"], member["tip"])
         self.assertEqual(git(self.gate, "rev-parse", "HEAD"),
                          self.origin_main())
-        # The records of the old tip came along: the new tip carries them.
-        self.assertIn("Reviewed-By:", self.message())
-        self.assertIn("land: review: ", out)
-        tree = git(self.lane, "rev-parse", "HEAD^{tree}")
+        tree = git(self.lane, "rev-parse", member["integrated"] + "^{tree}")
         entries = review_verdict.read_entries(self.dashboard, tree)
         self.assertTrue(entries)
-        was = re.search(r"rebased, \w{12} was (\w{12}), ", out).group(1)
         for entry in entries:
-            self.assertEqual(entry["rebased_from"][:12], was)
+            self.assertEqual(entry["rebased_from"], member["tip"])
 
     def assert_not_rebased(self, base, tip=None):
         """The branch is still on its old base, checked out, tree clean.
@@ -1580,7 +1585,7 @@ class LandTest(LandFixture):
         code, out, err = self.land(move=1, move_path=".gitignore")
 
         self.assertEqual(code, 1)
-        self.assertIn("regate: rebase onto origin/main conflicted", err)
+        self.assertIn("batch rebase conflicted: step-1", err)
         self.assertEqual([call["argv"] for call in self.ran()],
                          [self.PRESUBMIT])
         self.assert_not_rebased(base)
@@ -1595,8 +1600,7 @@ class LandTest(LandFixture):
             code, out, err = self.land(move=1)
 
         self.assertEqual(code, 1)
-        self.assertIn("regate: the verdicts cannot be carried: the patch "
-                      "differs", err)
+        self.assertIn("step 2 (review) failed: the patch differs", err)
         self.assert_not_rebased(base)
         self.assertEqual([call["argv"] for call in self.ran()],
                          [self.PRESUBMIT])
@@ -1609,19 +1613,18 @@ class LandTest(LandFixture):
             code, out, err = self.land(move=1)
 
         self.assertEqual(code, 1)
-        self.assertIn("regate: the verdicts cannot be carried: No space "
-                      "left", err)
+        self.assertIn("step 2 (review) failed: No space left", err)
         self.assert_not_rebased(base)
 
     def test_main_moving_again_after_the_regate_is_refused(self):
+        base = git(self.lane, "rev-parse", "HEAD~1")
         code, out, err = self.land(move=2)
-
-        self.assertEqual(code, 1)
-        self.assertIn("land: step 4 (check) failed: main moved again after "
-                      "the regate: " + land.REBASE_ADVICE, err)
-        self.assertEqual([call["argv"] for call in self.ran()],
-                         [self.PRESUBMIT, self.PRESUBMIT])
-        # Left rebased onto the first move, its records carried.
+        # Bounded Move eventually stops: GoodLands, not a one-regate limit.
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual([call["argv"] for call in self.ran()[:3]],
+                         [self.PRESUBMIT] * 3)
+        self.assertEqual(len(self.ran()), 5)
+        self.assertEqual(git(self.lane, "rev-parse", "HEAD~1"), base)
         self.assertEqual(git(self.lane, "rev-parse", "HEAD"),
                          git(self.lane, "rev-parse", "step-1"))
         self.assertEqual(git(self.lane, "status", "--porcelain"), "")
@@ -1671,9 +1674,8 @@ class LandTest(LandFixture):
             code, out, err = self.land(move=1)
 
         self.assertEqual((code, err), (0, ""))
-        # The first presubmit is outside the lock, the second (cached by
-        # Bazel for what the rebase left as it was) inside it.
-        self.assertEqual(seen, [False, True])
+        # Invalidate releases the land lock before StartTest on the new base.
+        self.assertEqual(seen, [False, False])
 
     def lock_is_taken(self):
         """Whether another open file description cannot take the lock."""
@@ -1817,8 +1819,8 @@ class LandTest(LandFixture):
 
         code, out, err = self.land(move=1, move_path=".gitignore")
 
-        # The check (step 4) saw the move, not the merge.
-        self.assertIn("land: step 4 (check) failed: regate: rebase", err)
+        # Invalidate drops the check; construction on the new base conflicts.
+        self.assertIn("step 3 (presubmit) failed: batch rebase conflicted", err)
         self.assertNotIn("step 5", err)
         self.assert_not_rebased(base)
 
