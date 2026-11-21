@@ -52,10 +52,13 @@ table row, would replace that seat. The rule replaces
 relaying russ, 2026-11-07). A branch with a DeepSeek or kimi MERGE as its
 deciding round is refused now.
 
-An emergency change is reviewed after it lands, to this same bar: while an
-open emergency row covers it, it may land before its reviews, and every
-finding is fixed forward ([scheduling
+An emergency change is to be reviewed after it lands, to this same bar:
+while an open emergency row covers it, it may land before its reviews, and
+every finding is fixed forward ([scheduling
 principles](/docs/rules/process/scheduling-principles.md), principle 11).
+The land path carries that exception only once row F1199 builds it in
+`bar_problem`; until then the gate refuses an emergency change without its
+reviews, as it refuses any other.
 
 The table is written by the slice scorer (`tools/agents/slice_score.py`; the
 table itself is not on main yet), one row per model and slice, the model
