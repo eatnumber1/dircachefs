@@ -354,7 +354,8 @@ def return_failed_member(env, member, target, log, stdout):
     with open(author_log, "w", encoding="utf-8") as destination:
         destination.write(text)
     why = "%s failed %s; log %s" % (member["branch"], target, author_log)
-    queue_outcome(env, member, {"ok": False, "why": why, "log": author_log})
+    queue_outcome(env, member, {"ok": False, "why": why, "log": author_log,
+                                "target": target})
     dashboard_lanes.lane_state(env, ["lane-" + member["lane"],
                                     "needs-fix", why])
     stdout.write("land: returned to author: " + why + "\n")
@@ -1239,7 +1240,11 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
                 with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
                     admitted = member in state.waiting
                 receipt = queue_outcome(env, member)
-                if admitted or receipt is not None:
+                # Invalidate is temporary, not Reject: a clean checkout may
+                # admit the same reviewed commit after a targetless refusal.
+                terminal = receipt is not None and (
+                    receipt.get("ok") or receipt.get("target"))
+                if admitted or terminal:
                     # Restart must not rebase a frozen admitted tip before
                     # reconciling an ff that may already have happened.
                     queued_tips(env, [member], lane_dir, ancestor_log)
