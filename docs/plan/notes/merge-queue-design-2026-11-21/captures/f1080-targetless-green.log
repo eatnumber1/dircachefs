@@ -1,0 +1,19 @@
+INFO: Invocation ID: 1d9522b7-b5cb-4133-ac3e-53de47ca1d26
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:land_test (0 packages loaded, 0 targets configured).
+[2 / 3] Testing //tools/agents:land_test; 1s disk-cache, linux-sandbox
+INFO: Found 1 test target...
+Target //tools/agents:land_test up-to-date:
+  bazel-bin/tools/agents/land_test
+INFO: Elapsed time: 3.115s, Critical Path: 2.43s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 3 total actions
+//tools/agents:land_test                                                 PASSED in 2.3s
+
+Executed 1 out of 1 test: 1 test passes.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

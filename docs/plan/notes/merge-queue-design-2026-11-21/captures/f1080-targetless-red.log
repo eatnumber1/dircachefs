@@ -1,0 +1,38 @@
+INFO: Invocation ID: 06eef7d9-d1e5-413f-9ded-a8aa912a11ee
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:land_test (0 packages loaded, 9 targets configured).
+[10 / 11] Testing //tools/agents:land_test; 1s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 2s disk-cache, linux-sandbox
+FAIL: //tools/agents:land_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log)
+INFO: From Testing //tools/agents:land_test:
+==================== Test output for //tools/agents:land_test:
+E
+======================================================================
+ERROR: test_targetless_test_failure_splits_before_stopping_at_singleton (__main__.LandTest.test_targetless_test_failure_splits_before_stopping_at_singleton)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/37/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1424, in test_targetless_test_failure_splits_before_stopping_at_singleton
+    self.assertTrue(land.queue_outcome(self.env, good)["ok"])
+                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+TypeError: 'NoneType' object is not subscriptable
+
+----------------------------------------------------------------------
+Ran 1 test in 1.871s
+
+FAILED (errors=1)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:land_test up-to-date:
+  bazel-bin/tools/agents/land_test
+INFO: Elapsed time: 4.096s, Critical Path: 2.96s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:land_test                                                 FAILED in 2.7s
+  /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

@@ -364,10 +364,10 @@ def queue_failure_targets(workspace, failed):
                 or not isinstance(record.get("targets"), list)
                 or not all(isinstance(t, str) and "//" in t and ":" in t
                            for t in record["targets"])):
-            return []
+            return None
         return sorted(set(record["targets"]))
     except (OSError, ValueError, review_verdict.premerge.GitFailure):
-        return []
+        return None
 
 
 def return_failed_member(env, member, target, log, stdout, refusal=None):
@@ -519,7 +519,7 @@ def process_queue_batch(env, owner, stdout, flock, journal, log, base, run,
         step(3, PRESUBMIT, run_presubmit, stdout, workspace, log)
     except StepFailed as error:
         targets = queue_failure_targets(workspace, error)
-        if not targets:
+        if targets is None or (not targets and len(run["members"]) == 1):
             raise  # Infrastructure is no answer, never blame.
         failed = error
     with land_lock(env, stdout, flock):
@@ -545,7 +545,8 @@ def process_queue_batch(env, owner, stdout, flock, journal, log, base, run,
             return  # Invalidate: do not apply a stale pass.
         if failed is not None:
             with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
-                action = state.apply(run, base, False, targets[0])
+                action = state.apply(run, base, False,
+                                     targets[0] if targets else None)
             if action == "ejected":
                 return_failed_member(env, run["members"][0], targets[0],
                                      log, stdout)

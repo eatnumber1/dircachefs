@@ -120,7 +120,8 @@ if bad and os.path.exists(bad):
     with open(".review/premerge_failure.json", "w", encoding="utf-8") as f:
         json.dump({"commit": here("rev-parse", "HEAD"),
                    "tree": here("rev-parse", "HEAD^{tree}"), "status": 3,
-                   "targets": ["//pkg:broken"], "marker": True}, f)
+                   "targets": ([] if os.environ.get("LAND_FAKE_NO_TARGET")
+                               else ["//pkg:broken"]), "marker": True}, f)
     print("//pkg:broken FAILED")
     sys.exit(3)
 sys.exit(1 if os.environ.get("LAND_FAKE_FAIL") == "presubmit" else 0)
@@ -1412,6 +1413,20 @@ class LandTest(LandFixture):
         self.assertIn("step-1", err)
         self.assertIn("//pkg:broken", err)
         self.assertNotIn("merged ", out)
+
+    def test_targetless_test_failure_splits_before_stopping_at_singleton(self):
+        _, good = self.enqueue_other()
+        with mock.patch.dict(os.environ, {"LAND_FAKE_NO_TARGET": "1"}):
+            code, out, err = self.land(
+                real_merge=True, bad_path="tools/agents/bazel_gate.py")
+        self.assertEqual(code, 1, out)
+        self.assertIn("exited with status 3", err)
+        self.assertTrue(land.queue_outcome(self.env, good)["ok"])
+        git(self.main, "cat-file", "-e", "HEAD:other-member")
+        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as src:
+            record = json.load(src)
+        self.assertEqual([m["lane"] for m in record["waiting"]], ["3"])
+        self.assertEqual(record["ejected"], [])
 
     def test_infrastructure_failure_does_not_split_or_eject(self):
         self.enqueue_other()
