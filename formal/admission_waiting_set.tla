@@ -97,6 +97,10 @@ Waiting == IF todo # <<>> THEN ws
 (* (QuotaControl: F1030's duty) unblocks every other waiting entry, so it *)
 (* takes the best rank waiting (Main 867 and 871: a dependency edge).     *)
 DirectItems(e) == {own[e]} \cup UnlocksOf[e]
+(* The items an entry serves, which the properties judge it by: its own   *)
+(* and every item whose message joined it, whatever the order was when    *)
+(* the message came.                                                      *)
+WorkServed(e) == {ItemOf[e]} \cup sent[e]
 ControlItemsIn(W, e) ==
     IF e \in QuotaControl
     THEN UNION {DirectItems(x) : x \in W \ QuotaControl}
@@ -135,7 +139,7 @@ OnPath(e) == own[e] \in rev
 (* (Main 871): an open outage covers the item, or the entry is on a       *)
 (* change's path to landing. claimExempt is today's code: a typed claim   *)
 (* on the launch, a duty's or an outage's.                                *)
-WorkExempt(e) == own[e] \in top \/ OnPath(e)
+WorkExempt(e) == WorkServed(e) \cap (top \cup rev) # {}
 Exempt(e) == IF SetVariant = "claimExempt"
              THEN ClaimOf[e] \in {"duty", "outage"}
              ELSE own[e] \in eff \/ OnPath(e)
@@ -683,15 +687,21 @@ WaitingHopelessUntilReset ==
           => Hopeless(e)'
       ]_vars
 (* Priority belongs to the work (F948): an entry that has asked ranks no  *)
-(* worse than its own item, nor than any item it unblocks (UnlocksOf, and *)
-(* for quota-control work every item waiting), whoever launched it.       *)
-(* Stated over the jobs that have asked (TLC takes a constant invariant   *)
-(* that is false for an error, not a violation).                          *)
+(* worse than any item it serves (WorkServed), nor than any item it       *)
+(* unblocks (UnlocksOf, and for quota-control work every item waiting),   *)
+(* whoever launched it. Stated over the jobs that have asked (TLC takes a *)
+(* constant invariant that is false for an error, not a violation).       *)
 RankFromWork ==
     \A e \in Entries :
         status[e] # "absent"
-        => \A i \in DirectItems(e) \cup ControlItems(e) :
+        => \A i \in WorkServed(e) \cup UnlocksOf[e] \cup ControlItems(e) :
                Class(e) <= RankIn(eff, i)
+(* Two waiting entries never share an arrival, so the order of the set is *)
+(* total however often recurring work asks again.                         *)
+ArrivalsDistinct ==
+    \A x, y \in Entries :
+        x # y /\ status[x] = "waiting" /\ status[y] = "waiting"
+        => arr[x] # arr[y]
 (* A message about a better ranked item raises the turn's entry to it: an *)
 (* entry never ranks worse than an item whose message joined it.          *)
 InheritsBetterClass ==

@@ -12,7 +12,8 @@
 (* a target of 2 under a limit of 3, and two windows of two ticks: the    *)
 (* pace line is 0, 1 and 2. iR may reach review once l2 has run          *)
 (* (CellReviewable), after which its runs are on its path to landing;    *)
-(* CellReviewedR has it there from the start.                            *)
+(* CellReviewedR has it there from the start. CellReRankableX lets russ   *)
+(* or Main put t1's own item iX first, after a message about iR.          *)
 EXTENDS admission_waiting_set
 CellEntries == {"t1", "f1", "l2"}
 CellPools == {"pA", "pF"}
@@ -43,6 +44,7 @@ CellReviewedR == {"iR"}
 CellReviewable == {"iR"}
 CellQuotaControl == {}
 CellReRankable == {}
+CellReRankableX == {"iX"}
 CellRecurring == {}
 CellEmergency == {}
 =======================================================================

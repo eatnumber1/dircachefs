@@ -814,6 +814,36 @@ tlc_test(
 )
 
 tlc_test(
+    name = "admission_waiting_set_repeat_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "MC_admission_waiting_set_repeat.cfg",
+    spec = "MC_admission_waiting_set_repeat.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+)
+
+tlc_test(
+    name = "admission_waiting_set_turns_rerank_test",
+    resources = "small",
+    workers = 1,
+    size = "medium",
+    timeout = "long",
+    config = "MC_admission_waiting_set_turns_rerank.cfg",
+    spec = "MC_admission_waiting_set_turns.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+)
+
+tlc_test(
     name = "known_bug_admission_waiting_set_queued_re_rank_test",
     resources = "small",
     size = "small",
