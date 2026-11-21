@@ -28,7 +28,6 @@ directory, "Cost-based pick", for the formula and its reasoning.
 """
 
 import collections
-import datetime
 import math
 
 # `facts` is what the dashboard's plan caches for one entry of one role
@@ -46,6 +45,10 @@ NO_FIGURE = "no usable figure"
 # The order of the tie-breaks after the loss: Main 432 keeps them separate so
 # that russ may swap them.
 TIE_BREAKS = ("window_end", "service")
+# The window_end of a zero window (a free or local pool): it ends at the
+# pick's own now, before every other window
+# (formal/admission_pick_loss.tla:PoolEnd), whatever the host's clock.
+ENDS_NOW = "now"
 TIE_TEXT = {"window_end": "its window ends first",
             "service": "its jobs have the shortest measured service"}
 # The stable order of a tie on everything else, after the better tier: local
@@ -88,7 +91,7 @@ def loss_of(facts, price, cost):
     return cost
 
 
-def row_of(candidate, step_penalty, best_tier, now):
+def row_of(candidate, step_penalty, best_tier):
     """One candidate's figures: {"entry", "tier", "pool", "price",
     "price_unit", "price_why", "per_merge", "per_merge_unit",
     "per_merge_why", "cost", "loss", "surplus", "penalty", "kind",
@@ -98,7 +101,7 @@ def row_of(candidate, step_penalty, best_tier, now):
     None where the chain declares no tiers, and `total` (the loss plus the
     penalty) where the loss or the penalty is. `refused`, `window_end` and
     `service` are admission's view, None where it says nothing, except that
-    a zero window ends at `now` even without a reset reading.
+    a zero window ends ENDS_NOW even without a reset reading.
     """
     facts = candidate.facts or {}
     view = candidate.admission or {}
@@ -119,7 +122,7 @@ def row_of(candidate, step_penalty, best_tier, now):
     if (number(facts.get("window_seconds")) == 0
             or (facts.get("pool") in (None, "unpooled")
                 and facts.get("kind") in KIND_ORDER)):
-        end = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+        end = ENDS_NOW
     return {
         "entry": candidate.entry, "tier": candidate.tier,
         "pool": facts.get("pool"), "price": price,
@@ -140,11 +143,13 @@ def rank(row):
     one, the total (the penalty alone where the loss is unknown), the
     TIE_BREAKS each unknown after known, then the better tier (a lower tier
     that ties has paid its penalty and gained nothing), then the name. ISO
-    times in one zone sort as text."""
+    times in one zone sort as text, and ENDS_NOW before them all."""
     value = row["total"]
     if value is None:
         value = row["penalty"] or 0.0
-    ties = tuple((row[key] is None, row[key] or 0) for key in TIE_BREAKS)
+    ties = tuple((row[key] is None,
+                  "" if row[key] == ENDS_NOW else row[key] or 0)
+                 for key in TIE_BREAKS)
     return (row["refused"] is not None, row["loss"] is None, value) + ties + (
         row["tier"] or 0, KIND_ORDER.get(row["kind"], len(KIND_ORDER)),
         row["entry"])
@@ -217,8 +222,7 @@ def choose(candidates, step_penalty):
     tiered = (step_penalty is not None
               and all(c.tier is not None for c in candidates))
     best = min(c.tier for c in candidates) if tiered else None
-    now = datetime.datetime.now(datetime.timezone.utc)
-    rows = [row_of(c, step_penalty if tiered else None, best, now)
+    rows = [row_of(c, step_penalty if tiered else None, best)
             for c in candidates]
     ranked = sorted(rows, key=rank) if tiered else rows
     return Choice(ranked[0]["entry"], why_text(rows, ranked, tiered), rows)
