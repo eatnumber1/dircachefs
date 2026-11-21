@@ -569,7 +569,7 @@ class LandTest(LandFixture):
               move_path=None, grandchild=None, dry_run=False, real_merge=False,
               bad_path=None):
         wanted = {"LAND_FAKE_CALLS": self.calls, "LAND_FAKE_OUT": self.out,
-                  "LAND_FAKE_LANE": self.lane}
+                  "LAND_FAKE_LANE": self.lane, "LAND_FAKE_FAIL": ""}
         if fail:
             wanted["LAND_FAKE_FAIL"] = fail
         if move:
@@ -1064,6 +1064,14 @@ class LandTest(LandFixture):
                   "tip": git(repo, "rev-parse", "HEAD")}
         with land.queue_transaction(self.env, land.QUEUE_BATCH_SIZE) as state:
             state.enqueue(**member)
+        # Like the primary fixture, each author has a main-only gate. The
+        # fake repository's main intentionally does not track these tools.
+        gate = land.gate_dir(repo)
+        git(repo, "worktree", "add", "--quiet", "--detach", gate, "origin/main")
+        for name in land.SELF_FILES + ("bazel_gate.py", "merge_lane.py"):
+            path = os.path.join(self.gate, "tools/agents", name)
+            with open(path, encoding="utf-8") as source:
+                write(os.path.join(gate, "tools/agents", name), source.read())
         return repo, member
 
     def test_two_queued_members_test_once_and_land_the_exact_linear_tree(self):
@@ -1198,6 +1206,19 @@ class LandTest(LandFixture):
         self.assertEqual(record["ejected"], [])
         self.assertEqual(record["limit"], record["batch_size"])
         self.assertEqual(len(self.ran()), 1)
+
+    def test_new_reviewed_tip_invalidates_its_stale_admission(self):
+        self.assertEqual(self.land(fail="presubmit")[0], 1)
+        old = git(self.lane, "rev-parse", "HEAD")
+        commit(self.lane, "1.6: author fixes queued change", name="fixed")
+        self.review_both()
+        code, out, err = self.land()
+        self.assertEqual((code, err), (0, ""), out)
+        tip = git(self.lane, "rev-parse", "HEAD")
+        self.assertNotEqual(tip, old)
+        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as source:
+            self.assertEqual(json.load(source)["waiting"], [])
+        self.assertTrue(land.queue_outcome(self.env, {"tip": tip})["ok"])
 
     def test_success_runs_the_steps_in_order(self):
         code, out, err = self.land()
