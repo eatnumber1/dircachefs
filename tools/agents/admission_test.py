@@ -910,14 +910,13 @@ class WaitingSetTest(unittest.TestCase):
     def test_join_set_asks_every_pool_after_one_has_no_answer(self):
         """A pool with no answer does not hide a later pool's bad data.
 
-        One's meter is stale; two carries either window_seconds = false
-        (not a length: False == 0) or, with a zero-length window, an
+        One's meter is stale; two, a zero-length window, carries an
         unreadable reading. The README and _no_answer say every pool is
-        asked, so the refusal names both.
+        asked, so the refusal names both. A window_seconds that is not a
+        length never reaches a pool's answer: read_pools refuses it
+        (test_a_bad_window_length_is_refused_where_pools_are_read).
         """
         cases = {
-            "window_seconds false": (
-                "false", [], "invalid window length for two"),
             "unreadable reading": (
                 "0", [dict(reading("two", 0, 10), when="yesterday")],
                 "unreadable reading of two"),
@@ -1011,6 +1010,73 @@ class WaitingSetTest(unittest.TestCase):
                 self.publish()
                 self.assertEqual(self.join_cli("x"), (
                     0, "admitted: test/m\nreservation: x\n", ""))
+
+    def test_a_reading_after_now_alone_is_no_answer(self):
+        """A fit reading after --now does not stand for one at it.
+
+        The other half of F1200: with no reading of one taken by now,
+        the ceiling (budget_refusal), the pick's view (pick_view), check
+        --now (which refuses, exit 1, as for no reading at all) and a join
+        (exit 3) give no answer, though a reading an hour later fits.
+        """
+        self.history = [reading("one", -1, 10)]
+        self.save_history()
+        pool = weekly("one", providers=["test"])
+        job = {"cost_bounds": {"one": 2}}
+        self.assertIn("no reading of one",
+                      admission.budget_refusal(pool, self.history, job, NOW))
+        view = admission.pick_view(
+            "test/m", [pool], self.history,
+            {"version": 1, "reservations": {}, "breaches": {}}, None, [],
+            NOW)
+        self.assertIn("no reading of one", view["refused"])
+        self.assertIsNone(view["window_end"])
+        status, out, err = self.cli(self.argv("x", extra=(
+            "--now", NOW.isoformat())))
+        self.assertEqual((status, out), (1, ""))
+        self.assertIn("no reading of one in the last day, which is no "
+                      "answer", err)
+        self.free_pool()
+        (self.root / "pools.toml").write_text(
+            '[[pool]]\nname = "one"\nkind = "weekly"\n'
+            'providers = ["test"]\ntarget = 95\nconcurrency = 1\n',
+            encoding="utf-8")
+        self.publish()
+        status, out, err = self.join_cli("y")
+        self.assertEqual((status, out), (admission.NOT_CAPACITY, ""))
+        self.assertIn("no quota window for one", err)
+
+    def test_a_bad_window_length_is_refused_where_pools_are_read(self):
+        """read_pools refuses a window_seconds that is not seconds.
+
+        A bool (False == 0), a negative number or text is no window
+        length, so no reader downstream sees one: check and the waiting
+        set give no answer, naming the pools file.
+        """
+        for window in ("false", "-1", '"bad"'):
+            with self.subTest(window=window):
+                self.free_pool()
+                (self.root / "pools.toml").write_text(
+                    '[[pool]]\nname = "one"\nkind = "weekly"\n'
+                    'providers = ["test"]\ntarget = 95\n'
+                    'window_seconds = %s\n' % window, encoding="utf-8")
+                self.ledger = admission_reservations.Ledger({
+                    "version": 1, "reservations": {}, "breaches": {}})
+                self.join("x")
+                self.publish()
+                status, out, err = self.cli(self.argv("y", extra=(
+                    "--now", NOW.isoformat())))
+                self.assertEqual((status, out), (admission.NOT_CAPACITY, ""))
+                self.assertIn("cannot read the pools file", err)
+                status, out, err = self.command(
+                    "decide", "--running-from-proc", str(self.proc))
+                self.assertEqual(status, 0, err)
+                self.assertNotIn("reserved: x", out)
+                status, out, err = self.command(
+                    "waiting", "--running-from-proc", str(self.proc))
+                self.assertEqual(status, 0, err)
+                self.assertIn("no answer", out)
+                self.assertIn("window_seconds", out)
 
     def judgement_cases(self):
         """The judgement table's rows: x's inputs and its one outcome.

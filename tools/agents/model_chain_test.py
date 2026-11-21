@@ -1950,6 +1950,23 @@ class CostPickTest(unittest.TestCase):
         self.assertIn("pick: ranked last: pb/large#medium (admission "
                       "refuses it now: no reading of PB week", err)
 
+    def test_a_bad_window_length_is_no_answer_to_the_pick(self):
+        # admission.read_pools refuses it, so pick_view never weighs a
+        # pool whose window_seconds = false would pass as zero-length.
+        self.implementer(facts(0.5, 3.0), facts(0.0, 3.0), facts(0.0, 3.0))
+        home = os.path.join(self.dir, "home")
+        os.makedirs(home)
+        pools = self.write(os.path.join(self.dir, "pools.toml"),
+                           '[[pool]]\nname = "PB week"\nkind = "weekly"\n'
+                           'providers = ["pb"]\nwindow_seconds = false\n')
+        view = model_chain.default_admission_view(
+            {"HOME": home, "DCFS_POOLS": pools}, NOW)
+        code, out, err = self.run_tool(
+            "pick", "dcfs-implementer", admission_view=view)
+        self.assertEqual((code, out), (0, "pb/large#medium\n"))
+        self.assertIn("pick: admission gave no answer", err)
+        self.assertIn("window_seconds", err)
+
     def test_unmeasured_entries_do_not_stop_the_measured_ones_comparing(self):
         self.implementer(facts(1.0, 3.0), {"price": None}, facts(0.0, 3.0))
         code, out, err = self.pick()

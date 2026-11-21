@@ -934,7 +934,7 @@ class ReservationTest(unittest.TestCase):
             stream.write("window_seconds = false\n")
         status, _, why = self.check("bad-window")
         self.assertEqual(status, admission.NOT_CAPACITY)
-        self.assertIn("invalid window length", why)
+        self.assertIn("cannot read the pools file", why)
 
     def test_unrepresentable_window_lengths_are_no_answer_not_a_crash(self):
         # The window of a reset meter is read before the ledger is: a
