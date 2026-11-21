@@ -150,7 +150,8 @@ message number reached Church by a message that carries no number.
     833). Until that tool and its checks are on main, a re-rank is
     reviewed before it lands, through land like any change. Where the
     order itself holds back the work a re-rank would raise (the deadlock
-    russ named, Main 830), Main opens an outage row for that work: Main
+    russ named, Main 830), Main opens an ordinary outage row for that
+    work, not an emergency row of 11, so it never takes 11's path: Main
     lands it directly (rows F1000 and F1025 cover that rows-only change,
     not an edit of `priority_classes.toml`), and admission admits the work
     it claims without the priority check (row F998). Using an outage row
@@ -170,22 +171,28 @@ message number reached Church by a message that carries no number.
     pacing tooling deadlocks)"). Main's reading (Main 832), not russ's
     words, unless quoted: the path depends on none of the code it bypasses
     (the second bullet names the one module it shares), and:
-    - An emergency row is an outage row, with the same `OUTAGE` marker
-      (row F998; `admission.row_is_open_outage` reads it), and Main lands
-      it directly (rows F1000 and F1025). A C++ binary (russ, 2026-11-21,
-      relayed by Main in a message with no number, choosing "C++ tool")
-      adds the row and ranks it first (it prepends the row's id to
-      `docs/plan/ranking.tsv` only when main already holds that file,
-      which row F1197 adds; until then an outage row is itself the top of
-      the order, as 1 says), and names a branch in an open emergency
-      row's status, with git plumbing alone. It shares no module with
-      admission, the gate, land, review or `tools/repo_shape.py`. An
-      emergency needs the binary built beforehand; row F1198 says how it
-      runs when Bazel is the broken thing. An emergency row covers a job
-      whose live work claim names it (`admission.outage_row` reads such
-      claims) and a change whose branch the row's status names
-      (`open: branch NAME`, NAME being the token after "branch " up to
-      the first space); it covers no other job or change.
+    - An emergency row is an outage row whose trigger starts
+      `OUTAGE EMERGENCY` (Main, 2026-11-21, in a message with no number,
+      superseding Main's earlier ruling that it needs no marker of its
+      own). `admission.row_is_open_outage` reads it as an outage row (row
+      F998), so F998's exemptions hold for it, and Main lands it directly
+      (rows F1000 and F1025). Only that prefix takes foreman's break-glass
+      check and land's exception below; an ordinary outage row keeps
+      F998's behaviour and never takes this path. A C++ binary (russ,
+      2026-11-21, relayed by Main in a message with no number, choosing
+      "C++ tool") adds the row, with that prefix, and ranks it first (it
+      prepends the row's id to `docs/plan/ranking.tsv` only when main
+      already holds that file, which row F1197 adds; until then an outage
+      row is itself the top of the order, as 1 says), and names a branch
+      in an open emergency row's status, with git plumbing alone. It
+      shares no module with admission, the gate, land, review or
+      `tools/repo_shape.py`. An emergency needs the binary built
+      beforehand; row F1198 says how it runs when Bazel is the broken
+      thing. An emergency row covers a job whose live work claim names it
+      (`admission.outage_row` reads such claims) and a change whose branch
+      the row's status names (`open: branch NAME`, NAME being the token
+      after "branch " up to the first space); it covers no other job or
+      change.
     - Foreman checks for an open emergency row covering the item before
       its call into admission (`admission_refusal`) and, if there is one,
       skips that call; every refusal of its own (8) still runs, and the

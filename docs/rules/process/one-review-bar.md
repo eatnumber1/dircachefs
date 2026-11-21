@@ -57,7 +57,10 @@ An emergency change is to be reviewed after it lands, to this same bar
 "Standing, reviewed after"; [scheduling
 principles](/docs/rules/process/scheduling-principles.md), principle 11):
 while an open emergency row covers it (principle 11 says what it
-covers), it may land before its reviews.
+covers), it may land before its reviews. An emergency row is an outage row
+whose trigger starts `OUTAGE EMERGENCY`; an ordinary outage row (row F998)
+gives no such exception (Main, 2026-11-21, in a message with no number,
+superseding Main's earlier ruling that it needs no marker of its own).
 That every finding is then fixed forward is Main's reading.
 The land path carries that exception only once row F1199 builds it into
 `review_verdict.py`'s `judge`, whose `verdicts_problem` refuses a missing
