@@ -281,10 +281,11 @@ message number reached Church by a message that carries no number.
       F1199, each landing as soon as it is ready (russ, 2026-11-21,
       relayed in Main 842, choosing "Land break-glass as soon as ready";
       that the escape is most useful before risky work lands is Main's
-      reason in Main 842, after russ's earlier one, 2026-11-20: "as that
-      lets us escape if any of the rest of the work goes awry"). Row
-      F1100's model checks that an emergency item stays live with
-      admission's decide step disabled.
+      reason in Main 842, after russ's earlier one, 2026-11-20, relayed
+      by Main in a message with no number: "as that lets us escape if
+      any of the rest of the work goes awry"). Row F1100's model checks
+      that an emergency item stays live with admission's decide step
+      disabled.
 
 **Pacing gets no new knob beyond `pace_week_pools`** (russ, 2026-11-20,
 relayed in Main 826: "I don't need a knob like this"). [Pace week
