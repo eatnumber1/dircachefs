@@ -1,0 +1,21 @@
+INFO: Invocation ID: 91a3d2b2-f1ff-491e-8a13-93ca2e7bac16
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:merge_lane_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:merge_lane_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:merge_lane_test (0 packages loaded, 9 targets configured).
+[10 / 11] Testing //tools/agents:merge_lane_test; 1s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:merge_lane_test; 11s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:merge_lane_test; 14s disk-cache, linux-sandbox
+INFO: Found 1 test target...
+Target //tools/agents:merge_lane_test up-to-date:
+  bazel-bin/tools/agents/merge_lane_test
+INFO: Elapsed time: 15.905s, Critical Path: 14.83s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 3 total actions
+//tools/agents:merge_lane_test                                           PASSED in 14.6s
+
+Executed 1 out of 1 test: 1 test passes.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

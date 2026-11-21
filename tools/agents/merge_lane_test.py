@@ -1871,26 +1871,48 @@ class BatchGateTest(lane_fixture.LaneFixture):
 
     def setUp(self):
         super().setUp()
+        old_base = commit(
+            self.main, "1.1: grant the fixture reviewer a deciding seat",
+            name=review_verdict.GRANT_TABLE,
+            text="model\tgranted\twords\tends\n"
+                 "fixture-reviewer\t2026-11-21\truss, 2026-11-21 fixture"
+                 "\tslice-screen\n")
+        commit(self.main, "1.1: independent main movement", name="new-base")
+        git(self.lane, "fetch", "--quiet", "origin")
         self.base = git(self.main, "rev-parse", "HEAD")
         self.other = os.path.join(self.env.lanes_root, "lane-4")
         git(self.home, "clone", "--quiet", self.main, self.other)
         self.workspace = os.path.join(self.home, "batch")
         git(self.home, "clone", "--quiet", self.main, self.workspace)
         members = []
+        self.reviewed_commits = []
         sources = ((self.lane, "3", "step-1", "first"),
                    (self.other, "4", "step-2", "second"))
         for repo, lane, branch, name in sources:
-            git(repo, "checkout", "--quiet", "-b", branch)
+            git(repo, "checkout", "--quiet", "-b", branch, old_base)
+            if lane == "3":
+                write(os.path.join(repo, review_verdict.GRANT_TABLE),
+                      "not a review-bar table\n")
+                git(repo, "add", review_verdict.GRANT_TABLE)
             tip = commit(repo, "1.2: independent change", name=name)
+            self.reviewed_commits.append(tip)
             for role in ("dcfs-reviewer", "dcfs-style-reviewer"):
                 out, err = io.StringIO(), io.StringIO()
                 code = review_verdict.main(
                     ["record", "--repo", repo, "--commit", tip, "--model",
-                     "claude-opus-5-5", "--role", role, "--verdict", "MERGE",
+                     "fixture-reviewer", "--role", role, "--verdict", "MERGE",
                      "--round", "1"],
                     environ={"DCFS_DASHBOARD_DIR": self.dashboard},
                     stdout=out, stderr=err)
                 self.assertEqual(code, 0, err.getvalue())
+            # The review names an object absent from the fetched branch.
+            reviewed = tip
+            git(repo, "rebase", "--quiet", "--onto", self.base, old_base)
+            tip = git(repo, "rev-parse", "HEAD")
+            for entry in review_verdict.rebased_entries(
+                    repo, self.dashboard, tip, reviewed, self.base,
+                    premerge.utc_now()):
+                review_verdict.write_entry(self.dashboard, entry)
             members.append({"lane": lane, "branch": branch, "tip": tip})
         git(self.workspace, "checkout", "--quiet", "-b", "batch")
         parent = self.base
@@ -1901,10 +1923,14 @@ class BatchGateTest(lane_fixture.LaneFixture):
             member.update(parent=parent, integrated=integrated)
             if git(self.workspace, "rev-parse", integrated + "^{tree}") != git(
                     self.workspace, "rev-parse", member["tip"] + "^{tree}"):
-                for entry in review_verdict.rebased_entries(
-                        self.workspace, self.dashboard, integrated,
-                        member["tip"], parent, premerge.utc_now()):
-                    review_verdict.write_entry(self.dashboard, entry)
+                for role in ("dcfs-reviewer", "dcfs-style-reviewer"):
+                    code = review_verdict.main(
+                        ["record", "--repo", self.workspace, "--commit",
+                         integrated, "--model", "fixture-reviewer", "--role",
+                         role, "--verdict", "MERGE", "--round", "1"],
+                        environ={"DCFS_DASHBOARD_DIR": self.dashboard},
+                        stdout=io.StringIO(), stderr=io.StringIO())
+                    self.assertEqual(code, 0)
             parent = integrated
         self.batch = {"base": self.base, "members": members}
         self.tip = parent
@@ -1927,6 +1953,21 @@ class BatchGateTest(lane_fixture.LaneFixture):
         self.assertEqual(git(self.main, "rev-parse", "HEAD"), self.tip)
         for repo, member in zip((self.lane, self.other), self.batch["members"]):
             self.assertEqual(git(repo, "rev-parse", "HEAD"), member["tip"])
+
+    def test_member_review_bar_comes_from_main_not_integration_parent(self):
+        parent = self.batch["members"][1]["parent"]
+        self.assertEqual(git(self.workspace, "show", parent + ":"
+                             + review_verdict.GRANT_TABLE),
+                         "not a review-bar table")
+        self.merge()
+        self.assertEqual(git(self.main, "rev-parse", "HEAD"), self.tip)
+
+    def test_source_only_review_objects_remain_visible_for_every_member(self):
+        for repo, reviewed in zip((self.lane, self.other),
+                                  self.reviewed_commits):
+            self.assertEqual(git(repo, "cat-file", "-t", reviewed), "commit")
+        self.merge()
+        self.assertEqual(git(self.main, "rev-parse", "HEAD"), self.tip)
 
     def test_missing_second_member_review_refuses_without_moving_main(self):
         tree = git(self.other, "rev-parse", "HEAD^{tree}")
@@ -1975,54 +2016,6 @@ class BatchGateTest(lane_fixture.LaneFixture):
                                              "invalid batch member chain"):
                     self.merge()
                 self.assertEqual(git(self.main, "rev-parse", "HEAD"), self.base)
-
-
-class BatchTablesTest(unittest.TestCase):
-
-    def test_a_batch_member_reads_the_review_bar_from_main_not_its_parent(
-            self):
-        env = mock.Mock(dashboard_dir="dash")
-        with mock.patch.object(review_verdict, "judge",
-                               return_value=(None, [])) as judge:
-            merge_lane.check_review(env, "repo", "step-2", "parent", "tip",
-                                    "old")
-        judge.assert_called_once_with("repo", "dash", "tip", "parent",
-                                      tables="old")
-
-    def test_every_batch_member_lane_is_exposed_while_ranges_are_judged(
-            self):
-        batch = {"base": "b" * 40, "members": [
-            {"lane": n, "branch": "s", "tip": c * 40, "parent": p * 40,
-             "integrated": c * 40}
-            for n, c, p in (("1", "c", "b"), ("2", "d", "c"))]}
-        env = mock.Mock(lanes_root="/lanes", main_repo="/main")
-        opened = []
-
-        @contextlib.contextmanager
-        def objects(lane_dir):
-            opened.append(lane_dir)
-            yield
-
-        with mock.patch.object(merge_lane, "objects_of", objects), \
-                mock.patch.object(merge_lane, "lane_tip",
-                                  side_effect=lambda m, s, b, f: (
-                                      "c" * 40 if s.endswith("1")
-                                      else "d" * 40)), \
-                mock.patch.object(merge_lane, "git", return_value=""), \
-                mock.patch.object(merge_lane, "is_ancestor",
-                                  return_value=True), \
-                mock.patch.object(review_verdict, "same_patch_problem",
-                                  return_value=None), \
-                mock.patch.object(merge_lane, "check_review") as review, \
-                mock.patch.object(merge_lane, "check_red_main",
-                                  return_value={"affects": [], "global":
-                                                False, "docs": True}):
-            merge_lane.check_batch_members(env, "/repo", batch, "b" * 40,
-                                           "d" * 40, None, None, None)
-
-        self.assertEqual(opened, ["/lanes/lane-1", "/lanes/lane-2"])
-        self.assertTrue(all(call.args[-1] == "b" * 40
-                            for call in review.call_args_list))
 
 
 class ReviewGateTest(lane_fixture.LaneFixture):
