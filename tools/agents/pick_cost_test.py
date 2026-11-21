@@ -263,12 +263,10 @@ class TieTest(unittest.TestCase):
                     row_of(choice, "zero")["window_end"], pick_cost.ENDS_NOW)
 
     def test_a_zero_window_ends_first_whatever_the_wall_clock(self):
-        # PoolEnd's zero window ends at the pick's own now, before any
-        # other window; the host's clock is not the pick's now. Gemini's
-        # recorded end is fixed at 2026-11-05, earlier than any clock a
-        # host reading could give, so a host's clock read for the zero
-        # window would rank it after Gemini's. Admission's view says
-        # ENDS_NOW for a zero window (admission.pick_view).
+        # The zero window's end is pick_cost.ENDS_NOW, as admission's
+        # view gives it (admission.pick_view), so it ranks before Gemini's
+        # whatever the host's clock; Gemini's recorded end is fixed in the
+        # fixture, at 2026-11-05 (formal/admission_pick_loss.tla:PoolEnd).
         choice = pick_cost.choose([
             candidate("gemini", 0, 1, 1, surplus=True,
                       window_end="2026-11-05T00:00:00Z"),

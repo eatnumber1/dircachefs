@@ -818,9 +818,8 @@ def admit(pool, history, job, running, queued, now):
 
 def pick_view(model, pools, history, ledger_body, measurements, running, now,
               job_kind="job"):
-    """What the model chain's pick weighs of admission for `model` now
-    (F965, Main 431), changing nothing: {"refused", "window_end",
-    "service"}.
+    """What the model chain's pick weighs of admission for `model` now,
+    changing nothing: {"refused", "window_end", "service"}.
 
     `refused` is why admit would refuse a job of `job_kind` on one of the
     model's pools (pools_of) now: its concurrency, or its ceiling against
@@ -831,10 +830,9 @@ def pick_view(model, pools, history, ledger_body, measurements, running, now,
     job there; each is None when nothing says.
 
     A zero window's end is pick_cost.ENDS_NOW: it ends no later than every
-    other window, at the end of the pick's own tick, as in
-    formal/admission_pick_loss.tla:PoolEnd (now + 1); a tie with a paced
-    window ending then goes to the zero window, one of the pools Earliest
-    allows.
+    other window, at now + 1 (formal/admission_pick_loss.tla:PoolEnd). A
+    paced window ending then ties with it, and the pick takes the zero
+    window, one of the pools Earliest allows.
 
     The pools and readings are those check judges (judged_windows): a
     retired window is not weighed, and a window reset less than a window
