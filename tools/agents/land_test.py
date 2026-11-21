@@ -160,7 +160,8 @@ class QueueStateTest(unittest.TestCase):
     def queue(self, count=4):
         state = land.QueueState(batch_size=4)
         for number in range(count):
-            state.enqueue(str(number), "step-" + str(number), "tip-" + str(number))
+            state.enqueue(str(number), "step-" + str(number),
+                          "tip-" + str(number))
         return state
 
     def test_enqueue_is_fifo_and_duplicate_does_not_jump_queue(self):
@@ -204,7 +205,7 @@ class QueueStateTest(unittest.TestCase):
         self.assertEqual([entry["lane"] for entry in state.waiting], ["1", "2"])
         self.assertEqual(state.limit, 4)
 
-    def test_main_move_invalidates_pass_and_old_result_cannot_answer_retest(self):
+    def test_main_move_drops_pass_and_old_result_cannot_answer_retest(self):
         # Invalidate/Matches: noRetest and stalePass controls must fail.
         state = self.queue()
         old = state.start_test("old-main")
@@ -219,7 +220,8 @@ class QueueStateTest(unittest.TestCase):
         old = state.start_test("main")
         self.assertTrue(state.invalidate("main", {"1": "unreviewed-tip"}))
         self.assertIsNone(state.current)
-        self.assertEqual([entry["lane"] for entry in state.waiting], ["0", "2", "3"])
+        self.assertEqual([entry["lane"] for entry in state.waiting],
+                         ["0", "2", "3"])
         self.assertEqual(state.apply(old, "main", True), "dropped")
 
     def test_restart_preserves_fifo_but_forgets_inflight_and_split_level(self):
@@ -259,6 +261,33 @@ class QueueStateTest(unittest.TestCase):
         self.assertFalse(state.invalidate("main", {"0": "tip-0"}))
         self.assertEqual(state.current, run)
 
+    def test_changed_waiting_tail_does_not_discard_current_test(self):
+        state = self.queue(1)
+        run = state.start_test("main")
+        state.enqueue("tail", "step-tail", "reviewed-tail")
+        self.assertTrue(state.invalidate("main", {"tail": "changed"}))
+        self.assertEqual(state.current, run)
+        self.assertEqual(state.apply(run, "main", True), "landed")
+
+    def test_invalid_base_is_refused_without_mutating_state(self):
+        for base in (None, "", 1, True, ["main"]):
+            state = self.queue(1)
+            before = state.record()
+            with self.subTest(base=base), self.assertRaisesRegex(
+                    ValueError, "base must be a nonempty string"):
+                state.start_test(base)
+            self.assertEqual(state.record(), before)
+
+    def test_nonstring_failure_target_is_refused_without_mutating_state(self):
+        for target in (1, True, ["//pkg:failed"], {"target": "//pkg:failed"}):
+            state = self.queue(1)
+            run = state.start_test("main")
+            before = state.record()
+            with self.subTest(target=target), self.assertRaisesRegex(
+                    ValueError, "needs the failing target"):
+                state.apply(run, "main", False, target)
+            self.assertEqual(state.record(), before)
+
     def test_queued_identity_change_requires_explicit_invalidation(self):
         state = self.queue()
         with self.assertRaisesRegex(ValueError, "invalidate first"):
@@ -294,8 +323,20 @@ class QueuePersistenceTest(lane_fixture.LaneFixture):
         with open(path, encoding="utf-8") as source:
             self.assertEqual(json.load(source)["current"]["base"], "main")
         with land.queue_transaction(self.env, batch_size=4) as state:
-            self.assertEqual([entry["lane"] for entry in state.waiting], ["1", "2"])
+            self.assertEqual([entry["lane"] for entry in state.waiting],
+                             ["1", "2"])
             self.assertIsNotNone(state.current)
+
+    def test_enqueue_during_partial_batch_survives_reload(self):
+        # Enqueue is enabled during Testing in formal/merge_queue.tla.
+        with land.queue_transaction(self.env, batch_size=4) as state:
+            state.enqueue("1", "step-1", "reviewed-1")
+            run = state.start_test("main")
+        with land.queue_transaction(self.env, batch_size=4) as state:
+            state.enqueue("2", "step-2", "reviewed-2")
+        with land.queue_transaction(self.env, batch_size=4) as state:
+            self.assertEqual(state.current, run)
+            self.assertEqual(len(state.waiting), 2)
 
     def test_failed_transaction_does_not_replace_durable_state(self):
         with land.queue_transaction(self.env, batch_size=4) as state:
