@@ -1296,6 +1296,20 @@ class LandTest(LandFixture):
             self.assertEqual(json.load(source)["waiting"], [])
         self.assertTrue(land.queue_outcome(self.env, {"tip": tip})["ok"])
 
+    def test_integrated_earlier_trailers_still_need_their_tree_records(self):
+        log = os.path.join(self.lane, ".review/earlier-review.log")
+        os.makedirs(os.path.dirname(log), exist_ok=True)
+        land.run_review(2, land.REVIEW, self.lane, log, "step-1",
+                        self.dashboard, io.StringIO())
+        commit(self.lane, "1.8: later reviewed change", name="later-owned")
+        self.review_both()
+        self.enqueue_other()
+        code, out, err = self.land()
+        self.assertEqual(code, 1, out)
+        self.assertIn("no recorded verdict of its tree gives", err)
+        self.assertIn("only land writes Reviewed-By trailers", err)
+        self.assertEqual(self.calls_of(), [])
+
     def test_success_runs_the_steps_in_order(self):
         code, out, err = self.land()
 
