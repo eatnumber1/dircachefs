@@ -250,8 +250,6 @@ class TieTest(unittest.TestCase):
     measured service, then the name (Main 431)."""
 
     def test_a_zero_window_ends_now_before_geminis_window(self):
-        before = datetime.datetime.now(datetime.timezone.utc).strftime(
-            "%Y-%m-%dT%H:%M:%SZ")
         for extra in ({"window_seconds": 0},
                       {"pool": "unpooled", "kind": "free"},
                       {"pool": None, "kind": "local"}):
@@ -261,10 +259,18 @@ class TieTest(unittest.TestCase):
                               window_end="2099-11-22T00:00:00Z"),
                     candidate("zero", 0, 0, 0, **extra)], 2)
                 self.assertEqual(choice.entry, "zero")
-                end = row_of(choice, "zero")["window_end"]
-                self.assertGreaterEqual(end, before)
-                self.assertLessEqual(end, datetime.datetime.now(
-                    datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+                self.assertEqual(
+                    row_of(choice, "zero")["window_end"], pick_cost.ENDS_NOW)
+
+    def test_a_zero_window_ends_first_whatever_the_wall_clock(self):
+        # PoolEnd's zero window ends at the pick's own now, before any
+        # other window; the host's clock is not the pick's now. Gemini's
+        # recorded end, 2026-11-05, is earlier than the day this ran.
+        choice = pick_cost.choose([
+            candidate("gemini", 0, 1, 1, surplus=True,
+                      window_end="2026-11-05T00:00:00Z"),
+            candidate("zero", 0, 0, 0, window_seconds=0)], 2)
+        self.assertEqual(choice.entry, "zero")
 
     def test_a_busy_zero_window_does_not_queue_other_pools(self):
         choice = pick_cost.choose([
