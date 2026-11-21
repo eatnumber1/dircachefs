@@ -1,0 +1,97 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --ui_event_filters=+info //formal:dcfs_modules_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-174
+code: 62d346067 (formal/ clean: yes)
+exit: 3
+date: 2026-11-21T10:21:04Z
+---
+INFO: Invocation ID: b292a8e0-a4b9-47a7-bd3c-07850ea16664
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //formal:dcfs_modules_test (0 packages loaded, 0 targets configured)
+Analyzing: target //formal:dcfs_modules_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //formal:dcfs_modules_test (0 packages loaded, 1372 targets configured, 17 aspect applications).
+[1 / 1] no actions running
+[1,497 / 1,728] checking cached actions
+[1,910 / 1,911] Testing //formal:dcfs_modules_test; 0s disk-cache, linux-sandbox
+FAIL: //formal:dcfs_modules_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/dcfs_modules_test/test.log)
+INFO: From Testing //formal:dcfs_modules_test:
+==================== Test output for //formal:dcfs_modules_test:
+....FFFF..............
+======================================================================
+FAIL: test_the_waiting_set_design_cell_is_measured (__main__.TlcTimeoutBudgetTest.test_the_waiting_set_design_cell_is_measured)
+The waiting set's design cell is in tlc_measured.tsv with its run.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/994/execroot/_main/bazel-out/k8-fastbuild/bin/formal/dcfs_modules_test.runfiles/_main/formal/dcfs_modules_test.py", line 1065, in test_the_waiting_set_design_cell_is_measured
+    self.assertEqual(
+AssertionError: Tuples differ: (78723, 446.0, 1) != (87953, 500.0, 1)
+
+First differing element 0:
+78723
+87953
+
+- (78723, 446.0, 1)
++ (87953, 500.0, 1)
+
+======================================================================
+FAIL: test_the_waiting_set_liveness_cells_are_measured (__main__.TlcTimeoutBudgetTest.test_the_waiting_set_liveness_cells_are_measured)
+hopelessBlocks and dropHopeless are in tlc_measured.tsv.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/994/execroot/_main/bazel-out/k8-fastbuild/bin/formal/dcfs_modules_test.runfiles/_main/formal/dcfs_modules_test.py", line 1102, in test_the_waiting_set_liveness_cells_are_measured
+    self.assertEqual(
+AssertionError: Tuples differ: (78439, 186.0, 1) != (87527, 237.0, 1)
+
+First differing element 0:
+78439
+87527
+
+- (78439, 186.0, 1)
++ (87527, 237.0, 1)
+
+======================================================================
+FAIL: test_the_waiting_set_token_turns_cell_is_measured (__main__.TlcTimeoutBudgetTest.test_the_waiting_set_token_turns_cell_is_measured)
+The held turn's cell is in tlc_measured.tsv with its run.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/994/execroot/_main/bazel-out/k8-fastbuild/bin/formal/dcfs_modules_test.runfiles/_main/formal/dcfs_modules_test.py", line 1075, in test_the_waiting_set_token_turns_cell_is_measured
+    self.assertEqual(
+AssertionError: Tuples differ: (28032, 78.0, 1) != (16222, 57.0, 1)
+
+First differing element 0:
+28032
+16222
+
+- (28032, 78.0, 1)
+?   ^^^    -
+
++ (16222, 57.0, 1)
+?  ++ ^   +
+
+
+======================================================================
+FAIL: test_the_waiting_set_unexempt_cell_is_measured (__main__.TlcTimeoutBudgetTest.test_the_waiting_set_unexempt_cell_is_measured)
+The cell with nothing exempt checks liveness too, so is measured.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/994/execroot/_main/bazel-out/k8-fastbuild/bin/formal/dcfs_modules_test.runfiles/_main/formal/dcfs_modules_test.py", line 1087, in test_the_waiting_set_unexempt_cell_is_measured
+    self.assertEqual(
+AssertionError: (42613, 254.0, 1) != None
+
+----------------------------------------------------------------------
+Ran 22 tests in 0.414s
+
+FAILED (failures=4)
+================================================================================
+INFO: Found 1 test target...
+Target //formal:dcfs_modules_test up-to-date:
+  bazel-bin/formal/dcfs_modules_test
+INFO: Elapsed time: 5.010s, Critical Path: 1.03s
+INFO: 3 processes: 1908 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//formal:dcfs_modules_test                                               FAILED in 0.7s
+  /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/dcfs_modules_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

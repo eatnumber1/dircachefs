@@ -1,40 +1,39 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test //formal:admission_waiting_set_test --test_output=all --ui_event_filters=+info --nocache_test_results
 cwd: /home/russ/Sources/dircachefs/lanes/lane-174
-code: 4d99c475e (formal/ clean: yes)
+code: 43f2ed93e (formal/ clean: yes)
 exit: 0
-date: 2026-11-21T07:31:37Z
+date: 2026-11-21T09:54:28Z
 ---
-INFO: Invocation ID: 9cf234e1-2714-4a76-ac6e-caab9502734b
+INFO: Invocation ID: 9b8ef99c-9c8f-4491-9d29-c59f32bd52c4
 Computing main repo mapping: 
 Loading: 
 Loading: 0 packages loaded
 Analyzing: target //formal:admission_waiting_set_test (0 packages loaded, 0 targets configured)
 Analyzing: target //formal:admission_waiting_set_test (0 packages loaded, 0 targets configured)
 
-INFO: Analyzed target //formal:admission_waiting_set_test (0 packages loaded, 2 targets configured).
+INFO: Analyzed target //formal:admission_waiting_set_test (0 packages loaded, 1 target configured).
 [6 / 7] Testing //formal:admission_waiting_set_test; 1s linux-sandbox
 [6 / 7] Testing //formal:admission_waiting_set_test; 11s linux-sandbox
-[6 / 7] Testing //formal:admission_waiting_set_test; 42s linux-sandbox
+[6 / 7] Testing //formal:admission_waiting_set_test; 41s linux-sandbox
 [6 / 7] Testing //formal:admission_waiting_set_test; 102s linux-sandbox
 [6 / 7] Testing //formal:admission_waiting_set_test; 162s linux-sandbox
 [6 / 7] Testing //formal:admission_waiting_set_test; 222s linux-sandbox
 [6 / 7] Testing //formal:admission_waiting_set_test; 282s linux-sandbox
 [6 / 7] Testing //formal:admission_waiting_set_test; 342s linux-sandbox
 [6 / 7] Testing //formal:admission_waiting_set_test; 402s linux-sandbox
-[6 / 7] Testing //formal:admission_waiting_set_test; 462s linux-sandbox
-[6 / 7] Testing //formal:admission_waiting_set_test; 500s disk-cache, linux-sandbox
+[6 / 7] Testing //formal:admission_waiting_set_test; 447s disk-cache, linux-sandbox
 INFO: From Testing //formal:admission_waiting_set_test:
 ==================== Test output for //formal:admission_waiting_set_test:
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 61 and seed 2676031913053134152 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/623/execroot/_main/_tmp/4e175d7c00aa799db3bf0e701251b686/tlc/MC_admission_waiting_set.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/623/execroot/_main/_tmp/4e175d7c00aa799db3bf0e701251b686/tlc/admission_waiting_set.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/623/execroot/_main/_tmp/4e175d7c00aa799db3bf0e701251b686/tmp/Naturals.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/623/execroot/_main/_tmp/4e175d7c00aa799db3bf0e701251b686/tmp/FiniteSets.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/623/execroot/_main/_tmp/4e175d7c00aa799db3bf0e701251b686/tmp/Sequences.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/623/execroot/_main/_tmp/4e175d7c00aa799db3bf0e701251b686/tlc/admission_combined.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/623/execroot/_main/_tmp/4e175d7c00aa799db3bf0e701251b686/tlc/admission_reservation_release.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/623/execroot/_main/_tmp/4e175d7c00aa799db3bf0e701251b686/tmp/Integers.tla
+Running breadth-first search Model-Checking with fp 99 and seed -252398950516238499 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/936/execroot/_main/_tmp/4e175d7c00aa799db3bf0e701251b686/tlc/MC_admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/936/execroot/_main/_tmp/4e175d7c00aa799db3bf0e701251b686/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/936/execroot/_main/_tmp/4e175d7c00aa799db3bf0e701251b686/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/936/execroot/_main/_tmp/4e175d7c00aa799db3bf0e701251b686/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/936/execroot/_main/_tmp/4e175d7c00aa799db3bf0e701251b686/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/936/execroot/_main/_tmp/4e175d7c00aa799db3bf0e701251b686/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/936/execroot/_main/_tmp/4e175d7c00aa799db3bf0e701251b686/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/936/execroot/_main/_tmp/4e175d7c00aa799db3bf0e701251b686/tmp/Integers.tla
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
@@ -43,55 +42,53 @@ Semantic processing of module Integers
 Semantic processing of module admission_combined
 Semantic processing of module admission_waiting_set
 Semantic processing of module MC_admission_waiting_set
-Starting... (2026-11-21 07:23:17)
+Starting... (2026-11-21 09:47:01)
 Implied-temporal checking--satisfiability problem has 8 branches.
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-11-21 07:23:18.
-Checking 8 branches of temporal properties for the current state space with 4304 total distinct states at (2026-11-21 07:23:21)
-Finished checking temporal properties in 00s at 2026-11-21 07:23:21
-Progress(7) at 2026-11-21 07:23:21: 771 states generated (771 s/min), 538 distinct states found (538 ds/min), 312 states left on queue.
-Checking 8 branches of temporal properties for the current state space with 144312 total distinct states at (2026-11-21 07:24:21)
-Finished checking temporal properties in 01s at 2026-11-21 07:24:22
-Progress(13) at 2026-11-21 07:24:22: 39,552 states generated (38,781 s/min), 18,039 distinct states found (17,501 ds/min), 6,768 states left on queue.
-Checking 8 branches of temporal properties for the current state space with 250936 total distinct states at (2026-11-21 07:25:22)
-Finished checking temporal properties in 01s at 2026-11-21 07:25:24
-Progress(14) at 2026-11-21 07:25:24: 77,449 states generated (37,897 s/min), 31,367 distinct states found (13,328 ds/min), 9,251 states left on queue.
-Checking 8 branches of temporal properties for the current state space with 343984 total distinct states at (2026-11-21 07:26:24)
-Finished checking temporal properties in 02s at 2026-11-21 07:26:27
-Progress(16) at 2026-11-21 07:26:27: 112,105 states generated (34,656 s/min), 42,998 distinct states found (11,631 ds/min), 10,728 states left on queue.
-Checking 8 branches of temporal properties for the current state space with 422904 total distinct states at (2026-11-21 07:27:27)
-Finished checking temporal properties in 03s at 2026-11-21 07:27:30
-Progress(17) at 2026-11-21 07:27:30: 146,292 states generated (34,187 s/min), 52,863 distinct states found (9,865 ds/min), 10,722 states left on queue.
-Checking 8 branches of temporal properties for the current state space with 498752 total distinct states at (2026-11-21 07:28:30)
-Finished checking temporal properties in 04s at 2026-11-21 07:28:35
-Progress(17) at 2026-11-21 07:28:35: 180,373 states generated (34,081 s/min), 62,344 distinct states found (9,481 ds/min), 10,078 states left on queue.
-Checking 8 branches of temporal properties for the current state space with 567872 total distinct states at (2026-11-21 07:29:35)
-Finished checking temporal properties in 06s at 2026-11-21 07:29:41
-Progress(18) at 2026-11-21 07:29:41: 213,139 states generated (32,766 s/min), 70,984 distinct states found (8,640 ds/min), 8,591 states left on queue.
-Checking 8 branches of temporal properties for the current state space with 647832 total distinct states at (2026-11-21 07:30:41)
-Finished checking temporal properties in 06s at 2026-11-21 07:30:48
-Progress(20) at 2026-11-21 07:30:48: 253,166 states generated (40,027 s/min), 80,980 distinct states found (9,996 ds/min), 5,405 states left on queue.
-Progress(32) at 2026-11-21 07:31:28: 284,334 states generated, 87,953 distinct states found, 0 states left on queue.
-Checking 8 branches of temporal properties for the complete state space with 703624 total distinct states at (2026-11-21 07:31:28)
-Finished checking temporal properties in 08s at 2026-11-21 07:31:36
+Finished computing initial states: 1 distinct state generated at 2026-11-21 09:47:02.
+Checking 8 branches of temporal properties for the current state space with 5992 total distinct states at (2026-11-21 09:47:05)
+Finished checking temporal properties in 00s at 2026-11-21 09:47:05
+Progress(8) at 2026-11-21 09:47:05: 1,214 states generated (1,214 s/min), 749 distinct states found (749 ds/min), 407 states left on queue.
+Checking 8 branches of temporal properties for the current state space with 126944 total distinct states at (2026-11-21 09:48:05)
+Finished checking temporal properties in 01s at 2026-11-21 09:48:07
+Progress(14) at 2026-11-21 09:48:07: 40,920 states generated (39,706 s/min), 15,868 distinct states found (15,119 ds/min), 4,985 states left on queue.
+Checking 8 branches of temporal properties for the current state space with 208424 total distinct states at (2026-11-21 09:49:07)
+Finished checking temporal properties in 01s at 2026-11-21 09:49:08
+Progress(15) at 2026-11-21 09:49:08: 73,119 states generated (32,199 s/min), 26,054 distinct states found (10,186 ds/min), 6,589 states left on queue.
+Checking 8 branches of temporal properties for the current state space with 282752 total distinct states at (2026-11-21 09:50:08)
+Finished checking temporal properties in 03s at 2026-11-21 09:50:11
+Progress(17) at 2026-11-21 09:50:11: 102,827 states generated (29,708 s/min), 35,348 distinct states found (9,294 ds/min), 7,517 states left on queue.
+Checking 8 branches of temporal properties for the current state space with 357992 total distinct states at (2026-11-21 09:51:11)
+Finished checking temporal properties in 03s at 2026-11-21 09:51:15
+Progress(18) at 2026-11-21 09:51:15: 133,862 states generated (31,035 s/min), 44,750 distinct states found (9,402 ds/min), 8,152 states left on queue.
+Checking 8 branches of temporal properties for the current state space with 437776 total distinct states at (2026-11-21 09:52:15)
+Finished checking temporal properties in 04s at 2026-11-21 09:52:19
+Progress(19) at 2026-11-21 09:52:19: 167,714 states generated (33,852 s/min), 54,722 distinct states found (9,972 ds/min), 7,983 states left on queue.
+Checking 8 branches of temporal properties for the current state space with 533936 total distinct states at (2026-11-21 09:53:19)
+Finished checking temporal properties in 06s at 2026-11-21 09:53:25
+Progress(21) at 2026-11-21 09:53:25: 209,131 states generated (41,417 s/min), 66,743 distinct states found (12,021 ds/min), 6,571 states left on queue.
+Progress(31) at 2026-11-21 09:54:19: 260,987 states generated, 78,723 distinct states found, 0 states left on queue.
+Checking 8 branches of temporal properties for the complete state space with 629784 total distinct states at (2026-11-21 09:54:19)
+Finished checking temporal properties in 07s at 2026-11-21 09:54:27
 Model checking completed. No error has been found.
   Estimates of the probability that TLC did not check all reachable states
   because two distinct states had the same fingerprint:
-  calculated (optimistic):  val = 9.4E-10
-  based on the actual fingerprints:  val = 4.4E-10
-284334 states generated, 87953 distinct states found, 0 states left on queue.
-The depth of the complete state graph search is 32.
+  calculated (optimistic):  val = 7.8E-10
+  based on the actual fingerprints:  val = 7.6E-11
+260987 states generated, 78723 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 31.
 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 7 and the 95th percentile is 3).
-Finished in 08min 20s at (2026-11-21 07:31:36)
+Finished in 07min 26s at (2026-11-21 09:54:27)
 tlc_test: TLC exited with status 0
 tlc_test: PASS: no error found
 ================================================================================
 INFO: Found 1 test target...
 Target //formal:admission_waiting_set_test up-to-date:
   bazel-bin/formal/admission_waiting_set_test.sh
-INFO: Elapsed time: 501.390s, Critical Path: 500.90s
+INFO: Elapsed time: 447.631s, Critical Path: 447.12s
 INFO: 3 processes: 4 action cache hit, 2 internal, 2 linux-sandbox.
 INFO: Build completed successfully, 3 total actions
-//formal:admission_waiting_set_test                                      PASSED in 500.9s
+//formal:admission_waiting_set_test                                      PASSED in 447.1s
 
 Executed 1 out of 1 test: 1 test passes.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

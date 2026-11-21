@@ -1,31 +1,30 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test //formal:known_bug_admission_waiting_set_own_launch_first_test --test_output=all --ui_event_filters=+info --nocache_test_results
 cwd: /home/russ/Sources/dircachefs/lanes/lane-174
-code: 4d99c475e (formal/ clean: yes)
+code: 43f2ed93e (formal/ clean: yes)
 exit: 0
-date: 2026-11-21T07:32:56Z
+date: 2026-11-21T09:57:46Z
 ---
-INFO: Invocation ID: cc966dd5-6fa8-4fbc-915e-3079f4100d05
+INFO: Invocation ID: 49b2ceb3-8619-4daf-8c52-789ef63798e3
 Computing main repo mapping: 
 Loading: 
 Loading: 0 packages loaded
 Analyzing: target //formal:known_bug_admission_waiting_set_own_launch_first_test (0 packages loaded, 0 targets configured)
 Analyzing: target //formal:known_bug_admission_waiting_set_own_launch_first_test (0 packages loaded, 0 targets configured)
 
-INFO: Analyzed target //formal:known_bug_admission_waiting_set_own_launch_first_test (0 packages loaded, 2 targets configured).
+INFO: Analyzed target //formal:known_bug_admission_waiting_set_own_launch_first_test (0 packages loaded, 1 target configured).
 [6 / 7] Testing //formal:known_bug_admission_waiting_set_own_launch_first_test; 1s linux-sandbox
-[6 / 7] Testing //formal:known_bug_admission_waiting_set_own_launch_first_test; 5s disk-cache, linux-sandbox
 INFO: From Testing //formal:known_bug_admission_waiting_set_own_launch_first_test:
 ==================== Test output for //formal:known_bug_admission_waiting_set_own_launch_first_test:
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 123 and seed -1909478495488484410 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/631/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tlc/MC_admission_waiting_set.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/631/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tlc/admission_waiting_set.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/631/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tmp/Naturals.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/631/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tmp/FiniteSets.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/631/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tmp/Sequences.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/631/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tlc/admission_combined.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/631/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tlc/admission_reservation_release.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/631/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tmp/Integers.tla
+Running breadth-first search Model-Checking with fp 34 and seed 2198982886552344311 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/944/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tlc/MC_admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/944/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/944/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/944/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/944/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/944/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/944/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/944/execroot/_main/_tmp/3c0bfd29922371f7bf71773a78f1db97/tmp/Integers.tla
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
@@ -34,20 +33,18 @@ Semantic processing of module Integers
 Semantic processing of module admission_combined
 Semantic processing of module admission_waiting_set
 Semantic processing of module MC_admission_waiting_set
-Starting... (2026-11-21 07:32:53)
+Starting... (2026-11-21 09:57:44)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-11-21 07:32:55.
+Finished computing initial states: 1 distinct state generated at 2026-11-21 09:57:45.
 Error: Action property OwnTurnFirst is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
-/\ own = [t1 |-> "iT", l1 |-> "iT", l2 |-> "iR", s1 |-> "iS"]
 /\ meter = [pA |-> 0, pB |-> 0]
 /\ rev = {}
 /\ tick = 0
 /\ arr = [t1 |-> 0, l1 |-> 0, l2 |-> 0, s1 |-> 0]
 /\ blk = {}
 /\ window = 1
-/\ seq = 1
 /\ pending = FALSE
 /\ pblk = {}
 /\ eff = {}
@@ -58,15 +55,13 @@ State 1: <Initial predicate>
 /\ top = {}
 /\ tokens = 0
 
-State 2: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
-/\ own = [t1 |-> "iT", l1 |-> "iT", l2 |-> "iR", s1 |-> "iS"]
+State 2: <Next line 535, col 12 to line 535, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 0, pB |-> 0]
 /\ rev = {}
 /\ tick = 0
 /\ arr = [t1 |-> 1, l1 |-> 0, l2 |-> 0, s1 |-> 0]
 /\ blk = {}
 /\ window = 1
-/\ seq = 2
 /\ pending = FALSE
 /\ pblk = {}
 /\ eff = {}
@@ -77,15 +72,13 @@ State 2: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_
 /\ top = {}
 /\ tokens = 0
 
-State 3: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
-/\ own = [t1 |-> "iT", l1 |-> "iT", l2 |-> "iR", s1 |-> "iS"]
+State 3: <Next line 535, col 12 to line 535, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 0, pB |-> 0]
 /\ rev = {}
 /\ tick = 0
 /\ arr = [t1 |-> 1, l1 |-> 0, l2 |-> 0, s1 |-> 0]
 /\ blk = {}
 /\ window = 1
-/\ seq = 2
 /\ pending = FALSE
 /\ pblk = {}
 /\ eff = {}
@@ -96,15 +89,13 @@ State 3: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_
 /\ top = {}
 /\ tokens = 0
 
-State 4: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
-/\ own = [t1 |-> "iT", l1 |-> "iT", l2 |-> "iR", s1 |-> "iS"]
+State 4: <Next line 535, col 12 to line 535, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 0, pB |-> 0]
 /\ rev = {}
 /\ tick = 1
 /\ arr = [t1 |-> 1, l1 |-> 0, l2 |-> 0, s1 |-> 0]
 /\ blk = {}
 /\ window = 1
-/\ seq = 2
 /\ pending = TRUE
 /\ pblk = {}
 /\ eff = {}
@@ -115,15 +106,13 @@ State 4: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_
 /\ top = {}
 /\ tokens = 0
 
-State 5: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
-/\ own = [t1 |-> "iT", l1 |-> "iT", l2 |-> "iR", s1 |-> "iS"]
+State 5: <Next line 535, col 12 to line 535, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 0, pB |-> 0]
 /\ rev = {}
 /\ tick = 2
 /\ arr = [t1 |-> 1, l1 |-> 0, l2 |-> 0, s1 |-> 0]
 /\ blk = {}
 /\ window = 1
-/\ seq = 2
 /\ pending = TRUE
 /\ pblk = {}
 /\ eff = {}
@@ -134,15 +123,13 @@ State 5: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_
 /\ top = {}
 /\ tokens = 0
 
-State 6: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
-/\ own = [t1 |-> "iT", l1 |-> "iT", l2 |-> "iR", s1 |-> "iS"]
+State 6: <Next line 535, col 12 to line 535, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 0, pB |-> 0]
 /\ rev = {}
 /\ tick = 2
 /\ arr = [t1 |-> 1, l1 |-> 2, l2 |-> 0, s1 |-> 0]
 /\ blk = {}
 /\ window = 1
-/\ seq = 3
 /\ pending = FALSE
 /\ pblk = {}
 /\ eff = {}
@@ -153,15 +140,13 @@ State 6: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_
 /\ top = {}
 /\ tokens = 0
 
-State 7: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
-/\ own = [t1 |-> "iT", l1 |-> "iT", l2 |-> "iR", s1 |-> "iS"]
+State 7: <Next line 535, col 12 to line 535, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 0, pB |-> 0]
 /\ rev = {}
 /\ tick = 2
 /\ arr = [t1 |-> 1, l1 |-> 2, l2 |-> 0, s1 |-> 0]
 /\ blk = {}
 /\ window = 1
-/\ seq = 3
 /\ pending = FALSE
 /\ pblk = {}
 /\ eff = {}
@@ -172,19 +157,19 @@ State 7: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_
 /\ top = {}
 /\ tokens = 0
 
-616 states generated, 441 distinct states found, 236 states left on queue.
+616 states generated, 439 distinct states found, 234 states left on queue.
 The depth of the complete state graph search is 7.
-The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 7 and the 95th percentile is 6).
-Finished in 04s at (2026-11-21 07:32:56)
+The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 6 and the 95th percentile is 6).
+Finished in 02s at (2026-11-21 09:57:46)
 tlc_test: TLC exited with status 13
 tlc_test: PASS: found the expected violation: Action property OwnTurnFirst is violated
 ================================================================================
 INFO: Found 1 test target...
 Target //formal:known_bug_admission_waiting_set_own_launch_first_test up-to-date:
   bazel-bin/formal/known_bug_admission_waiting_set_own_launch_first_test.sh
-INFO: Elapsed time: 6.695s, Critical Path: 5.38s
+INFO: Elapsed time: 3.106s, Critical Path: 2.66s
 INFO: 3 processes: 4 action cache hit, 2 internal, 2 linux-sandbox.
 INFO: Build completed successfully, 3 total actions
-//formal:known_bug_admission_waiting_set_own_launch_first_test           PASSED in 5.3s
+//formal:known_bug_admission_waiting_set_own_launch_first_test           PASSED in 2.6s
 
 Executed 1 out of 1 test: 1 test passes.

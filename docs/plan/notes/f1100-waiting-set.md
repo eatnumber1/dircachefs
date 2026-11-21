@@ -461,10 +461,12 @@ reasons below:
   theirs into the new window.
 - `Hopeless` is `Allowed` refused at tick `WindowTicks`, with pacing on,
   on the pool's reading as it stands, with nothing reserved or running.
-- An entry's item is a variable, `own`, the item it asked for
-  (`ItemOf`) until a message about a better-ranked item joins a waiting
-  turn, which then carries that item (`Message`). Its rank (`RankOf`) is
-  the best of its item, the items it unblocks (`UnlocksOf`) and, for
+- An entry serves the item it asked for (`ItemOf`) and, if it is a
+  waiting turn, every item whose message joined it (`Message`, `sent`):
+  `WorkServed`, which the properties judge it by whatever the order was
+  when the message came. The walk judges it by `Served`, the same set
+  except in `keepClass`. Its rank (`RankOf`) is
+  the best of the items it serves, the items it unblocks (`UnlocksOf`) and, for
   quota-control work (`QuotaControl`), the items waiting; an item in
   the order's top set ranks 0, else `BaseRank`. `top` is the order as
   russ and Main set it (`Covers` at the start, then `ReRank` and
@@ -559,7 +561,7 @@ until a reset, the window's or a token's. Tokens have no fairness.
 `formal/MC_admission_waiting_set_tokens.cfg` allows two tokens total,
 enough to reset both pools, over two entries in one window; this
 smaller cell avoids multiplying the design cell's search, measured at
-8 min 20 s with one worker. The turns cell allows one token over its
+7 min 26 s with one worker. The turns cell allows one token over its
 two windows. The token cell checks both hopeless-until-reset properties
 and `EventuallyServed`; `tokenNoRejudge` leaves a newly fitting entry
 waiting with no event pending and breaks `EventuallyServed` when no
@@ -642,19 +644,19 @@ and `TopServed`, and the emergency's cell `EmergencyServed`, each with
 `NoOverAdmission`:
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/admission_waiting_set_test.log
-284334 states generated, 87953 distinct states found, 0 states left on queue.
-The depth of the complete state graph search is 32.
+260987 states generated, 78723 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 31.
 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 7 and the 95th percentile is 3).
-Finished in 08min 20s at (2026-11-21 07:31:36)
+Finished in 07min 26s at (2026-11-21 09:54:27)
 tlc_test: TLC exited with status 0
 tlc_test: PASS: no error found
 ```
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/admission_waiting_set_turns_test.log
-66830 states generated, 16222 distinct states found, 0 states left on queue.
+117059 states generated, 28032 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 25.
 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 8 and the 95th percentile is 3).
-Finished in 57s at (2026-11-21 07:49:29)
+Finished in 01min 18s at (2026-11-21 10:06:32)
 tlc_test: TLC exited with status 0
 tlc_test: PASS: no error found
 ```
@@ -716,7 +718,7 @@ and finds its counterexample:
 | `startBeforeReserve` | a decision charges nothing until the job starts: the `CLAIM_SECONDS` world | `NoOverAdmission` | t1 is decided, not started; the next request's walk sees pA's slot free and lets l1 in too: two on one slot |
 | `ownLaunchFirst` | a launch ranks before a turn of its rank; run with nothing exempt and l1 serving t1's item (`CellItemOfShared`) | `OwnTurnFirst` | t1 waits on pA's pace line at tick 0; at tick 2 l1, asked after it for the same item, takes pA's slot |
 | `hopelessBlocks` | strict head of line: a hopeless entry still blocks | `EventuallyServed` | in the last window l1's and t1's spend leave pA at its target of 2, so l2 cannot fit before the reset; it still blocks pB, and s1, which fits pB, waits for ever |
-| `dropHopeless` | a hopeless entry is refused for good, out of the set | `PassedServedAtReset` | l2's spend leaves pA at 1, so l1 (cost 2, target 2) is hopeless and dropped; the reset frees pA and l1 is never served |
+| `dropHopeless` | a hopeless entry is refused for good, out of the set | `PassedServedAtReset` | t1's spend leaves pA at 1, so l1 (cost 2, target 2) is hopeless and dropped; the reset frees pA and l1 is never served |
 | `hopelessNow` | hopeless judged on this reading's pace line, not the reset's | `PacedNeverHopeless` | l2 asks at tick 0, where the pace line is 0; it fits on the reset's line, and the walk calls it hopeless |
 | `hopelessNow` (`hopeless_now_blocks.cfg`) | the same, checked against the walk | `PacedBlocks` | l2, paced at tick 0, is reached unblocked and blocks nothing; l1 is still to walk |
 | `unclassed` | a name in no list has no class: each job ranks by its own priority; run as `ownLaunchFirst` is | `OwnTurnFirst` | t1 ranks 3 (the drainer's priority), l1 1; t1 waits on pA's pace line at tick 0, and at tick 2 l1, asked after it, takes pA's slot |
@@ -737,15 +739,13 @@ These are the model's red: each failing run shows the property catching
 the mistake it names.
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_skip_test.log
-State 6: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
-/\ own = [t1 |-> "iT", l1 |-> "iL", l2 |-> "iR", s1 |-> "iS"]
+State 6: <Next line 535, col 12 to line 535, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 0, pB |-> 0]
 /\ rev = {}
 /\ tick = 0
 /\ arr = [t1 |-> 0, l1 |-> 0, l2 |-> 1, s1 |-> 2]
 /\ blk = {}
 /\ window = 1
-/\ seq = 3
 /\ pending = FALSE
 /\ pblk = {}
 /\ eff = {}
@@ -762,15 +762,13 @@ tlc_test: PASS: found the expected violation: Action property PriorityOrder is v
 ```
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_global_test.log
-State 8: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
-/\ own = [t1 |-> "iT", l1 |-> "iL", l2 |-> "iR", s1 |-> "iS"]
+State 8: <Next line 535, col 12 to line 535, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 0, pB |-> 0]
 /\ rev = {"iL"}
 /\ tick = 0
-/\ arr = [t1 |-> 1, l1 |-> 2, l2 |-> 0, s1 |-> 3]
+/\ arr = [t1 |-> 0, l1 |-> 1, l2 |-> 0, s1 |-> 2]
 /\ blk = {}
 /\ window = 1
-/\ seq = 4
 /\ pending = FALSE
 /\ pblk = {}
 /\ eff = {"iT"}
@@ -787,15 +785,13 @@ tlc_test: PASS: found the expected violation: Action property ServedWhenFits is 
 ```
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_start_before_reserve_test.log
-State 5: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
-/\ own = [t1 |-> "iT", l1 |-> "iL", l2 |-> "iR", s1 |-> "iS"]
+State 5: <Next line 535, col 12 to line 535, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 0, pB |-> 0]
 /\ rev = {"iL"}
 /\ tick = 0
-/\ arr = [t1 |-> 1, l1 |-> 2, l2 |-> 0, s1 |-> 0]
+/\ arr = [t1 |-> 0, l1 |-> 1, l2 |-> 0, s1 |-> 0]
 /\ blk = {}
 /\ window = 1
-/\ seq = 3
 /\ pending = FALSE
 /\ pblk = {}
 /\ eff = {"iT"}
@@ -812,15 +808,13 @@ tlc_test: PASS: found the expected violation: Invariant NoOverAdmission is viola
 ```
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_own_launch_first_test.log
-State 7: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
-/\ own = [t1 |-> "iT", l1 |-> "iT", l2 |-> "iR", s1 |-> "iS"]
+State 7: <Next line 535, col 12 to line 535, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 0, pB |-> 0]
 /\ rev = {}
 /\ tick = 2
 /\ arr = [t1 |-> 1, l1 |-> 2, l2 |-> 0, s1 |-> 0]
 /\ blk = {}
 /\ window = 1
-/\ seq = 3
 /\ pending = FALSE
 /\ pblk = {}
 /\ eff = {}
@@ -837,15 +831,13 @@ tlc_test: PASS: found the expected violation: Action property OwnTurnFirst is vi
 ```
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_hopeless_blocks_test.log
-State 27: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
-/\ own = [t1 |-> "iT", l1 |-> "iL", l2 |-> "iR", s1 |-> "iS"]
+State 25: <Next line 535, col 12 to line 535, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 2, pB |-> 0]
 /\ rev = {"iL"}
 /\ tick = 2
-/\ arr = [t1 |-> 4, l1 |-> 3, l2 |-> 1, s1 |-> 2]
+/\ arr = [t1 |-> 3, l1 |-> 0, l2 |-> 1, s1 |-> 2]
 /\ blk = {}
 /\ window = 2
-/\ seq = 5
 /\ pending = FALSE
 /\ pblk = {}
 /\ eff = {"iT"}
@@ -856,7 +848,7 @@ State 27: <Next line 520, col 12 to line 520, col 43 of module admission_waiting
 /\ top = {"iT"}
 /\ tokens = 0
 
-State 28: Stuttering
+State 26: Stuttering
 ```
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_hopeless_blocks_test.log
@@ -864,20 +856,18 @@ tlc_test: PASS: found the expected violation: Temporal properties were violated
 ```
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_drop_hopeless_test.log
-State 14: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
-/\ own = [t1 |-> "iT", l1 |-> "iL", l2 |-> "iR", s1 |-> "iS"]
+State 14: <Next line 535, col 12 to line 535, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 0, pB |-> 0]
 /\ rev = {"iL"}
 /\ tick = 2
-/\ arr = [t1 |-> 0, l1 |-> 2, l2 |-> 1, s1 |-> 0]
+/\ arr = [t1 |-> 0, l1 |-> 1, l2 |-> 0, s1 |-> 0]
 /\ blk = {}
 /\ window = 2
-/\ seq = 3
 /\ pending = FALSE
 /\ pblk = {}
 /\ eff = {"iT"}
 /\ todo = <<>>
-/\ status = [t1 |-> "absent", l1 |-> "refused", l2 |-> "done", s1 |-> "absent"]
+/\ status = [t1 |-> "done", l1 |-> "refused", l2 |-> "absent", s1 |-> "absent"]
 /\ sent = [t1 |-> {}, l1 |-> {}, l2 |-> {}, s1 |-> {}]
 /\ ws = {}
 /\ top = {"iT"}
@@ -891,15 +881,13 @@ tlc_test: PASS: found the expected violation: Temporal properties were violated
 ```
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_hopeless_now_test.log
-State 2: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
-/\ own = [t1 |-> "iT", l1 |-> "iL", l2 |-> "iR", s1 |-> "iS"]
+State 2: <Next line 535, col 12 to line 535, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 0, pB |-> 0]
 /\ rev = {"iL"}
 /\ tick = 0
 /\ arr = [t1 |-> 0, l1 |-> 0, l2 |-> 1, s1 |-> 0]
 /\ blk = {}
 /\ window = 1
-/\ seq = 2
 /\ pending = FALSE
 /\ pblk = {}
 /\ eff = {"iT"}
@@ -916,15 +904,13 @@ tlc_test: PASS: found the expected violation: Invariant PacedNeverHopeless is vi
 ```
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_hopeless_now_blocks_test.log
-State 5: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
-/\ own = [t1 |-> "iT", l1 |-> "iL", l2 |-> "iR", s1 |-> "iS"]
+State 5: <Next line 535, col 12 to line 535, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 0, pB |-> 0]
 /\ rev = {"iL"}
 /\ tick = 0
 /\ arr = [t1 |-> 0, l1 |-> 2, l2 |-> 1, s1 |-> 0]
 /\ blk = {}
 /\ window = 1
-/\ seq = 3
 /\ pending = FALSE
 /\ pblk = {}
 /\ eff = {"iT"}
@@ -941,15 +927,13 @@ tlc_test: PASS: found the expected violation: Action property PacedBlocks is vio
 ```
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_unclassed_test.log
-State 7: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
-/\ own = [t1 |-> "iT", l1 |-> "iT", l2 |-> "iR", s1 |-> "iS"]
+State 7: <Next line 535, col 12 to line 535, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 0, pB |-> 0]
 /\ rev = {}
 /\ tick = 2
 /\ arr = [t1 |-> 1, l1 |-> 2, l2 |-> 0, s1 |-> 0]
 /\ blk = {}
 /\ window = 1
-/\ seq = 3
 /\ pending = FALSE
 /\ pblk = {}
 /\ eff = {}
@@ -966,15 +950,13 @@ tlc_test: PASS: found the expected violation: Action property OwnTurnFirst is vi
 ```
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_pace_blocks_exempt_test.log
-State 6: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
-/\ own = [t1 |-> "iT", l1 |-> "iL", l2 |-> "iR", s1 |-> "iS"]
+State 6: <Next line 535, col 12 to line 535, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 0, pB |-> 0]
 /\ rev = {"iL"}
 /\ tick = 0
 /\ arr = [t1 |-> 0, l1 |-> 2, l2 |-> 1, s1 |-> 0]
 /\ blk = {}
 /\ window = 1
-/\ seq = 3
 /\ pending = FALSE
 /\ pblk = {}
 /\ eff = {"iT"}
@@ -991,15 +973,13 @@ tlc_test: PASS: found the expected violation: Action property ExemptAdmitted is 
 ```
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_turn_dispatches_test.log
-State 3: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
-/\ own = [t1 |-> "iX", f1 |-> "iF", l2 |-> "iR"]
+State 3: <Next line 535, col 12 to line 535, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 0, pF |-> 0]
 /\ rev = {}
 /\ tick = 0
 /\ arr = [t1 |-> 1, f1 |-> 0, l2 |-> 0]
 /\ blk = {}
 /\ window = 1
-/\ seq = 2
 /\ pending = FALSE
 /\ pblk = {}
 /\ eff = {}
@@ -1016,15 +996,13 @@ tlc_test: PASS: found the expected violation: Invariant FreePoolNotIdle is viola
 ```
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_keep_class_test.log
-State 5: <Next line 520, col 12 to line 520, col 43 of module admission_waiting_set>
-/\ own = [t1 |-> "iX", f1 |-> "iF", l2 |-> "iR"]
+State 5: <Next line 535, col 12 to line 535, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 0, pF |-> 0]
 /\ rev = {}
 /\ tick = 0
 /\ arr = [t1 |-> 2, f1 |-> 1, l2 |-> 0]
 /\ blk = {}
 /\ window = 1
-/\ seq = 3
 /\ pending = TRUE
 /\ pblk = {}
 /\ eff = {}
@@ -1157,19 +1135,39 @@ line and the reset were modeled, `hopelessBlocks`' target timed out at
 the `short` timeout with 401 distinct states found. The run times below
 are the captures' (`docs/plan/notes/f1100-waiting-set/captures/`), and
 `formal/BUILD.bazel` sizes each target from them (the margin is below).
-`hopelessBlocks` took 3 min 57 s
+`hopelessBlocks` took 3 min 6 s
 (`known_bug_admission_waiting_set_hopeless_blocks_test.log`), so it is
 `medium` and `long` (900 s); `dropHopeless` took 1 min 5 s
 (`known_bug_admission_waiting_set_drop_hopeless_test.log`), so it is
-`medium` and `moderate` (300 s). The held turn's cell, which a reset
-token takes to 16,222 distinct states in 57 s
-(`admission_waiting_set_turns_test.log`, above), is `medium` and `long`:
-57 s is within 3 s of `short`'s 60 s. The design's cell, 87,953
-distinct states in 8 min 20 s with one worker
-(`admission_waiting_set_test.log`, above), is `medium` and `eternal`
-(3600 s).
+`medium` and `moderate` (300 s). The held turn's cell, 28,032 distinct
+states in 1 min 18 s (`admission_waiting_set_turns_test.log`, above),
+is `medium` and `long`. The cell with nothing exempt, which checks
+liveness too, took 4 min 14 s
+(`admission_waiting_set_unexempt_test.log`), and the design's cell,
+78,723 distinct states in 7 min 26 s with one worker
+(`admission_waiting_set_test.log`, above); both are `medium` and
+`eternal` (3600 s).
 
-The margin: each of these four cells is listed in
+```capture=docs/plan/notes/f1100-waiting-set/captures/admission_waiting_set_unexempt_test.log
+Finished in 04min 14s at (2026-11-21 09:45:36)
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_hopeless_blocks_test.log
+Finished in 03min 06s at (2026-11-21 10:00:54)
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_drop_hopeless_test.log
+Finished in 01min 05s at (2026-11-21 10:03:53)
+```
+
+The `short` timeout's run of `hopelessBlocks`, before the pace line and
+the reset were modeled:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_hopeless_blocks_test_short_timeout.log
+//formal:known_bug_admission_waiting_set_hopeless_blocks_test           TIMEOUT in 60.3s
+```
+
+The margin: each of these five cells is listed in
 `formal/tlc_measured.tsv` with its captured run, and
 `formal/dcfs_modules_test.py:TlcTimeoutBudgetTest` holds its timeout to
 at least `moderate` and above that run, with its `workers` named. That
@@ -1211,20 +1209,24 @@ AssertionError: Tuples differ: (87527, 237.0, 1) != (78336, 127.0, 1)
 AssertionError: (16222, 57.0, 1) != None
 ```
 
-A capture's `date:` is when its run ended. Where a header was written
-before its run, it was rewritten from the run's own end: the later of
-TLC's `Finished ... at` time and the start plus Bazel's `Elapsed time`.
+The arrivals of recurring work and the items a turn serves changed
+all five runs again, and the tests pinned the new runs first, failing on
+the table's rows:
 
-```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_hopeless_blocks_test.log
-Finished in 03min 57s at (2026-11-21 07:36:55)
+```capture=docs/plan/notes/f1100-waiting-set/captures/red_arrivals-dcfs_modules_test.log
+AssertionError: Tuples differ: (78723, 446.0, 1) != (87953, 500.0, 1)
 ```
 
-```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_drop_hopeless_test.log
-Finished in 01min 05s at (2026-11-21 07:39:09)
+```capture=docs/plan/notes/f1100-waiting-set/captures/red_arrivals-dcfs_modules_test.log
+AssertionError: Tuples differ: (78439, 186.0, 1) != (87527, 237.0, 1)
 ```
 
-```capture=docs/plan/notes/f1100-waiting-set/captures/known_bug_admission_waiting_set_hopeless_blocks_test_short_timeout.log
-//formal:known_bug_admission_waiting_set_hopeless_blocks_test           TIMEOUT in 60.3s
+```capture=docs/plan/notes/f1100-waiting-set/captures/red_arrivals-dcfs_modules_test.log
+AssertionError: Tuples differ: (28032, 78.0, 1) != (16222, 57.0, 1)
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/red_arrivals-dcfs_modules_test.log
+AssertionError: (42613, 254.0, 1) != None
 ```
 
 ## What the model rejected
