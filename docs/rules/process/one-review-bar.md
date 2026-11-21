@@ -61,10 +61,12 @@ covers), it may land before its reviews.
 That every finding is then fixed forward is Main's reading.
 The land path carries that exception only once row F1199 builds it into
 `review_verdict.py`'s `judge`, whose `verdicts_problem` refuses a missing
-review before `bar_problem` runs: the missing-review checks are skipped
-while an open emergency row covers the change, and a recorded FIX or BLOCK
-is still refused. Until then the gate refuses an emergency change without
-its reviews, as it refuses any other.
+review and then runs `bar_problem`, which also refuses a branch whose
+deciding seat has no review that meets the bar: both the missing-review
+checks and `bar_problem` are skipped while an open emergency row covers
+the change, and a recorded FIX or BLOCK, or a NITS-FIXED that does not
+hold, is still refused. Until then the gate refuses an emergency change
+without its reviews, as it refuses any other.
 
 The table is written by the slice scorer (`tools/agents/slice_score.py`; the
 table itself is not on main yet), one row per model and slice, the model

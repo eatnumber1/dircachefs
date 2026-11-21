@@ -85,12 +85,15 @@ message number reached Church by a message that carries no number.
    priority overrides (russ, 2026-11-08, on a DeepSeek top-up, relayed in
    Main 827: "No top-up. Our subscriptions provide plenty of quota over
    time. We have to live within it."). The planning target is not one of
-   them. An emergency launch by foreman (11) skips admission, so for it
-   the hard limits are the ones enforced outside admission: the
-   providers' own quota enforcement, the money gates of
-   `tools/agents/api_proxy.py`, and `foreman.py`'s OpenRouter and
-   DeepSeek balance gates and its Workers AI neuron guard
-   (`cloudflare_refusal`). A coordinator turn does not skip admission:
+   them. An emergency launch by foreman (11) skips only foreman's call
+   into admission, so for it the limits are the ones enforced outside
+   admission: the providers' own quota enforcement, the money gates of
+   `tools/agents/api_proxy.py`, and every refusal of `foreman.py`'s own,
+   which it still passes, among them the OpenRouter and DeepSeek balance
+   gates and OpenRouter's price cap, the paid-API refusal, the quota
+   meters, the opencode-go job cap and reserve, and the Workers AI neuron
+   guard (`cloudflare_refusal`). A coordinator turn does not skip
+   admission:
    `foreman_session.py` admits it through `admission.py check`, where the
    outage branch of `admission.admit` applies (row F998).
 9. **The scheduler's controls are never scheduled** (russ, 2026-11-20,
@@ -166,7 +169,7 @@ message number reached Church by a message that carries no number.
     outage) onto the list while bypassing the normal gates (such as if the
     pacing tooling deadlocks)"). Main's reading (Main 832), not russ's
     words, unless quoted: the path depends on none of the code it bypasses
-    (the first bullet names the one module it shares), and:
+    (the first two bullets name the modules it shares), and:
     - An emergency row is an outage row, with the same `OUTAGE` marker
       (row F998; `admission.row_is_open_outage` reads it), and Main lands
       it directly (rows F1000 and F1025). The `emergency` subcommand of
@@ -190,21 +193,27 @@ message number reached Church by a message that carries no number.
       (`open: branch NAME`, NAME being the token after "branch " up to
       the first space); it covers no other job or change.
     - Foreman checks for an open emergency row covering the item before
-      any admission code runs and, if there is one, skips its call into
-      admission (`admission_refusal`) entirely; its own gates (8) still
-      run, and the launch is recorded in the ledger. The skip covers
-      foreman's launches only: a coordinator turn still passes admission's
-      outage branch (`foreman_session.admission_refusal` calls
-      `admission.py check`; row F998). The check is a fix
-      to the frozen `foreman.py`, as [freeze
+      its call into admission (`admission_refusal`) and, if there is one,
+      skips that call; every refusal of its own (8) still runs, and the
+      launch is recorded in the ledger. A direct `foreman.py` call names
+      the row with a flag, which row F1198 adds: today only
+      `foreman_session.py` sets the work claims a run carries
+      (`DCFS_WORK_CLAIMS`, from `tell.py --outage`). `foreman.py` imports
+      `admission_policy`, which `admission.py` also imports, and calls it
+      before the check, so a defect there reaches this path too, a second
+      known limit. The skip covers foreman's launches only: a coordinator
+      turn still passes admission's outage branch
+      (`foreman_session.admission_refusal` calls `admission.py check`; row
+      F998). The check is a fix to the frozen `foreman.py`, as [freeze
       foreman.py](/docs/rules/process/foreman-py-freeze.md) records.
     - An emergency launch may use only a pool whose limit something
-      outside admission enforces: a subscription, a free tier, the `api/`
+      outside admission enforces: a subscription, a free tier, a local
+      model (the `local` provider kind of `model_chain.PROVIDER_KINDS`,
+      which costs nothing and is limited by its own machine), the `api/`
       route through `api_proxy.py`, or a paid `openrouter/` or `deepseek/`
       model behind `foreman.py`'s own balance gates (OpenRouter's balance
-      floor and daily cap, DeepSeek's balance check), which the emergency
-      check does not skip. A static list in the emergency check names
-      those routes and refuses every other.
+      floor and daily cap, DeepSeek's balance check). A static list in the
+      emergency check names those routes and refuses every other.
       Admission's concurrency limits and its limit of [one screen per
       unchained pool](/docs/rules/process/one-screen-per-unchained-pool.md)
       do not apply to it; that is acceptable because Main tells russ of
