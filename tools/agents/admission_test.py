@@ -311,13 +311,35 @@ class PaceTest(unittest.TestCase):
         self.assertTrue(self.admit(92.0, pool=pool, hours_left=12).admitted)
 
     def test_a_deciding_review_of_class_1_is_not_paced(self):
-        # As before F941: a deciding review of class 1 (or of no class)
-        # gates a landing; one of class 2 or 3 is paced.
         self.assertTrue(self.admit(69.0, deciding=True).admitted)
         self.assertTrue(self.admit(69.0, deciding=True, **{"class": 1})
                         .admitted)
-        self.assertFalse(self.admit(69.0, deciding=True, **{"class": 3})
-                         .admitted)
+
+    def test_a_deciding_review_of_any_class_is_not_paced(self):
+        # The stopgap (F985 deletes it with pacing): a deciding review is
+        # on a change's path to landing whatever its launcher's class.
+        for cls in (2, 3):
+            with self.subTest(cls=cls):
+                decision = self.admit(69.0, deciding=True, **{"class": cls})
+                self.assertTrue(decision.admitted, decision.reason)
+
+    def test_a_deciding_turn_keeps_the_class_gate(self):
+        # Main, 2026-11-20: the stopgap exempts a review on a change's path
+        # to landing, not a coordinator's turn; --deciding on a turn comes
+        # from wake commands and message text, which grant no exemption.
+        for kind in ("turn/cold", "turn/warm"):
+            with self.subTest(kind=kind):
+                self.assertFalse(self.admit(
+                    69.0, deciding=True, job_kind=kind, **{"class": 3}
+                ).admitted)
+                self.assertTrue(self.admit(
+                    69.0, deciding=True, job_kind=kind, **{"class": 1}
+                ).admitted)
+
+    def test_class_1_alone_does_not_exempt_a_job_from_pacing(self):
+        decision = self.admit(69.0, **{"class": 1})
+        self.assertFalse(decision.admitted)
+        self.assertIn("pace line of 67.9%", decision.reason)
 
     def test_erlangs_work_is_paced_like_any_other(self):
         # F971 ends F984's exemption (russ, 2026-11-15: "Make sure the
@@ -1618,6 +1640,17 @@ class CreditPaceTest(unittest.TestCase):
                 self.assertFalse(self.admit(
                     2.0, form, history, deciding=True, **{"class": 2}
                 ).admitted)
+
+    def test_the_week_pools_stopgap_leaves_the_credit_line(self):
+        # The stopgap exempts deciding reviews of any class from the week
+        # pools' pace line only; the credit's own gate stays class 1.
+        history = credit_history(moved_at="2026-11-20T11:50:48Z")
+        for form in self.FORMS:
+            for cls in (2, 3):
+                with self.subTest(form=form, cls=cls):
+                    self.assertFalse(self.admit(
+                        2.0, form, history, deciding=True, **{"class": cls}
+                    ).admitted)
 
     def test_a_pool_no_chain_entry_draws_is_not_paced(self):
         # As pace_refusal (russ, 2026-11-15, Main 463); the ceiling binds.
