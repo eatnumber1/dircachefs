@@ -119,8 +119,8 @@ WorkRank(e) == RankOf(top, e)
 (* priority_class.py:class_of); unclassed ranks by the priority the job   *)
 (* asked with (tools/agents/admission_policy.py:inherited); noInherit     *)
 (* takes the item's rank and passes nothing back through prerequisites.   *)
-(* exemptByArrival ranks every exempt entry first, so exempt entries      *)
-(* order among themselves by arrival, not by their items' ranks.          *)
+(* exemptByArrival ranks every exempt entry first, not by its items'      *)
+(* ranks: ahead of better-ranked work, and by arrival among themselves.   *)
 NameClass(n) == IF n \in DOMAIN ClassTable THEN ClassTable[n]
                 ELSE DefaultClass
 ClassIn(W, e) ==
