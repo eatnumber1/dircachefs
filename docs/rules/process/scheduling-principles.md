@@ -10,7 +10,7 @@ layout: block
 title: Scheduling principles
 index: process
 index_order: 638
-index_text: On russ's goals of 2026-11-14, P1 (no quota expires unused while fit work was queued) and P2 (scarce spend follows russ's work order, priority passing backward through prerequisites; row F941): work has priority classes, and every scarce resource goes to the highest first (russ, 2026-11-20: "Priority classes: yes"); the class belongs to the work item, and a change's path to landing, fix rounds and the other-family second review included, has the landing class (russ, 2026-11-20: "A change's path to landing includes fix rounds if it needs fix rounds"; "Yes, apply now"); no pacing knob (russ, 2026-11-20: "I don't need a knob like this"); ceilings and money gates are hard limits (russ, 2026-11-08: "We have to live within it."); Main's principles, row F1190.
+index_text: On russ's goals of 2026-11-14, P1 (no quota expires unused while fit work was queued) and P2 (scarce spend follows russ's work order, priority passing backward through prerequisites; row F941): work has priority classes, and every scarce resource goes to the highest first (russ, 2026-11-20: "Priority classes: yes"); the class belongs to the work item, and a change's path to landing, fix rounds and the other-family second review included, has the landing class (russ, 2026-11-20: "A change's path to landing includes fix rounds if it needs fix rounds"; "Yes, apply now"); no pacing knob (russ, 2026-11-20: "I don't need a knob like this"); the pool's physical limit and the money gates are hard limits, the planning target not (russ, 2026-11-08: "We have to live within it."; row F998); Main's principles, row F1190.
 ---
 
 The base is russ's goals of 2026-11-14, as row F941 records them (relayed
@@ -64,10 +64,13 @@ words are quoted where they are his.
    bar](/docs/rules/process/one-quality-bar.md)).
 7. **Events, not timers**: a waiting job is reconsidered when something
    changes ([no timers](/docs/rules/style/no-timers.md)).
-8. **Ceilings and money gates are hard limits** that no class overrides
-   (russ, 2026-11-08, on a DeepSeek top-up, relayed in Main 827: "No
-   top-up. Our subscriptions provide plenty of quota over time. We have
-   to live within it.").
+8. **The pool's physical limit and the money gates are hard limits** no
+   class overrides (russ, 2026-11-08, on a DeepSeek top-up, relayed in
+   Main 827: "No top-up. Our subscriptions provide plenty of quota over
+   time. We have to live within it."). The planning target is not one of
+   them: the outage class passes the target up to the pool's own limit
+   (row F998), and the landing class passes the pace line only (Main
+   828).
 
 **Pacing has no availability knob** (russ: "I don't need a knob like
 this"). The pace line stays as
