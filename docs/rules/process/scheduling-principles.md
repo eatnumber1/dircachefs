@@ -216,16 +216,18 @@ message number reached Church by a message that carries no number.
       that row F1198 adds (Main, 2026-11-21, in a message with no
       number): today only `foreman_session.py` sets the work claims a run
       carries (`DCFS_WORK_CLAIMS`, from `tell.py --outage`). The check
-      lives in `foreman.py`, and `foreman.py` and `admission.py` import,
-      directly or through other modules and counting imports inside
-      functions, 23 of the same modules (on 2026-11-21, among them
-      `admission_policy`, `deferred_launch`, `followups`, `model_chain`,
-      `priority_class` and `tell`). A defect in a shared module reaches
-      this path too, a known limit. The set is what the import graph
-      gives, not a list kept by hand: row F1198's test computes it from
-      the import statements and pins it. `admission.py` itself is not
-      among them: `model_chain.py` imports it inside
-      `default_admission_view`, `read_pools` and `pool_names`, and an
+      lives in `foreman.py`. Its shared set is the modules `admission.py`
+      imports that `foreman.py` also reaches with `admission.py` cut out
+      of the import graph, counting imports inside functions: 20 on
+      2026-11-21, among them `admission_policy`, `deferred_launch`,
+      `followups`, `model_chain`, `priority_class` and `tell`. A defect
+      in a shared module reaches this path too, a known limit. The set
+      is what the import graph gives, not a list kept by hand: row
+      F1198's test computes it from the import statements and pins it.
+      `admission.py` is cut out because an emergency launch never loads
+      it: modules `foreman.py` uses import it inside functions, among
+      them `model_chain.py`'s `default_admission_view`, `read_pools` and
+      `pool_names` and `deferred_launch.py`'s `_admission`, and an
       emergency launch calls none of those nor anything else that imports
       `admission.py`, since break-glass exists for when admission itself
       is broken (Main, 2026-11-21, in a message with no number); row

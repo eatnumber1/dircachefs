@@ -10,7 +10,7 @@ layout: block
 title: Freeze foreman.py
 index: process
 index_order: 495
-index_text: tools/agents/foreman.py is frozen: fixes only. Every new foreman feature is written in the C++ foreman (F187), not added to foreman.py (russ, 2026-10-28: "You make the call", delegated to Main).
+index_text: tools/agents/foreman.py is frozen: fixes only. Every new foreman feature is written in the C++ foreman (F187), not added to foreman.py (russ, 2026-10-28: "You make the call", delegated to Main). The emergency-row check of scheduling principle 11 counts as a fix (russ, 2026-11-20).
 ---
 
 **`tools/agents/foreman.py` takes fixes only; new foreman features go in the
