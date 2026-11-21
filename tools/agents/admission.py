@@ -827,9 +827,11 @@ def pick_view(model, pools, history, ledger_body, measurements, running, now,
     the points the ledger `ledger_body` holds there and the job's bound,
     the pool's job_cost_bound_points or the measured maximum. The scarcity
     witness, which needs the queue, is not asked. `window_end` is the
-    earliest reset (pick_cost.ENDS_NOW for a zero window, which ends at
-    the pick's own now, before every other, as in
-    formal/admission_pick_loss.tla:PoolEnd) and `service` the longest
+    earliest reset (pick_cost.ENDS_NOW for a zero window, which ends no
+    later than every other window, at the end of the pick's own tick, as
+    in formal/admission_pick_loss.tla:PoolEnd: now + 1; a tie with a paced
+    window ending then goes to the zero window, one of the pools Earliest
+    allows) and `service` the longest
     measured service of such a job there; each is None when nothing says.
     The pools and readings are those check judges (judged_windows): a
     retired window is not weighed, and a window reset less than a window
@@ -853,11 +855,12 @@ def pick_view(model, pools, history, ledger_body, measurements, running, now,
                "cost_bounds": {name: bound}}
         refused = (refused or concurrency_refusal(pool, running)
                    or budget_refusal(pool, history, job, now))
-        rows = [row for row in pool_readings(history, name)
-                if parse_time(row["when"]) <= now and row.get("resets")]
         if pool.get("window_seconds") == 0:
             zero = True
-        elif rows:
+            continue
+        rows = [row for row in pool_readings(history, name)
+                if parse_time(row["when"]) <= now and row.get("resets")]
+        if rows:
             ends.append(rows[-1]["resets"])
     end = None
     if zero:

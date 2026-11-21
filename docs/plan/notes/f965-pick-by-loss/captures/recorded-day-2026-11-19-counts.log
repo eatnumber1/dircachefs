@@ -1,0 +1,16 @@
+command: L=~/.cache/dcfs-dashboard/dispatch_ledger.tsv; echo rows:; awk -F'\t' 'NR>1 && $2 ~ /^2026-11-19/' $L | wc -l; echo 'by agent:'; awk -F'\t' 'NR>1 && $2 ~ /^2026-11-19/{print $5}' $L | sort | uniq -c | sort -rn; echo 'by task class:'; awk -F'\t' 'NR>1 && $2 ~ /^2026-11-19/{print ($4==""?"(none)":$4)}' $L | sort | uniq -c
+cwd: /home/russ/Sources/dircachefs/lanes/lane-179
+code: d5b9b61b4 (reads the local dispatch ledger, not the repository)
+exit: 0
+date: 2026-11-21T08:17:00Z
+---
+rows:
+481
+by agent:
+    399 claude-cli
+     57 opencode
+     14 orchestrator
+     11 agy
+by task class:
+    467 (none)
+     14 orchestrator

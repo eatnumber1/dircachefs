@@ -45,9 +45,11 @@ NO_FIGURE = "no usable figure"
 # The order of the tie-breaks after the loss: Main 432 keeps them separate so
 # that russ may swap them.
 TIE_BREAKS = ("window_end", "service")
-# The window_end of a zero window (a free or local pool): it ends at the
-# pick's own now, before every other window
-# (formal/admission_pick_loss.tla:PoolEnd), whatever the host's clock.
+# The window_end of a zero window (a free or local pool): it ends no later
+# than every other window, at the end of the pick's own tick
+# (formal/admission_pick_loss.tla:PoolEnd: now + 1), whatever the host's
+# clock; a tie with a paced window ending then goes to the zero window, one
+# of the pools Earliest allows.
 ENDS_NOW = "now"
 TIE_TEXT = {"window_end": "its window ends first",
             "service": "its jobs have the shortest measured service"}
@@ -139,6 +141,13 @@ def row_of(candidate, step_penalty, best_tier):
         "note": "; ".join(w for w in (price_why, per_merge_why) if w) or None}
 
 
+def _tie_value(row, key):
+    """A tie-break's sort value: ENDS_NOW sorts before any ISO time."""
+    if row[key] == ENDS_NOW:
+        return ""
+    return row[key] or 0
+
+
 def rank(row):
     """The sort key of a row: refused last, an unknown loss after a known
     one, the total (the penalty alone where the loss is unknown), the
@@ -148,8 +157,7 @@ def rank(row):
     value = row["total"]
     if value is None:
         value = row["penalty"] or 0.0
-    ties = tuple((row[key] is None,
-                  "" if row[key] == ENDS_NOW else row[key] or 0)
+    ties = tuple((row[key] is None, _tie_value(row, key))
                  for key in TIE_BREAKS)
     return (row["refused"] is not None, row["loss"] is None, value) + ties + (
         row["tier"] or 0, KIND_ORDER.get(row["kind"], len(KIND_ORDER)),

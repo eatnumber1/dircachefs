@@ -1743,10 +1743,12 @@ class PickViewTest(unittest.TestCase):
         # model_chain's pick weighs these views and the dashboard plan's
         # facts. The local pool has no facts; admission admits Ollama Pro
         # (a session pool, no ceiling) but has no reading of it, so its
-        # end is the plan's, an hour before NOW. The zero window still
-        # ends first, at the pick's own now
-        # (formal/admission_pick_loss.tla:PoolEnd), whatever the clock;
-        # the name alone would put ollama-cloud/model first.
+        # end is the plan's, an hour before NOW. The zero window ends no
+        # later than every other window, at the end of the pick's own tick
+        # (formal/admission_pick_loss.tla:PoolEnd: now + 1), whatever the
+        # clock; a tie with a paced window ending then goes to the zero
+        # window, one of the pools Earliest allows. The name alone would
+        # put ollama-cloud/model first.
         local = {"name": "Local", "kind": "session", "window_seconds": 0,
                  "providers": ["yubaba"], "concurrency": 1}
         views = {model: admission.pick_view(
@@ -1757,8 +1759,8 @@ class PickViewTest(unittest.TestCase):
                           "service": None})
         planned = {"pool": "Ollama Pro", "window_end": (
             NOW - datetime.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")}
-        # model_chain asks admission only for a chain with tiers; with
-        # none, the chain's order alone decides.
+        # The test calls pick_cost.choose on the views pick_view gives, as
+        # model_chain does for a chain with tiers.
         choice = pick_cost.choose([
             pick_cost.Candidate("ollama-cloud/model", 0, planned,
                                 views["ollama-cloud/model"]),
