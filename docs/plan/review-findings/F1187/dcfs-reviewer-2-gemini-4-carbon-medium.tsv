@@ -1,0 +1,2 @@
+2026-11-20	F1187	2	dcfs-reviewer/gemini-4-carbon/medium	blocker	docs		docs/plan/followups/F1187.tsv:1	the row folds russ's per-finding bar but names no tool that carries it: slice_score.py still scores alarms on clean units only	no	fixed a0b14d20c
+2026-11-20	F1187	2	dcfs-reviewer/gemini-4-carbon/medium	blocker	docs		docs/plan/followups/F1187.tsv:1	Check refuses only a chain start, while parts (1) and (3) bar any unit from any screen; run() and resumed chain steps are not covered	no	fixed a0b14d20c

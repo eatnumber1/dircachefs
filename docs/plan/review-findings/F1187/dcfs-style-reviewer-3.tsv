@@ -1,0 +1,1 @@
+2026-11-20	F1187	3	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	docs		docs/plan/followups/F1187.tsv:1	Check (ii)'s account of slice_score.py today does not match the source: only status needs cleans > 0, and --confirmed is one ruling per clean unit, refused outside --stop-now	no	fixed 6820eafbf
