@@ -1,0 +1,59 @@
+command: bash -c echo overlay: tests of 78a24c249 over the production files of its parent; echo files: tools/agents/land_test.py; echo tree: ca28542e18ce281d62ce2ed1b895037feab339b2; python3 -I tools/agents/bazel_gate.py bazel test --config=fast --nocache_test_results --test_output=errors //tools/agents:land_test //tools/agents:merge_lane_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-199
+code: d3058c636
+exit: 3
+date: 2026-11-22T06:44:23Z
+---
+overlay: tests of 78a24c249 over the production files of its parent
+files: tools/agents/land_test.py
+tree: ca28542e18ce281d62ce2ed1b895037feab339b2
+INFO: Invocation ID: ab596847-8654-401f-8888-ab898dcd66ac
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 2 targets (0 packages loaded, 0 targets configured).
+[3 / 5] Testing //tools/agents:merge_lane_test; 1s linux-sandbox ... (2 actions running)
+[3 / 5] Testing //tools/agents:merge_lane_test; 11s linux-sandbox ... (2 actions running)
+[3 / 5] Testing //tools/agents:merge_lane_test; 36s disk-cache, linux-sandbox ... (2 actions running)
+[4 / 5] 1 / 2 tests; Testing //tools/agents:land_test; 37s linux-sandbox
+[4 / 5] 1 / 2 tests; Testing //tools/agents:land_test; 47s linux-sandbox
+[4 / 5] 1 / 2 tests; Testing //tools/agents:land_test; 77s linux-sandbox
+[4 / 5] 1 / 2 tests; Testing //tools/agents:land_test; 116s disk-cache, linux-sandbox
+FAIL: //tools/agents:land_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log)
+INFO: From Testing //tools/agents:land_test:
+==================== Test output for //tools/agents:land_test:
+...............................................................................F...................................................................................F.....
+======================================================================
+FAIL: test_an_ejected_commit_with_an_expired_receipt_is_not_reported_queued (__main__.LandTest.test_an_ejected_commit_with_an_expired_receipt_is_not_reported_queued)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1964/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1465, in test_an_ejected_commit_with_an_expired_receipt_is_not_reported_queued
+    self.assertIn("step-3 was already ejected by //pkg:broken", err)
+AssertionError: 'step-3 was already ejected by //pkg:broken' not found in 'land: step 3 (presubmit) failed: queued; not landed\n'
+
+======================================================================
+FAIL: test_shrink_refuses_a_test_in_flight (__main__.QueueStateTest.test_shrink_refuses_a_test_in_flight)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1964/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 224, in test_shrink_refuses_a_test_in_flight
+    with self.assertRaisesRegex(ValueError, "test already in flight"):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+----------------------------------------------------------------------
+Ran 169 tests in 116.244s
+
+FAILED (failures=2)
+================================================================================
+INFO: Found 2 test targets...
+INFO: Elapsed time: 117.221s, Critical Path: 116.81s
+INFO: 5 processes: 3 internal, 4 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 5 total actions
+//tools/agents:merge_lane_test                                           PASSED in 36.3s
+//tools/agents:land_test                                                 FAILED in 116.7s
+  /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log
+
+Executed 2 out of 2 tests: 1 test passes and 1 fails locally.

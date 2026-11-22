@@ -2,23 +2,23 @@ command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --nocach
 cwd: /home/russ/Sources/dircachefs/lanes/lane-199
 code: 02d78de7a
 exit: 3
-date: 2026-11-22T05:17:15Z
+date: 2026-11-22T06:33:53Z
 ---
-INFO: Invocation ID: 3f5998e1-7a5e-4627-8150-bccc8d62c477
+INFO: Invocation ID: 7a32934f-b01b-4c05-b996-2dc4c75db503
 Computing main repo mapping: 
 Loading: 
 Loading: 0 packages loaded
-Analyzing: 2 targets (0 packages loaded, 0 targets configured)
-Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+Analyzing: 2 targets (1 packages loaded, 0 targets configured)
+Analyzing: 2 targets (1 packages loaded, 0 targets configured)
 
-INFO: Analyzed 2 targets (0 packages loaded, 2 targets configured).
-[11 / 13] Testing //tools/agents:merge_lane_test; 1s linux-sandbox ... (2 actions running)
-[11 / 13] Testing //tools/agents:merge_lane_test; 11s linux-sandbox ... (2 actions running)
-[11 / 13] Testing //tools/agents:merge_lane_test; 39s disk-cache, linux-sandbox ... (2 actions running)
-[12 / 13] 1 / 2 tests; Testing //tools/agents:land_test; 40s linux-sandbox
-[12 / 13] 1 / 2 tests; Testing //tools/agents:land_test; 50s linux-sandbox
-[12 / 13] 1 / 2 tests; Testing //tools/agents:land_test; 80s linux-sandbox
-[12 / 13] 1 / 2 tests; Testing //tools/agents:land_test; 100s disk-cache, linux-sandbox
+INFO: Analyzed 2 targets (1 packages loaded, 38 targets configured).
+[19 / 21] Testing //tools/agents:merge_lane_test; 1s linux-sandbox ... (2 actions running)
+[19 / 21] Testing //tools/agents:merge_lane_test; 11s linux-sandbox ... (2 actions running)
+[19 / 21] Testing //tools/agents:merge_lane_test; 31s disk-cache, linux-sandbox ... (2 actions running)
+[20 / 21] 1 / 2 tests; Testing //tools/agents:land_test; 32s linux-sandbox
+[20 / 21] 1 / 2 tests; Testing //tools/agents:land_test; 42s linux-sandbox
+[20 / 21] 1 / 2 tests; Testing //tools/agents:land_test; 72s linux-sandbox
+[20 / 21] 1 / 2 tests; Testing //tools/agents:land_test; 82s disk-cache, linux-sandbox
 FAIL: //tools/agents:land_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log)
 INFO: From Testing //tools/agents:land_test:
 ==================== Test output for //tools/agents:land_test:
@@ -27,7 +27,7 @@ INFO: From Testing //tools/agents:land_test:
 FAIL: test_a_check_refusal_of_a_batch_splits_and_ejects_its_culprit (__main__.LandTest.test_a_check_refusal_of_a_batch_splits_and_ejects_its_culprit)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/641/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1502, in test_a_check_refusal_of_a_batch_splits_and_ejects_its_culprit
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1938/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1502, in test_a_check_refusal_of_a_batch_splits_and_ejects_its_culprit
     self.assertEqual((code, err), (0, ""), out)
 AssertionError: Tuples differ: (1, 'land: step 4 (check) failed: exited w[2167 chars]4\n') != (0, '')
 
@@ -40,28 +40,28 @@ land: step 1 (ancestor) done in 0.0s
 land: step 2 (review) started
 land: review: Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)
 land: review: Reviewed-By: claude-opus-5-5 (dcfs-style-reviewer, MERGE)
-land: review: the tip is 6595704a50fb, was 004f83b07aba (tree 7ffa1f3c36ca kept)
+land: review: the tip is 1889825701f9, was 32d684584c11 (tree 7ffa1f3c36ca kept)
 land: step 2 (review) done in 0.0s
 land: step 3 (presubmit) started
 land: step 3 (presubmit) done in 0.1s
 land: step 4 (check) started
-land: step 4 (check) done in 0.3s
-land: held the land lock for 0.3s
+land: step 4 (check) done in 0.2s
+land: held the land lock for 0.2s
 
 
 ======================================================================
 FAIL: test_a_land_that_main_changed_during_review_hands_over_before_testing (__main__.LandTest.test_a_land_that_main_changed_during_review_hands_over_before_testing)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/641/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1447, in test_a_land_that_main_changed_during_review_hands_over_before_testing
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1938/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1447, in test_a_land_that_main_changed_during_review_hands_over_before_testing
     self.assertEqual(len(self.execs), 1, (out, err))
-AssertionError: 0 != 1 : ('land: step 1 (ancestor) started\nland: step 1 (ancestor) done in 0.0s\nland: step 2 (review) started\nland: review: Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)\nland: review: Reviewed-By: claude-opus-5-5 (dcfs-style-reviewer, MERGE)\nland: review: the tip is 6380ae9f7fa3, was 1c0f0cb979f9 (tree 7ffa1f3c36ca kept)\nland: step 2 (review) done in 0.0s\nland: step 3 (presubmit) started\nland: step 3 (presubmit) done in 0.1s\nland: step 4 (check) started\nland: step 4 (check) done in 0.3s\nland: step 5 (merge) started\nland: step 5 (merge) done in 0.2s\nland: held the land lock for 0.6s\nmerged merge-queue-tested of lane-3 into main: aaaaaaaa..bbbbbbbb (2 commits)\n', '')
+AssertionError: 0 != 1 : ('land: step 1 (ancestor) started\nland: step 1 (ancestor) done in 0.0s\nland: step 2 (review) started\nland: review: Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)\nland: review: Reviewed-By: claude-opus-5-5 (dcfs-style-reviewer, MERGE)\nland: review: the tip is 218387aab539, was 9894e8918766 (tree 7ffa1f3c36ca kept)\nland: step 2 (review) done in 0.0s\nland: step 3 (presubmit) started\nland: step 3 (presubmit) done in 0.1s\nland: step 4 (check) started\nland: step 4 (check) done in 0.2s\nland: step 5 (merge) started\nland: step 5 (merge) done in 0.2s\nland: held the land lock for 0.5s\nmerged merge-queue-tested of lane-3 into main: aaaaaaaa..bbbbbbbb (2 commits)\n', '')
 
 ======================================================================
 FAIL: test_a_main_that_moves_before_construction_blames_no_member (__main__.LandTest.test_a_main_that_moves_before_construction_blames_no_member)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/641/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1397, in test_a_main_that_moves_before_construction_blames_no_member
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1938/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1397, in test_a_main_that_moves_before_construction_blames_no_member
     self.assertEqual(len(moved), 1)
 AssertionError: 0 != 1
 
@@ -69,7 +69,7 @@ AssertionError: 0 != 1
 FAIL: test_a_member_already_on_main_is_consumed_not_tested (__main__.LandTest.test_a_member_already_on_main_is_consumed_not_tested)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/641/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1495, in test_a_member_already_on_main_is_consumed_not_tested
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1938/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1495, in test_a_member_already_on_main_is_consumed_not_tested
     self.assertEqual([m["lane"] for m in manifest["members"]], ["3"])
 AssertionError: Lists differ: ['4', '3'] != ['3']
 
@@ -88,7 +88,7 @@ First extra element 1:
 FAIL: test_a_renamed_branch_at_the_same_tip_is_readmitted (__main__.LandTest.test_a_renamed_branch_at_the_same_tip_is_readmitted)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/641/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1460, in test_a_renamed_branch_at_the_same_tip_is_readmitted
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1938/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1460, in test_a_renamed_branch_at_the_same_tip_is_readmitted
     self.assertEqual((code, err), (0, ""), out)
 AssertionError: Tuples differ: (1, 'land: queue refused: queued member changed: invalidate first\n') != (0, '')
 
@@ -109,7 +109,7 @@ land: step 2 (review) done in 0.0s
 FAIL: test_a_stale_entry_of_another_moved_lane_does_not_block_admission (__main__.LandTest.test_a_stale_entry_of_another_moved_lane_does_not_block_admission)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/641/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1473, in test_a_stale_entry_of_another_moved_lane_does_not_block_admission
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1938/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1473, in test_a_stale_entry_of_another_moved_lane_does_not_block_admission
     self.assertEqual((code, err), (0, ""), out)
 AssertionError: Tuples differ: (1, 'land: queue refused: duplicate queued branch or tip\n') != (0, '')
 
@@ -123,7 +123,7 @@ land: step 1 (ancestor) done in 0.0s
 land: step 2 (review) started
 land: review: Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)
 land: review: Reviewed-By: claude-opus-5-5 (dcfs-style-reviewer, MERGE)
-land: review: the tip is ba55df4ee936, was b78a07fbf119 (tree 7ffa1f3c36ca kept)
+land: review: the tip is 66f68dcb341e, was 894a0673a317 (tree 7ffa1f3c36ca kept)
 land: step 2 (review) done in 0.0s
 
 
@@ -131,7 +131,7 @@ land: step 2 (review) done in 0.0s
 FAIL: test_a_stale_failure_receipt_of_a_commit_not_ejected_does_not_block_it (__main__.LandTest.test_a_stale_failure_receipt_of_a_commit_not_ejected_does_not_block_it)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/641/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1413, in test_a_stale_failure_receipt_of_a_commit_not_ejected_does_not_block_it
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1938/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1413, in test_a_stale_failure_receipt_of_a_commit_not_ejected_does_not_block_it
     self.assertEqual((code, err), (0, ""), out)
 AssertionError: Tuples differ: (1, 'land: step 3 (presubmit) failed: an old refusal\n') != (0, '')
 
@@ -146,28 +146,28 @@ First differing element 0:
 FAIL: test_an_interrupted_bazel_status_never_ejects_a_singleton (__main__.LandTest.test_an_interrupted_bazel_status_never_ejects_a_singleton) (status=8)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/641/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1523, in test_an_interrupted_bazel_status_never_ejects_a_singleton
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1938/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1523, in test_an_interrupted_bazel_status_never_ejects_a_singleton
     self.assertIn("step 3 (presubmit) failed: exited with status "
-AssertionError: 'step 3 (presubmit) failed: exited with status 8' not found in 'land: step 3 (presubmit) failed: step-1 failed //pkg:broken; log /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpgniyymku/Sources/dircachefs/lanes/lane-3/.review/land-queue-failure.log\n$ git worktree prune\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpgniyymku/Sources/dircachefs/lanes/lane-3\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpgniyymku/Sources/dircachefs/lanes/lane-3/.git\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpgniyymku/Sources/dircachefs/lanes/lane-3.gate\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpgniyymku/Sources/dircachefs/lanes/lane-3/.git\n$ git checkout -q --force --detach origin/main\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpgniyymku/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel test --config=presubmit //... --ui_event_filters=+info,+stdout,+stderr,+fail --test_output=errors\n//pkg:broken FAILED\n$ git fetch --quiet origin\n$ git rev-parse origin/main\nfcb39c140e764208237cc55b81f35489783c31f8\n$ git status --porcelain\n$ git symbolic-ref --short HEAD\nstep-1\n$ git rev-parse --verify refs/heads/step-1\n91ff3dc79c9acad4224fab870169225781ba8ed6\n'
+AssertionError: 'step 3 (presubmit) failed: exited with status 8' not found in 'land: step 3 (presubmit) failed: step-1 failed //pkg:broken; log /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpzxanj4fu/Sources/dircachefs/lanes/lane-3/.review/land-queue-failure.log\n$ git worktree prune\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpzxanj4fu/Sources/dircachefs/lanes/lane-3\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpzxanj4fu/Sources/dircachefs/lanes/lane-3/.git\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpzxanj4fu/Sources/dircachefs/lanes/lane-3.gate\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpzxanj4fu/Sources/dircachefs/lanes/lane-3/.git\n$ git checkout -q --force --detach origin/main\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpzxanj4fu/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel test --config=presubmit //... --ui_event_filters=+info,+stdout,+stderr,+fail --test_output=errors\n//pkg:broken FAILED\n$ git fetch --quiet origin\n$ git rev-parse origin/main\nbcf761229fcb5b4634776e29f4d5e53b38f15d90\n$ git status --porcelain\n$ git symbolic-ref --short HEAD\nstep-1\n$ git rev-parse --verify refs/heads/step-1\ne0319aceaebabdd2ae18f066f5a62882d5c311bf\n'
 
 ======================================================================
 FAIL: test_an_interrupted_bazel_status_never_ejects_a_singleton (__main__.LandTest.test_an_interrupted_bazel_status_never_ejects_a_singleton) (status=143)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/641/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1523, in test_an_interrupted_bazel_status_never_ejects_a_singleton
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1938/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1523, in test_an_interrupted_bazel_status_never_ejects_a_singleton
     self.assertIn("step 3 (presubmit) failed: exited with status "
-AssertionError: 'step 3 (presubmit) failed: exited with status 143' not found in 'land: step 3 (presubmit) failed: step-1 failed //pkg:broken; log /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpgniyymku/Sources/dircachefs/lanes/lane-3/.review/land-queue-failure.log\n$ git worktree prune\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpgniyymku/Sources/dircachefs/lanes/lane-3\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpgniyymku/Sources/dircachefs/lanes/lane-3/.git\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpgniyymku/Sources/dircachefs/lanes/lane-3.gate\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpgniyymku/Sources/dircachefs/lanes/lane-3/.git\n$ git checkout -q --force --detach origin/main\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpgniyymku/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel test --config=presubmit //... --ui_event_filters=+info,+stdout,+stderr,+fail --test_output=errors\n//pkg:broken FAILED\n$ git fetch --quiet origin\n$ git rev-parse origin/main\nfcb39c140e764208237cc55b81f35489783c31f8\n$ git status --porcelain\n$ git symbolic-ref --short HEAD\nstep-1\n$ git rev-parse --verify refs/heads/step-1\n91ff3dc79c9acad4224fab870169225781ba8ed6\n'
+AssertionError: 'step 3 (presubmit) failed: exited with status 143' not found in 'land: step 3 (presubmit) failed: step-1 failed //pkg:broken; log /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpzxanj4fu/Sources/dircachefs/lanes/lane-3/.review/land-queue-failure.log\n$ git worktree prune\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpzxanj4fu/Sources/dircachefs/lanes/lane-3\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpzxanj4fu/Sources/dircachefs/lanes/lane-3/.git\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpzxanj4fu/Sources/dircachefs/lanes/lane-3.gate\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpzxanj4fu/Sources/dircachefs/lanes/lane-3/.git\n$ git checkout -q --force --detach origin/main\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpzxanj4fu/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel test --config=presubmit //... --ui_event_filters=+info,+stdout,+stderr,+fail --test_output=errors\n//pkg:broken FAILED\n$ git fetch --quiet origin\n$ git rev-parse origin/main\nbcf761229fcb5b4634776e29f4d5e53b38f15d90\n$ git status --porcelain\n$ git symbolic-ref --short HEAD\nstep-1\n$ git rev-parse --verify refs/heads/step-1\ne0319aceaebabdd2ae18f066f5a62882d5c311bf\n'
 
 ======================================================================
 FAIL: test_batches_drained_from_different_lanes_share_one_standalone_clone (__main__.LandTest.test_batches_drained_from_different_lanes_share_one_standalone_clone)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/641/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1363, in test_batches_drained_from_different_lanes_share_one_standalone_clone
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1938/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1363, in test_batches_drained_from_different_lanes_share_one_standalone_clone
     self.assertEqual(os.path.realpath(common),
-AssertionError: '/hom[39 chars].review/tmp/tmpxyqtn64f/Sources/dircachefs/lanes/lane-3/.git' != '/hom[39 chars].review/tmp/tmpxyqtn64f/Sources/dircachefs/lanes/lane-200/.git'
-- /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpxyqtn64f/Sources/dircachefs/lanes/lane-3/.git
+AssertionError: '/hom[39 chars].review/tmp/tmpo16xfl89/Sources/dircachefs/lanes/lane-3/.git' != '/hom[39 chars].review/tmp/tmpo16xfl89/Sources/dircachefs/lanes/lane-200/.git'
+- /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpo16xfl89/Sources/dircachefs/lanes/lane-3/.git
 ?                                                                                                  ^
-+ /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpxyqtn64f/Sources/dircachefs/lanes/lane-200/.git
++ /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpo16xfl89/Sources/dircachefs/lanes/lane-200/.git
 ?                                                                                                  ^^^
 
 
@@ -175,7 +175,7 @@ AssertionError: '/hom[39 chars].review/tmp/tmpxyqtn64f/Sources/dircachefs/lanes/
 FAIL: test_recovery_after_fast_forward_prints_merged_without_history_walk (__main__.LandTest.test_recovery_after_fast_forward_prints_merged_without_history_walk)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/641/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1548, in test_recovery_after_fast_forward_prints_merged_without_history_walk
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1938/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1548, in test_recovery_after_fast_forward_prints_merged_without_history_walk
     self.assertIn("merged ", out)
 AssertionError: 'merged ' not found in ''
 
@@ -183,28 +183,28 @@ AssertionError: 'merged ' not found in ''
 FAIL: test_the_queue_file_is_untouched_until_main_s_land_runs (__main__.LandTest.test_the_queue_file_is_untouched_until_main_s_land_runs)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/641/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1432, in test_the_queue_file_is_untouched_until_main_s_land_runs
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1938/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1432, in test_the_queue_file_is_untouched_until_main_s_land_runs
     self.assertEqual(seen, [before])
-AssertionError: Lists differ: [(6264883, 1795324730618610705)] != [(6264957, 1795324730548609836)]
+AssertionError: Lists differ: [(6264883, 1795329309904605491)] != [(6264957, 1795329309832604310)]
 
 First differing element 0:
-(6264883, 1795324730618610705)
-(6264957, 1795324730548609836)
+(6264883, 1795329309904605491)
+(6264957, 1795329309832604310)
 
-- [(6264883, 1795324730618610705)]
-+ [(6264957, 1795324730548609836)]
+- [(6264883, 1795329309904605491)]
++ [(6264957, 1795329309832604310)]
 
 ----------------------------------------------------------------------
-Ran 161 tests in 100.034s
+Ran 161 tests in 82.378s
 
 FAILED (failures=12)
 ================================================================================
 INFO: Found 2 test targets...
-INFO: Elapsed time: 101.866s, Critical Path: 100.73s
-INFO: 5 processes: 8 action cache hit, 3 internal, 4 linux-sandbox.
+INFO: Elapsed time: 83.387s, Critical Path: 82.99s
+INFO: 5 processes: 16 action cache hit, 3 internal, 4 linux-sandbox.
 INFO: Build completed, 1 test FAILED, 5 total actions
-//tools/agents:merge_lane_test                                           PASSED in 39.3s
-//tools/agents:land_test                                                 FAILED in 100.6s
+//tools/agents:merge_lane_test                                           PASSED in 31.5s
+//tools/agents:land_test                                                 FAILED in 82.9s
   /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log
 
 Executed 2 out of 2 tests: 1 test passes and 1 fails locally.

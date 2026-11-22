@@ -1,0 +1,77 @@
+command: bash -c git diff; python3 -I tools/agents/bazel_gate.py bazel test --config=fast --nocache_test_results --test_output=errors //tools/agents:merge_lane_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-199
+code: 4b1eb7581
+exit: 3
+date: 2026-11-22T06:39:38Z
+---
+diff --git a/tools/agents/merge_lane.py b/tools/agents/merge_lane.py
+index ed8b02250..d89d48590 100644
+--- a/tools/agents/merge_lane.py
++++ b/tools/agents/merge_lane.py
+@@ -734,7 +734,7 @@ def check_batch_chain(stack, env, repo, batch, old, tip, graph, graph_files,
+         if actual != member["tip"]:
+             raise MemberDrift("queued member changed: " + member["branch"])
+         if git(source, "status", "--porcelain"):
+-            raise MemberDrift(
++            raise Refusal(
+                 "queued member is not clean: " + member["branch"])
+         integrated = member["integrated"]
+         if not is_ancestor(repo, parent, integrated):
+INFO: Invocation ID: 2b0a7130-e9bd-4595-83eb-559e16b0abcb
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:merge_lane_test (1 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:merge_lane_test (1 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:merge_lane_test (1 packages loaded, 33 targets configured).
+[10 / 11] Testing //tools/agents:merge_lane_test; 1s linux-sandbox
+[10 / 11] Testing //tools/agents:merge_lane_test; 11s linux-sandbox
+[10 / 11] Testing //tools/agents:merge_lane_test; 37s disk-cache, linux-sandbox
+FAIL: //tools/agents:merge_lane_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/merge_lane_test/test.log)
+INFO: From Testing //tools/agents:merge_lane_test:
+==================== Test output for //tools/agents:merge_lane_test:
+...E............................................................................/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1949/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py:1850: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1949/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/../../.github/ci/filter_lcov.sh' mode='r' encoding='utf-8'>
+  "filter_lcov.sh"), encoding="utf-8").read())
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.................................................................................................
+======================================================================
+ERROR: test_changed_base_or_dirty_member_refuses_before_main_moves (__main__.BatchGateTest.test_changed_base_or_dirty_member_refuses_before_main_moves)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1949/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2069, in test_changed_base_or_dirty_member_refuses_before_main_moves
+    self.merge()
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1949/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 1981, in merge
+    return merge_lane.merge_lane(self.env, "3", "batch", graph=graph,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1949/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane.py", line 902, in merge_lane
+    old, tip, landing = gates(env, lane, branch, Gates(), graph,
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1949/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane.py", line 825, in gates
+    landing = gate.run(check_batch_members, env, lane_dir, batch, old,
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1949/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane.py", line 587, in run
+    return gate(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1949/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane.py", line 700, in check_batch_members
+    return check_batch_chain(stack, env, repo, batch, old, tip, graph,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1949/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane.py", line 737, in check_batch_chain
+    raise Refusal(
+merge_lane.Refusal: queued member is not clean: step-2
+
+----------------------------------------------------------------------
+Ran 177 tests in 36.604s
+
+FAILED (errors=1)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:merge_lane_test up-to-date:
+  bazel-bin/tools/agents/merge_lane_test
+INFO: Elapsed time: 37.818s, Critical Path: 37.33s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:merge_lane_test                                           FAILED in 37.2s
+  /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/merge_lane_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
