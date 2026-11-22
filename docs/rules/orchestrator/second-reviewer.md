@@ -22,20 +22,23 @@ F1180 and provisionally suspend the same-family requirement until Knuth
 can figure out if it's useful." That the answer suspends the
 other-family second review as a gate is Main's reading of that
 question, not russ's words. Until Knuth rules on the second review's
-usefulness under row F1180 (Knuth's; his row F980 on keeping this rule
-folds into it), a step merges on its deciding verdicts
+usefulness under row F1180 (Knuth's row F980 on keeping this rule folds
+into it), a step merges on its deciding verdicts
 ([the deciding reviewer](/docs/rules/orchestrator/deciding-reviewer.md)).
 A second review may still run, as Knuth's measurement for F1180. The
 step does not wait for it. Each finding it makes is answered like any
 other: by a fix round if the step has not landed, otherwise by a
-followups row. It is recorded as below so that its findings reach his
-data. It is on no change's path to landing, so it is paced like
-ordinary work: on the API credit, by that credit's own pace line, and
-the week pools' exemption for a second in
+followups row. It is recorded as below so that its findings reach the
+F1180 data. It is on no change's path to landing, so it is paced like
+ordinary work: it is not a deciding review
+([deciding review runs](/docs/rules/process/deciding-review-runs.md))
+and carries no `--deciding-review`, so every pace line on the pool it
+draws is applied to it, the week pools' while `pace_week_pools` is on
+and the API credit's, and the week pools' exemption for a second in
 [pace week pools](/docs/rules/process/pace-week-pools-until-planning.md)
 does not apply to it (Main's ruling, 2026-11-22, not russ's words).
-Row F745's check, which would make the second review a gate, is
-held meanwhile. When Knuth rules, this paragraph is rewritten to his
+Row F745's check, which would make the second review a gate, is held
+meanwhile. When Knuth rules, this paragraph is rewritten to Knuth's
 ruling in the change that records it. What follows is the rule as it
 stands when the gate applies.
 

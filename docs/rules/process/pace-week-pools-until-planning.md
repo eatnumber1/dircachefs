@@ -56,21 +56,21 @@ How to apply while `pace_week_pools` is on (Main's reading, 2026-11-14, of
   any class, which is on a change's path to landing. russ chose the option
   that the other-family second review may pass the pace line as the deciding
   reviews do (Main's wording of the option, not russ's words), saying "Yes,
-  apply now" (2026-11-20, relayed by Main 861). While the second review is
-  suspended as a merge gate, a second is paced as
-  [a second reviewer](/docs/rules/orchestrator/second-reviewer.md) says,
-  and what follows on seating a second applies when the gate does. That
-  this extends to a
+  apply now" (2026-11-20, relayed by Main 861). That this extends to a
   deciding review of every class on a change's path to landing is Main's
-  ruling, not russ's words (Main 877). A second review on a model no reviewer
-  chain lists as deciding cannot carry `--deciding-review`:
-  `foreman.deciding_refusal` refuses it there (exit 2), and without it the
-  review never reaches `week_pace_exempt` as deciding, so it is paced. So a
-  second review meant to pass the line is seated on a deciding entry of
-  another family (Main's reading, not russ's words). A model russ grants the
-  seat ([one review bar](/docs/rules/process/one-review-bar.md)) passes the
-  line only once a reviewer chain lists it as a deciding entry. It is a
-  stopgap, deleted with pacing by F985 (Main 877, 2026-11-20:
+  ruling, not russ's words (Main, 2026-11-20, in the words quoted below).
+  While the second review is suspended as a merge gate, a second is paced
+  as [a second reviewer](/docs/rules/orchestrator/second-reviewer.md)
+  says, and what follows on seating a second applies only when the gate
+  does. A second review on a model no reviewer chain lists as deciding
+  cannot carry `--deciding-review`: `foreman.deciding_refusal` refuses it
+  there (exit 2), and without it the review never reaches
+  `week_pace_exempt` as deciding, so it is paced. So, when the gate
+  applies, a second review meant to pass the line is seated on a deciding
+  entry of another family (Main's reading, not russ's words). A model russ
+  grants the seat ([one review bar](/docs/rules/process/one-review-bar.md))
+  passes the line only once a reviewer chain lists it as a deciding entry.
+  It is a stopgap, deleted with pacing by F985 (Main 877, 2026-11-20:
   "admission.pace_refusal's exemption changes from 'a deciding review of class
   1 or of no class' to 'an open outage row covers the item, or it is on a
   change's path to landing', test first, ... It is temporary and deleted with
