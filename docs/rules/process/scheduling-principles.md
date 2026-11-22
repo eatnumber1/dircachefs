@@ -300,7 +300,8 @@ it is unnecessary by then. Until then, and deleted with it, one stopgap
 337b6cc35..5f69c47a1): the pace line exempts a deciding review of any
 class, as on a change's path to landing, which `--deciding` names until
 row F948 names work items; a coordinator's deciding turn keeps the
-exemption of class 1 or of no class, and the pacing rule above cites
+exemption of class 1 or of no class, and [pace week
+pools](/docs/rules/process/pace-week-pools-until-planning.md) cites
 those messages' words.
 The work of an open outage row is outside the pace line and may pass the
 planning target up to `OUTAGE_CEILING` (row F998; `admission.admit`);
