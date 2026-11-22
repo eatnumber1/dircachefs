@@ -171,6 +171,13 @@ def process_holder(pid, proc_root="/proc"):
     return {"pid": pid, "start_time": started}
 
 
+# The holder of a set reservation no process has claimed yet: work a join's
+# walk reserved for another entry than the joiner's own (F1202). It is
+# stored as a null holder, which release_dead never fails, until a decide
+# claims it for its caller (Ledger.claim).
+UNCLAIMED = "unclaimed"
+
+
 def release_evidence(body, pool, now):
     """The lag bound reconcile releases `pool`'s completed charges by: its
     valid coverage entry, else UNMEASURED_COVERAGE (Main 491: a completed
@@ -329,7 +336,7 @@ class Ledger:
                     or not all(isinstance(pool, str) and pool
                                for pool in entry.get("slot_pools", []))):
                 raise ValueError("invalid reserved slots")
-            if "holder" in entry:
+            if entry.get("holder") is not None:
                 holder = entry["holder"]
                 if (not isinstance(holder, dict)
                         or type(holder.get("pid")) is not int
@@ -425,14 +432,33 @@ class Ledger:
         if entry is not None and not entry.get("completed_at"):
             del self.body["reservations"][key]
 
-    def release_dead(self, proc_root="/proc"):
-        """Apply Fail on an event, never because a hold has aged."""
+    def release_dead(self, proc_root="/proc", started=()):
+        """Apply Fail on an event, never because a hold has aged.
+
+        formal/admission_waiting_set.tla:Fail releases reserved work only:
+        a key in `started`, which a running job carries, is kept after its
+        holder exits (F1202), and so is unclaimed work (UNCLAIMED).
+        """
         for key, entry in list(self.body["reservations"].items()):
             holder = entry.get("holder")
-            if (holder is not None and not entry.get("completed_at")
+            if (holder is not None and key not in started
+                    and not entry.get("completed_at")
                     and process_start_time(holder["pid"], proc_root)
                     != holder["start_time"]):
                 self.fail(key)
+
+    def claim(self, holder):
+        """Stamp `holder` on each open unclaimed reservation; return their
+        keys, oldest first (F1202: the caller starts them)."""
+        keys = sorted(
+            (key for key, entry in self.body["reservations"].items()
+             if "holder" in entry and entry["holder"] is None
+             and not entry.get("completed_at")),
+            key=lambda key: (self.body["reservations"][key]["created_at"],
+                             key))
+        for key in keys:
+            self.body["reservations"][key]["holder"] = dict(holder)
+        return keys
 
     def reconcile(self, now, measurements=NOT_READ):
         """Expire charges, or, given the measurements (None: no file),
@@ -570,8 +596,9 @@ class Ledger:
                 slot_pools=None, holder=None):
         """Reserve charges and slots for a key.
 
-        `holder` is the caller's (pid, start_time) identity; without it,
-        the parent process is read from /proc.
+        `holder` is the caller's (pid, start_time) identity, or UNCLAIMED
+        for work no process has claimed; without it, the parent process is
+        read from /proc.
         """
         self.check_identity(key, owner, provider, charges)
         # No point charge is held for a zero-length/already-ended window.
@@ -593,7 +620,7 @@ class Ledger:
                 self.body["reservations"][key]["kind"] = waiting["kind"]
                 self.body["reservations"][key]["holder"] = (
                     process_holder(os.getppid()) if holder is None else
-                    dict(holder))
+                    None if holder == UNCLAIMED else dict(holder))
         self.reconcile(now)
         self.remove(key)
 

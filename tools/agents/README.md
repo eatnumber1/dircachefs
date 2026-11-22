@@ -1460,9 +1460,15 @@ of `check` or `decide`) and `start_time`, field 22 of `/proc/PID/stat`.
 Every `decide` and `check --join-set` releases uncompleted reservations
 whose recorded holder is missing or has a different start time, before
 the walk in the same transaction (`formal/admission_waiting_set.tla:Fail`).
+Fail releases reserved work only: a reservation whose id a running
+foreman carries (`--reservation-id ID`) is kept after its holder exits.
 A join does so before its judgement, and also records its pools'
 latest readings and expires the charges they end, as `check` does, so it
 may reuse the id of a dead holder's or an expired reservation.
+A join's walk records its caller as the holder of the join's own id
+only. Another entry it reserves has a null holder, which nothing
+releases, until the next `decide` claims it for its own caller and
+prints it among the `reserved:` lines, so that caller starts it (F1202).
 There is no start timeout: a live holder keeps its slot. Old reservations
 without a holder keep their existing behavior. `--running-from-proc ROOT`
 selects the process tree for holder checks as well as running-job counts;

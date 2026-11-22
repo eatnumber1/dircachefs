@@ -1637,7 +1637,16 @@ NO_ANSWER = "no answer"
 Judgement = collections.namedtuple("Judgement", "outcome reason hard paced")
 
 
-def decide(ledger, judge, now, holder=None, proc_root="/proc", walked=None):
+def started_keys(proc_root):
+    """The --reservation-id keys of the foreman jobs running in
+    `proc_root`: started work, which release_dead keeps (F1202)."""
+    started = {}
+    running_models(proc_root, (), started=started)
+    return set(started)
+
+
+def decide(ledger, judge, now, holder=None, proc_root="/proc", walked=None,
+           own=None):
     """Reserve fit waiting work in rank/arrival order in the caller's lock.
 
     Implements formal/admission_waiting_set.tla:WalkStep, judging each
@@ -1649,11 +1658,13 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc", walked=None):
     (_no_answer) is judged once, before the walk, and an entry without
     one walks last, after every entry with one, whatever its rank. If
     `walked` is given, decide appends every waiting id to it in walk
-    order.
+    order. With `own`, a join's key, only that entry is reserved with
+    `holder`; the others the walk reserves are UNCLAIMED, for the next
+    decide's caller to claim and start (F1202).
 
     Returns (reserved ids, ordered mapping of waiting ids to reasons).
     """
-    ledger.release_dead(proc_root)
+    ledger.release_dead(proc_root, started_keys(proc_root))
     work = []
     for key, entry in ledger.waiting().items():
         context = _judge_waiting(judge, key, entry, now)
@@ -1671,7 +1682,9 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc", walked=None):
     blk, pblk, reserved, reasons = {}, {}, [], {}
     for _, key, entry, context, detail in work:
         judgement = _judge_entry(
-            ledger, key, context, now, blk, pblk, holder, detail)
+            ledger, key, context, now, blk, pblk,
+            holder if own in (None, key) else
+            admission_reservations.UNCLAIMED, detail)
         if judgement.outcome == FITS:
             # Ledger.reserve owns removal from the waiting set, atomically
             # with the slot and charge reservation.
@@ -2041,7 +2054,12 @@ def _set_command(args, stdout, stderr, replay):
                 ledger.fail(args.reservation_id)
             holder = admission_reservations.process_holder(
                 os.getppid(), proc_root)
+            # The work a join's walk reserved for others is this caller's
+            # to start now (F1202), as is what this walk reserves.
+            ledger.release_dead(proc_root, started_keys(proc_root))
+            claimed = ledger.claim(holder)
             reserved, _ = decide(ledger, judge, _now(replay), holder, proc_root)
+            reserved = claimed + reserved
         print("admission: decide event %s" % args.event, file=stderr)
         for key in reserved:
             print("reserved: " + key, file=stdout)
@@ -2097,7 +2115,7 @@ def _prepare_join(ledger, key, context, now, holder, proc_root):
     only an entry already stored waits without one.
     """
     if "error" not in context:
-        ledger.release_dead(proc_root)
+        ledger.release_dead(proc_root, started_keys(proc_root))
         _settle(ledger, context, now)
     probe = admission_reservations.Ledger(copy.deepcopy(ledger.body))
     judgement = _judge_entry(
@@ -2130,7 +2148,8 @@ def _join_check(args, argv, stdout, stderr, replay):
             ledger.join(key, args.coordinator or context["owner"], kind,
                         [pool["name"] for pool in context["pools"]],
                         stored, now)
-            reserved, reasons = decide(ledger, judge, now, holder, proc_root)
+            reserved, reasons = decide(ledger, judge, now, holder, proc_root,
+                                       own=key)
         if key not in reserved:
             print("admission: waiting as entry %s: %s" % (
                 key, reasons[key]), file=stderr)
