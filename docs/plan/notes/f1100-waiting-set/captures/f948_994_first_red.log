@@ -1,0 +1,274 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --keep_going //formal:admission_waiting_set_test //formal:admission_waiting_set_turns_test //formal:admission_waiting_set_turns_exempt_test //formal:admission_waiting_set_order_test //formal:admission_waiting_set_emergency_test //formal:known_bug_admission_waiting_set_claim_exempt_test //formal:known_bug_admission_waiting_set_deadlocked_no_bypass_test //formal:known_bug_admission_waiting_set_launcher_class_test //formal:known_bug_admission_waiting_set_no_inherit_test //formal:known_bug_admission_waiting_set_queued_re_rank_test //formal/spec_check:spec_check_test --test_output=errors --ui_event_filters=+info --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-174
+code: 8e0664f49, tree f228eef98a58 (formal/ clean: yes)
+exit: 1
+date: 2026-11-22T08:29:01Z
+---
+INFO: Invocation ID: 459c01e1-afc0-491d-869b-d29118a63dcb
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 11 targets (1 packages loaded, 0 targets configured)
+Analyzing: 11 targets (1 packages loaded, 0 targets configured)
+
+ERROR: /home/russ/Sources/dircachefs/lanes/lane-174/formal/BUILD.bazel:767:9: RunfilesTree formal/known_bug_admission_waiting_set_queued_re_rank_test.sh.runfiles failed: missing input file '//formal:MC_admission_waiting_set_order.tla'
+ERROR: /home/russ/Sources/dircachefs/lanes/lane-174/formal/BUILD.bazel:767:9: RunfilesTree formal/known_bug_admission_waiting_set_queued_re_rank_test.sh.runfiles failed: 1 input file(s) do not exist
+ERROR: /home/russ/Sources/dircachefs/lanes/lane-174/formal/BUILD.bazel:753:9: RunfilesTree formal/admission_waiting_set_order_test.sh.runfiles failed: missing input file '//formal:MC_admission_waiting_set_order.tla'
+ERROR: /home/russ/Sources/dircachefs/lanes/lane-174/formal/BUILD.bazel:753:9: RunfilesTree formal/admission_waiting_set_order_test.sh.runfiles failed: 1 input file(s) do not exist
+INFO: Analyzed 11 targets (1 packages loaded, 2069 targets configured, 17 aspect applications).
+[35 / 40] 2 / 10 tests, 2 failed; Testing //formal:admission_waiting_set_turns_exempt_test; 0s linux-sandbox ... (4 actions, 2 running)
+FAIL: //formal:known_bug_admission_waiting_set_no_inherit_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/known_bug_admission_waiting_set_no_inherit_test/test.log)
+INFO: From Testing //formal:known_bug_admission_waiting_set_no_inherit_test:
+==================== Test output for //formal:known_bug_admission_waiting_set_no_inherit_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 80 and seed -413513951411317021 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3605/execroot/_main/_tmp/1b87b2e4b494202badd1cb716ec6c3dd/tlc/MC_admission_waiting_set_turns.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3605/execroot/_main/_tmp/1b87b2e4b494202badd1cb716ec6c3dd/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3605/execroot/_main/_tmp/1b87b2e4b494202badd1cb716ec6c3dd/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3605/execroot/_main/_tmp/1b87b2e4b494202badd1cb716ec6c3dd/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3605/execroot/_main/_tmp/1b87b2e4b494202badd1cb716ec6c3dd/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3605/execroot/_main/_tmp/1b87b2e4b494202badd1cb716ec6c3dd/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3605/execroot/_main/_tmp/1b87b2e4b494202badd1cb716ec6c3dd/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3605/execroot/_main/_tmp/1b87b2e4b494202badd1cb716ec6c3dd/tmp/Integers.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_combined
+Semantic processing of module admission_waiting_set
+Semantic processing of module MC_admission_waiting_set_turns
+Starting... (2026-11-22 08:28:37)
+Error: In the configuration file, the identifier Recurring does not appear in the specification.
+Finished in 01s at (2026-11-22 08:28:37)
+tlc_test: TLC exited with status 151
+tlc_test: FAIL: expected TLC to report a violation (exit status 12 or 13), got 151
+================================================================================
+FAIL: //formal:admission_waiting_set_turns_exempt_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_waiting_set_turns_exempt_test/test.log)
+INFO: From Testing //formal:admission_waiting_set_turns_exempt_test:
+==================== Test output for //formal:admission_waiting_set_turns_exempt_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 24 and seed 1437548098230091724 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3604/execroot/_main/_tmp/81bca29c0f5a5f864310f72949b22306/tlc/MC_admission_waiting_set_turns.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3604/execroot/_main/_tmp/81bca29c0f5a5f864310f72949b22306/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3604/execroot/_main/_tmp/81bca29c0f5a5f864310f72949b22306/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3604/execroot/_main/_tmp/81bca29c0f5a5f864310f72949b22306/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3604/execroot/_main/_tmp/81bca29c0f5a5f864310f72949b22306/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3604/execroot/_main/_tmp/81bca29c0f5a5f864310f72949b22306/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3604/execroot/_main/_tmp/81bca29c0f5a5f864310f72949b22306/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3604/execroot/_main/_tmp/81bca29c0f5a5f864310f72949b22306/tmp/Integers.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_combined
+Semantic processing of module admission_waiting_set
+Semantic processing of module MC_admission_waiting_set_turns
+Starting... (2026-11-22 08:28:37)
+Error: In the configuration file, the identifier Recurring does not appear in the specification.
+Finished in 01s at (2026-11-22 08:28:37)
+tlc_test: TLC exited with status 151
+tlc_test: FAIL: expected TLC to find no error
+================================================================================
+ERROR: /home/russ/Sources/dircachefs/lanes/lane-174/formal/BUILD.bazel:782:9: RunfilesTree formal/admission_waiting_set_emergency_test.sh.runfiles failed: missing input file '//formal:MC_admission_waiting_set_emergency.tla'
+ERROR: /home/russ/Sources/dircachefs/lanes/lane-174/formal/BUILD.bazel:782:9: RunfilesTree formal/admission_waiting_set_emergency_test.sh.runfiles failed: 1 input file(s) do not exist
+ERROR: /home/russ/Sources/dircachefs/lanes/lane-174/formal/BUILD.bazel:796:9: RunfilesTree formal/known_bug_admission_waiting_set_deadlocked_no_bypass_test.sh.runfiles failed: missing input file '//formal:MC_admission_waiting_set_emergency.tla'
+ERROR: /home/russ/Sources/dircachefs/lanes/lane-174/formal/BUILD.bazel:796:9: RunfilesTree formal/known_bug_admission_waiting_set_deadlocked_no_bypass_test.sh.runfiles failed: 1 input file(s) do not exist
+[226 / 968] 6 / 11 tests, 6 failed; Testing //formal:admission_waiting_set_turns_test; 1s linux-sandbox ... (3 actions, 2 running)
+FAIL: //formal:known_bug_admission_waiting_set_claim_exempt_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/known_bug_admission_waiting_set_claim_exempt_test/test.log)
+INFO: From Testing //formal:known_bug_admission_waiting_set_claim_exempt_test:
+==================== Test output for //formal:known_bug_admission_waiting_set_claim_exempt_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 46 and seed -6480096813013832477 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3607/execroot/_main/_tmp/636ab7516fd38ae69786c0de961c6a49/tlc/MC_admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3607/execroot/_main/_tmp/636ab7516fd38ae69786c0de961c6a49/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3607/execroot/_main/_tmp/636ab7516fd38ae69786c0de961c6a49/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3607/execroot/_main/_tmp/636ab7516fd38ae69786c0de961c6a49/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3607/execroot/_main/_tmp/636ab7516fd38ae69786c0de961c6a49/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3607/execroot/_main/_tmp/636ab7516fd38ae69786c0de961c6a49/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3607/execroot/_main/_tmp/636ab7516fd38ae69786c0de961c6a49/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3607/execroot/_main/_tmp/636ab7516fd38ae69786c0de961c6a49/tmp/Integers.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_combined
+Semantic processing of module admission_waiting_set
+Semantic processing of module MC_admission_waiting_set
+Starting... (2026-11-22 08:28:38)
+Error: In the configuration file, the identifier Recurring does not appear in the specification.
+Finished in 01s at (2026-11-22 08:28:38)
+tlc_test: TLC exited with status 151
+tlc_test: FAIL: expected TLC to report a violation (exit status 12 or 13), got 151
+================================================================================
+FAIL: //formal:admission_waiting_set_turns_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_waiting_set_turns_test/test.log)
+INFO: From Testing //formal:admission_waiting_set_turns_test:
+==================== Test output for //formal:admission_waiting_set_turns_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 23 and seed 4609341520803814335 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3606/execroot/_main/_tmp/9207a7320a5d77889d9f08327b94f44c/tlc/MC_admission_waiting_set_turns.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3606/execroot/_main/_tmp/9207a7320a5d77889d9f08327b94f44c/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3606/execroot/_main/_tmp/9207a7320a5d77889d9f08327b94f44c/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3606/execroot/_main/_tmp/9207a7320a5d77889d9f08327b94f44c/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3606/execroot/_main/_tmp/9207a7320a5d77889d9f08327b94f44c/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3606/execroot/_main/_tmp/9207a7320a5d77889d9f08327b94f44c/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3606/execroot/_main/_tmp/9207a7320a5d77889d9f08327b94f44c/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3606/execroot/_main/_tmp/9207a7320a5d77889d9f08327b94f44c/tmp/Integers.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_combined
+Semantic processing of module admission_waiting_set
+Semantic processing of module MC_admission_waiting_set_turns
+Starting... (2026-11-22 08:28:38)
+Error: In the configuration file, the identifier Recurring does not appear in the specification.
+Finished in 01s at (2026-11-22 08:28:38)
+tlc_test: TLC exited with status 151
+tlc_test: FAIL: expected TLC to find no error
+================================================================================
+[1,133 / 1,488] 8 / 11 tests, 8 failed; Testing //formal:admission_waiting_set_test; 0s linux-sandbox
+FAIL: //formal:admission_waiting_set_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_waiting_set_test/test.log)
+INFO: From Testing //formal:admission_waiting_set_test:
+==================== Test output for //formal:admission_waiting_set_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 48 and seed 1781565665595709013 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3610/execroot/_main/_tmp/4e175d7c00aa799db3bf0e701251b686/tlc/MC_admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3610/execroot/_main/_tmp/4e175d7c00aa799db3bf0e701251b686/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3610/execroot/_main/_tmp/4e175d7c00aa799db3bf0e701251b686/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3610/execroot/_main/_tmp/4e175d7c00aa799db3bf0e701251b686/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3610/execroot/_main/_tmp/4e175d7c00aa799db3bf0e701251b686/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3610/execroot/_main/_tmp/4e175d7c00aa799db3bf0e701251b686/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3610/execroot/_main/_tmp/4e175d7c00aa799db3bf0e701251b686/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3610/execroot/_main/_tmp/4e175d7c00aa799db3bf0e701251b686/tmp/Integers.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_combined
+Semantic processing of module admission_waiting_set
+Semantic processing of module MC_admission_waiting_set
+Starting... (2026-11-22 08:28:40)
+Error: In the configuration file, the identifier Recurring does not appear in the specification.
+Finished in 01s at (2026-11-22 08:28:40)
+tlc_test: TLC exited with status 151
+tlc_test: FAIL: expected TLC to find no error
+================================================================================
+[1,945 / 1,968] 9 / 11 tests, 9 failed; [Prepa] Testing //formal:known_bug_admission_waiting_set_launcher_class_test
+[1,967 / 1,969] 9 / 11 tests, 9 failed; Testing //formal:known_bug_admission_waiting_set_launcher_class_test; 1s linux-sandbox, disk-cache ... (2 actions running)
+FAIL: //formal:known_bug_admission_waiting_set_launcher_class_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/known_bug_admission_waiting_set_launcher_class_test/test.log)
+INFO: From Testing //formal:known_bug_admission_waiting_set_launcher_class_test:
+==================== Test output for //formal:known_bug_admission_waiting_set_launcher_class_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 75 and seed 7267861166760432209 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3614/execroot/_main/_tmp/8568245ac2afd122b4cea9ac598b0664/tlc/MC_admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3614/execroot/_main/_tmp/8568245ac2afd122b4cea9ac598b0664/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3614/execroot/_main/_tmp/8568245ac2afd122b4cea9ac598b0664/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3614/execroot/_main/_tmp/8568245ac2afd122b4cea9ac598b0664/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3614/execroot/_main/_tmp/8568245ac2afd122b4cea9ac598b0664/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3614/execroot/_main/_tmp/8568245ac2afd122b4cea9ac598b0664/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3614/execroot/_main/_tmp/8568245ac2afd122b4cea9ac598b0664/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3614/execroot/_main/_tmp/8568245ac2afd122b4cea9ac598b0664/tmp/Integers.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_combined
+Semantic processing of module admission_waiting_set
+Semantic processing of module MC_admission_waiting_set
+Starting... (2026-11-22 08:28:41)
+Error: In the configuration file, the identifier Recurring does not appear in the specification.
+Finished in 00s at (2026-11-22 08:28:41)
+tlc_test: TLC exited with status 151
+tlc_test: FAIL: expected TLC to report a violation (exit status 12 or 13), got 151
+================================================================================
+[1,968 / 1,969] 10 / 11 tests, 10 failed; Testing //formal/spec_check:spec_check_test; 2s linux-sandbox
+[1,968 / 1,969] 10 / 11 tests, 10 failed; Testing //formal/spec_check:spec_check_test; 13s linux-sandbox
+[1,968 / 1,969] 10 / 11 tests, 10 failed; Testing //formal/spec_check:spec_check_test; 20s linux-sandbox, disk-cache
+FAIL: //formal/spec_check:spec_check_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/spec_check/spec_check_test/test.log)
+INFO: From Testing //formal/spec_check:spec_check_test:
+==================== Test output for //formal/spec_check:spec_check_test:
+E
+======================================================================
+ERROR: test_every_tlc_run_passes_the_spec_checks (__main__.ModelSpecChecksTest.test_every_tlc_run_passes_the_spec_checks)
+----------------------------------------------------------------------
+concurrent.futures.process._RemoteTraceback: 
+"""
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/concurrent/futures/process.py", line 264, in _process_worker
+    r = call_item.fn(*call_item.args, **call_item.kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/concurrent/futures/process.py", line 213, in _process_chunk
+    return [fn(*args) for args in chunk]
+            ^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3615/execroot/_main/bazel-out/k8-fastbuild/bin/formal/spec_check/spec_check_test.runfiles/_main/formal/spec_check/spec_check.py", line 608, in analyze_pair
+    shutil.copy(path, os.path.join(work, os.path.basename(path)))
+  File "/home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/shutil.py", line 435, in copy
+    copyfile(src, dst, follow_symlinks=follow_symlinks)
+  File "/home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/shutil.py", line 260, in copyfile
+    with open(src, 'rb') as fsrc:
+         ^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'formal/MC_admission_waiting_set_emergency.tla'
+"""
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3615/execroot/_main/bazel-out/k8-fastbuild/bin/formal/spec_check/spec_check_test.runfiles/_main/formal/spec_check/spec_check_test.py", line 57, in test_every_tlc_run_passes_the_spec_checks
+    findings = spec_check.check(pairs, ARGS["sany_dump"])
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/3615/execroot/_main/bazel-out/k8-fastbuild/bin/formal/spec_check/spec_check_test.runfiles/_main/formal/spec_check/spec_check.py", line 647, in check
+    results = list(pool.map(analyze_pair, [sany_dump] * len(pairs),
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/concurrent/futures/process.py", line 636, in _chain_from_iterable_of_lists
+    for element in iterable:
+                   ^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/concurrent/futures/_base.py", line 619, in result_iterator
+    yield _result_or_cancel(fs.pop())
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/concurrent/futures/_base.py", line 317, in _result_or_cancel
+    return fut.result(timeout)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/concurrent/futures/_base.py", line 449, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/concurrent/futures/_base.py", line 401, in __get_result
+    raise self._exception
+FileNotFoundError: [Errno 2] No such file or directory: 'formal/MC_admission_waiting_set_emergency.tla'
+
+----------------------------------------------------------------------
+Ran 1 test in 20.240s
+
+FAILED (errors=1)
+================================================================================
+INFO: Build succeeded for only 7 of 11 top-level targets
+INFO: Found 11 test targets...
+Use --verbose_failures to see the command lines of failed build steps.
+INFO: Elapsed time: 26.055s, Critical Path: 20.77s
+INFO: 19 processes: 1932 action cache hit, 12 internal, 14 linux-sandbox.
+ERROR: Build did NOT complete successfully
+//formal:admission_waiting_set_emergency_test                   FAILED TO BUILD
+//formal:admission_waiting_set_order_test                       FAILED TO BUILD
+//formal:known_bug_admission_waiting_set_deadlocked_no_bypass_test FAILED TO BUILD
+//formal:known_bug_admission_waiting_set_queued_re_rank_test    FAILED TO BUILD
+//formal:admission_waiting_set_test                                      FAILED in 1.3s
+  /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_waiting_set_test/test.log
+//formal:admission_waiting_set_turns_exempt_test                         FAILED in 1.4s
+  /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_waiting_set_turns_exempt_test/test.log
+//formal:admission_waiting_set_turns_test                                FAILED in 1.4s
+  /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_waiting_set_turns_test/test.log
+//formal:known_bug_admission_waiting_set_claim_exempt_test               FAILED in 1.3s
+  /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/known_bug_admission_waiting_set_claim_exempt_test/test.log
+//formal:known_bug_admission_waiting_set_launcher_class_test             FAILED in 1.1s
+  /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/known_bug_admission_waiting_set_launcher_class_test/test.log
+//formal:known_bug_admission_waiting_set_no_inherit_test                 FAILED in 1.4s
+  /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/known_bug_admission_waiting_set_no_inherit_test/test.log
+//formal/spec_check:spec_check_test                                      FAILED in 20.5s
+  /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/spec_check/spec_check_test/test.log
+
+Executed 7 out of 11 tests: 4 fail to build and 7 fail locally.
