@@ -904,15 +904,15 @@ only after its exec of `foreman.py --reservation-id K`.
 
 Variant `holdersFirst`, the design, reads the holders, then the running
 jobs, and relies on one obligation of the starter: it does not exit between
-its job's fork and exec. `subprocess.Popen` meets it, since it returns only
-once the child has exec'd or failed to (CPython 3.12's
-`Lib/subprocess.py:_execute_child`, "Wait for exec to fail or succeed"), and
-`foreman.py --detach` hands its argv, `--reservation-id` included, to its
-child through `Popen` (`tools/agents/foreman.py:launch_detached`) before it
-exits. With it, a holder seen dead launches nothing after, so a job it
-launched is running at the scan or has ended. The design keeps a running
-job's reservation (`RunningKept`) and still releases one whose starter
-died with no job launched (`DeadReleased`):
+its job's fork and exec. No launcher starts a job with `--reservation-id`
+yet; the one that will, the starter of plan item 3, must start the job
+through `subprocess.Popen` or anything else that waits for the exec. `Popen`
+returns only once the child has exec'd or failed to (CPython v3.12.3,
+`Lib/subprocess.py`, `Popen._execute_child` for POSIX: "Wait for exec to
+fail or succeed"). With it, a holder seen dead launches nothing after, so a
+job it launched is running at the scan or has ended. The design keeps a
+running job's reservation (`RunningKept`) and still releases one whose
+starter died with no job launched (`DeadReleased`):
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_fork_exec_model.log
 86 states generated, 48 distinct states found, 0 states left on queue.
@@ -934,7 +934,8 @@ the holders first but lets the starter exit between fork and exec, as a
 shell's `&` followed by the shell's exit would: the holder is read dead,
 the scan misses the job that has not exec'd yet, and the job then runs
 with its reservation failed. Before the model had the fork, the cell could
-not be stated:
+not be stated: TLC refused the unknown variant, an assumption it found
+false, so this red is the configuration's and not a result of the model:
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_exit_before_exec_red.log
 tlc_test: FAIL: expected TLC to report a violation (exit status 12 or 13), got 10
