@@ -577,9 +577,10 @@ Next == \/ NonTokenNext /\ UNCHANGED tokens
 (* An end, and the start of the order's own job, are strongly fair: each  *)
 (* needs ~Walking, and walks that requests, cancels and repeats start     *)
 (* without end would otherwise disable it often enough that a run never   *)
-(* ends, or the change of the order never applies. The other starts stay  *)
-(* weakly fair: no trace has shown one starve, and strong fairness on     *)
-(* every start put hopelessBlocks past its timeout.                       *)
+(* ends, or the change of the order never applies. Main 973: widen only   *)
+(* on a trace of starvation; no trace has shown another start starve, and *)
+(* strong fairness on every start put hopelessBlocks and dropHopeless     *)
+(* past their timeouts.                                                   *)
 Spec == /\ Init /\ [][Next]_vars
         /\ WF_vars(Decide /\ UNCHANGED tokens)
         /\ WF_vars(WalkStep /\ UNCHANGED tokens)
