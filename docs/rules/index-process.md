@@ -431,16 +431,18 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   we run out of credits?").
   [orchestrator](/docs/rules/orchestrator/chain-non-deciding.md)
 - The other-family second dcfs-reviewer is provisionally suspended as a merge
-  gate until Knuth rules on its usefulness under row F1180 (russ, 2026-11-22:
-  "Yes, extend F1180 and provisionally suspend the same-family requirement until
-  Knuth can figure out if it's useful"; that this suspends the second review as
-  a gate is Main's reading); a step merges on its deciding verdicts, and a
-  second may still run as Knuth's measurement, gating nothing. When the gate
-  stands, every step gets a second dcfs-reviewer of a family other than the
-  author's and the first reviewer's, findings triaged before the merge; the
-  pairs feed slice scoring, which alone may drop or lighten it (Main,
-  2026-11-07: "The other-family second reviewer applies to every step.").
-  [orchestrator](/docs/rules/orchestrator/second-reviewer.md)
+  gate until Knuth rules on its usefulness under row F1180 (russ, 2026-11-22,
+  answering Main's question whether the other-family second review should stay
+  required while Knuth measures: "Yes, extend F1180 and provisionally suspend
+  the same-family requirement until Knuth can figure out if it's useful"; that
+  this suspends the second review as a gate is Main's reading of that question);
+  a step merges on its deciding verdicts, and a second may still run as Knuth's
+  measurement, which the step does not wait for and whose findings are each
+  answered. When the gate stands, every step gets a second dcfs-reviewer of a
+  family other than the author's and the first reviewer's, findings triaged
+  before the merge; the pairs feed slice scoring, which alone may drop or
+  lighten it (Main, 2026-11-07: "The other-family second reviewer applies to
+  every step."). [orchestrator](/docs/rules/orchestrator/second-reviewer.md)
 - Main changes the model chain file without asking russ, saying what changed and
   why (russ, 2026-10-24).
   [orchestrator](/docs/rules/orchestrator/chain-edits.md)
