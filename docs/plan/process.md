@@ -408,22 +408,24 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
 
       A tests-only first commit that adds `.cfg` files ahead of the model
       may be red with TLC's configuration error. A cfg that names a
-      property the spec does not define yet is the model's missing
-      symbol: TLC stops before it checks any state, with exit status 151
-      and "The property ... specified in the configuration file is not
-      defined in the specification"
-      (`docs/plan/notes/f1100-waiting-set/captures/red_known_bug_admission_waiting_set_hopeless_held_test.log`).
-      A cfg that names a constant the spec does not define yet is not
-      covered until F948's `captures/f948_994_first_red.log` is on main
-      and cited here. That red is held to 4a's rule for a build failure,
+      constant or a property the spec does not define yet is the model's
+      missing symbol: TLC stops before it checks any state, with exit
+      status 151. For a property its message is "The property ...
+      specified in the configuration file is not defined in the
+      specification"
+      (`docs/plan/notes/f1100-waiting-set/captures/red_known_bug_admission_waiting_set_hopeless_held_test.log`);
+      for a constant, "In the configuration file, the identifier ...
+      does not appear in the specification"
+      (`docs/plan/notes/f1100-waiting-set/captures/f948_994_first_red.log`,
+      for `Recurring`). That red is held to 4a's rule for a build failure,
       read from the failing test's log because test_first_tool lists it
       as an ordinary failing test: the reviewer confirms the log's
-      `Error:` line names a property the model commit adds, and the commit
-      body calls it a missing symbol, not a failed property. The check
-      that would label it (`config error`, as `build failed` is) is
-      planned in row F1215. What shows that a property has teeth is the
-      known-bug cells: each puts one mistake back as a variant (a value of
-      a constant such as `SetVariant` in
+      `Error:` line names a constant or property the model commit adds,
+      and the commit body calls it a missing symbol, not a failed
+      property. The check that would label it (`config error`, as
+      `build failed` is) is planned in row F1215. What shows that a
+      property has teeth is the known-bug cells: each puts one mistake
+      back as a variant (a value of a constant such as `SetVariant` in
       `formal/admission_waiting_set.tla`), and its `expect_violation` test
       must pass at the model commit.
    4a2. **Diff coverage is checked in CI** (step 25.39a; AGENTS.md: new code
