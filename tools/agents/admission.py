@@ -1904,22 +1904,8 @@ def _waiting_context(key, entry, now, stderr, proc_root=None, exclude_pids=()):
            if args.coordinator else None)
     job = _check_job(args, pools, cls, now)
     job["id"] = key
-    queued = json.loads(args.queued)
-    if not isinstance(queued, list) or not all(
-            isinstance(item, dict) and isinstance(item.get("pool"), str)
-            and isinstance(item.get("priority"), (int, float))
-            for item in queued):
-        raise ValueError("invalid waiting queue")
-    queued += job.pop("queued_from_sessions")
-    running = list(args.running)
-    proc_root = proc_root or args.running_from_proc
-    if proc_root:
-        exclude = {os.getpid(), *args.exclude_pid, *exclude_pids}
-        started = {}
-        running += running_models(proc_root, exclude, started=started)
-        job["started_jobs"] = started
-        job["running_screens"] = running_models(
-            proc_root, exclude, screens_only=True)
+    queued = _stored_queue(args.queued) + job.pop("queued_from_sessions")
+    running = _stored_running(args, job, proc_root, exclude_pids)
     # A mark still leaves the entry in the set with its place and pools.
     # _judged_pools owns the mark and API-ledger checks and their
     # diagnostics.
@@ -1938,6 +1924,34 @@ def _waiting_context(key, entry, now, stderr, proc_root=None, exclude_pids=()):
             "mark" if status == 1 else "refusal": (
                 _refusal_detail(diagnostics.getvalue())
                 if status is not None else None)}
+
+
+def _stored_queue(text):
+    """A stored check's --queued: a list of objects, each with a pool
+    name and a numeric priority, or ValueError."""
+    queued = json.loads(text)
+    if not isinstance(queued, list) or not all(
+            isinstance(item, dict) and isinstance(item.get("pool"), str)
+            and isinstance(item.get("priority"), (int, float))
+            for item in queued):
+        raise ValueError("invalid waiting queue")
+    return queued
+
+
+def _stored_running(args, job, proc_root, exclude_pids):
+    """The models running now for a stored check: its --running, plus
+    what `proc_root` (or its --running-from-proc) shows, with the
+    started jobs and running screens recorded on `job`."""
+    running = list(args.running)
+    proc_root = proc_root or args.running_from_proc
+    if proc_root:
+        exclude = {os.getpid(), *args.exclude_pid, *exclude_pids}
+        started = {}
+        running += running_models(proc_root, exclude, started=started)
+        job["started_jobs"] = started
+        job["running_screens"] = running_models(
+            proc_root, exclude, screens_only=True)
+    return running
 
 
 def _refusal_detail(text):
@@ -1969,19 +1983,7 @@ def _set_command(args, stdout, stderr, replay):
 
         proc_root = args.running_from_proc or "/proc"
         if args.command == "waiting":
-            # decide's walk on a ledger that is never written back: its
-            # validated order and reasons, with nothing written.
-            ledger = admission_reservations.read(path)
-            entries = copy.deepcopy(ledger.waiting())
-            holder = admission_reservations.process_holder(
-                os.getppid(), proc_root)
-            walked = []
-            _, reasons = decide(
-                ledger, judge, _now(replay), holder, proc_root, walked)
-            for key in walked:
-                print("waiting: %s (%s): %s" % (
-                    key, entries[key]["kind"], reasons.get(key, "fits now")),
-                      file=stdout)
+            _list_waiting(path, judge, _now(replay), proc_root, stdout)
             return 0
         with admission_reservations.transaction(path) as ledger:
             if args.event == "start-failed":
@@ -1999,6 +2001,20 @@ def _set_command(args, stdout, stderr, replay):
         print("admission: waiting set gave no answer (%s: %s)" % (
             type(error).__name__, error), file=stderr)
         return NOT_CAPACITY
+
+
+def _list_waiting(path, judge, now, proc_root, stdout):
+    """Print decide's walk of the ledger at `path`, never written back:
+    each waiting id in walk order with its kind and reason."""
+    ledger = admission_reservations.read(path)
+    entries = copy.deepcopy(ledger.waiting())
+    holder = admission_reservations.process_holder(os.getppid(), proc_root)
+    walked = []
+    _, reasons = decide(ledger, judge, now, holder, proc_root, walked)
+    for key in walked:
+        print("waiting: %s (%s): %s" % (
+            key, entries[key]["kind"], reasons.get(key, "fits now")),
+              file=stdout)
 
 
 def _waiting_argv(argv, key):
@@ -2021,6 +2037,26 @@ class _JoinRefused(Exception):
     """A join that has no answer (_judge_entry): nothing is written."""
 
 
+def _prepare_join(ledger, key, context, now, holder, proc_root):
+    """Settle `ledger` for the join of `key`, or raise _JoinRefused if
+    the join has no answer.
+
+    A dead holder's or an expired reservation's id is free again before
+    the join reuses it. The judgement is on a copy, so a join with no
+    answer fails before anything is written; only an entry already
+    stored waits without one.
+    """
+    if "error" not in context:
+        ledger.release_dead(proc_root)
+        _settle(ledger, context, now)
+    probe = admission_reservations.Ledger(copy.deepcopy(ledger.body))
+    judgement = _judge_entry(
+        probe, key, context, now, {}, {}, holder,
+        _no_answer(probe, key, context, now, holder))
+    if judgement.outcome == NO_ANSWER:
+        raise _JoinRefused(judgement.reason)
+
+
 def _join_check(args, argv, stdout, stderr, replay):
     """Make Request's join and full-set decision one ledger transaction."""
     key = args.reservation_id or str(uuid.uuid4())
@@ -2038,20 +2074,7 @@ def _join_check(args, argv, stdout, stderr, replay):
             holder = admission_reservations.process_holder(
                 os.getppid(), proc_root)
             context = _judge_waiting(judge, key, {"argv": stored}, now)
-            if "error" not in context:
-                # A dead holder's or an expired reservation's id is free
-                # again before this join reuses it.
-                ledger.release_dead(proc_root)
-                _settle(ledger, context, now)
-            # A join with no answer fails before anything is written; only
-            # an entry already stored waits without one.
-            probe = admission_reservations.Ledger(
-                copy.deepcopy(ledger.body))
-            judgement = _judge_entry(
-                probe, key, context, now, {}, {}, holder,
-                _no_answer(probe, key, context, now, holder))
-            if judgement.outcome == NO_ANSWER:
-                raise _JoinRefused(judgement.reason)
+            _prepare_join(ledger, key, context, now, holder, proc_root)
             label = args.model or args.pool
             kind = "turn" if args.turn else "launch"
             ledger.join(key, args.coordinator or context["owner"], kind,
