@@ -1,0 +1,81 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //formal:known_bug_admission_waiting_set_hopeless_blocks_test --test_output=all --ui_event_filters=+info --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-174
+code: 564d6c85e, tree 5eb9e5639ef9 (formal/ clean: yes)
+exit: 3
+date: 2026-11-22T02:15:10Z
+---
+INFO: Invocation ID: 758fefc1-47e6-49b7-81ca-e699062ab2ed
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //formal:known_bug_admission_waiting_set_hopeless_blocks_test (0 packages loaded, 0 targets configured)
+Analyzing: target //formal:known_bug_admission_waiting_set_hopeless_blocks_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //formal:known_bug_admission_waiting_set_hopeless_blocks_test (0 packages loaded, 0 targets configured).
+[2 / 3] Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 1s linux-sandbox
+[2 / 3] Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 11s linux-sandbox
+[2 / 3] Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 41s linux-sandbox
+[2 / 3] Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 102s linux-sandbox
+[2 / 3] Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 162s linux-sandbox
+[2 / 3] Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 222s linux-sandbox
+[2 / 3] Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 282s linux-sandbox
+[2 / 3] Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 342s linux-sandbox
+[2 / 3] Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 402s linux-sandbox
+[2 / 3] Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 462s linux-sandbox
+[2 / 3] Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 522s linux-sandbox
+[2 / 3] Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 582s linux-sandbox
+[2 / 3] Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 642s linux-sandbox
+[2 / 3] Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 702s linux-sandbox
+[2 / 3] Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 762s linux-sandbox
+[2 / 3] Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 822s linux-sandbox
+[2 / 3] Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 882s linux-sandbox
+[2 / 3] Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 900s linux-sandbox, disk-cache
+
+TIMEOUT: //formal:known_bug_admission_waiting_set_hopeless_blocks_test (Summary)
+      /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/known_bug_admission_waiting_set_hopeless_blocks_test/test.log
+INFO: From Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test:
+==================== Test output for //formal:known_bug_admission_waiting_set_hopeless_blocks_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 110 and seed 3964314449587006595 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1299/execroot/_main/_tmp/dafd7d55759d9293aa3bbc08b205f95d/tlc/MC_admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1299/execroot/_main/_tmp/dafd7d55759d9293aa3bbc08b205f95d/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1299/execroot/_main/_tmp/dafd7d55759d9293aa3bbc08b205f95d/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1299/execroot/_main/_tmp/dafd7d55759d9293aa3bbc08b205f95d/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1299/execroot/_main/_tmp/dafd7d55759d9293aa3bbc08b205f95d/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1299/execroot/_main/_tmp/dafd7d55759d9293aa3bbc08b205f95d/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1299/execroot/_main/_tmp/dafd7d55759d9293aa3bbc08b205f95d/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1299/execroot/_main/_tmp/dafd7d55759d9293aa3bbc08b205f95d/tmp/Integers.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_combined
+Semantic processing of module admission_waiting_set
+Semantic processing of module MC_admission_waiting_set
+Starting... (2026-11-22 02:00:10)
+Implied-temporal checking--satisfiability problem has 4 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-22 02:00:11.
+Checking 4 branches of temporal properties for the current state space with 3404 total distinct states at (2026-11-22 02:00:14)
+Finished checking temporal properties in 02s at 2026-11-22 02:00:16
+Progress(8) at 2026-11-22 02:00:16: 1,378 states generated (1,378 s/min), 851 distinct states found (851 ds/min), 463 states left on queue.
+Progress(16) at 2026-11-22 02:01:16: 77,711 states generated (76,333 s/min), 27,659 distinct states found (26,808 ds/min), 6,840 states left on queue.
+Checking 4 branches of temporal properties for the current state space with 204824 total distinct states at (2026-11-22 02:02:16)
+Finished checking temporal properties in 06min 22s at 2026-11-22 02:08:38
+Progress(19) at 2026-11-22 02:08:38: 155,364 states generated (77,653 s/min), 51,207 distinct states found (23,548 ds/min), 8,085 states left on queue.
+Progress(24) at 2026-11-22 02:09:38: 252,398 states generated (97,034 s/min), 76,991 distinct states found (25,784 ds/min), 1,650 states left on queue.
+Progress(31) at 2026-11-22 02:09:49: 260,199 states generated, 78,439 distinct states found, 0 states left on queue.
+Checking 4 branches of temporal properties for the complete state space with 313756 total distinct states at (2026-11-22 02:09:49)
+-- Test timed out at 2026-11-22 02:15:09 UTC --
+================================================================================
+INFO: Found 1 test target...
+Target //formal:known_bug_admission_waiting_set_hopeless_blocks_test up-to-date:
+  bazel-bin/formal/known_bug_admission_waiting_set_hopeless_blocks_test.sh
+INFO: Elapsed time: 900.998s, Critical Path: 900.28s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//formal:known_bug_admission_waiting_set_hopeless_blocks_test           TIMEOUT in 900.1s
+  /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/known_bug_admission_waiting_set_hopeless_blocks_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

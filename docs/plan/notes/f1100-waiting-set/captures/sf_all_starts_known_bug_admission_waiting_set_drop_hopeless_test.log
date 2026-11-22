@@ -1,0 +1,69 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //formal:known_bug_admission_waiting_set_drop_hopeless_test --test_output=all --ui_event_filters=+info --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-174
+code: 564d6c85e, tree 5eb9e5639ef9 (formal/ clean: yes)
+exit: 3
+date: 2026-11-22T02:20:16Z
+---
+INFO: Invocation ID: 3e7ea43e-6ad5-49b9-ab7b-86519c58cf30
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //formal:known_bug_admission_waiting_set_drop_hopeless_test (0 packages loaded, 0 targets configured)
+Analyzing: target //formal:known_bug_admission_waiting_set_drop_hopeless_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //formal:known_bug_admission_waiting_set_drop_hopeless_test (0 packages loaded, 0 targets configured).
+[2 / 3] Testing //formal:known_bug_admission_waiting_set_drop_hopeless_test; 1s linux-sandbox
+[2 / 3] Testing //formal:known_bug_admission_waiting_set_drop_hopeless_test; 11s linux-sandbox
+[2 / 3] Testing //formal:known_bug_admission_waiting_set_drop_hopeless_test; 41s linux-sandbox
+[2 / 3] Testing //formal:known_bug_admission_waiting_set_drop_hopeless_test; 102s linux-sandbox
+[2 / 3] Testing //formal:known_bug_admission_waiting_set_drop_hopeless_test; 162s linux-sandbox
+[2 / 3] Testing //formal:known_bug_admission_waiting_set_drop_hopeless_test; 222s linux-sandbox
+[2 / 3] Testing //formal:known_bug_admission_waiting_set_drop_hopeless_test; 282s linux-sandbox
+[2 / 3] Testing //formal:known_bug_admission_waiting_set_drop_hopeless_test; 300s linux-sandbox, disk-cache
+
+TIMEOUT: //formal:known_bug_admission_waiting_set_drop_hopeless_test (Summary)
+      /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/known_bug_admission_waiting_set_drop_hopeless_test/test.log
+INFO: From Testing //formal:known_bug_admission_waiting_set_drop_hopeless_test:
+==================== Test output for //formal:known_bug_admission_waiting_set_drop_hopeless_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 118 and seed -8546029869197359837 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1301/execroot/_main/_tmp/4b99175f4f3a61e03169adfb5fb0a971/tlc/MC_admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1301/execroot/_main/_tmp/4b99175f4f3a61e03169adfb5fb0a971/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1301/execroot/_main/_tmp/4b99175f4f3a61e03169adfb5fb0a971/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1301/execroot/_main/_tmp/4b99175f4f3a61e03169adfb5fb0a971/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1301/execroot/_main/_tmp/4b99175f4f3a61e03169adfb5fb0a971/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1301/execroot/_main/_tmp/4b99175f4f3a61e03169adfb5fb0a971/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1301/execroot/_main/_tmp/4b99175f4f3a61e03169adfb5fb0a971/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1301/execroot/_main/_tmp/4b99175f4f3a61e03169adfb5fb0a971/tmp/Integers.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_combined
+Semantic processing of module admission_waiting_set
+Semantic processing of module MC_admission_waiting_set
+Starting... (2026-11-22 02:15:20)
+Implied-temporal checking--satisfiability problem has 4 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-22 02:15:23.
+Checking 4 branches of temporal properties for the current state space with 756 total distinct states at (2026-11-22 02:15:26)
+Finished checking temporal properties in 01s at 2026-11-22 02:15:28
+Progress(6) at 2026-11-22 02:15:28: 253 states generated (253 s/min), 189 distinct states found (189 ds/min), 117 states left on queue.
+Checking 4 branches of temporal properties for the current state space with 44460 total distinct states at (2026-11-22 02:16:28)
+Finished checking temporal properties in 47s at 2026-11-22 02:17:16
+Progress(13) at 2026-11-22 02:17:16: 26,913 states generated (26,660 s/min), 11,118 distinct states found (10,929 ds/min), 3,920 states left on queue.
+Progress(15) at 2026-11-22 02:18:16: 59,375 states generated (32,462 s/min), 22,181 distinct states found (11,063 ds/min), 6,272 states left on queue.
+Progress(16) at 2026-11-22 02:19:16: 92,543 states generated (33,168 s/min), 32,663 distinct states found (10,482 ds/min), 7,747 states left on queue.
+-- Test timed out at 2026-11-22 02:20:15 UTC --
+================================================================================
+INFO: Found 1 test target...
+Target //formal:known_bug_admission_waiting_set_drop_hopeless_test up-to-date:
+  bazel-bin/formal/known_bug_admission_waiting_set_drop_hopeless_test.sh
+INFO: Elapsed time: 302.272s, Critical Path: 300.60s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//formal:known_bug_admission_waiting_set_drop_hopeless_test             TIMEOUT in 300.3s
+  /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/known_bug_admission_waiting_set_drop_hopeless_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
