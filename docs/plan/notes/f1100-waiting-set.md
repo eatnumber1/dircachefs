@@ -2713,18 +2713,29 @@ at all?" Plan item 3 is a step toward it, with its end fixed (Main):
 
 **foreman.py's refusals.** One row for each site in
 `tools/agents/foreman.py` where a launch ends before its job starts,
-from the top of `main` and then of `run_foreman`. The lines are those of
-the base d90eb1dae. Exit 4 means a deferred launch, which leaves a
-record (`refuse_capacity`, :4665); with `--no-defer` (no deferred
-directory) every exit 4 is exit 2. A run a sweep started rewrites its
-own record (`deferred_launch.update_reason`, :4673) and writes no new
-one. "Admission" is foreman's one call into admission.py (:4901).
+from the top of `main` and then of `run_foreman`, in the order they run
+(the record's cancellation inside `refuse_capacity`, :4678, comes with
+any exit 4 row, and is listed first of `run_foreman`'s). The lines are
+those of the base d90eb1dae. Exit 4 means a deferred launch, which
+leaves a record (`refuse_capacity`, :4665); with `--no-defer` (no
+deferred directory) every exit 4 is exit 2. A run a sweep started
+rewrites its own record (`deferred_launch.update_reason`, :4673) and
+writes no new one. A run a sweep started also drops its record
+(`drop_deferred_record`) on every exit 2 row but :5877, :5881, :5913,
+:5915, :5932-5963, :5970 and :5978: `early_refusal` drops it at :5901,
+:5919, :5924 and :5927, the `--detach` path at :5995, and `main` after
+any exit of `run_foreman` but 4 (:6071). "Admission" is foreman's call
+into admission.py, one `check` per distinct model of the job
+(`admission_refusal`, :4901), each reserving in its own transaction; a
+row marked "the call" is one of those checks refusing.
 
 | Site | Line | Exit | Admission | Record | F1217 | Ends in |
 |---|---|---|---|---|---|---|
+| `main`: `parser.parse_args`, an unknown flag or a bad value | 5877 | 2 | before | no | no | stays |
 | `main`: `parser.error`, the API model's form | 5881 | 2 | before | no | no | stays |
 | `main`: `lane_argument_problem` | 5901 | 2 | before | no | no | stays |
 | `main`: `parser.error`, no launcher to trust | 5913 | 2 | before | no | no | stays |
+| `main`: `parser.error`, `--deciding-review` without `--read-only` | 5915 | 2 | before | no | no | stays |
 | `main`: `deciding_refusal` | 5919 | 2 | before | no | no | stays |
 | `main`: no model | 5924 | 2 | before | no | no | stays |
 | `main`: `f_number_problem` | 5927 | 2 | before | no | no | stays |
@@ -2732,6 +2743,7 @@ one. "Admission" is foreman's one call into admission.py (:4901).
 | `main`: `parser.error`, an attached run in a foreman session | 5970 | 2 | before | no | no | stays |
 | `main`: `--detach` inside a lane sandbox | 5978 | 2 | before | no | no | stays |
 | `main`: `--detach`, `BranchHasCommitsError` | 5995 | 2 | before | no | no | stays |
+| a sweep's run whose record was cancelled, at an exit 4 (`update_reason`) | 4678 | 2 | any | no | no | plan item 5 |
 | no review model for an opencode review | 4714 | 2 | before | no | no | stays |
 | no review model for an agy review of another backend | 4719 | 2 | before | no | no | stays |
 | `brief_main_target` | 4738 | 2 | before | no | no | stays |
@@ -2745,8 +2757,8 @@ one. "Admission" is foreman's one call into admission.py (:4901).
 | OpenRouter meter or prices unread | 4847 | 2 | before | no | no | stays |
 | DeepSeek balance short of the job | 4890 | 4 | before | yes | moves | plan item 5 |
 | DeepSeek meter unread | 4890 | 2 | before | no | no | stays |
-| `admission_refusal`, a full pool (`CapacityRefusal`) | 4907 | 4 | the call | yes | no | plan item 3 (an entry, no record) |
-| `admission_refusal`, no answer | 4907 | 2 | the call | no | no | stays |
+| `admission_refusal`, admission's exit 1: a full pool or a model mark (`CapacityRefusal`) | 4907 | 4 | the call | yes | no | plan item 3 (an entry, no record) |
+| `admission_refusal`, not capacity: admission's exit 3 (`NOT_CAPACITY`: no answer, a poisoned or spent API ledger, an `api/` model of no pool) or another non-zero exit; a timeout or a command that cannot run; exit 0 without `admitted:` | 4907 | 2 | the call | no | no | stays |
 | `cloudflare_refusal` | 4918 | 4 | after | yes | moves | plan item 5 |
 | `cloudflare_refusal`, no answer (`is_no_answer`) | 4918 | 2 | after | no | no | stays |
 | the opencode-go job cap (`running_go_jobs`) | 4929 | 4 | after | yes | moves | plan item 5 |
@@ -2754,21 +2766,32 @@ one. "Admission" is foreman's one call into admission.py (:4901).
 | a quota meter unread ("cannot read", `is_no_answer`) | 5021 | 2 | after | no | no | stays |
 | the Go reserve (`go_reserve_refused`) | 5028 | 4 | after | yes | moves | plan item 5 |
 | the Go reserve unread | 5028 | 2 | after | no | no | stays |
-| a sweep's run whose record was cancelled, at an exit 4 (`update_reason`) | 4678 | 2 | any | no | no | plan item 5 |
 | a sweep's run whose record was cancelled, all checks passed (`remove`) | 5037 | 2 | after | no | no | plan item 5 |
 | `setup_git_branch`, `BranchHasCommitsError` | 5051 | 2 | after | no | no | stays |
 
-Which rows follow a reservation depends on the path (plan item 3). On a
-direct request, a row before admission's call reserves nothing, so there
-is nothing to release; a row after it follows the reservation that call
-made, whose holder is foreman's own process
-(`tools/agents/admission.py:_join_check`), so it is released when that
-process has ended. On a job the starter started (with the
-`--reservation-id` that plan item 3 adds to foreman.py), the starter
-made the reservation before it ran foreman, so every row follows it: a
-refusal there is a start that fails, and the starter releases the
-reservation. F1217 moves the rows whose F1217 column reads "moves" into
-admission; the rows that end in "stays" keep that release.
+Which rows follow a reservation depends on the path. On a direct request
+at d90eb1dae, a row before admission's call reserves nothing. A row at the
+call follows the reservations of the job's models whose checks admitted
+before the one that refused, and a row after it follows every model's.
+Those reservations have no holder: foreman's check goes to
+`tools/agents/admission.py:_check`, without `--join-set`, which reserves
+with none (`tools/agents/admission_reservations.py:Ledger.reserve` records
+a holder only for a waiting entry), `Ledger.release_dead` skips them, and
+foreman.py makes no `reservation-complete` or `start-failed` call. So
+each such charge is held until its window ends (`Ledger.reconcile`):
+quota reserved and never spent, and for a job of two models a refused
+review keeps the worker's reservation. Row F1226 is that defect, and plan
+item 3 closes it, test first: foreman.py fails every reservation it holds
+when it refuses after the call, all or none for a job's models, as "A job
+of two models" rules (one entry per job, admitted all at once). The model
+has no such path (a job is one entry reserved on all its pools at once,
+and `Fail` releases every pool), so it needs no change first. On a job
+the starter started (with the `--reservation-id` that plan item 3 adds
+to foreman.py), the starter made the job's one reservation before it ran
+foreman, so every row follows it: a refusal there is a start that fails,
+and the starter releases the reservation. F1217 moves the rows whose
+F1217 column reads "moves" into admission; the rows that end in "stays"
+keep that release.
 
 **Which events run Decide:**
 
@@ -2829,7 +2852,9 @@ One land each, model first:
    `cancel`, `idle_pools`, planning's `blocked_launches`, the chain
    funding's demand (`tools/agents/admission.py:_chain_demand`) and a
    screen's wait behind launches (`tools/agents/screen_driver.py`) read
-   the set's launches, and the records while any remain.
+   the set's launches, and the records while any remain. Row F1226,
+   test first: foreman.py fails every reservation of the job when it
+   refuses after admission's call, all or none for a job's models.
 4. The drainer's turns and the screens moved into the set: the starter
    starts them; `chain_launcher` writes no record (a held screen is an
    entry with its `not_before`), so from here the records the readers
