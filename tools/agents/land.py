@@ -474,6 +474,32 @@ def acknowledge_landed(state, run):
         raise ValueError("another current batch conflicts with landing journal")
 
 
+def tip_is_landed(owner, tip, base, log):
+    """Whether `tip` is in main's history at `base`, in O(1): cat-file -e
+    (git-cat-file(1)) says whether this runner has the object at all, and
+    merge-base --is-ancestor (git-merge-base(1): 1 is no, another status an
+    error) answers without loading main's history. An object this runner
+    lacks is not on its fetched main, so it did not land."""
+    if run_git(owner, log, "a", "cat-file", "-e",
+               tip + "^{commit}").returncode != 0:
+        return False
+    result = run_git(owner, log, "a", "merge-base", "--is-ancestor", tip,
+                     base)
+    if result.returncode > 1:
+        raise StepFailed(3, PRESUBMIT, "git merge-base failed: "
+                         + (result.stderr.strip()
+                            or status_why(result.returncode)), log)
+    return result.returncode == 0
+
+
+def landed_outcome(member):
+    """The receipt of a member that is on main though no runner of this
+    process saw merge_lane print its line: a resumed land prints this one."""
+    return {"ok": True, "merged": "merged %s of lane-%s into main: %s "
+            "(already landed; recovered)" % (
+                member["branch"], member["lane"], member["tip"][:12])}
+
+
 def restart_queue(env, owner, journal, log):
     """Restart reconciles an interrupted Land before dropping stale evidence."""
     try:
@@ -484,15 +510,11 @@ def restart_queue(env, owner, journal, log):
     if pending is not None:
         validate_landing_journal(pending)
         base = queue_base(owner, log)
-        # Enumerate fetched history: this runner need not have the abandoned
-        # scratch object. Unknown-object errors are not negative ancestry.
-        landed_history = git_out(3, PRESUBMIT, owner, log,
-                                 "rev-list", base).splitlines()
-        if pending["tip"] in landed_history:
+        if tip_is_landed(owner, pending["tip"], base, log):
             with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
                 acknowledge_landed(state, pending["run"])
                 for member in pending["run"]["members"]:
-                    queue_outcome(env, member, {"ok": True})
+                    queue_outcome(env, member, landed_outcome(member))
         os.unlink(journal)
     with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
         state.restart()  # Restart: abandon current evidence, not admission.
