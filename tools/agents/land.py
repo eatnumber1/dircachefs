@@ -537,9 +537,12 @@ def drain_queue(env, owner, stdout, flock):
                 # Construction has identified one source, not a failed tree.
                 # Invalidate only that identity; GoodLands retains its tail.
                 with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
-                    state.invalidate(base, {error.member["lane"]: None})
-                return_failed_member(env, error.member, None, log, stdout,
-                                     refusal=error)
+                    still_waiting = error.member in state.waiting
+                    if still_waiting:
+                        state.invalidate(base, {error.member["lane"]: None})
+                if still_waiting:
+                    return_failed_member(env, error.member, None, log, stdout,
+                                         refusal=error)
 
 
 def process_queue_batch(env, owner, stdout, flock, journal, log, base, run,
