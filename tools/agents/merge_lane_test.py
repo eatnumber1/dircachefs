@@ -813,7 +813,7 @@ class RedMainCliTest(MergeFixture):
             ["--lane", "3", "--branch", "step-F2", "--test-graph", graph,
              "--test-list", tests])
 
-        self.assertEqual((status, out), (1, ""))
+        self.assertEqual((status, out), (merge_lane.NO_ANSWER_STATUS, ""))
         self.assertIn("//tools:a_test", err)
 
 
@@ -1003,7 +1003,7 @@ class CheckTest(MergeFixture):
 
         status, out, _ = self.check()
 
-        self.assertEqual(status, 1)
+        self.assertEqual(status, merge_lane.NO_ANSWER_STATUS)
         for part in ("global", ".bazelrc", "//tools:b_test"):
             self.assertIn(part, out)
         self.assertEqual(self.state(), before)
@@ -1130,7 +1130,7 @@ class CheckTest(MergeFixture):
 
         status, out, _ = self.check()
 
-        self.assertEqual(status, 1)
+        self.assertEqual(status, merge_lane.NO_ANSWER_STATUS)
         self.assertIn("nested", out)
         self.assertEqual(self.state(), before)
         with self.assertRaises(merge_lane.Refusal):
@@ -1142,7 +1142,7 @@ class CheckTest(MergeFixture):
 
         status, out, _ = self.check()
 
-        self.assertEqual(status, 1)
+        self.assertEqual(status, merge_lane.NO_ANSWER_STATUS)
         self.assertIn("1 reason:", out)
         self.assertNotIn("cannot tell", out)
 

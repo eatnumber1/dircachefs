@@ -47,8 +47,9 @@ formal/MergeTrace.tla validates.
 runs every gate a merge runs, through the same code, and changes nothing: it
 prints the verdict and every reason the merge would be refused, and exits 1
 if the tree has a defect, 3 if it has no answer (docs/rules/process/
-fail-no-answer.md: a dirty main checkout, an unreadable input) and 4 if a
-queued member drifted after its batch was built. Untracked files in the main
+fail-no-answer.md: a dirty main checkout, an unreadable input, a red main
+or untracked files in the way) and 4 if a queued member drifted after its
+batch was built. Untracked files in the main
 checkout count as a merge sees them: one that the branch adds a file at is a
 reason, and repo_shape runs over a copy of the branch's tree with main's
 untracked files copied in. A file the copy cannot read is a reason too: the
@@ -143,8 +144,10 @@ class Refusal(Exception):
 
 
 class NoAnswer(Refusal):
-    """The host or an input could not answer (docs/rules/process/
-    fail-no-answer.md); the tree is neither good nor bad."""
+    """The host, main or an input could not answer (docs/rules/process/
+    fail-no-answer.md), or main's state refuses the merge (a red target it
+    can change, untracked files in its way); the tree is neither good nor
+    bad."""
 
 
 class MemberDrift(Refusal):
@@ -562,7 +565,7 @@ def check_red_main(env, main, branch, old, tip, graph, graph_files, trace):
     if blocked:
         emit(trace, dict(event, ev="refuse"))
         clears = ", ".join("`merge_lane --clear-red %s`" % t for t in blocked)
-        raise Refusal(
+        raise NoAnswer(
             "main is red, and %s can change it:\n  %s\nIt merges once the "
             "fix lands and the target is cleared (%s), or when the target "
             "is not affected." % (branch, "\n  ".join(blocked.values()),
@@ -652,7 +655,7 @@ def untracked_in_the_way(main, old, tip):
     below = {parent for path in untracked for parent in parents_of(path)}
     in_the_way = sorted(untracked & (added | above) | added & below)
     if in_the_way:
-        raise Refusal(
+        raise NoAnswer(
             "the branch adds files where the main checkout has untracked "
             "ones, which git will not overwrite: %s" % ", ".join(
                 in_the_way))
