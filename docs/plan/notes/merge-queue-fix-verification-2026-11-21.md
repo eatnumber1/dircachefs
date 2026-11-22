@@ -2,11 +2,9 @@
 
 What the queue's tests and checks establish, as the tree stands. Captures
 are in `merge-queue-design-2026-11-21/captures/`, relative to this
-directory. Each of the five has a header of command, cwd, code (the commit
-it ran on, in this branch), exit and date: `f1080-defects-red.log`,
-`f1080-main-state-red.log`, `f1080-hand-over-red.log`,
-`f1080-tip-green.log` and `f1080-history-gates.log`; "Runs" below says what
-each shows.
+directory. Each capture has a header of command, cwd, code (the commit it
+ran on, in this branch), exit and date, and "Runs" below says what each
+shows.
 
 ## Behaviour and its tests
 
@@ -28,9 +26,9 @@ each shows.
 
 | Status | Meaning | land does | Test |
 |---|---|---|---|
-| 1 | a defect of the tree | Reject the member | `tools/agents/merge_lane_test.py:PinnedGuidesTest.test_a_defect_of_the_tree_keeps_status_one` |
-| 3 | no answer: a dirty main checkout, an unreadable input, a red main, untracked files in the way, a gate source that is not main's | fails the step, blames nobody | `tools/agents/merge_lane_test.py:PinnedGuidesTest.test_a_dirty_main_checkout_is_no_answer_not_a_defect`, `tools/agents/merge_lane_test.py:MainTest.test_a_missing_or_unreadable_batch_record_is_no_answer`, `tools/agents/merge_lane_test.py:ReviewGateTest.test_review_verdict_is_a_gate_source` |
-| 4 | a queued member drifted after its batch was built | Invalidate | `tools/agents/merge_lane_test.py:BatchGateTest.test_a_renamed_member_branch_is_drift_not_a_defect`, `tools/agents/merge_lane_test.py:BatchGateTest.test_a_missing_batch_branch_in_the_repo_is_drift`, `tools/agents/land_test.py:LandTest.test_member_drift_in_a_check_invalidates_never_rejects` |
+| 1 | a defect of the tree | Reject the member | `tools/agents/merge_lane_test.py:CheckTest.test_a_defect_of_the_tree_keeps_status_one` |
+| 3 | no answer: a dirty main checkout, an unreadable input, a red main, untracked files in the way, a gate source that is not main's | fails the step, blames nobody | `tools/agents/merge_lane_test.py:CheckTest.test_a_dirty_main_checkout_is_no_answer_not_a_defect`, `tools/agents/merge_lane_test.py:MainTest.test_a_missing_or_unreadable_batch_record_is_no_answer`, `tools/agents/merge_lane_test.py:CheckTest.test_a_global_input_is_reported_while_a_target_is_red`, `tools/agents/merge_lane_test.py:CheckTest.test_a_nested_repository_the_branch_adds_a_file_in_is_reported`, `tools/agents/merge_lane_test.py:CheckTest.test_a_file_above_an_untracked_one_has_one_reason`, `tools/agents/merge_lane_test.py:RedMainCliTest.test_a_merge_reads_the_graph_the_build_gave_it`, `tools/agents/merge_lane_test.py:GateSourceTest.test_a_main_without_the_source_is_no_answer`, `tools/agents/merge_lane_test.py:GateSourceTest.test_a_running_source_that_cannot_be_read_is_no_answer`, `tools/agents/merge_lane_test.py:GateSourceTest.test_a_missing_main_ref_is_no_answer` |
+| 4 | a queued member drifted after its batch was built | Invalidate | `tools/agents/merge_lane_test.py:BatchGateTest.test_a_renamed_member_branch_is_drift_not_a_defect`, `tools/agents/merge_lane_test.py:BatchGateTest.test_a_missing_batch_branch_in_the_repo_is_drift`, `tools/agents/merge_lane_test.py:BatchGateTest.test_changed_base_or_dirty_member_refuses_before_main_moves`, `tools/agents/land_test.py:LandTest.test_member_drift_in_a_check_invalidates_never_rejects` |
 
 ## Runs
 
@@ -47,12 +45,38 @@ header.
 - `f1080-hand-over-red.log`: the same two targets over the tests-only commit
   that pins the hand-over reason. `land_test` fails; `merge_lane_test`
   passes.
-- `f1080-tip-green.log`: `//tools/...` at the commit named in its header,
-  which is the last code change; every test passes, `land_test` and
-  `merge_lane_test` among them.
+- `f1080-gate-defect-red.log`, `f1080-exit-statuses-red.log` and
+  `f1080-ejected-receipt-red.log`: for each of the three commits that change
+  production and tests together, that commit's test files placed over the
+  production files of its parent (the header names the parent as `code:` and
+  gives the tree of the overlay), then `land_test` and `merge_lane_test`
+  (and, for the first, `premerge_test` and `review_verdict_test`).
+  - The gate-defect run fails `land_test`
+    (`test_member_drift_in_a_check_invalidates_never_rejects`,
+    `test_a_check_refusal_of_a_batch_splits_and_ejects_its_culprit`, and
+    four more) and `merge_lane_test`
+    (`CheckTest.test_a_defect_of_the_tree_keeps_status_one`,
+    `CheckTest.test_a_dirty_main_checkout_is_no_answer_not_a_defect` and
+    twelve more). `LandTest.test_a_check_with_no_answer_never_ejects_a_member`
+    passes there: it pins what status 3 keeps and shows no red.
+  - The exit-statuses run fails `merge_lane_test`
+    (`BatchGateTest.test_a_missing_batch_branch_in_the_repo_is_drift`,
+    `MainTest.test_a_missing_or_unreadable_batch_record_is_no_answer` and
+    two more) and errors
+    `BatchGateTest.test_a_renamed_member_branch_is_drift_not_a_defect`.
+  - The ejected-receipt run fails `land_test`
+    (`test_an_ejected_commit_with_an_expired_receipt_is_not_reported_queued`
+    and `test_shrink_refuses_a_test_in_flight`).
+- `f1080-dirty-member-mutation-red.log`: with the dirty-member raise of the
+  batch gate turned into a plain Refusal, `merge_lane_test` fails
+  `BatchGateTest.test_changed_base_or_dirty_member_refuses_before_main_moves`.
+- `f1080-tip-green.log`: `//tools/...` at the commit named in its header, a
+  docs-only commit after the last code change; every test passes,
+  `land_test` and `merge_lane_test` among them.
 - `f1080-history-gates.log`: `test_first_tool` and `weakens_tool` over the
-  branch. The red-first evidence of the status 3 and 4 tests that no capture
-  shows red is that run's ACCEPTED.
+  branch. `test_first_tool` judges the range from the first tests-only commit
+  as one unit, so it is no red evidence for tests that later fix commits add;
+  the captures above are.
 
 ## Coder checklist
 
