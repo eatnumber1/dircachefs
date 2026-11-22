@@ -847,6 +847,45 @@ class WaitingSetTest(unittest.TestCase):
             "waiting: next (launch): a screen is reserved on one, which no "
             "chain draws: one screen at a time per pool: refused\n", out)
 
+    def test_a_started_job_outlives_the_starter_that_reserved_it(self):
+        """A started reservation is kept after its starter exits (F1202).
+
+        formal/admission_waiting_set.tla:Fail applies to reserved or
+        admitted work, never to running work: head's foreman runs with
+        --reservation-id head, so the next decide keeps head's slot after
+        the starter that reserved it (its holder) is gone, and next waits.
+        """
+        self.started_head(
+            SESSION_POOL + 'providers = ["test"]\nconcurrency = 1\n',
+            "test/m")
+        self.holder_stat(os.getppid(), start="101")
+        self.assertEqual(self.command(
+            "decide", "--running-from-proc", str(self.proc))[:2], (0, ""))
+        self.assertIn("head", self.saved().body["reservations"])
+        self.assertIn("next", self.saved().waiting())
+
+    def test_an_entry_a_join_admits_outlives_the_joiner(self):
+        """Work a join's walk reserves is not the joiner's to lose (F1202).
+
+        formal/admission_waiting_set.tla:EventuallyServed: other waits and
+        fits, and the join of key reserves both. key is the joiner's own;
+        other is no process's yet, so when the joiner's caller exits the
+        next decide keeps it, claims it for its own caller and prints it.
+        """
+        self.free_pool(concurrency=2)
+        self.join("other")
+        self.publish()
+        self.assertEqual(self.join_cli("key"), (
+            0, "admitted: test/m\nreservation: key\n", ""))
+        self.holder_stat(os.getppid(), start="101")
+        self.assertEqual(self.command(
+            "decide", "--running-from-proc", str(self.proc))[:2],
+                         (0, "reserved: other\n"))
+        reservations = self.saved().body["reservations"]
+        self.assertNotIn("key", reservations)
+        self.assertEqual(reservations["other"]["holder"],
+                         {"pid": os.getppid(), "start_time": "101"})
+
     def test_join_set_reuses_the_id_of_a_dead_holder(self):
         """A rejoin under the id of a dead holder's reservation is admitted.
 
