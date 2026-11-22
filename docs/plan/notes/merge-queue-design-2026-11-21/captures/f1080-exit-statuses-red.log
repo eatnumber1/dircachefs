@@ -1,13 +1,13 @@
-command: bash -c echo overlay: tests of 40033d2b1 over the production files of its parent; echo files: tools/agents/merge_lane_test.py; echo tree: 370f172eebc9821f77d2de00b3d816c4976fb7ee; python3 -I tools/agents/bazel_gate.py bazel test --config=fast --nocache_test_results --test_output=errors //tools/agents:land_test //tools/agents:merge_lane_test
+command: bash -c echo overlay: tests of baa5700fd over the production files of its parent; echo files: tools/agents/merge_lane_test.py ; echo tree: 370f172eebc9821f77d2de00b3d816c4976fb7ee; python3 -I tools/agents/bazel_gate.py bazel test --config=fast --nocache_test_results --test_output=errors //tools/agents:land_test //tools/agents:merge_lane_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-199
-code: 78a24c249
+code: 7b468c58c
 exit: 3
-date: 2026-11-22T06:42:33Z
+date: 2026-11-22T09:34:57Z
 ---
-overlay: tests of 40033d2b1 over the production files of its parent
+overlay: tests of baa5700fd over the production files of its parent
 files: tools/agents/merge_lane_test.py
 tree: 370f172eebc9821f77d2de00b3d816c4976fb7ee
-INFO: Invocation ID: 4e1e48be-e44c-4b07-bd16-41621b55b32a
+INFO: Invocation ID: 1efd5c1a-ad3c-4499-a5fb-f7350254e56f
 Computing main repo mapping: 
 Loading: 
 Loading: 0 packages loaded
@@ -15,13 +15,14 @@ Analyzing: 2 targets (0 packages loaded, 0 targets configured)
 Analyzing: 2 targets (0 packages loaded, 0 targets configured)
 
 INFO: Analyzed 2 targets (0 packages loaded, 0 targets configured).
-[3 / 5] Testing //tools/agents:land_test; 1s linux-sandbox ... (2 actions running)
-[3 / 5] Testing //tools/agents:land_test; 11s linux-sandbox ... (2 actions running)
-[3 / 5] Testing //tools/agents:land_test; 36s linux-sandbox ... (2 actions running)
+[3 / 5] Testing //tools/agents:merge_lane_test; 1s linux-sandbox ... (2 actions running)
+[3 / 5] Testing //tools/agents:merge_lane_test; 11s linux-sandbox ... (2 actions running)
+[3 / 5] Testing //tools/agents:merge_lane_test; 41s linux-sandbox ... (2 actions running)
+[3 / 5] Testing //tools/agents:merge_lane_test; 43s disk-cache, linux-sandbox ... (2 actions running)
 FAIL: //tools/agents:merge_lane_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/merge_lane_test/test.log)
 INFO: From Testing //tools/agents:merge_lane_test:
 ==================== Test output for //tools/agents:merge_lane_test:
-FE.....................F...F................FFF.................................../home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1960/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py:1849: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1960/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/../../.github/ci/filter_lcov.sh' mode='r' encoding='utf-8'>
+FE.....................F...F................FFF.................................../home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2413/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py:1849: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2413/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/../../.github/ci/filter_lcov.sh' mode='r' encoding='utf-8'>
   "filter_lcov.sh"), encoding="utf-8").read())
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 .................................................................................................
@@ -29,27 +30,27 @@ ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ERROR: test_a_renamed_member_branch_is_drift_not_a_defect (__main__.BatchGateTest.test_a_renamed_member_branch_is_drift_not_a_defect)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1960/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2048, in test_a_renamed_member_branch_is_drift_not_a_defect
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2413/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2048, in test_a_renamed_member_branch_is_drift_not_a_defect
     self.merge()
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1960/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 1980, in merge
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2413/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 1980, in merge
     return merge_lane.merge_lane(self.env, "3", "batch", graph=graph,
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1960/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane.py", line 889, in merge_lane
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2413/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane.py", line 889, in merge_lane
     old, tip, landing = gates(env, lane, branch, Gates(), graph,
                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1960/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane.py", line 812, in gates
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2413/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane.py", line 812, in gates
     landing = gate.run(check_batch_members, env, lane_dir, batch, old,
               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1960/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane.py", line 578, in run
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2413/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane.py", line 578, in run
     return gate(*args, **kwargs)
            ^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1960/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane.py", line 689, in check_batch_members
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2413/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane.py", line 689, in check_batch_members
     return check_batch_chain(stack, env, repo, batch, old, tip, graph,
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1960/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane.py", line 721, in check_batch_chain
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2413/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane.py", line 721, in check_batch_chain
     actual = lane_tip(env.main_repo, source, member["branch"], False)
              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1960/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane.py", line 617, in lane_tip
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2413/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane.py", line 617, in lane_tip
     raise Refusal("%s has no branch %s" % (os.path.basename(lane_dir),
 merge_lane.Refusal: lane-4 has no branch step-2
 
@@ -57,7 +58,7 @@ merge_lane.Refusal: lane-4 has no branch step-2
 FAIL: test_a_missing_batch_branch_in_the_repo_is_drift (__main__.BatchGateTest.test_a_missing_batch_branch_in_the_repo_is_drift)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1960/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2059, in test_a_missing_batch_branch_in_the_repo_is_drift
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2413/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2059, in test_a_missing_batch_branch_in_the_repo_is_drift
     self.assertEqual(reasons.status(), merge_lane.DRIFT_STATUS)
 AssertionError: 1 != 4
 
@@ -65,7 +66,7 @@ AssertionError: 1 != 4
 FAIL: test_a_trace_without_a_graph_is_refused_as_a_merge_refuses_it (__main__.CheckTest.test_a_trace_without_a_graph_is_refused_as_a_merge_refuses_it)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1960/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 1075, in test_a_trace_without_a_graph_is_refused_as_a_merge_refuses_it
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2413/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 1075, in test_a_trace_without_a_graph_is_refused_as_a_merge_refuses_it
     self.assertEqual(status, merge_lane.NO_ANSWER_STATUS)
 AssertionError: 1 != 3
 
@@ -73,49 +74,49 @@ AssertionError: 1 != 3
 FAIL: test_an_untracked_file_that_cannot_be_copied_is_a_reason (__main__.CheckTest.test_an_untracked_file_that_cannot_be_copied_is_a_reason)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1960/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 1228, in test_an_untracked_file_that_cannot_be_copied_is_a_reason
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2413/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 1228, in test_an_untracked_file_that_cannot_be_copied_is_a_reason
     self.assertEqual(status, merge_lane.NO_ANSWER_STATUS)
 AssertionError: 1 != 3
 
 ======================================================================
-FAIL: test_a_missing_or_unreadable_batch_record_is_no_answer (__main__.MainTest.test_a_missing_or_unreadable_batch_record_is_no_answer) (argv=['--batch-record', '/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp6wcyg8qw/none.json', '--batch-repo', '/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp6wcyg8qw/Sources/dircachefs'])
+FAIL: test_a_missing_or_unreadable_batch_record_is_no_answer (__main__.MainTest.test_a_missing_or_unreadable_batch_record_is_no_answer) (argv=['--batch-record', '/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp58dhvo_d/none.json', '--batch-repo', '/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp58dhvo_d/Sources/dircachefs'])
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1960/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 906, in test_a_missing_or_unreadable_batch_record_is_no_answer
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2413/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 906, in test_a_missing_or_unreadable_batch_record_is_no_answer
     self.assertEqual(status, merge_lane.NO_ANSWER_STATUS)
 AssertionError: 1 != 3
 
 ======================================================================
-FAIL: test_a_missing_or_unreadable_batch_record_is_no_answer (__main__.MainTest.test_a_missing_or_unreadable_batch_record_is_no_answer) (argv=['--batch-record', '/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp6wcyg8qw/bad.json', '--batch-repo', '/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp6wcyg8qw/Sources/dircachefs'])
+FAIL: test_a_missing_or_unreadable_batch_record_is_no_answer (__main__.MainTest.test_a_missing_or_unreadable_batch_record_is_no_answer) (argv=['--batch-record', '/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp58dhvo_d/bad.json', '--batch-repo', '/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp58dhvo_d/Sources/dircachefs'])
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1960/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 906, in test_a_missing_or_unreadable_batch_record_is_no_answer
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2413/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 906, in test_a_missing_or_unreadable_batch_record_is_no_answer
     self.assertEqual(status, merge_lane.NO_ANSWER_STATUS)
 AssertionError: 1 != 3
 
 ======================================================================
-FAIL: test_a_missing_or_unreadable_batch_record_is_no_answer (__main__.MainTest.test_a_missing_or_unreadable_batch_record_is_no_answer) (argv=['--batch-record', '/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp6wcyg8qw/bad.json'])
+FAIL: test_a_missing_or_unreadable_batch_record_is_no_answer (__main__.MainTest.test_a_missing_or_unreadable_batch_record_is_no_answer) (argv=['--batch-record', '/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp58dhvo_d/bad.json'])
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1960/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 906, in test_a_missing_or_unreadable_batch_record_is_no_answer
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2413/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 906, in test_a_missing_or_unreadable_batch_record_is_no_answer
     self.assertEqual(status, merge_lane.NO_ANSWER_STATUS)
 AssertionError: 1 != 3
 
 ----------------------------------------------------------------------
-Ran 177 tests in 35.542s
+Ran 177 tests in 43.123s
 
 FAILED (failures=6, errors=1)
 ================================================================================
-[4 / 5] 1 / 2 tests, 1 failed; Testing //tools/agents:land_test; 37s linux-sandbox
-[4 / 5] 1 / 2 tests, 1 failed; Testing //tools/agents:land_test; 47s linux-sandbox
-[4 / 5] 1 / 2 tests, 1 failed; Testing //tools/agents:land_test; 77s linux-sandbox
-[4 / 5] 1 / 2 tests, 1 failed; Testing //tools/agents:land_test; 109s disk-cache, linux-sandbox
+[4 / 5] 1 / 2 tests, 1 failed; Testing //tools/agents:land_test; 44s linux-sandbox
+[4 / 5] 1 / 2 tests, 1 failed; Testing //tools/agents:land_test; 54s linux-sandbox
+[4 / 5] 1 / 2 tests, 1 failed; Testing //tools/agents:land_test; 84s linux-sandbox
+[4 / 5] 1 / 2 tests, 1 failed; Testing //tools/agents:land_test; 126s disk-cache, linux-sandbox
 INFO: Found 2 test targets...
-INFO: Elapsed time: 110.337s, Critical Path: 110.01s
+INFO: Elapsed time: 126.441s, Critical Path: 126.10s
 INFO: 5 processes: 3 internal, 4 linux-sandbox.
 INFO: Build completed, 1 test FAILED, 5 total actions
-//tools/agents:land_test                                                 PASSED in 109.9s
-//tools/agents:merge_lane_test                                           FAILED in 36.1s
+//tools/agents:land_test                                                 PASSED in 126.0s
+//tools/agents:merge_lane_test                                           FAILED in 43.6s
   /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/merge_lane_test/test.log
 
 Executed 2 out of 2 tests: 1 test passes and 1 fails locally.

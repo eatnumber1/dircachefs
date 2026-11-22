@@ -1,33 +1,27 @@
-command: bash -c echo overlay: tests of 58b3f77d2 over the production files of its parent; echo files: tools/agents/land_test.py tools/agents/merge_lane_test.py tools/agents/premerge_test.py tools/agents/review_verdict_test.py ; echo tree: 92d6d0fc3e1cf4011b6f5d04c9f18cc1939fadee; python3 -I tools/agents/bazel_gate.py bazel test --config=fast --nocache_test_results --test_output=errors //tools/agents:land_test //tools/agents:merge_lane_test //tools/agents:premerge_test //tools/agents:review_verdict_test
+command: bash -c echo overlay: tests of 490757402 over the production files of its parent; echo files: tools/agents/land_test.py tools/agents/merge_lane_test.py tools/agents/premerge_test.py tools/agents/review_verdict_test.py ; echo tree: 92d6d0fc3e1cf4011b6f5d04c9f18cc1939fadee; python3 -I tools/agents/bazel_gate.py bazel test --config=fast --nocache_test_results --test_output=errors //tools/agents:land_test //tools/agents:merge_lane_test //tools/agents:premerge_test //tools/agents:review_verdict_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-199
-code: 696e5a40d
+code: 2d8a5273e
 exit: 3
-date: 2026-11-22T09:18:43Z
+date: 2026-11-22T09:33:09Z
 ---
-overlay: tests of 58b3f77d2 over the production files of its parent
+overlay: tests of 490757402 over the production files of its parent
 files: tools/agents/land_test.py tools/agents/merge_lane_test.py tools/agents/premerge_test.py tools/agents/review_verdict_test.py
 tree: 92d6d0fc3e1cf4011b6f5d04c9f18cc1939fadee
-INFO: Invocation ID: 15dae7d2-0d11-4bb9-b330-cec1560c3cab
+INFO: Invocation ID: aa549c95-bd30-4f9a-b5c7-5d2ad5b3db87
 Computing main repo mapping: 
 Loading: 
 Loading: 0 packages loaded
 Analyzing: 4 targets (1 packages loaded, 0 targets configured)
-Analyzing: 4 targets (1 packages loaded, 1 target configured)
+Analyzing: 4 targets (1 packages loaded, 0 targets configured)
 
 INFO: Analyzed 4 targets (1 packages loaded, 215 targets configured).
-[28 / 31] Testing //tools/agents:review_verdict_test; 1s linux-sandbox ... (2 actions running)
-[28 / 31] Testing //tools/agents:review_verdict_test; 11s linux-sandbox ... (2 actions running)
-[28 / 31] Testing //tools/agents:review_verdict_test; 41s linux-sandbox ... (2 actions running)
-[28 / 31] Testing //tools/agents:review_verdict_test; 44s disk-cache, linux-sandbox ... (2 actions running)
-[301 / 304] 1 / 4 tests; Testing //tools/agents:land_test; 45s linux-sandbox ... (2 actions, 1 running)
-[301 / 304] 1 / 4 tests; Testing //tools/agents:land_test; 47s linux-sandbox ... (2 actions running)
-[301 / 304] 1 / 4 tests; Testing //tools/agents:land_test; 57s linux-sandbox ... (2 actions running)
-[301 / 304] 1 / 4 tests; Testing //tools/agents:land_test; 87s linux-sandbox ... (2 actions running)
-[301 / 304] 1 / 4 tests; Testing //tools/agents:land_test; 102s linux-sandbox ... (2 actions running)
+[28 / 31] Testing //tools/agents:merge_lane_test; 1s linux-sandbox ... (2 actions running)
+[28 / 31] Testing //tools/agents:merge_lane_test; 11s linux-sandbox ... (2 actions running)
+[28 / 31] Testing //tools/agents:merge_lane_test; 34s disk-cache, linux-sandbox ... (2 actions running)
 FAIL: //tools/agents:merge_lane_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/merge_lane_test/test.log)
 INFO: From Testing //tools/agents:merge_lane_test:
 ==================== Test output for //tools/agents:merge_lane_test:
-.............E..E...........E..EEEEEEE....................E.E.E............../home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2370/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py:1835: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2370/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/../../.github/ci/filter_lcov.sh' mode='r' encoding='utf-8'>
+.............E..E...........E..EEEEEEE....................E.E.E............../home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2405/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py:1835: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2405/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/../../.github/ci/filter_lcov.sh' mode='r' encoding='utf-8'>
   "filter_lcov.sh"), encoding="utf-8").read())
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ..............................................E..................................................
@@ -35,7 +29,7 @@ ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ERROR: test_a_dirty_main_checkout_is_reported (__main__.CheckTest.test_a_dirty_main_checkout_is_reported)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2370/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 1004, in test_a_dirty_main_checkout_is_reported
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2405/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 1004, in test_a_dirty_main_checkout_is_reported
     self.assertEqual(status, merge_lane.NO_ANSWER_STATUS)
                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 AttributeError: module 'merge_lane' has no attribute 'NO_ANSWER_STATUS'
@@ -44,7 +38,7 @@ AttributeError: module 'merge_lane' has no attribute 'NO_ANSWER_STATUS'
 ERROR: test_a_lane_that_is_no_git_repository_is_a_reason (__main__.CheckTest.test_a_lane_that_is_no_git_repository_is_a_reason)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2370/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 1230, in test_a_lane_that_is_no_git_repository_is_a_reason
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2405/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 1230, in test_a_lane_that_is_no_git_repository_is_a_reason
     self.assertEqual(status, merge_lane.NO_ANSWER_STATUS)
                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 AttributeError: module 'merge_lane' has no attribute 'NO_ANSWER_STATUS'
@@ -53,7 +47,7 @@ AttributeError: module 'merge_lane' has no attribute 'NO_ANSWER_STATUS'
 ERROR: test_every_reason_is_listed_not_only_the_first (__main__.CheckTest.test_every_reason_is_listed_not_only_the_first)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2370/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 1079, in test_every_reason_is_listed_not_only_the_first
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2405/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 1079, in test_every_reason_is_listed_not_only_the_first
     self.assertEqual(status, merge_lane.NO_ANSWER_STATUS)
                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 AttributeError: module 'merge_lane' has no attribute 'NO_ANSWER_STATUS'
@@ -62,9 +56,9 @@ AttributeError: module 'merge_lane' has no attribute 'NO_ANSWER_STATUS'
 ERROR: test_a_check_with_a_merge_lane_that_is_not_mains_is_refused (__main__.GateSourceTest.test_a_check_with_a_merge_lane_that_is_not_mains_is_refused)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2370/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2208, in test_a_check_with_a_merge_lane_that_is_not_mains_is_refused
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2405/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2208, in test_a_check_with_a_merge_lane_that_is_not_mains_is_refused
     self.assertRefusedNamingTheRule(status, out, err, "merge_lane.py")
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2370/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2187, in assertRefusedNamingTheRule
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2405/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2187, in assertRefusedNamingTheRule
     (merge_lane.NO_ANSWER_STATUS, ""))
      ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 AttributeError: module 'merge_lane' has no attribute 'NO_ANSWER_STATUS'
@@ -73,9 +67,9 @@ AttributeError: module 'merge_lane' has no attribute 'NO_ANSWER_STATUS'
 ERROR: test_a_main_without_the_source_is_no_answer (__main__.GateSourceTest.test_a_main_without_the_source_is_no_answer)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2370/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2262, in test_a_main_without_the_source_is_no_answer
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2405/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2262, in test_a_main_without_the_source_is_no_answer
     self.assertRefusedNamingTheRule(status, out, err, "premerge.py")
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2370/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2187, in assertRefusedNamingTheRule
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2405/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2187, in assertRefusedNamingTheRule
     (merge_lane.NO_ANSWER_STATUS, ""))
      ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 AttributeError: module 'merge_lane' has no attribute 'NO_ANSWER_STATUS'
@@ -84,9 +78,9 @@ AttributeError: module 'merge_lane' has no attribute 'NO_ANSWER_STATUS'
 ERROR: test_a_merge_with_a_merge_lane_that_is_not_mains_is_refused (__main__.GateSourceTest.test_a_merge_with_a_merge_lane_that_is_not_mains_is_refused)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2370/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2200, in test_a_merge_with_a_merge_lane_that_is_not_mains_is_refused
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2405/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2200, in test_a_merge_with_a_merge_lane_that_is_not_mains_is_refused
     self.assertRefusedNamingTheRule(status, out, err, "merge_lane.py")
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2370/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2187, in assertRefusedNamingTheRule
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2405/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2187, in assertRefusedNamingTheRule
     (merge_lane.NO_ANSWER_STATUS, ""))
      ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 AttributeError: module 'merge_lane' has no attribute 'NO_ANSWER_STATUS'
@@ -95,9 +89,9 @@ AttributeError: module 'merge_lane' has no attribute 'NO_ANSWER_STATUS'
 ERROR: test_a_missing_main_ref_is_no_answer (__main__.GateSourceTest.test_a_missing_main_ref_is_no_answer)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2370/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2285, in test_a_missing_main_ref_is_no_answer
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2405/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2285, in test_a_missing_main_ref_is_no_answer
     self.assertRefusedNamingTheRule(status, out, err)
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2370/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2187, in assertRefusedNamingTheRule
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2405/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2187, in assertRefusedNamingTheRule
     (merge_lane.NO_ANSWER_STATUS, ""))
      ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 AttributeError: module 'merge_lane' has no attribute 'NO_ANSWER_STATUS'
@@ -106,9 +100,9 @@ AttributeError: module 'merge_lane' has no attribute 'NO_ANSWER_STATUS'
 ERROR: test_a_premerge_that_is_not_mains_is_refused (__main__.GateSourceTest.test_a_premerge_that_is_not_mains_is_refused)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2370/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2216, in test_a_premerge_that_is_not_mains_is_refused
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2405/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2216, in test_a_premerge_that_is_not_mains_is_refused
     self.assertRefusedNamingTheRule(status, out, err, "premerge.py")
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2370/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2187, in assertRefusedNamingTheRule
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2405/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2187, in assertRefusedNamingTheRule
     (merge_lane.NO_ANSWER_STATUS, ""))
      ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 AttributeError: module 'merge_lane' has no attribute 'NO_ANSWER_STATUS'
@@ -117,9 +111,9 @@ AttributeError: module 'merge_lane' has no attribute 'NO_ANSWER_STATUS'
 ERROR: test_a_review_verdict_that_is_not_mains_is_refused (__main__.GateSourceTest.test_a_review_verdict_that_is_not_mains_is_refused)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2370/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2225, in test_a_review_verdict_that_is_not_mains_is_refused
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2405/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2225, in test_a_review_verdict_that_is_not_mains_is_refused
     self.assertRefusedNamingTheRule(status, out, err, "review_verdict.py")
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2370/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2187, in assertRefusedNamingTheRule
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2405/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2187, in assertRefusedNamingTheRule
     (merge_lane.NO_ANSWER_STATUS, ""))
      ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 AttributeError: module 'merge_lane' has no attribute 'NO_ANSWER_STATUS'
@@ -128,9 +122,9 @@ AttributeError: module 'merge_lane' has no attribute 'NO_ANSWER_STATUS'
 ERROR: test_a_running_source_that_cannot_be_read_is_no_answer (__main__.GateSourceTest.test_a_running_source_that_cannot_be_read_is_no_answer)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2370/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2275, in test_a_running_source_that_cannot_be_read_is_no_answer
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2405/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2275, in test_a_running_source_that_cannot_be_read_is_no_answer
     self.assertRefusedNamingTheRule(status, out, err, "merge_lane.py")
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2370/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2187, in assertRefusedNamingTheRule
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2405/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 2187, in assertRefusedNamingTheRule
     (merge_lane.NO_ANSWER_STATUS, ""))
      ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 AttributeError: module 'merge_lane' has no attribute 'NO_ANSWER_STATUS'
@@ -139,7 +133,7 @@ AttributeError: module 'merge_lane' has no attribute 'NO_ANSWER_STATUS'
 ERROR: test_a_defect_of_the_tree_keeps_status_one (__main__.PinnedGuidesTest.test_a_defect_of_the_tree_keeps_status_one)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2370/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 289, in test_a_defect_of_the_tree_keeps_status_one
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2405/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 289, in test_a_defect_of_the_tree_keeps_status_one
     reasons = merge_lane.Reasons()
               ^^^^^^^^^^^^^^^^^^
 AttributeError: module 'merge_lane' has no attribute 'Reasons'
@@ -148,7 +142,7 @@ AttributeError: module 'merge_lane' has no attribute 'Reasons'
 ERROR: test_a_dirty_main_checkout_is_no_answer_not_a_defect (__main__.PinnedGuidesTest.test_a_dirty_main_checkout_is_no_answer_not_a_defect)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2370/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 285, in test_a_dirty_main_checkout_is_no_answer_not_a_defect
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2405/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 285, in test_a_dirty_main_checkout_is_no_answer_not_a_defect
     self.assertEqual(merge_lane.NO_ANSWER_STATUS, reasons.status())
                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 AttributeError: module 'merge_lane' has no attribute 'NO_ANSWER_STATUS'
@@ -157,7 +151,7 @@ AttributeError: module 'merge_lane' has no attribute 'NO_ANSWER_STATUS'
 ERROR: test_a_missing_path_is_a_reason_of_a_check (__main__.PinnedGuidesTest.test_a_missing_path_is_a_reason_of_a_check)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2370/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 277, in test_a_missing_path_is_a_reason_of_a_check
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2405/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 277, in test_a_missing_path_is_a_reason_of_a_check
     self.assertEqual(merge_lane.NO_ANSWER_STATUS, reasons.status())
                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 AttributeError: module 'merge_lane' has no attribute 'NO_ANSWER_STATUS'
@@ -166,22 +160,26 @@ AttributeError: module 'merge_lane' has no attribute 'NO_ANSWER_STATUS'
 ERROR: test_an_unreadable_graph_refuses_while_a_target_is_red (__main__.RedMainCliTest.test_an_unreadable_graph_refuses_while_a_target_is_red)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2370/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 722, in test_an_unreadable_graph_refuses_while_a_target_is_red
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2405/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/merge_lane_test.runfiles/_main/tools/agents/merge_lane_test.py", line 722, in test_an_unreadable_graph_refuses_while_a_target_is_red
     self.assertEqual(status, merge_lane.NO_ANSWER_STATUS)
                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 AttributeError: module 'merge_lane' has no attribute 'NO_ANSWER_STATUS'
 
 ----------------------------------------------------------------------
-Ran 174 tests in 56.150s
+Ran 174 tests in 33.513s
 
 FAILED (errors=14)
 ================================================================================
-[303 / 305] 2 / 4 tests, 1 failed; Testing //tools/agents:land_test; 104s linux-sandbox ... (2 actions running)
-[303 / 305] 2 / 4 tests, 1 failed; Testing //tools/agents:land_test; 113s linux-sandbox ... (2 actions running)
-[303 / 305] 2 / 4 tests, 1 failed; Testing //tools/agents:land_test; 138s linux-sandbox ... (2 actions running)
-[304 / 305] 3 / 4 tests, 1 failed; Testing //tools/agents:land_test; 139s linux-sandbox
-[304 / 305] 3 / 4 tests, 1 failed; Testing //tools/agents:land_test; 149s linux-sandbox
-[304 / 305] 3 / 4 tests, 1 failed; Testing //tools/agents:land_test; 151s disk-cache, linux-sandbox
+[301 / 304] 1 / 4 tests, 1 failed; Testing //tools/agents:land_test; 35s linux-sandbox ... (2 actions, 1 running)
+[301 / 304] 1 / 4 tests, 1 failed; Testing //tools/agents:land_test; 36s linux-sandbox ... (2 actions running)
+[301 / 304] 1 / 4 tests, 1 failed; Testing //tools/agents:land_test; 45s linux-sandbox ... (2 actions running)
+[301 / 304] 1 / 4 tests, 1 failed; Testing //tools/agents:land_test; 69s linux-sandbox ... (2 actions running)
+[303 / 305] 2 / 4 tests, 1 failed; Testing //tools/agents:land_test; 70s linux-sandbox ... (2 actions running)
+[303 / 305] 2 / 4 tests, 1 failed; Testing //tools/agents:land_test; 80s linux-sandbox ... (2 actions running)
+[303 / 305] 2 / 4 tests, 1 failed; Testing //tools/agents:land_test; 94s linux-sandbox ... (2 actions running)
+[304 / 305] 3 / 4 tests, 1 failed; Testing //tools/agents:land_test; 95s linux-sandbox
+[304 / 305] 3 / 4 tests, 1 failed; Testing //tools/agents:land_test; 105s linux-sandbox
+[304 / 305] 3 / 4 tests, 1 failed; Testing //tools/agents:land_test; 107s disk-cache, linux-sandbox
 FAIL: //tools/agents:land_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log)
 INFO: From Testing //tools/agents:land_test:
 ==================== Test output for //tools/agents:land_test:
@@ -190,7 +188,7 @@ INFO: From Testing //tools/agents:land_test:
 FAIL: test_a_check_refusal_of_a_batch_splits_and_ejects_its_culprit (__main__.LandTest.test_a_check_refusal_of_a_batch_splits_and_ejects_its_culprit)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2368/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1536, in test_a_check_refusal_of_a_batch_splits_and_ejects_its_culprit
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2406/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1536, in test_a_check_refusal_of_a_batch_splits_and_ejects_its_culprit
     self.assertIn("step-2", refusal["why"])
 AssertionError: 'step-2' not found in 'exited with status 1'
 
@@ -198,15 +196,15 @@ AssertionError: 'step-2' not found in 'exited with status 1'
 FAIL: test_a_failing_check_stops_the_sequence (__main__.LandTest.test_a_failing_check_stops_the_sequence)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2368/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 2120, in test_a_failing_check_stops_the_sequence
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2406/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 2120, in test_a_failing_check_stops_the_sequence
     self.assertIn("land: step 4 (check) failed: step-1 refused by "
-AssertionError: 'land: step 4 (check) failed: step-1 refused by //tools/agents:merge_lane (exited with status 1)' not found in 'land: step 4 (check) failed: exited with status 1\n$ git worktree prune\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpknm0bog8/Sources/dircachefs/lanes/lane-3\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpknm0bog8/Sources/dircachefs/lanes/lane-3/.git\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpknm0bog8/Sources/dircachefs/lanes/lane-3.gate\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpknm0bog8/Sources/dircachefs/lanes/lane-3/.git\n$ git checkout -q --force --detach origin/main\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpknm0bog8/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel build //tools/agents:merge_lane\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpknm0bog8/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel info bazel-bin\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpknm0bog8/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel cquery --output=files @google_styleguide//:cppguide.html\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpknm0bog8/Sources/dircachefs/lanes/lane-3.gate/tools/agents/merge_lane.py --check --lane 3 --branch step-1 --test-graph /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpknm0bog8/bazel-out/bin/tools/agents/merge_lane.runfiles/_main/tools/test_graph --test-list /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpknm0bog8/bazel-out/bin/tools/agents/merge_lane.runfiles/_main/tools/test_list --pinned-file /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpknm0bog8/bazel-out/bin/tools/agents/merge_lane.runfiles/+http_archive+google_styleguide/cppguide.html --batch-record /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpknm0bog8/Sources/dircachefs/lanes/lane-3/.review/merge_queue.batch.json --batch-repo /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpknm0bog8/Sources/dircachefs/lanes/lane-3\n'
+AssertionError: 'land: step 4 (check) failed: step-1 refused by //tools/agents:merge_lane (exited with status 1)' not found in 'land: step 4 (check) failed: exited with status 1\n$ git worktree prune\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpqflw06w4/Sources/dircachefs/lanes/lane-3\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpqflw06w4/Sources/dircachefs/lanes/lane-3/.git\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpqflw06w4/Sources/dircachefs/lanes/lane-3.gate\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpqflw06w4/Sources/dircachefs/lanes/lane-3/.git\n$ git checkout -q --force --detach origin/main\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpqflw06w4/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel build //tools/agents:merge_lane\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpqflw06w4/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel info bazel-bin\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpqflw06w4/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel cquery --output=files @google_styleguide//:cppguide.html\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpqflw06w4/Sources/dircachefs/lanes/lane-3.gate/tools/agents/merge_lane.py --check --lane 3 --branch step-1 --test-graph /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpqflw06w4/bazel-out/bin/tools/agents/merge_lane.runfiles/_main/tools/test_graph --test-list /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpqflw06w4/bazel-out/bin/tools/agents/merge_lane.runfiles/_main/tools/test_list --pinned-file /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpqflw06w4/bazel-out/bin/tools/agents/merge_lane.runfiles/+http_archive+google_styleguide/cppguide.html --batch-record /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpqflw06w4/Sources/dircachefs/lanes/lane-3/.review/merge_queue.batch.json --batch-repo /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpqflw06w4/Sources/dircachefs/lanes/lane-3\n'
 
 ======================================================================
 FAIL: test_a_refused_member_behind_a_clean_prefix_lets_it_land_first (__main__.LandTest.test_a_refused_member_behind_a_clean_prefix_lets_it_land_first)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2368/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1598, in test_a_refused_member_behind_a_clean_prefix_lets_it_land_first
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2406/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1598, in test_a_refused_member_behind_a_clean_prefix_lets_it_land_first
     self.assertEqual(len(submissions), 2)
 AssertionError: 1 != 2
 
@@ -214,15 +212,15 @@ AssertionError: 1 != 2
 FAIL: test_another_check_failure_does_not_name_the_way_past (__main__.LandTest.test_another_check_failure_does_not_name_the_way_past)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2368/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 2440, in test_another_check_failure_does_not_name_the_way_past
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2406/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 2440, in test_another_check_failure_does_not_name_the_way_past
     self.assertIn("land: step 4 (check) failed: step-1 refused by "
-AssertionError: 'land: step 4 (check) failed: step-1 refused by //tools/agents:merge_lane (exited with status 1)' not found in 'land: step 4 (check) failed: exited with status 1\n$ git worktree prune\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp_iwxa8to/Sources/dircachefs/lanes/lane-3\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp_iwxa8to/Sources/dircachefs/lanes/lane-3/.git\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp_iwxa8to/Sources/dircachefs/lanes/lane-3.gate\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp_iwxa8to/Sources/dircachefs/lanes/lane-3/.git\n$ git checkout -q --force --detach origin/main\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp_iwxa8to/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel build //tools/agents:merge_lane\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp_iwxa8to/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel info bazel-bin\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp_iwxa8to/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel cquery --output=files @google_styleguide//:cppguide.html\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp_iwxa8to/Sources/dircachefs/lanes/lane-3.gate/tools/agents/merge_lane.py --check --lane 3 --branch step-1 --test-graph /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp_iwxa8to/bazel-out/bin/tools/agents/merge_lane.runfiles/_main/tools/test_graph --test-list /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp_iwxa8to/bazel-out/bin/tools/agents/merge_lane.runfiles/_main/tools/test_list --pinned-file /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp_iwxa8to/bazel-out/bin/tools/agents/merge_lane.runfiles/+http_archive+google_styleguide/cppguide.html --batch-record /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp_iwxa8to/Sources/dircachefs/lanes/lane-3/.review/merge_queue.batch.json --batch-repo /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp_iwxa8to/Sources/dircachefs/lanes/lane-3\n'
+AssertionError: 'land: step 4 (check) failed: step-1 refused by //tools/agents:merge_lane (exited with status 1)' not found in 'land: step 4 (check) failed: exited with status 1\n$ git worktree prune\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp4q5it_uv/Sources/dircachefs/lanes/lane-3\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp4q5it_uv/Sources/dircachefs/lanes/lane-3/.git\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp4q5it_uv/Sources/dircachefs/lanes/lane-3.gate\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp4q5it_uv/Sources/dircachefs/lanes/lane-3/.git\n$ git checkout -q --force --detach origin/main\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp4q5it_uv/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel build //tools/agents:merge_lane\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp4q5it_uv/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel info bazel-bin\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp4q5it_uv/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel cquery --output=files @google_styleguide//:cppguide.html\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp4q5it_uv/Sources/dircachefs/lanes/lane-3.gate/tools/agents/merge_lane.py --check --lane 3 --branch step-1 --test-graph /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp4q5it_uv/bazel-out/bin/tools/agents/merge_lane.runfiles/_main/tools/test_graph --test-list /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp4q5it_uv/bazel-out/bin/tools/agents/merge_lane.runfiles/_main/tools/test_list --pinned-file /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp4q5it_uv/bazel-out/bin/tools/agents/merge_lane.runfiles/+http_archive+google_styleguide/cppguide.html --batch-record /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp4q5it_uv/Sources/dircachefs/lanes/lane-3/.review/merge_queue.batch.json --batch-repo /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp4q5it_uv/Sources/dircachefs/lanes/lane-3\n'
 
 ======================================================================
 FAIL: test_member_drift_in_a_check_invalidates_never_rejects (__main__.LandTest.test_member_drift_in_a_check_invalidates_never_rejects)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2368/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1573, in test_member_drift_in_a_check_invalidates_never_rejects
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2406/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1573, in test_member_drift_in_a_check_invalidates_never_rejects
     self.assertEqual((code, err), (0, ""), out)
 AssertionError: Tuples differ: (1, 'land: step 4 (check) failed: exited w[2173 chars]4\n') != (0, '')
 
@@ -235,37 +233,38 @@ land: step 1 (ancestor) done in 0.0s
 land: step 2 (review) started
 land: review: Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)
 land: review: Reviewed-By: claude-opus-5-5 (dcfs-style-reviewer, MERGE)
-land: review: the tip is f737b169435b, was 38edee5bb2e1 (tree 7ffa1f3c36ca kept)
+land: review: the tip is 254350b350f0, was 3cdb2bacee8d (tree 7ffa1f3c36ca kept)
 land: step 2 (review) done in 0.0s
 land: step 3 (presubmit) started
 land: step 3 (presubmit) done in 0.1s
 land: step 4 (check) started
-land: step 4 (check) done in 0.3s
-land: held the land lock for 0.4s
+land: step 4 (check) done in 0.2s
+land: held the land lock for 0.3s
 
 
 ======================================================================
 FAIL: test_the_old_way_past_is_gone (__main__.LandTest.test_the_old_way_past_is_gone)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2368/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 2421, in test_the_old_way_past_is_gone
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/2406/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 2421, in test_the_old_way_past_is_gone
     self.assertIn("land: step 4 (check) failed: step-1 refused by "
-AssertionError: 'land: step 4 (check) failed: step-1 refused by //tools/agents:merge_lane (exited with status 1)' not found in "land: step 4 (check) failed: exited with status 1\n$ git worktree prune\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp9pegao3j/Sources/dircachefs/lanes/lane-3\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp9pegao3j/Sources/dircachefs/lanes/lane-3/.git\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp9pegao3j/Sources/dircachefs/lanes/lane-3.gate\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp9pegao3j/Sources/dircachefs/lanes/lane-3/.git\n$ git checkout -q --force --detach origin/main\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp9pegao3j/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel build //tools/agents:merge_lane\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp9pegao3j/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel info bazel-bin\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp9pegao3j/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel cquery --output=files @google_styleguide//:cppguide.html\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp9pegao3j/Sources/dircachefs/lanes/lane-3.gate/tools/agents/merge_lane.py --check --lane 3 --branch step-1 --test-graph /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp9pegao3j/bazel-out/bin/tools/agents/merge_lane.runfiles/_main/tools/test_graph --test-list /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp9pegao3j/bazel-out/bin/tools/agents/merge_lane.runfiles/_main/tools/test_list --pinned-file /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp9pegao3j/bazel-out/bin/tools/agents/merge_lane.runfiles/+http_archive+google_styleguide/cppguide.html --batch-record /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp9pegao3j/Sources/dircachefs/lanes/lane-3/.review/merge_queue.batch.json --batch-repo /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmp9pegao3j/Sources/dircachefs/lanes/lane-3\nmerge_lane.py is not main's: a gating check runs from main's code, never from the branch's (F218)\n"
+AssertionError: 'land: step 4 (check) failed: step-1 refused by //tools/agents:merge_lane (exited with status 1)' not found in "land: step 4 (check) failed: exited with status 1\n$ git worktree prune\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpn1tayn7z/Sources/dircachefs/lanes/lane-3\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpn1tayn7z/Sources/dircachefs/lanes/lane-3/.git\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpn1tayn7z/Sources/dircachefs/lanes/lane-3.gate\n/home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpn1tayn7z/Sources/dircachefs/lanes/lane-3/.git\n$ git checkout -q --force --detach origin/main\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpn1tayn7z/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel build //tools/agents:merge_lane\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpn1tayn7z/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel info bazel-bin\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpn1tayn7z/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel cquery --output=files @google_styleguide//:cppguide.html\n$ python3 -I /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpn1tayn7z/Sources/dircachefs/lanes/lane-3.gate/tools/agents/merge_lane.py --check --lane 3 --branch step-1 --test-graph /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpn1tayn7z/bazel-out/bin/tools/agents/merge_lane.runfiles/_main/tools/test_graph --test-list /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpn1tayn7z/bazel-out/bin/tools/agents/merge_lane.runfiles/_main/tools/test_list --pinned-file /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpn1tayn7z/bazel-out/bin/tools/agents/merge_lane.runfiles/+http_archive+google_styleguide/cppguide.html --batch-record /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpn1tayn7z/Sources/dircachefs/lanes/lane-3/.review/merge_queue.batch.json --batch-repo /home/russ/Sources/dircachefs/lanes/lane-9/.review/tmp/tmpn1tayn7z/Sources/dircachefs/lanes/lane-3\nmerge_lane.py is not main's: a gating check runs from main's code, never from the branch's (F218)\n"
 
 ----------------------------------------------------------------------
-Ran 165 tests in 150.853s
+Ran 165 tests in 106.708s
 
 FAILED (failures=6)
 ================================================================================
 INFO: Found 4 test targets...
-INFO: Elapsed time: 152.846s, Critical Path: 151.69s
-INFO: 9 processes: 296 action cache hit, 5 internal, 8 linux-sandbox.
-INFO: Build completed, 2 tests FAILED, 9 total actions
-//tools/agents:premerge_test                                             PASSED in 35.5s
-//tools/agents:review_verdict_test                                       PASSED in 44.4s
-//tools/agents:land_test                                                 FAILED in 151.5s
+INFO: Elapsed time: 107.890s, Critical Path: 107.31s
+INFO: 7 processes: 298 action cache hit, 3 internal, 8 linux-sandbox.
+INFO: Build completed, 2 tests FAILED, 7 total actions
+//tools/agents:premerge_test                                             PASSED in 25.0s
+//tools/agents:review_verdict_test                                       PASSED in 34.3s
+//tools/agents:land_test                                                 FAILED in 107.2s
   /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log
-//tools/agents:merge_lane_test                                           FAILED in 56.7s
+//tools/agents:merge_lane_test                                           FAILED in 34.0s
   /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/merge_lane_test/test.log
 
 Executed 4 out of 4 tests: 2 tests pass and 2 fail locally.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
