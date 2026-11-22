@@ -172,10 +172,23 @@ run's two fixture errors; `f1080-round2-fixtures.log` records their correction.
 9. **Not applicable:** no C++ or Abseil code.
 10. **No guest coverage measurement:** host-static tests cover the changed
     paths; coverage baselines are unchanged. No percentage is claimed.
-11. **Validation recorded in the final capture** for the full fast tools
-    suite; the prior guard incident remains separately recorded above.
+11. **Yes:** `f1080-round2-all-tools.log` records all 185 fast tools targets
+    passing (12 executed, the rest cached). The prior guard incident remains
+    separately recorded above; this round does not clear it by rerunning.
 12. **Yes:** subjects use F1080, provider trailers identify OpenAI, test-only
     starts and required Weakens trailers satisfy the repaired history gates.
 13. **Yes:** captures distinguish fixture errors, historical reds and final
     results; the history authorization and lack of coverage measurement are
     explicit. Delegated: none.
+
+Final follow-on captures in the design note captures directory:
+
+- `f1080-round2-final-test-first.log`: the repaired range beginning at
+  `1ffe675b913aab272f5f42a2da6d0f9de0fd0521` is accepted.
+- `f1080-round2-final-weakens.log`: the same range is accepted, with each
+  substitution and its Weakens reason listed.
+- `f1080-round2-required-tests.log`: the three touched agent targets,
+  repo_shape and commit_subjects all pass.
+- `f1080-round2-all-tools.log`: the full fast tools suite passes.
+- `f1080-round2-models.log`: both configurations, five known-bug controls
+  and three reachability witnesses pass, all cached.
