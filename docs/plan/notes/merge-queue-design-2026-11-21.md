@@ -20,8 +20,9 @@ is `formal/merge_queue.tla`, with its scope and controls described in
    numbered lane reserved for the queue (a standalone clone of origin with
    its own `.gate`, never a worktree of a draining lane), it integrates each
    captured member onto the preceding member, preserving linear history. The
-   author checkouts are not the batch workspace. A singleton already on exactly that base uses
-   its unchanged warm author checkout; its gate still checks the exact base.
+   author checkouts are not the batch workspace. A singleton already on
+   exactly that base uses its unchanged warm author checkout; its gate still
+   checks the exact base.
    Its presubmit may write `.review/premerge_failure.json` and refresh the
    adjacent `.gate`, but never rewrites the reviewed source branch.
    Attributed construction refusals return only the offending member with a
