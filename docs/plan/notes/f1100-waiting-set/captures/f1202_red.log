@@ -1,0 +1,87 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //tools/agents:admission_test --test_output=errors --ui_event_filters=+info --test_filter=WaitingSetTest
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: 407b47c60, tree 0c14205f3c52
+exit: 3
+date: 2026-11-22T13:50:24Z
+---
+INFO: Invocation ID: ad373ff7-4349-4a73-bae9-4e75b533b159
+INFO: Checking for file changes...
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:admission_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:admission_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:admission_test (0 packages loaded, 3324 targets configured).
+[1 / 1] no actions running
+[10 / 11] Testing //tools/agents:admission_test; 0s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:admission_test; 10s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:admission_test; 15s disk-cache, linux-sandbox
+FAIL: //tools/agents:admission_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log)
+INFO: From Testing //tools/agents:admission_test:
+==================== Test output for //tools/agents:admission_test:
+........................................................................................................................................................................................................................................Fusage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --join
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --no 2026-11-04T12:00:00+00:00
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --no x
+.F.......usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --parent F158
+.............................................usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+........
+======================================================================
+FAIL: test_a_started_job_outlives_the_starter_that_reserved_it (__main__.WaitingSetTest.test_a_started_job_outlives_the_starter_that_reserved_it)
+A started reservation is kept after its starter exits (F1202).
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/166/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 864, in test_a_started_job_outlives_the_starter_that_reserved_it
+    self.assertIn("head", self.saved().body["reservations"])
+AssertionError: 'head' not found in {}
+
+======================================================================
+FAIL: test_an_entry_a_join_admits_outlives_the_joiner (__main__.WaitingSetTest.test_an_entry_a_join_admits_outlives_the_joiner)
+Work a join's walk reserves is not the joiner's to lose (F1202).
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/166/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 881, in test_an_entry_a_join_admits_outlives_the_joiner
+    self.assertEqual(self.command(
+AssertionError: Tuples differ: (0, '') != (0, 'reserved: other\n')
+
+First differing element 1:
+''
+'reserved: other\n'
+
+- (0, '')
++ (0, 'reserved: other\n')
+
+----------------------------------------------------------------------
+Ran 295 tests in 13.792s
+
+FAILED (failures=2)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:admission_test up-to-date:
+  bazel-bin/tools/agents/admission_test
+INFO: Elapsed time: 19.150s, Critical Path: 15.39s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:admission_test                                            FAILED in 14.8s
+  /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
