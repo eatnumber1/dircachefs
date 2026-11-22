@@ -1,38 +1,35 @@
-command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:land_test //tools/agents:merge_lane_test //tools/agents:merge_lane_data_test //tools/agents:merge_lane_unbounded_test //tools/agents:premerge_test //tools/agents:review_verdict_test //tools:repo_shape_test //tools:commit_subjects_test
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=errors //tools/agents:land_test //tools/agents:merge_lane_test //tools/agents:merge_lane_data_test //tools/agents:premerge_test //tools/agents:review_verdict_test //tools:repo_shape_test //tools:commit_subjects_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-199
+code: 7a85e59ec
 exit: 0
-date: 2026-11-21T18:37:51-08:00
+date: 2026-11-22T04:14:07Z
 ---
-INFO: Invocation ID: 15e0a8a3-8a7f-4770-baac-064c3aaf2bb1
+INFO: Invocation ID: 296957fc-28fd-42b2-af4c-6426a81abbe1
 Computing main repo mapping: 
 Loading: 
 Loading: 0 packages loaded
-Analyzing: 8 targets (0 packages loaded, 0 targets configured)
-Analyzing: 8 targets (0 packages loaded, 0 targets configured)
+Analyzing: 7 targets (0 packages loaded, 0 targets configured)
+Analyzing: 7 targets (0 packages loaded, 0 targets configured)
 
-INFO: Analyzed 8 targets (0 packages loaded, 0 targets configured).
-[35 / 37] 2 / 8 tests; Testing //tools:repo_shape_test; 1s linux-sandbox ... (2 actions running)
-[35 / 37] 2 / 8 tests; Testing //tools:repo_shape_test; 2s linux-sandbox ... (2 actions running)
-[337 / 340] 5 / 8 tests; Testing //tools:repo_shape_test; 4s linux-sandbox ... (2 actions running)
-[337 / 340] 5 / 8 tests; Testing //tools:repo_shape_test; 14s linux-sandbox ... (2 actions running)
-[337 / 340] 5 / 8 tests; Testing //tools:repo_shape_test; 25s disk-cache, linux-sandbox ... (2 actions running)
-[338 / 340] 6 / 8 tests; Testing //tools/agents:merge_lane_test; 23s disk-cache, linux-sandbox ... (2 actions running)
-[338 / 340] 6 / 8 tests; Testing //tools/agents:merge_lane_test; 33s disk-cache, linux-sandbox ... (2 actions running)
-[338 / 340] 6 / 8 tests; Testing //tools/agents:merge_lane_test; 35s disk-cache, linux-sandbox ... (2 actions running)
-[339 / 340] 7 / 8 tests; Testing //tools/agents:premerge_test; 15s disk-cache, linux-sandbox
-[339 / 340] 7 / 8 tests; Testing //tools/agents:premerge_test; 24s disk-cache, linux-sandbox
-INFO: Found 8 test targets...
-INFO: Elapsed time: 50.385s, Critical Path: 35.96s
-INFO: 10 processes: 3 action cache hit, 1 disk cache hit, 5 internal, 9 linux-sandbox.
-INFO: Build completed successfully, 10 total actions
+INFO: Analyzed 7 targets (0 packages loaded, 0 targets configured).
+[327 / 329] 5 / 7 tests; Testing //tools:repo_shape_test; 0s linux-sandbox ... (2 actions, 1 running)
+[328 / 330] 5 / 7 tests; Testing //tools:repo_shape_test; 2s linux-sandbox ... (2 actions running)
+[328 / 330] 5 / 7 tests; Testing //tools:repo_shape_test; 11s linux-sandbox ... (2 actions running)
+[328 / 330] 5 / 7 tests; Testing //tools:repo_shape_test; 41s linux-sandbox ... (2 actions running)
+[328 / 330] 5 / 7 tests; Testing //tools:repo_shape_test; 84s disk-cache, linux-sandbox ... (2 actions running)
+[329 / 330] 6 / 7 tests; Testing //tools/agents:premerge_test; 85s disk-cache, linux-sandbox
+[329 / 330] 6 / 7 tests; Testing //tools/agents:premerge_test; 95s disk-cache, linux-sandbox
+[329 / 330] 6 / 7 tests; Testing //tools/agents:premerge_test; 98s disk-cache, linux-sandbox
+INFO: Found 7 test targets...
+INFO: Elapsed time: 101.070s, Critical Path: 98.54s
+INFO: 4 processes: 5 action cache hit, 2 internal, 4 linux-sandbox.
+INFO: Build completed successfully, 4 total actions
 //tools:commit_subjects_test                                    (cached) PASSED in 0.9s
-//tools/agents:land_test                                        (cached) PASSED in 124.9s
+//tools/agents:land_test                                        (cached) PASSED in 152.2s
+//tools/agents:merge_lane_data_test                             (cached) PASSED in 0.4s
+//tools/agents:merge_lane_test                                  (cached) PASSED in 35.8s
 //tools/agents:review_verdict_test                              (cached) PASSED in 58.7s
-//tools:repo_shape_test                                                  PASSED in 25.6s
-//tools/agents:merge_lane_data_test                                      PASSED in 0.4s
-//tools/agents:merge_lane_test                                           PASSED in 35.8s
-//tools/agents:merge_lane_unbounded_test                                 PASSED in 2.8s
-//tools/agents:premerge_test                                             PASSED in 24.1s
+//tools:repo_shape_test                                                  PASSED in 84.7s
+//tools/agents:premerge_test                                             PASSED in 97.9s
 
-Executed 5 out of 8 tests: 8 tests pass.
-There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
+Executed 2 out of 7 tests: 7 tests pass.
