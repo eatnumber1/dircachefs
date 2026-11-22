@@ -295,9 +295,11 @@ def integrate_queue_member(env, workspace, member, base, parent, log):
     except StepFailed as error:
         raise MemberRefused(member, error.why, log, error.number,
                             error.name) from error
-    problem = followups_ids_problem(1, ANCESTOR, workspace, log, env)
+    # `parent`, not the clone's origin/main: that ref can be newer than the
+    # base this batch was built on, and no member deletes what it lacks.
+    problem = followups_ids_problem(1, ANCESTOR, workspace, log, env, parent)
     if problem is None:
-        problem = findings_problem(1, ANCESTOR, workspace, log)
+        problem = findings_problem(1, ANCESTOR, workspace, log, parent)
     if problem is not None:
         raise MemberRefused(member, problem, log, 1, ANCESTOR)
     return dict(member, integrated=tip, parent=parent)
@@ -866,7 +868,8 @@ def followups_at(number, name, lane_dir, log_path, rev):
     return followups.ids_at(git, rev)
 
 
-def followups_ids_problem(number, name, lane_dir, log_path, env):
+def followups_ids_problem(number, name, lane_dir, log_path, env,
+                          main="origin/main"):
     """Why the followups rows of HEAD may not merge, or None (F524, F853): a
     row origin/main has that HEAD lacks (a stale copy deleted it), the single
     followups.tsv once origin/main has split it into one file per row, an id
@@ -876,8 +879,7 @@ def followups_ids_problem(number, name, lane_dir, log_path, env):
     host's dashboard, so repo_shape, which runs in a sandbox, cannot read it:
     land is where it is checked. The branch that moves the single file's rows
     into files keeps every row, so it passes."""
-    old, old_single = followups_at(number, name, lane_dir, log_path,
-                                   "origin/main")
+    old, old_single = followups_at(number, name, lane_dir, log_path, main)
     new, new_single = followups_at(number, name, lane_dir, log_path, "HEAD")
     lost = sorted(set(old) - set(new))
     if lost:
@@ -921,7 +923,7 @@ def followups_ids_problem(number, name, lane_dir, log_path, env):
     return None
 
 
-def findings_problem(number, name, lane_dir, log_path):
+def findings_problem(number, name, lane_dir, log_path, main="origin/main"):
     """Why the review findings of HEAD may not merge, or None (F854): a
     review file origin/main has that HEAD lacks (a stale copy dropped it), or
     the single review-findings.tsv back on a branch once origin/main has split
@@ -938,7 +940,7 @@ def findings_problem(number, name, lane_dir, log_path):
                              log_path)
         return {path for path in result.stdout.split("\0") if path}
 
-    old, new = listed("origin/main"), listed("HEAD")
+    old, new = listed(main), listed("HEAD")
     prefix = review_findings.REVIEWS_DIR + "/"
     lost = sorted(path[len(prefix):] for path in old - new
                   if path != review_findings.OLD_FILE)
@@ -1010,7 +1012,7 @@ def run_ancestor(number, name, lane_dir, log_path, branch, env):
 
 
 def git_out(number, name, lane_dir, log_path, *args):
-    """A git command of step 2 or 5 that must succeed; its stdout."""
+    """A git command of a step that must succeed; its stdout."""
     result = run_git(lane_dir, log_path, "a", *args)
     if result.returncode != 0:
         raise StepFailed(number, name, "git %s failed: %s" % (
