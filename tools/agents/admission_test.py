@@ -1513,6 +1513,30 @@ class WaitingSetTest(unittest.TestCase):
         self.assertIn("pace line", reasons["paced"])
         self.assertEqual(reasons["ordinary"], "blocked behind paced")
 
+    def test_ordinary_work_waits_behind_a_paced_hold_on_unchained_credit(
+            self):
+        """formal/admission_waiting_set.tla:WalkStep, Exempt by the entry.
+
+        As on a week pool: an API credit that no chain draws exempts no
+        job by that fact. The paced entry is paced on a chained credit
+        and holds the unchained one it also draws.
+        """
+        self.pools += [
+            {"name": CREDIT, "kind": "monthly", "target": 99,
+             "meter": "console_balance", "providers": ["api"]},
+            {"name": "unchained credit", "kind": "monthly", "target": 99,
+             "meter": "console_balance", "providers": ["api"],
+             "chained": False}]
+        rows = credit_history()
+        self.history.extend(
+            rows + [dict(row, pool="unchained credit") for row in rows])
+        self.join("paced", 20, pools=(CREDIT, "unchained credit"))
+        self.join("ordinary", 1, pools=("unchained credit",))
+        reserved, reasons = self.walk(CREDIT_NOW)
+        self.assertEqual(reserved, [])
+        self.assertIn("pace line of 77.6%", reasons["paced"])
+        self.assertEqual(reasons["ordinary"], "blocked behind paced")
+
     def test_the_credit_keeps_its_class_gate_for_a_pace_hold(self):
         """formal/admission_waiting_set.tla:DutyAdmitted, on the credit.
 
