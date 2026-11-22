@@ -89,8 +89,8 @@ TAIL_LINES = 20
 # The advice a refusal names when the branch is not on main: the regate
 # rebases it by itself, so this is for a regate that failed.
 REBASE_ADVICE = "rebase onto origin/main in the lane and run land again"
-# A move under a current batch discards its result, not its reviewed sources.
-MAIN_MOVED = "main moved during the batch: invalidate its result"
+# Main's land.py changed under this process: it hands over to main's land.
+HAND_OVER = "main's land.py changed: hand over to main's land"
 # The lock that lands take, one at a time, in the directory of the lanes.
 LAND_LOCK = ".land.lock"
 # Like merge_lane.RED_RECORD, shared state belongs to the host dashboard,
@@ -402,7 +402,7 @@ def current_base(owner, log):
     never a reason to run steps 3 to 5 on stale code
     (docs/rules/process/fleet-services-run-from-main.md)."""
     base = queue_base(owner, log)
-    moved = SourceMoved(3, PRESUBMIT, MAIN_MOVED, log)
+    moved = SourceMoved(3, PRESUBMIT, HAND_OVER, log)
     if not same_land_as_main(owner, moved):
         raise moved
     return base
@@ -423,7 +423,7 @@ def queue_failure_targets(workspace, failed):
                 or record.get("tree") != premerge.git(
                     workspace, "rev-parse", "HEAD^{tree}")
                 or not isinstance(record.get("targets"), list)
-                or not all(isinstance(t, str) and "//" in t and ":" in t
+                or not all(premerge.valid_label(t)
                            for t in record["targets"])):
             return None
         return sorted(set(record["targets"]))
@@ -1416,8 +1416,7 @@ def hand_over(lane_dir, log_path, argv, stdout, reexec):
 
 def same_land_as_main(lane_dir, moved):
     """Whether, with GATE moved to origin/main, the SELF_FILES there are the
-    bytes this process started on (F474). Called under the land lock, where the
-    hand-over cannot exec."""
+    bytes this process started on (F474)."""
     refresh_gate(moved.number, moved.name, lane_dir, moved.log, "a")
     tools = os.path.join(gate_dir(lane_dir), "tools/agents")
     return read_sources(tools) == STARTED_WITH

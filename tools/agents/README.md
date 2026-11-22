@@ -1179,8 +1179,8 @@ a refusal main's land would give first.
    `merge_lane.py --check` with `--batch-record` and `--batch-repo`. Its member
    chain gate checks each source and integrated review, patch identity and
    red-main effects, then the common premerge, commit-subject and repo-shape
-   gates check the combined tree. A refusal here is a gate defect of that
-   tree. It answers by status: 1 is a defect of the tree, and land applies
+   gates check the combined tree. A refusal here answers by status: 1 is a
+   defect of the tree, and land applies
    `Reject` (split, or eject the singleton naming
    `//tools/agents:merge_lane`); 3 is no answer, and land fails the step and
    ejects nobody; 4 is a drifted member, and land applies `Invalidate`.
@@ -1264,8 +1264,9 @@ python3 -I LANE.gate/tools/agents/merge_lane.py --lane N --branch BRANCH --test-
 exits 0 when the tree passes, 1 for a deterministic defect of the tree or
 range (land applies `Reject`), 3 when it could not answer (a main checkout
 that is dirty or off `main`, a gate source that is not main's, unreadable
-pinned guides or records, a git error: land fails the step and blames
-nobody), and 4 when a queued member's checkout moved (land applies
+pinned guides or records, a git error, a red main that the branch can
+change, untracked files of the main checkout in the branch's way: land
+fails the step and blames nobody), and 4 when a queued member's checkout moved (land applies
 `Invalidate`).
 
 Each step prints its name when it starts and its duration when it ends
