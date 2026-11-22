@@ -1192,8 +1192,9 @@ A failed presubmit with authoritative BEP failing-target evidence applies
 `Reject` (the evidence is `.review/premerge_failure.json`: Bazel statuses 1
 and 3 name the failed `TargetComplete`/`TestSummary` targets, any other
 status, such as 8 or 128+signal, names none; an uncovered diff names
-`//tools/diff_coverage:check`): halve the batch, test its head half, or return the failing singleton
-with its target and `.review/land-queue-failure.log` at the author lane.
+`//tools/diff_coverage:check`): halve the batch, test its head half, or
+return the failing singleton with its target and
+`.review/land-queue-failure.log` at the author lane.
 An attributed construction refusal returns only its named member to the
 author with a receipt and `needs-fix`; unrelated members continue. A valid
 targetless batch diagnostic still permits a split, but cannot blame a
@@ -1233,8 +1234,9 @@ main checkout, not a remembered remote ref. That refusal never lands a stale
 tree. A subsequent invocation resumes the admitted commit from queue state.
 
 Before each presubmit, check and merge, land refreshes the tested checkout's
-adjacent gate with git only (the reserved batch lane links to its owner's
-main-only gate; a singleton uses its own). A changed base triggers batch
+adjacent gate with git only (the reserved `lane-200` is a standalone clone
+with its own `lane-200.gate` worktree; a singleton uses its own lane's gate).
+A changed base triggers batch
 integration and presubmit outside the land lock, not an under-lock regate.
 The refresh uses
 (`git checkout -q --force --detach origin/main` in it, `git worktree add`
@@ -1251,9 +1253,17 @@ Bazel command of land runs in the lane, on its warm output base, and the only
 build beside the presubmit is `//tools/agents:merge_lane`, for its runfiles.
 
 ```
-python3 -I LANE.gate/tools/agents/merge_lane.py --check --lane N --branch BRANCH --test-graph G --test-list L --pinned-file P
-python3 -I LANE.gate/tools/agents/merge_lane.py --lane N --branch BRANCH --test-graph G --test-list L --pinned-file P
+python3 -I LANE.gate/tools/agents/merge_lane.py --check --lane N --branch BRANCH --test-graph G --test-list L --pinned-file P --batch-record R --batch-repo W
+python3 -I LANE.gate/tools/agents/merge_lane.py --lane N --branch BRANCH --test-graph G --test-list L --pinned-file P --batch-record R --batch-repo W
 ```
+
+`--batch-record` and `--batch-repo` are given on queued runs only. `--check`
+exits 0 when the tree passes, 1 for a deterministic defect of the tree or
+range (land applies `Reject`), 3 when it could not answer (a main checkout
+that is dirty or off `main`, a gate source that is not main's, unreadable
+pinned guides or records, a git error: land fails the step and blames
+nobody), and 4 when a queued member's checkout moved (land applies
+`Invalidate`).
 
 Each step prints its name when it starts and its duration when it ends
 (`time.monotonic`, for the human; no timeout anywhere). A failure prints
