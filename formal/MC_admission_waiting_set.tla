@@ -32,8 +32,10 @@ CellPriority == [e \in CellEntries |-> IF e = "t1" THEN 3 ELSE 1]
 CellClaim == [e \in CellEntries |-> IF e = "t1" THEN "duty" ELSE "none"]
 CellPoolsOf == [e \in CellEntries |->
     CASE e = "l2" -> {"pA", "pB"} [] e = "s1" -> {"pB"} [] OTHER -> {"pA"}]
-CellCost == [e \in CellEntries |-> IF e = "l1" THEN 2 ELSE 1]
-CellSpend == [e \in CellEntries |-> IF e = "s1" THEN 0 ELSE 1]
+CellCost == [e \in CellEntries |->
+    [p \in CellPools |-> IF e = "l1" THEN 2 ELSE 1]]
+CellSpend == [e \in CellEntries |->
+    [p \in CellPools |-> IF e = "s1" THEN 0 ELSE 1]]
 CellCap == [p \in CellPools |-> IF p = "pA" THEN 3 ELSE 2]
 CellTarget == [p \in CellPools |-> 2]
 CellConc == [p \in CellPools |-> IF p = "pA" THEN 1 ELSE 2]

@@ -44,8 +44,9 @@ ASSUME /\ IsFiniteSet(Entries) /\ IsFiniteSet(Pools)
        /\ QuotaControl \subseteq Entries /\ Recurring \subseteq Entries
        /\ Emergency \subseteq Covers /\ Tokens \in Nat
        /\ PoolsOf \in [Entries -> (SUBSET Pools) \ {{}}]
-       /\ CostOf \in [Entries -> Nat] /\ SpendOf \in [Entries -> Nat]
-       /\ \A e \in Entries : SpendOf[e] <= CostOf[e]
+       /\ CostOf \in [Entries -> [Pools -> Nat]]
+       /\ SpendOf \in [Entries -> [Pools -> Nat]]
+       /\ \A e \in Entries, p \in Pools : SpendOf[e][p] <= CostOf[e][p]
        /\ CapOf \in [Pools -> Nat] /\ TargetOf \in [Pools -> Nat]
        /\ ConcOf \in [Pools -> Nat] /\ ChainedOf \in [Pools -> BOOLEAN]
        /\ FreeOf \in [Pools -> BOOLEAN]
@@ -61,7 +62,7 @@ ASSUME /\ IsFiniteSet(Entries) /\ IsFiniteSet(Pools)
                           "queuedReRank", "deadlocked",
                           "deadlockedNoBypass", "exemptByArrival",
                           "oneExemptPerPool", "tokenNoRejudge",
-                          "meterDrop"}
+                          "meterDrop", "onePrice"}
 (* One order of work items (russ, 2026-11-20, "I agree" to work priority  *)
 (* alone, relayed in Main 871): russ's ranking, BaseRank (lower first,    *)
 (* ties by arrival; an unranked item is given the last rank). An outage   *)
@@ -174,10 +175,26 @@ WorkClaimFor(e) == IF WorkServed(e) \cap top # {} THEN "outage"
                    ELSE "none"
 ClaimMap == [x \in Entries |-> ClaimFor(x)]
 WorkClaimMap == [x \in Entries |-> WorkClaimFor(x)]
-RECURSIVE SumOver(_)
-SumOver(S) == IF S = {} THEN 0
-              ELSE LET x == CHOOSE x \in S : TRUE
-                   IN CostOf[x] + SumOver(S \ {x})
+(* An entry's cost is per pool: the code prices each pool by its own      *)
+(* bound (tools/agents/admission.py:_price_pool), and a job of two models *)
+(* is one entry that charges each pool its model's bound.                 *)
+RECURSIVE SumOver(_, _)
+SumOver(S, p) == IF S = {} THEN 0
+                 ELSE LET x == CHOOSE x \in S : TRUE
+                      IN CostOf[x][p] + SumOver(S \ {x}, p)
+(* What admission charges entry x on pool p. onePrice, a known bug,       *)
+(* charges every pool the cost of the cheapest pool the entry draws       *)
+(* (PoolsOf[x]), as a cost of one number per entry would:                 *)
+(* NoOverAdmission, which sums the true cost per pool (SumOver), catches  *)
+(* it.                                                                    *)
+Price(x, p) == IF SetVariant = "onePrice"
+               THEN CHOOSE c \in {CostOf[x][q] : q \in PoolsOf[x]} :
+                        \A q \in PoolsOf[x] : c <= CostOf[x][q]
+               ELSE CostOf[x][p]
+RECURSIVE PricedSum(_, _)
+PricedSum(S, p) == IF S = {} THEN 0
+                   ELSE LET x == CHOOSE x \in S : TRUE
+                        IN Price(x, p) + PricedSum(S \ {x}, p)
 Max(a, b) == IF a >= b THEN a ELSE b
 
 (* An entry's life: "absent" (not yet asked), "waiting" (in the set),     *)
@@ -208,7 +225,7 @@ Held(st, p) == {x \in Entries : st[x] \in {"reserved", "running", "ended"}
 (* instance never takes.                                                  *)
 P(p, e, st, t, pacing, cm) == INSTANCE admission_combined WITH
     Coordinators <- Entries, Paused <- {}, MaxTurns <- 1,
-    Cost <- CostOf[e], Spend <- 0, Ceiling <- CapOf[p] + TargetOf[p] + 1,
+    Cost <- Price(e, p), Spend <- 0, Ceiling <- CapOf[p] + TargetOf[p] + 1,
     Release <- "lag", HoldPaused <- FALSE,
     Duty <- {x \in Entries : ClaimOf[x] = "duty"},
     OutageRow <- Entries,
@@ -219,7 +236,7 @@ P(p, e, st, t, pacing, cm) == INSTANCE admission_combined WITH
     phase <- [x \in Entries |-> IF x \in Slot(st, p) THEN "running"
                                 ELSE "idle"],
     done <- [x \in Entries |-> 0], spent <- 0,
-    meter <- meter[p] + SumOver(Held(st, p)),
+    meter <- meter[p] + PricedSum(Held(st, p), p),
     held <- {}, ended <- {}, aged <- {},
     tick <- t, claim <- cm, chainHold <- 0,
     planned <- 0,
@@ -442,12 +459,12 @@ End(e) ==
     /\ pending' = TRUE
     /\ UNCHANGED <<arr, meter, todo, blk, pblk, tick, window,
                    sent, ws, top, eff, rev>>
-RECURSIVE SpendSum(_)
-SpendSum(S) == IF S = {} THEN 0
-               ELSE LET x == CHOOSE x \in S : TRUE
-                    IN SpendOf[x] + SpendSum(S \ {x})
+RECURSIVE SpendSum(_, _)
+SpendSum(S, p) == IF S = {} THEN 0
+                  ELSE LET x == CHOOSE x \in S : TRUE
+                       IN SpendOf[x][p] + SpendSum(S \ {x}, p)
 SumOverSpend(p) ==
-    SpendSum({x \in Entries : status[x] = "ended" /\ p \in PoolsOf[x]})
+    SpendSum({x \in Entries : status[x] = "ended" /\ p \in PoolsOf[x]}, p)
 (* A reading counts the ended runs' spend and releases their charges. A   *)
 (* free pool has no meter.                                                *)
 Read ==
@@ -615,7 +632,7 @@ NoOverAdmission ==
     \A p \in Pools :
         /\ Cardinality(In(p)) <= ConcOf[p]
         /\ ~ChainedOf[p] => Cardinality(In(p)) <= 1
-        /\ ~FreeOf[p] => meter[p] + SumOver(In(p) \cup Held(status, p))
+        /\ ~FreeOf[p] => meter[p] + SumOver(In(p) \cup Held(status, p), p)
                              <= Max(CapOf[p], TargetOf[p])
 (* f waits before e in the design's order, shares a pool with it, and a   *)
 (* release before the reset could serve it.                               *)

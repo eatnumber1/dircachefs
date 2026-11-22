@@ -18,9 +18,12 @@ CellClassTable == [c \in {} |-> 1]
 CellPriority == [e \in CellEntries |-> 1]
 CellClaim == [e \in CellEntries |-> "none"]
 CellPoolsOf == [e \in CellEntries |-> {"pA"}]
-CellCost == [e \in CellEntries |-> 1]
-CellCostTwo == [e \in CellEntries |-> 2]
-CellSpend == [e \in CellEntries |-> 1]
+CellCost == [e \in CellEntries |->
+    [p \in CellPools |-> 1]]
+CellCostTwo == [e \in CellEntries |->
+    [p \in CellPools |-> 2]]
+CellSpend == [e \in CellEntries |->
+    [p \in CellPools |-> 1]]
 CellCap == [p \in CellPools |-> 3]
 CellTarget == [p \in CellPools |-> 2]
 CellConc == [p \in CellPools |-> 2]
