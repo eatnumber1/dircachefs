@@ -74,6 +74,11 @@ command in its header.
 - `f1080-tip-green.log`: `//tools/...` at the commit named in its header, the
   last commit that changes code; every test passes,
   `land_test` and `merge_lane_test` among them.
+  The first retake went red on one test only, `foreman_wait_test`:
+  `WaitTest.AWaitStartedBeforeTheOwnerPidFileExistsFollowsTheOwner`
+  (an inotify wait), a file outside this branch; it then passed 20 of 20
+  with no change, and the capture is the green run after it. The flake is
+  row F1221 (a test that fails once under load is fixed, not rerun).
 - `f1080-history-gates.log`: `test_first_tool` and `weakens_tool` over the
   whole branch, from its first commit to the commit named in its header. They
   are `bazel run` commands, not test runs, so they are not uncached runs.
