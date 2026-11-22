@@ -30,17 +30,17 @@ step does not wait for it. Each finding it makes is answered like any
 other: by a fix round if the step has not landed, otherwise by a
 followups row. It is recorded as below so that its findings reach the
 F1180 data. It is on no change's path to landing, so it is paced like
-ordinary work: it is not a deciding review
+ordinary work: no exemption of a deciding review
 ([deciding review runs](/docs/rules/process/deciding-review-runs.md))
-and carries no `--deciding-review`, so every pace line on the pool it
-draws is applied to it, the week pools' while `pace_week_pools` is on
-and the API credit's, and the week pools' exemption for a second in
+applies to it, the week pools' exemption for a second in
 [pace week pools](/docs/rules/process/pace-week-pools-until-planning.md)
-does not apply to it (Main's ruling, 2026-11-22, not russ's words).
-Row F745's check, which would make the second review a gate, is held
-meanwhile. When Knuth rules, this paragraph is rewritten to Knuth's
-ruling in the change that records it. What follows is the rule as it
-stands when the gate applies.
+included, so it runs through foreman, not as a `dcfs-reviewer` subagent
+of the Agent tool, which `tools/agents/agent_guard.py` admits as deciding
+by its type, and it meets the pace lines ordinary work meets (Main's
+ruling, 2026-11-22, not russ's words). Row F745's check, which would make
+the second review a gate, is held meanwhile. When Knuth rules, this
+paragraph is rewritten to Knuth's ruling in the change that records it.
+What follows is the rule as it stands when the gate applies.
 
 A reviewer from a different model family tends to catch different
 mistakes than the family that wrote the code. On every step, add a second
