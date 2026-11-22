@@ -392,6 +392,20 @@ class RunTest(RepoCase):
                           encoding="utf-8") as source:
                     self.assertEqual(json.load(source)["targets"], [])
 
+    def test_only_a_build_or_test_failure_status_names_targets(self):
+        # N4: bazel exits 8 when interrupted and 128+signal when killed; a
+        # BEP that shows a failed target before such an exit is the run's
+        # interruption, not that target's failure (fail-no-answer.md).
+        write(self.bep, bep_text(summary("//pkg:broken", "FAILED")))
+        for status in (8, 36, 143):
+            with self.subTest(status=status):
+                self.start().finish(status, self.bep)
+                with open(self.repo / ".review/premerge_failure.json",
+                          encoding="utf-8") as source:
+                    record = json.load(source)
+                self.assertEqual(record["targets"], [])
+                self.assertEqual(record["status"], status)
+
     def test_failure_on_a_moved_commit_is_not_authoritative(self):
         write(self.bep, bep_text(summary("//pkg:broken", "FAILED")))
         run = self.start()
@@ -1033,6 +1047,32 @@ class CoverageRunTest(CoverageCase):
         self.assertEqual(part["no_record"], [])
         self.assertIn("tools/a.cc:2: line has no hit", message)
         self.assertIs(part["marker"], True)
+
+    def test_an_uncovered_verdict_names_the_check_as_the_failing_target(self):
+        # N3: bazel exits 0, the gate exits 1 on the verdict: without a
+        # failure record the queue could neither split nor eject.
+        self.commit_cc()
+        self.bazel.report = UNCOVERED
+
+        part, _ = self.cover()
+
+        self.assertEqual(part["verdict"], "uncovered")
+        with open(self.repo / ".review/premerge_failure.json",
+                  encoding="utf-8") as source:
+            record = json.load(source)
+        self.assertEqual(record["targets"], ["//tools/diff_coverage:check"])
+        self.assertEqual(record["status"], 1)
+        self.assertEqual(record["commit"], git(self.repo, "rev-parse", "HEAD"))
+        self.assertEqual(record["tree"], self.tree())
+        self.assertIs(record["marker"], True)
+
+    def test_a_covered_change_leaves_no_failure_record(self):
+        self.commit_cc()
+
+        part, _ = self.cover()
+
+        self.assertEqual(part["verdict"], "ok")
+        self.assertFalse((self.repo / ".review/premerge_failure.json").exists())
 
     def test_a_changed_cc_with_no_record_in_the_report_is_named(self):
         self.commit_cc()

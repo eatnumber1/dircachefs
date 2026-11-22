@@ -818,6 +818,41 @@ class OneBarTest(Repo):
 
         self.assertIn("one-review-bar", self.judge()[0])
 
+    def test_rebased_entries_judge_the_old_tree_on_the_given_tables(self):
+        # N6: a batch member's tables are the batch base's, never an earlier
+        # member's, which has not landed: its edit of the grants table must
+        # not seat the reviewer of a later member.
+        self.style()
+        self.deciding(model=self.CARBON)
+        git(self.repo, "branch", "parent", "main")
+        self.grant(branch="parent")
+        git(self.repo, "rebase", "-q", "parent")
+        new = git(self.repo, "rev-parse", "HEAD")
+
+        with self.assertRaisesRegex(review_verdict.RecordError,
+                                    "one-review-bar"):
+            review_verdict.rebased_entries(
+                self.repo, self.dashboard, new, self.second, "parent",
+                self.now, tables="main")
+        carried = review_verdict.rebased_entries(
+            self.repo, self.dashboard, new, self.second, "parent", self.now)
+        self.assertEqual(len(carried), 2)
+
+    def test_a_mechanical_carry_judges_its_source_on_the_given_tables(self):
+        self.style()
+        self.deciding(model=self.CARBON)
+        git(self.repo, "branch", "parent", "main")
+        self.grant(branch="parent")
+        git(self.repo, "rebase", "-q", "parent")
+        new = git(self.repo, "rev-parse", "HEAD")
+
+        problem, _ = review_verdict.judge(
+            self.repo, self.dashboard, new, "parent", tables="main")
+
+        self.assertIn("one-review-bar", problem)
+        self.assertIsNone(review_verdict.judge(
+            self.repo, self.dashboard, new, "parent")[0])
+
     def test_a_grant_to_another_model_does_not_count(self):
         self.grant()
         self.style()
@@ -1331,6 +1366,28 @@ class MechanicalCarryTest(Repo):
         row, source = review_verdict.mechanical_carry(
             self.repo, self.dashboard, "HEAD", "main")
         self.assertEqual((row, source), ("no shared file", self.reviewed))
+
+    def test_rebased_entries_carry_the_records_of_a_mechanically_carried_tree(
+            self):
+        # N6: the old tree stands by a mechanical carry and has no record
+        # of its own; its source's records are what the integrated tree
+        # needs, or step 4 must carry again on another base.
+        self.move_main("docs/b.txt", 3)
+        self.reviewed_by_both()
+        old = self.rebase()
+        self.assertIsNone(review_verdict.judge(
+            self.repo, self.dashboard, old, "main")[0])
+        self.assertEqual(review_verdict.read_entries(
+            self.dashboard, self.tree_of(old)), [])
+        self.move_main("docs/a.txt", 1)
+        new = self.rebase()
+
+        entries = review_verdict.rebased_entries(
+            self.repo, self.dashboard, new, old, "main", self.now)
+
+        self.assertEqual(sorted((e["role"], e["rebased_from"])
+                                for e in entries),
+                         [(REVIEWER, old), (STYLE, old)])
 
     def test_a_move_of_far_lines_of_the_same_file_is_a_carry(self):
         self.move_main("docs/a.txt", 1)

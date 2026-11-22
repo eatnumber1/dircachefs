@@ -117,13 +117,14 @@ if bad and os.path.exists(bad):
     def here(*args):
         return subprocess.check_output(["git", *args], text=True).strip()
     os.makedirs(".review", exist_ok=True)
+    status = int(os.environ.get("LAND_FAKE_BAD_STATUS", "3"))
     with open(".review/premerge_failure.json", "w", encoding="utf-8") as f:
         json.dump({"commit": here("rev-parse", "HEAD"),
-                   "tree": here("rev-parse", "HEAD^{tree}"), "status": 3,
+                   "tree": here("rev-parse", "HEAD^{tree}"), "status": status,
                    "targets": ([] if os.environ.get("LAND_FAKE_NO_TARGET")
                                else ["//pkg:broken"]), "marker": True}, f)
     print("//pkg:broken FAILED")
-    sys.exit(3)
+    sys.exit(status)
 sys.exit(1 if os.environ.get("LAND_FAKE_FAIL") == "presubmit" else 0)
 """
 
@@ -137,6 +138,13 @@ if os.environ.get("LAND_FAKE_GATE") and step == "check":
     print("merge_lane.py is not main's: a gating check runs from main's "
           "code, never from the branch's (F218)")
     sys.exit(1)
+refused = os.environ.get("LAND_FAKE_CHECK_REFUSE_LANE")
+if refused and step == "check" and "--batch-record" in argv:
+    with open(argv[argv.index("--batch-record") + 1], encoding="utf-8") as f:
+        lanes = [m["lane"] for m in json.load(f)["members"]]
+    if refused in lanes:
+        print("merge_lane: red main refuses lane-" + refused, file=sys.stderr)
+        sys.exit(1)
 if os.environ.get("LAND_FAKE_GRANDCHILD") and step == "check":
     # A process that outlives the land (F587: the merge child), with no
     # pipe or lock of the land's.
@@ -628,7 +636,8 @@ class LandTest(LandFixture):
 
     def land(self, fail=None, move=0, lines=0, lane="3", gate=False,
              move_path=None, grandchild=None, dry_run=False, real_merge=False,
-             bad_path=None):
+             bad_path=None, branch="step-1", bad_status=None,
+             refuse_lane=None):
         wanted = {"LAND_FAKE_CALLS": self.calls, "LAND_FAKE_OUT": self.out,
                   "LAND_FAKE_LANE": self.lane, "LAND_FAKE_FAIL": ""}
         if fail:
@@ -648,16 +657,25 @@ class LandTest(LandFixture):
             wanted["LAND_FAKE_MAIN"] = self.main
         if bad_path is not None:
             wanted["LAND_FAKE_BAD_PATH"] = bad_path
+        if bad_status is not None:
+            wanted["LAND_FAKE_BAD_STATUS"] = str(bad_status)
+        if refuse_lane is not None:
+            wanted["LAND_FAKE_CHECK_REFUSE_LANE"] = refuse_lane
         patch = mock.patch.dict(os.environ, wanted)
         patch.start()
         self.addCleanup(patch.stop)
         out, err = io.StringIO(), io.StringIO()
         self.execs = []
+        # Another lane's land is started from that lane's own gate checkout.
+        entry = (land.__file__ if lane == "3" else os.path.join(
+            land.gate_dir(os.path.join(self.env.lanes_root, "lane-" + lane)),
+            "tools/agents/land.py"))
         try:
-            code = land.main(["--lane", lane, "--branch", "step-1"]
-                             + (["--dry-run"] if dry_run else []),
-                             env=self.env, stdout=out, stderr=err,
-                             reexec=self.reexec)
+            with mock.patch.object(land, "__file__", entry):
+                code = land.main(["--lane", lane, "--branch", branch]
+                                 + (["--dry-run"] if dry_run else []),
+                                 env=self.env, stdout=out, stderr=err,
+                                 reexec=self.reexec)
         except HandedOver:
             code = 0
         return code, out.getvalue(), err.getvalue()
@@ -1327,6 +1345,210 @@ class LandTest(LandFixture):
         git(self.main, "cat-file", "-e", "HEAD:tools/agents/bazel_gate.py")
         with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as src:
             self.assertEqual(json.load(src)["waiting"], [])
+
+    def drain_stat(self):
+        stat = os.stat(self.env.path(land.QUEUE_RECORD))
+        return stat.st_ino, stat.st_mtime_ns
+
+    def test_batches_drained_from_different_lanes_share_one_standalone_clone(
+            self):
+        # F3: lane-200 is a standalone clone of main with its own .gate, not
+        # a worktree of whichever lane drained first (lane-3's .git).
+        self.enqueue_other("4", "step-2", "m4")
+        code, out, err = self.land(real_merge=True)
+        self.assertEqual((code, err), (0, ""), out)
+        workspace = os.path.join(self.env.lanes_root, land.QUEUE_TREE)
+        common = git(workspace, "rev-parse", "--path-format=absolute",
+                     "--git-common-dir")
+        self.assertEqual(os.path.realpath(common),
+                         os.path.realpath(os.path.join(workspace, ".git")))
+        self.assertNotIn(land.QUEUE_TREE, git(self.lane, "worktree", "list"))
+        self.enqueue_other("5", "step-3", "m5")
+        self.enqueue_other("6", "step-4", "m6")
+        code, out, err = self.land(lane="5", branch="step-3", real_merge=True)
+        self.assertEqual((code, err), (0, ""), out)
+        for path in ("m4", "m5", "m6"):
+            git(self.main, "cat-file", "-e", "HEAD:" + path)
+        self.assertNotIn(land.QUEUE_TREE, git(self.lane, "worktree", "list"))
+        self.assertNotIn(land.QUEUE_TREE, git(
+            os.path.join(self.env.lanes_root, "lane-5"), "worktree", "list"))
+
+    def test_a_main_that_moves_before_construction_blames_no_member(self):
+        # F1: the follow-up rows and review findings of a member are judged
+        # against the batch's `parent`, not against the origin/main that the
+        # persistent clone fetched after the base was read.
+        _, first = self.enqueue_other("4", "step-2", "m4")
+        _, second = self.enqueue_other("5", "step-3", "m5")
+        execute = land.run_git
+        moved = []
+
+        def move_main(repo, log, mode, *args, **kwargs):
+            if (repo.endswith(land.QUEUE_TREE) and not moved
+                    and args == ("fetch", "--quiet", "origin")):
+                moved.append(commit(
+                    self.main, "1.9: main takes a row",
+                    name="docs/plan/followups.tsv",
+                    text=self.HEADER + "F9\t2026-11-08\tx\ty\tz\topen\n"))
+            return execute(repo, log, mode, *args, **kwargs)
+
+        with mock.patch.object(land, "run_git", move_main):
+            code, out, err = self.land(real_merge=True)
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(len(moved), 1)
+        for member in (first, second):
+            self.assertTrue(land.queue_outcome(self.env, member)["ok"],
+                            land.queue_outcome(self.env, member))
+
+    def test_a_stale_failure_receipt_of_a_commit_not_ejected_does_not_block_it(
+            self):
+        self.assertEqual(self.land(fail="presubmit")[0], 1)
+        tip = git(self.lane, "rev-parse", "HEAD")
+        member = {"lane": "3", "branch": "step-1", "tip": tip}
+        with land.queue_transaction(self.env, land.QUEUE_BATCH_SIZE) as state:
+            state.waiting, state.current = [], None
+        land.queue_outcome(self.env, member, {
+            "ok": False, "why": "an old refusal", "target": "//pkg:old",
+            "refused": False, "number": 3, "name": land.PRESUBMIT})
+        code, out, err = self.land(real_merge=True)
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertTrue(land.queue_outcome(self.env, member)["ok"])
+
+    def test_the_queue_file_is_untouched_until_main_s_land_runs(self):
+        # N1: the resume block read and rewrote merge_queue.json with
+        # whatever land.py this process started on, before the hand-over.
+        self.assertEqual(self.land(fail="presubmit")[0], 1)
+        before = self.drain_stat()
+        seen = []
+        reexec = self.reexec
+
+        def exec_(*argv):
+            seen.append(self.drain_stat())
+            return reexec(*argv)
+
+        stale = {name: b"an older main's" for name in land.SELF_FILES}
+        with mock.patch.object(land, "STARTED_WITH", stale):
+            with mock.patch.object(self, "reexec", exec_):
+                self.land()
+        self.assertEqual(seen, [before])
+
+    def test_a_land_that_main_changed_during_review_hands_over_before_testing(
+            self):
+        # N1: SELF_FILES moved on main during step 2 (or while waiting on
+        # the runner lock); the drain checks after every queue_base.
+        review = land.run_review
+
+        def change_main(*args, **kwargs):
+            review(*args, **kwargs)
+            commit(self.main, "1.9: main changes land", name="tools/agents/"
+                   "land.py", text="# a newer land\n")
+
+        with mock.patch.object(land, "run_review", change_main):
+            code, out, err = self.land()
+        self.assertEqual(len(self.execs), 1, (out, err))
+        self.assertEqual(self.ran(), [])
+        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as src:
+            record = json.load(src)
+        self.assertIsNone(record["current"])
+        self.assertEqual(len(record["waiting"]), 1)
+
+    def test_a_renamed_branch_at_the_same_tip_is_readmitted(self):
+        # N2: the old admission names the old branch; the same tip under a
+        # new name raised "queued member changed: invalidate first".
+        self.assertEqual(self.land(fail="presubmit")[0], 1)
+        git(self.lane, "branch", "-m", "step-1", "renamed")
+        code, out, err = self.land(branch="renamed", real_merge=True)
+        self.assertEqual((code, err), (0, ""), out)
+        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as src:
+            self.assertEqual(json.load(src)["waiting"], [])
+
+    def test_a_stale_entry_of_another_moved_lane_does_not_block_admission(
+            self):
+        # N2: lane 4 moved on after admission; its stale entry holds the
+        # branch name the lane 3 branch now takes ("duplicate queued branch
+        # or tip").
+        other, stale = self.enqueue_other("4", "step-2", "m4")
+        commit(other, "1.6: lane 4 moved on", name="m4b")
+        git(self.lane, "branch", "-m", "step-1", "step-2")
+        code, out, err = self.land(branch="step-2", real_merge=True)
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertFalse(land.queue_outcome(self.env, stale)["ok"])
+
+    def test_a_member_already_on_main_is_consumed_not_tested(self):
+        # N5: a tip that landed outside the queue stays queued, and
+        # merge_lane then refuses "nothing to merge" on every run.
+        other, member = self.enqueue_other("4", "step-2", "m4")
+        git(self.main, "fetch", "--quiet", other, "refs/heads/step-2")
+        git(self.main, "merge", "--quiet", "--ff-only", "FETCH_HEAD")
+        manifests = []
+        merge = land.run_merge_lane
+
+        def observe(*args, **kwargs):
+            with open(args[-1], encoding="utf-8") as source:
+                manifests.append(json.load(source))
+            return merge(*args, **kwargs)
+
+        with mock.patch.object(land, "run_merge_lane", observe):
+            code, out, err = self.land(real_merge=True)
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertTrue(land.queue_outcome(self.env, member)["ok"])
+        for manifest in manifests:
+            self.assertEqual([m["lane"] for m in manifest["members"]], ["3"])
+
+    def test_a_check_refusal_of_a_batch_splits_and_ejects_its_culprit(self):
+        # N5: a deterministic merge_lane --check refusal (red main, commit
+        # subjects, repo shape) is a gate defect: Reject, not a halt.
+        other, bad = self.enqueue_other("4", "step-2", "m4")
+        code, out, err = self.land(real_merge=True, refuse_lane="4")
+        self.assertEqual((code, err), (0, ""), out)
+        refusal = land.queue_outcome(self.env, bad)
+        self.assertFalse(refusal["ok"])
+        self.assertIn("step-2", refusal["why"])
+        git(self.main, "cat-file", "-e", "HEAD:tools/agents/bazel_gate.py")
+        absent = land.run_git(self.main, os.path.join(
+            self.lane, ".review/absent.log"), "w", "cat-file", "-e",
+            "HEAD:m4")
+        self.assertNotEqual(absent.returncode, 0)
+        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as src:
+            record = json.load(src)
+        self.assertEqual(record["waiting"], [])
+        self.assertEqual([m["tip"] for m in record["ejected"]], [bad["tip"]])
+
+    def test_an_interrupted_bazel_status_never_ejects_a_singleton(self):
+        # N4: only statuses 1 and 3 blame a target; 8 and 143 are the run's.
+        for status in (8, 143):
+            with self.subTest(status=status):
+                code, out, err = self.land(bad_path="tools/agents/bazel_gate"
+                                           ".py", bad_status=status)
+                self.assertEqual(code, 1, out)
+                self.assertIn("step 3 (presubmit) failed: exited with status "
+                              "%d" % status, err)
+                with open(self.env.path(land.QUEUE_RECORD),
+                          encoding="utf-8") as src:
+                    record = json.load(src)
+                self.assertEqual(len(record["waiting"]), 1)
+                self.assertEqual(record["ejected"], [])
+
+    def test_recovery_after_fast_forward_prints_merged_without_history_walk(
+            self):
+        # N7: a resumed land prints its `merged ...` line, and finds the
+        # landed tip with cat-file and merge-base, not `git rev-list`.
+        merge = land.run_merge_lane
+
+        def crash_after_merge(*args, **kwargs):
+            value = merge(*args, **kwargs)
+            if not args[6]:
+                raise RuntimeError("runner died after fast-forward")
+            return value
+
+        with mock.patch.object(land, "run_merge_lane", crash_after_merge):
+            with self.assertRaisesRegex(RuntimeError, "died after"):
+                self.land(real_merge=True)
+        code, out, err = self.land(real_merge=True)
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertIn("merged ", out)
+        with open(os.path.join(self.lane, ".review/land-presubmit.log"),
+                  encoding="utf-8") as source:
+            self.assertNotIn("rev-list", source.read())
 
     def test_rebase_index_lock_is_infrastructure_not_an_author_refusal(self):
         _, member = self.enqueue_other()
