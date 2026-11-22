@@ -1529,9 +1529,11 @@ py_test(
     name = "land_test",
     size = "small",
     # The gate is a fake that records its calls, but the file makes many
-    # repositories: about 55 s alone and 61.9 s under load in the land
-    # presubmit (F856), past the 60 s limit of size small: moderate.
-    timeout = "moderate",
+    # repositories, and the queue tests make more: 142 s to 194 s alone in
+    # --nocache_test_results runs at a load average of about 10 (it was
+    # about 55 s before the queue tests, F856), so a run under the land
+    # presubmit's load passes the 300 s of moderate: long.
+    timeout = "long",
     srcs = ["land_test.py"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
