@@ -2681,12 +2681,14 @@ at all?" Plan item 3 is a step toward it, with its end fixed (Main):
 **Which events run Decide:**
 
 - the refresh unit's meter reading, which releases the charges whose
-  lag has passed: `tools/agents/dashboard_lanes.py:sweep_deferred`, the
-  refresh unit's ExecStartPost, runs the starter (Decide, then the start
-  of what it reserved) after each reading, through
-  `tools/agents/dashboard_lanes.py:sweep_deferred_launches`, which also
-  sweeps the records, until plan item 5, and by a call of its own after
-  it;
+  lag has passed: from plan item 3,
+  `tools/agents/dashboard_lanes.py:sweep_deferred`, the refresh unit's
+  ExecStartPost, calls the starter (Decide, then the start of what it
+  reserved) after every reading, in a call of its own, whether or not a
+  deferred record is there, so a waiting entry never depends on a record
+  to be admitted; only the records' sweep
+  (`tools/agents/dashboard_lanes.py:sweep_deferred_launches`) keeps its
+  gate on a record being there, until plan item 5 removes both;
 - a run's end, which row F1029 is adding to the sweep;
 - a refusal: the request itself, in its own transaction;
 - a cancel, and a failed start;
@@ -2723,17 +2725,21 @@ One land each, model first:
    `tools/agents/admission.py`.
 3. `tools/agents/deferred_launch.py` reduced to the starter and its
    views; the deferred records stay for foreman.py's own capacity
-   refusals.
+   refusals. `tools/agents/dashboard_lanes.py:sweep_deferred` calls the
+   starter after every meter reading, in a call of its own, with or
+   without records; `sweep_deferred_launches`, gated on a record being
+   there, sweeps only the records.
 4. The drainer's turns and the screens moved into the set.
 5. After row F1217 (foreman.py's capacity checks as admission's pools):
    the deferred records removed, with the held-launch sweep
    (`tools/agents/dashboard_lanes.py:sweep_deferred_launches`, which
-   runs `deferred_launch.py sweep`) and the ExecStartPost call of it in
+   runs `deferred_launch.py sweep`, and its gate on a record) and the
+   ExecStartPost call of it in
    `tools/agents/dashboard_lanes.py:sweep_deferred`. No deferred record
    is left, and the held-launch sweep no longer rides the refresh unit.
    The rest stays: the refresh unit and its timer, which is the meter
-   reading's; `sweep_deferred` as its ExecStartPost, which calls the
-   starter after each reading, so a reading still runs Decide; and
+   reading's; `sweep_deferred` as its ExecStartPost, whose own call of
+   the starter (from plan item 3) runs Decide after each reading; and
    `tools/agents/dashboard_lanes.py:sweep_main_inbox`, F972's retry of
    Main's inbox, which this plan does not touch (row F1219 asks delivery
    whether that retry should ride the timer). `sweep_deferred`'s wake-up
