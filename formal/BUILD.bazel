@@ -5482,18 +5482,29 @@ tlc_test(
 # check safety and liveness; each known bug fails its property against the
 # control MC_merge_queue.cfg (same constants); the witnesses show a batch, a
 # retest and a split each end in a land.
-[
-    tlc_test(
-        name = "merge_queue%s_test" % suffix,
-        resources = "small",
-        size = "small",
-        timeout = "short",
-        config = "MC_merge_queue%s.cfg" % suffix,
-        spec = "MCmerge_queue.tla",
-        srcs = ["merge_queue.tla"],
-    )
-    for suffix in ["", "_two_bad"]
-]
+tlc_test(
+    name = "merge_queue_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_merge_queue.cfg",
+    spec = "MCmerge_queue.tla",
+    srcs = ["merge_queue.tla"],
+)
+
+# Two bad branches of four: 501,570 distinct states, 344.2 s with one worker
+# (tlc_measured.tsv), so it is declared alone, with workers, size and timeout
+# set from its recorded cost.
+tlc_test(
+    name = "merge_queue_two_bad_test",
+    resources = "default",
+    workers = 1,
+    size = "medium",
+    timeout = "eternal",
+    config = "MC_merge_queue_two_bad.cfg",
+    spec = "MCmerge_queue.tla",
+    srcs = ["merge_queue.tla"],
+)
 
 [
     tlc_test(
