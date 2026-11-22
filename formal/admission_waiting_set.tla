@@ -266,9 +266,10 @@ Hopeless(e) == ~WorkAllowedAt(e, HeldView, WindowTicks, TRUE)
 WalkHopeless(e) == IF SetVariant = "hopelessNow"
                    THEN ~AllowedAt(e, Nothing, tick, TRUE)
                    ELSE ~AllowedAt(e, HeldView, WindowTicks, TRUE)
-(* Refused by the pace line alone: admitted with pacing off.              *)
+(* Refused by the pace line alone: admitted with pacing off. Only the     *)
+(* properties read it, so on the work's claim.                            *)
 PaceOnly(e, st) ==
-    ~AllowedAt(e, st, tick, TRUE) /\ AllowedAt(e, st, tick, FALSE)
+    ~WorkAllowedAt(e, st, tick, TRUE) /\ WorkAllowedAt(e, st, tick, FALSE)
 (* The work for a free pool that a coordinator has queued in the set      *)
 (* ahead (Queued, in the order it was queued).                            *)
 FreeWork == {e \in Range(Queued) : \A p \in PoolsOf[e] : FreeOf[p]}
