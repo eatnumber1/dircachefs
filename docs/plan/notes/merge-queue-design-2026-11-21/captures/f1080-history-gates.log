@@ -1,28 +1,32 @@
-command: bash -c set -x; python3 -I tools/agents/bazel_gate.py bazel run //tools:test_first_tool -- --workspace=/home/russ/Sources/dircachefs/lanes/lane-199 --first=42390d96e --last=HEAD; python3 -I tools/agents/bazel_gate.py bazel run //tools:weakens_tool -- --workspace=/home/russ/Sources/dircachefs/lanes/lane-199 --first=42390d96e --last=HEAD
+command: bash -c python3 -I tools/agents/bazel_gate.py bazel run //tools:test_first_tool -- --workspace=/home/russ/Sources/dircachefs/lanes/lane-199 --first=02d78de7a --last=HEAD; python3 -I tools/agents/bazel_gate.py bazel run //tools:weakens_tool -- --workspace=/home/russ/Sources/dircachefs/lanes/lane-199 --first=02d78de7a --last=HEAD
 cwd: /home/russ/Sources/dircachefs/lanes/lane-199
-code: 5a48eb3fa
+code: 927bc4bc1
 exit: 0
-date: 2026-11-22T05:00:15Z
+date: 2026-11-22T05:59:28Z
 ---
-+ python3 -I tools/agents/bazel_gate.py bazel run //tools:test_first_tool -- --workspace=/home/russ/Sources/dircachefs/lanes/lane-199 --first=42390d96e --last=HEAD
-INFO: Invocation ID: 05540450-d2be-406b-b6f9-385fbb430bf5
+INFO: Invocation ID: 63df904f-84d7-4686-a2ea-8bbcead13197
 Computing main repo mapping: 
 Loading: 
 Loading: 0 packages loaded
 Analyzing: target //tools:test_first_tool (0 packages loaded, 0 targets configured)
 Analyzing: target //tools:test_first_tool (0 packages loaded, 0 targets configured)
 
-INFO: Analyzed target //tools:test_first_tool (0 packages loaded, 179 targets configured).
+Analyzing: target //tools:test_first_tool (1 packages loaded, 187 targets configured)
+
+INFO: Analyzed target //tools:test_first_tool (1 packages loaded, 190 targets configured).
+[1 / 1] no actions running
+[150 / 243] checking cached actions
+[302 / 303] [Prepa] runfiles for //tools:test_first_tool
 INFO: Found 1 target...
 Target //tools:test_first_tool up-to-date:
   bazel-bin/tools/test_first_tool
-INFO: Elapsed time: 1.958s, Critical Path: 0.02s
-INFO: 1 process: 299 action cache hit, 1 internal.
-INFO: Build completed successfully, 1 total action
+INFO: Elapsed time: 6.774s, Critical Path: 0.33s
+INFO: 3 processes: 300 action cache hit, 3 internal.
+INFO: Build completed successfully, 3 total actions
 test-first: ACCEPTED
-slice: 42390d96e668..5a48eb3fa5a0
+slice: 02d78de7a36d..927bc4bc18e4
 targets: //tools/agents:direct_invocation_test, //tools/agents:land_test, //tools/agents:premerge_set_test, //tools/agents:premerge_test, //tools/agents:review_verdict_test, //tools:gpl_link_test, //tools:style_checks_test
-at first (42390d96e668): tests failed
+at first (02d78de7a36d): tests failed
   failing: __main__.OneBarTest.test_a_mechanical_carry_judges_its_source_on_the_given_tables
   failing: __main__.OneBarTest.test_rebased_entries_judge_the_old_tree_on_the_given_tables
   failing: __main__.MechanicalCarryTest.test_rebased_entries_carry_the_records_of_a_mechanically_carried_tree
@@ -52,16 +56,15 @@ at first (42390d96e668): tests failed
   error: ERROR: test_a_mechanical_carry_judges_its_source_on_the_given_tables (__main__.OneBarTest.test_a_mechanical_carry_judges_its_source_on_the_given_tables)
   error: ERROR: test_rebased_entries_judge_the_old_tree_on_the_given_tables (__main__.OneBarTest.test_rebased_entries_judge_the_old_tree_on_the_given_tables)
   error: ERROR: test_an_uncovered_verdict_names_the_check_as_the_failing_target (__main__.CoverageRunTest.test_an_uncovered_verdict_names_the_check_as_the_failing_target)
-at last (5a48eb3fa5a0): passed
+at last (927bc4bc18e4): passed
   passed at last: //tools:style_checks_test
   passed at last: //tools/agents:direct_invocation_test
-  passed at last: //tools/agents:land_test
-  passed at last: //tools/agents:premerge_set_test
   passed at last: //tools/agents:premerge_test
   passed at last: //tools/agents:review_verdict_test
   passed at last: //tools:gpl_link_test
-+ python3 -I tools/agents/bazel_gate.py bazel run //tools:weakens_tool -- --workspace=/home/russ/Sources/dircachefs/lanes/lane-199 --first=42390d96e --last=HEAD
-INFO: Invocation ID: 7318854b-2570-40e8-8abb-bd97a5651133
+  passed at last: //tools/agents:land_test
+  passed at last: //tools/agents:premerge_set_test
+INFO: Invocation ID: 0147e84d-4a6c-44a5-bcae-7445df0dc90e
 Computing main repo mapping: 
 Loading: 
 Loading: 0 packages loaded
@@ -72,12 +75,12 @@ INFO: Analyzed target //tools:weakens_tool (0 packages loaded, 0 targets configu
 INFO: Found 1 target...
 Target //tools:weakens_tool up-to-date:
   bazel-bin/tools/weakens_tool
-INFO: Elapsed time: 0.921s, Critical Path: 0.03s
+INFO: Elapsed time: 0.594s, Critical Path: 0.01s
 INFO: 1 process: 44 action cache hit, 1 internal.
 INFO: Build completed successfully, 1 total action
 weakens: ACCEPTED
-slice: 42390d96e668..5a48eb3fa5a0
-commit 027bc1b5f8a4:
+slice: 02d78de7a36d..927bc4bc18e4
+commit ecb5f2212ddb:
   changed expected value at tools/agents/land_test.py:2035
     -         self.assertIn("land: step 4 (check) failed: exited with status 1", err)
     +         self.assertIn("step 4 (check) failed: exited with status 3", err)
@@ -87,13 +90,13 @@ commit 027bc1b5f8a4:
   changed expected value at tools/agents/land_test.py:2353
     -         self.assertIn("land: step 4 (check) failed: exited with status 1",
     +         self.assertIn("returned to author: batch rebase conflicted: step-3",
-  Weakens: three assertions change. Two of a step-4 check refusal no
-commit 54d8658fba5c:
+  Weakens: step-4 refusals assert the member and status; no answer exits 3
+commit 479ea45f60d5:
   changed expected value at tools/agents/land_test.py:1579
     -         self.assertIn("red main refuses lane-4", refusal["why"])
     +         self.assertIn("commit subjects refuse lane-4", refusal["why"])
-  Weakens: three assertions change. The two merge_lane ones expected exit
-commit 335d13c5f09b:
+  Weakens: main-state cases expect status 3, not 1; fake is a tree defect
+commit 8bdd963d7a68:
   deleted test case: test_main_moving_during_the_presubmit_is_regated_once at tools/agents/land_test.py:2520
     -     def test_main_moving_during_the_presubmit_is_regated_once(self):
-  Weakens: only a rename
+  Weakens: a rename only; the test keeps its body
