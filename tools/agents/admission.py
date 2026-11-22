@@ -1651,7 +1651,7 @@ def started_keys(proc_root):
 
 
 def decide(ledger, judge, now, holder=None, proc_root="/proc", walked=None,
-           own=None):
+           joined_key=None):
     """Reserve fit waiting work in rank/arrival order in the caller's lock.
 
     Implements formal/admission_waiting_set.tla:WalkStep, judging each
@@ -1663,9 +1663,10 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc", walked=None,
     (_no_answer) is judged once, before the walk, and an entry without
     one walks last, after every entry with one, whatever its rank. If
     `walked` is given, decide appends every waiting id to it in walk
-    order. With `own`, a join's key, only that entry keeps `holder`; the
-    others the walk reserves are left unclaimed (Ledger.unclaim), for the
-    next decide's caller to claim and start (F1202). Until then they hold
+    order. With `joined_key`, a join's key, only that entry keeps
+    `holder`; the others the walk reserves are left unclaimed
+    (Ledger.unclaim), for the next decide's caller to claim and start
+    (F1202). Until then they hold
     their slots and charges, which no holder check releases.
 
     Returns (reserved ids, ordered mapping of waiting ids to reasons).
@@ -1697,9 +1698,9 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc", walked=None,
         reasons[key] = judgement.reason
         _block_waiting(key, judgement.hard, blk)
         _block_waiting(key, judgement.paced, pblk)
-    if own is not None:
+    if joined_key is not None:
         for key in reserved:
-            if key != own:
+            if key != joined_key:
                 ledger.unclaim(key)
     return reserved, reasons
 
@@ -2156,7 +2157,7 @@ def _join_check(args, argv, stdout, stderr, replay):
                         [pool["name"] for pool in context["pools"]],
                         stored, now)
             reserved, reasons = decide(ledger, judge, now, holder, proc_root,
-                                       own=key)
+                                       joined_key=key)
         if key not in reserved:
             print("admission: waiting as entry %s: %s" % (
                 key, reasons[key]), file=stderr)

@@ -886,10 +886,15 @@ class WaitingSetTest(unittest.TestCase):
     def test_a_launch_between_the_scan_and_the_holder_read_is_kept(self):
         """formal/admission_holder_release.tla:RunningKept, holders first.
 
-        head's starter is alive when decide reads the holders; it launches
-        head's foreman and exits before the scan of running jobs would see
-        it. The scan here runs as it would just before that launch: the
-        launch and the exit happen as it returns. head is kept.
+        The patched scan returns the running jobs' keys as they were
+        before the launch (none), and then head's foreman is launched and
+        its starter exits. Were the running jobs read before the holders,
+        the holder would then read dead and head be lost; decide reads the
+        holders first, while the starter is alive, so head is kept. The
+        launch is one step here: the starter waits for its job's exec
+        before it may exit (formal/admission_holder_release.tla, the
+        fork-before-exec obligation), so no window between fork and exec is
+        left to test.
         """
         self.started_head(
             SESSION_POOL + 'providers = ["test"]\nconcurrency = 1\n',

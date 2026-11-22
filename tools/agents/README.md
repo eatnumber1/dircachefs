@@ -1464,7 +1464,17 @@ Fail releases reserved work only: a reservation whose id a running
 foreman carries (`--reservation-id ID`) is kept after its holder exits.
 The holders are read before the running foremen, so a starter that
 launches its job and exits between the two reads cannot lose the job's
-reservation (`formal/admission_holder_release.tla:RunningKept`).
+reservation (`formal/admission_holder_release.tla:RunningKept`),
+provided the starter does not exit between its job's fork and the
+job's exec: a job counts as running only once the scan sees a
+`foreman.py` carrying `--reservation-id`, which is after the exec.
+`subprocess.Popen` meets this, since it returns only after the child's
+exec (CPython 3.12's `Lib/subprocess.py:_execute_child`, "Wait for exec
+to fail or succeed"), and so does `foreman.py --detach`, which passes
+its argv, `--reservation-id` included, to its child through `Popen`
+(`tools/agents/foreman.py:launch_detached`) before it exits. A shell's
+`&` followed by the shell's exit does not, and loses the reservation
+(`formal/known_bugs/admission_holder_release_exit_before_exec.cfg`).
 A join does so before its judgement, and also records its pools'
 latest readings and expires the charges they end, as `check` does, so it
 may reuse the id of a dead holder's or an expired reservation.
