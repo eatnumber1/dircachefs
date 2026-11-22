@@ -2647,6 +2647,19 @@ scroll way up in our conversation to see? Maybe on the dashboard?"
 - The table is the place russ looks; a reply still names what is new on
   it in one line.
 
+**A relay of Main's is cited by its date and the row or committed file that
+records it, never by message number.** Each coordinator's inbox numbers its
+own messages (`tools/agents/foreman_session.py`, `STATE.seq`), so one relay
+reaches each reader under a different number, and a reader of the
+repository finds none of them. A rule source, a row or a note that quotes
+russ's words relayed by Main, or Main's own words, gives the date and the
+row (`docs/plan/followups/F<n>.tsv`) or committed file that records them,
+and marks Main's words as Main's, for example "Main's, 2026-11-21, row
+F1203, not russ's words". A message number already in a sentence stays
+until a change otherwise touches that sentence; a row's trigger column,
+its provenance, is left alone unless the change otherwise touches it
+(Main, 2026-11-22, row F1224, not russ's words).
+
 Recorded user-visible btime divergences under
 [behave like the backing](/docs/rules/design/behave-like-backing.md).
 The rulings are Main's in the
@@ -2909,8 +2922,10 @@ then dropped them for work priority alone (relayed in Main 829): "Is
 priority classes worth keeping? Or should we just have work priority?",
 and, to Main's proposal of one order, "I agree". The principles are Main's
 words, 2026-11-20 (Main 826 to 833), with russ's answers applied; russ's
-words are quoted where they are his. A quote "relayed by Main" with no
-message number reached Church by a message that carries no number.
+words are quoted where they are his. A relay of Main's is cited by its
+date and the row that records it, not by message number, as
+[cite relays by row](/docs/rules/process/cite-relays-by-row.md) says; the
+message numbers left in older sentences name a message in one inbox only.
 
 1. **One order of work items.** Every scarce resource goes to the work
    items in one order: russ's ranking (P2: "spend follows russ's work
@@ -3164,31 +3179,43 @@ message number reached Church by a message that carries no number.
     - The model already checks that an emergency item stays live with
       admission's decide step disabled
       (`formal/admission_waiting_set.tla:EmergencyServed`, on main).
-12. **Work is posted, not placed** (russ, 2026-11-21, relayed by Main,
-    on Main's design target: "Ok to your design target, but don't put it
-    in front of F1100"; row F1203). russ asked it with free and local
-    pools such as Yubaba idle while paid pools ran ahead: "What
-    systematically will fix this problem?". Today a job runs only where a
-    foreman launches it, on a model the foreman picks, so nothing notices
-    idle capacity. The target, in Main's words: a foreman posts a
-    role-tagged work item to admission's waiting set instead of launching
-    it on a model it picks; when a pool has capacity that would otherwise
-    expire, a starter takes the best-ranked waiting item that a model
-    screened for that role on that pool can do, and starts it (4 and 5;
-    P1: "a pool that will not be fully spent admits fit work regardless
-    of priority"); a pool's fitness comes from the screens; and a hang
-    guard frees a slot a hung worker holds. The work comes after F1100's
-    own slices, never ahead of them. Row F1204 (Erlang) builds the
-    posting and the starter's placing; row F1029's routing (Lamport) is
-    the launch side, a launch by role that the starter places; row F1177
-    (Knuth) is the hang guard. None of it is built yet, and the last
-    paragraph's rule holds for those rows as for the others. Until the
-    starter lands, a foreman launches mechanical, clerk and survey chunks
-    by their chain role, not by naming a model:
-    `--model "$(python3 -I tools/agents/model_chain.py pick ROLE)"`, with
-    ROLE `dcfs-mechanical`, `clerk` or `survey` (`model_chain.ROLES`), so
-    the chain's pick and not the foreman chooses the model (Main's
-    interim, row F1203, not russ's words).
+12. **Work is posted by role, not placed on a model by its foreman**
+    (russ, 2026-11-21, on Main's design target: "Ok to your design
+    target, but don't put it in front of F1100"; row F1203). russ asked
+    it with free and local pools such as Yubaba idle while paid pools ran
+    ahead: "What systematically will fix this problem?" (2026-11-21, row
+    F1203). Today a job runs only where a foreman launches it, on a model
+    the foreman picks, so idle capacity is used only when a foreman
+    happens to launch onto it: F971's idle-pool notice
+    (`deferred_launch.idle_pools`) reaches only launches a pool already
+    refused, never work no foreman has launched. The target, Main's
+    (2026-11-21, row F1203), not russ's words: foremen post role-tagged
+    work items to admission's waiting set instead of launching them on a
+    chosen model; a starter pulls: when a pool has capacity that would
+    otherwise expire, it takes the highest-priority waiting item that a
+    model screened for that role on that pool can do, and starts it (4
+    and 5; P1: "a pool that will not be fully spent admits fit work
+    regardless of priority"); a pool's fitness comes from the screens;
+    and a hang guard frees a slot a hung worker holds. The work comes
+    after F1100's own slices, never ahead of them. Row F1204 (Erlang)
+    builds the posting and the starter's placing; row F1029's routing
+    (Lamport) is the launch side, a launch by role that the starter
+    places; row F1177 (Knuth) is the hang guard. None of it is built yet.
+    No check of 12 is planned. Until F1204's starter lands, a foreman
+    launches mechanical, clerk and survey chunks by their chain role, not
+    by naming a model: it launches with the foreman flags that
+    `bazel run //tools/agents:model_chain -- foreman-args ENTRY` prints
+    for the ENTRY that `bazel run //tools/agents:model_chain -- pick ROLE`
+    prints on its first line, with ROLE `dcfs-mechanical`, `clerk` or
+    `survey` (`model_chain.ROLES`), so that the chain's pick, not the
+    foreman, chooses the model; when `pick` exits 3 the chain is
+    exhausted, and the foreman stops and reports instead of naming a
+    model. Launches of other roles are unchanged, and the change that
+    lands F1204's starter ends this interim (Main's interim, row F1203,
+    not russ's words). The chain's pick decides the model;
+    [delegate down](/docs/rules/process/delegate-down.md) decides what
+    goes through foreman, and row F1223 aligns its "to Gemini" with the
+    chains.
 
 **Pacing gets no new knob beyond `pace_week_pools`** (russ, 2026-11-20,
 relayed in Main 826: "I don't need a knob like this"). [Pace week
@@ -3230,19 +3257,20 @@ item there, as 2 asks; row F1197 (Hopper) builds 10, and rows F1198
 admission. The model's TLC tests check 1 to 3 and the liveness of 9 and
 11 against the model, not the code, so `mechanized:` stays `none`.
 
-When one of those rows, or row F985 (the pace line's deletion), lands,
-the same change makes this rule (its `index_text` included), and the
-rules it links that describe the same thing, true again: every sentence
-that names the row as not built, or that the row's change makes false,
-is rewritten or dropped in that change, which is reviewed like any other
-against the code it lands (Main, 2026-11-20, in a message with no
-number; [docs are code](/docs/rules/process/docs-are-code.md)); russ's
-quoted words stay, as the record of what he decided. A sentence that
-names several rows is rewritten as each lands, to name those still open;
-when the last lands, it is rewritten to say what is now built, or
-dropped if nothing in it remains true. Rows F1197, F1198, F1199 and F985
-name the parts they touch; Erlang, who owns rows F948 and F1100, adds
-that line to each before it lands (Main).
+When one of those rows, one of rows F1204, F1029 and F1177 (12), or row
+F985 (the pace line's deletion), lands, the same change makes this rule
+(its `index_text` included), and the rules it links that describe the
+same thing, true again: every sentence that names the row as not built,
+or that the row's change makes false, is rewritten or dropped in that
+change, which is reviewed like any other against the code it lands
+(Main, 2026-11-20, in a message with no number;
+[docs are code](/docs/rules/process/docs-are-code.md)); russ's quoted
+words stay, as the record of what he decided. A sentence that names
+several rows is rewritten as each lands, to name those still open; when
+the last lands, it is rewritten to say what is now built, or dropped if
+nothing in it remains true. Rows F1197, F1198, F1199, F1204, F1029,
+F1177 and F985 name the parts they touch; Erlang, who owns rows F948 and
+F1100, adds that line to each before it lands (Main).
 
 ## Quota management, Claude and Gemini together (russ, 2026-10-16)
 

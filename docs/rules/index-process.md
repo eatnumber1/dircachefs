@@ -200,6 +200,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   rule, do not ask (russ, 2026-10-17).
   [process](/docs/rules/process/questions-and-rulings.md),
   [process](/docs/rules/process/principle-settles-question.md)
+- A relay of Main's, russ's words or Main's own, is cited by its date and the
+  row or committed file that records it, never by message number, since each
+  coordinator's inbox numbers its own messages (Main, 2026-11-22, row F1224).
+  [process](/docs/rules/process/cite-relays-by-row.md)
 - An agent neither researches nor rules on a provider's terms; it names the
   question and sends it to Main, who asks russ, and his judgment stands (russ,
   2026-11-07, relayed by Main: "Whenever there is a question in the future of
@@ -334,7 +338,9 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   work has a break-glass path reviewed after the fact; work is to be posted by
   role and placed by a starter, not launched on a model the foreman picks, after
   F1100's own slices (russ, 2026-11-21: "Ok to your design target, but don't put
-  it in front of F1100"; row F1203); Main's principles, row F1190.
+  it in front of F1100"; row F1203), and until the starter lands a foreman
+  launches mechanical, clerk and survey chunks on their chain role's pick
+  (Main's interim); Main's principles, row F1190.
   [process](/docs/rules/process/scheduling-principles.md)
 - The week-pool pacing F976 added back sits behind one tracked setting,
   `pace_week_pools` (russ re-enabled it, 2026-11-16: "Do it. Re-enable pacing";

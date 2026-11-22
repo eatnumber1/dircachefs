@@ -37,6 +37,11 @@ the guide. A rule a check enforces is in
 
 - [Timers](/docs/rules/process/agent-timers.md)
 
+## Questions for russ, and rulings (russ, 2026-10-17)
+
+- [A relay of Main's is cited by its row and
+  date](/docs/rules/process/cite-relays-by-row.md)
+
 ## Rules review (russ, 2026-11-05)
 
 - [Rules review](/docs/rules/process/rules-review.md)
