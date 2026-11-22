@@ -1070,34 +1070,34 @@ class TlcTimeoutBudgetTest(unittest.TestCase):
     def test_the_waiting_set_design_cell_is_measured(self):
         """The waiting set's design cell is in tlc_measured.tsv with its run.
 
-        Its hang guard is sized from its captured run of 446 s with
+        Its hang guard is sized from its captured run of 713 s with
         arrivals and served items in the model
         (docs/plan/notes/f1100-waiting-set.md, "The known bugs"), so the
         table lists it and the budget check holds the timeout above it.
         """
         self.assertEqual(
-            (78723, 446.0, 1), self.measured().get("admission_waiting_set_test")
+            (78723, 713.0, 1), self.measured().get("admission_waiting_set_test")
         )
 
     def test_the_waiting_set_turns_cell_is_measured(self):
         """The held turn's cell is in tlc_measured.tsv with its run.
 
-        Its captured run of 78 s is above `short`'s 60 s, so the table
+        Its captured run of 90 s is above `short`'s 60 s, so the table
         lists it and the budget check holds its timeout above it.
         """
         self.assertEqual(
-            (28032, 78.0, 1),
+            (28032, 90.0, 1),
             self.measured().get("admission_waiting_set_turns_test"),
         )
 
     def test_the_waiting_set_turns_rerank_cell_is_measured(self):
         """The re-rank cell is in tlc_measured.tsv with its run.
 
-        Its captured run of 158 s is above `short`'s 60 s, so the table
+        Its captured run of 157 s is above `short`'s 60 s, so the table
         lists it and the budget check holds its timeout above it.
         """
         self.assertEqual(
-            (71088, 158.0, 1),
+            (71088, 157.0, 1),
             self.measured().get("admission_waiting_set_turns_rerank_test"),
         )
 
@@ -1105,18 +1105,18 @@ class TlcTimeoutBudgetTest(unittest.TestCase):
         """The cell with nothing exempt checks liveness too, so is measured.
 
         With EventuallyServed and HopelessUntilReset its captured run takes
-        254 s (docs/plan/notes/f1100-waiting-set.md, "The known bugs"), so
+        403 s (docs/plan/notes/f1100-waiting-set.md, "The known bugs"), so
         the table lists it and the budget check holds its timeout above it.
         """
         self.assertEqual(
-            (42613, 254.0, 1),
+            (42613, 403.0, 1),
             self.measured().get("admission_waiting_set_unexempt_test"),
         )
 
     def test_the_waiting_set_liveness_cells_are_measured(self):
         """hopelessBlocks and dropHopeless are in tlc_measured.tsv.
 
-        Their guards are sized from captured runs of 186 s and 65 s
+        Their guards are sized from captured runs of 293 s and 67 s
         (docs/plan/notes/f1100-waiting-set.md, "The known bugs"), so the
         table lists them and the budget check holds each timeout above its
         run and requires its `workers`.
@@ -1124,11 +1124,11 @@ class TlcTimeoutBudgetTest(unittest.TestCase):
         measured = self.measured()
         target_format = "known_bug_admission_waiting_set_%s_test"
         self.assertEqual(
-            (78439, 186.0, 1),
+            (78439, 293.0, 1),
             measured.get(target_format % "hopeless_blocks"),
         )
         self.assertEqual(
-            (29705, 65.0, 1),
+            (31106, 67.0, 1),
             measured.get(target_format % "drop_hopeless"),
         )
 
