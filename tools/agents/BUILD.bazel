@@ -148,7 +148,11 @@ py_test(
     timeout = "short",
     srcs = ["dashboard_lanes_test.py"],
     # The sweep goes by the class of the coordinator the roster names.
-    data = glob(["testdata/*"]) + ["//:docs/plan/efforts/README.md"],
+    data = glob(["testdata/*"]) + [
+        "README.md",
+        "//:docs/plan/efforts/README.md",
+    ],
+    env = {"README": "$(rootpath README.md)"},
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":console_balance_lib",

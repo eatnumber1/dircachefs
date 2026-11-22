@@ -4534,5 +4534,34 @@ class FNumberTest(Fixture):
         self.assertEqual(self.queued(), [])
 
 
+class ConsoleBalanceCommandTest(unittest.TestCase):
+    """The hand audit the API credit's refusal asks for runs through Bazel
+    (`bazel run //tools/agents:dashboard_lanes -- console-balance audit`),
+    since the freeze lets no new tool in (F1218)."""
+
+    COMMAND = ("bazel run //tools/agents:dashboard_lanes -- "
+               "console-balance audit")
+
+    def test_console_balance_audit_reports_the_failed_read_and_its_code(self):
+        # No cookie file: the read fails before any request, so nothing
+        # reaches the network; the code is console_balance's own, not the
+        # always-zero of a hook.
+        with tempfile.TemporaryDirectory() as directory:
+            out, err = io.StringIO(), io.StringIO()
+            code = dashboard_lanes.main(
+                ["console-balance", "audit", "--cookies",
+                 os.path.join(directory, "no-cookies"), "--ledger",
+                 os.path.join(directory, "ledger.jsonl")],
+                stdin=io.StringIO(""), stdout=out, stderr=err)
+        self.assertEqual(code, 1, err.getvalue())
+        self.assertIn("the run is unaudited", err.getvalue())
+
+    def test_the_readme_names_the_bazel_command_for_the_hand_audit(self):
+        with open(os.environ["README"], encoding="utf-8") as f:
+            text = " ".join(f.read().split())
+        self.assertIn(self.COMMAND, text)
+        self.assertNotIn("`console_balance.py audit` by hand", text)
+
+
 if __name__ == "__main__":
     unittest.main()
