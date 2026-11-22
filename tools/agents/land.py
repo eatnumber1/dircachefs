@@ -162,6 +162,21 @@ def queue_outcome(env, member, outcome=None):
         return None
 
 
+def clear_failed_outcome(env, member):
+    """Forget a failure receipt of this commit when it is admitted again, so
+    that an old refusal is not read back as the answer to the new
+    admission. A receipt that landed is kept."""
+    path = queue_outcome_path(env, member)
+    with dashboard_lanes.lock(env, "merge_queue.results.lock"):
+        try:
+            with open(path, encoding="utf-8") as source:
+                if json.load(source).get("ok"):
+                    return
+            os.unlink(path)
+        except FileNotFoundError:
+            pass
+
+
 def write_queue_outcome(path, outcome):
     """Write and bound receipts while the caller holds the results lock."""
     premerge.write_json(path, outcome)
@@ -1361,6 +1376,7 @@ def queue_result(env, member):
 def enqueue_reviewed_member(env, member, admission_base):
     """Enqueue a reviewed identity, replacing only its own stale admission."""
     lane, tip = member["lane"], member["tip"]
+    clear_failed_outcome(env, member)
     with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
         replaced = [m for m in state.waiting
                     if m["lane"] == lane and m["tip"] != tip]
@@ -1413,13 +1429,13 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
                 hand_over(lane_dir, ancestor_log, argv, stdout, reexec)
                 with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
                     admitted = member in state.waiting
+                    ejected = any(old["tip"] == tip for old in state.ejected)
                 receipt = queue_outcome(env, member)
-                # Invalidate is temporary, not Reject: a clean checkout may
-                # admit the same reviewed commit after a targetless refusal.
-                terminal = receipt is not None and (
-                    receipt.get("ok") or receipt.get("target")
-                    or receipt.get("refused"))
-                if admitted or terminal:
+                # Only these answer for the commit. Any other failure
+                # receipt (an invalidation, a construction refusal, an
+                # ejection since pruned) is the past: admit it again.
+                if admitted or ejected or (
+                        receipt is not None and receipt.get("ok")):
                     # Restart must not rebase a frozen admitted tip before
                     # reconciling an ff that may already have happened.
                     queued_tips(env, [member], ancestor_log)
