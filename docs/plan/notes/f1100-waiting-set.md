@@ -2770,28 +2770,32 @@ row marked "the call" is one of those checks refusing.
 | `setup_git_branch`, `BranchHasCommitsError` | 5051 | 2 | after | no | no | stays |
 
 Which rows follow a reservation depends on the path. On a direct request
-at d90eb1dae, a row before admission's call reserves nothing. A row at the
-call follows the reservations of the job's models whose checks admitted
-before the one that refused, and a row after it follows every model's.
-Those reservations have no holder: foreman's check goes to
-`tools/agents/admission.py:_check`, without `--join-set`, which reserves
-with none (`tools/agents/admission_reservations.py:Ledger.reserve` records
-a holder only for a waiting entry), `Ledger.release_dead` skips them, and
+at d90eb1dae, a row before admission's call reserves nothing. A row at
+the call follows a reservation for each model of the job whose check
+admitted before the one that refused and that has a live charge (a pool
+charge above zero whose window has not ended:
+`tools/agents/admission_reservations.py:Ledger.reserve` makes none
+otherwise), and a row after it follows one for each admitted model that
+has a live charge. Those reservations have no holder: foreman's check
+goes to `tools/agents/admission.py:_check`, without `--join-set`, which
+reserves with none
+(`tools/agents/admission_reservations.py:Ledger.reserve` records a
+holder only for a waiting entry), `Ledger.release_dead` skips them, and
 foreman.py makes no `reservation-complete` or `start-failed` call. So
 each such charge is held until its window ends (`Ledger.reconcile`):
 quota reserved and never spent, and for a job of two models a refused
-review keeps the worker's reservation. Row F1226 is that defect, and plan
-item 3 closes it, test first: foreman.py fails every reservation it holds
-when it refuses after the call, all or none for a job's models, as "A job
-of two models" rules (one entry per job, admitted all at once). The model
-has no such path (a job is one entry reserved on all its pools at once,
-and `Fail` releases every pool), so it needs no change first. On a job
-the starter started (with the `--reservation-id` that plan item 3 adds
-to foreman.py), the starter made the job's one reservation before it ran
-foreman, so every row follows it: a refusal there is a start that fails,
-and the starter releases the reservation. F1217 moves the rows whose
-F1217 column reads "moves" into admission; the rows that end in "stays"
-keep that release.
+review keeps the worker's reservation, if it has a live charge. Row
+F1226 is that defect, and plan item 3 closes it, test first: foreman.py
+fails every reservation it holds when it refuses after the call, all or
+none for a job's models, as "A job of two models" rules (one entry per
+job, admitted all at once). The model has no such path (a job is one
+entry reserved on all its pools at once, and `Fail` releases every
+pool), so it needs no change first. On a job the starter started (with
+the `--reservation-id` that plan item 3 adds to foreman.py), the starter
+made the job's one reservation before it ran foreman, so every row
+follows it: a refusal there is a start that fails, and the starter
+releases the reservation. F1217 moves the rows whose F1217 column reads
+"moves" into admission; the rows that end in "stays" keep that release.
 
 **Which events run Decide:**
 
