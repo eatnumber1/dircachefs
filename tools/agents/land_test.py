@@ -1366,25 +1366,30 @@ class LandTest(LandFixture):
     def test_batches_drained_from_different_lanes_share_one_standalone_clone(
             self):
         # F3: lane-200 is a standalone clone of main with its own .gate, not
-        # a worktree of whichever lane drained first (lane-3's .git).
+        # a worktree of whichever lane drained first. Lanes 4 and 6 drain:
+        # main tracks lane 3's fake gate tools once lane 3 lands, so lane 3
+        # stays out of the queue.
         self.enqueue_other("4", "step-2", "m4")
-        code, out, err = self.land(real_merge=True)
+        self.enqueue_other("5", "step-3", "m5")
+        code, out, err = self.land(lane="4", branch="step-2",
+                                   real_merge=True)
         self.assertEqual((code, err), (0, ""), out)
         workspace = os.path.join(self.env.lanes_root, land.QUEUE_TREE)
         common = git(workspace, "rev-parse", "--path-format=absolute",
                      "--git-common-dir")
         self.assertEqual(os.path.realpath(common),
                          os.path.realpath(os.path.join(workspace, ".git")))
-        self.assertNotIn(land.QUEUE_TREE, git(self.lane, "worktree", "list"))
-        self.enqueue_other("5", "step-3", "m5")
         self.enqueue_other("6", "step-4", "m6")
-        code, out, err = self.land(lane="5", branch="step-3", real_merge=True)
+        self.enqueue_other("7", "step-5", "m7")
+        code, out, err = self.land(lane="6", branch="step-4",
+                                   real_merge=True)
         self.assertEqual((code, err), (0, ""), out)
-        for path in ("m4", "m5", "m6"):
+        for path in ("m4", "m5", "m6", "m7"):
             git(self.main, "cat-file", "-e", "HEAD:" + path)
-        self.assertNotIn(land.QUEUE_TREE, git(self.lane, "worktree", "list"))
-        self.assertNotIn(land.QUEUE_TREE, git(
-            os.path.join(self.env.lanes_root, "lane-5"), "worktree", "list"))
+        for number in ("3", "4", "6"):
+            lane_dir = os.path.join(self.env.lanes_root, "lane-" + number)
+            self.assertNotIn(land.QUEUE_TREE,
+                             git(lane_dir, "worktree", "list"))
 
     def test_a_main_that_moves_before_construction_blames_no_member(self):
         # F1: the follow-up rows and review findings of a member are judged
@@ -1515,7 +1520,10 @@ class LandTest(LandFixture):
         self.assertEqual((code, err), (0, ""), out)
         refusal = land.queue_outcome(self.env, bad)
         self.assertFalse(refusal["ok"])
-        self.assertIn("step-2", refusal["why"])
+        self.assertEqual(refusal["why"], "exited with status 1")
+        self.assertEqual((refusal["number"], refusal["name"]),
+                         (4, land.CHECK))
+        self.assertEqual(refusal["target"], land.MERGE_LANE_TARGET)
         git(self.main, "cat-file", "-e", "HEAD:tools/agents/bazel_gate.py")
         absent = land.run_git(self.main, os.path.join(
             self.lane, ".review/absent.log"), "w", "cat-file", "-e",
@@ -1572,7 +1580,8 @@ class LandTest(LandFixture):
             if (args[:2] != ("rebase", "--quiet")
                     or args[3] == args[4]):
                 return execute(repo, log, mode, *args, **kwargs)
-            lock = git(repo, "rev-parse", "--git-path", "index.lock")
+            lock = git(repo, "rev-parse", "--path-format=absolute",
+                       "--git-path", "index.lock")
             with open(lock, "x", encoding="utf-8"):
                 try:
                     result = execute(repo, log, mode, *args, **kwargs)
@@ -2384,7 +2393,8 @@ class LandTest(LandFixture):
         self.assertNotEqual(member["integrated"], member["tip"])
         self.assertEqual(git(self.gate, "rev-parse", "HEAD"),
                          self.origin_main())
-        tree = git(self.lane, "rev-parse", member["integrated"] + "^{tree}")
+        tree = git(os.path.join(self.env.lanes_root, land.QUEUE_TREE),
+                   "rev-parse", member["integrated"] + "^{tree}")
         entries = review_verdict.read_entries(self.dashboard, tree)
         self.assertTrue(entries)
         for entry in entries:

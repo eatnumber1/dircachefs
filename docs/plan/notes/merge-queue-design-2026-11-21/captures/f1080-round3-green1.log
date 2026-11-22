@@ -1,0 +1,112 @@
+INFO: Invocation ID: d87786b7-ec72-4b60-8beb-7f858f3f958e
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 3 targets (0 packages loaded, 0 targets configured)
+Analyzing: 3 targets (0 packages loaded, 0 targets configured)
+
+Analyzing: 3 targets (0 packages loaded, 165 targets configured)
+[19 / 20] [Prepa] Testing //tools/agents:land_test
+INFO: Analyzed 3 targets (0 packages loaded, 180 targets configured).
+[19 / 21] Testing //tools/agents:land_test; 1s disk-cache, linux-sandbox ... (2 actions running)
+[19 / 21] Testing //tools/agents:land_test; 10s disk-cache, linux-sandbox ... (2 actions running)
+[19 / 21] Testing //tools/agents:land_test; 40s disk-cache, linux-sandbox ... (2 actions running)
+[19 / 21] Testing //tools/agents:land_test; 57s disk-cache, linux-sandbox ... (2 actions running)
+[277 / 289] 1 / 3 tests; Testing //tools/agents:land_test; 59s disk-cache, linux-sandbox
+[293 / 295] 1 / 3 tests; Testing //tools/agents:land_test; 60s disk-cache, linux-sandbox ... (2 actions running)
+[293 / 295] 1 / 3 tests; Testing //tools/agents:land_test; 70s disk-cache, linux-sandbox ... (2 actions running)
+[293 / 295] 1 / 3 tests; Testing //tools/agents:land_test; 90s disk-cache, linux-sandbox ... (2 actions running)
+[294 / 295] 2 / 3 tests; Testing //tools/agents:land_test; 92s disk-cache, linux-sandbox
+[294 / 295] 2 / 3 tests; Testing //tools/agents:land_test; 102s disk-cache, linux-sandbox
+[294 / 295] 2 / 3 tests; Testing //tools/agents:land_test; 132s disk-cache, linux-sandbox
+[294 / 295] 2 / 3 tests; Testing //tools/agents:land_test; 142s disk-cache, linux-sandbox
+FAIL: //tools/agents:land_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log)
+INFO: From Testing //tools/agents:land_test:
+==================== Test output for //tools/agents:land_test:
+..............F..................................................................F................E.....F........................................................
+======================================================================
+ERROR: test_main_moving_during_the_presubmit_is_regated_once (__main__.LandTest.test_main_moving_during_the_presubmit_is_regated_once)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/9/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 2387, in test_main_moving_during_the_presubmit_is_regated_once
+    tree = git(self.lane, "rev-parse", member["integrated"] + "^{tree}")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/9/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/testonly/lane_fixture.py", line 34, in git
+    result = subprocess.run(
+             ^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['git', '-C', '/home/russ/Sources/dircachefs/lanes/lane-199/.review/tmp/tmp5gja1ss0/Sources/dircachefs/lanes/lane-3', 'rev-parse', '542d60b3918905cd36e4a9cf8bacd5115404dcee^{tree}']' returned non-zero exit status 128.
+
+======================================================================
+FAIL: test_a_check_refusal_of_a_batch_splits_and_ejects_its_culprit (__main__.LandTest.test_a_check_refusal_of_a_batch_splits_and_ejects_its_culprit)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/9/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1518, in test_a_check_refusal_of_a_batch_splits_and_ejects_its_culprit
+    self.assertIn("step-2", refusal["why"])
+AssertionError: 'step-2' not found in 'exited with status 1'
+
+======================================================================
+FAIL: test_batches_drained_from_different_lanes_share_one_standalone_clone (__main__.LandTest.test_batches_drained_from_different_lanes_share_one_standalone_clone)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/9/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1382, in test_batches_drained_from_different_lanes_share_one_standalone_clone
+    self.assertEqual((code, err), (0, ""), out)
+AssertionError: Tuples differ: (1, "land: step 4 (check) failed: exited w[2199 chars]e\n") != (0, '')
+
+First differing element 0:
+1
+0
+
+Diff is 2442 characters long. Set self.maxDiff to None to see it. : land: step 3 (presubmit) started
+land: step 3 (presubmit) done in 0.1s
+land: step 4 (check) started
+land: step 4 (check) done in 0.3s
+land: split failing batch; test its head half next
+land: held the land lock for 0.4s
+land: step 3 (presubmit) started
+land: step 3 (presubmit) done in 0.1s
+land: step 4 (check) started
+land: step 4 (check) done in 0.2s
+land: returned to author: exited with status 1
+land: held the land lock for 0.3s
+land: step 3 (presubmit) started
+land: step 3 (presubmit) done in 0.1s
+land: step 4 (check) started
+land: step 4 (check) done in 0.3s
+land: returned to author: exited with status 1
+land: held the land lock for 0.4s
+
+
+======================================================================
+FAIL: test_rebase_index_lock_is_infrastructure_not_an_author_refusal (__main__.LandTest.test_rebase_index_lock_is_infrastructure_not_an_author_refusal)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/9/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1589, in test_rebase_index_lock_is_infrastructure_not_an_author_refusal
+    self.assertEqual(statuses, [1])
+AssertionError: Lists differ: [] != [1]
+
+Second list contains 1 additional elements.
+First extra element 0:
+1
+
+- []
++ [1]
+?  +
+
+
+----------------------------------------------------------------------
+Ran 161 tests in 142.118s
+
+FAILED (failures=3, errors=1)
+================================================================================
+INFO: Found 3 test targets...
+INFO: Elapsed time: 145.383s, Critical Path: 143.26s
+INFO: 7 processes: 288 action cache hit, 4 internal, 6 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 7 total actions
+//tools/agents:premerge_test                                             PASSED in 31.2s
+//tools/agents:review_verdict_test                                       PASSED in 57.4s
+//tools/agents:land_test                                                 FAILED in 142.9s
+  /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log
+
+Executed 3 out of 3 tests: 2 tests pass and 1 fails locally.
