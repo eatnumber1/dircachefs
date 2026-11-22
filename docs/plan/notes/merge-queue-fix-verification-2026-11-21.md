@@ -71,8 +71,8 @@ command in its header.
 - `f1080-dirty-member-mutation-red.log`: with the dirty-member raise of the
   batch gate turned into a plain Refusal, `merge_lane_test` errors in
   `BatchGateTest.test_changed_base_or_dirty_member_refuses_before_main_moves`.
-- `f1080-tip-green.log`: `//tools/...` at the commit named in its header, a
-  docs-only commit after the last code change; every test passes,
+- `f1080-tip-green.log`: `//tools/...` at the commit named in its header, the
+  last commit that changes code; every test passes,
   `land_test` and `merge_lane_test` among them.
 - `f1080-history-gates.log`: `test_first_tool` and `weakens_tool` over the
   whole branch, from its first commit to the commit named in its header. They
