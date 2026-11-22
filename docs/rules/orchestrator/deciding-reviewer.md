@@ -28,10 +28,9 @@ family terms:
   based on data, not precedent. If he doesn't have enough data, the same
   family requirement is provisionally suspended pending Knuth's data
   collection"). Row F1180 collects the data: same-family and other-family
-  deciding verdicts against the findings that came later. The
-  other-family second review is provisionally suspended as a merge gate
-  too, so a change lands on its deciding verdicts
-  ([a second reviewer](/docs/rules/orchestrator/second-reviewer.md)).
+  deciding verdicts against the findings that came later. Whether a
+  second review of another family also gates a merge is
+  [a second reviewer](/docs/rules/orchestrator/second-reviewer.md).
 - **Style** (`dcfs-style-reviewer`): no family term is stated.
 - **Rules** (`dcfs-rules-reviewer`): the model
   [rules review](/docs/rules/process/rules-review.md) names.

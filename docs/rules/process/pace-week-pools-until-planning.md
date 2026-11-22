@@ -56,7 +56,11 @@ How to apply while `pace_week_pools` is on (Main's reading, 2026-11-14, of
   any class, which is on a change's path to landing. russ chose the option
   that the other-family second review may pass the pace line as the deciding
   reviews do (Main's wording of the option, not russ's words), saying "Yes,
-  apply now" (2026-11-20, relayed by Main 861). That this extends to a
+  apply now" (2026-11-20, relayed by Main 861). While the second review is
+  suspended as a merge gate, a second is paced as
+  [a second reviewer](/docs/rules/orchestrator/second-reviewer.md) says,
+  and what follows on seating a second applies when the gate does. That
+  this extends to a
   deciding review of every class on a change's path to landing is Main's
   ruling, not russ's words (Main 877). A second review on a model no reviewer
   chain lists as deciding cannot carry `--deciding-review`:
