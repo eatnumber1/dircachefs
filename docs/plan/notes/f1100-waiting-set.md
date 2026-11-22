@@ -277,6 +277,65 @@ serves iL, reviewed from the start and of rank 3
 exemption, a change's path to landing at any rank (Main 871), and not
 the class gate the code keeps for turns and on the API credit.
 
+**The code's class gate** (row F1213). The design exempts a change's
+path to landing at any rank; the code keeps a class gate on that
+exemption, a stopgap until F985 deletes pacing (Main 877). The gate
+reads two fields of the job. Its `class` is set only when the check
+names a coordinator (`--coordinator`, in
+`tools/agents/admission.py:_check`): the priority table's class for
+that name, else `UNKNOWN_CLASS`
+(`tools/agents/priority_class.py:class_of`); a job with no coordinator
+has no class. Its `job_kind` says whether it is a turn (`turn/*`).
+`claim_pace_exempt` passes a deciding claim of class 1 or of no class;
+`claim_week_pace_exempt` passes those and a deciding claim of any
+class that is not a turn. Each pool picks its gate: the API credit
+asks `claim_pace_exempt` (`credit_pace_refusal`, through
+`pace_exempt`), every other pool `claim_week_pace_exempt`
+(`pace_refusal`, through `week_pace_exempt`), and the walk does the
+same (`_passes_pace_hold`).
+
+No model checks the gate. `formal/admission_combined.tla:Paced`
+exempts every deciding claim, `formal/admission_grant_pace.tla:Paced`
+every claim in `Deciding`, and this model's `Exempt` the path at any
+rank, as it does an outage's work. This model has no credit pool
+either: no constant in its `CONSTANTS` says which pool is the API
+credit, and `Exempt(e)` judges the entry alone, not the entry on a
+pool.
+
+To check it, a variant of this model (as `claimExempt` and
+`launcherClass` model today's code) judges the path entry per pool. An
+entry an outage serves stays exempt on every pool, as `Exempt` has it
+now (`Served(e) \cap eff`) and as `_passes_pace_hold` passes an outage's
+job before it asks a gate; the gate applies only to the path to landing.
+A constant set of credit pools, a subset of `Pools`, says which pools
+are the API credit. The entry's class is its owner's
+(`NameClass(Owner[e])`, where the model's `DefaultClass` stands for
+`UNKNOWN_CLASS`) when the entry names a coordinator, and none when it
+does not, as a constant subset of `Entries` says. On a credit pool the
+gate passes a path entry of class 1 or of no class; on any other pool,
+also a path entry that is not a turn (`Kind[e]`). The walk's pace bar
+takes `pblk` only on the pools whose gate the entry fails, and the
+entry's own pace line (the combined model's, which `AllowedBy`
+instantiates on each pool) asks the same gate. Two properties hold in
+the variant's cells: on a pool that is not a credit pool, a deciding
+turn of class 2 or worse is held by a paced entry's line while a
+deciding launch of any class passes it; on a credit pool, a deciding
+entry of class 2 or worse is held while one of class 1 or of no class
+passes. Each arm has a known-bug cell with its own gate dropped: the
+other pools' gate on a credit pool breaks the second property, and a
+turn passed at any class breaks the first. The combined model's `Paced`
+gains the class, the turn and the credit pool, and the grant-pace
+model's the class, where neither has one, with the same properties; then
+`tools/agents/admission_test.py`'s tests of the gate name the cells they
+match.
+
+The variant models the stopgap, not the goal (Main 1001): the code's
+gate converges to the design's `Exempt` or is deleted with pacing under
+F985, and the variant goes with it. The design's cells keep exempting
+the path at any rank beside it, so the variant's cells show where the
+code departs from the design. If F985 removes the week pools' pacing
+first, the other pools' arm goes with it.
+
 The reservation is made before the start. An admitted job that has not
 started yet already holds its charge and its slot, so the next walk
 counts it: that is what `CLAIM_SECONDS` approximated, and why it goes.
