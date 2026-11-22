@@ -28,6 +28,10 @@ import tempfile
 RECORD_DIR = "premerge"
 # Diagnostic evidence for Reject, never a passing pre-merge record.
 FAILURE_FILE = os.path.join(".review", "premerge_failure.json")
+# bazel(1) "Exit Codes": 1 is a failed build and 3 failed tests, the only
+# statuses that blame a target. 8 is an interrupt and 128+N a signal: the
+# run's, not any target's (docs/rules/process/fail-no-answer.md).
+BLAMED_STATUSES = (1, 3)
 # The tests the presubmit tier runs: `test:presubmit --test_size_filters=` in
 # .bazelrc, which premerge_set_test checks against merge_lane.PRESUBMIT_SIZES
 # (the same tuple). A configured test of another size is not in the listing.
@@ -687,6 +691,18 @@ class Run:
             except FileNotFoundError:
                 pass
 
+    def write_failure(self, status, targets):
+        """The failure record of this run's commit and tree, written only
+        when the tree is still the clean one the run started on."""
+        try:
+            after = tree_state(self.cwd)
+        except GitFailure:
+            return
+        if after[1] == self.before[1] and after[3]:
+            write_json(os.path.join(self.root, FAILURE_FILE), {
+                "commit": self.before[1], "tree": self.before[2],
+                "status": status, "targets": targets, "marker": True})
+
     def finish(self, status, bep_path):
         """Writes the record if Bazel exited 0 on a tree that was clean at the
         start and at the end with HEAD unmoved; returns the line to print."""
@@ -695,15 +711,8 @@ class Run:
             # Finish: diagnostics describe only an unchanged, clean run.
             # An empty target set records no answer, overwriting any earlier
             # failure so a later infrastructure error cannot reuse its blame.
-            try:
-                after = tree_state(self.cwd)
-            except GitFailure:
-                after = None
-            if after is not None and after[1] == self.before[1] and after[3]:
-                write_json(os.path.join(self.root, FAILURE_FILE), {
-                    "commit": self.before[1], "tree": self.before[2],
-                    "status": status, "targets": failed_targets(bep_path),
-                    "marker": True})
+            self.write_failure(status, failed_targets(bep_path)
+                               if status in BLAMED_STATUSES else [])
             why_not = "bazel exited with status %d" % status
         if why_not is None:
             try:

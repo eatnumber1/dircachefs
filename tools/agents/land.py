@@ -378,7 +378,7 @@ def queue_failure_targets(workspace, failed):
             record = json.load(source)
         if (not isinstance(record, dict) or record.get("marker") is not True
                 or type(record.get("status")) is not int
-                or record["status"] == 0
+                or record["status"] not in premerge.BLAMED_STATUSES
                 or failed.why != status_why(record["status"])
                 or record.get("commit") != premerge.git(
                     workspace, "rev-parse", "HEAD")
