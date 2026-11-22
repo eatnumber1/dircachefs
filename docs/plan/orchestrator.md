@@ -201,7 +201,10 @@ family terms:
   based on data, not precedent. If he doesn't have enough data, the same
   family requirement is provisionally suspended pending Knuth's data
   collection"). Row F1180 collects the data: same-family and other-family
-  deciding verdicts against the findings that came later.
+  deciding verdicts against the findings that came later. The
+  other-family second review is provisionally suspended as a merge gate
+  too, so a change lands on its deciding verdicts
+  ([a second reviewer](/docs/rules/orchestrator/second-reviewer.md)).
 - **Style** (`dcfs-style-reviewer`): no family term is stated.
 - **Rules** (`dcfs-rules-reviewer`): the model
   [rules review](/docs/rules/process/rules-review.md) names.
@@ -215,6 +218,20 @@ review whose reviewer model is in its role's `non_deciding` list. The
 family term stays the reviewer's judgement.
 
 #### A second reviewer
+
+**Provisionally suspended as a merge gate** (russ, 2026-11-22, relayed
+in Main 867: "Yes, extend F1180 and provisionally suspend the
+same-family requirement until Knuth can figure out if it's useful").
+That this suspends the other-family second review as a gate is Main's
+reading, not russ's words. Until Knuth rules on the second
+review's usefulness under row F1180 (Knuth's; his row F980 on keeping
+this rule folds into it), a step merges on its deciding verdicts
+([the deciding reviewer](/docs/rules/orchestrator/deciding-reviewer.md))
+and waits for no second review. A second review may still run, as
+Knuth's measurement for F1180: it gates nothing, and it is recorded as
+below so that its findings reach his data. When Knuth rules, this
+paragraph is rewritten to his ruling in the change that records it.
+What follows is the rule as it stands when the gate applies.
 
 A reviewer from a different model family tends to catch different
 mistakes than the family that wrote the code. On every step, add a second
