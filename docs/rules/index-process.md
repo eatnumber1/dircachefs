@@ -329,7 +329,7 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/research-notes-fact-checked.md)
 - On russ's goals P1 and P2 of 2026-11-14 (row F941), one order of work items,
   russ's ranking, is to give out every scarce resource, with no priority classes
-  (russ, 2026-11-20, relayed by Main, row F1190: "Is priority classes worth
+  (russ, 2026-11-20, relayed by Main, row F948: "Is priority classes worth
   keeping? Or should we just have work priority?", then "I agree"), F941's lists
   and classes staying in the code until rows F948 and F1100 build the order;
   priority passes backward through prerequisites and along a change's path to

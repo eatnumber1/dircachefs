@@ -560,11 +560,6 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Repository-changing tools live in
   tools/](/docs/rules/process/repository-tools.md)
 
-## Questions for russ, and rulings (russ, 2026-10-17)
-
-- [A relay of Main's is cited by its row and
-  date](/docs/rules/process/cite-relays-by-row.md)
-
 ## Using Gemini through `agy` (2026-10-16)
 
 - [Delegate down](/docs/rules/process/delegate-down.md)
