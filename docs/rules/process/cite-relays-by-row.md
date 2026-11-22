@@ -2,7 +2,7 @@
 id: rule-cite-relays-by-row
 kind: local
 mechanized: none
-audience: [author, orchestrator, rules]
+audience: [author, orchestrator, rules, correctness, fact-check]
 strength: rule
 section: questions-and-rulings
 order: 20
@@ -23,5 +23,8 @@ row (`docs/plan/followups/F<n>.tsv`) or committed file that records them,
 and marks Main's words as Main's, for example "Main's, 2026-11-21, row
 F1203, not russ's words". A message number already in a sentence stays
 until a change otherwise touches that sentence; a row's trigger column,
-its provenance, is left alone unless the change otherwise touches it
-(Main, 2026-11-22, row F1224, not russ's words).
+its provenance, is left alone unless the change otherwise touches it. A
+check that the count of `Main <number>` in rule files, rows and notes
+never grows, a ratchet like `tools/repo_shape_attributions.txt` in
+`tools/repo_shape.py`, is row F1225 (Main, 2026-11-22, row F1224, not
+russ's words).
