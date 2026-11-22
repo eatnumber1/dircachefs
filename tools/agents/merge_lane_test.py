@@ -1970,13 +1970,13 @@ class BatchGateTest(lane_fixture.LaneFixture):
         self.assertEqual(git(self.main, "rev-parse", "HEAD"), self.tip)
 
     def test_missing_second_member_review_refuses_without_moving_main(self):
-        # No record of the member's tip tree nor of its integrated tree: the
-        # delta was never reviewed anywhere. (With the integrated tree's
-        # records left, the same delta on another base stands by the F738
-        # mechanical carry, which judges on main's tables, not the parent's.)
-        for rev in ("HEAD", self.batch["members"][1]["integrated"]):
-            tree = git(self.workspace if rev != "HEAD" else self.other,
-                       "rev-parse", rev + "^{tree}")
+        # No record of the member's tip tree (the integrated tree is the same
+        # one) nor of the tree the reviewers read before the rebase: the
+        # delta was never reviewed anywhere. With the pre-rebase records left
+        # the same delta on another base stands by the F738 mechanical carry,
+        # which judges on main's tables, not on the parent's (N6).
+        for rev in ("HEAD", self.reviewed_commits[1]):
+            tree = git(self.other, "rev-parse", rev + "^{tree}")
             shutil.rmtree(review_verdict.record_dir(self.dashboard, tree),
                           ignore_errors=True)
         with self.assertRaisesRegex(merge_lane.Refusal, "no review verdict"):
