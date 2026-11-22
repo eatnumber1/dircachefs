@@ -331,8 +331,11 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   backward through prerequisites and along a change's path to landing; the
   pool's physical limit and the money gates are hard; the scheduler's controls
   are never scheduled, a re-rank changes only the ranking file, and emergency
-  work has a break-glass path reviewed after the fact; Main's principles, row
-  F1190. [process](/docs/rules/process/scheduling-principles.md)
+  work has a break-glass path reviewed after the fact; work is to be posted by
+  role and placed by a starter, not launched on a model the foreman picks, after
+  F1100's own slices (russ, 2026-11-21: "Ok to your design target, but don't put
+  it in front of F1100"; row F1203); Main's principles, row F1190.
+  [process](/docs/rules/process/scheduling-principles.md)
 - The week-pool pacing F976 added back sits behind one tracked setting,
   `pace_week_pools` (russ re-enabled it, 2026-11-16: "Do it. Re-enable pacing";
   2026-11-17: "Once I use the reset I want the protections re-enabled"); on its

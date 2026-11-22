@@ -3164,6 +3164,31 @@ message number reached Church by a message that carries no number.
     - The model already checks that an emergency item stays live with
       admission's decide step disabled
       (`formal/admission_waiting_set.tla:EmergencyServed`, on main).
+12. **Work is posted, not placed** (russ, 2026-11-21, relayed by Main,
+    on Main's design target: "Ok to your design target, but don't put it
+    in front of F1100"; row F1203). russ asked it with free and local
+    pools such as Yubaba idle while paid pools ran ahead: "What
+    systematically will fix this problem?". Today a job runs only where a
+    foreman launches it, on a model the foreman picks, so nothing notices
+    idle capacity. The target, in Main's words: a foreman posts a
+    role-tagged work item to admission's waiting set instead of launching
+    it on a model it picks; when a pool has capacity that would otherwise
+    expire, a starter takes the best-ranked waiting item that a model
+    screened for that role on that pool can do, and starts it (4 and 5;
+    P1: "a pool that will not be fully spent admits fit work regardless
+    of priority"); a pool's fitness comes from the screens; and a hang
+    guard frees a slot a hung worker holds. The work comes after F1100's
+    own slices, never ahead of them. Row F1204 (Erlang) builds the
+    posting and the starter's placing; row F1029's routing (Lamport) is
+    the launch side, a launch by role that the starter places; row F1177
+    (Knuth) is the hang guard. None of it is built yet, and the last
+    paragraph's rule holds for those rows as for the others. Until the
+    starter lands, a foreman launches mechanical, clerk and survey chunks
+    by their chain role, not by naming a model:
+    `--model "$(python3 -I tools/agents/model_chain.py pick ROLE)"`, with
+    ROLE `dcfs-mechanical`, `clerk` or `survey` (`model_chain.ROLES`), so
+    the chain's pick and not the foreman chooses the model (Main's
+    interim, row F1203, not russ's words).
 
 **Pacing gets no new knob beyond `pace_week_pools`** (russ, 2026-11-20,
 relayed in Main 826: "I don't need a knob like this"). [Pace week
@@ -3193,7 +3218,7 @@ exemption, outages opened only to escape pacing waste, a hand-ordered
 "lands first", and hand routing to underused pools.
 
 `mechanized:` is for the whole rule, so it stays `none` until each of
-principles 1 to 11 has a check; each row that adds a check names it in a
+principles 1 to 12 has a check; each row that adds a check names it in a
 sentence here when it lands. Admission's model,
 `formal/admission_waiting_set.tla`, already states the one order and its
 inheritance, 1 to 3 (`PriorityOrder`, `RankFromWork`,
