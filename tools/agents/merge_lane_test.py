@@ -977,7 +977,7 @@ class CheckTest(MergeFixture):
 
         status, out, err = self.check()
 
-        self.assertEqual(status, 1)
+        self.assertEqual(status, merge_lane.NO_ANSWER_STATUS)
         for part in ("refused", "//tools:a_test", "tools/a.cc", "owner russ",
                      "step F9"):
             self.assertIn(part, out)
@@ -1114,7 +1114,7 @@ class CheckTest(MergeFixture):
 
         status, out, _ = self.check()
 
-        self.assertEqual(status, 1)
+        self.assertEqual(status, merge_lane.NO_ANSWER_STATUS)
         self.assertIn("notes/a.txt", out)
         self.assertIn("adir", out)
         self.assertEqual(self.state(), before)

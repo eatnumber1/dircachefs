@@ -151,7 +151,8 @@ if refused and step == "check" and "--batch-record" in argv:
                  os.path.join(os.path.dirname(os.getcwd()), "lane-" + refused),
                  "commit", "--amend", "--quiet", "--allow-empty", "-m",
                  "drifted"], check=True)
-        print("merge_lane: red main refuses lane-" + refused, file=sys.stderr)
+        print("merge_lane: commit subjects refuse lane-" + refused,
+              file=sys.stderr)
         sys.exit(status)
 if os.environ.get("LAND_FAKE_GRANDCHILD") and step == "check":
     # A process that outlives the land (F587: the merge child), with no
@@ -1567,7 +1568,7 @@ class LandTest(LandFixture):
 
     def test_a_check_refusal_of_a_batch_splits_and_ejects_its_culprit(self):
         # formal/merge_queue.tla Reject: a deterministic merge_lane --check
-        # refusal (red main, commit subjects, repo shape) is a gate defect:
+        # refusal of the tree (commit subjects, repo shape) is a gate defect:
         # Reject, not a halt.
         other, bad = self.enqueue_other("4", "step-2", "m4")
         code, out, err = self.land(real_merge=True, refuse_lane="4")
@@ -1576,7 +1577,7 @@ class LandTest(LandFixture):
         self.assertFalse(refusal["ok"])
         self.assertIn("step-2", refusal["why"])
         self.assertIn(land.MERGE_LANE_TARGET, refusal["why"])
-        self.assertIn("red main refuses lane-4", refusal["why"])
+        self.assertIn("commit subjects refuse lane-4", refusal["why"])
         self.assertIn("land-queue-failure.log", refusal["why"])
         self.assertEqual((refusal["number"], refusal["name"]),
                          (4, land.CHECK))
