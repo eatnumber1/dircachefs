@@ -1,0 +1,107 @@
+Starting local Bazel server (9.2.0) and connecting to it...
+INFO: Invocation ID: a009b981-8446-4c23-95c5-ccbf03930754
+Computing main repo mapping: 
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+Loading: 
+Loading: 0 packages loaded
+Loading: 0 packages loaded
+    currently loading: tools/agents
+Analyzing: target //tools/agents:land_test (1 packages loaded)
+Analyzing: target //tools/agents:land_test (5 packages loaded, 6 targets configured)
+Analyzing: target //tools/agents:land_test (5 packages loaded, 6 targets configured)
+
+Analyzing: target //tools/agents:land_test (6 packages loaded, 10 targets configured)
+
+Analyzing: target //tools/agents:land_test (29 packages loaded, 16 targets configured)
+
+Analyzing: target //tools/agents:land_test (97 packages loaded, 251 targets configured)
+
+Analyzing: target //tools/agents:land_test (113 packages loaded, 1563 targets configured)
+
+Analyzing: target //tools/agents:land_test (134 packages loaded, 4604 targets configured)
+
+Analyzing: target //tools/agents:land_test (139 packages loaded, 5397 targets configured)
+
+INFO: Analyzed target //tools/agents:land_test (139 packages loaded, 5397 targets configured).
+[5 / 10] checking cached actions
+[9 / 10] [Prepa] runfiles for //tools/agents:land_test
+[10 / 11] Testing //tools/agents:land_test; 0s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 3s disk-cache, linux-sandbox
+FAIL: //tools/agents:land_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log)
+INFO: From Testing //tools/agents:land_test:
+==================== Test output for //tools/agents:land_test:
+F.F..
+======================================================================
+FAIL: test_rebase_index_lock_is_infrastructure_not_an_author_refusal (__main__.LandTest.test_rebase_index_lock_is_infrastructure_not_an_author_refusal)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1353, in test_rebase_index_lock_is_infrastructure_not_an_author_refusal
+    self.assertEqual(statuses, [128])
+AssertionError: Lists differ: [0, 1] != [128]
+
+First differing element 0:
+0
+128
+
+First list contains 1 additional elements.
+First extra element 1:
+1
+
+- [0, 1]
++ [128]
+
+======================================================================
+FAIL: test_construction_refusal_does_not_evict_a_replacement_admission (__main__.LandTest.test_construction_refusal_does_not_evict_a_replacement_admission)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1368, in replace_after_conflict
+    return integrate(env, workspace, member, base, parent, log)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land.py", line 273, in integrate_queue_member
+    raise MemberRefused(member, "batch rebase conflicted: "
+land.MemberRefused: batch rebase conflicted: step-3
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1393, in test_construction_refusal_does_not_evict_a_replacement_admission
+    code, out, err = self.land(real_merge=True)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 657, in land
+    code = land.main(["--lane", lane, "--branch", "step-1"]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land.py", line 1439, in main
+    return land(env, args.lane, args.branch, stdout, stderr, argv, reexec,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land.py", line 1407, in land
+    drain_for(env, member, lane_dir, stdout, flock)
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land.py", line 1299, in drain_for
+    drain_queue(env, owner, stdout, flock)
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land.py", line 532, in drain_queue
+    with queue_workspace(env, owner, run, log) as prepared:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land.py", line 351, in queue_workspace
+    entry = integrate_queue_member(
+            ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 1383, in replace_after_conflict
+    self.assertEqual(code, 0)
+AssertionError: 1 != 0
+
+----------------------------------------------------------------------
+Ran 5 tests in 3.270s
+
+FAILED (failures=2)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:land_test up-to-date:
+  bazel-bin/tools/agents/land_test
+INFO: Elapsed time: 22.731s, Critical Path: 4.66s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:land_test                                                 FAILED in 3.8s
+  /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

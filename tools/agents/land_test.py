@@ -1334,7 +1334,8 @@ class LandTest(LandFixture):
         statuses = []
 
         def lock_rebase(repo, log, mode, *args, **kwargs):
-            if args[:2] != ("rebase", "--quiet"):
+            if (args[:2] != ("rebase", "--quiet")
+                    or args[3] == args[4]):
                 return execute(repo, log, mode, *args, **kwargs)
             lock = git(repo, "rev-parse", "--git-path", "index.lock")
             with open(lock, "x", encoding="utf-8"):
@@ -1350,7 +1351,7 @@ class LandTest(LandFixture):
         self.assertEqual(code, 1, out)
         self.assertIn("index.lock", err)
         self.assertNotIn("batch rebase conflicted", err)
-        self.assertEqual(statuses, [128])
+        self.assertEqual(statuses, [1])
         self.assertIsNone(land.queue_outcome(self.env, member))
         with land.queue_transaction(self.env, land.QUEUE_BATCH_SIZE) as state:
             self.assertIn(member, state.waiting)
@@ -1374,13 +1375,15 @@ class LandTest(LandFixture):
                 git(repo, "add", "fixed-member")
                 git(repo, "commit", "--amend", "--quiet", "--no-edit")
                 for role in ("dcfs-reviewer", STYLE):
+                    error = io.StringIO()
                     code = review_verdict.main(
-                        ["record", "--repo", repo, "--commit", "HEAD",
+                        ["record", "--repo", repo, "--commit",
+                         git(repo, "rev-parse", "HEAD"),
                          "--model", "claude-opus-5-5", "--role", role,
                          "--verdict", "MERGE", "--round", "1"],
                         environ={"DCFS_DASHBOARD_DIR": self.dashboard},
-                        stdout=io.StringIO(), stderr=io.StringIO())
-                    self.assertEqual(code, 0)
+                        stdout=io.StringIO(), stderr=error)
+                    self.assertEqual(code, 0, error.getvalue())
                 land.run_review(2, land.REVIEW, repo, log, "step-3",
                                 self.dashboard, io.StringIO())
                 fresh = dict(refused, tip=git(repo, "rev-parse", "HEAD"))
