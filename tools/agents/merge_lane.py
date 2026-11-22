@@ -1081,7 +1081,7 @@ def main(argv, env=None, stdout=sys.stdout, stderr=sys.stderr):
     parser.add_argument("--branch", help="the step branch")
     parser.add_argument("--batch-record",
                         help="the exact integrated member chain")
-    parser.add_argument("--batch-repo", help="the owned batch worktree")
+    parser.add_argument("--batch-repo", help="the standalone batch clone")
     parser.add_argument("--test-graph",
                         help="//tools:test_graph's output (bazel run sets it)")
     parser.add_argument("--test-list",

@@ -1255,7 +1255,6 @@ class CheckTest(MergeFixture):
         self.assertEqual(merge_lane.DRIFT_STATUS, reasons.status())
 
 
-
 class PremergeTest(lane_fixture.LaneFixture):
     """A merge needs a passing pre-merge record for the tree it lands
     (tools/agents/README.md, "The pre-merge record")."""

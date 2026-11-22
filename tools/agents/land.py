@@ -99,8 +99,9 @@ QUEUE_RECORD = "merge_queue.json"
 # BatchSize of formal/MC_merge_queue.cfg. No fill timer or user setting:
 # take up to the modelled size from the currently available FIFO head.
 QUEUE_BATCH_SIZE = 3
-# One persistent worktree under merge_queue.runner.lock, so every batch
-# shares one warm Bazel output_base (bazel-kvm.md, warm-lanes-only.md).
+# One standalone clone with its own .gate under merge_queue.runner.lock, so
+# every batch shares one warm Bazel output_base (bazel-kvm.md,
+# warm-lanes-only.md).
 QUEUE_TREE = "lane-200"
 QUEUE_BRANCH = "merge-queue-tested"
 ANCESTOR = "ancestor"
@@ -348,7 +349,8 @@ def queue_workspace(env, owner, run, log):
     """StartTest: linear integration of immutable reviewed tips, not authors.
 
     A singleton already on this exact main needs no integration and retains
-    its warm lane. Otherwise git-rebase(1) --onto builds in an owned worktree.
+    its warm lane. Otherwise git-rebase(1) --onto builds in the standalone
+    clone.
     Its own `.gate` is main's tip, never batch code.
     """
     members, base = run["members"], run["base"]
