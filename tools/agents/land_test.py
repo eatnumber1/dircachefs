@@ -203,6 +203,20 @@ class QueueStateTest(unittest.TestCase):
         restored = merge_queue.QueueState.from_record(state.record())
         self.assertEqual(restored.ejected, state.ejected)
 
+    def test_ejection_retention_is_derived_from_the_configured_batch_size(self):
+        for batch_size in (1, 3, 4):
+            with self.subTest(batch_size=batch_size):
+                state = merge_queue.QueueState(batch_size)
+                for number in range(2 * batch_size):
+                    state.enqueue("1", "branch", "tip-" + str(number))
+                    state.apply(state.start_test("base"), "base", False,
+                                "//pkg:broken")
+                self.assertEqual(len(state.ejected), batch_size)
+                record = state.record()
+                record["ejected"] += [dict(state.ejected[0], tip="older")]
+                self.assertEqual(len(merge_queue.QueueState.from_record(
+                    record).ejected), batch_size)
+
     def test_batch_choice_is_bounded_and_empty_queue_has_no_test(self):
         state = self.queue(0)
         self.assertIsNone(state.start_test("main"))
@@ -419,6 +433,18 @@ class QueuePersistenceTest(lane_fixture.LaneFixture):
         self.assertLessEqual(len(os.listdir(directory)), 128)
         self.assertTrue(land.queue_outcome(
             self.env, {"tip": "%040x" % 255})["ok"])
+
+    def test_receipts_retain_the_maximum_completed_batch(self):
+        count = 2 * land.QUEUE_BATCH_SIZE
+        for number in range(count):
+            land.queue_outcome(self.env, {"tip": "%040x" % number},
+                               {"ok": True})
+        receipts = [name for name in os.listdir(
+            self.env.path("merge_queue_results")) if name.endswith(".json")]
+        self.assertEqual(len(receipts), land.QUEUE_BATCH_SIZE)
+        for number in range(count - land.QUEUE_BATCH_SIZE, count):
+            self.assertTrue(land.queue_outcome(
+                self.env, {"tip": "%040x" % number})["ok"])
 
     """Queue transactions use the dashboard lock, as red_main.json does."""
 
