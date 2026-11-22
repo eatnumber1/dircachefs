@@ -404,21 +404,27 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       failing against a deliberate, uncommitted break of the code (a
       recorded mutation), and test_first_tool is not run on it.
       Main's ruling on Opus's F948 answer (2026-11-22), not russ's words,
-      for every model step:
+      covers every model step:
+
       A tests-only first commit that adds `.cfg` files ahead of the model
       may be red with TLC's configuration error. A cfg that names a
-      constant or a property the spec does not define yet is the model's
-      missing symbol: TLC stops before it checks any state, with exit
-      status 151 and "The property ... specified in the configuration
-      file is not defined in the specification"
+      property the spec does not define yet is the model's missing
+      symbol: TLC stops before it checks any state, with exit status 151
+      and "The property ... specified in the configuration file is not
+      defined in the specification"
       (`docs/plan/notes/f1100-waiting-set/captures/red_known_bug_admission_waiting_set_hopeless_held_test.log`).
-      That red is held to 4a's rule for a build failure: it counts only if
-      the quoted error names something the model commit adds, and the
-      commit body calls it a missing symbol, not a failed property. What
-      shows that a property has teeth is the known-bug cells: each puts
-      one mistake back as a variant (a value of a constant such as
-      `SetVariant` in `formal/admission_waiting_set.tla`), and its
-      `expect_violation` test must pass at the model commit.
+      A cfg that names a constant the spec does not define yet waits for a
+      capture of TLC's error for it (row F948's) before this rule covers
+      it. That red is held to 4a's rule for a build failure, read from the
+      failing test's log because test_first_tool lists it as an ordinary
+      failing test: the reviewer confirms the log's `Error:` line names a
+      constant or property the model commit adds, and the commit body
+      calls it a missing symbol, not a failed property. The check that
+      would label it (`config error`, as `build failed` is) is planned in
+      row F1214. What shows that a property has teeth is the known-bug
+      cells: each puts one mistake back as a variant (a value of a
+      constant such as `SetVariant` in `formal/admission_waiting_set.tla`),
+      and its `expect_violation` test must pass at the model commit.
    4a2. **Diff coverage is checked in CI** (step 25.39a; AGENTS.md: new code
       arrives fully covered). The coverage gate compares only the total with
       the baseline, so a new uncovered branch passes it. The CI job
