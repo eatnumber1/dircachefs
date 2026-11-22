@@ -281,7 +281,7 @@ def integrate_queue_member(env, workspace, member, base, parent, log):
             with lane_objects(source):
                 entries = review_verdict.rebased_entries(
                     workspace, env.dashboard_dir, tip, member["tip"], parent,
-                    premerge.utc_now())
+                    premerge.utc_now(), tables=base)
             for entry in entries:
                 review_verdict.write_entry(env.dashboard_dir, entry)
         except review_verdict.RecordError as error:

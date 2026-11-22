@@ -423,7 +423,7 @@ def reproduces(repo, base, new_base, source, commit):
             resolve(repo, commit, "tree"))
 
 
-def carry_from(repo, directory, commit, main, seen):
+def carry_from(repo, directory, commit, main, seen, tables=None):
     """(row, source commit, trailers, None) when the verdicts recorded for
     the same delta on another base stand for `commit`, else (None, None, [],
     why not or None when no record names the delta)."""
@@ -482,7 +482,7 @@ def carry_from(repo, directory, commit, main, seen):
                            "reproduce this tree" % label)
             continue
         problem, trailers = judge(repo, directory, source, main,
-                                  seen | {commit})
+                                  seen | {commit}, tables)
         if problem is not None:
             reasons.append("from %s: %s" % (label, problem))
             continue
@@ -490,10 +490,10 @@ def carry_from(repo, directory, commit, main, seen):
     return None, None, [], "; ".join(reasons) or None
 
 
-def mechanical_carry(repo, directory, commit, main):
+def mechanical_carry(repo, directory, commit, main, tables=None):
     """(the row, the source commit) or (None, why not)."""
     row, source, _, why = carry_from(repo, directory, commit, main,
-                                     frozenset())
+                                     frozenset(), tables)
     return (row, source) if row is not None else (None, why)
 
 
@@ -565,10 +565,12 @@ def make_entry(repo, commit, model, role, verdict, round_number, reviewed,
     return entry
 
 
-def rebased_entries(repo, directory, commit, old, main, date):
+def rebased_entries(repo, directory, commit, old, main, date, tables=None):
     """The records of `old`'s tree carried to `commit`'s, a rebase of `old`
     onto `main` that keeps its patch, each marked `rebased_from`; RecordError
-    when `old`'s tree may not merge or the patch differs."""
+    when `old`'s tree may not merge or the patch differs. `tables` as in
+    judge. A tree that stands by a mechanical carry (F738) has no record of
+    its own: the records of its source are carried."""
     ids = []
     for flag, rev in (("--commit", commit), ("--rebased-from", old)):
         if not COMMIT_ID.match(rev):
@@ -585,16 +587,21 @@ def rebased_entries(repo, directory, commit, old, main, date):
             "are that tree's already" % (old[:12], new[:12]))
     problem = same_patch_problem(repo, main, old, new)
     if problem is None:
-        problem, _ = judge(repo, directory, old, main)
+        problem, _ = judge(repo, directory, old, main, tables=tables)
     if problem is not None:
         raise RecordError("--rebased-from %s: %s" % (old[:12], problem))
     moved = {}
     found = delta_id(repo, main, new)
     if found is not None:
         moved = {"delta_id": found[0], "base": found[1]}
+    entries = read_entries(directory, old_tree)
+    if not entries:
+        _, source = mechanical_carry(repo, directory, old, main, tables)
+        if source is not None:
+            entries = read_entries(directory, resolve(repo, source, "tree"))
     return [dict(entry, tree=tree, commit=new, rebased_from=old, date=date,
                  **moved)
-            for entry in read_entries(directory, old_tree)]
+            for entry in entries]
 
 
 def entry_defect(entry, tree, name):
@@ -752,7 +759,7 @@ def judge(repo, directory, commit, main, seen=frozenset(), tables=None):
         # No verdict of this tree: the verdicts of the same delta on another
         # base stand when main's change is independent of it (F738).
         _, _, trailers, why = carry_from(repo, directory, commit, main,
-                                         seen | {commit})
+                                         seen | {commit}, tables)
         if trailers:
             return None, trailers
         if why:
