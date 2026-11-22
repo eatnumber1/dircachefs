@@ -583,7 +583,7 @@ later event comes. The guards and measured costs are in
 | `OwnTurnFirst` | F1083, per item: no step admits a launch for an item while a turn for it, of no worse rank, asked before it and sharing a pool, still waits; no exception, since the exemption is the item's and a turn and a launch of one item are exempt alike |
 | `ServedWhenFits` | Decide is maximal: the walk leaves an entry waiting only when the predicate refuses it, or an entry before it on a pool it shares, and that a release could serve (not hopeless), still waits and is one it may not pass; judged at its own turn in the walk |
 | `ExemptAdmitted` | F888's guarantee over the set, for the stopgap exemption (an open outage covers the item, or it is on a change's path to landing): an exempt entry the predicate with pacing off admits waits only behind an earlier entry held hard, never behind the pace line or an entry it alone holds; judged at its own turn in the walk |
-| `EventuallyServed` | every waiting entry is admitted, cancelled, or hopeless; under weak fairness of the walk, readings, time, the reset, starts and the emergency bypass and strong fairness of ends and of the start of the order's own job, with no fairness for requests, messages, failed starts, cancels, changes of the order, repeats or reviews |
+| `EventuallyServed` | every waiting entry is admitted, cancelled, or hopeless; under weak fairness of the decision and the walk (`Decide`, `WalkStep`), readings, time, the reset, starts and the emergency bypass and strong fairness of ends and of the start of the order's own job, with no fairness for requests, messages, failed starts, cancels, changes of the order, repeats or reviews |
 | `PassedServedAtReset` | a hopeless entry waiting before the model's last window is admitted or cancelled, unless it is hopeless again in the last window; it is never refused for good |
 | `PacedNeverHopeless` | an entry the pace line alone refuses (admitted with pacing off) is never hopeless to the walk |
 | `PacedBlocks` | such an entry, reached unblocked by the walk, blocks its pools (for the ordinary entries at least) for the rest of the walk |
@@ -598,7 +598,7 @@ later event comes. The guards and measured costs are in
 emergency bypass are weakly fair
 (`formal/admission_waiting_set.tla:Spec`): each, once enabled for good,
 is taken. Ends, and the start of the order's own job, are strongly fair.
-`Start` and `End` wait for no walk (`~Walking`), and requests, cancels
+`Start` and `End` need no walk under way (`~Walking`), and requests, cancels
 and repeats, which have no fairness, start walks without end in a run
 that is not otherwise stuck; under weak fairness a start or an end that
 such walks keep disabling never comes. That is a gap of the model, not a
@@ -2257,6 +2257,7 @@ message gives t1 iR, l2 is an exempt launch of t1's item
 ```capture=docs/plan/notes/f1100-waiting-set/captures/work_admission_waiting_set_turns_exempt_test.log
 tlc_test: PASS: no error found
 ```
+
 **The order with nothing exempt.** With every exemption in the main
 cell, an exempt entry may pass a paced one, so `PriorityOrder` there
 checks little of the order itself.
@@ -2420,17 +2421,25 @@ AssertionError: Tuples differ: (28032, 78.0, 1) != (16222, 57.0, 1)
 AssertionError: (42613, 254.0, 1) != None
 ```
 
-F948's model changed all six runs, and the tests pinned the new runs
-first, failing on the table's rows (`measured-977-red.log`, run at
-3c2afed8e):
+F948's model moved the six runs' seconds, and dropHopeless' distinct
+states from 29,705 to 31,106; the other five reach the same states.
+The tests pinned the new runs first, each in its own test, and each
+failed on the table's old row (`measured-982-red.log`, run at
+3cbe16363, the pins of 3c2afed8e with the liveness cells' test split
+in two, tree b03c831d2a0c, kept as `keep/f948-982-split-red-run`):
 
-```capture=docs/plan/notes/f1100-waiting-set/captures/measured-977-red.log
+```capture=docs/plan/notes/f1100-waiting-set/captures/measured-982-red.log
+AssertionError: Tuples differ: (31106, 67.0, 1) != (29705, 65.0, 1)
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/measured-982-red.log
 AssertionError: Tuples differ: (78723, 713.0, 1) != (78723, 446.0, 1)
 ```
 
-```capture=docs/plan/notes/f1100-waiting-set/captures/measured-977-red.log
-AssertionError: Tuples differ: (78439, 293.0, 1) != (78439, 186.0, 1)
-```
+An earlier red at 3c2afed8e (`measured-977-red.log`) held both liveness
+pins in one test, so dropHopeless' never failed behind hopelessBlocks';
+its header has no clean marker, as it was taken without the suffix
+that records formal/ clean.
 
 ## What the model rejected
 
