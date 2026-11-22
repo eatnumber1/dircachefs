@@ -49,11 +49,10 @@ prints the verdict and every reason the merge would be refused, and exits 1
 if the tree has a defect, 3 if it has no answer (docs/rules/process/
 fail-no-answer.md: a dirty main checkout, an unreadable input, a red main
 or untracked files in the way) and 4 if a queued member drifted after its
-batch was built. Untracked files in the main
-checkout count as a merge sees them: one that the branch adds a file at is a
-reason, and repo_shape runs over a copy of the branch's tree with main's
-untracked files copied in. A file the copy cannot read is a reason too: the
-check errs towards refusing.
+batch was built. Untracked files in the main checkout count as a merge sees
+them: one that the branch adds a file at is a reason, and repo_shape runs
+over a copy of the branch's tree with main's untracked files copied in. A
+file the copy cannot read is a reason too: the check errs towards refusing.
 
 `--check` and a merge run main's gate, never a branch's own (F218,
 docs/rules/process/merge-through-merge-lane.md): they refuse unless
