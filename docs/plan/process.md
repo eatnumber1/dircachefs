@@ -1178,16 +1178,21 @@ from the orchestrator on 2026-10-31).
   relaying russ, 2026-11-07). A branch with a DeepSeek or kimi MERGE as its
   deciding round is refused now.
 
-  An emergency change is to be reviewed after it lands, to this same bar:
-  while an open emergency row covers it, it may land before its reviews, and
-  every finding is fixed forward ([scheduling
-  principles](/docs/rules/process/scheduling-principles.md), principle 11).
+  An emergency change is to be reviewed after it lands, to this same bar
+  (russ, 2026-11-20, relayed by Main in a message with no number, choosing
+  "Standing, reviewed after"; [scheduling
+  principles](/docs/rules/process/scheduling-principles.md), principle 11):
+  while an open emergency row covers it (principle 11 defines it), it may
+  land before its reviews.
+  That every finding is then fixed forward is Main's reading.
   The land path carries that exception only once row F1199 builds it into
   `review_verdict.py`'s `judge`, whose `verdicts_problem` refuses a missing
-  review before `bar_problem` runs: the missing-review checks are skipped
-  while an open emergency row covers the change, and a recorded FIX or BLOCK
-  is still refused. Until then the gate refuses an emergency change without
-  its reviews, as it refuses any other.
+  review and then runs `bar_problem`, which also refuses a branch whose
+  deciding seat has no review that meets the bar: both the missing-review
+  checks and `bar_problem` are skipped while an open emergency row covers
+  the change, and a recorded FIX or BLOCK, or a NITS-FIXED that does not
+  hold, is still refused. Until then the gate refuses an emergency change
+  without its reviews, as it refuses any other.
 
   The table is written by the slice scorer (`tools/agents/slice_score.py`; the
   table itself is not on main yet), one row per model and slice, the model
@@ -1669,8 +1674,13 @@ for F414 on 2026-11-05 (cloudflare-workers-ai off `FORBIDDEN_PROVIDERS`, its
 quota guard on `cloudflare_meter.py`). russ counted the emergency check of
 [scheduling principles](/docs/rules/process/scheduling-principles.md),
 principle 11, as a fix (2026-11-20, relayed by Main in a message with no
-number: "Yes, count it as a fix"): `foreman.py` gains that check, and the
-C++ foreman ports it with the rest. None of these sets a precedent.
+number: "Yes, count it as a fix"): `foreman.py` gains that check. That
+the fix also covers the parts row F1198 builds with the check, the flag
+naming the emergency row (Main, 2026-11-21) and the static list of
+routes (Main, 2026-11-20), is Main's reading, given in messages with no
+number, and that the C++ foreman ports it with the rest is the reading
+too, not russ's words.
+None of these sets a precedent.
 
 ## Tests exercise the production path (russ, 2026-10-29)
 
@@ -2924,9 +2934,17 @@ message number reached Church by a message that carries no number.
    priority overrides (russ, 2026-11-08, on a DeepSeek top-up, relayed in
    Main 827: "No top-up. Our subscriptions provide plenty of quota over
    time. We have to live within it."). The planning target is not one of
-   them. An emergency launch (11) skips admission, so for it the hard
-   limits are the ones enforced outside admission: the providers' own
-   quota enforcement and the money gates of `tools/agents/api_proxy.py`.
+   them. An emergency launch by foreman (11) skips only foreman's call
+   into admission, so for it the limits are the ones enforced outside
+   admission: the providers' own quota enforcement, the money gates of
+   `tools/agents/api_proxy.py`, and every refusal of `foreman.py`'s own,
+   which it still passes, among them the OpenRouter and DeepSeek balance
+   gates and OpenRouter's price cap, the paid-API refusal, the quota
+   meters, the opencode-go job cap and reserve, and the Workers AI neuron
+   guard (`cloudflare_refusal`). A coordinator turn does not skip
+   admission: `foreman_session.py` admits it through
+   `admission.py check`, where the outage branch of `admission.admit`
+   applies (row F998).
 9. **The scheduler's controls are never scheduled** (russ, 2026-11-20,
    relayed in Main 830: "Make sure that there's no deadlock (such as being
    unable to submit a work priority change because of work priority being
@@ -2939,14 +2957,14 @@ message number reached Church by a message that carries no number.
    `admission.row_is_open_outage` reads it), and
    `deferred_launch.py cancel` cancels a deferred launch. The rest is
    decided but not built: the order as a file Main or russ edit directly,
-   a direct re-rank
-   needing no review once the checks of 10 are on main (row F1197),
-   admission's decide step and its reading of the order on its next event
-   (rows F948 and F1100), and the check, row F1100's liveness property: an
-   item ranked first is eventually admitted unless a physical limit or
-   money gate holds it (Main 830). Until then the order is F941's lists in
-   `tools/agents/config/priority_classes.toml`, and a re-rank is an edit
-   of that file landed through `tools/agents:land`.
+   a direct re-rank needing no review once the checks of 10 are on main
+   (row F1197), admission's decide step and its reading of the order on
+   its next event (rows F948 and F1100), and the check, row F1100's
+   liveness property: an item ranked first is eventually admitted unless a
+   physical limit or money gate holds it (Main 830). Until then the order
+   is F941's lists in `tools/agents/config/priority_classes.toml`, and a
+   re-rank is an edit of that file landed through `tools/agents:land`; 10
+   says how Main raises work the order itself holds back meanwhile.
 10. **A direct re-rank changes only the ranking**, mechanically enforced
     (russ, 2026-11-20, relayed in Main 831: "Either re-ranks need to not
     change the work item itself (just its ranking), mechanically enforced,
@@ -2970,46 +2988,142 @@ message number reached Church by a message that carries no number.
     from it?"; Main 833). Closing a row does not edit the file: readers
     ignore the ids of closed rows, and the tool prunes them on its next
     commit, so `tools/repo_shape.py` refuses a malformed line (not a bare
-    id) but not the id of a closed row. A new row is unranked, last until
-    Main ranks it. A re-rank then cannot change a work item, so it needs no
-    review. Row F1197 includes a test that a branch reviewed before a
-    re-rank and a prune on main still lands with its verdicts carried (Main
-    831 and 833). Until that tool and its checks are on main, a re-rank is
-    reviewed before it lands, through land like any change, and a priority
-    change that cannot wait for review goes in as an outage row, which
-    Main lands directly (rows F1000 and F1025) and which admission exempts
-    (row F998), so the interim has no deadlock. Which order
-    admission reads in the meantime is principle 1's: F941's lists until
-    rows F948 and F1100 land.
-11. **Emergency work has a break-glass path** that shares no code with
-    what it bypasses (russ, 2026-11-20, relayed in Main 832: "Oh we also
-    need a way to get emergency work (e.g. an outage) onto the list while
-    bypassing the normal gates (such as if the pacing tooling
-    deadlocks)"). Main's reading (Main 832), not russ's words, unless
-    quoted:
-    - An emergency row is an outage row, with the same `OUTAGE` marker
-      (row F998; `admission.row_is_open_outage` reads it), and Main lands
-      it directly (rows F1000 and F1025). One small tool of Main's adds
-      the row and ranks it first with git plumbing alone, depending on no
-      admission, gate, land or review code.
+    id) but not the id of a closed row. The one other writer of the file
+    is principle 11's break-glass binary, whose commit also adds an
+    emergency row and does not go through land; neither the tool's
+    refusals, land's refusal nor `tools/repo_shape.py`'s line check may
+    refuse it. A new row is unranked, last until Main ranks it. A re-rank
+    by the tool then cannot change a work item, so it needs no review. Row
+    F1197 includes a test that a branch reviewed before a re-rank and a
+    prune on main still lands with its verdicts carried (Main 831 and
+    833). Until that tool and its checks are on main, a re-rank is
+    reviewed before it lands, through land like any change. Where the
+    order itself holds back the work a re-rank would raise (the deadlock
+    russ named, Main 830), Main opens an ordinary outage row for that
+    work, not an emergency row of 11, so it never takes 11's path: Main
+    lands it directly (rows F1000 and F1025 cover that rows-only change,
+    not an edit of `priority_classes.toml`), and admission admits the work
+    it claims without the priority check (row F998). Using an outage row
+    for this is Main's reading (2026-11-20, in a message with no number),
+    not russ's words. The row exempts only what F998 exempts today: jobs
+    that claim it skip the pace line, the credit's pace line and the
+    priority refusal, with the budget checked against `OUTAGE_CEILING`
+    (`admission.admit`). Every change that work makes still goes through
+    land's review gate, since landing before review waits for row F1199.
+    Main tells russ of each use, as for 11 (Main, 2026-11-20, in a message
+    with no number), so each use of this escape reaches russ.
+    Which order admission reads in the meantime is principle 1's: F941's
+    lists until rows F948 and F1100 land.
+11. **Emergency work has a break-glass path** (russ, 2026-11-20, relayed
+    in Main 832: "Oh we also need a way to get emergency work (e.g. an
+    outage) onto the list while bypassing the normal gates (such as if the
+    pacing tooling deadlocks)"). Main's reading (Main 832), not russ's
+    words, unless quoted: the binary depends on none of the code it
+    bypasses; foreman's check shares modules with admission, a known
+    limit the bullet on that check states; and land's exception sits in
+    the gate it relaxes (row F1199). Further:
+    - An emergency row is an outage row whose trigger starts
+      `OUTAGE EMERGENCY` (Main, 2026-11-21, in a message with no number,
+      superseding Main's earlier ruling that it needs no marker of its
+      own). `admission.row_is_open_outage` reads it as an outage row (row
+      F998), so F998's exemptions hold for it. Main alone lands it
+      directly: a rows-only commit under russ's words in rows F1000 and
+      F1025, and, once `docs/plan/ranking.tsv` is on main, the binary's
+      commit of the row and its ranking, which is Main's reading of russ's
+      Main 832 request, not his F1000 words; both are exceptions to
+      [commit to main](/docs/rules/agents/commit-to-main.md), which has
+      every other change land through `tools/agents:land`. Only that
+      prefix takes foreman's break-glass check and land's exception
+      below; an ordinary outage row keeps F998's behaviour and never takes
+      this path. A C++ binary (russ, 2026-11-21, relayed by Main in a
+      message with no number, choosing "C++ tool") adds the row, with
+      that prefix, and ranks it first (it prepends the row's id to
+      `docs/plan/ranking.tsv` only when main already holds that file,
+      which row F1197 adds; until then an outage row is itself the top of
+      the order, as 1 says), and names a branch in an open emergency
+      row's status, with git alone. It commits each change on a branch in
+      its user's lane and merges it into main with `git merge --ff-only`,
+      the form of [the main checkout is never
+      dirty](/docs/rules/process/main-checkout-never-dirty.md), and
+      refuses a dirty main checkout, so main stays clean and foreman's
+      check of main and land do not refuse the emergency work that
+      follows. It shares no module with admission, the gate, land, review
+      or `tools/repo_shape.py`. An emergency needs the binary built
+      beforehand. Where the built binary is kept and how it runs when
+      Bazel is the broken thing are not decided yet; row F1198 does not
+      close until this rule names both. An emergency row covers a job
+      whose live work claim names it (`admission.outage_row` reads such
+      claims), a direct `foreman.py` call that names it with the flag of
+      the next bullet, and a change whose branch the row's status names
+      (`open: branch NAME`, NAME being the token after "branch " up to
+      the first space); it covers no other job or change.
     - Foreman checks for an open emergency row covering the item before
-      any admission code runs and, if there is one, skips admission
-      entirely; the launch is recorded in the ledger. The check is a fix
-      to the frozen `foreman.py`, as [freeze
+      its call into admission (`admission_refusal`) and, if there is one,
+      skips that call; every refusal of its own (8) still runs, and the
+      launch is recorded in the ledger. The check reads the row from the
+      run's work claims or, for a direct `foreman.py` call, from a flag
+      that row F1198 adds (Main, 2026-11-21, in a message with no
+      number): today only `foreman_session.py` sets the work claims a run
+      carries (`DCFS_WORK_CLAIMS`, from `tell.py --outage`). The check
+      lives in `foreman.py`. Its shared set is the modules `admission.py`
+      imports, directly or through other modules, that `foreman.py` also
+      reaches with `admission.py` cut out of the import graph, counting
+      imports inside functions: 20 on 2026-11-21, which row F1198 lists,
+      among them `admission_policy`, `deferred_launch`, `followups`,
+      `model_chain`, `priority_class` and `tell`. A defect in a shared
+      module reaches this path too, a known limit. The set is what the
+      import graph gives, not a list kept by hand: row F1198's test
+      computes it from the import statements and pins it.
+      `admission.py` is cut out because an emergency launch never loads
+      it: modules `foreman.py` uses import it inside functions, among
+      them `model_chain.py`'s `default_admission_view`, `read_pools` and
+      `pool_names` and `deferred_launch.py`'s `_admission`, and an
+      emergency launch calls none of those nor anything else that imports
+      `admission.py`, in its own process or in one it starts, since
+      break-glass exists for when admission itself is broken (Main,
+      2026-11-21, in a message with no number). That this holds up to the
+      agent's start, and not at the run's end, is the reading, not Main's
+      words. The Go reserve's `cost_model.py reserve`, which `foreman.py`
+      starts before an `opencode-go/` launch, loads `admission.py` today
+      through `dashboard.py`'s import at its top; row F1198 moves that
+      import into `read_measure_inputs` and `write_cost_measurements`,
+      the two functions that use it, and tests that an emergency launch,
+      a non-deciding `opencode-go/` launch among them, starts with
+      `admission.py` unimportable. The run's end is outside this: there
+      `foreman.finish` starts `dashboard.py refresh`, whose
+      `read_measure_inputs` and `write_cost_measurements` always call
+      into `admission.py` (`Env.from_environ` sets their sessions
+      directory from `HOME`) and fail with it broken, and
+      `refresh_dashboard` only reports that failure, so the run's result
+      stands. `finish` then wakes the launcher: under a foreman session
+      (`DCFS_DISPATCHER_STATE` set) it runs `foreman_session.py` with
+      `--deciding`, which queues the notice, and that session's turn waits
+      for admission. With `DCFS_DISPATCHER` alone it runs
+      `wake_orchestrator.py`, which for a `claude` or `agy` route whose
+      foreman session state it finds also hands the notice to
+      `foreman_session.py` with `--deciding`, whose turn waits for
+      admission; its other routes, and russ's wake script (the switch
+      route), ask none. Row F1198 tests the run's end too. The skip
+      covers foreman's launches only: a coordinator turn still passes
+      admission's outage branch (`foreman_session.admission_refusal`
+      calls `admission.py check`; row F998). The check is a fix to the
+      frozen `foreman.py`, as [freeze
       foreman.py](/docs/rules/process/foreman-py-freeze.md) records.
     - An emergency launch may use only a pool whose limit something
-      outside admission enforces: a subscription, a free tier, or the
-      `api/` route through `api_proxy.py`. A static list in the emergency
-      check refuses a pay-per-token route with no gate outside admission.
+      outside admission enforces: a subscription, a free tier, a local
+      model (the `local` provider kind of `model_chain.PROVIDER_KINDS`,
+      which costs nothing and is limited by its own machine), the `api/`
+      route through `api_proxy.py`, or a paid `openrouter/` or `deepseek/`
+      model behind `foreman.py`'s own balance gates (OpenRouter's balance
+      floor and daily cap, DeepSeek's balance check). A static list in the
+      emergency check names those routes and refuses every other.
       Admission's concurrency limits and its limit of [one screen per
       unchained pool](/docs/rules/process/one-screen-per-unchained-pool.md)
       do not apply to it; that is acceptable because Main tells russ of
       every use. A model still runs only in a role it is screened for (5).
-    - The change may land before its reviews while an open emergency row
-      covers it, and is reviewed after the fact; [one review
-      bar](/docs/rules/process/one-review-bar.md) holds that exception
-      (russ, 2026-11-20, relayed by Main, choosing "Standing, reviewed
-      after"). Main tells russ of each use, and closing the row ends the
+    - Landing before the reviews while an open emergency row covers the
+      change is [one review bar](/docs/rules/process/one-review-bar.md)'s
+      exception. Main tells russ of each use, and closing the row ends the
       bypass.
     - None of this is built yet. Fagan builds the tool and foreman's
       check, test first, in row F1198, and Hopper the land path in row
@@ -3030,12 +3144,16 @@ date row F985 has Main ask russ, and the pace line is deleted only on
 russ's yes (russ, 2026-11-20: "Off is mine", applied to the date in Main's
 reading, row F985; and, relayed in Main 826: "We can delete pacing if it's
 unnecessary by the deletion date"). The aim of these principles is that
-it is unnecessary by then. Until then, and
-deleted with it, one stopgap is decided (Main 829) but not built yet;
-Erlang builds it under row F1100: the pace line exempts an item that an
-open outage row covers or that is on a change's path to landing, and an
-outage's item also passes the planning target up to the pool's own limit
-(row F998).
+it is unnecessary by then. Until then, and deleted with it, one stopgap
+(Main 829) is built under row F1100 (`admission.week_pace_exempt`): the
+pace line exempts a deciding review of any class, as on a change's path
+to landing, which `--deciding` names until row F948 names work items; a
+coordinator's deciding turn keeps the exemption of class 1 or of no
+class, and the pacing rule above cites the messages that decided both.
+The work of an open outage row is outside the pace line and may pass the
+planning target up to `OUTAGE_CEILING` (row F998; `admission.admit`);
+that exemption is not part of the stopgap, and neither is an emergency
+row's path (11).
 
 Why (Main, 2026-11-20): one order for every resource replaces decisions
 made case by case: the split between deciding and second reviews in
@@ -3043,11 +3161,26 @@ pacing, claims typed on every launch, `--deciding-review` as a pacing
 exemption, outages opened only to escape pacing waste, a hand-ordered
 "lands first", and hand routing to underused pools.
 
-None of principles 1 to 11 is mechanized yet, so the rule's
-`mechanized:` is `none`. Row F1100 (Erlang) puts the one order and its
+`mechanized:` is for the whole rule, so it stays `none` until each of
+principles 1 to 11 has a check; each row that adds a check names it in a
+sentence here when it lands. Row F1100 (Erlang) puts the one order and its
 inheritance, 1 to 3, into admission's model and then its code; row F948
 makes the priority follow the work item, as 2 asks; row F1197 (Hopper)
 builds 10, and rows F1198 (Fagan) and F1199 (Hopper) build 11.
+
+When one of those rows, or row F985 (the pace line's deletion), lands,
+the same change makes this rule (its `index_text` included), and the
+rules it links that describe the same thing, true again: every sentence
+that names the row as not built, or that the row's change makes false,
+is rewritten or dropped in that change, which is reviewed like any other
+against the code it lands (Main, 2026-11-20, in a message with no
+number; [docs are code](/docs/rules/process/docs-are-code.md)); russ's
+quoted words stay, as the record of what he decided. A sentence that
+names several rows is rewritten as each lands, to name those still open;
+when the last lands, it is rewritten to say what is now built, or
+dropped if nothing in it remains true. Rows F1197, F1198, F1199 and F985
+name the parts they touch; Erlang, who owns rows F948 and F1100, adds
+that line to each before it lands (Main).
 
 ## Quota management, Claude and Gemini together (russ, 2026-10-16)
 
