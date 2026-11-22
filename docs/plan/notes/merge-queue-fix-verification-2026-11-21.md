@@ -32,8 +32,8 @@ shows.
 
 ## Runs
 
-Every run is uncached (`--nocache_test_results`) and ran the command in its
-header.
+Every test run is uncached (`--nocache_test_results`); each capture ran the
+command in its header.
 
 - `f1080-defects-red.log`: `land_test` and `merge_lane_test` over the
   tests-only commit that pins the queue defects, before their fixes.
@@ -55,9 +55,10 @@ header.
     (`test_member_drift_in_a_check_invalidates_never_rejects`,
     `test_a_check_refusal_of_a_batch_splits_and_ejects_its_culprit`, and
     four more) and `merge_lane_test`
-    (`CheckTest.test_a_defect_of_the_tree_keeps_status_one`,
-    `CheckTest.test_a_dirty_main_checkout_is_no_answer_not_a_defect` and
-    twelve more). `LandTest.test_a_check_with_no_answer_never_ejects_a_member`
+    (`PinnedGuidesTest.test_a_defect_of_the_tree_keeps_status_one`,
+    `PinnedGuidesTest.test_a_dirty_main_checkout_is_no_answer_not_a_defect`
+    and twelve more; both tests are in `CheckTest` from the commit that
+    asserts drift for a dirty member). `LandTest.test_a_check_with_no_answer_never_ejects_a_member`
     passes there: it pins what status 3 keeps and shows no red.
   - The exit-statuses run fails `merge_lane_test`
     (`BatchGateTest.test_a_missing_batch_branch_in_the_repo_is_drift`,
@@ -68,13 +69,15 @@ header.
     (`test_an_ejected_commit_with_an_expired_receipt_is_not_reported_queued`
     and `test_shrink_refuses_a_test_in_flight`).
 - `f1080-dirty-member-mutation-red.log`: with the dirty-member raise of the
-  batch gate turned into a plain Refusal, `merge_lane_test` fails
+  batch gate turned into a plain Refusal, `merge_lane_test` errors in
   `BatchGateTest.test_changed_base_or_dirty_member_refuses_before_main_moves`.
 - `f1080-tip-green.log`: `//tools/...` at the commit named in its header, a
   docs-only commit after the last code change; every test passes,
   `land_test` and `merge_lane_test` among them.
 - `f1080-history-gates.log`: `test_first_tool` and `weakens_tool` over the
-  branch. `test_first_tool` judges the range from the first tests-only commit
+  whole branch, from its first commit to the commit named in its header. They
+  are `bazel run` commands, not test runs, so they are not uncached runs.
+  `test_first_tool` judges the range from the first tests-only commit
   as one unit, so it is no red evidence for tests that later fix commits add;
   the captures above are.
 
