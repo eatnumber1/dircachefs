@@ -2601,14 +2601,15 @@ Not modeled, and what each would add:
 
 - The records (`tools/agents/deferred_launch.py:defer`,
   `tools/agents/deferred_launch.py:update_reason`, the files under
-  `~/.cache/dcfs/deferred-launches`): a refused launch is an entry of the
-  set in the reservation ledger. From plan item 3 admission's refusal
-  is an entry of the set and leaves no record. Two writers still leave
-  records: `tools/agents/screen_driver.py:chain_launcher`, for a screen
-  held until a time and for one behind a deferred launch on its buckets,
-  until plan item 4 makes a screen an entry; and foreman.py's own
-  capacity refusals, whose records go in plan item 5, after row F1217
-  moves those checks into admission.
+  `~/.cache/dcfs/deferred-launches`): a refused launch is an entry of
+  the set in the reservation ledger. From plan item 3 admission's
+  refusal is an entry of the set and leaves no record. Two writers still
+  leave records: `tools/agents/screen_driver.py:chain_launcher`, for a
+  screen held until a time and for one behind a deferred launch on its
+  buckets, until plan item 4 makes a screen an entry; and foreman.py's
+  own capacity refusals (the rows whose F1217 column reads "moves" in
+  "foreman.py's refusals", below), whose records go in plan item 5,
+  after row F1217 moves those checks into admission.
 - The records' retry, with these two parts. The set's entries use
   neither, from plan item 3; the records' retry keeps both (the one
   start per bucket, `CLAIM_SECONDS`, `tried_at`, `tried_state` and the
@@ -2663,12 +2664,13 @@ Not modeled, and what each would add:
 **foreman.py's exit 4** then means "your job is in admission's waiting
 set as entry ID; it starts when a decision admits it, and you are told
 through the notify command": from plan item 3 for admission's refusal,
-and for foreman.py's own capacity refusals once row F1217 has moved them
-into admission (until then they leave a record, retried as above). A
-screen that `tools/agents/screen_driver.py:chain_launcher` defers
-without asking foreman also leaves a record until plan item 4. The
-launcher's handling is unchanged.
-Exit 2 stays a refusal for good (a check that gives no answer).
+and for foreman.py's own capacity refusals (the rows whose F1217 column
+reads "moves" in "foreman.py's refusals", below) once row F1217 has
+moved them into admission (until then they leave a record, retried as
+above). A screen that `tools/agents/screen_driver.py:chain_launcher`
+defers without asking foreman also leaves a record until plan item 4.
+The launcher's handling is unchanged. Exit 2 stays a refusal for good
+(the exit 2 rows of "foreman.py's refusals").
 
 **Plan item 3's three gaps, and Main's rulings.** The end state has one
 mechanism and no deferred records: russ's question that started this
@@ -2677,21 +2679,15 @@ at all?" Plan item 3 is a step toward it, with its end fixed (Main):
 
 - *foreman.py's own capacity checks.*
   `tools/agents/foreman.py:run_foreman` defers on refusals that are not
-  admission's: the OpenRouter balance floor and day cap, the DeepSeek
-  balance, the Workers AI day (`cloudflare_refusal`), the opencode-go
-  job cap (`running_go_jobs`) and reserve (`go_reserve_refused`), the
-  Claude weekly quota (`claude_quota_refusal`), the weekly and
-  five-hour windows of both of agy's pool groups, Gemini Models and
-  Claude and GPT (`quota_refusal`, per `agy_pool_group`), and the
-  weekly and five-hour windows of the Go and Plus plans
-  (`go_quota_refusal`, `plus_quota_refusal`). Ruling: in plan item 3
-  the set takes only admission's refusal, and deferred records stay
-  for foreman's own checks (and for `chain_launcher`'s screens until
-  plan item 4). Those checks are pool readings, which are
-  admission's to judge (Main's ruling of 2026-11-22), so row F1217
-  moves them into admission as pools, model first. Plan item 5 then
-  removes the deferred records and the starter's retry of them (the
-  held-launch sweep); F1217 is its prerequisite.
+  admission's: the rows whose F1217 column reads "moves" in
+  "foreman.py's refusals", below. Ruling: in plan item 3 the set takes
+  only admission's refusal, and deferred records stay for foreman's own
+  checks (and for `chain_launcher`'s screens until plan item 4). Those
+  checks are pool readings, which are admission's to judge (Main's
+  ruling of 2026-11-22), so row F1217 moves them into admission as
+  pools, model first. Plan item 5 then removes the deferred records and
+  the starter's retry of them (the held-launch sweep); F1217 is its
+  prerequisite.
 - *A job of two models.* An orchestrator job asks admission about its
   worker's model and its review's
   (`tools/agents/foreman.py:admission_refusal`). Ruling: one entry per
@@ -2711,16 +2707,68 @@ at all?" Plan item 3 is a step toward it, with its end fixed (Main):
   admission reserved it. The model has that release: `Fail` takes a
   reserved entry to done without a start, and the release is an event.
   F1217 removes the later capacity refusals, and this release path
-  shrinks with them; it stays for foreman.py's refusals that are not
-  capacity, which end with exit 2 after admission reserved the job
-  (`tools/agents/foreman.py:run_foreman`): the brief naming a path of
-  the main checkout (`brief_main_target`), a dirty main checkout
-  (`main_checkout_dirt`), the lane sandbox's refusals
-  (`inside_sandbox_refusal`, `lane_sandbox_flags`), a review backend
-  with no review model, a paid API model (`paid_api_refusal`), the API
-  route's refusal, a branch that already has commits
-  (`BranchHasCommitsError`), and a capacity check that gives no answer
-  (`is_no_answer`, or a meter that cannot be read).
+  shrinks with them; it stays for the rows of "foreman.py's refusals"
+  that end in "stays", and the table says which rows follow a
+  reservation on each path.
+
+**foreman.py's refusals.** One row for each site in
+`tools/agents/foreman.py` where a launch ends before its job starts,
+from the top of `main` and then of `run_foreman`. The lines are those of
+the base d90eb1dae. Exit 4 means a deferred launch, which leaves a
+record (`refuse_capacity`, :4665); with `--no-defer` (no deferred
+directory) every exit 4 is exit 2. A run a sweep started rewrites its
+own record (`deferred_launch.update_reason`, :4673) and writes no new
+one. "Admission" is foreman's one call into admission.py (:4901).
+
+| Site | Line | Exit | Admission | Record | F1217 | Ends in |
+|---|---|---|---|---|---|---|
+| `main`: `parser.error`, the API model's form | 5881 | 2 | before | no | no | stays |
+| `main`: `lane_argument_problem` | 5901 | 2 | before | no | no | stays |
+| `main`: `parser.error`, no launcher to trust | 5913 | 2 | before | no | no | stays |
+| `main`: `deciding_refusal` | 5919 | 2 | before | no | no | stays |
+| `main`: no model | 5924 | 2 | before | no | no | stays |
+| `main`: `f_number_problem` | 5927 | 2 | before | no | no | stays |
+| `main`: `parser.error`, flags that do not go together | 5932-5963 | 2 | before | no | no | stays |
+| `main`: `parser.error`, an attached run in a foreman session | 5970 | 2 | before | no | no | stays |
+| `main`: `--detach` inside a lane sandbox | 5978 | 2 | before | no | no | stays |
+| `main`: `--detach`, `BranchHasCommitsError` | 5995 | 2 | before | no | no | stays |
+| no review model for an opencode review | 4714 | 2 | before | no | no | stays |
+| no review model for an agy review of another backend | 4719 | 2 | before | no | no | stays |
+| `brief_main_target` | 4738 | 2 | before | no | no | stays |
+| `main_checkout_dirt` | 4742 | 2 | before | no | no | stays |
+| `inside_sandbox_refusal` | 4751 | 2 | before | no | no | stays |
+| `lane_sandbox_flags` | 4781 | 2 | before | no | no | stays |
+| `paid_api_refusal` | 4792 | 2 | before | no | no | stays |
+| the API route: `api_conflict`, `api.refusal` | 4802 | 2 | before | no | no | stays |
+| OpenRouter balance floor, day cap (`router_full`) | 4847 | 4 | before | yes | moves | plan item 5 |
+| OpenRouter model with no output price, or above `router.OUTPUT_CAP` without `--allow-expensive` | 4847 | 2 | before | no | no | stays |
+| OpenRouter meter or prices unread | 4847 | 2 | before | no | no | stays |
+| DeepSeek balance short of the job | 4890 | 4 | before | yes | moves | plan item 5 |
+| DeepSeek meter unread | 4890 | 2 | before | no | no | stays |
+| `admission_refusal`, a full pool (`CapacityRefusal`) | 4907 | 4 | the call | yes | no | plan item 3 (an entry, no record) |
+| `admission_refusal`, no answer | 4907 | 2 | the call | no | no | stays |
+| `cloudflare_refusal` | 4918 | 4 | after | yes | moves | plan item 5 |
+| `cloudflare_refusal`, no answer (`is_no_answer`) | 4918 | 2 | after | no | no | stays |
+| the opencode-go job cap (`running_go_jobs`) | 4929 | 4 | after | yes | moves | plan item 5 |
+| the quota meters (`claude_quota_refusal`, `quota_refusal`, `go_quota_refusal`, `plus_quota_refusal`) | 5021 | 4 | after | yes | moves | plan item 5 |
+| a quota meter unread ("cannot read", `is_no_answer`) | 5021 | 2 | after | no | no | stays |
+| the Go reserve (`go_reserve_refused`) | 5028 | 4 | after | yes | moves | plan item 5 |
+| the Go reserve unread | 5028 | 2 | after | no | no | stays |
+| a sweep's run whose record was cancelled, at an exit 4 (`update_reason`) | 4678 | 2 | any | no | no | plan item 5 |
+| a sweep's run whose record was cancelled, all checks passed (`remove`) | 5037 | 2 | after | no | no | plan item 5 |
+| `setup_git_branch`, `BranchHasCommitsError` | 5051 | 2 | after | no | no | stays |
+
+Which rows follow a reservation depends on the path (plan item 3). On a
+direct request, a row before admission's call reserves nothing, so there
+is nothing to release; a row after it follows the reservation that call
+made, whose holder is foreman's own process
+(`tools/agents/admission.py:_join_check`), so it is released when that
+process has ended. On a job the starter started (with the
+`--reservation-id` that plan item 3 adds to foreman.py), the starter
+made the reservation before it ran foreman, so every row follows it: a
+refusal there is a start that fails, and the starter releases the
+reservation. F1217 moves the rows whose F1217 column reads "moves" into
+admission; the rows that end in "stays" keep that release.
 
 **Which events run Decide:**
 
