@@ -492,7 +492,7 @@ TokenReset(p) ==
     /\ pending' = IF SetVariant = "tokenNoRejudge" THEN pending ELSE TRUE
     /\ UNCHANGED <<status, arr, todo, blk, pblk, tick, window,
                    sent, ws, top, eff, rev>>
-(* meterDrop's bug: a pool's reading falls within its window, with no    *)
+(* meterDrop's bug: a pool's reading falls within its window, with no     *)
 (* reset and no token (F948). It is neither of the steps that may end     *)
 (* hopelessness, so HopelessUntilReset must catch it.                     *)
 MeterDrop(p) ==
@@ -574,6 +574,12 @@ Next == \/ NonTokenNext /\ UNCHANGED tokens
 (* No fairness for requests, messages, failed starts, cancels, changes of *)
 (* the order, repeats, reviews or tokens; a decision with an event        *)
 (* pending, the walk, readings, time, the reset, starts and ends come.    *)
+(* An end, and the start of the order's own job, are strongly fair: each  *)
+(* needs ~Walking, and walks that requests, cancels and repeats start     *)
+(* without end would otherwise disable it often enough that a run never   *)
+(* ends, or the change of the order never applies. The other starts stay  *)
+(* weakly fair: no trace has shown one starve, and strong fairness on     *)
+(* every start put hopelessBlocks past its timeout.                       *)
 Spec == /\ Init /\ [][Next]_vars
         /\ WF_vars(Decide /\ UNCHANGED tokens)
         /\ WF_vars(WalkStep /\ UNCHANGED tokens)
@@ -581,9 +587,12 @@ Spec == /\ Init /\ [][Next]_vars
         /\ WF_vars(Tick /\ UNCHANGED tokens)
         /\ WF_vars(Reset /\ UNCHANGED tokens)
         /\ \A e \in Entries :
-               /\ WF_vars(Start(e) /\ UNCHANGED tokens)
-               /\ WF_vars(End(e) /\ UNCHANGED tokens)
+               /\ SF_vars(End(e) /\ UNCHANGED tokens)
                /\ WF_vars(Bypass(e) /\ UNCHANGED tokens)
+        /\ \A e \in {c \in Entries : Kind[c] = "control"} :
+               SF_vars(Start(e) /\ UNCHANGED tokens)
+        /\ \A e \in {r \in Entries : Kind[r] # "control"} :
+               WF_vars(Start(e) /\ UNCHANGED tokens)
 
 TypeOK == /\ status \in [Entries -> Statuses]
           /\ arr \in [Entries -> 0..Cardinality(Entries)]
@@ -741,12 +750,13 @@ WaitingHopelessUntilReset ==
 (* worse than any item it serves (WorkServed), nor than any item it       *)
 (* unblocks (UnlocksOf, and for quota-control work every item waiting),   *)
 (* whoever launched it. Stated over the jobs that have asked (TLC takes a *)
-(* constant invariant that is false for an error, not a violation).       *)
+(* constant invariant that is false for an error, not a violation). The   *)
+(* rank is the item's in the order russ and Main set (top), as WorkRank.  *)
 RankFromWork ==
     \A e \in Entries :
         status[e] # "absent"
         => \A i \in WorkDirectItems(e) \cup WorkControlItems(e) :
-               Class(e) <= RankIn(eff, i)
+               Class(e) <= RankIn(top, i)
 (* Two waiting entries never share an arrival, so the order of the set is *)
 (* total however often recurring work asks again.                         *)
 ArrivalsDistinct ==
@@ -754,9 +764,10 @@ ArrivalsDistinct ==
         x # y /\ status[x] = "waiting" /\ status[y] = "waiting"
         => arr[x] # arr[y]
 (* A message about a better ranked item raises the turn's entry to it: an *)
-(* entry never ranks worse than an item whose message joined it.          *)
+(* entry never ranks worse than an item whose message joined it, in the   *)
+(* order russ and Main set (top).                                         *)
 InheritsBetterClass ==
-    \A t \in Entries : \A s \in sent[t] : Class(t) <= RankIn(eff, s)
+    \A t \in Entries : \A s \in sent[t] : Class(t) <= RankIn(top, s)
 (* No deadlock on the order (russ, 2026-11-20, Main 872): an item russ or *)
 (* Main puts first is served, unless it cannot fit before its pool's      *)
 (* reset or is taken out of first place again. queuedReRank, where the    *)
