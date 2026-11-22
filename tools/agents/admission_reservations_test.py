@@ -940,8 +940,8 @@ class ReservationTest(unittest.TestCase):
         # A length that is not a number of seconds at least 0 (inf, nan,
         # -1) is refused by read_pools as an unreadable pools file; 1e300,
         # a number timedelta cannot hold, passes it and reaches the reset
-        # meter's window_length, read before the ledger, which must refuse
-        # as no answer too (Hamming, F966 S1).
+        # meter's window_length, which must refuse as no answer too
+        # (Hamming, F966 S1).
         for seconds in ("1e300", "inf", "nan", "-1"):
             with self.subTest(seconds=seconds):
                 with open(self.pools, "w", encoding="utf-8") as stream:
