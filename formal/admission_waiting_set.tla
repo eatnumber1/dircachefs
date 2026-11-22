@@ -364,17 +364,16 @@ Decide ==
     /\ pending' = FALSE
     /\ UNCHANGED <<status, arr, meter, tick, window, sent, top,
                    eff, rev>>
-(* The walk's next entry: reserved when it is unblocked and allowed,      *)
-(* counting this walk's reservations; else it blocks its pools. It is     *)
-(* held hard when a blocked pool or the predicate with pacing off refuses *)
-(* it, and its pools go to blk; else the pace line alone holds it, at     *)
-(* first hand or behind such an entry, and they go to pblk, which an      *)
-(* exempt entry passes (ExemptAdmitted; the design is in                  *)
-(* docs/plan/notes/f1100-waiting-set.md, "An exempt entry and the pace    *)
-(* line"). paceBlocksExempt lets no exempt entry pass pblk: a paced entry *)
-(* blocks the exempt entries too; oneExemptPerPool lets an exempt entry   *)
-(* pass it only while no other exempt entry holds a slot on its pools.    *)
-(* dropHopeless refuses a hopeless entry for good instead of keeping it.  *)
+(* The walk's next entry (docs/plan/notes/f1100-waiting-set.md, "An       *)
+(* exempt entry and the pace line"): reserved when it is unblocked and    *)
+(* allowed, counting this walk's reservations; else it blocks its pools.  *)
+(* It is held hard when a blocked pool or the predicate with pacing off   *)
+(* refuses it, and its pools go to blk; else the pace line alone holds    *)
+(* it, at first hand or behind such an entry, and they go to pblk, which  *)
+(* an exempt entry passes (ExemptAdmitted). paceBlocksExempt lets no      *)
+(* exempt entry pass pblk; oneExemptPerPool lets one pass only while no   *)
+(* other exempt entry holds a slot on its pools; dropHopeless refuses a   *)
+(* hopeless entry for good instead of keeping it.                         *)
 WalkStep ==
     /\ Walking
     /\ LET e == Head(todo)

@@ -4,7 +4,7 @@
 (* (docs/plan/notes/f1100-waiting-set.md, "More than one exempt entry"):  *)
 (* synthetic points and slots, never production defaults. x1 serves iX,   *)
 (* which an open outage covers (rank 0); x2 serves change iY, on its path *)
-(* to landing (rank 2); p1 serves iP (rank 1) and is exempt from nothing. *)
+(* to landing (rank 2); p1 serves iP (rank 1), which nothing exempts.     *)
 (* Pool pA is chained, two slots, a target of 2 under a limit of 3; one   *)
 (* window of two ticks, so at tick 0 the pace line holds p1. With every   *)
 (* cost 1 both exempt entries fit beside each other; with CellCostTwo     *)

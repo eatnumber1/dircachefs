@@ -2423,17 +2423,44 @@ AssertionError: (42613, 254.0, 1) != None
 
 F948's model moved the six runs' seconds, and dropHopeless' distinct
 states from 29,705 to 31,106; the other five reach the same states.
-The tests pinned the new runs first, each in its own test, and each
-failed on the table's old row (`measured-982-red.log`, run at
-3cbe16363, the pins of 3c2afed8e with the liveness cells' test split
-in two, tree b03c831d2a0c, kept as `keep/f948-982-split-red-run`):
+The tests pinned the new runs first, each in its own test, and each of
+the six failed on the table's old row (`measured-982-red.log`, run at
+3cbe16363, the pins of 3c2afed8e, now d7ebf4dc0 with the same tree,
+with the liveness cells' test split in two, tree b03c831d2a0c, kept as
+`keep/f948-982-split-red-run`). dropHopeless:
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/measured-982-red.log
 AssertionError: Tuples differ: (31106, 67.0, 1) != (29705, 65.0, 1)
 ```
 
+The design cell:
+
 ```capture=docs/plan/notes/f1100-waiting-set/captures/measured-982-red.log
 AssertionError: Tuples differ: (78723, 713.0, 1) != (78723, 446.0, 1)
+```
+
+hopelessBlocks:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/measured-982-red.log
+AssertionError: Tuples differ: (78439, 293.0, 1) != (78439, 186.0, 1)
+```
+
+The turns cell:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/measured-982-red.log
+AssertionError: Tuples differ: (28032, 90.0, 1) != (28032, 78.0, 1)
+```
+
+The re-rank cell:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/measured-982-red.log
+AssertionError: Tuples differ: (71088, 157.0, 1) != (71088, 158.0, 1)
+```
+
+The cell with nothing exempt:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/measured-982-red.log
+AssertionError: Tuples differ: (42613, 403.0, 1) != (42613, 254.0, 1)
 ```
 
 An earlier red at 3c2afed8e (`measured-977-red.log`) held both liveness

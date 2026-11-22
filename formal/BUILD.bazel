@@ -460,6 +460,10 @@ tlc_test(
 # Admission's waiting set, over the combined model's predicate.
 tlc_test(
     name = "admission_waiting_set_tokens_test",
+    # 1,152 distinct states, 6 s on this change's model
+    # (docs/plan/notes/f1100-waiting-set/captures/
+    # work_admission_waiting_set_tokens_test.log): "short" (60 s) is a hang
+    # guard ten times that run, and one worker is named, the count it ran.
     resources = "small",
     workers = 1,
     size = "small",
