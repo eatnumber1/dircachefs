@@ -1,0 +1,136 @@
+INFO: Invocation ID: f00e1a33-30c1-4d1b-bee8-1aac66b2141b
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+
+Analyzing: target //tools/agents:land_test (0 packages loaded, 9 targets configured)
+
+INFO: Analyzed target //tools/agents:land_test (0 packages loaded, 9 targets configured).
+[10 / 11] Testing //tools/agents:land_test; 0s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 9s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 39s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 100s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 160s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 200s disk-cache, linux-sandbox
+
+TIMEOUT: //tools/agents:land_test (Summary)
+      /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log
+INFO: From Testing //tools/agents:land_test:
+==================== Test output for //tools/agents:land_test:
+test_a_batch_rebase_conflict_after_invalidation_fails_at_presubmit (__main__.LandTest.test_a_batch_rebase_conflict_after_invalidation_fails_at_presubmit) ... ok
+test_a_branch_behind_origin_main_is_rebased_at_step_1 (__main__.LandTest.test_a_branch_behind_origin_main_is_rebased_at_step_1) ... ok
+test_a_branch_that_adds_a_review_file_lands (__main__.LandTest.test_a_branch_that_adds_a_review_file_lands) ... ok
+test_a_branch_that_adds_nothing_is_refused_and_main_kept (__main__.LandTest.test_a_branch_that_adds_nothing_is_refused_and_main_kept) ... ok
+test_a_branch_that_deletes_a_review_file_is_refused (__main__.LandTest.test_a_branch_that_deletes_a_review_file_is_refused) ... ok
+test_a_branch_that_deletes_a_row_file_is_refused (__main__.LandTest.test_a_branch_that_deletes_a_row_file_is_refused) ... ok
+test_a_branch_that_deletes_the_followups_file_is_refused (__main__.LandTest.test_a_branch_that_deletes_the_followups_file_is_refused) ... ok
+test_a_branch_that_drops_a_row_in_the_move_is_refused (__main__.LandTest.test_a_branch_that_drops_a_row_in_the_move_is_refused) ... ok
+test_a_branch_that_edits_a_gate_source_lands (__main__.LandTest.test_a_branch_that_edits_a_gate_source_lands) ... ok
+test_a_branch_that_moves_the_rows_into_files_lands (__main__.LandTest.test_a_branch_that_moves_the_rows_into_files_lands) ... ok
+test_a_branch_with_the_single_file_after_the_split_is_refused (__main__.LandTest.test_a_branch_with_the_single_file_after_the_split_is_refused) ... ok
+test_a_branch_with_the_single_findings_file_is_refused (__main__.LandTest.test_a_branch_with_the_single_findings_file_is_refused) ... ok
+test_a_branchs_own_land_is_never_run_when_main_has_one (__main__.LandTest.test_a_branchs_own_land_is_never_run_when_main_has_one) ... ok
+test_a_changed_followups_row_needs_no_issued_number (__main__.LandTest.test_a_changed_followups_row_needs_no_issued_number) ... ok
+test_a_check_refusal_of_a_batch_splits_and_ejects_its_culprit (__main__.LandTest.test_a_check_refusal_of_a_batch_splits_and_ejects_its_culprit) ... FAIL
+test_a_checkout_of_another_repository_at_the_gate_path_is_refused (__main__.LandTest.test_a_checkout_of_another_repository_at_the_gate_path_is_refused) ... ok
+test_a_commit_after_the_review_voids_the_verdict (__main__.LandTest.test_a_commit_after_the_review_voids_the_verdict) ... ok
+test_a_conflicting_move_is_refused_at_step_1_and_changes_nothing (__main__.LandTest.test_a_conflicting_move_is_refused_at_step_1_and_changes_nothing) ... ok
+test_a_conflicting_regate_is_refused_and_changes_nothing (__main__.LandTest.test_a_conflicting_regate_is_refused_and_changes_nothing) ... ok
+test_a_dangling_symlink_at_the_gate_path_is_refused_at_step_1 (__main__.LandTest.test_a_dangling_symlink_at_the_gate_path_is_refused_at_step_1) ... ok
+test_a_detached_or_deleted_queued_branch_is_evicted_not_wedged (__main__.LandTest.test_a_detached_or_deleted_queued_branch_is_evicted_not_wedged) ... ok
+test_a_dirty_queued_member_is_evicted_and_clean_ones_still_land (__main__.LandTest.test_a_dirty_queued_member_is_evicted_and_clean_ones_still_land) ... ok
+test_a_dirty_tracked_file_in_the_gate_checkout_is_reset (__main__.LandTest.test_a_dirty_tracked_file_in_the_gate_checkout_is_reset) ... ok
+test_a_dirty_tree_is_refused_at_step_1 (__main__.LandTest.test_a_dirty_tree_is_refused_at_step_1) ... ok
+test_a_dirty_tree_under_the_lock_is_named_not_called_a_conflict (__main__.LandTest.test_a_dirty_tree_under_the_lock_is_named_not_called_a_conflict) ... ok
+test_a_dry_run_of_a_clean_branch_changes_nothing (__main__.LandTest.test_a_dry_run_of_a_clean_branch_changes_nothing) ... ok
+test_a_dry_run_refuses_a_moved_main_and_does_not_regate (__main__.LandTest.test_a_dry_run_refuses_a_moved_main_and_does_not_regate) ... ok
+test_a_dry_run_reports_what_step_1_refuses (__main__.LandTest.test_a_dry_run_reports_what_step_1_refuses) ... ok
+test_a_failed_git_ls_tree_is_a_refusal_naming_git (__main__.LandTest.test_a_failed_git_ls_tree_is_a_refusal_naming_git) ... ok
+test_a_failed_git_show_of_head_is_a_refusal_not_no_rows (__main__.LandTest.test_a_failed_git_show_of_head_is_a_refusal_not_no_rows) ... ok
+test_a_failed_git_show_of_main_is_a_refusal_not_not_issued (__main__.LandTest.test_a_failed_git_show_of_main_is_a_refusal_not_not_issued) ... ok
+test_a_failing_build_of_the_inputs_is_refused_at_step_4 (__main__.LandTest.test_a_failing_build_of_the_inputs_is_refused_at_step_4) ... ok
+test_a_failing_check_stops_the_sequence (__main__.LandTest.test_a_failing_check_stops_the_sequence) ... ok
+test_a_failing_merge_stops_at_step_5 (__main__.LandTest.test_a_failing_merge_stops_at_step_5) ... ok
+test_a_failing_presubmit_stops_the_sequence (__main__.LandTest.test_a_failing_presubmit_stops_the_sequence) ... ok
+test_a_failure_shows_the_last_20_lines_of_the_log (__main__.LandTest.test_a_failure_shows_the_last_20_lines_of_the_log) ... ok
+test_a_file_at_the_gate_path_is_refused_at_step_1 (__main__.LandTest.test_a_file_at_the_gate_path_is_refused_at_step_1) ... ok
+test_a_fix_or_block_verdict_is_refused_at_step_2 (__main__.LandTest.test_a_fix_or_block_verdict_is_refused_at_step_2) ... ok
+test_a_followups_row_whose_number_main_has_is_refused (__main__.LandTest.test_a_followups_row_whose_number_main_has_is_refused) ... ok
+test_a_gate_copy_that_the_move_changed_starts_again (__main__.LandTest.test_a_gate_copy_that_the_move_changed_starts_again) ... ok
+test_a_gate_without_a_land_is_refused_at_step_1 (__main__.LandTest.test_a_gate_without_a_land_is_refused_at_step_1) ... ok
+test_a_git_failure_moving_the_gate_quotes_its_stderr (__main__.LandTest.test_a_git_failure_moving_the_gate_quotes_its_stderr) ... ok
+test_a_git_fetch_failure_reports_stderr_at_step_1 (__main__.LandTest.test_a_git_fetch_failure_reports_stderr_at_step_1) ... ok
+test_a_git_fetch_failure_with_empty_stderr_reports_status_at_step_1 (__main__.LandTest.test_a_git_fetch_failure_with_empty_stderr_reports_status_at_step_1) ... ok
+test_a_land_that_main_changed_during_review_hands_over_before_testing (__main__.LandTest.test_a_land_that_main_changed_during_review_hands_over_before_testing) ... FAIL
+test_a_land_waits_for_the_land_before_it_and_says_so (__main__.LandTest.test_a_land_waits_for_the_land_before_it_and_says_so) ... ok
+test_a_landed_caller_succeeds_when_a_later_batch_fails (__main__.LandTest.test_a_landed_caller_succeeds_when_a_later_batch_fails) ... ok
+test_a_landed_member_receipt_carries_the_merged_line (__main__.LandTest.test_a_landed_member_receipt_carries_the_merged_line) ... ok
+test_a_main_that_is_the_same_land_again_is_refused_not_looped (__main__.LandTest.test_a_main_that_is_the_same_land_again_is_refused_not_looped) ... ok
+test_a_main_that_moves_before_construction_blames_no_member (__main__.LandTest.test_a_main_that_moves_before_construction_blames_no_member) ... FAIL
+test_a_member_already_on_main_is_consumed_not_tested (__main__.LandTest.test_a_member_already_on_main_is_consumed_not_tested) ... FAIL
+test_a_missing_gate_checkout_is_made_at_origin_main (__main__.LandTest.test_a_missing_gate_checkout_is_made_at_origin_main) ... ok
+test_a_missing_lane_is_refused_at_step_1 (__main__.LandTest.test_a_missing_lane_is_refused_at_step_1) ... ok
+test_a_missing_register_says_so (__main__.LandTest.test_a_missing_register_says_so) ... ok
+test_a_missing_test_graph_is_refused_at_step_4 (__main__.LandTest.test_a_missing_test_graph_is_refused_at_step_4) ... ok
+test_a_module_land_loaded_that_the_move_changed_starts_again (__main__.LandTest.test_a_module_land_loaded_that_the_move_changed_starts_again) ... ok
+test_a_move_found_at_step_1_hands_over_before_the_rebase (__main__.LandTest.test_a_move_found_at_step_1_hands_over_before_the_rebase) ... ok
+test_a_move_that_changed_main_s_land_hands_over_after_the_lock (__main__.LandTest.test_a_move_that_changed_main_s_land_hands_over_after_the_lock) ... ok
+test_a_move_whose_verdicts_cannot_be_carried_is_refused_at_step_1 (__main__.LandTest.test_a_move_whose_verdicts_cannot_be_carried_is_refused_at_step_1) ... ok
+test_a_new_followups_row_must_have_an_issued_number (__main__.LandTest.test_a_new_followups_row_must_have_an_issued_number) ... ok
+test_a_new_followups_row_with_an_issued_number_lands (__main__.LandTest.test_a_new_followups_row_with_an_issued_number_lands) ... ok
+test_a_new_row_file_must_have_an_issued_number (__main__.LandTest.test_a_new_row_file_must_have_an_issued_number) ... ok
+test_a_new_row_file_with_an_issued_number_lands (__main__.LandTest.test_a_new_row_file_with_an_issued_number_lands) ... ok
+test_a_plain_directory_at_the_gate_path_is_refused (__main__.LandTest.test_a_plain_directory_at_the_gate_path_is_refused) ... ok
+test_a_process_a_step_leaves_behind_does_not_keep_the_lock (__main__.LandTest.test_a_process_a_step_leaves_behind_does_not_keep_the_lock) ... ok
+test_a_record_that_cannot_be_written_restores_the_branch (__main__.LandTest.test_a_record_that_cannot_be_written_restores_the_branch) ... ok
+test_a_recorded_trailer_on_an_earlier_commit_stands (__main__.LandTest.test_a_recorded_trailer_on_an_earlier_commit_stands) ... ok
+test_a_regate_whose_verdicts_cannot_be_carried_is_refused (__main__.LandTest.test_a_regate_whose_verdicts_cannot_be_carried_is_refused) ... ok
+test_a_register_that_is_no_utf8_is_a_refusal (__main__.LandTest.test_a_register_that_is_no_utf8_is_a_refusal) ... ok
+test_a_renamed_branch_at_the_same_tip_is_readmitted (__main__.LandTest.test_a_renamed_branch_at_the_same_tip_is_readmitted) ... FAIL
+test_a_stale_entry_of_another_moved_lane_does_not_block_admission (__main__.LandTest.test_a_stale_entry_of_another_moved_lane_does_not_block_admission) ... FAIL
+test_a_stale_failure_receipt_of_a_commit_not_ejected_does_not_block_it (__main__.LandTest.test_a_stale_failure_receipt_of_a_commit_not_ejected_does_not_block_it) ... FAIL
+test_a_stale_gate_checkout_is_moved_to_origin_main (__main__.LandTest.test_a_stale_gate_checkout_is_moved_to_origin_main) ... ok
+test_a_tip_whose_trailers_git_misplaces_is_refused_at_step_2 (__main__.LandTest.test_a_tip_whose_trailers_git_misplaces_is_refused_at_step_2) ... ok
+test_a_typed_trailer_on_an_earlier_commit_is_refused (__main__.LandTest.test_a_typed_trailer_on_an_earlier_commit_is_refused) ... ok
+test_a_typed_trailer_on_the_tip_is_replaced_by_the_recorded_ones (__main__.LandTest.test_a_typed_trailer_on_the_tip_is_replaced_by_the_recorded_ones) ... ok
+test_an_interrupted_bazel_status_never_ejects_a_singleton (__main__.LandTest.test_an_interrupted_bazel_status_never_ejects_a_singleton) ... 
+  test_an_interrupted_bazel_status_never_ejects_a_singleton (__main__.LandTest.test_an_interrupted_bazel_status_never_ejects_a_singleton) (status=8) ... FAIL
+  test_an_interrupted_bazel_status_never_ejects_a_singleton (__main__.LandTest.test_an_interrupted_bazel_status_never_ejects_a_singleton) (status=143) ... FAIL
+test_an_invalidated_run_retests_outside_the_land_lock (__main__.LandTest.test_an_invalidated_run_retests_outside_the_land_lock) ... ok
+test_an_unreadable_record_of_an_earlier_tree_is_no_answer (__main__.LandTest.test_an_unreadable_record_of_an_earlier_tree_is_no_answer) ... ok
+test_an_unreadable_register_is_a_refusal_not_a_traceback (__main__.LandTest.test_an_unreadable_register_is_a_refusal_not_a_traceback) ... ok
+test_another_check_failure_does_not_name_the_way_past (__main__.LandTest.test_another_check_failure_does_not_name_the_way_past) ... ok
+test_batches_drained_from_different_lanes_share_one_standalone_clone (__main__.LandTest.test_batches_drained_from_different_lanes_share_one_standalone_clone) ... FAIL
+test_cleaned_member_can_readmit_the_same_reviewed_commit (__main__.LandTest.test_cleaned_member_can_readmit_the_same_reviewed_commit) ... ok
+test_conflicting_member_returns_to_author_and_tail_still_lands (__main__.LandTest.test_conflicting_member_returns_to_author_and_tail_still_lands) ... ok
+test_construction_refusal_does_not_evict_a_replacement_admission (__main__.LandTest.test_construction_refusal_does_not_evict_a_replacement_admission) ... ok
+test_detached_head_is_refused_at_step_1 (__main__.LandTest.test_detached_head_is_refused_at_step_1) ... ok
+test_docstring_does_not_claim_no_bazel (__main__.LandTest.test_docstring_does_not_claim_no_bazel) ... ok
+test_failing_batch_bisects_and_returns_only_bad_member_with_target (__main__.LandTest.test_failing_batch_bisects_and_returns_only_bad_member_with_target) ... ok
+test_failure_receipt_creates_the_author_review_directory (__main__.LandTest.test_failure_receipt_creates_the_author_review_directory) ... ok
+test_git_never_runs_under_the_dashboard_lock (__main__.LandTest.test_git_never_runs_under_the_dashboard_lock) ... ok
+test_infrastructure_failure_does_not_split_or_eject (__main__.LandTest.test_infrastructure_failure_does_not_split_or_eject) ... ok
+test_integrated_earlier_trailers_still_need_their_tree_records (__main__.LandTest.test_integrated_earlier_trailers_still_need_their_tree_records) ... ok
+test_invalid_landing_journal_refuses_without_discarding_recovery (__main__.LandTest.test_invalid_landing_journal_refuses_without_discarding_recovery) ... ok
+test_invalidation_after_ff_does_not_repeat_already_landed_members (__main__.LandTest.test_invalidation_after_ff_does_not_repeat_already_landed_members) ... ok
+test_land_never_detaches_the_lane (__main__.LandTest.test_land_never_detaches_the_lane) ... ok
+test_landing_again_does_not_rewrite_the_tip (__main__.LandTest.test_landing_again_does_not_rewrite_the_tip) ... ok
+test_main_move_retests_one_combined_batch_not_each_waiting_branch (__main__.LandTest.test_main_move_retests_one_combined_batch_not_each_waiting_branch) ... ok
+test_main_moving_again_after_invalidation_retests_and_lands (__main__.LandTest.test_main_moving_again_after_invalidation_retests_and_lands) ... ok
+test_main_moving_during_the_presubmit_is_regated_once (__main__.LandTest.test_main_moving_during_the_presubmit_is_regated_once) ... ok
+test_main_s_own_land_is_not_handed_over_again (__main__.LandTest.test_main_s_own_land_is_not_handed_over_again) ... ok
+test_never_pushes (__main__.LandTest.test_never_pushes) ... ok
+test_new_reviewed_tip_invalidates_its_stale_admission (__main__.LandTest.test_new_reviewed_tip_invalidates_its_stale_admission) ... -- Test timed out at 2026-11-22 01:08:45 UTC --
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:land_test up-to-date:
+  bazel-bin/tools/agents/land_test
+INFO: Elapsed time: 204.253s, Critical Path: 200.64s
+INFO: 2 processes: 9 action cache hit, 1 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 2 total actions
+//tools/agents:land_test                                                TIMEOUT in 200.1s
+  /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
