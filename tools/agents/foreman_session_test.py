@@ -787,6 +787,97 @@ class InboxTest(unittest.TestCase):
         self.assertIsNone(feed.stdin)
         self.assertEqual(len(fixture.inbox_names(files.state)), 1)
 
+    # F1078: a claude CLI with a background task (a bash command run in the
+    # background, a Monitor) does not exit when its stdin ends; it takes
+    # turns from the task's notification. A drainer that ended stdin at a
+    # result while one was running never streamed a later message (Church
+    # and Fagan, 2026-11-18: 12 and 1 messages undelivered,
+    # docs/plan/followups/F1078.tsv). The stream names the tasks: a `system`
+    # event, background_tasks_changed, lists those running each time the set
+    # changes, and an empty list once none is (tools/agents/README.md,
+    # "the stream says what is running"). A child of the CLI that is no task
+    # (an MCP server) is in no such list, so it never holds stdin open.
+    @staticmethod
+    def tasks_event(*task_ids):
+        """The system event that lists the background tasks running."""
+        return {"type": "system", "subtype": "background_tasks_changed",
+                "tasks": [{"task_id": task_id, "run_id": "r1",
+                           "task_type": "local_bash",
+                           "description": "a background command"}
+                          for task_id in task_ids]}
+
+    def test_a_failed_result_keeps_stdin_open_while_a_task_runs(self):
+        feed, files, read = self.streaming_feed("late")
+        stream = foreman_session.Turn.stream_event
+        stream(feed, self.tasks_event("b1"))
+        with unittest.mock.patch.object(
+                foreman_session, "report") as report:
+            stream(feed, {"type": "result", "is_error": False,
+                          "permission_denials": [{"tool_name": "Bash"}]})
+        self.assertIsNotNone(feed.stdin)
+        self.assertIn("background", report.call_args.args[0])
+
+    def test_an_idle_result_keeps_stdin_open_while_a_task_runs(self):
+        feed, files, read = self.streaming_feed("late")
+        stream = foreman_session.Turn.stream_event
+        stream(feed, self.tasks_event("b1"))
+        stream(feed, self.result_event())
+        text = json.loads(os.read(read, 1 << 16).decode("utf-8"))[
+            "message"]["content"]
+        stream(feed, self.echo(text))
+        stream(feed, self.result_event())
+        self.assertIsNotNone(feed.stdin)
+        # A message landing after the turn still streams.
+        foreman_session.queue(files, "later")
+        self.assertTrue(feed.deliver())
+        self.assertIn("later", json.loads(os.read(
+            read, 1 << 16).decode("utf-8"))["message"]["content"])
+
+    def test_a_batch_never_echoed_keeps_stdin_open_while_a_task_runs(self):
+        # The result that finds a streamed batch still not echoed after a
+        # whole turn (the second one after the write) ends stdin only when
+        # nothing is held, a running task included.
+        feed, files, read = self.streaming_feed("late")
+        stream = foreman_session.Turn.stream_event
+        stream(feed, self.tasks_event("b1"))
+        stream(feed, self.result_event())
+        stream(feed, self.result_event())
+        stream(feed, self.result_event())
+        self.assertIsNotNone(feed.pending)
+        self.assertIsNotNone(feed.stdin)
+
+    def test_stdin_ends_once_the_stream_lists_no_task(self):
+        feed, files, read = self.streaming_feed("late")
+        stream = foreman_session.Turn.stream_event
+        stream(feed, self.tasks_event("b1", "b2"))
+        stream(feed, self.result_event())
+        text = json.loads(os.read(read, 1 << 16).decode("utf-8"))[
+            "message"]["content"]
+        stream(feed, self.echo(text))
+        stream(feed, self.result_event())
+        self.assertIsNotNone(feed.stdin)
+        # One task of two ended: one is still held.
+        stream(feed, self.tasks_event("b2"))
+        stream(feed, self.result_event())
+        self.assertIsNotNone(feed.stdin)
+        stream(feed, self.tasks_event())
+        stream(feed, self.result_event())
+        self.assertIsNone(feed.stdin)
+
+    def test_a_stream_that_lists_no_task_ends_stdin_at_a_result(self):
+        # What holds a CLI open besides a task or a timer (a stdio MCP
+        # server is a child of the CLI for its whole life) is not counted:
+        # a drainer that counted every child would never end the turn.
+        feed, files, read = self.streaming_feed("late")
+        stream = foreman_session.Turn.stream_event
+        stream(feed, self.tasks_event())
+        stream(feed, self.result_event())
+        text = json.loads(os.read(read, 1 << 16).decode("utf-8"))[
+            "message"]["content"]
+        stream(feed, self.echo(text))
+        stream(feed, self.result_event())
+        self.assertIsNone(feed.stdin)
+
     @staticmethod
     def refusal_result(tool_use_id="t1", text=None):
         """The user event of a tool_result that a hook refused."""
