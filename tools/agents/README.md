@@ -1485,35 +1485,34 @@ when the job is a screen. Elsewhere the slot stands for the job.
 The walk is `admission.decide`, implementing
 `formal/admission_waiting_set.tla:WalkStep`: live inherited rank, then
 arrival, with no kind tier. A join, `decide` and `waiting` judge an entry
-alike, with one judgement whose outcome is one of three: it fits; it
-waits, holding its pools (the model's `Blocks`, `PoolsOf[e]`) or none
-(hopeless, the model's `Hopeless`, or marked); or it has no answer.
-Whether an entry has an answer is judged once, before the walk, and an
-entry without one walks after every entry with one, whatever its rank. Each
-reservation counts against later work. A hard hold blocks its pools; a
-pace-only hold blocks ordinary work but not a job the pool's pace gate
-exempts (`week_pace_exempt` on a week pool, `pace_exempt` on the API
-credit), asked of the job's claim alone, nor an outage; a pool no chain
-draws exempts no job of its own: only an outage or an exempt claim
-passes. Hopeless work (this window's reading plus bound
-above the reset ceiling, with no other holds) blocks nothing and keeps
-its place for the next window
-(`formal/admission_waiting_set.tla:PassedServedAtReset`). The current pace
-line alone never makes work hopeless
+alike, with one judgement whose outcome is one of three: it fits; it waits,
+holding its pools (the model's `Blocks`, `PoolsOf[e]`) or none (hopeless,
+the model's `Hopeless`, or marked); or it has no answer. Whether an entry
+has an answer is judged once, before the walk, and an entry without one
+walks after every entry with one, whatever its rank. Each reservation counts
+against later work. A hard hold blocks its pools; a pace-only hold blocks
+ordinary work but not a job the pool's pace gate exempts
+(`claim_week_pace_exempt` on a week pool, `claim_pace_exempt` on the API
+credit), asked of the job's claim alone, nor an outage's work; a pool no
+chain draws exempts no job by itself: only an outage's work or an exempt
+claim passes. Hopeless work (this window's reading plus bound above the
+reset ceiling, with no other holds) blocks nothing and keeps its place for
+the next window (`formal/admission_waiting_set.tla:PassedServedAtReset`).
+The current pace line alone never makes work hopeless
 (`formal/admission_waiting_set.tla:PacedNeverHopeless`). A pool whose
-concurrency limit is 0 always makes it hopeless. An entry has no answer
-when its judgement before its pools refuses (unreadable marks, a refusing
-API ledger, an `api/` model of no pool, an unknown pool) or when any of
-its pools cannot answer, each pool asked, a model mark notwithstanding: a
-concurrency limit that is not a count (a whole number at least 0, or inf
-for none), a reading whose time, points or reset cannot be read, or, on a
-priced pool with a window, a latest reading at or before now that is more
-than a day old or names no reset. A join (`check --join-set`) with no
-answer prints `admission: no answer: DETAIL`, exits 3 (`NOT_CAPACITY`) and
-writes nothing; the model has no such entry. An entry already stored with
-no answer stays waiting with the reason `no answer: DETAIL`: an entry with
-no answer is never admitted; it walks after all answered work and holds no
-pools. A marked entry waits holding nothing.
+concurrency limit is 0 always makes it hopeless. An entry has no answer when
+its judgement before its pools refuses (unreadable marks, a refusing API
+ledger, an `api/` model of no pool, an unknown pool) or when any of its
+pools cannot answer, each pool asked, a model mark notwithstanding: a
+concurrency limit that is not a count (a whole number at least 0, or inf for
+none), a reading whose time, points or reset cannot be read, or, on a priced
+pool with a window, a latest reading at or before now that is more than a
+day old or names no reset. A join (`check --join-set`) with no answer prints
+`admission: no answer: DETAIL`, exits 3 (`NOT_CAPACITY`) and writes nothing;
+the model has no such entry. An entry already stored with no answer stays
+waiting with the reason `no answer: DETAIL`: an entry with no answer is
+never admitted; it walks after all answered work and holds no pools. A
+marked entry waits holding nothing.
 
 ### Shared window reservation accounting
 
@@ -1577,30 +1576,29 @@ awaiting Main's confirmation; F983, Main 491: held to the reset, 38
 completed Claude-week charges refused every Claude turn for six hours on
 2026-11-15). Only `check`, which reads the measurements, releases; the
 expiry passes before it and in `reservation-report` release nothing. Each
-pool charge expires independently. `window_seconds = 0` declares instantaneous
-opportunities and retains no point charge (an opt-in set reservation still
-holds its slot); it has no ceiling, so admission
-needs no reading for it and only concurrency and marks bind. A pool metered
-only by availability marks that sets no window length (a free or local pool,
-such as Yubaba) has `window_seconds = 0` (Main 485, F979). A meter whose
-window reset less than one window ago is a new window (F966, Main 448): it
-starts at the reset at zero, ends one window later, and its use is what the
-ledger charged since, so a fit job is admitted and reserved to the new
-window's end with no new reading. A window's length is the pool's
-`window_seconds`, else its kind's (a session five hours, daily one day,
-weekly seven days). A meter whose reset is a whole window or more ago, or
-whose window has no known length (a monthly pool), is no answer for a new
-dispatch: admission needs a new reading, not an unreserved launch. A pool
-whose meter stopped reporting its window is gone, not stale (F966, Main
-449): when its last reading's window has ended and a pool of the same
-`meter` was read after that, admission leaves it out, so it neither refuses
-nor is charged (Claude Code's five-hour window after 2026-11-01). A reading
-whose reset is not after its read time is no reading.
-`quota` likewise drops the kept row of a Claude or agy window once that
-meter reads other windows without it; a meter that read nothing keeps its
-rows. A job running across the reset spends in the new window beyond what
-the ledger holds for it, a gap the reservation-ledger model names (spend
-after reset needs a streaming-cost model).
+pool charge expires independently. `window_seconds = 0` declares
+instantaneous opportunities and retains no point charge (an opt-in set
+reservation still holds its slot); it has no ceiling, so admission needs no
+reading for it and only concurrency and marks bind. A pool metered only by
+availability marks that sets no window length (a free or local pool, such as
+Yubaba) has `window_seconds = 0` (Main 485, F979). A meter whose window
+reset less than one window ago is a new window (F966, Main 448): it starts
+at the reset at zero, ends one window later, and its use is what the ledger
+charged since, so a fit job is admitted and reserved to the new window's end
+with no new reading. A window's length is the pool's `window_seconds`, else
+its kind's (a session five hours, daily one day, weekly seven days). A meter
+whose reset is a whole window or more ago, or whose window has no known
+length (a monthly pool), is no answer for a new dispatch: admission needs a
+new reading, not an unreserved launch. A pool whose meter stopped reporting
+its window is gone, not stale (F966, Main 449): when its last reading's
+window has ended and a pool of the same `meter` was read after that,
+admission leaves it out, so it neither refuses nor is charged (Claude Code's
+five-hour window after 2026-11-01). A reading whose reset is not after its
+read time is no reading. `quota` likewise drops the kept row of a Claude or
+agy window once that meter reads other windows without it; a meter that read
+nothing keeps its rows. A job running across the reset spends in the new
+window beyond what the ledger holds for it, a gap the reservation-ledger
+model names (spend after reset needs a streaming-cost model).
 
 `reservation-report` reads the ledger, drops expired windows in memory
 and writes nothing: it takes no lock and creates no file, so a report
@@ -1822,9 +1820,9 @@ not hold them. An entry no pool charges keeps its provider's turn. When the
 pools file cannot be read, or holds tables its readers cannot index (each
 `[[pool]]` needs a string `name`, and `routes` and `providers` are lists of
 strings) or a `window_seconds` that is not a number of seconds at least 0,
-admission refuses every launch as no answer, so the sweep starts
-nothing and exits 1, said on stderr. The sweep keeps on a record what it read
-of admission's inputs for its buckets when it tried it (`bucket_state`, from
+admission refuses every launch as no answer, so the sweep starts nothing and
+exits 1, said on stderr. The sweep keeps on a record what it read of
+admission's inputs for its buckets when it tried it (`bucket_state`, from
 `pools_history.json` and `admission_reservations.json`): each pool's table;
 its latest reading's use and reset, whether the reset has passed and whether
 the reading is within admission's day (`STALE`), and the reading's time
@@ -1837,12 +1835,11 @@ alone. Such records are tried by class, then within a class the one refused
 longest ago first, so each has its turn in rotation within its class; a
 class 3 record refused earlier never takes a class 1 record's turn. A bucket
 that is no pool, or a history or ledger that cannot be read, gives no state,
-and the record is tried in its turn.
-`screen_driver.py`'s wait behind the deferred launches uses the same
-buckets; without the pools file its launch fails. A screen unit held until
-a time (a daily or quota limit's reset, or the meter's hold) is deferred
-with that time as its `not_before` (F971, Main 519: a held screen is queued
-work like any other).
+and the record is tried in its turn. `screen_driver.py`'s wait behind the
+deferred launches uses the same buckets; without the pools file its launch
+fails. A screen unit held until a time (a daily or quota limit's reset, or
+the meter's hold) is deferred with that time as its `not_before` (F971, Main
+519: a held screen is queued work like any other).
 
 Idle pools (F971; russ's gap at 15:4x PST, 2026-11-15): before it tries the
 records, the sweep tells of a pool that waiting work could run on and nothing

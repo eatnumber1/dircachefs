@@ -358,10 +358,12 @@ def pool_target(pool, resets, now):
 
 
 def window_length(pool):
-    """A pool's window, its window_seconds or its kind's length, or None
-    where neither says (a monthly pool's month varies) or the length is
-    more seconds than a timedelta holds. read_pools has refused a length
-    that is not a number of seconds at least 0."""
+    """A pool's window: its window_seconds or its kind's length, or None.
+
+    None where neither says (a monthly pool's month varies) or the length
+    is more seconds than a timedelta holds. read_pools has refused a
+    length that is not a number of seconds at least 0.
+    """
     seconds = pool.get("window_seconds")
     if seconds is None:
         return KIND_WINDOWS.get(pool.get("kind"))
@@ -530,11 +532,13 @@ def priority_refusal(pool, job, queued, history, now):
 
 
 def budget_refusal(pool, history, job, now, ceiling=None):
-    """The reason the job's reserved and bounded points do not fit under
-    `pool`'s ceiling (pool_target, or `ceiling` when given), or None. Only a
-    pool of a PACED_KINDS kind with a window has a ceiling, read from its
-    readings taken by `now` (readings_at): a zero-length window has none
-    (Main 485)."""
+    """Why the job's points do not fit under `pool`'s ceiling, or None.
+
+    The points are the job's reserved and bounded ones; the ceiling is
+    pool_target, or `ceiling` when given. Only a pool of a PACED_KINDS
+    kind with a window has a ceiling, read from its readings taken by
+    `now` (readings_at): a zero-length window has none (Main 485).
+    """
     if pool.get("kind") not in PACED_KINDS or pool.get("window_seconds") == 0:
         return None
     name = pool["name"]
@@ -599,31 +603,52 @@ def pacing_on():
     return value if isinstance(value, bool) else True
 
 
+def claim_pace_exempt(job):
+    """Whether `job`'s claim alone keeps every pace line off it.
+
+    A deciding review of class 1 (or of no class) gates a landing. The
+    pool's own exemption is pace_exempt's; the waiting walk asks the claim
+    alone (_passes_pace_hold).
+    """
+    return bool(job.get("deciding") and job.get("class") in (None, 1))
+
+
 def pace_exempt(pool, job):
-    """Whether no pace line holds `job` on `pool`: a pool no model_chains
-    entry draws (`chained` False, set by `check` from chained_pools), or
-    a deciding review of class 1 (or of no class), which gates a landing.
-    credit_pace_refusal asks it; pace_refusal asks week_pace_exempt,
-    which widens it."""
-    return (pool.get("chained") is False
-            or bool(job.get("deciding") and job.get("class") in (None, 1)))
+    """Whether no pace line holds `job` on `pool`.
+
+    A pool no model_chains entry draws (`chained` False, set by `check`
+    from chained_pools) is never paced, nor is a claim claim_pace_exempt
+    exempts. credit_pace_refusal asks it; pace_refusal asks
+    week_pace_exempt, which widens it.
+    """
+    return pool.get("chained") is False or claim_pace_exempt(job)
 
 
-def week_pace_exempt(pool, job):
-    """Whether the week pools' pace line (pace_refusal) leaves `job` alone:
-    as pace_exempt, or a deciding review of any class that is not a turn,
-    which is on a change's path to landing. A stopgap (Main 877),
+def claim_week_pace_exempt(job):
+    """Whether `job`'s claim alone keeps the week pools' pace line off it.
+
+    As claim_pace_exempt, or a deciding review of any class that is not a
+    turn, which is on a change's path to landing. A stopgap (Main 877),
     deleted with pacing by F985; until F948's naming of work items lands,
     the deciding flag alone names that path (Main 878). A turn (job_kind
-    turn/*) keeps pace_exempt's class gate: its --deciding comes from the
+    turn/*) keeps the class gate: its --deciding comes from the
     coordinator's role in the roles table, from wake commands and from
     message text, which grant no exemption (Main 898).
-    Outage work never reaches a pace line: admit returns before it
-    (F998). The API credit keeps pace_exempt."""
-    return pace_exempt(pool, job) or bool(
+    """
+    return claim_pace_exempt(job) or bool(
         job.get("deciding")
         and not job.get("job_kind", DEFAULT_JOB_KIND).startswith(
             TURN_KIND_PREFIX))
+
+
+def week_pace_exempt(pool, job):
+    """Whether the week pools' pace line (pace_refusal) leaves `job` alone.
+
+    As pace_exempt, or a claim claim_week_pace_exempt exempts. Outage work
+    never reaches a pace line: admit returns before it (F998). The API
+    credit keeps pace_exempt.
+    """
+    return pace_exempt(pool, job) or claim_week_pace_exempt(job)
 
 
 def paced_reading(rows, now):
@@ -645,8 +670,9 @@ def job_draw(pool, job):
 
 
 def pace_refusal(pool, history, job, now, pacing=None):
-    """The reason the job's draw would put `pool` ahead of its pace line,
-    or None (F976). pacing_on switches it; its rule file
+    """Why the job's draw would put `pool` ahead of its pace line, or None.
+
+    The pace line is F976's. pacing_on switches it; its rule file
     (docs/rules/process/pace-week-pools-until-planning.md) says what F985
     does on its date.
 
@@ -730,8 +756,9 @@ def credit_line(pool, anchor, resets, now):
 
 
 def credit_pace_refusal(pool, history, job, now):
-    """The reason the job's draw would put the API credit ahead of its
-    pace line (credit_line), or None (F1152; russ, 2026-11-20: "Spend
+    """Why the job's draw would put the API credit over its pace, or None.
+
+    The pace line is credit_line (F1152; russ, 2026-11-20: "Spend
     promotional deliberately"). The credit is a grant that expires, so its
     remainder is paced from the reading at which its meter last moved
     (credit_anchor) to its target by the expiry, not from the window's
@@ -740,7 +767,8 @@ def credit_pace_refusal(pool, history, job, now):
     refused. It is not pace_week_pools' to switch off. The jobs
     pace_exempt names are not paced (not week_pace_exempt's wider set,
     which pace_refusal uses), nor is a job with no fresh reading
-    (paced_reading) or on a zero-length window."""
+    (paced_reading) or on a zero-length window.
+    """
     if (not funds_api(pool) or pool.get("window_seconds") == 0
             or pace_exempt(pool, job)):
         return None
@@ -776,10 +804,12 @@ def chained_pools(chains, pools):
 
 
 def mark_chained(pools, chains_path, stderr):
-    """Sets each pool's `chained` from the chain file at `chains_path`. A
-    file that cannot be read sets none, so neither exemption applies: every
-    pool is paced and held to one screen at a time, since no answer about
-    the chains is no exemption."""
+    """Set each pool's `chained` from the chain file at `chains_path`.
+
+    A file that cannot be read sets none, so neither exemption applies:
+    every pool is paced and held to one screen at a time, since no answer
+    about the chains is no exemption.
+    """
     try:
         drawn = chained_pools(model_chain.load_chains(chains_path), pools)
     except model_chain.ChainError as error:
@@ -999,14 +1029,16 @@ def expand(path):
 
 
 def read_pools(path):
-    """The [[pool]] tables of the pools file, over the seed's. A named file
-    that does not exist or cannot be read is an InputError, which main
-    answers with a refusal: a wrong DCFS_POOLS would otherwise turn off every
-    limit. Only the default file may be missing (the seed then stands).
-    Tables its readers cannot index are an InputError too (pool_table), and
-    so is a window_seconds that is not a number of seconds at least 0
-    (admission_reservations.points: no bool, since False == 0), so no
-    reader downstream sees one."""
+    """The [[pool]] tables of the pools file, over the seed's.
+
+    A named file that does not exist or cannot be read is an InputError,
+    which main answers with a refusal: a wrong DCFS_POOLS would otherwise
+    turn off every limit. Only the default file may be missing (the seed
+    then stands). Tables its readers cannot index are an InputError too
+    (pool_table), and so is a window_seconds that is not a number of seconds
+    at least 0 (admission_reservations.points: no bool, since False == 0),
+    so no reader downstream sees one.
+    """
     real = expand(path)
     try:
         if real is None:
@@ -1120,13 +1152,16 @@ def turn_log_cache(out):
 
 
 def read_ahead(sessions, main_transcripts, out, now):
-    """Reads what grew in the coordinator turn logs of `sessions` and in
-    Main's transcripts into the offsets kept beside the measurements `out`,
-    as measure does, and measures nothing (F1000): the dashboard refresh
+    """Read what grew in the turn logs and transcripts, measuring nothing.
+
+    The logs are the coordinator turn logs of `sessions` and Main's
+    transcripts, read into the offsets kept beside the measurements `out`,
+    as measure does (F1000): the dashboard refresh
     calls it before it takes the dashboard lock, so the measure it runs
     under the lock reads only what grew since. Each cache file is replaced
     whole, so a reader beside it sees an old or a new one. What cannot be
-    read is left to measure, which says so."""
+    read is left to measure, which says so.
+    """
     directory = os.path.dirname(os.path.abspath(out))
     try:
         names = sorted(os.listdir(sessions))
@@ -1210,9 +1245,12 @@ def step_event(event, since):
 
 
 def read_history(path):
-    """The readings of pools_history.json; none when the file does not exist
-    yet, so a pool with a ceiling has no reading and refuses. A history
-    that is not a list of objects is an InputError."""
+    """The readings of pools_history.json.
+
+    None when the file does not exist yet, so a pool with a ceiling has no
+    reading and refuses. A history that is not a list of objects is an
+    InputError.
+    """
     try:
         history = read_json(path, "history")
     except InputError as error:
@@ -1707,16 +1745,18 @@ def _passes_pace_hold(pool, job):
     The exemption is the job's own, as the model's Exempt is the entry's
     (formal/admission_waiting_set.tla:WalkStep): an outage's work (admit
     never paces it), or a claim the class gate exempts. The pool only
-    picks the gate: pace_exempt on the API credit, as
-    credit_pace_refusal asks, and week_pace_exempt elsewhere, as
-    pace_refusal asks. Neither is asked about the pool itself, so a pool
-    no chain draws exempts no job by itself; only the job's claim lets it
-    pass the hold of an entry that draws it.
+    picks the gate: claim_pace_exempt on the API credit, as
+    credit_pace_refusal's pace_exempt asks, and claim_week_pace_exempt
+    elsewhere, as pace_refusal's week_pace_exempt asks. Neither is asked
+    about the pool itself, so a pool no chain draws exempts no job by
+    itself; only an outage's work or an exempt claim passes the hold of an
+    entry that draws it.
     """
     if job.get("outage"):
         return True
-    exempt = pace_exempt if funds_api(pool) else week_pace_exempt
-    return exempt({}, job)
+    if funds_api(pool):
+        return claim_pace_exempt(job)
+    return claim_week_pace_exempt(job)
 
 
 def _no_answer(ledger, key, context, now, holder=None):
@@ -1753,8 +1793,9 @@ def _no_answer(ledger, key, context, now, holder=None):
                     admission_reservations.Ledger(copy.deepcopy(ledger.body)),
                     key, context, now, pacing=False, holder=holder)
             _hopeless(ledger, key, context, now)
-        # _price_pool/_headroom_decision reject invalid bounds, windows and
-        # meters; Ledger.check_identity rejects conflicting stored work.
+        # _price_pool/_headroom_decision reject invalid bounds and meters
+        # (read_pools refuses a bad window length before);
+        # Ledger.check_identity rejects conflicting stored work.
         except ValueError as error:
             problems.append("ValueError: %s" % error)
     return "; ".join(problems) or None
@@ -1767,7 +1808,8 @@ def _pool_answers(ledger, key, context, pool, now):
     (concurrency_is_count), readable readings and a price, and on a priced
     pool with a window a fresh reading at or before `now` that names its
     reset; a zero-length window needs no reading. read_pools has refused a
-    window length that is not one.
+    window_seconds that is not a number of seconds at least 0.
+
     admit refuses a missing meter or a limit that is not a count, which is
     no answer about capacity.
     """
@@ -1928,8 +1970,11 @@ def _waiting_context(key, entry, now, stderr, proc_root=None, exclude_pids=()):
 
 
 def _stored_queue(text):
-    """A stored check's --queued: a list of objects, each with a pool
-    name and a numeric priority, or ValueError."""
+    """Parse a stored check's --queued, or raise ValueError.
+
+    The queue is a list of objects, each with a pool name and a numeric
+    priority.
+    """
     queued = json.loads(text)
     if not isinstance(queued, list) or not all(
             isinstance(item, dict) and isinstance(item.get("pool"), str)
@@ -1940,9 +1985,12 @@ def _stored_queue(text):
 
 
 def _stored_running(args, job, proc_root, exclude_pids):
-    """The models running now for a stored check: its --running, plus
-    what `proc_root` (or its --running-from-proc) shows, with the
-    started jobs and running screens recorded on `job`."""
+    """List the models running now for a stored check.
+
+    They are its --running, plus what `proc_root` (or its
+    --running-from-proc) shows; the started jobs and running screens are
+    recorded on `job`.
+    """
     running = list(args.running)
     proc_root = proc_root or args.running_from_proc
     if proc_root:
@@ -2005,8 +2053,10 @@ def _set_command(args, stdout, stderr, replay):
 
 
 def _list_waiting(path, judge, now, proc_root, stdout):
-    """Print decide's walk of the ledger at `path`, never written back:
-    each waiting id in walk order with its kind and reason."""
+    """Print decide's walk of the ledger at `path`, never written back.
+
+    Each waiting id is printed in walk order with its kind and reason.
+    """
     ledger = admission_reservations.read(path)
     entries = copy.deepcopy(ledger.waiting())
     holder = admission_reservations.process_holder(os.getppid(), proc_root)
@@ -2039,13 +2089,12 @@ class _JoinRefused(Exception):
 
 
 def _prepare_join(ledger, key, context, now, holder, proc_root):
-    """Settle `ledger` for the join of `key`, or raise _JoinRefused if
-    the join has no answer.
+    """Settle `ledger` for the join of `key`, or raise _JoinRefused.
 
-    A dead holder's or an expired reservation's id is free again before
-    the join reuses it. The judgement is on a copy, so a join with no
-    answer fails before anything is written; only an entry already
-    stored waits without one.
+    _JoinRefused means the join has no answer. A dead holder's or an expired
+    reservation's id is free again before the join reuses it. The judgement
+    is on a copy, so a join with no answer fails before anything is written;
+    only an entry already stored waits without one.
     """
     if "error" not in context:
         ledger.release_dead(proc_root)
@@ -2099,8 +2148,10 @@ def _join_check(args, argv, stdout, stderr, replay):
 
 
 def reservation_report(path, now, stdout, stderr):
-    """Prints the ledger as an expiry pass at `now` leaves it, and writes
-    nothing: the next check's own reconcile does the expiry (F1053)."""
+    """Print the ledger as an expiry pass at `now` leaves it, writing nothing.
+
+    The next check's own reconcile does the expiry (F1053).
+    """
     try:
         ledger = admission_reservations.read(path)
         ledger.reconcile(now)
