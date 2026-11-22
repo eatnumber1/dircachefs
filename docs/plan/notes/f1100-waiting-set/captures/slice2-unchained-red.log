@@ -1,0 +1,76 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //tools/agents:admission_test --test_output=errors --ui_event_filters=+info
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: e2f071fd9, tree 09cdd43a2728
+exit: 3
+date: 2026-11-22T05:15:53Z
+---
+INFO: Invocation ID: 6a8efe01-229c-47be-b9f5-69f6f6bb1d62
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:admission_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:admission_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:admission_test (0 packages loaded, 0 targets configured).
+[2 / 3] Testing //tools/agents:admission_test; 1s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:admission_test; 11s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:admission_test; 12s disk-cache, linux-sandbox
+FAIL: //tools/agents:admission_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log)
+INFO: From Testing //tools/agents:admission_test:
+==================== Test output for //tools/agents:admission_test:
+........................................................................................................................................................................................................................................usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --join
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --no 2026-11-04T12:00:00+00:00
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --no x
+........usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --parent F158
+.................................F..........usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+........
+======================================================================
+FAIL: test_ordinary_work_waits_behind_a_paced_hold_on_an_unchained_pool (__main__.WaitingSetTest.test_ordinary_work_waits_behind_a_paced_hold_on_an_unchained_pool)
+formal/admission_waiting_set.tla:WalkStep, Exempt by the entry.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/340/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1519, in test_ordinary_work_waits_behind_a_paced_hold_on_an_unchained_pool
+    self.assertEqual(reserved, [])
+AssertionError: Lists differ: ['ordinary'] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+'ordinary'
+
+- ['ordinary']
++ []
+
+----------------------------------------------------------------------
+Ran 292 tests in 11.635s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:admission_test up-to-date:
+  bazel-bin/tools/agents/admission_test
+INFO: Elapsed time: 14.040s, Critical Path: 13.23s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:admission_test                                            FAILED in 12.9s
+  /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

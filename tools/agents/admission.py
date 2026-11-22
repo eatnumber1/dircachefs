@@ -1702,14 +1702,20 @@ def _waiting_decision(ledger, key, context, now, pools, blk, pblk, holder):
 
 
 def _passes_pace_hold(pool, job):
-    """Whether `job` passes another entry's paced hold on `pool`: as the
-    pool's own pace line leaves it alone, credit_pace_refusal's
-    pace_exempt on the API credit and pace_refusal's week_pace_exempt
-    elsewhere. An outage's work is never paced (admit)."""
+    """Whether `job` passes another entry's paced hold on `pool`.
+
+    The exemption is the job's own, as the model's Exempt is the entry's
+    (formal/admission_waiting_set.tla:WalkStep): an outage's work (admit
+    never paces it), or a claim the class gate exempts. The pool only
+    picks the gate: pace_exempt on the API credit, as
+    credit_pace_refusal asks, and week_pace_exempt elsewhere, as
+    pace_refusal asks. Neither is asked about the pool itself, so a pool
+    no chain draws lets no job pass the hold of an entry that draws it.
+    """
     if job.get("outage"):
         return True
     exempt = pace_exempt if funds_api(pool) else week_pace_exempt
-    return exempt(pool, job)
+    return exempt({}, job)
 
 
 def _no_answer(ledger, key, context, now, holder=None):
