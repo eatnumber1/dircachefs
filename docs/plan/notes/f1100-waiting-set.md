@@ -2600,7 +2600,9 @@ Not modeled, and what each would add:
 - The records (`tools/agents/deferred_launch.py:defer`,
   `tools/agents/deferred_launch.py:update_reason`, the files under
   `~/.cache/dcfs/deferred-launches`): a refused launch is an entry of the
-  set in the reservation ledger.
+  set in the reservation ledger. Admission's own refusals leave the
+  records in plan item 3; the records go in plan item 5, after row
+  F1217 moves foreman.py's own capacity checks into admission.
 - The one start per bucket (`tools/agents/deferred_launch.py:_try`'s
   `started`): the walk counts the reservations it has made, so it can
   admit as many as fit.
@@ -2633,38 +2635,41 @@ set as entry ID; it starts when a decision admits it, and you are told
 through the notify command". The launcher's handling is unchanged.
 Exit 2 stays a refusal for good (a check that gives no answer).
 
-**Slice 3's three gaps, and Main's rulings.** The end state has one
+**Plan item 3's three gaps, and Main's rulings.** The end state has one
 mechanism and no deferred records: russ's question that started this
 row was "If admission correctly accounts, why have a held-launch queue
-at all?" Slice 3 is a step toward it, with its end fixed (Main):
+at all?" Plan item 3 is a step toward it, with its end fixed (Main):
 
-- *foreman.py's own capacity checks.* `foreman.py:run_foreman` defers
-  on refusals that are not admission's: the OpenRouter balance floor
-  and day cap, the DeepSeek balance, the Workers AI day
-  (`cloudflare_refusal`), the opencode-go job cap (`running_go_jobs`)
-  and reserve (`go_reserve_refused`), and the Claude, Gemini, Go and
-  Plus weekly meters (`claude_quota_refusal`, `quota_refusal`,
-  `go_quota_refusal`, `plus_quota_refusal`). Ruling: in slice 3 the
-  set takes only admission's refusal, and deferred records stay for
-  foreman's own checks. Those checks are pool readings, "which is
-  admission's job", so row F1217 moves them into admission as pools,
-  model first. F1217 is a prerequisite of slice 4: the held-launch
-  sweep and its timer retire only when no deferred record is left, so
-  slice 4 does not land before it.
+- *foreman.py's own capacity checks.*
+  `tools/agents/foreman.py:run_foreman` defers on refusals that are not
+  admission's: the OpenRouter balance floor and day cap, the DeepSeek
+  balance, the Workers AI day (`cloudflare_refusal`), the opencode-go
+  job cap (`running_go_jobs`) and reserve (`go_reserve_refused`), the
+  Claude weekly quota (`claude_quota_refusal`), the weekly and
+  five-hour windows of both of agy's pool groups, Gemini Models and
+  Claude and GPT (`quota_refusal`, per `agy_pool_group`), and the
+  weekly and five-hour windows of the Go and Plus plans
+  (`go_quota_refusal`, `plus_quota_refusal`). Ruling: in plan item 3
+  the set takes only admission's refusal, and deferred records stay
+  for foreman's own checks. Those checks are pool readings, which are
+  admission's to judge (Main's ruling of 2026-11-22), so row F1217
+  moves them into admission as pools, model first. Plan item 5 then
+  removes the deferred records and retires the held-launch sweep and
+  its timer; F1217 is its prerequisite.
 - *A job of two models.* An orchestrator job asks admission about its
-  worker's model and its review's (`foreman.py:admission_refusal`).
-  Ruling: one entry per job, carrying every model of the job, admitted
-  all at once. In the model an entry draws a set of pools (`PoolsOf`)
-  and is admitted only when every one allows it (`AllowedBy`), so the
-  job is one entry whose pools are both models' pools. The model's
-  cost does not map yet. It is one number per entry (`CostOf[e]`,
-  which `P` passes to every pool), while the code prices each pool by
-  its own bound (`tools/agents/admission.py:_price_pool`), so a job of
-  two models charges each pool its model's bound, and both bounds on a
-  pool both models draw. The model therefore changes first: a cost per
-  entry and pool, with a cell where a two-model entry's costs differ by
-  pool.
-- *A reservation id for foreman.* Ruling: slice 3 adds
+  worker's model and its review's
+  (`tools/agents/foreman.py:admission_refusal`). Ruling: one entry per
+  job, carrying every model of the job, admitted all at once. In the
+  model an entry draws a set of pools (`PoolsOf`) and is admitted only
+  when every one allows it (`AllowedBy`), so the job is one entry whose
+  pools are both models' pools. The model's cost does not map yet. It
+  is one number per entry (`CostOf[e]`, which `P` passes to every
+  pool), while the code prices each pool by its own bound
+  (`tools/agents/admission.py:_price_pool`), so a job of two models
+  charges each pool its model's bound, and both bounds on a pool both
+  models draw. The model therefore changes first: a cost per entry and
+  pool, with a cell where a two-model entry's costs differ by pool.
+- *A reservation id for foreman.* Ruling: plan item 3 adds
   `--reservation-id` to foreman.py, and the starter releases a
   reservation when one of foreman's later checks refuses the job after
   admission reserved it. The model has that release: `Fail` takes a
@@ -2674,9 +2679,10 @@ at all?" Slice 3 is a step toward it, with its end fixed (Main):
 
 **Which events run Decide:**
 
-- the refresh unit's meter reading
-  (`tools/agents/dashboard_lanes.py:sweep_deferred`, the refresh unit's
-  ExecStartPost), which releases the charges whose lag has passed;
+- the refresh unit's meter reading, which releases the charges whose
+  lag has passed (until plan item 5 through
+  `tools/agents/dashboard_lanes.py:sweep_deferred`, the refresh unit's
+  ExecStartPost, which also sweeps the records);
 - a run's end, which row F1029 is adding to the sweep;
 - a refusal: the request itself, in its own transaction;
 - a cancel, and a failed start;
@@ -2712,5 +2718,10 @@ One land each, model first:
 2. Test first, the set in the reservation ledger and Decide in
    `tools/agents/admission.py`.
 3. `tools/agents/deferred_launch.py` reduced to the starter and its
-   views.
+   views; the deferred records stay for foreman.py's own capacity
+   refusals.
 4. The drainer's turns and the screens moved into the set.
+5. After row F1217 (foreman.py's capacity checks as admission's pools):
+   the deferred records removed, and the held-launch sweep and its
+   timer retired (`tools/agents/dashboard_lanes.py:sweep_deferred` in
+   the refresh unit). No deferred record and no sweep timer are left.
