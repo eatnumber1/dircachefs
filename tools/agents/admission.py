@@ -1666,8 +1666,8 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc", walked=None,
     order. With `joined_key`, a join's key, only that entry keeps
     `holder`; the others the walk reserves are left unclaimed
     (Ledger.unclaim), for the next decide's caller to claim and start
-    (F1202). Until then they hold
-    their slots and charges, which no holder check releases.
+    (F1202). Until then they hold their slots and charges, which no
+    holder check releases.
 
     Returns (reserved ids, ordered mapping of waiting ids to reasons).
     """
