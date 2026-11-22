@@ -1489,6 +1489,36 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual(reserved, [])
         self.assertIn("blocked behind paced", reasons["exempt"])
 
+    def test_a_deciding_review_of_any_class_passes_a_week_pace_hold(self):
+        """formal/admission_waiting_set.tla:DutyAdmitted, by the stopgap.
+
+        week_pace_exempt leaves a deciding review that is not a turn
+        alone on a week pool's pace line, so it passes another entry's
+        paced hold there; a deciding turn of class 3 does not.
+        """
+        self.join("paced", 10)
+        self.join("turn", 1, deciding=True, job_kind="turn/x")
+        self.join("review", 1, deciding=True)
+        reserved, reasons = self.walk()
+        self.assertEqual(reserved, ["review"])
+        self.assertIn("blocked behind paced", reasons["turn"])
+
+    def test_the_credit_keeps_its_class_gate_for_a_pace_hold(self):
+        """formal/admission_waiting_set.tla:DutyAdmitted, on the credit.
+
+        credit_pace_refusal keeps pace_exempt, so a deciding review of
+        class 3 waits behind another entry's paced hold on the credit.
+        """
+        self.pools.append({"name": CREDIT, "kind": "monthly", "target": 99,
+                           "meter": "console_balance", "providers": ["api"]})
+        self.history.extend(credit_history())
+        self.join("paced", 20, pools=(CREDIT,))
+        self.join("review", 1, pools=(CREDIT,), deciding=True)
+        reserved, reasons = self.walk(CREDIT_NOW)
+        self.assertEqual(reserved, [])
+        self.assertIn("pace line of 77.6%", reasons["paced"])
+        self.assertIn("blocked behind paced", reasons["review"])
+
     def test_join_set_waits_behind_head_and_legacy_check_is_unchanged(self):
         """formal/admission_waiting_set.tla:Request/PriorityOrder."""
         self.join("head", 10)
