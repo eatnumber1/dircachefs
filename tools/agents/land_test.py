@@ -2498,6 +2498,25 @@ class LandTest(LandFixture):
     def origin_main(self):
         return git(self.main, "rev-parse", "main")
 
+    def test_a_main_that_moves_again_after_the_regate_is_a_step_failure(self):
+        # Only the hand-over of current_base is answered with "run land
+        # again"; a second pre-admission move of step 1 is a step failure that
+        # prints the rebase advice.
+        def moved(number, name, lane_dir, log_path, branch, env):
+            os.makedirs(os.path.dirname(log_path), exist_ok=True)
+            raise land.MainMoved(number, name, "origin/main is not an "
+                                 "ancestor of HEAD: " + land.REBASE_ADVICE,
+                                 log_path)
+
+        with mock.patch.object(land, "run_ancestor", moved), \
+                mock.patch.object(land, "regate"):
+            code, out, err = self.land()
+        self.assertEqual(code, 1, out)
+        self.assertIn("land: step 1 (ancestor) failed", err)
+        self.assertIn(land.REBASE_ADVICE, err)
+        self.assertNotIn("run land again\n", err.replace(
+            land.REBASE_ADVICE + "\n", ""))
+
     def test_main_moving_during_the_presubmit_is_regated_once(self):
         base = git(self.lane, "rev-parse", "HEAD~1")
         batches = []
