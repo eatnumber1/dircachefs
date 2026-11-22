@@ -1,25 +1,47 @@
-command: bash -c python3 -I tools/agents/bazel_gate.py bazel run //tools:test_first_tool -- --workspace=/home/russ/Sources/dircachefs/lanes/lane-199 --first=e9e727020 --last=HEAD; python3 -I tools/agents/bazel_gate.py bazel run //tools:weakens_tool -- --workspace=/home/russ/Sources/dircachefs/lanes/lane-199 --first=e9e727020 --last=HEAD
+command: bash -c F=e9e727020; for t in test_first_tool weakens_tool; do python3 -I tools/agents/bazel_gate.py bazel run //tools:$t -- --workspace=$PWD --first=$F --last=HEAD || exit 1; done
 cwd: /home/russ/Sources/dircachefs/lanes/lane-199
-code: 582c7af80
+code: 4a1394a20
 exit: 0
-date: 2026-11-22T13:48:38Z
+date: 2026-11-22T22:02:55Z
 ---
-INFO: Invocation ID: 634577dd-d844-4ec2-b6a5-b4251d993ccf
+INFO: Invocation ID: c06a65ea-a720-4005-8fc2-4a552fa59e74
 Computing main repo mapping: 
 Loading: 
 Loading: 0 packages loaded
-Analyzing: target //tools:test_first_tool (0 packages loaded, 0 targets configured)
-Analyzing: target //tools:test_first_tool (0 packages loaded, 0 targets configured)
+Analyzing: target //tools:test_first_tool (3 packages loaded)
+Analyzing: target //tools:test_first_tool (4 packages loaded, 6 targets configured)
+Analyzing: target //tools:test_first_tool (4 packages loaded, 6 targets configured)
 
-INFO: Analyzed target //tools:test_first_tool (0 packages loaded, 0 targets configured).
+Analyzing: target //tools:test_first_tool (58 packages loaded, 8 targets configured)
+
+Analyzing: target //tools:test_first_tool (109 packages loaded, 508 targets configured)
+
+Analyzing: target //tools:test_first_tool (129 packages loaded, 1648 targets configured)
+
+Analyzing: target //tools:test_first_tool (178 packages loaded, 1817 targets configured)
+
+Analyzing: target //tools:test_first_tool (228 packages loaded, 1820 targets configured)
+
+Analyzing: target //tools:test_first_tool (284 packages loaded, 2077 targets configured)
+
+Analyzing: target //tools:test_first_tool (338 packages loaded, 2441 targets configured)
+
+Analyzing: target //tools:test_first_tool (425 packages loaded, 2499 targets configured)
+
+Analyzing: target //tools:test_first_tool (452 packages loaded, 2546 targets configured)
+
+Analyzing: target //tools:test_first_tool (456 packages loaded, 2547 targets configured)
+
+INFO: Analyzed target //tools:test_first_tool (456 packages loaded, 2550 targets configured).
+[3 / 7] checking cached actions
 INFO: Found 1 target...
 Target //tools:test_first_tool up-to-date:
   bazel-bin/tools/test_first_tool
-INFO: Elapsed time: 2.650s, Critical Path: 0.01s
-INFO: 1 process: 1 internal.
+INFO: Elapsed time: 34.259s, Critical Path: 0.22s
+INFO: 1 process: 302 action cache hit, 1 internal.
 INFO: Build completed successfully, 1 total action
 test-first: ACCEPTED
-slice: e9e727020d8c..582c7af80e1e
+slice: e9e727020d8c..4a1394a20075
 targets: //tools/agents:direct_invocation_test, //tools/agents:land_test, //tools/agents:premerge_set_test, //tools:gpl_link_test, //tools:style_checks_test
 at first (e9e727020d8c): tests failed
   failing: __main__.QueueStateTest.test_batch_choice_is_bounded_and_empty_queue_has_no_test
@@ -39,13 +61,13 @@ at first (e9e727020d8c): tests failed
   error: ERROR: test_enqueue_is_fifo_and_duplicate_does_not_jump_queue (__main__.QueueStateTest.test_enqueue_is_fifo_and_duplicate_does_not_jump_queue)
   error: ERROR: test_main_move_invalidates_pass_and_old_result_cannot_answer_retest (__main__.QueueStateTest.test_main_move_invalidates_pass_and_old_result_cannot_answer_retest)
   error: ERROR: test_odd_split_rounds_up_then_single_failure_ejects_only_head (__main__.QueueStateTest.test_odd_split_rounds_up_then_single_failure_ejects_only_head)
-at last (582c7af80e1e): passed
+at last (4a1394a20075): passed
   passed at last: //tools:style_checks_test
-  passed at last: //tools/agents:direct_invocation_test
   passed at last: //tools/agents:land_test
-  passed at last: //tools/agents:premerge_set_test
   passed at last: //tools:gpl_link_test
-INFO: Invocation ID: ccafa3d6-a1e0-43a6-a26b-b171dc76d632
+  passed at last: //tools/agents:direct_invocation_test
+  passed at last: //tools/agents:premerge_set_test
+INFO: Invocation ID: fb40a2a5-dee9-48b9-9736-3f1f4c395d16
 Computing main repo mapping: 
 Loading: 
 Loading: 0 packages loaded
@@ -56,11 +78,11 @@ INFO: Analyzed target //tools:weakens_tool (0 packages loaded, 0 targets configu
 INFO: Found 1 target...
 Target //tools:weakens_tool up-to-date:
   bazel-bin/tools/weakens_tool
-INFO: Elapsed time: 1.306s, Critical Path: 0.02s
+INFO: Elapsed time: 2.066s, Critical Path: 0.11s
 INFO: 1 process: 299 action cache hit, 1 internal.
 INFO: Build completed successfully, 1 total action
 weakens: ACCEPTED
-slice: e9e727020d8c..582c7af80e1e
+slice: e9e727020d8c..4a1394a20075
 commit eb9f24ebfb50:
   deleted test case: test_main_move_invalidates_pass_and_old_result_cannot_answer_retest at tools/agents/land_test.py:207
     -     def test_main_move_invalidates_pass_and_old_result_cannot_answer_retest(self):
