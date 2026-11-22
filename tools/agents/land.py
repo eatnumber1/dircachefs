@@ -547,24 +547,38 @@ def restart_queue(env, owner, journal, log):
         state.restart()  # Restart: abandon current evidence, not admission.
 
 
+def observe_queue(env, log, skip_lane=None):
+    """(snapshot, tips, refusals): the waiting members and what their
+    sources hold now, observed with git outside the dashboard lock."""
+    with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+        snapshot = [m for m in state.waiting if m["lane"] != skip_lane]
+    refusals = {}
+    return snapshot, queued_tips(env, snapshot, log, refusals), refusals
+
+
+def invalidate_observed(env, state, base, observation):
+    """Invalidate the members whose source changed since the observation.
+
+    Admission can replace an identity while git runs: only members still
+    waiting unchanged are judged, never a new identity by an old source.
+    """
+    snapshot, observed, refusals = observation
+    tips = {m["lane"]: observed[m["lane"]] for m in snapshot
+            if m in state.waiting}
+    removed = [m for m in snapshot if m in state.waiting
+               if tips[m["lane"]] != m["tip"]]
+    state.invalidate(base, tips)
+    for member in removed:
+        why = refusals.get(member["lane"],
+                           "queued member changed; review again")
+        queue_outcome(env, member, {"ok": False, "why": why})
+
+
 def start_queue_batch(env, base, log):
     """Invalidate observed source changes, then StartTest the current prefix."""
+    observation = observe_queue(env, log)
     with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
-        snapshot = list(state.waiting)
-    refusals = {}
-    observed = queued_tips(env, snapshot, log, refusals)
-    with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
-        # Admission can replace an identity while git runs. Never invalidate
-        # that new identity with an observation of the old source.
-        tips = {m["lane"]: observed[m["lane"]] for m in snapshot
-                if m in state.waiting}
-        removed = [m for m in snapshot if m in state.waiting
-                   if tips[m["lane"]] != m["tip"]]
-        state.invalidate(base, tips)
-        for member in removed:
-            why = refusals.get(member["lane"],
-                               "queued member changed; review again")
-            queue_outcome(env, member, {"ok": False, "why": why})
+        invalidate_observed(env, state, base, observation)
         return state.start_test(base)
 
 
@@ -1373,19 +1387,27 @@ def queue_result(env, member):
     return result.get("merged") or ""
 
 
-def enqueue_reviewed_member(env, member, admission_base):
-    """Enqueue a reviewed identity, replacing only its own stale admission."""
-    lane, tip = member["lane"], member["tip"]
+def enqueue_reviewed_member(env, member, admission_base, log):
+    """Enqueue a reviewed identity, replacing only its own stale admission.
+
+    Other lanes' moved sources are invalidated first (their stale entries
+    would make this admission a duplicate), and any waiting entry of this
+    lane that is not this exact identity goes, a renamed branch at the same
+    tip included.
+    """
+    lane = member["lane"]
     clear_failed_outcome(env, member)
+    observation = observe_queue(env, log, skip_lane=lane)
     with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+        # Do not let an admission's stale fetch discard an unrelated test
+        # already on a newer main: Invalidate only source identities.
+        base = (state.current["base"] if state.current is not None
+                else admission_base)
+        invalidate_observed(env, state, base, observation)
         replaced = [m for m in state.waiting
-                    if m["lane"] == lane and m["tip"] != tip]
+                    if m["lane"] == lane and m != member]
         if replaced:
-            # Do not let an admission's stale fetch discard an unrelated test
-            # already on a newer main: Invalidate only this source identity.
-            base = (state.current["base"] if state.current is not None
-                    else admission_base)
-            state.invalidate(base, {lane: tip})
+            state.invalidate(base, {lane: None})
             for old in replaced:
                 queue_outcome(env, old, {
                     "ok": False,
@@ -1465,7 +1487,7 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
         member = {"lane": lane, "branch": branch, "tip": tip}
         admission_base = git_out(2, REVIEW, lane_dir, review_log,
                                  "rev-parse", "origin/main").strip()
-        enqueue_reviewed_member(env, member, admission_base)
+        enqueue_reviewed_member(env, member, admission_base, review_log)
         drain_for(env, member, lane_dir, stdout, flock)
         merged = queue_result(env, member)
     except StepFailed as failed:

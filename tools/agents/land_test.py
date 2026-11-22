@@ -1622,7 +1622,7 @@ class LandTest(LandFixture):
                 land.run_review(2, land.REVIEW, repo, log, "step-3",
                                 self.dashboard, io.StringIO())
                 fresh = dict(refused, tip=git(repo, "rev-parse", "HEAD"))
-                land.enqueue_reviewed_member(env, fresh, base)
+                land.enqueue_reviewed_member(env, fresh, base, log)
                 replacement.append(fresh)
                 raise
 
