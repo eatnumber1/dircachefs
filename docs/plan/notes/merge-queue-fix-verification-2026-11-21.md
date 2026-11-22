@@ -31,13 +31,20 @@ command, cwd, code, exit and date header.
 
 ## Runs
 
-- `f1080-third-red.log`: `land_test` and `merge_lane_test` over the
-  production files before their fixes, with the new tests; they fail.
+- `f1080-third-red.log`: `land_test` over the tests-only commit that pins
+  the queue defects, before their fixes; it fails. `merge_lane_test` was
+  cached in that run and passed, so the capture shows no red for the status 3
+  and status 4 tests.
+- `f1080-red-main-red.log`: `land_test` and `merge_lane_test` over the
+  tests-only commit that pins a red main and a file in the way as status 3;
+  they fail.
+- `f1080-moved-twice-red.log`: `land_test` over the tests-only commit that
+  pins a second main move in step 1 as a step failure; it fails.
 - `f1080-third-green.log`: the touched agent targets, `repo_shape_test` and
   `commit_subjects_test` pass at the tip.
-- The history gates accept the branch: `test_first_tool` over
-  `--first=` the commit that pins the queue defects, and `weakens_tool`
-  with the `Weakens:` reasons on the commits that change expectations.
+- `f1080-history-gates.log`: `test_first_tool` and `weakens_tool` over the
+  branch; the red-first evidence of the other status 3 and 4 tests is that
+  run's ACCEPTED, not a capture of its own.
 
 ## Coder checklist
 
