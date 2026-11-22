@@ -62,8 +62,10 @@ of reusing a pass after rebasing violates `formal/merge_queue.tla:LandsTested`.
 
 The sibling `merge-queue-design-2026-11-21/captures/` directory preserves
 the `.review/f1080-*.log` files cited by this branch's append-only history.
-The captures are copied without changing their bytes; missing historical
-command/date headers have not been invented after the fact.
+Historical capture bodies are copied without changing their bytes; missing
+historical command/date headers have not been invented after the fact.
+The final verification captures include command, directory, completion date
+and exit status headers, retaining Bazel's executed/cached target lines.
 
 `captures/queue-fix-red.log` preserves the red run over `772573549` for the
 tests added before `0ebb7d60c`: dirty/detached admission invalidation,
@@ -131,6 +133,18 @@ retesting or merging, preserving newer admissions even if an author moved
 after ff. Otherwise it discards the abandoned test and starts
 again. Commit-keyed receipts live in the dashboard's `merge_queue_results/`.
 An admitted author can resume without rebasing its frozen source first.
+
+`tools/agents/merge_queue.py:HISTORY_LIMIT` bounds the diagnostic window to
+128 completed identities, not the lifetime of the fleet. Ejections are
+trimmed on apply and reload; receipt writes prune old receipts and their
+paired dashboard logs under a separate results lock. No code holding that
+lock acquires the dashboard lock. Older invocations may need fresh admission
+after receipt expiry; ancestor/review still refuse already-landed work.
+The bound and write exclusion are pinned by
+`tools/agents/land_test.py:QueueStateTest.test_ejection_history_is_bounded`,
+`tools/agents/land_test.py:QueuePersistenceTest.test_receipt_storage_is_bounded`
+and
+`tools/agents/land_test.py:QueuePersistenceTest.test_receipt_writes_and_pruning_exclude_other_writers`.
 
 Singleton failure receipts name the branch, failing target and durable log
 in the author's `.review/land-queue-failure.log`; dashboard lane state becomes

@@ -1,0 +1,20 @@
+INFO: Invocation ID: 8171ca3b-41aa-4085-a329-0d058ad40dbe
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 2 targets (0 packages loaded, 0 targets configured).
+[16 / 17] 1 / 2 tests; Testing //tools:repo_shape_test; 1s linux-sandbox
+[16 / 17] 1 / 2 tests; Testing //tools:repo_shape_test; 11s linux-sandbox
+[16 / 17] 1 / 2 tests; Testing //tools:repo_shape_test; 29s disk-cache, linux-sandbox
+INFO: Found 2 test targets...
+INFO: Elapsed time: 30.249s, Critical Path: 29.85s
+INFO: 2 processes: 1 action cache hit, 1 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 2 total actions
+//tools:commit_subjects_test                                    (cached) PASSED in 0.9s
+//tools:repo_shape_test                                                  PASSED in 29.7s
+
+Executed 1 out of 2 tests: 2 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

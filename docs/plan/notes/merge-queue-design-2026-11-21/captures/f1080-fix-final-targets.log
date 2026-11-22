@@ -1,0 +1,31 @@
+Command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=errors //tools/agents:land_test //tools/agents:merge_lane_test //tools/agents:premerge_test //tools:repo_shape_test //tools:commit_subjects_test
+Working directory: /home/russ/Sources/dircachefs/lanes/lane-199
+Date (capture completion): 2026-11-21 15:59:45 -0800
+Exit status: 0
+
+INFO: Invocation ID: edef6eb4-fec5-4da2-8865-c55760015da4
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 5 targets (0 packages loaded, 0 targets configured)
+Analyzing: 5 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 5 targets (0 packages loaded, 190 targets configured).
+[34 / 37] 1 / 5 tests; Testing //tools:repo_shape_test; 1s linux-sandbox ... (2 actions running)
+[34 / 37] 1 / 5 tests; Testing //tools:repo_shape_test; 11s linux-sandbox ... (2 actions running)
+[34 / 37] 1 / 5 tests; Testing //tools:repo_shape_test; 37s disk-cache, linux-sandbox ... (2 actions running)
+[309 / 311] 4 / 5 tests; Testing //tools/agents:land_test; 39s disk-cache, linux-sandbox
+[310 / 311] 4 / 5 tests; Testing //tools/agents:land_test; 49s disk-cache, linux-sandbox
+[310 / 311] 4 / 5 tests; Testing //tools/agents:land_test; 79s disk-cache, linux-sandbox
+[310 / 311] 4 / 5 tests; Testing //tools/agents:land_test; 126s disk-cache, linux-sandbox
+INFO: Found 5 test targets...
+INFO: Elapsed time: 128.189s, Critical Path: 126.94s
+INFO: 3 processes: 308 action cache hit, 1 internal, 4 linux-sandbox.
+INFO: Build completed successfully, 3 total actions
+//tools:commit_subjects_test                                    (cached) PASSED in 0.9s
+//tools/agents:merge_lane_test                                  (cached) PASSED in 58.1s
+//tools/agents:premerge_test                                    (cached) PASSED in 36.0s
+//tools:repo_shape_test                                                  PASSED in 37.1s
+//tools/agents:land_test                                                 PASSED in 126.8s
+
+Executed 2 out of 5 tests: 5 tests pass.
