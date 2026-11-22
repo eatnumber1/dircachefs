@@ -260,7 +260,15 @@ def integrate_queue_member(env, workspace, member, base, parent, log):
     result = run_git(workspace, log, "a", "rebase", "--quiet",
                      "--onto", parent, old_base)
     if result.returncode != 0:
-        run_git(workspace, log, "a", "rebase", "--abort")
+        # git-ls-files(1) --unmerged reports unresolved index stages. A rebase
+        # exit alone also covers infrastructure faults (e.g. index.lock),
+        # which are not evidence for Reject or an author construction refusal.
+        conflicted = git_out(3, PRESUBMIT, workspace, log,
+                             "ls-files", "--unmerged", "-z")
+        aborted = run_git(workspace, log, "a", "rebase", "--abort")
+        if not conflicted or aborted.returncode != 0:
+            why = result.stderr.strip() or status_why(result.returncode)
+            raise StepFailed(3, PRESUBMIT, "git rebase failed: " + why, log)
         raise MemberRefused(member, "batch rebase conflicted: "
                             + member["branch"], log)
     tip, tree = git_out(3, PRESUBMIT, workspace, log, "rev-parse",
