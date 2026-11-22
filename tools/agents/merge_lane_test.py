@@ -892,6 +892,20 @@ class MainTest(MergeFixture):
         self.assertEqual((status, err), (0, ""))
         self.assertIn("step-1", out)
 
+    def test_a_missing_or_unreadable_batch_record_is_no_answer(self):
+        # An innocent batch member must not be ejected for it (exit 3).
+        missing = os.path.join(self.home, "none.json")
+        unreadable = os.path.join(self.home, "bad.json")
+        write(unreadable, "not json")
+        for argv in (["--batch-record", missing, "--batch-repo", self.main],
+                     ["--batch-record", unreadable, "--batch-repo", self.main],
+                     ["--batch-record", unreadable]):
+            with self.subTest(argv=argv):
+                status, out, err = self.run_main(
+                    ["--check", "--lane", "3", "--branch", "step-1"] + argv)
+                self.assertEqual(status, merge_lane.NO_ANSWER_STATUS)
+                self.assertIn("merge_lane:", err)
+
     def test_a_refusal_prints_its_reason_on_stderr_and_exits_1(self):
         git(self.lane, "checkout", "-q", "-b", "step-1")
 
@@ -1058,7 +1072,7 @@ class CheckTest(MergeFixture):
 
         status, out, _ = self.check(graph=False)
 
-        self.assertEqual(status, 1)
+        self.assertEqual(status, merge_lane.NO_ANSWER_STATUS)
         self.assertIn("trace", out)
         self.assertIn("test graph", out)
         self.assertEqual(self.state(), before)
@@ -1211,7 +1225,7 @@ class CheckTest(MergeFixture):
 
         status, out, _ = self.check()
 
-        self.assertEqual(status, 1)
+        self.assertEqual(status, merge_lane.NO_ANSWER_STATUS)
         self.assertIn("nested/", out)
         self.assertIn("cannot tell", out)
         self.assertEqual(self.state(), before)
@@ -2026,6 +2040,23 @@ class BatchGateTest(lane_fixture.LaneFixture):
         with self.assertRaisesRegex(merge_lane.Refusal, "patch-id"):
             self.merge()
         self.assertEqual(git(self.main, "rev-parse", "HEAD"), self.base)
+
+    def test_a_renamed_member_branch_is_drift_not_a_defect(self):
+        # formal/merge_queue.tla: Invalidate (the source moved), never Reject.
+        git(self.other, "branch", "-m", "step-2", "renamed")
+        with self.assertRaises(merge_lane.MemberDrift):
+            self.merge()
+        reasons = merge_lane.check_lane(
+            self.env, "3", "batch", batch=self.batch,
+            batch_repo=self.workspace)
+        self.assertEqual(reasons.status(), merge_lane.DRIFT_STATUS)
+        self.assertEqual(git(self.main, "rev-parse", "HEAD"), self.base)
+
+    def test_a_missing_batch_branch_in_the_repo_is_drift(self):
+        reasons = merge_lane.check_lane(
+            self.env, "3", "gone", batch=self.batch,
+            batch_repo=self.workspace)
+        self.assertEqual(reasons.status(), merge_lane.DRIFT_STATUS)
 
     def test_changed_base_or_dirty_member_refuses_before_main_moves(self):
         self.batch["base"] = "wrong-base"

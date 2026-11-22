@@ -46,10 +46,13 @@ formal/MergeTrace.tla validates.
 
 runs every gate a merge runs, through the same code, and changes nothing: it
 prints the verdict and every reason the merge would be refused, and exits 1
-if there is one. Untracked files in the main checkout count as a merge sees
-them: one that the branch adds a file at is a reason, and repo_shape runs over
-a copy of the branch's tree with main's untracked files copied in. A file the
-copy cannot read is a reason too: the check errs towards refusing.
+if the tree has a defect, 3 if it has no answer (docs/rules/process/
+fail-no-answer.md: a dirty main checkout, an unreadable input) and 4 if a
+queued member drifted after its batch was built. Untracked files in the main
+checkout count as a merge sees them: one that the branch adds a file at is a
+reason, and repo_shape runs over a copy of the branch's tree with main's
+untracked files copied in. A file the copy cannot read is a reason too: the
+check errs towards refusing.
 
 `--check` and a merge run main's gate, never a branch's own (F218,
 docs/rules/process/merge-through-merge-lane.md): they refuse unless
@@ -65,8 +68,9 @@ as data (--pinned-file) and merge_lane hands it on as `--pinned-guides=DIR`.
 A path that is not given, or holds no guide, is no answer and refuses.
 
 The main checkout is the orchestrator's (DCFS_MAIN_REPO, default
-~/Sources/dircachefs); a dirty one is refused. Exit status 1 names the
-refusal on stderr and leaves main where it was.
+~/Sources/dircachefs); a dirty one is refused as no answer (status 3). An exit
+status of 1 (a defect of the tree), 3 (no answer) or 4 (queued member drift)
+names the refusal on stderr and leaves main where it was.
 """
 
 import argparse
@@ -265,7 +269,9 @@ def check_premerge(env, main, lane_dir, branch, old, tip, traced=False):
     if traced:
         premerge.trace(env.environ,
                        dict(event, ev="check_refuse", reason=why.reason))
-    raise Refusal(
+    kind = NoAnswer if why.reason in ("unparseable", "coverage_error") \
+        else Refusal
+    raise kind(
         "%s has no passing pre-merge record for its tree %s (%s): %s.\n"
         "Commit the work, so that the tree is clean, and run in the lane:\n"
         "  cd %s && %s >| .review/presubmit.log 2>&1\n"
@@ -288,7 +294,8 @@ def check_review(env, lane_dir, branch, old, tip, tables=None):
     problem, _ = review_verdict.judge(lane_dir, env.dashboard_dir, tip, old,
                                       tables=tables)
     if problem is not None:
-        raise Refusal("%s may not merge by its review verdicts: %s" % (
+        kind = NoAnswer if premerge.NO_ANSWER in problem else Refusal
+        raise kind("%s may not merge by its review verdicts: %s" % (
             branch, problem))
 
 
@@ -525,8 +532,8 @@ def check_red_main(env, main, branch, old, tip, graph, graph_files, trace):
     if graph is None and graph_files and (red or trace is not None):
         graph = TestGraph.load(*graph_files)
     if trace is not None and graph is None:
-        raise Refusal("a trace records the merge's affected tests and there "
-                      "is no test graph (run it with `bazel run`)")
+        raise NoAnswer("a trace records the merge's affected tests and there "
+                       "is no test graph (run it with `bazel run`)")
     affected = (graph.tests_reading(list(labels.values()))
                 if graph is not None else [])
     event = {"s": step, "affects": affected, "global": bool(globals_changed),
@@ -534,10 +541,10 @@ def check_red_main(env, main, branch, old, tip, graph, graph_files, trace):
     if not red:
         return event
     if not globals_changed and graph is None:
-        raise Refusal("%s are red on main and the merge's affected tests "
-                      "are unknown: no test graph (run it with `bazel run`, "
-                      "which builds //tools:test_graph)" %
-                      ", ".join(sorted(red)))
+        raise NoAnswer("%s are red on main and the merge's affected tests "
+                       "are unknown: no test graph (run it with `bazel run`, "
+                       "which builds //tools:test_graph)" %
+                       ", ".join(sorted(red)))
     blocked = {}
     for target in sorted(red):
         if globals_changed:
@@ -604,18 +611,20 @@ def objects_of(lane_dir):
             os.environ[ALTERNATES] = saved
 
 
-def lane_tip(main, lane_dir, branch, fetch):
+def lane_tip(main, lane_dir, branch, fetch, queued=False):
     """The commit of the lane's `refs/heads/BRANCH`, resolved the same way
     for a merge and a check, so that their verdicts agree: a name that is
     no branch (a tag, a full ref) is refused by both. A merge then fetches
     that ref into main and checks that FETCH_HEAD is the commit read; a check
-    reads the lane only."""
+    reads the lane only. `queued`: the branch belongs to a batch member, whose
+    missing ref is drift (MemberDrift), not a defect of the tree."""
     ref = "refs/heads/" + branch
     result = run(lane_dir, "git", "rev-parse", "--verify", "--quiet",
                  ref + "^{commit}")
     if result.returncode != 0:
-        raise Refusal("%s has no branch %s" % (os.path.basename(lane_dir),
-                                               branch))
+        kind = MemberDrift if queued else Refusal
+        raise kind("%s has no branch %s" % (os.path.basename(lane_dir),
+                                            branch))
     tip = result.stdout.strip()
     if fetch:
         git(main, "fetch", "--quiet", lane_dir, ref)
@@ -718,7 +727,8 @@ def check_batch_chain(stack, env, repo, batch, old, tip, graph, graph_files,
         source = os.path.join(env.lanes_root, "lane-" + member["lane"])
         # Each member's records may name commits only its lane holds.
         stack.enter_context(objects_of(source))
-        actual = lane_tip(env.main_repo, source, member["branch"], False)
+        actual = lane_tip(env.main_repo, source, member["branch"], False,
+                          queued=True)
         if actual != member["tip"]:
             raise MemberDrift("queued member changed: " + member["branch"])
         if git(source, "status", "--porcelain"):
@@ -785,7 +795,8 @@ def gates(env, lane, branch, gate, graph, graph_files, trace, fetch,
     gate.run(on_main)
     gate.run(clean)
 
-    tip = gate.run(lane_tip, main, lane_dir, branch, fetch)
+    tip = gate.run(lane_tip, main, lane_dir, branch, fetch,
+                   batch is not None)
     old = gate.run(git, main, "rev-parse", "HEAD")
     if not tip or not old:
         return old, None, None
@@ -958,7 +969,7 @@ def copy_untracked(main, checkout, path, is_tree, empty=False):
         else:
             shutil.copy2(source, target, follow_symlinks=False)
     except (OSError, shutil.Error) as error:
-        raise Refusal(
+        raise NoAnswer(
             "main has an untracked file repo_shape would see and the "
             "check cannot copy it, so it cannot tell whether a merge "
             "would pass repo_shape: %s: %s" % (path, error))
@@ -1108,15 +1119,15 @@ def main(argv, env=None, stdout=sys.stdout, stderr=sys.stderr):
             check_gate_source(env)
             batch = None
             if (args.batch_record is None) != (args.batch_repo is None):
-                raise Refusal("a batch needs both its record and worktree")
+                raise NoAnswer("a batch needs both its record and worktree")
             if args.batch_record is not None:
                 try:
                     with open(args.batch_record, encoding="utf-8") as source:
                         batch = json.load(source)
                     if not isinstance(batch, dict):
-                        raise Refusal("batch record must be an object")
+                        raise NoAnswer("batch record must be an object")
                 except (OSError, ValueError) as error:
-                    raise Refusal("cannot read batch record: %s" % error)
+                    raise NoAnswer("cannot read batch record: %s" % error)
             files = None
             if args.test_graph and args.test_list:
                 files = (runfile(args.test_graph, env.environ),
