@@ -1169,14 +1169,19 @@ a refusal main's land would give first.
    belongs to the combined tree, not to the intermediate member trees.
    The presubmit always runs outside the land lock. A runner flock prevents
    concurrent runners, while the short dashboard lock permits new admissions.
+   Before touching the queue file, and after each fetch of main, land checks
+   that main's `land.py` and the modules it loads are the bytes this process
+   started on, and hands over to main's copy otherwise.
 4. **check**: take `lanes/.land.lock`, fetch main and recheck source tips. A
    changed base or member invalidates this result; release the land lock and
-   integrate/test the new snapshot. No under-lock regate remains. Build
+   integrate/test the new snapshot; there is no under-lock rebase. Build
    merge_lane's runfiles inputs in the tested checkout, then invoke main's
    `merge_lane.py --check` with `--batch-record` and `--batch-repo`. Its member
    chain gate checks each source and integrated review, patch identity and
    red-main effects, then the common premerge, commit-subject and repo-shape
-   gates check the combined tree.
+   gates check the combined tree. A refusal here is a gate defect of that
+   tree: `Reject` (split, or eject the singleton naming
+   `//tools/agents:merge_lane`), or an `Invalidate` when main moved.
 5. **merge**: under the same land lock, main's merge_lane runs those gates
    again and uses `git merge --ff-only` to land exactly the tested tip. A
    pending-land journal precedes ff, so restart can acknowledge an already
@@ -1184,7 +1189,10 @@ a refusal main's land would give first.
    receipts let waiting invocations observe another runner's result.
 
 A failed presubmit with authoritative BEP failing-target evidence applies
-`Reject`: halve the batch, test its head half, or return the failing singleton
+`Reject` (the evidence is `.review/premerge_failure.json`: Bazel statuses 1
+and 3 name the failed `TargetComplete`/`TestSummary` targets, any other
+status, such as 8 or 128+signal, names none; an uncovered diff names
+`//tools/diff_coverage:check`): halve the batch, test its head half, or return the failing singleton
 with its target and `.review/land-queue-failure.log` at the author lane.
 An attributed construction refusal returns only its named member to the
 author with a receipt and `needs-fix`; unrelated members continue. A valid
@@ -1256,9 +1264,11 @@ on stderr, with the last 20 lines of that step's log under it, and exits 1;
 later steps never run. A refusal of the check is repeated as merge_lane
 printed it; land adds nothing to it.
 
-Between step 3 and the merge the re-check of step 5 closes the window the
-presubmit opens: it is cheap because the fetch of step 1 is cached in the
-lane. The tests are `//tools/agents:land_test`, over
+Between step 3 and the merge, step 4 under the land lock closes the window
+the presubmit opens: it fetches main again, and a main that moved invalidates
+the result. A member whose tip is already on main is consumed with an ok
+receipt. A resumed land prints the `merged ...` line from the receipt. The
+tests are `//tools/agents:land_test`, over
 fake repositories (`testonly/lane_fixture.py`, real git) with a fake
 `bazel_gate.py` in the gate checkout in place of the gate, as production
 invokes all three gated steps through it.

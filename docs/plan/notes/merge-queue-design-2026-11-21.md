@@ -17,7 +17,8 @@ is `formal/merge_queue.tla`, with its scope and controls described in
    identity once. A second invocation for that identity observes its receipt.
 2. One runner snapshots the FIFO head and main's exact commit. In a scratch
    checkout at `/home/russ/Sources/dircachefs/lanes/lane-200`, the trusted
-   numbered lane reserved for the queue, it integrates each captured member
+   numbered lane reserved for the queue (a standalone clone of origin with
+   its own `.gate`, never a worktree of a draining lane), it integrates each captured member
    onto the preceding member, preserving linear history. The author checkouts
    are not the batch workspace. A singleton already on exactly that base uses
    its unchanged warm author checkout; its gate still checks the exact base.
@@ -36,7 +37,11 @@ is `formal/merge_queue.tla`, with its scope and controls described in
 5. A failed batch tests the head half next. A failing singleton returns to its
    author with the actual failing target and log. A build/infrastructure error
    without a named failing target is not evidence for blaming a singleton.
-   `tools/agents/premerge.py:failed_targets` reads BEP TestSummary failures.
+   `tools/agents/premerge.py:failed_targets` reads BEP TestSummary and
+   TargetComplete failures, only for Bazel statuses 1 and 3; an uncovered
+   diff names `//tools/diff_coverage:check`. A refusal of `merge_lane
+   --check` (a gate defect) is a Reject too. `--batch-record` and
+   `--batch-repo` give merge_lane the manifest and the batch tree.
    The diagnostic is pinned to the unchanged clean commit and tree. A stale,
    missing or malformed diagnostic is no answer, not an author ejection.
 
