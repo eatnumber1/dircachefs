@@ -1,0 +1,29 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //tools/agents:api_credit_model_test --test_output=errors --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-174
+code: bb2bcbaed, tree d29422c36914
+exit: 0
+date: 2026-11-22T05:32:13Z
+---
+INFO: Invocation ID: c69e1e10-8a7a-404d-9c93-45207b167e79
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:api_credit_model_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:api_credit_model_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:api_credit_model_test (0 packages loaded, 0 targets configured).
+[1 / 2] Testing //tools/agents:api_credit_model_test; 1s linux-sandbox
+[1 / 2] Testing //tools/agents:api_credit_model_test; 11s linux-sandbox
+[1 / 2] Testing //tools/agents:api_credit_model_test; 41s linux-sandbox
+[1 / 2] Testing //tools/agents:api_credit_model_test; 101s linux-sandbox
+[1 / 2] Testing //tools/agents:api_credit_model_test; 161s linux-sandbox
+[1 / 2] Testing //tools/agents:api_credit_model_test; 168s linux-sandbox, disk-cache
+INFO: Found 1 test target...
+Target //tools/agents:api_credit_model_test up-to-date:
+  bazel-bin/tools/agents/api_credit_model_test
+INFO: Elapsed time: 170.174s, Critical Path: 168.44s
+INFO: 2 processes: 1 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 2 total actions
+//tools/agents:api_credit_model_test                                     PASSED in 168.3s
+
+Executed 1 out of 1 test: 1 test passes.
