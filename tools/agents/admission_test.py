@@ -1293,8 +1293,8 @@ class WaitingSetTest(unittest.TestCase):
         """Every job on a pool whose data is bad has no answer.
 
         A no-answer entry holds no pool, but nothing is admitted on bad
-        data: z, unmarked, draws only x's pool bad, and its own
-        judgement has no answer, so decide reserves neither.
+        data: z, unmarked, draws only x's pool bad, and its own judgement
+        has no answer, so decide reserves neither.
         """
         default = JudgementCase(CASE_NO_ANSWER)
         for name, case in self.judgement_cases().items():

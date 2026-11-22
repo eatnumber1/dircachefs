@@ -678,18 +678,19 @@ def pace_refusal(pool, history, job, now, pacing=None):
 
     Only a perishable pool with a window of a week or more is paced
     (PACED_LINE_KINDS), and not the API credit, a grant that
-    credit_pace_refusal paces from its last reading (F1152).
-    The draw is the points held for other jobs and the job's bound
-    (job_draw). A deciding review of any class that is not a turn is not
-    paced, a stopgap until F985 (week_pace_exempt). The last ramp_hours
-    before the reset are not paced: the ceiling is the ramp's (russ,
-    2026-10-18: "ramp up spend on Thursday"). A pool no model_chains entry
-    draws is not paced until one does (pace_exempt; russ, 2026-11-15,
-    Main 463). The draw is compared with the larger of that line and the
-    job's own bound, so at the start of a window, where the line and the
-    reading are 0, one job fits and a second waits for the line (F1082).
-    With no fresh reading taken by `now` (readings_at, paced_reading), or
-    on a zero-length window, there is nothing to pace."""
+    credit_pace_refusal paces from its last reading (F1152). The draw is the
+    points held for other jobs and the job's bound (job_draw). A deciding
+    review of any class that is not a turn is not paced, a stopgap until
+    F985 (week_pace_exempt). The last ramp_hours before the reset are not
+    paced: the ceiling is the ramp's (russ, 2026-10-18: "ramp up spend on
+    Thursday"). A pool no model_chains entry draws is not paced until one
+    does (pace_exempt; russ, 2026-11-15, Main 463). The draw is compared
+    with the larger of that line and the job's own bound, so at the start of
+    a window, where the line and the reading are 0, one job fits and a
+    second waits for the line (F1082). With no fresh reading taken by `now`
+    (readings_at, paced_reading), or on a zero-length window, there is
+    nothing to pace.
+    """
     if (pool.get("kind") not in PACED_LINE_KINDS or funds_api(pool)
             or pool.get("window_seconds") == 0):
         return None
@@ -762,12 +763,12 @@ def credit_pace_refusal(pool, history, job, now):
     promotional deliberately"). The credit is a grant that expires, so its
     remainder is paced from the reading at which its meter last moved
     (credit_anchor) to its target by the expiry, not from the window's
-    start: a pool above that line is not held off until it catches up, and
-    a job far above the share the time since that reading has earned is
-    refused. It is not pace_week_pools' to switch off. The jobs
-    pace_exempt names are not paced (not week_pace_exempt's wider set,
-    which pace_refusal uses), nor is a job with no fresh reading
-    (paced_reading) or on a zero-length window.
+    start: a pool above that line is not held off until it catches up, and a
+    job far above the share the time since that reading has earned is
+    refused. It is not pace_week_pools' to switch off. The jobs pace_exempt
+    names are not paced (not week_pace_exempt's wider set, which
+    pace_refusal uses), nor is a job with no fresh reading (paced_reading)
+    or on a zero-length window.
     """
     if (not funds_api(pool) or pool.get("window_seconds") == 0
             or pace_exempt(pool, job)):
@@ -1156,11 +1157,11 @@ def read_ahead(sessions, main_transcripts, out, now):
 
     The logs are the coordinator turn logs of `sessions` and Main's
     transcripts, read into the offsets kept beside the measurements `out`,
-    as measure does (F1000): the dashboard refresh
-    calls it before it takes the dashboard lock, so the measure it runs
-    under the lock reads only what grew since. Each cache file is replaced
-    whole, so a reader beside it sees an old or a new one. What cannot be
-    read is left to measure, which says so.
+    as measure does (F1000): the dashboard refresh calls it before it
+    takes the dashboard lock, so the measure it runs under the lock reads
+    only what grew since. Each cache file is replaced whole, so a reader
+    beside it sees an old or a new one. What cannot be read is left to
+    measure, which says so.
     """
     directory = os.path.dirname(os.path.abspath(out))
     try:
@@ -1247,9 +1248,9 @@ def step_event(event, since):
 def read_history(path):
     """The readings of pools_history.json.
 
-    None when the file does not exist yet, so a pool with a ceiling has no
-    reading and refuses. A history that is not a list of objects is an
-    InputError.
+    An empty list when the file does not exist yet, so a pool with a
+    ceiling has no reading and refuses. A history that is not a list of
+    objects is an InputError.
     """
     try:
         history = read_json(path, "history")
@@ -1764,11 +1765,11 @@ def _no_answer(ledger, key, context, now, holder=None):
 
     A context the judge could not build or a refusal before the pools
     (_judged_pools) has none. Otherwise every pool is asked, past a model
-    mark and past a pool that has no answer (_pool_answers), and then
-    the capacity predicate and Hopeless must answer on a copy of the
-    ledger; reserved_decision would return at the first pool that
-    refuses. The predicate is asked with pacing off too when it refuses,
-    as _waiting_decision asks it. An id still reserved cannot join
+    mark and past a pool that has no answer (_pool_answers), and then the
+    capacity predicate and Hopeless must answer on a copy of the ledger;
+    reserved_decision would return at the first pool that refuses. The
+    predicate is asked with pacing off too when it refuses, as
+    _waiting_decision asks it. An id still reserved cannot join
     (formal/admission_waiting_set.tla:Request joins an absent entry).
     Changes nothing.
     """
@@ -1894,10 +1895,9 @@ def _hopeless(ledger, key, context, now):
 
     formal/admission_waiting_set.tla:Hopeless: a pool whose concurrency
     limit is 0 never frees a slot, and this window's reading and bound
-    exceeding a reset ceiling never fit. Hopeless uses no held charges
-    or running slots, but does not zero the window's reading. In
-    particular the current pace line cannot make work hopeless
-    (PacedNeverHopeless).
+    exceeding a reset ceiling never fit. Hopeless uses no held charges or
+    running slots, but does not zero the window's reading. In particular the
+    current pace line cannot make work hopeless (PacedNeverHopeless).
     """
     probe = admission_reservations.Ledger(copy.deepcopy(ledger.body))
     for pool in context["pools"]:
