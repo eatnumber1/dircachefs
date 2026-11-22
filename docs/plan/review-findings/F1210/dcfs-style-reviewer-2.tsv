@@ -1,1 +1,1 @@
-2026-11-21	F1210	2	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	commit-hygiene	no-round-narration	the body of the row commit landed as 512a51599	the body narrates a review round (Hamming round 1) instead of stating the change	could	fixed 512a51599
+2026-11-21	F1210	2	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	commit-hygiene	no-round-narration	the body of the second row commit at the branch tip, before it was reworded	the body narrates a review round (Hamming round 1) instead of stating the change	could	fixed 512a51599
