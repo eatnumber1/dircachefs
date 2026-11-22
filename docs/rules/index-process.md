@@ -189,9 +189,13 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   complete index"); a rule is homed once, and agent files restate none.
   [AGENTS.md](/docs/rules/agents/rule-index.md),
   [AGENTS.md](/docs/rules/agents/rules-homed-once.md)
-- Agents may set timers for themselves (russ, 2026-10-17: "The timer ban only
-  applies inside our codebase. Not to agents themselves.").
-  [process](/docs/rules/process/agent-timers.md)
+- Timers in the codebase stay banned except a wait on what cannot signal and
+  russ's two named exceptions, the quota meter reading (at most hourly from the
+  Stop hook, every 15 minutes from the dashboard refresh timer; russ,
+  2026-11-22: "Keep 15 minutes") and the daemon's sync-point and idle timer
+  (russ, 2026-10-12, and 2026-10-17: "same intent"); agents may set timers for
+  themselves (russ, 2026-10-17: "The timer ban only applies inside our codebase.
+  Not to agents themselves."). [process](/docs/rules/process/agent-timers.md)
 - Questions for russ and rulings; when a ratified principle settles a question,
   rule, do not ask (russ, 2026-10-17).
   [process](/docs/rules/process/questions-and-rulings.md),
