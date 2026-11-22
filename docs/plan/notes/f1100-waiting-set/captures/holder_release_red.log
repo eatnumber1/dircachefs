@@ -1,0 +1,124 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //tools/agents:admission_test //tools/agents:admission_reservations_test --test_output=errors --ui_event_filters=+info
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: bec62197d, tree efb70e46ef51
+exit: 3
+date: 2026-11-22T14:45:24Z
+---
+INFO: Invocation ID: 7b0f4cc0-3e57-4ac8-bfd7-4687de8a638d
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 2 targets (0 packages loaded, 9 targets configured).
+[19 / 21] Testing //tools/agents:admission_test; 1s disk-cache, linux-sandbox ... (2 actions running)
+[19 / 21] Testing //tools/agents:admission_test; 4s disk-cache, linux-sandbox ... (2 actions running)
+FAIL: //tools/agents:admission_reservations_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log)
+INFO: From Testing //tools/agents:admission_reservations_test:
+==================== Test output for //tools/agents:admission_reservations_test:
+........................................F....................................................EE.......E......
+======================================================================
+ERROR: test_release_dead_fails_dead_holders_no_running_job_carries (__main__.ReservationTest.test_release_dead_fails_dead_holders_no_running_job_carries)
+formal/admission_holder_release.tla:Release, holders first.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/594/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 137, in test_release_dead_fails_dead_holders_no_running_job_carries
+    ledger.release_dead(os.path.join(self.root, "proc"),
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/594/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations.py", line 444, in release_dead
+    if (holder is not None and key not in started
+                               ^^^^^^^^^^^^^^^^^^
+TypeError: argument of type 'function' is not iterable
+
+======================================================================
+ERROR: test_release_dead_reads_holders_before_running_jobs (__main__.ReservationTest.test_release_dead_reads_holders_before_running_jobs)
+formal/admission_holder_release.tla:RunningKept.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/594/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 156, in test_release_dead_reads_holders_before_running_jobs
+    ledger.release_dead(os.path.join(self.root, "proc"), launch_and_exit)
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/594/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations.py", line 444, in release_dead
+    if (holder is not None and key not in started
+                               ^^^^^^^^^^^^^^^^^^
+TypeError: argument of type 'function' is not iterable
+
+======================================================================
+ERROR: test_unclaim_leaves_reserved_work_to_the_next_claim (__main__.ReservationTest.test_unclaim_leaves_reserved_work_to_the_next_claim)
+unclaim nulls an open set reservation's holder, nothing else.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/594/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 117, in test_unclaim_leaves_reserved_work_to_the_next_claim
+    ledger.unclaim("a")
+    ^^^^^^^^^^^^^^
+AttributeError: 'Ledger' object has no attribute 'unclaim'. Did you mean: 'claim'?
+
+======================================================================
+FAIL: test_a_null_holder_is_valid_only_on_a_set_reservation (__main__.ReservationTest.test_a_null_holder_is_valid_only_on_a_set_reservation)
+A null holder is unclaimed set work; elsewhere it is refused.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/594/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 75, in test_a_null_holder_is_valid_only_on_a_set_reservation
+    with self.assertRaisesRegex(ValueError, "invalid reservation holder"):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+----------------------------------------------------------------------
+Ran 109 tests in 3.867s
+
+FAILED (failures=1, errors=3)
+================================================================================
+[20 / 21] 1 / 2 tests, 1 failed; Testing //tools/agents:admission_test; 6s disk-cache, linux-sandbox
+[20 / 21] 1 / 2 tests, 1 failed; Testing //tools/agents:admission_test; 16s disk-cache, linux-sandbox
+[20 / 21] 1 / 2 tests, 1 failed; Testing //tools/agents:admission_test; 22s disk-cache, linux-sandbox
+FAIL: //tools/agents:admission_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log)
+INFO: From Testing //tools/agents:admission_test:
+==================== Test output for //tools/agents:admission_test:
+.......................................................................................................................................................................................................................................F.....usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --join
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --no 2026-11-04T12:00:00+00:00
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --no x
+.........usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --parent F158
+.............................................usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+........
+======================================================================
+FAIL: test_a_launch_between_the_scan_and_the_holder_read_is_kept (__main__.WaitingSetTest.test_a_launch_between_the_scan_and_the_holder_read_is_kept)
+formal/admission_holder_release.tla:RunningKept, holders first.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/593/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 914, in test_a_launch_between_the_scan_and_the_holder_read_is_kept
+    self.assertIn("head", self.saved().body["reservations"])
+AssertionError: 'head' not found in {}
+
+----------------------------------------------------------------------
+Ran 299 tests in 20.849s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 2 test targets...
+INFO: Elapsed time: 23.740s, Critical Path: 22.56s
+INFO: 4 processes: 17 action cache hit, 2 internal, 4 linux-sandbox.
+INFO: Build completed, 2 tests FAILED, 4 total actions
+//tools/agents:admission_reservations_test                               FAILED in 4.8s
+  /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log
+//tools/agents:admission_test                                            FAILED in 22.0s
+  /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log
+
+Executed 2 out of 2 tests: 2 fail locally.

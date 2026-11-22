@@ -1,0 +1,43 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //tools/agents:admission_test --test_output=errors --ui_event_filters=+info --test_arg=WaitingSetTest.test_a_join_keeps_a_started_job_whose_starter_is_gone
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: 184794a7e, tree 041623636d48
+exit: 3
+date: 2026-11-22T14:46:36Z
+---
+INFO: Invocation ID: 37a431d4-9630-4cb1-ab13-3e97badd126f
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:admission_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:admission_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:admission_test (0 packages loaded, 8 targets configured).
+[10 / 11] Testing //tools/agents:admission_test; 1s disk-cache, linux-sandbox
+FAIL: //tools/agents:admission_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log)
+INFO: From Testing //tools/agents:admission_test:
+==================== Test output for //tools/agents:admission_test:
+F
+======================================================================
+FAIL: test_a_join_keeps_a_started_job_whose_starter_is_gone (__main__.WaitingSetTest.test_a_join_keeps_a_started_job_whose_starter_is_gone)
+A join's own release keeps work a running foreman carries.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/597/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 933, in test_a_join_keeps_a_started_job_whose_starter_is_gone
+    self.assertIn("head", self.saved().body["reservations"])
+AssertionError: 'head' not found in {}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.093s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:admission_test up-to-date:
+  bazel-bin/tools/agents/admission_test
+INFO: Elapsed time: 2.577s, Critical Path: 1.48s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:admission_test                                            FAILED in 1.2s
+  /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
