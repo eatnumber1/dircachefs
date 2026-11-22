@@ -276,26 +276,6 @@ class PinnedGuidesTest(MergeFixture):
         # No answer is its own status: land must never blame the tree.
         self.assertEqual(merge_lane.NO_ANSWER_STATUS, reasons.status())
 
-    def test_a_dirty_main_checkout_is_no_answer_not_a_defect(self):
-        commit(self.lane, "1.2: lane work")
-        write(os.path.join(self.main, "tools/repo_shape.py"), "# edited\n")
-
-        reasons = merge_lane.check_lane(self.env, "3", "step-1")
-
-        self.assertEqual(merge_lane.NO_ANSWER_STATUS, reasons.status())
-
-    def test_a_defect_of_the_tree_keeps_status_one(self):
-        refusal = merge_lane.Refusal("commit subjects refuse step-1")
-        reasons = merge_lane.Reasons()
-        reasons.add(refusal)
-
-        self.assertEqual(1, reasons.status())
-        self.assertEqual(0, merge_lane.Reasons().status())
-        reasons.add(merge_lane.MemberDrift("queued member changed: b"))
-        self.assertEqual(merge_lane.DRIFT_STATUS, reasons.status())
-        reasons.add(merge_lane.NoAnswer("git failed"))
-        self.assertEqual(merge_lane.DRIFT_STATUS, reasons.status())
-
     def test_a_directory_without_a_guide_refuses_and_names_the_guide(self):
         commit(self.lane, "1.2: lane work")
         os.remove(os.path.join(self.pinned, "pyguide.md"))
@@ -1254,6 +1234,27 @@ class CheckTest(MergeFixture):
         self.assertEqual(status, 1)
         self.assertIn("lane-9", out)
 
+    def test_a_dirty_main_checkout_is_no_answer_not_a_defect(self):
+        commit(self.lane, "1.2: lane work")
+        write(os.path.join(self.main, "tools/repo_shape.py"), "# edited\n")
+
+        reasons = merge_lane.check_lane(self.env, "3", "step-1")
+
+        self.assertEqual(merge_lane.NO_ANSWER_STATUS, reasons.status())
+
+    def test_a_defect_of_the_tree_keeps_status_one(self):
+        refusal = merge_lane.Refusal("commit subjects refuse step-1")
+        reasons = merge_lane.Reasons()
+        reasons.add(refusal)
+
+        self.assertEqual(1, reasons.status())
+        self.assertEqual(0, merge_lane.Reasons().status())
+        reasons.add(merge_lane.MemberDrift("queued member changed: b"))
+        self.assertEqual(merge_lane.DRIFT_STATUS, reasons.status())
+        reasons.add(merge_lane.NoAnswer("git failed"))
+        self.assertEqual(merge_lane.DRIFT_STATUS, reasons.status())
+
+
 
 class PremergeTest(lane_fixture.LaneFixture):
     """A merge needs a passing pre-merge record for the tree it lands
@@ -2064,7 +2065,7 @@ class BatchGateTest(lane_fixture.LaneFixture):
             self.merge()
         self.batch["base"] = self.base
         write(os.path.join(self.other, "second"), "uncommitted edit\n")
-        with self.assertRaisesRegex(merge_lane.Refusal, "not clean"):
+        with self.assertRaisesRegex(merge_lane.MemberDrift, "not clean"):
             self.merge()
         self.assertEqual(git(self.main, "rev-parse", "HEAD"), self.base)
 
