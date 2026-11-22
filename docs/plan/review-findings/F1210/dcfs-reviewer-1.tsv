@@ -1,0 +1,2 @@
+2026-11-21	F1210	1	dcfs-reviewer/claude-opus-5-5/default	blocker	docs		docs/plan/followups/F1210.tsv:1	the citation corpus-3/ADJUDICATION.md resolves to nothing in the tree; cite ~/.cache/dcfs/screen-keys/corpus-3/ADJUDICATION.md as F1187 does	no	fixed 512a51599
+2026-11-21	F1210	1	dcfs-reviewer/claude-opus-5-5/default	blocker	docs		docs/plan/followups/F1210.tsv:1	the new sentence is dated 2026-11-22, a day after the row date 2026-11-21 and the local date it was written	no	fixed 512a51599
