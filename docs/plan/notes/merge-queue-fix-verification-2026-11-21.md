@@ -1,6 +1,7 @@
 # F1080 queue fix verification
 
-Scope: append-only continuation of `f1080-queue` from `0ebb7d60c`.
+Scope: continuation of `f1080-queue` from `0ebb7d60c`, with the subsequent
+task's explicit authorization to repair fix-round commit history.
 Author: GPT-6.1 Sol, OpenAI. No push or deployment was performed.
 Delegated: none; this writing worker retained the lane-local fix work.
 
@@ -25,8 +26,10 @@ Delegated: none; this writing worker retained the lane-local fix work.
 - F8/S17/S18: documentation states singleton checkout side effects, removes
   stale status narration, and describes the queue rather than under-lock
   regating.
-- S2/S5: commits are appended by change; earlier commits, including red
-  tests-only commits and their original trailers, are unchanged.
+- S2/S5: commits through `0ebb7d60c`, including inherited red tests-only
+  commits and original model/provider trailers, are unchanged. The follow-on
+  history repair splits the first mixed fix commit and adds missing waivers;
+  it preserves the pre-rebase final tree byte-for-byte.
 - S4: replacement assertions require only the final snapshot at both merge
   gates after repeated main moves, explicit invalidation diagnostics, exact
   review output, source/integrated trailers and both carried review roles.
@@ -94,15 +97,85 @@ Answers apply to this fix round, not inherited commits.
     pass; no guest coverage percentage was collected. Baselines are unchanged.
 11. **Yes, with the guard incident retained above.** The final full fast
     tools invocation passes; this does not clear the earlier transient.
-12. **No, history-waiver bookkeeping is incomplete.** New subjects and
-    Co-Authored-By trailers identify F1080 and GPT-6.1 Sol at OpenAI. Reds are
-    cited where behavior changes; refactors state their exemption. However,
-    `1d37bbc68` deletes the replaced mock cases without a Weakens trailer;
-    `a103c00f8` replaces the old global no-command assertion without one.
-    This report records why the replacement tests preserve the refused
-    member's protection, but cannot amend those commits under the explicit
-    no-rewrite instruction. Foreman disposition is required before landing.
+12. **Yes after the authorized follow-on history repair.** Subjects and
+    Co-Authored-By trailers identify F1080 and GPT-6.1 Sol at OpenAI. The first
+    mixed fix commit is split and the test substitutions carry required
+    Weakens trailers. Both history gates accept; the disposition below names
+    the affected commits and replacement assertions.
 13. **Yes.** Results distinguish execution/cache, runtime reds/mutation reds,
     and coverage not measured. Alternatives and limitations are explicit.
 
 No assertion of production outage recovery or fleet throughput is made.
+
+## Follow-on review disposition
+
+The follow-on task explicitly instructs: fix the history itself, including
+splitting or reordering commits. That instruction authorizes the repair
+that the original append-only task prohibited. No merge or push is implied.
+
+- Original `ca41c732a` is split into tests-only `1ffe675b9` and implementation
+  `db7c29322`. The original red/green captures stay with implementation, not
+  the first tests-only commit. No test assertion is changed by the split.
+- Original `1d37bbc68` becomes `d78fb27cd`, carrying the required `Weakens:`
+  explanation for replacing both mocked cases and using a granted non-Opus
+  fixture reviewer. Real repository and mutation controls retain the intent.
+- Original `a103c00f8` becomes `f89037e55`, with a `Weakens:` explanation for
+  replacing the global no-command assertion with exact refused-member
+  protection and permission for unrelated work to proceed.
+- The newer fixture correction `7d3af54d5` also carries `Weakens:`: the real
+  nontrivial rebase exits 1 on the injected index lock, not the test's guessed
+  128. The no-op first member is no longer injected. Commit-id review input
+  is corrected to the CLI's actual object-id contract.
+
+`f1080-round2-test-first-history.log` and
+`f1080-round2-weakens-history.log`, in the design note captures directory,
+record acceptance of the repaired range beginning at `1ffe675b9`. The
+waiver tool lists each deleted mock case and changed literal; those are
+waived substitutions, not silently removed behavior protection.
+
+The rebase failure path now checks unresolved index stages before treating
+an error as a conflict. Index-lock failures preserve admissions; failures
+aborting a conflict are infrastructure too. A construction refusal checks
+the complete reviewed identity under the transaction before removing it or
+marking its lane `needs-fix`. The interleaving case replaces a refused tip
+with a newly reviewed one during integration and requires the latter to
+land. The history cap is derived from the maximum completed batch, not an
+unsupported independent number. Exact cases live in
+`tools/agents/land_test.py:LandTest.test_rebase_index_lock_is_infrastructure_not_an_author_refusal`,
+`tools/agents/land_test.py:LandTest.test_construction_refusal_does_not_evict_a_replacement_admission`,
+`tools/agents/land_test.py:QueueStateTest.test_ejection_retention_is_derived_from_the_configured_batch_size`
+and
+`tools/agents/land_test.py:QueuePersistenceTest.test_receipts_retain_the_maximum_completed_batch`.
+
+No Bazel command ran before the follow-on source edits, as that task
+explicitly required. Its new tests precede implementation commits, but no
+pre-edit red run is claimed. `f1080-round2-regressions.log` records the first
+run's two fixture errors; `f1080-round2-fixtures.log` records their correction.
+`f1080-round2-required-tests.log` records the five requested targets passing.
+
+### Follow-on coder checklist
+
+1. **No pre-edit red run:** the explicit latest instruction forbids Bazel
+   before edits. Tests were committed first; the repaired history gate
+   separately observes the first snapshot failing and the final passing.
+   Host-static tool fixtures need neither guest root nor the kernel.
+2. **Yes:** existing APIs and documented git rebase/ls-files operations.
+3. **Yes:** conflict detection uses index stages; identity uses full records.
+4. **Yes:** no timer, sleep or retry loop added.
+5. **Yes:** model actions, git contract and regression symbols are cited.
+6. **Yes:** no independent history-size number remains in production;
+   completion retention derives from the configured model batch bound.
+7. **Yes:** real conflict, real lock failure, concurrent replacement and
+   completion-window inputs cover the changed decision paths.
+8. **No duplication/scratch dependency:** existing transaction, git and
+   receipt paths are reused. History repair uses git's rebase machinery.
+9. **Not applicable:** no C++ or Abseil code.
+10. **No guest coverage measurement:** host-static tests cover the changed
+    paths; coverage baselines are unchanged. No percentage is claimed.
+11. **Validation recorded in the final capture** for the full fast tools
+    suite; the prior guard incident remains separately recorded above.
+12. **Yes:** subjects use F1080, provider trailers identify OpenAI, test-only
+    starts and required Weakens trailers satisfy the repaired history gates.
+13. **Yes:** captures distinguish fixture errors, historical reds and final
+    results; the history authorization and lack of coverage measurement are
+    explicit. Delegated: none.

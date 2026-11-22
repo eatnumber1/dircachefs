@@ -144,7 +144,9 @@ branch would pass every property.
   implementation names and returns the conflicting member with a refusal
   receipt, retaining unrelated admissions. This construction refusal is not
   a presubmit Reject of an untested batch; no failing target is invented.
-  A corrected reviewed source can be admitted again.
+  Infrastructure rebase errors without unresolved index stages do not eject
+  a member. A corrected reviewed source can be admitted again; an obsolete
+  refusal cannot evict a replacement identity admitted during construction.
 - **Kills and crashes** of the runner are `Restart`; a crash in the middle of
   the fast-forward is not (`git merge --ff-only` is one ref update). One
   runner is assumed (the runner flock); the land lock covers only apply.

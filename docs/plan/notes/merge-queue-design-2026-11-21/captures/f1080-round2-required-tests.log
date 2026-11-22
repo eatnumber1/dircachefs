@@ -1,0 +1,23 @@
+INFO: Invocation ID: 60d292ff-854d-4399-9ba7-86fc73a61678
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 5 targets (0 packages loaded, 0 targets configured)
+Analyzing: 5 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 5 targets (0 packages loaded, 62 targets configured).
+[309 / 310] 4 / 5 tests; Testing //tools:repo_shape_test; 1s linux-sandbox
+[309 / 310] 4 / 5 tests; Testing //tools:repo_shape_test; 11s linux-sandbox
+[309 / 310] 4 / 5 tests; Testing //tools:repo_shape_test; 27s disk-cache, linux-sandbox
+INFO: Found 5 test targets...
+INFO: Elapsed time: 28.108s, Critical Path: 27.38s
+INFO: 2 processes: 53 action cache hit, 1 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 2 total actions
+//tools:commit_subjects_test                                    (cached) PASSED in 0.9s
+//tools/agents:land_test                                        (cached) PASSED in 99.0s
+//tools/agents:merge_lane_test                                  (cached) PASSED in 58.1s
+//tools/agents:premerge_test                                    (cached) PASSED in 36.0s
+//tools:repo_shape_test                                                  PASSED in 27.3s
+
+Executed 1 out of 5 tests: 5 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
