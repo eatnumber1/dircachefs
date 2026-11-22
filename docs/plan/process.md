@@ -3129,14 +3129,15 @@ message number reached Church by a message that carries no number.
       change is [one review bar](/docs/rules/process/one-review-bar.md)'s
       exception. Main tells russ of each use, and closing the row ends the
       bypass.
-    - None of this is built yet. Fagan builds the tool and foreman's
-      check, test first, in row F1198, and Hopper the land path in row
-      F1199, each landing as soon as it is ready (russ, 2026-11-21,
-      relayed in Main 842, choosing "Land break-glass as soon as ready";
-      that the escape is most useful before risky work lands is Main's
-      reason in Main 842, after russ's earlier one, 2026-11-20, relayed
-      by Main in a message with no number: "as that lets us escape if
-      any of the rest of the work goes awry").
+    - None of the code of this is built yet; the model is (next bullet).
+      Fagan builds the tool and foreman's check, test first, in row
+      F1198, and Hopper the land path in row F1199, each landing as soon
+      as it is ready (russ, 2026-11-21, relayed by Main, choosing "Land
+      break-glass as soon as ready"; that the escape is most useful
+      before risky work lands is Main's reason, given with that relay,
+      after russ's earlier one, 2026-11-20, relayed by Main in a message
+      with no number: "as that lets us escape if any of the rest of the
+      work goes awry").
     - The model already checks that an emergency item stays live with
       admission's decide step disabled
       (`formal/admission_waiting_set.tla:EmergencyServed`, on main).
@@ -3173,12 +3174,13 @@ principles 1 to 11 has a check; each row that adds a check names it in a
 sentence here when it lands. Admission's model,
 `formal/admission_waiting_set.tla`, already states the one order and its
 inheritance, 1 to 3 (`PriorityOrder`, `RankFromWork`,
-`InheritsBetterClass`, `TopServed`), and 11's `EmergencyServed`. Row
-F1100 (Erlang) puts them into admission's code, and row F948 makes the
-priority follow the work item there, as 2 asks; row F1197 (Hopper)
-builds 10, and rows F1198 (Fagan) and F1199 (Hopper) build 11. The
-model's TLC tests check 1 to 3 and the liveness of 9 against the model,
-not the code, so `mechanized:` stays `none`.
+`InheritsBetterClass`), the liveness of 9 (`TopServed`) and that of 11
+(`EmergencyServed`). Row F1100 (Erlang) puts the order and 9's liveness
+into admission's code, and row F948 makes the priority follow the work
+item there, as 2 asks; row F1197 (Hopper) builds 10, and rows F1198
+(Fagan) and F1199 (Hopper) build 11, whose liveness holds outside
+admission. The model's TLC tests check 1 to 3 and the liveness of 9 and
+11 against the model, not the code, so `mechanized:` stays `none`.
 
 When one of those rows, or row F985 (the pace line's deletion), lands,
 the same change makes this rule (its `index_text` included), and the
