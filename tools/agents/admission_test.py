@@ -916,32 +916,25 @@ class WaitingSetTest(unittest.TestCase):
         length never reaches a pool's answer: read_pools refuses it
         (test_a_bad_window_length_is_refused_where_pools_are_read).
         """
-        cases = {
-            "unreadable reading": (
-                "0", [dict(reading("two", 0, 10), when="yesterday")],
-                "unreadable reading of two"),
-        }
-        for name, (window, rows, reason) in cases.items():
-            with self.subTest(case=name):
-                self.free_pool()
-                (self.root / "pools.toml").write_text(
-                    '[[pool]]\nname = "one"\nkind = "weekly"\n'
-                    'providers = ["test"]\ntarget = 95\n'
-                    '[[pool]]\nname = "two"\nkind = "session"\n'
-                    'providers = ["test"]\nwindow_seconds = %s\n' % window,
-                    encoding="utf-8")
-                self.history = [reading("one", 30, 10), *rows]
-                self.save_history()
-                self.publish()
-                path = self.root / "ledger.json"
-                before = path.read_bytes()
-                status, out, err = self.cli(self.argv("later", extra=(
-                    "--join-set", "--now", NOW.isoformat(),
-                    "--running-from-proc", str(self.proc))))
-                self.assertEqual((status, out), (admission.NOT_CAPACITY, ""))
-                self.assertIn("no fresh quota meter for one", err)
-                self.assertIn(reason, err)
-                self.assertEqual(path.read_bytes(), before)
+        self.free_pool()
+        (self.root / "pools.toml").write_text(
+            '[[pool]]\nname = "one"\nkind = "weekly"\n'
+            'providers = ["test"]\ntarget = 95\n'
+            '[[pool]]\nname = "two"\nkind = "session"\n'
+            'providers = ["test"]\nwindow_seconds = 0\n', encoding="utf-8")
+        self.history = [reading("one", 30, 10),
+                        dict(reading("two", 0, 10), when="yesterday")]
+        self.save_history()
+        self.publish()
+        path = self.root / "ledger.json"
+        before = path.read_bytes()
+        status, out, err = self.cli(self.argv("later", extra=(
+            "--join-set", "--now", NOW.isoformat(),
+            "--running-from-proc", str(self.proc))))
+        self.assertEqual((status, out), (admission.NOT_CAPACITY, ""))
+        self.assertIn("no fresh quota meter for one", err)
+        self.assertIn("unreadable reading of two", err)
+        self.assertEqual(path.read_bytes(), before)
 
     def test_join_set_admits_on_a_zero_length_window_of_any_kind(self):
         """A zero-length window has no ceiling and no pace line.
