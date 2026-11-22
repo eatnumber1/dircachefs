@@ -1,0 +1,50 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //formal:admission_holder_release_test --test_output=all --ui_event_filters=+info --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: dacd4220d, tree 4cc91db0bb9f (formal/ clean: yes)
+exit: 0
+date: 2026-11-22T22:08:39Z
+---
+INFO: Invocation ID: eaf9b1a5-ed47-4798-8492-c04196fbea37
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //formal:admission_holder_release_test (1 packages loaded, 0 targets configured)
+Analyzing: target //formal:admission_holder_release_test (1 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //formal:admission_holder_release_test (1 packages loaded, 3 targets configured).
+[6 / 7] Testing //formal:admission_holder_release_test; 1s linux-sandbox
+INFO: From Testing //formal:admission_holder_release_test:
+==================== Test output for //formal:admission_holder_release_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 35 and seed 5943317979384321232 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/3/execroot/_main/_tmp/1761d6c2b23c2fb82010f894c569f7e5/tlc/admission_holder_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/3/execroot/_main/_tmp/1761d6c2b23c2fb82010f894c569f7e5/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_holder_release
+Starting... (2026-11-22 22:08:38)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-22 22:08:39.
+Progress(9) at 2026-11-22 22:08:39: 86 states generated, 48 distinct states found, 0 states left on queue.
+Checking temporal properties for the complete state space with 48 total distinct states at (2026-11-22 22:08:39)
+Finished checking temporal properties in 00s at 2026-11-22 22:08:39
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 9.9E-17
+86 states generated, 48 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 9.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 3 and the 95th percentile is 2).
+Finished in 01s at (2026-11-22 22:08:39)
+tlc_test: TLC exited with status 0
+tlc_test: PASS: no error found
+================================================================================
+INFO: Found 1 test target...
+Target //formal:admission_holder_release_test up-to-date:
+  bazel-bin/formal/admission_holder_release_test.sh
+INFO: Elapsed time: 4.110s, Critical Path: 2.19s
+INFO: 3 processes: 4 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 3 total actions
+//formal:admission_holder_release_test                                   PASSED in 2.0s
+
+Executed 1 out of 1 test: 1 test passes.

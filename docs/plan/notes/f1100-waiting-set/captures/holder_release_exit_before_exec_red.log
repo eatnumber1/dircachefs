@@ -1,0 +1,59 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //formal:known_bug_admission_holder_release_exit_before_exec_test --test_output=all --ui_event_filters=+info --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: b5e517c7a, tree 786cf0a8e85d (formal/ clean: yes)
+exit: 3
+date: 2026-11-22T22:06:48Z
+---
+Starting local Bazel server (9.2.0) and connecting to it...
+INFO: Invocation ID: 84f64351-a311-41cd-8648-b0b6d55baa9b
+Computing main repo mapping: 
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+Loading: 
+Loading: 0 packages loaded
+Loading: 0 packages loaded
+    currently loading: formal
+Analyzing: target //formal:known_bug_admission_holder_release_exit_before_exec_test (1 packages loaded)
+Analyzing: target //formal:known_bug_admission_holder_release_exit_before_exec_test (5 packages loaded)
+Analyzing: target //formal:known_bug_admission_holder_release_exit_before_exec_test (5 packages loaded, 6 targets configured)
+Analyzing: target //formal:known_bug_admission_holder_release_exit_before_exec_test (5 packages loaded, 6 targets configured)
+
+Analyzing: target //formal:known_bug_admission_holder_release_exit_before_exec_test (6 packages loaded, 9 targets configured)
+
+Analyzing: target //formal:known_bug_admission_holder_release_exit_before_exec_test (58 packages loaded, 10 targets configured)
+
+Analyzing: target //formal:known_bug_admission_holder_release_exit_before_exec_test (104 packages loaded, 256 targets configured)
+
+Analyzing: target //formal:known_bug_admission_holder_release_exit_before_exec_test (112 packages loaded, 1560 targets configured)
+
+Analyzing: target //formal:known_bug_admission_holder_release_exit_before_exec_test (116 packages loaded, 3187 targets configured)
+
+INFO: Analyzed target //formal:known_bug_admission_holder_release_exit_before_exec_test (117 packages loaded, 3194 targets configured).
+[5 / 6] checking cached actions
+[6 / 7] Testing //formal:known_bug_admission_holder_release_exit_before_exec_test; 0s linux-sandbox
+[6 / 7] Testing //formal:known_bug_admission_holder_release_exit_before_exec_test; 1s linux-sandbox, disk-cache
+FAIL: //formal:known_bug_admission_holder_release_exit_before_exec_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/known_bug_admission_holder_release_exit_before_exec_test/test.log)
+INFO: From Testing //formal:known_bug_admission_holder_release_exit_before_exec_test:
+==================== Test output for //formal:known_bug_admission_holder_release_exit_before_exec_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 36 and seed 5727626634933178657 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/1/execroot/_main/_tmp/8fd0c7c425cbf5f2a414df50795002ff/tlc/admission_holder_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/1/execroot/_main/_tmp/8fd0c7c425cbf5f2a414df50795002ff/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_holder_release
+Starting... (2026-11-22 22:06:46)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Error: Assumption line 22, col 8 to line 22, col 48 of module admission_holder_release is false.
+Finished in 01s at (2026-11-22 22:06:47)
+tlc_test: TLC exited with status 10
+tlc_test: FAIL: expected TLC to report a violation (exit status 12 or 13), got 10
+================================================================================
+INFO: Found 1 test target...
+Target //formal:known_bug_admission_holder_release_exit_before_exec_test up-to-date:
+  bazel-bin/formal/known_bug_admission_holder_release_exit_before_exec_test.sh
+INFO: Elapsed time: 20.984s, Critical Path: 2.35s
+INFO: 7 processes: 6 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 7 total actions
+//formal:known_bug_admission_holder_release_exit_before_exec_test        FAILED in 1.8s
+  /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/known_bug_admission_holder_release_exit_before_exec_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

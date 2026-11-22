@@ -898,24 +898,49 @@ key runs. The code reads two things outside the ledger's lock, the holder's
 `/proc` stat and the running foremen's command lines, and the starter may
 launch its job and exit between the two reads. The waiting-set model has no
 processes, so `formal/admission_holder_release.tla` models one reservation,
-its starter, its job and one releaser, with the two reads as separate steps.
-Variant `holdersFirst` reads the holders, then the running jobs: a holder
-seen dead launches nothing after, so a job it launched is running at the
-scan or has ended. It keeps a running job's reservation (`RunningKept`) and
-still releases one whose starter died with no job launched
-(`DeadReleased`):
+its starter, its job and one releaser, with the two reads as separate steps
+and the launch as two, a fork and the child's exec: the scan sees the job
+only after its exec of `foreman.py --reservation-id K`.
 
-```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_model.log
-80 states generated, 45 distinct states found, 0 states left on queue.
+Variant `holdersFirst`, the design, reads the holders, then the running
+jobs, and relies on one obligation of the starter: it does not exit between
+its job's fork and exec. `subprocess.Popen` meets it, since it returns only
+once the child has exec'd or failed to (CPython 3.12's
+`Lib/subprocess.py:_execute_child`, "Wait for exec to fail or succeed"), and
+`foreman.py --detach` hands its argv, `--reservation-id` included, to its
+child through `Popen` (`tools/agents/foreman.py:launch_detached`) before it
+exits. With it, a holder seen dead launches nothing after, so a job it
+launched is running at the scan or has ended. The design keeps a running
+job's reservation (`RunningKept`) and still releases one whose starter
+died with no job launched (`DeadReleased`):
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_fork_exec_model.log
+86 states generated, 48 distinct states found, 0 states left on queue.
 ```
 
-The known bug `scanFirst`
+Two known bugs each break one half of that. `scanFirst`
 (`formal/known_bugs/admission_holder_release_scan_first.cfg`) reads the
-running jobs first, as `Ledger.release_dead` did when it was given the scan's
-keys: a launch and the starter's exit between the reads fail the reservation
-of a running job, whose charge is then lost.
+running jobs first, then the holders: a launch and the starter's exit
+between the reads fail the reservation of a running job, whose charge is
+then lost.
 
-```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_scan_first_known_bug.log
+```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_fork_exec_scan_first_known_bug.log
+Error: Invariant RunningKept is violated.
+```
+
+`exitBeforeExec`
+(`formal/known_bugs/admission_holder_release_exit_before_exec.cfg`) reads
+the holders first but lets the starter exit between fork and exec, as a
+shell's `&` followed by the shell's exit would: the holder is read dead,
+the scan misses the job that has not exec'd yet, and the job then runs
+with its reservation failed. Before the model had the fork, the cell could
+not be stated:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_exit_before_exec_red.log
+tlc_test: FAIL: expected TLC to report a violation (exit status 12 or 13), got 10
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_exit_before_exec_known_bug.log
 Error: Invariant RunningKept is violated.
 ```
 

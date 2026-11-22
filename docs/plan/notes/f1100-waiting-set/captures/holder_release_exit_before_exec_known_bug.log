@@ -1,0 +1,101 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //formal:known_bug_admission_holder_release_exit_before_exec_test --test_output=all --ui_event_filters=+info --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: dacd4220d, tree 4cc91db0bb9f (formal/ clean: yes)
+exit: 0
+date: 2026-11-22T22:08:58Z
+---
+INFO: Invocation ID: 2ebe7e3b-f250-43d9-acd9-4ef41f7306c3
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //formal:known_bug_admission_holder_release_exit_before_exec_test (0 packages loaded, 0 targets configured)
+Analyzing: target //formal:known_bug_admission_holder_release_exit_before_exec_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //formal:known_bug_admission_holder_release_exit_before_exec_test (0 packages loaded, 2 targets configured).
+[6 / 7] Testing //formal:known_bug_admission_holder_release_exit_before_exec_test; 1s linux-sandbox
+INFO: From Testing //formal:known_bug_admission_holder_release_exit_before_exec_test:
+==================== Test output for //formal:known_bug_admission_holder_release_exit_before_exec_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 19 and seed -9022477440718742629 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/7/execroot/_main/_tmp/8fd0c7c425cbf5f2a414df50795002ff/tlc/admission_holder_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/7/execroot/_main/_tmp/8fd0c7c425cbf5f2a414df50795002ff/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_holder_release
+Starting... (2026-11-22 22:08:57)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-22 22:08:57.
+Error: Invariant RunningKept is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ seenStarted = FALSE
+/\ alive = TRUE
+/\ res = "held"
+/\ pc = "idle"
+/\ job = "none"
+/\ seenDead = FALSE
+
+State 2: <Fork line 47, col 9 to line 48, col 62 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ alive = TRUE
+/\ res = "held"
+/\ pc = "idle"
+/\ job = "forked"
+/\ seenDead = FALSE
+
+State 3: <Exit line 53, col 9 to line 55, col 60 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ alive = FALSE
+/\ res = "held"
+/\ pc = "idle"
+/\ job = "forked"
+/\ seenDead = FALSE
+
+State 4: <First line 64, col 10 to line 68, col 41 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ alive = FALSE
+/\ res = "held"
+/\ pc = "read"
+/\ job = "forked"
+/\ seenDead = TRUE
+
+State 5: <Second line 69, col 11 to line 73, col 42 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ alive = FALSE
+/\ res = "held"
+/\ pc = "decide"
+/\ job = "forked"
+/\ seenDead = TRUE
+
+State 6: <Exec line 49, col 9 to line 50, col 62 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ alive = FALSE
+/\ res = "held"
+/\ pc = "decide"
+/\ job = "running"
+/\ seenDead = TRUE
+
+State 7: <Release line 74, col 12 to line 77, col 61 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ alive = FALSE
+/\ res = "failed"
+/\ pc = "idle"
+/\ job = "running"
+/\ seenDead = TRUE
+
+85 states generated, 47 distinct states found, 11 states left on queue.
+The depth of the complete state graph search is 7.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 3 and the 95th percentile is 3).
+Finished in 01s at (2026-11-22 22:08:58)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant RunningKept is violated
+================================================================================
+INFO: Found 1 test target...
+Target //formal:known_bug_admission_holder_release_exit_before_exec_test up-to-date:
+  bazel-bin/formal/known_bug_admission_holder_release_exit_before_exec_test.sh
+INFO: Elapsed time: 2.752s, Critical Path: 2.13s
+INFO: 3 processes: 4 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 3 total actions
+//formal:known_bug_admission_holder_release_exit_before_exec_test        PASSED in 2.0s
+
+Executed 1 out of 1 test: 1 test passes.
