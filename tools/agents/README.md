@@ -1266,8 +1266,8 @@ range (land applies `Reject`), 3 when it could not answer (a main checkout
 that is dirty or off `main`, a gate source that is not main's, unreadable
 pinned guides or records, a git error, a red main that the branch can
 change, untracked files of the main checkout in the branch's way: land
-fails the step and blames nobody), and 4 when a queued member's checkout moved (land applies
-`Invalidate`).
+fails the step and blames nobody), and 4 when a queued member's checkout
+moved (land applies `Invalidate`).
 
 Each step prints its name when it starts and its duration when it ends
 (`time.monotonic`, for the human; no timeout anywhere). A failure prints
