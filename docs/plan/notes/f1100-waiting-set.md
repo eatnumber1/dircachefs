@@ -602,15 +602,101 @@ is taken. Ends, and the start of the order's own job, are strongly fair.
 and repeats, which have no fairness, start walks without end in a run
 that is not otherwise stuck; under weak fairness a start or an end that
 such walks keep disabling never comes. That is a gap of the model, not a
-mistake of the design, and it made `queuedReRank` fail for the wrong
-reason twice: once with rr running, the change of the order applied and
-y waiting only because rr never ended (Hamming's review of 4fde231fa,
-relayed in Main 973), and then, with ends alone strongly fair, with rr
-reserved and never started while x was cancelled and asked again without
-end. Under strong fairness an action that is enabled again and again is
-taken, so `queuedReRank` fails as it names, the change waiting behind
-the work it would re-rank (below). Strong fairness goes no further: no
-trace has shown another start starve, and with every start strongly fair
+mistake of the design. With every start and end weakly fair (5f9728401,
+kept as `keep/f948-971-known-bugs-run`), `queuedReRank` failed with rr
+running, the change of the order applied, and y waiting only because rr
+never ended. Main's ruling (Main 973): that is not the bug
+`queuedReRank` names; close the gap with the minimum, strong fairness on
+`End`, and widen it only on a trace that shows starvation. With ends
+alone strongly fair (c1f7e442a, kept as `keep/f948-973-sf-end-run`), the
+run showed one: rr is reserved and never starts (State 5), while x asks
+(State 8), goes from waiting to done (State 11) and to absent (State
+12), and asks again (back to State 8):
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/sf_end_only_known_bug_admission_waiting_set_queued_re_rank_test.log
+State 5: <Next line 572, col 12 to line 572, col 43 of module admission_waiting_set>
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [x |-> 0, y |-> 0, rr |-> 1]
+/\ blk = {}
+/\ window = 1
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [x |-> "absent", y |-> "absent", rr |-> "reserved"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {}
+/\ top = {"iB"}
+/\ tokens = 0
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/sf_end_only_known_bug_admission_waiting_set_queued_re_rank_test.log
+State 8: <Next line 572, col 12 to line 572, col 43 of module admission_waiting_set>
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [x |-> 2, y |-> 1, rr |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<"x", "y">>
+/\ status = [x |-> "waiting", y |-> "waiting", rr |-> "reserved"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {"x", "y"}
+/\ top = {"iB"}
+/\ tokens = 0
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/sf_end_only_known_bug_admission_waiting_set_queued_re_rank_test.log
+State 11: <Next line 572, col 12 to line 572, col 43 of module admission_waiting_set>
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [x |-> 2, y |-> 1, rr |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [x |-> "done", y |-> "waiting", rr |-> "reserved"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {}
+/\ top = {"iB"}
+/\ tokens = 0
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/sf_end_only_known_bug_admission_waiting_set_queued_re_rank_test.log
+State 12: <Next line 572, col 12 to line 572, col 43 of module admission_waiting_set>
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [x |-> 2, y |-> 1, rr |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [x |-> "absent", y |-> "waiting", rr |-> "reserved"]
+/\ sent = [x |-> {}, y |-> {}, rr |-> {}]
+/\ ws = {}
+/\ top = {"iB"}
+/\ tokens = 0
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/sf_end_only_known_bug_admission_waiting_set_queued_re_rank_test.log
+Back to state 8: <Next line 572, col 12 to line 572, col 43 of module admission_waiting_set>
+```
+
+So the start of the order's own job is strongly fair too, and
+`queuedReRank` fails as it names, the change waiting behind the work it
+would re-rank (below). Strong fairness goes no further: no trace has
+shown another start starve, and with every start strongly fair
 (564d6c85e, kept as `keep/f948-974-sf-all-starts`) `hopelessBlocks` and
 `dropHopeless` ran past their timeouts, 900 and 300 seconds
 (`captures/sf_all_starts_known_bug_*.log`). Time stalls during endless
