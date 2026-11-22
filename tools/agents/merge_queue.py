@@ -73,7 +73,13 @@ class QueueState:
         return True
 
     def shrink(self, size):
-        """Split: the next test is at most the first `size` members."""
+        """Split: the next test is at most the first `size` members.
+
+        Only between tests: a test in flight keeps its members, and a limit
+        below their count is a record from_record rejects as corrupt.
+        """
+        if self.current is not None:
+            raise ValueError("test already in flight")
         if type(size) is not int or size < 1:
             raise ValueError("size must be a positive integer")
         self.limit = min(self.limit, size)

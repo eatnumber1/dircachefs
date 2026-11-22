@@ -135,9 +135,10 @@ argv = sys.argv[1:]
 record("merge_lane", argv)
 step = "check" if "--check" in argv else "merge"
 if os.environ.get("LAND_FAKE_GATE") and step == "check":
+    # merge_lane.check_gate_source: NoAnswer, exit NO_ANSWER_STATUS (3).
     print("merge_lane.py is not main's: a gating check runs from main's "
-          "code, never from the branch's (F218)")
-    sys.exit(1)
+          "code, never from the branch's (F218)", file=sys.stderr)
+    sys.exit(3)
 refused = os.environ.get("LAND_FAKE_CHECK_REFUSE_LANE")
 if refused and step == "check" and "--batch-record" in argv:
     with open(argv[argv.index("--batch-record") + 1], encoding="utf-8") as f:
@@ -207,6 +208,31 @@ class QueueStateTest(unittest.TestCase):
         self.assertEqual([entry["lane"] for entry in state.waiting],
                          ["0", "1", "2", "3"])
         self.assertEqual(state.start_test("main")["members"], state.waiting)
+
+    def test_shrink_limits_the_next_test_between_tests(self):
+        state = self.queue()
+        state.shrink(2)
+        self.assertEqual(len(state.start_test("main")["members"]), 2)
+        state = self.queue()
+        state.shrink(3)
+        state.shrink(9)
+        self.assertEqual(state.limit, 3)
+
+    def test_shrink_refuses_a_test_in_flight(self):
+        state = self.queue()
+        state.start_test("main")
+        with self.assertRaisesRegex(ValueError, "test already in flight"):
+            state.shrink(1)
+        self.assertEqual(state.limit, 4)
+        merge_queue.QueueState.from_record(state.record())
+
+    def test_shrink_refuses_a_size_that_is_no_positive_integer(self):
+        for size in (0, -1, 1.5, "2", None, True):
+            with self.subTest(size=size):
+                state = self.queue()
+                with self.assertRaisesRegex(ValueError, "positive integer"):
+                    state.shrink(size)
+                self.assertEqual(state.limit, 4)
 
     def test_ejection_history_is_bounded(self):
         state = merge_queue.QueueState(1)
@@ -1425,6 +1451,20 @@ class LandTest(LandFixture):
             self.assertTrue(land.queue_outcome(self.env, member)["ok"],
                             land.queue_outcome(self.env, member))
 
+    def test_an_ejected_commit_with_an_expired_receipt_is_not_reported_queued(
+            self):
+        self.enqueue_other()
+        self.enqueue_other("5", "step-3", "bad-member")
+        self.assertEqual(
+            self.land(real_merge=True, bad_path="bad-member")[0], 0)
+        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as src:
+            bad = json.load(src)["ejected"][0]
+        os.unlink(land.queue_outcome_path(self.env, bad))
+        code, out, err = self.land(lane="5", branch="step-3")
+        self.assertEqual(code, 1, out)
+        self.assertIn("step-3 was already ejected by //pkg:broken", err)
+        self.assertNotIn("queued; not landed", err)
+
     def test_a_stale_failure_receipt_of_a_commit_not_ejected_does_not_block_it(
             self):
         self.assertEqual(self.land(fail="presubmit")[0], 1)
@@ -2418,9 +2458,11 @@ class LandTest(LandFixture):
         code, out, err = self.land(fail="check", gate=True)
 
         self.assertEqual(code, 1)
-        self.assertIn("land: step 4 (check) failed: step-1 refused by "
-                      "//tools/agents:merge_lane (exited with status 1)", err)
+        # No answer (status 3), not a refusal of the tree: nobody is ejected.
+        self.assertIn("land: step 4 (check) failed: exited with status 3", err)
         self.assertIn("is not main's", err)
+        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as src:
+            self.assertEqual(json.load(src)["ejected"], [])
         for past in ("presubmit already passed through land",
                      "a spare lane", "git switch --detach origin/main",
                      "then the same without --check for the merge",

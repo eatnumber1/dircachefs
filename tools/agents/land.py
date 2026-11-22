@@ -340,9 +340,6 @@ def prepare_queue_tree(owner, workspace, base, log):
     git_out(3, PRESUBMIT, workspace, log, "checkout", "--quiet", "--force",
             "--detach", base)
     git_out(3, PRESUBMIT, workspace, log, "clean", "-fdq")
-    link = gate_dir(workspace)
-    if os.path.islink(link):  # an older land linked the owner's gate
-        os.unlink(link)
 
 
 @contextlib.contextmanager
@@ -459,7 +456,7 @@ def return_failed_member(env, member, target, log, stdout, refusal=None):
         said = " ".join(line for line in log_tail(refusal.log).splitlines()
                         if not line.startswith("$ "))
         why = "%s refused by %s (%s): %s; log %s" % (
-            member["branch"], MERGE_LANE_TARGET, refusal.why, said[-300:],
+            member["branch"], MERGE_LANE_TARGET, refusal.why, said,
             author_log)
     else:
         why = refusal.why
@@ -1472,9 +1469,17 @@ def drain_for(env, member, owner, stdout, flock):
             raise
 
 
-def queue_result(env, member):
-    """The member's receipt as a landed summary, or the refusal it holds."""
+def queue_result(env, member, ejected=None):
+    """The member's receipt as a landed summary, or the refusal it holds.
+
+    `ejected` is the member's entry of the queue's ejected history: receipts
+    are pruned by every outcome, the history only by ejections, so an
+    ejected commit whose receipt expired is still reported as ejected.
+    """
     result = queue_outcome(env, member)
+    if result is None and ejected is not None:
+        raise StepFailed(3, PRESUBMIT, "%s was already ejected by %s"
+                         % (ejected["branch"], ejected["target"]))
     if result is None or not result.get("ok"):
         result = result or {}
         raise StepFailed(result.get("number", 3), result.get("name", PRESUBMIT),
@@ -1548,19 +1553,20 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
                 hand_over(lane_dir, ancestor_log, argv, stdout, reexec)
                 with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
                     admitted = member in state.waiting
-                    ejected = any(old["tip"] == tip for old in state.ejected)
+                    ejected = next((old for old in state.ejected
+                                    if old["tip"] == tip), None)
                 receipt = queue_outcome(env, member)
                 # Only these answer for the commit. Any other failure
                 # receipt (an invalidation, a construction refusal, an
                 # ejection since pruned) is the past: admit it again.
-                if admitted or ejected or (
+                if admitted or ejected is not None or (
                         receipt is not None and receipt.get("ok")):
                     # Restart must not rebase a frozen admitted tip before
                     # reconciling an ff that may already have happened.
                     queued_tips(env, [member], ancestor_log)
                     if admitted:
                         drain_for(env, member, lane_dir, stdout, flock)
-                    merged = queue_result(env, member)
+                    merged = queue_result(env, member, ejected)
                     if merged:
                         stdout.write(merged + "\n")
                     return 0
