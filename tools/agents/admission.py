@@ -1710,7 +1710,8 @@ def _passes_pace_hold(pool, job):
     picks the gate: pace_exempt on the API credit, as
     credit_pace_refusal asks, and week_pace_exempt elsewhere, as
     pace_refusal asks. Neither is asked about the pool itself, so a pool
-    no chain draws lets no job pass the hold of an entry that draws it.
+    no chain draws exempts no job by itself; only the job's claim lets it
+    pass the hold of an entry that draws it.
     """
     if job.get("outage"):
         return True
@@ -2014,7 +2015,7 @@ def _list_waiting(path, judge, now, proc_root, stdout):
     for key in walked:
         print("waiting: %s (%s): %s" % (
             key, entries[key]["kind"], reasons.get(key, "fits now")),
-              file=stdout)
+            file=stdout)
 
 
 def _waiting_argv(argv, key):

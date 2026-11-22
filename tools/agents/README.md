@@ -1491,10 +1491,11 @@ waits, holding its pools (the model's `Blocks`, `PoolsOf[e]`) or none
 Whether an entry has an answer is judged once, before the walk, and an
 entry without one walks after every entry with one, whatever its rank. Each
 reservation counts against later work. A hard hold blocks its pools; a
-pace-only hold blocks ordinary work but not the pool's own pace exemption
-(`week_pace_exempt` on a week pool, `pace_exempt` on the API credit) or
-an outage; the exemption is the job's claim, so a pool no chain draws
-lets no job pass. Hopeless work (this window's reading plus bound
+pace-only hold blocks ordinary work but not a job the pool's pace gate
+exempts (`week_pace_exempt` on a week pool, `pace_exempt` on the API
+credit), asked of the job's claim alone, nor an outage; a pool no chain
+draws exempts no job of its own: only an outage or an exempt claim
+passes. Hopeless work (this window's reading plus bound
 above the reset ceiling, with no other holds) blocks nothing and keeps
 its place for the next window
 (`formal/admission_waiting_set.tla:PassedServedAtReset`). The current pace

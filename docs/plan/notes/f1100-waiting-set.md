@@ -233,13 +233,15 @@ is the walk without it, and breaks `DutyAdmitted`.
 class from pacing. The code has the same rule except for turns,
 whose deciding claim keeps the class gate (see
 `tools/agents/admission.py:week_pace_exempt`), and on the API credit,
-whose pace line keeps it for every job (`pace_exempt`). The walk asks
-each pool's own rule (`tools/agents/admission.py:_passes_pace_hold`)
-of the job's claim alone, as `Exempt` is the entry's: the pool picks
-the class gate, and a pool no chain draws, which neither pace line
-paces, lets no job pass the hold of a paced entry that draws it
-(in `tools/agents/admission_test.py`,
-`test_ordinary_work_waits_behind_a_paced_hold_on_an_unchained_pool`).
+whose pace line keeps the class gate for every job (`pace_exempt`).
+The walk asks each pool's own rule
+(`tools/agents/admission.py:_passes_pace_hold`) of the job's claim
+alone, as `Exempt` is the entry's: the pool picks the class gate, and
+a pool no chain draws, which neither pace line paces, lets no job pass
+by itself: only an exempt claim passes the hold of a paced entry that
+draws it (in `tools/agents/admission_test.py`,
+`test_ordinary_work_waits_behind_a_paced_hold_on_an_unchained_pool`
+and `test_ordinary_work_waits_behind_a_paced_hold_on_unchained_credit`).
 No entry in these cells has a deciding claim.
 
 The reservation is made before the start. An admitted job that has not
