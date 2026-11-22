@@ -271,12 +271,23 @@ class JudgementTest(AuditCase):
         for _ in range(api_audit.MAX_UNAUDITED):
             api_audit.note_unaudited(self.ledger)
 
-        self.assertIn("console_balance.py audit",
-                      api_audit.refusal(self.ledger))
+        self.assertIn("bazel run //tools/agents:dashboard_lanes -- "
+                      "console-balance audit", api_audit.refusal(self.ledger))
         self.assertIn("ok", api_audit.refusal(self.ledger))
         self.assertIn("baseline", api_audit.refusal(self.ledger))
         # The usual cause is no pause since the last run, not an orphan.
         self.assertIn("pause", api_audit.refusal(self.ledger))
+
+    def test_the_docs_and_the_readme_name_the_same_hand_audit(self):
+        command = api_audit.HAND_AUDIT
+        with open(os.environ["README"], encoding="utf-8") as f:
+            paragraphs = [" ".join(p.split()) for p in f.read().split("\n\n")]
+        refusing = [p for p in paragraphs if "ApiRoute.refusal()" in p]
+
+        self.assertEqual(len(refusing), 1)
+        self.assertIn(command, refusing[0])
+        for doc in (api_audit.__doc__, api_credit.__doc__):
+            self.assertIn(command, " ".join(doc.split()))
 
     def test_a_bound_total_that_is_not_a_number_is_an_error(self):
         with open(self.ledger + api_audit.AUDIT_SUFFIX, "w",

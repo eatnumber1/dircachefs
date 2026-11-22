@@ -17,6 +17,7 @@ import tempfile
 import types
 import unittest
 from unittest import mock
+import urllib.error
 
 import console_balance
 import dashboard_lanes
@@ -4535,32 +4536,98 @@ class FNumberTest(Fixture):
 
 
 class ConsoleBalanceCommandTest(unittest.TestCase):
-    """The hand audit the API credit's refusal asks for runs through Bazel
-    (`bazel run //tools/agents:dashboard_lanes -- console-balance audit`),
-    since the freeze lets no new tool in (F1218)."""
+    """`console-balance` hands its arguments to console_balance.main and
+    returns its code, so the hand audit the API credit's refusal asks for
+    runs through Bazel; the Python freeze lets no new tool in (F1218)."""
 
-    COMMAND = ("bazel run //tools/agents:dashboard_lanes -- "
-               "console-balance audit")
+    COOKIES = ("sessionKey=SECRETVALUE123; lastActiveOrg="
+               "00000000-0000-4000-8000-0000000000aa")
+    REPLY = {
+        "amount": 17500, "amount_without_scoped_credits": 0, "tranches": [],
+        "promo_tranches": [{
+            "id": "00000000-0000-4000-8000-000000000001",
+            "remaining_amount_minor_units": 17500,
+            "granted_amount_minor_units": 20000,
+            "granted_at": "2026-11-07T01:00:00Z",
+            "expires_at": "2026-12-10T00:00:00Z",
+            "scope": "api", "name": "API credit"}],
+    }
 
-    def test_console_balance_audit_reports_the_failed_read_and_its_code(self):
-        # No cookie file: the read fails before any request, so nothing
-        # reaches the network; the code is console_balance's own, not the
-        # always-zero of a hook.
-        with tempfile.TemporaryDirectory() as directory:
-            out, err = io.StringIO(), io.StringIO()
-            code = dashboard_lanes.main(
-                ["console-balance", "audit", "--cookies",
-                 os.path.join(directory, "no-cookies"), "--ledger",
-                 os.path.join(directory, "ledger.jsonl")],
-                stdin=io.StringIO(""), stdout=out, stderr=err)
-        self.assertEqual(code, 1, err.getvalue())
-        self.assertIn("the run is unaudited", err.getvalue())
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.dir = directory.name
+        self.cookies = os.path.join(self.dir, "cookies")
+        with open(self.cookies, "w", encoding="utf-8") as f:
+            f.write(self.COOKIES)
+        os.chmod(self.cookies, 0o600)
+        self.ledger = os.path.join(self.dir, "ledger.jsonl")
 
-    def test_the_readme_names_the_bazel_command_for_the_hand_audit(self):
-        with open(os.environ["README"], encoding="utf-8") as f:
-            text = " ".join(f.read().split())
-        self.assertIn(self.COMMAND, text)
-        self.assertNotIn("`console_balance.py audit` by hand", text)
+    def audit(self, opener, cookies=None):
+        out, err = io.StringIO(), io.StringIO()
+        code = dashboard_lanes.main(
+            ["console-balance", "audit", "--cookies", cookies or self.cookies,
+             "--ledger", self.ledger],
+            stdin=io.StringIO(""), stdout=out, stderr=err,
+            console_opener=opener)
+        return code, out.getvalue(), err.getvalue()
+
+    def replying(self, body=None):
+        class Response(io.BytesIO):
+            url = "https://platform.claude.com/api/x"
+            headers = {"Content-Type": "application/json"}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        return lambda request, timeout: Response(
+            json.dumps(body or self.REPLY).encode())
+
+    def test_a_clean_read_exits_zero(self):
+        code, out, err = self.audit(self.replying())
+
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertIn("baseline", out)
+
+    def test_an_expired_session_exits_two(self):
+        def opener(request, timeout):
+            raise urllib.error.HTTPError(request.full_url, 401, "no", {}, None)
+
+        code, _, err = self.audit(opener)
+
+        self.assertEqual(code, 2, err)
+        self.assertIn("SESSION EXPIRED", err)
+
+    def test_a_missing_cookie_file_exits_one(self):
+        code, _, err = self.audit(
+            self.replying(), os.path.join(self.dir, "no-cookies"))
+
+        self.assertEqual(code, 1, err)
+        self.assertIn("the run is unaudited", err)
+
+    def test_a_poisoned_ledger_exits_three(self):
+        # A baseline of $200 left with nothing spent, then $175 left: the
+        # Console shows $25 gone that the ledger never saw.
+        with open(self.ledger + ".audit", "w", encoding="utf-8") as f:
+            json.dump({"baseline": {
+                "left_micro": 200000000, "settled_micro": 0,
+                "bound_micro": 0, "read_at": "2026-11-08T00:00:00Z",
+                "start": "2026-11-07T01:00:00Z"},
+                "short": False, "unaudited": 1}, f)
+
+        code, _, err = self.audit(self.replying())
+
+        self.assertEqual(code, 3, err)
+
+    def test_a_crashed_audit_does_not_read_as_clean(self):
+        def opener(request, timeout):
+            raise RuntimeError("boom")
+
+        with self.assertRaises(RuntimeError):
+            self.audit(opener)
 
 
 if __name__ == "__main__":
