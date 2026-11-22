@@ -509,6 +509,42 @@ tlc_test(
     ],
 )
 
+# The token cell with a cost per entry and pool: a job of two models is
+# one entry drawing both models' pools, each charged its own bound.
+tlc_test(
+    name = "admission_waiting_set_tokens_cost_by_pool_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "MC_admission_waiting_set_tokens_cost_by_pool.cfg",
+    spec = "MC_admission_waiting_set_tokens.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+)
+
+# onePrice: admission charges every pool an entry's cheapest pool cost,
+# as one cost per entry would; NoOverAdmission catches the large launch
+# let in on pA past its cap.
+tlc_test(
+    name = "known_bug_admission_waiting_set_one_price_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_waiting_set_one_price.cfg",
+    spec = "MC_admission_waiting_set_tokens.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+    expect_violation = "Invariant NoOverAdmission is violated",
+)
+
 tlc_test(
     name = "known_bug_admission_waiting_set_token_no_rejudge_test",
     resources = "small",
