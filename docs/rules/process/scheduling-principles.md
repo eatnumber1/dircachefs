@@ -46,7 +46,8 @@ message number reached Church by a message that carries no number.
    quota, and russ's request names "quota and Bazel time"; that the one
    order also gives out lanes and review seats is Main's reading (Main
    826). There are to be no priority classes: rows F948 and F1100 replace
-   F941's lists and classes with the one order, decided and not built yet
+   F941's lists and classes with the one order, decided, modelled in
+   `formal/admission_waiting_set.tla`, and not built in the code yet
    (the ranking file of 10 is not on main), and until they land the lists
    and classes in admission's code are the order. An outage is russ or Main
    putting an item at the top of the order, and F998's standing exemption
@@ -106,14 +107,17 @@ message number reached Church by a message that carries no number.
    2026-11-16: "Main (and Main alone) may land a rows-only change directly
    when it opens an outage."; rows F1000 and F1025;
    `admission.row_is_open_outage` reads it), and
-   `deferred_launch.py cancel` cancels a deferred launch. The rest is
+   `deferred_launch.py cancel` cancels a deferred launch. Admission's
+   decide step is built (`admission.decide`, the model's `WalkStep`).
+   The model already checks the liveness the order needs: an item ranked
+   first is eventually admitted unless a physical limit or money gate
+   holds it (`formal/admission_waiting_set.tla:TopServed`). The rest is
    decided but not built: the order as a file Main or russ edit directly,
    a direct re-rank needing no review once the checks of 10 are on main
-   (row F1197), admission's decide step and its reading of the order on
-   its next event (rows F948 and F1100), and the check, row F1100's
-   liveness property: an item ranked first is eventually admitted unless a
-   physical limit or money gate holds it (Main 830). Until then the order
-   is F941's lists in `tools/agents/config/priority_classes.toml`, and a
+   (row F1197), admission's reading of the order on its next event (rows
+   F948 and F1100), and that liveness checked against the code. Until
+   then the order is F941's lists in
+   `tools/agents/config/priority_classes.toml`, and a
    re-rank is an edit of that file landed through `tools/agents:land`; 10
    says how Main raises work the order itself holds back meanwhile.
 10. **A direct re-rank changes only the ranking**, mechanically enforced
@@ -283,9 +287,10 @@ message number reached Church by a message that carries no number.
       that the escape is most useful before risky work lands is Main's
       reason in Main 842, after russ's earlier one, 2026-11-20, relayed
       by Main in a message with no number: "as that lets us escape if
-      any of the rest of the work goes awry"). Row F1100's model checks
-      that an emergency item stays live with admission's decide step
-      disabled.
+      any of the rest of the work goes awry").
+    - The model already checks that an emergency item stays live with
+      admission's decide step disabled
+      (`formal/admission_waiting_set.tla:EmergencyServed`, on main).
 
 **Pacing gets no new knob beyond `pace_week_pools`** (russ, 2026-11-20,
 relayed in Main 826: "I don't need a knob like this"). [Pace week
@@ -316,10 +321,15 @@ exemption, outages opened only to escape pacing waste, a hand-ordered
 
 `mechanized:` is for the whole rule, so it stays `none` until each of
 principles 1 to 11 has a check; each row that adds a check names it in a
-sentence here when it lands. Row F1100 (Erlang) puts the one order and its
-inheritance, 1 to 3, into admission's model and then its code; row F948
-makes the priority follow the work item, as 2 asks; row F1197 (Hopper)
-builds 10, and rows F1198 (Fagan) and F1199 (Hopper) build 11.
+sentence here when it lands. Admission's model,
+`formal/admission_waiting_set.tla`, already states the one order and its
+inheritance, 1 to 3 (`PriorityOrder`, `RankFromWork`,
+`InheritsBetterClass`, `TopServed`), and 11's `EmergencyServed`. Row
+F1100 (Erlang) puts them into admission's code, and row F948 makes the
+priority follow the work item there, as 2 asks; row F1197 (Hopper)
+builds 10, and rows F1198 (Fagan) and F1199 (Hopper) build 11. The
+model's TLC tests check 1 to 3 and the liveness of 9 against the model,
+not the code, so `mechanized:` stays `none`.
 
 When one of those rows, or row F985 (the pace line's deletion), lands,
 the same change makes this rule (its `index_text` included), and the
