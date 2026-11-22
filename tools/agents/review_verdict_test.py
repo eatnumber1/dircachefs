@@ -819,9 +819,9 @@ class OneBarTest(Repo):
         self.assertIn("one-review-bar", self.judge()[0])
 
     def test_rebased_entries_judge_the_old_tree_on_the_given_tables(self):
-        # N6: a batch member's tables are the batch base's, never an earlier
-        # member's, which has not landed: its edit of the grants table must
-        # not seat the reviewer of a later member.
+        # docs/rules/process/one-review-bar.md: a batch member's tables are the
+        # batch base's, never an earlier member's, which has not landed: its
+        # edit of the grants table must not seat the reviewer of a later member.
         self.style()
         self.deciding(model=self.CARBON)
         git(self.repo, "branch", "parent", "main")
@@ -1369,9 +1369,10 @@ class MechanicalCarryTest(Repo):
 
     def test_rebased_entries_carry_the_records_of_a_mechanically_carried_tree(
             self):
-        # N6: the old tree stands by a mechanical carry and has no record
-        # of its own; its source's records are what the integrated tree
-        # needs, or step 4 must carry again on another base.
+        # docs/rules/process/one-review-bar.md: the old tree stands by a
+        # mechanical carry and has no record of its own; its source's records
+        # are what the integrated tree needs, or step 4 must carry again on
+        # another base.
         self.move_main("docs/b.txt", 3)
         self.reviewed_by_both()
         old = self.rebase()

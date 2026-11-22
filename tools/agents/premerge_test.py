@@ -393,9 +393,10 @@ class RunTest(RepoCase):
                     self.assertEqual(json.load(source)["targets"], [])
 
     def test_only_a_build_or_test_failure_status_names_targets(self):
-        # N4: bazel exits 8 when interrupted and 128+signal when killed; a
-        # BEP that shows a failed target before such an exit is the run's
-        # interruption, not that target's failure (fail-no-answer.md).
+        # docs/rules/process/fail-no-answer.md: bazel exits 8 when interrupted
+        # and 128+signal when killed; a BEP that shows a failed target before
+        # such an exit is the run's interruption, not that target's failure
+        # (fail-no-answer.md).
         write(self.bep, bep_text(summary("//pkg:broken", "FAILED")))
         for status in (8, 36, 143):
             with self.subTest(status=status):
@@ -1049,8 +1050,9 @@ class CoverageRunTest(CoverageCase):
         self.assertIs(part["marker"], True)
 
     def test_an_uncovered_verdict_names_the_check_as_the_failing_target(self):
-        # N3: bazel exits 0, the gate exits 1 on the verdict: without a
-        # failure record the queue could neither split nor eject.
+        # docs/rules/process/fail-no-answer.md: bazel exits 0, the gate exits 1
+        # on the verdict: without a failure record the queue could neither split
+        # nor eject.
         self.commit_cc()
         self.bazel.report = UNCOVERED
 

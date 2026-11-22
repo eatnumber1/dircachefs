@@ -143,8 +143,15 @@ if refused and step == "check" and "--batch-record" in argv:
     with open(argv[argv.index("--batch-record") + 1], encoding="utf-8") as f:
         lanes = [m["lane"] for m in json.load(f)["members"]]
     if refused in lanes:
+        status = int(os.environ.get("LAND_FAKE_CHECK_STATUS", "1"))
+        if status == 4:  # merge_lane.DRIFT_STATUS: the member moved
+            subprocess.run(
+                ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C",
+                 os.path.join(os.path.dirname(os.getcwd()), "lane-" + refused),
+                 "commit", "--amend", "--quiet", "--allow-empty", "-m",
+                 "drifted"], check=True)
         print("merge_lane: red main refuses lane-" + refused, file=sys.stderr)
-        sys.exit(1)
+        sys.exit(status)
 if os.environ.get("LAND_FAKE_GRANDCHILD") and step == "check":
     # A process that outlives the land (F587: the merge child), with no
     # pipe or lock of the land's.
@@ -1365,10 +1372,10 @@ class LandTest(LandFixture):
 
     def test_batches_drained_from_different_lanes_share_one_standalone_clone(
             self):
-        # F3: lane-200 is a standalone clone of main with its own .gate, not
-        # a worktree of whichever lane drained first. Lanes 4 and 6 drain:
-        # main tracks lane 3's fake gate tools once lane 3 lands, so lane 3
-        # stays out of the queue.
+        # lane-200, F1080: lane-200 is a standalone clone of main with its own
+        # .gate, not a worktree of whichever lane drained first. Lanes 4 and 6
+        # drain: main tracks lane 3's fake gate tools once lane 3 lands, so lane
+        # 3 stays out of the queue.
         self.enqueue_other("4", "step-2", "m4")
         self.enqueue_other("5", "step-3", "m5")
         code, out, err = self.land(lane="4", branch="step-2",
@@ -1392,9 +1399,10 @@ class LandTest(LandFixture):
                              git(lane_dir, "worktree", "list"))
 
     def test_a_main_that_moves_before_construction_blames_no_member(self):
-        # F1: the follow-up rows and review findings of a member are judged
-        # against the batch's `parent`, not against the origin/main that the
-        # persistent clone fetched after the base was read.
+        # formal/merge_queue.tla Invalidate: the follow-up rows and review
+        # findings of a member are judged against the batch's `parent`, not
+        # against the origin/main that the persistent clone fetched after the
+        # base was read.
         _, first = self.enqueue_other("4", "step-2", "m4")
         _, second = self.enqueue_other("5", "step-3", "m5")
         execute = land.run_git
@@ -1432,8 +1440,9 @@ class LandTest(LandFixture):
         self.assertTrue(land.queue_outcome(self.env, member)["ok"])
 
     def test_the_queue_file_is_untouched_until_main_s_land_runs(self):
-        # N1: the resume block read and rewrote merge_queue.json with
-        # whatever land.py this process started on, before the hand-over.
+        # docs/rules/process/fleet-services-run-from-main.md: the resume block
+        # read and rewrote merge_queue.json with whatever land.py this process
+        # started on, before the hand-over.
         self.assertEqual(self.land(fail="presubmit")[0], 1)
         before = self.drain_stat()
         seen = []
@@ -1451,8 +1460,9 @@ class LandTest(LandFixture):
 
     def test_a_land_that_main_changed_during_review_hands_over_before_testing(
             self):
-        # N1: SELF_FILES moved on main during step 2 (or while waiting on
-        # the runner lock); the drain checks after every queue_base.
+        # docs/rules/process/fleet-services-run-from-main.md: SELF_FILES moved
+        # on main during step 2 (or while waiting on the runner lock); the drain
+        # checks after every queue_base.
         review = land.run_review
 
         def change_main(*args, **kwargs):
@@ -1470,8 +1480,9 @@ class LandTest(LandFixture):
         self.assertEqual(len(record["waiting"]), 1)
 
     def test_a_renamed_branch_at_the_same_tip_is_readmitted(self):
-        # N2: the old admission names the old branch; the same tip under a
-        # new name raised "queued member changed: invalidate first".
+        # formal/merge_queue.tla Enqueue: the old admission names the old
+        # branch; the same tip under a new name raised "queued member changed:
+        # invalidate first".
         self.assertEqual(self.land(fail="presubmit")[0], 1)
         git(self.lane, "branch", "-m", "step-1", "renamed")
         code, out, err = self.land(branch="renamed", real_merge=True)
@@ -1481,9 +1492,9 @@ class LandTest(LandFixture):
 
     def test_a_stale_entry_of_another_moved_lane_does_not_block_admission(
             self):
-        # N2: lane 4 moved on after admission; its stale entry holds the
-        # branch name the lane 3 branch now takes ("duplicate queued branch
-        # or tip").
+        # formal/merge_queue.tla Enqueue: lane 4 moved on after admission; its
+        # stale entry holds the branch name the lane 3 branch now takes
+        # ("duplicate queued branch or tip").
         other, stale = self.enqueue_other("4", "step-2", "m4")
         commit(other, "1.6: lane 4 moved on", name="m4b")
         git(self.lane, "branch", "-m", "step-1", "step-2")
@@ -1492,8 +1503,9 @@ class LandTest(LandFixture):
         self.assertFalse(land.queue_outcome(self.env, stale)["ok"])
 
     def test_a_member_already_on_main_is_consumed_not_tested(self):
-        # N5: a tip that landed outside the queue stays queued, and
-        # merge_lane then refuses "nothing to merge" on every run.
+        # formal/merge_queue.tla Invalidate: a tip that landed outside the queue
+        # stays queued, and merge_lane then refuses "nothing to merge" on every
+        # run.
         other, member = self.enqueue_other("4", "step-2", "m4")
         git(self.main, "fetch", "--quiet", other, "refs/heads/step-2")
         git(self.main, "merge", "--quiet", "--ff-only", "FETCH_HEAD")
@@ -1513,14 +1525,18 @@ class LandTest(LandFixture):
             self.assertEqual([m["lane"] for m in manifest["members"]], ["3"])
 
     def test_a_check_refusal_of_a_batch_splits_and_ejects_its_culprit(self):
-        # N5: a deterministic merge_lane --check refusal (red main, commit
-        # subjects, repo shape) is a gate defect: Reject, not a halt.
+        # formal/merge_queue.tla Reject: a deterministic merge_lane --check
+        # refusal (red main, commit subjects, repo shape) is a gate defect:
+        # Reject, not a halt.
         other, bad = self.enqueue_other("4", "step-2", "m4")
         code, out, err = self.land(real_merge=True, refuse_lane="4")
         self.assertEqual((code, err), (0, ""), out)
         refusal = land.queue_outcome(self.env, bad)
         self.assertFalse(refusal["ok"])
-        self.assertEqual(refusal["why"], "exited with status 1")
+        self.assertIn("step-2", refusal["why"])
+        self.assertIn(land.MERGE_LANE_TARGET, refusal["why"])
+        self.assertIn("red main refuses lane-4", refusal["why"])
+        self.assertIn("land-queue-failure.log", refusal["why"])
         self.assertEqual((refusal["number"], refusal["name"]),
                          (4, land.CHECK))
         self.assertEqual(refusal["target"], land.MERGE_LANE_TARGET)
@@ -1534,8 +1550,76 @@ class LandTest(LandFixture):
         self.assertEqual(record["waiting"], [])
         self.assertEqual([m["tip"] for m in record["ejected"]], [bad["tip"]])
 
+    def test_a_check_with_no_answer_never_ejects_a_member(self):
+        # docs/rules/process/fail-no-answer.md: merge_lane --check status 3
+        # is a host or input that could not answer, not a gate defect.
+        other, bad = self.enqueue_other("4", "step-2", "m4")
+        with mock.patch.dict(os.environ, {"LAND_FAKE_CHECK_STATUS": "3"}):
+            code, out, err = self.land(real_merge=True, refuse_lane="4")
+        self.assertEqual(code, 1, out)
+        self.assertIn("step 4 (check) failed: exited with status 3", err)
+        self.assertIsNone(land.queue_outcome(self.env, bad))
+        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as src:
+            record = json.load(src)
+        self.assertEqual(record["ejected"], [])
+        self.assertIn(bad["tip"], [m["tip"] for m in record["waiting"]])
+
+    def test_member_drift_in_a_check_invalidates_never_rejects(self):
+        # formal/merge_queue.tla Invalidate: merge_lane --check status 4
+        # says a queued member's checkout moved after the batch was built.
+        other, moved = self.enqueue_other("4", "step-2", "m4")
+        with mock.patch.dict(os.environ, {"LAND_FAKE_CHECK_STATUS": "4"}):
+            code, out, err = self.land(real_merge=True, refuse_lane="4")
+        self.assertEqual((code, err), (0, ""), out)
+        outcome = land.queue_outcome(self.env, moved)
+        self.assertFalse(outcome["ok"])
+        self.assertIn("queued member changed", outcome["why"])
+        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as src:
+            record = json.load(src)
+        self.assertEqual((record["ejected"], record["waiting"]), ([], []))
+        git(self.main, "cat-file", "-e", "HEAD:tools/agents/bazel_gate.py")
+
+    def test_a_refused_member_behind_a_clean_prefix_lets_it_land_first(self):
+        # formal/merge_queue.tla Split: members[:i] land before the rest,
+        # which never ride in the presubmit of the prefix.
+        _, good = self.enqueue_other(name="shared")
+        _, bad = self.enqueue_other("5", "step-3", "shared", "conflict\n")
+        _, late = self.enqueue_other("6", "step-4", "late-member")
+        code, out, err = self.land(real_merge=True)
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertTrue(land.queue_outcome(self.env, good)["ok"])
+        self.assertTrue(land.queue_outcome(self.env, late)["ok"])
+        # Receipts are bounded to one batch, so the evicted member's has
+        # expired behind the four newer ones; its author was told.
+        self.assertIn("returned to author: batch rebase conflicted: step-3",
+                      out)
+        submissions = [c for c in self.calls_of("bazel_gate")
+                       if c["argv"][1] == "test"]
+        self.assertEqual(len(submissions), 2)
+
+    def test_a_refused_first_member_is_evicted_and_the_rest_land(self):
+        # formal/merge_queue.tla Invalidate at index 0: nothing precedes it.
+        _, first = self.enqueue_other()
+        integrate = land.integrate_queue_member
+
+        def refuse_first(env, workspace, member, base, parent, log):
+            if member == first:
+                raise land.MemberRefused(member, "first refused", log)
+            return integrate(env, workspace, member, base, parent, log)
+
+        with mock.patch.object(land, "integrate_queue_member", refuse_first):
+            code, out, err = self.land(real_merge=True)
+        self.assertEqual((code, err), (0, ""), out)
+        outcome = land.queue_outcome(self.env, first)
+        self.assertFalse(outcome["ok"])
+        self.assertIn("first refused", outcome["why"])
+        submissions = [c for c in self.calls_of("bazel_gate")
+                       if c["argv"][1] == "test"]
+        self.assertEqual(len(submissions), 1)
+
     def test_an_interrupted_bazel_status_never_ejects_a_singleton(self):
-        # N4: only statuses 1 and 3 blame a target; 8 and 143 are the run's.
+        # docs/rules/process/fail-no-answer.md: only statuses 1 and 3 blame a
+        # target; 8 and 143 are the run's.
         for status in (8, 143):
             with self.subTest(status=status):
                 code, out, err = self.land(bad_path="tools/agents/bazel_gate"
@@ -1551,8 +1635,9 @@ class LandTest(LandFixture):
 
     def test_recovery_after_fast_forward_prints_merged_without_history_walk(
             self):
-        # N7: a resumed land prints its `merged ...` line, and finds the
-        # landed tip with cat-file and merge-base, not `git rev-list`.
+        # docs/rules/process/reuse-existing-paths.md: a resumed land prints its
+        # `merged ...` line, and finds the landed tip with cat-file and merge-
+        # base, not `git rev-list`.
         merge = land.run_merge_lane
 
         def crash_after_merge(*args, **kwargs):
@@ -2032,7 +2117,8 @@ class LandTest(LandFixture):
         code, out, err = self.land(fail="check")
 
         self.assertEqual(code, 1)
-        self.assertIn("land: step 4 (check) failed: exited with status 1", err)
+        self.assertIn("land: step 4 (check) failed: step-1 refused by "
+                      "//tools/agents:merge_lane (exited with status 1)", err)
         self.assertEqual([call["argv"] for call in self.ran()],
                          [self.PRESUBMIT, self.CHECK])
         self.assertNotIn("land: step 5", out)
@@ -2332,7 +2418,8 @@ class LandTest(LandFixture):
         code, out, err = self.land(fail="check", gate=True)
 
         self.assertEqual(code, 1)
-        self.assertIn("land: step 4 (check) failed: exited with status 1", err)
+        self.assertIn("land: step 4 (check) failed: step-1 refused by "
+                      "//tools/agents:merge_lane (exited with status 1)", err)
         self.assertIn("is not main's", err)
         for past in ("presubmit already passed through land",
                      "a spare lane", "git switch --detach origin/main",
@@ -2350,8 +2437,8 @@ class LandTest(LandFixture):
         code, out, err = self.land(fail="check")
 
         self.assertEqual(code, 1)
-        self.assertIn("land: step 4 (check) failed: exited with status 1",
-                      err)
+        self.assertIn("land: step 4 (check) failed: step-1 refused by "
+                      "//tools/agents:merge_lane (exited with status 1)", err)
         self.assertNotIn("presubmit already passed through land", err)
         self.assertNotIn("then the same without --check for the merge.", err)
 

@@ -130,7 +130,58 @@ FAIL_NO_ANSWER = "docs/rules/process/fail-no-answer.md"
 
 
 class Refusal(Exception):
-    """The merge did not happen, or was undone; the message says why."""
+    """The merge did not happen, or was undone; the message says why.
+
+    A plain Refusal is a deterministic defect of the tree or range. Its
+    subclasses say what a caller may not conclude from it; see
+    NO_ANSWER_STATUS and DRIFT_STATUS.
+    """
+
+
+class NoAnswer(Refusal):
+    """The host or an input could not answer (docs/rules/process/
+    fail-no-answer.md); the tree is neither good nor bad."""
+
+
+class MemberDrift(Refusal):
+    """A queued member's checkout moved after the batch was built:
+    formal/merge_queue.tla Invalidate, never Reject."""
+
+
+# `--check` exit statuses: 0 passes, 1 is a defect of the tree, and these two
+# are what land.py must not blame on the tree.
+NO_ANSWER_STATUS = 3
+DRIFT_STATUS = 4
+
+
+class Reasons(list):
+    """The reasons of a check, as strings, and the kinds of Refusal they
+    came from."""
+
+    def __init__(self):
+        super().__init__()
+        self.kinds = set()
+
+    def add(self, refusal):
+        self.append(str(refusal))
+        self.kinds.add(type(refusal))
+
+    @staticmethod
+    def of(refusal):
+        """The exit status of one Refusal outside a check."""
+        reasons = Reasons()
+        reasons.add(refusal)
+        return reasons.status()
+
+    def status(self):
+        """The exit status of a check with these reasons."""
+        if not self:
+            return 0
+        if MemberDrift in self.kinds:
+            return DRIFT_STATUS
+        if NoAnswer in self.kinds:
+            return NO_ANSWER_STATUS
+        return 1
 
 
 def run(repo, *command):
@@ -142,8 +193,8 @@ def git(repo, *args):
     """git's stdout, stripped; a Refusal that quotes git's stderr on failure."""
     result = run(repo, "git", *args)
     if result.returncode != 0:
-        raise Refusal("git %s failed: %s" % (" ".join(args),
-                                             result.stderr.strip()))
+        raise NoAnswer("git %s failed: %s" % (" ".join(args),
+                                              result.stderr.strip()))
     return result.stdout.strip()
 
 
@@ -155,7 +206,7 @@ def is_ancestor(repo, ancestor, descendant):
     result = run(repo, "git", "merge-base", "--is-ancestor", ancestor,
                  descendant)
     if result.returncode not in (0, 1):
-        raise Refusal("git merge-base failed: %s" % result.stderr.strip())
+        raise NoAnswer("git merge-base failed: %s" % result.stderr.strip())
     return result.returncode == 0
 
 
@@ -263,7 +314,7 @@ class TestGraph:
         try:
             root = ElementTree.fromstring(xml_text.encode("utf-8"))
         except ElementTree.ParseError as error:
-            raise Refusal("the test graph is not Bazel's XML: %s" % error)
+            raise NoAnswer("the test graph is not Bazel's XML: %s" % error)
         readers = {}
         names = set()
         attributes = {}
@@ -298,7 +349,7 @@ class TestGraph:
             with open(list_path, encoding="utf-8") as f:
                 test_list = f.read()
         except OSError as error:
-            raise Refusal("cannot read the test graph: %s" % error)
+            raise NoAnswer("cannot read the test graph: %s" % error)
         return cls.parse(xml_text, test_list)
 
     def tests_reading(self, labels):
@@ -350,14 +401,14 @@ def red_targets(env):
     try:
         record = dashboard_lanes.load_json(path, {})
     except ValueError as error:
-        raise Refusal("%s is not JSON: %s" % (path, error))
+        raise NoAnswer("%s is not JSON: %s" % (path, error))
     if not isinstance(record, dict):
-        raise Refusal("%s is not a map of targets" % path)
+        raise NoAnswer("%s is not a map of targets" % path)
     for target, entry in record.items():
         for key in ("owner", "step"):
             if (not isinstance(entry, dict)
                     or not str(entry.get(key, "")).strip()):
-                raise Refusal("%s: %s has no %s" % (path, target, key))
+                raise NoAnswer("%s: %s has no %s" % (path, target, key))
     return record
 
 
@@ -528,7 +579,7 @@ class Gates:
         except Refusal as refusal:
             if self.reasons is None:
                 raise
-            self.reasons.append(str(refusal))
+            self.reasons.add(refusal)
             return None
 
 
@@ -629,7 +680,7 @@ def guides_problem(env):
 def check_pinned_guides(env):
     reason = guides_problem(env)
     if reason:
-        raise Refusal(reason)
+        raise NoAnswer(reason)
 
 
 def check_batch_members(env, repo, batch, old, tip, graph, graph_files, trace):
@@ -669,9 +720,9 @@ def check_batch_chain(stack, env, repo, batch, old, tip, graph, graph_files,
         stack.enter_context(objects_of(source))
         actual = lane_tip(env.main_repo, source, member["branch"], False)
         if actual != member["tip"]:
-            raise Refusal("queued member changed: " + member["branch"])
+            raise MemberDrift("queued member changed: " + member["branch"])
         if git(source, "status", "--porcelain"):
-            raise Refusal(
+            raise MemberDrift(
                 "queued member is not clean: " + member["branch"])
         integrated = member["integrated"]
         if not is_ancestor(repo, parent, integrated):
@@ -720,8 +771,8 @@ def gates(env, lane, branch, gate, graph, graph_files, trace, fetch,
     def on_main():
         on = git(main, "symbolic-ref", "--short", "HEAD")
         if on != "main":
-            raise Refusal("the main checkout is not on main (it is on %s)" %
-                          on)
+            raise NoAnswer("the main checkout is not on main (it is on %s)" %
+                           on)
 
     def clean():
         # Untracked files are no reason: git itself refuses to overwrite
@@ -729,7 +780,7 @@ def gates(env, lane, branch, gate, graph, graph_files, trace, fetch,
         # cache as it was.
         if git(main, "--no-optional-locks", "status", "--porcelain",
                "--untracked-files=no"):
-            raise Refusal("the main checkout has uncommitted changes")
+            raise NoAnswer("the main checkout has uncommitted changes")
 
     gate.run(on_main)
     gate.run(clean)
@@ -797,7 +848,7 @@ def check_gate_source(env):
         mine = run(main, "git", "hash-object", "--no-filters", "--",
                    os.path.abspath(path))
         if theirs.returncode != 0 or mine.returncode != 0:
-            raise Refusal(
+            raise NoAnswer(
                 "cannot tell whether %s is main's (F218, %s), which is no "
                 "answer (%s): main has no refs/heads/main:%s, or %s cannot "
                 "be read%s" % (name, MERGE_RULE, FAIL_NO_ANSWER, in_main,
@@ -807,7 +858,7 @@ def check_gate_source(env):
                 name, mine.stdout.strip()[:12], path,
                 theirs.stdout.strip()[:12]))
     if differing:
-        raise Refusal(
+        raise NoAnswer(
             "%s is not main's: a gating check runs from main's code, never "
             "from the branch's (F218, %s)%s" % (
                 "; ".join(differing), MERGE_RULE, how_to_run()))
@@ -925,7 +976,7 @@ def check_lane(env, lane, branch, graph=None, graph_files=None,
     tree in a shared clone of the lane in a temporary directory, plus main's
     untracked files copied in (with_untracked_of).
     """
-    reasons = []
+    reasons = Reasons()
     lane_dir = (batch_repo if batch_repo is not None
                 else os.path.join(env.lanes_root, "lane-" + lane))
     # A merge with DCFS_MERGE_TRACE set refuses when it has no test graph;
@@ -942,7 +993,7 @@ def check_lane(env, lane, branch, graph=None, graph_files=None,
                               graph_files, trace, fetch=False,
                               batch=batch, batch_repo=batch_repo)
     except Refusal as refusal:
-        reasons.append(str(refusal))
+        reasons.add(refusal)
     # repo_shape reads the branch's tree, not old..tip, so it runs whenever
     # the branch resolved and it has the guides to read (the reason for a
     # path that is no answer is in `reasons` already).
@@ -1075,7 +1126,7 @@ def main(argv, env=None, stdout=sys.stdout, stderr=sys.stderr):
                                      graph_files=files, batch=batch,
                                      batch_repo=args.batch_repo)
                 stdout.write(verdict(args.branch, args.lane, reasons))
-                return 1 if reasons else 0
+                return reasons.status()
             stdout.write(merge_lane(env, args.lane, args.branch,
                                     graph_files=files, trace=trace, batch=batch,
                                     batch_repo=args.batch_repo) + "\n")
@@ -1084,7 +1135,7 @@ def main(argv, env=None, stdout=sys.stdout, stderr=sys.stderr):
                          "--clear-red, --list-red")
     except Refusal as refusal:
         stderr.write("merge_lane: %s\n" % refusal)
-        return 1
+        return Reasons.of(refusal)
     return 0
 
 

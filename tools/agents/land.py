@@ -326,7 +326,7 @@ def prepare_queue_tree(owner, workspace, base, log):
     It is a clone of origin with its own `.gate` (refresh_gate makes that
     worktree of its own repository), never a worktree of whichever lane
     drained first: git here never touches another lane's repository, and
-    a later owner finds the same tree and gate (F3).
+    a later owner finds the same tree and gate.
     """
     if os.path.isdir(workspace):
         # The persistent tree keeps one warm output_base; make it clean.
@@ -393,7 +393,7 @@ def queue_workspace(env, owner, run, log):
 
 
 def queue_base(owner, log):
-    """Fetch and resolve the exact main identity used by StartTest/Invalidate."""
+    """Fetch, then resolve the main identity StartTest/Invalidate use."""
     git_out(3, PRESUBMIT, owner, log, "fetch", "--quiet", "origin")
     return git_out(3, PRESUBMIT, owner, log, "rev-parse", "origin/main").strip()
 
@@ -452,8 +452,17 @@ def return_failed_member(env, member, target, log, stdout, refusal=None):
         stdout.write("land: author log unavailable: %s; evidence at %s\n"
                      % (error, durable_log))
         author_log = durable_log
-    why = (refusal.why if refusal is not None else
-           "%s failed %s; log %s" % (member["branch"], target, author_log))
+    if refusal is None:
+        why = "%s failed %s; log %s" % (member["branch"], target, author_log)
+    elif isinstance(refusal, GateRefused):
+        # merge_lane's own words, not the `$ command` lines land logged.
+        said = " ".join(line for line in log_tail(refusal.log).splitlines()
+                        if not line.startswith("$ "))
+        why = "%s refused by %s (%s): %s; log %s" % (
+            member["branch"], MERGE_LANE_TARGET, refusal.why, said[-300:],
+            author_log)
+    else:
+        why = refusal.why
     queue_outcome(env, member, {"ok": False, "why": why, "log": author_log,
                                 "target": target,
                                 "refused": refusal is not None,
@@ -594,7 +603,10 @@ def drain_queue(env, owner, stdout, flock):
     """One exclusive runner; each iteration is a model action, not a retry.
 
     StartTest/Apply/Invalidate consume a batch snapshot. Infrastructure and
-    gate refusals stop the runner; only Reject changes the split level.
+    no-answer statuses stop the runner. Reject (a presubmit failure naming a
+    target, or a deterministic gate defect of step 4) changes the split level;
+    a member whose construction was refused is evicted, and when it was not
+    the first the clean prefix before it lands alone next.
     """
     os.makedirs(env.dashboard_dir, exist_ok=True)
     runner = env.path("merge_queue.runner.lock")
@@ -620,14 +632,47 @@ def drain_queue(env, owner, stdout, flock):
                                         manifest)
             except MemberRefused as error:
                 # Construction has identified one source, not a failed tree.
-                # Invalidate only that identity; GoodLands retains its tail.
+                # Invalidate only that identity; GoodLands retains its tail,
+                # and the members before it, already integrated cleanly,
+                # are the next run (formal/merge_queue.tla Split) so
+                # the ones after it never ride in their presubmit.
+                index = run["members"].index(error.member)
                 with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
                     still_waiting = error.member in state.waiting
                     if still_waiting:
                         state.invalidate(base, {error.member["lane"]: None})
+                        if index > 0:
+                            state.shrink(index)
                 if still_waiting:
                     return_failed_member(env, error.member, None, log, stdout,
                                          refusal=error)
+
+
+def invalidate_changed(env, log, run, current):
+    """Invalidate: whether `run` is stale on `current` or a member moved.
+
+    A member whose checkout changed is dropped with a not-ok receipt that
+    names why; admission again, after a fix, replaces it.
+    """
+    refusals = {}
+    tips = queued_tips(env, run["members"], log, refusals)
+    with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+        tips = {m["lane"]: tips[m["lane"]] for m in run["members"]
+                if m in state.waiting}
+        changed = [m for m in run["members"]
+                   if m["lane"] in tips and tips[m["lane"]] != m["tip"]]
+        invalidated = state.invalidate(current, tips)
+        for member in changed:
+            queue_outcome(env, member, {
+                "ok": False, "why": refusals.get(
+                    member["lane"], "queued member changed; review again")})
+        return invalidated or state.current != run
+
+
+def invalidate_drift(env, log, run, base):
+    """Invalidate a run whose member moved during step 4; False when none
+    did, so a status merge_lane gave in error is no answer, not a loop."""
+    return invalidate_changed(env, log, run, base)
 
 
 def process_queue_batch(env, owner, stdout, flock, journal, log, base, run,
@@ -643,20 +688,7 @@ def process_queue_batch(env, owner, stdout, flock, journal, log, base, run,
         failed = error
     with land_lock(env, stdout, flock):
         current = current_base(owner, log)
-        refusals = {}
-        tips = queued_tips(env, run["members"], log, refusals)
-        with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
-            tips = {m["lane"]: tips[m["lane"]] for m in run["members"]
-                    if m in state.waiting}
-            changed = [m for m in run["members"]
-                       if m["lane"] in tips and tips[m["lane"]] != m["tip"]]
-            invalidated = state.invalidate(current, tips)
-            invalid = invalidated or state.current != run
-            for member in changed:
-                queue_outcome(env, member, {
-                    "ok": False, "why": refusals.get(
-                        member["lane"],
-                        "queued member changed; review again")})
+        invalid = invalidate_changed(env, log, run, current)
         if invalid:
             stdout.write("land: invalidated batch; integrate and test the "
                          "new snapshot outside the land lock\n")
@@ -713,13 +745,20 @@ def check_and_merge(env, owner, stdout, journal, log, base, run, workspace,
         except GateRefused as refusal:
             if not check:
                 raise
-            moved = queue_base(owner, log)
+            moved = current_base(owner, log)
             if moved != base:
                 with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
                     state.invalidate(moved)
                 return None
             reject_batch(env, stdout, base, run, target_log,
                          MERGE_LANE_TARGET, refusal)
+            return None
+        except MemberDrifted:
+            if not check:
+                raise
+            # Invalidate the member whose checkout moved, never Reject it.
+            if not invalidate_drift(env, log, run, base):
+                raise
             return None
     return log_text(target_log)
 
@@ -739,6 +778,10 @@ class StepFailed(Exception):
 
 class GateRefused(StepFailed):
     """merge_lane exited 1: it refused this tree (its Refusal)."""
+
+
+class MemberDrifted(StepFailed):
+    """merge_lane saw a queued member's checkout move: Invalidate."""
 
 
 class MainMoved(StepFailed):
@@ -789,6 +832,9 @@ def presubmit_command(lane_dir):
 # `--test-graph`, `--test-list` and `--pinned-file` arguments, which are
 # rlocation paths in that tree), built here and read in place.
 MERGE_LANE_TARGET = "//tools/agents:merge_lane"
+# merge_lane.DRIFT_STATUS: `--check` saw a queued member's checkout move.
+# Its NO_ANSWER_STATUS (3) and any other status fail the step without blame.
+DRIFT_STATUS = 4
 PINNED_GUIDE = "@google_styleguide//:cppguide.html"
 # The runfiles tree beside the binary in bazel-bin, and the paths in it of the
 # test graph and list (the main repository is `_main`).
@@ -1248,6 +1294,9 @@ def run_merge_lane(number, name, lane_dir, log_path, lane, branch, check,
     result = run_step_command(gate_dir(lane_dir), log_path, "a", command)
     if result.returncode == 1:
         raise GateRefused(number, name, status_why(1), log_path)
+    if result.returncode == DRIFT_STATUS:
+        raise MemberDrifted(number, name, status_why(result.returncode),
+                            log_path)
     if result.returncode != 0:
         raise StepFailed(number, name, status_why(result.returncode),
                          log_path)
@@ -1492,7 +1541,8 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
                               "rev-parse", "HEAD").strip()
                 member = {"lane": lane, "branch": branch, "tip": tip}
                 # Main's land first: this process's merge_queue.json writes
-                # are those of the land it started on (N1).
+                # are those of the land it started on
+                # (docs/rules/process/fleet-services-run-from-main.md).
                 git_out(1, ANCESTOR, lane_dir, ancestor_log,
                         "fetch", "--quiet", "origin")
                 hand_over(lane_dir, ancestor_log, argv, stdout, reexec)

@@ -72,6 +72,12 @@ class QueueState:
             self.current = None
         return True
 
+    def shrink(self, size):
+        """Split: the next test is at most the first `size` members."""
+        if type(size) is not int or size < 1:
+            raise ValueError("size must be a positive integer")
+        self.limit = min(self.limit, size)
+
     def restart(self):
         """Restart: forget in-flight work and split level, not admissions."""
         self.current = None

@@ -273,6 +273,28 @@ class PinnedGuidesTest(MergeFixture):
         self.assertEqual(1, len(reasons), reasons)
         self.assertIn("no_such_dir", reasons[0])
         self.assertIn(FAIL_NO_ANSWER, reasons[0])
+        # No answer is its own status: land must never blame the tree.
+        self.assertEqual(merge_lane.NO_ANSWER_STATUS, reasons.status())
+
+    def test_a_dirty_main_checkout_is_no_answer_not_a_defect(self):
+        commit(self.lane, "1.2: lane work")
+        write(os.path.join(self.main, "tools/repo_shape.py"), "# edited\n")
+
+        reasons = merge_lane.check_lane(self.env, "3", "step-1")
+
+        self.assertEqual(merge_lane.NO_ANSWER_STATUS, reasons.status())
+
+    def test_a_defect_of_the_tree_keeps_status_one(self):
+        refusal = merge_lane.Refusal("main is red")
+        reasons = merge_lane.Reasons()
+        reasons.add(refusal)
+
+        self.assertEqual(1, reasons.status())
+        self.assertEqual(0, merge_lane.Reasons().status())
+        reasons.add(merge_lane.MemberDrift("queued member changed: b"))
+        self.assertEqual(merge_lane.DRIFT_STATUS, reasons.status())
+        reasons.add(merge_lane.NoAnswer("git failed"))
+        self.assertEqual(merge_lane.DRIFT_STATUS, reasons.status())
 
     def test_a_directory_without_a_guide_refuses_and_names_the_guide(self):
         commit(self.lane, "1.2: lane work")
@@ -697,7 +719,7 @@ class RedMainCliTest(MergeFixture):
             ["--lane", "3", "--branch", "step-F2", "--test-graph",
              "/nonexistent/graph.xml", "--test-list", "/nonexistent/t.txt"])
 
-        self.assertEqual(status, 1)
+        self.assertEqual(status, merge_lane.NO_ANSWER_STATUS)
         self.assertIn("cannot read the test graph", err)
 
     def test_a_runfiles_path_is_found_in_the_runfiles_tree(self):
@@ -979,7 +1001,7 @@ class CheckTest(MergeFixture):
 
         status, out, _ = self.check()
 
-        self.assertEqual(status, 1)
+        self.assertEqual(status, merge_lane.NO_ANSWER_STATUS)
         self.assertIn("uncommitted", out)
         self.assertEqual(self.state(), before)
 
@@ -1054,7 +1076,7 @@ class CheckTest(MergeFixture):
 
         status, out, _ = self.check()
 
-        self.assertEqual(status, 1)
+        self.assertEqual(status, merge_lane.NO_ANSWER_STATUS)
         for part in ("uncommitted", "//tools:a_test", "commit_subjects",
                      "repo_shape"):
             self.assertIn(part, out)
@@ -1205,7 +1227,7 @@ class CheckTest(MergeFixture):
                                           os.path.join(self.main, "lanes")}):
             status, out, err = self.check()
 
-        self.assertEqual(status, 1)
+        self.assertEqual(status, merge_lane.NO_ANSWER_STATUS)
         self.assertTrue(out.startswith("refused:"), out)
         self.assertEqual(err, "")
 
@@ -1974,7 +1996,8 @@ class BatchGateTest(lane_fixture.LaneFixture):
         # one) nor of the tree the reviewers read before the rebase: the
         # delta was never reviewed anywhere. With the pre-rebase records left
         # the same delta on another base stands by the F738 mechanical carry,
-        # which judges on main's tables, not on the parent's (N6).
+        # which judges on main's tables, not on the parent's
+        # (docs/rules/process/one-review-bar.md).
         for rev in ("HEAD", self.reviewed_commits[1]):
             tree = git(self.other, "rev-parse", rev + "^{tree}")
             shutil.rmtree(review_verdict.record_dir(self.dashboard, tree),
@@ -2160,7 +2183,8 @@ class GateSourceTest(lane_fixture.LaneFixture):
         self.addCleanup(patch.stop)
 
     def assertRefusedNamingTheRule(self, status, out, err, *parts):
-        self.assertEqual((status, out), (1, ""))
+        self.assertEqual((status, out),
+                         (merge_lane.NO_ANSWER_STATUS, ""))
         for part in ("F218", merge_lane.MERGE_RULE,
                      "land runs it from the gate checkout `<lane>.gate`",
                      "rebase the branch onto the new origin/main and run "
