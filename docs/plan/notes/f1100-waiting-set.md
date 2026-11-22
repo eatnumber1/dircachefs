@@ -890,6 +890,35 @@ State 3: <WalkStep line 219, col 5 to line 234, col 70 of module admission_waiti
 Error: Invariant FreePoolNotIdle is violated.
 ```
 
+### A dead holder's release reads the holders first
+
+`Fail` releases reserved work, never running work (F1202): a reservation
+whose holder, the starter, has exited is kept while a foreman carrying its
+key runs. The code reads two things outside the ledger's lock, the holder's
+`/proc` stat and the running foremen's command lines, and the starter may
+launch its job and exit between the two reads. The waiting-set model has no
+processes, so `formal/admission_holder_release.tla` models one reservation,
+its starter, its job and one releaser, with the two reads as separate steps.
+Variant `holdersFirst` reads the holders, then the running jobs: a holder
+seen dead launches nothing after, so a job it launched is running at the
+scan or has ended. It keeps a running job's reservation (`RunningKept`) and
+still releases one whose starter died with no job launched
+(`DeadReleased`):
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_model.log
+80 states generated, 45 distinct states found, 0 states left on queue.
+```
+
+The known bug `scanFirst`
+(`formal/known_bugs/admission_holder_release_scan_first.cfg`) reads the
+running jobs first, as `Ledger.release_dead` did when it was given the scan's
+keys: a launch and the starter's exit between the reads fail the reservation
+of a running job, whose charge is then lost.
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_scan_first_known_bug.log
+Error: Invariant RunningKept is violated.
+```
+
 ## The known bugs
 
 Each puts one mistake back (`formal/known_bugs/admission_waiting_set_*.cfg`)
