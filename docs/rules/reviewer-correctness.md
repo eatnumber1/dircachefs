@@ -284,6 +284,11 @@ the guide. A rule a check enforces is in
   tool](/docs/rules/process/keys-stay-on-this-machine.md)
 - [Every finding blocks](/docs/rules/process/every-finding-blocks.md)
 
+## Questions for russ, and rulings (russ, 2026-10-17)
+
+- [A relay of Main's is cited by its row and
+  date](/docs/rules/process/cite-relays-by-row.md)
+
 ## 1.6b No intentional crashes
 
 - [Tests may crash on what is not under

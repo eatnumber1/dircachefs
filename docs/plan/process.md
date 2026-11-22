@@ -2657,8 +2657,11 @@ row (`docs/plan/followups/F<n>.tsv`) or committed file that records them,
 and marks Main's words as Main's, for example "Main's, 2026-11-21, row
 F1203, not russ's words". A message number already in a sentence stays
 until a change otherwise touches that sentence; a row's trigger column,
-its provenance, is left alone unless the change otherwise touches it
-(Main, 2026-11-22, row F1224, not russ's words).
+its provenance, is left alone unless the change otherwise touches it. A
+check that the count of `Main <number>` in rule files, rows and notes
+never grows, a ratchet like `tools/repo_shape_attributions.txt` in
+`tools/repo_shape.py`, is row F1225 (Main, 2026-11-22, row F1224, not
+russ's words).
 
 Recorded user-visible btime divergences under
 [behave like the backing](/docs/rules/design/behave-like-backing.md).
@@ -2922,9 +2925,8 @@ then dropped them for work priority alone (relayed in Main 829): "Is
 priority classes worth keeping? Or should we just have work priority?",
 and, to Main's proposal of one order, "I agree". The principles are Main's
 words, 2026-11-20 (Main 826 to 833), with russ's answers applied; russ's
-words are quoted where they are his. A relay of Main's is cited by its
-date and the row that records it, not by message number, as
-[cite relays by row](/docs/rules/process/cite-relays-by-row.md) says; the
+words are quoted where they are his. Citations of Main's relays follow
+[cite relays by row](/docs/rules/process/cite-relays-by-row.md); the
 message numbers left in older sentences name a message in one inbox only.
 
 1. **One order of work items.** Every scarce resource goes to the work
@@ -3201,9 +3203,11 @@ message numbers left in older sentences name a message in one inbox only.
     builds the posting and the starter's placing; row F1029's routing
     (Lamport) is the launch side, a launch by role that the starter
     places; row F1177 (Knuth) is the hang guard. None of it is built yet.
-    No check of 12 is planned. Until F1204's starter lands, a foreman
-    launches mechanical, clerk and survey chunks by their chain role, not
-    by naming a model: it launches with the foreman flags that
+    No check of 12 is planned. Until F1204's starter lands, a foreman (a
+    coordinating session; a worker's delegation follows
+    [delegate down](/docs/rules/process/delegate-down.md) until row F1223
+    lands) launches mechanical, clerk and survey chunks by their chain
+    role, not by naming a model: it launches with the foreman flags that
     `bazel run //tools/agents:model_chain -- foreman-args ENTRY` prints
     for the ENTRY that `bazel run //tools/agents:model_chain -- pick ROLE`
     prints on its first line, with ROLE `dcfs-mechanical`, `clerk` or
@@ -3211,8 +3215,8 @@ message numbers left in older sentences name a message in one inbox only.
     foreman, chooses the model; when `pick` exits 3 the chain is
     exhausted, and the foreman stops and reports instead of naming a
     model. Launches of other roles are unchanged, and the change that
-    lands F1204's starter ends this interim (Main's interim, row F1203,
-    not russ's words). The chain's pick decides the model;
+    lands F1204's starter ends this interim (Main's interim, 2026-11-21,
+    row F1203, not russ's words). The chain's pick decides the model;
     [delegate down](/docs/rules/process/delegate-down.md) decides what
     goes through foreman, and row F1223 aligns its "to Gemini" with the
     chains.
@@ -3263,14 +3267,15 @@ F985 (the pace line's deletion), lands, the same change makes this rule
 same thing, true again: every sentence that names the row as not built,
 or that the row's change makes false, is rewritten or dropped in that
 change, which is reviewed like any other against the code it lands
-(Main, 2026-11-20, in a message with no number;
+(Main, 2026-11-20, row F1224, not russ's words;
 [docs are code](/docs/rules/process/docs-are-code.md)); russ's quoted
 words stay, as the record of what he decided. A sentence that names
 several rows is rewritten as each lands, to name those still open; when
 the last lands, it is rewritten to say what is now built, or dropped if
 nothing in it remains true. Rows F1197, F1198, F1199, F1204, F1029,
 F1177 and F985 name the parts they touch; Erlang, who owns rows F948 and
-F1100, adds that line to each before it lands (Main).
+F1100, adds that line to each before it lands (Main, 2026-11-20, row
+F1224).
 
 ## Quota management, Claude and Gemini together (russ, 2026-10-16)
 

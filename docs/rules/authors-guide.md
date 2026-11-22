@@ -569,10 +569,6 @@ text on one page is [docs/style.md](/docs/style.md).
 
 - [Delegate down](/docs/rules/process/delegate-down.md)
 
-## Scheduling principles
-
-- [Scheduling principles](/docs/rules/process/scheduling-principles.md)
-
 ## dcfs style guide
 
 - [Google's rulings are law](/docs/rules/style/google-is-law.md)

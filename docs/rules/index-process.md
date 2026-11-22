@@ -329,19 +329,19 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/research-notes-fact-checked.md)
 - On russ's goals P1 and P2 of 2026-11-14 (row F941), one order of work items,
   russ's ranking, is to give out every scarce resource, with no priority classes
-  (russ, 2026-11-20, relayed in Main 829: "Is priority classes worth keeping? Or
-  should we just have work priority?", then "I agree"), F941's lists and classes
-  staying in the code until rows F948 and F1100 build the order; priority passes
-  backward through prerequisites and along a change's path to landing; the
-  pool's physical limit and the money gates are hard; the scheduler's controls
-  are never scheduled, a re-rank changes only the ranking file, and emergency
-  work has a break-glass path reviewed after the fact; work is to be posted by
-  role and placed by a starter, not launched on a model the foreman picks, after
-  F1100's own slices (russ, 2026-11-21: "Ok to your design target, but don't put
-  it in front of F1100"; row F1203), and until the starter lands a foreman
-  launches mechanical, clerk and survey chunks on their chain role's pick
-  (Main's interim); Main's principles, row F1190.
-  [process](/docs/rules/process/scheduling-principles.md)
+  (russ, 2026-11-20, relayed by Main, row F1190: "Is priority classes worth
+  keeping? Or should we just have work priority?", then "I agree"), F941's lists
+  and classes staying in the code until rows F948 and F1100 build the order;
+  priority passes backward through prerequisites and along a change's path to
+  landing; the pool's physical limit and the money gates are hard; the
+  scheduler's controls are never scheduled, a re-rank changes only the ranking
+  file, and emergency work has a break-glass path reviewed after the fact; work
+  is to be posted by role and placed by a starter, not launched on a model the
+  foreman picks, after F1100's own slices (russ, 2026-11-21: "Ok to your design
+  target, but don't put it in front of F1100"; row F1203), and until the starter
+  lands a foreman launches mechanical, clerk and survey chunks on their chain
+  role's pick (Main's interim, 2026-11-21, row F1203); Main's principles, row
+  F1190. [process](/docs/rules/process/scheduling-principles.md)
 - The week-pool pacing F976 added back sits behind one tracked setting,
   `pace_week_pools` (russ re-enabled it, 2026-11-16: "Do it. Re-enable pacing";
   2026-11-17: "Once I use the reset I want the protections re-enabled"); on its

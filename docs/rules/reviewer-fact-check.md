@@ -27,6 +27,11 @@ the guide. A rule a check enforces is in
 - [Research notes are
   fact-checked](/docs/rules/process/research-notes-fact-checked.md)
 
+## Questions for russ, and rulings (russ, 2026-10-17)
+
+- [A relay of Main's is cited by its row and
+  date](/docs/rules/process/cite-relays-by-row.md)
+
 ## 7. Docs and commits
 
 - [Where things go](/docs/rules/style/where-things-go.md)
