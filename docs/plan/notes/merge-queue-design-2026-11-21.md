@@ -66,11 +66,13 @@ of reusing a pass after rebasing violates `formal/merge_queue.tla:LandsTested`.
 
 ## Captured test-first evidence
 
-The sibling `merge-queue-design-2026-11-21/captures/` directory holds the
-red and green runs of the queue's tests: `f1080-third-red.log` runs the
-tests added by the commit that pins the queue defects, over the production
-files before their fixes, and `f1080-third-green.log` runs the touched
-targets at the tip. Each has a command, cwd, code, exit and date header.
+The sibling `merge-queue-design-2026-11-21/captures/` directory holds five
+uncached runs, each with a command, cwd, code, exit and date header:
+`f1080-defects-red.log`, `f1080-main-state-red.log` and
+`f1080-hand-over-red.log` run the tests of three tests-only commits over the
+production files before their fixes; `f1080-tip-green.log` runs `//tools/...`
+at the last code change; `f1080-history-gates.log` runs the test-first and
+weakens tools over the branch. The verification note says what each shows.
 
 ## Model mapping
 

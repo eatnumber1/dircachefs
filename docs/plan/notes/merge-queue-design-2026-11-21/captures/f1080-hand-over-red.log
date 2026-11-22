@@ -1,0 +1,48 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --nocache_test_results --test_output=errors //tools/agents:land_test //tools/agents:merge_lane_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-199
+code: 5736dbe15
+exit: 3
+date: 2026-11-22T05:21:07Z
+---
+INFO: Invocation ID: 0dc89593-c28b-4d0d-987c-b288039aa3a6
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 2 targets (0 packages loaded, 0 targets configured).
+[3 / 5] Testing //tools/agents:merge_lane_test; 1s linux-sandbox ... (2 actions running)
+[3 / 5] Testing //tools/agents:merge_lane_test; 11s linux-sandbox ... (2 actions running)
+[3 / 5] Testing //tools/agents:merge_lane_test; 39s disk-cache, linux-sandbox ... (2 actions running)
+[4 / 5] 1 / 2 tests; Testing //tools/agents:land_test; 40s linux-sandbox
+[4 / 5] 1 / 2 tests; Testing //tools/agents:land_test; 50s linux-sandbox
+[4 / 5] 1 / 2 tests; Testing //tools/agents:land_test; 80s linux-sandbox
+[4 / 5] 1 / 2 tests; Testing //tools/agents:land_test; 126s disk-cache, linux-sandbox
+FAIL: //tools/agents:land_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log)
+INFO: From Testing //tools/agents:land_test:
+==================== Test output for //tools/agents:land_test:
+.............................................E.............................................................................................................................
+======================================================================
+ERROR: test_a_hand_over_says_main_s_land_changed (__main__.LandTest.test_a_hand_over_says_main_s_land_changed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/sandbox/linux-sandbox/649/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 2834, in test_a_hand_over_says_main_s_land_changed
+    self.assertEqual(raised.exception.why, land.HAND_OVER)
+                                           ^^^^^^^^^^^^^^
+AttributeError: module 'land' has no attribute 'HAND_OVER'
+
+----------------------------------------------------------------------
+Ran 171 tests in 125.444s
+
+FAILED (errors=1)
+================================================================================
+INFO: Found 2 test targets...
+INFO: Elapsed time: 126.618s, Critical Path: 126.18s
+INFO: 5 processes: 3 internal, 4 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 5 total actions
+//tools/agents:merge_lane_test                                           PASSED in 39.6s
+//tools/agents:land_test                                                 FAILED in 126.0s
+  /home/russ/.cache/bazel/_bazel_russ/2ecf4295133250859631f0b8029fe13d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log
+
+Executed 2 out of 2 tests: 1 test passes and 1 fails locally.
