@@ -1,31 +1,30 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test //formal:known_bug_admission_waiting_set_deadlocked_no_bypass_test --test_output=all --ui_event_filters=+info --nocache_test_results
 cwd: /home/russ/Sources/dircachefs/lanes/lane-174
-code: 25f0695cb, tree e333c2128ea5 (formal/ clean: yes)
+code: 5f9728401, tree 74d99c404a05 (formal/ clean: yes)
 exit: 0
-date: 2026-11-21T23:04:44Z
+date: 2026-11-22T00:20:28Z
 ---
-INFO: Invocation ID: 2fefd16c-ad0f-49da-97d6-8c62793285d6
+INFO: Invocation ID: c0766626-c011-448a-90cd-d906192f9e2c
 Computing main repo mapping: 
 Loading: 
 Loading: 0 packages loaded
 Analyzing: target //formal:known_bug_admission_waiting_set_deadlocked_no_bypass_test (0 packages loaded, 0 targets configured)
 Analyzing: target //formal:known_bug_admission_waiting_set_deadlocked_no_bypass_test (0 packages loaded, 0 targets configured)
 
-INFO: Analyzed target //formal:known_bug_admission_waiting_set_deadlocked_no_bypass_test (0 packages loaded, 3 targets configured).
+INFO: Analyzed target //formal:known_bug_admission_waiting_set_deadlocked_no_bypass_test (0 packages loaded, 1 target configured).
 [6 / 7] Testing //formal:known_bug_admission_waiting_set_deadlocked_no_bypass_test; 1s linux-sandbox
-[6 / 7] Testing //formal:known_bug_admission_waiting_set_deadlocked_no_bypass_test; 5s linux-sandbox, disk-cache
 INFO: From Testing //formal:known_bug_admission_waiting_set_deadlocked_no_bypass_test:
 ==================== Test output for //formal:known_bug_admission_waiting_set_deadlocked_no_bypass_test:
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 46 and seed -3154168328403271976 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/45/execroot/_main/_tmp/4e88c96809439357c1a85c04846f5812/tlc/MC_admission_waiting_set_emergency.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/45/execroot/_main/_tmp/4e88c96809439357c1a85c04846f5812/tlc/admission_waiting_set.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/45/execroot/_main/_tmp/4e88c96809439357c1a85c04846f5812/tmp/Naturals.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/45/execroot/_main/_tmp/4e88c96809439357c1a85c04846f5812/tmp/FiniteSets.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/45/execroot/_main/_tmp/4e88c96809439357c1a85c04846f5812/tmp/Sequences.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/45/execroot/_main/_tmp/4e88c96809439357c1a85c04846f5812/tlc/admission_combined.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/45/execroot/_main/_tmp/4e88c96809439357c1a85c04846f5812/tlc/admission_reservation_release.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/45/execroot/_main/_tmp/4e88c96809439357c1a85c04846f5812/tmp/Integers.tla
+Running breadth-first search Model-Checking with fp 43 and seed -7997678987426216423 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/872/execroot/_main/_tmp/4e88c96809439357c1a85c04846f5812/tlc/MC_admission_waiting_set_emergency.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/872/execroot/_main/_tmp/4e88c96809439357c1a85c04846f5812/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/872/execroot/_main/_tmp/4e88c96809439357c1a85c04846f5812/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/872/execroot/_main/_tmp/4e88c96809439357c1a85c04846f5812/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/872/execroot/_main/_tmp/4e88c96809439357c1a85c04846f5812/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/872/execroot/_main/_tmp/4e88c96809439357c1a85c04846f5812/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/872/execroot/_main/_tmp/4e88c96809439357c1a85c04846f5812/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/872/execroot/_main/_tmp/4e88c96809439357c1a85c04846f5812/tmp/Integers.tla
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
@@ -34,12 +33,12 @@ Semantic processing of module Integers
 Semantic processing of module admission_combined
 Semantic processing of module admission_waiting_set
 Semantic processing of module MC_admission_waiting_set_emergency
-Starting... (2026-11-21 23:04:41)
+Starting... (2026-11-22 00:20:27)
 Implied-temporal checking--satisfiability problem has 2 branches.
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-11-21 23:04:42.
-Progress(7) at 2026-11-21 23:04:43: 115 states generated, 63 distinct states found, 0 states left on queue.
-Checking 2 branches of temporal properties for the complete state space with 126 total distinct states at (2026-11-21 23:04:43)
+Finished computing initial states: 1 distinct state generated at 2026-11-22 00:20:28.
+Progress(7) at 2026-11-22 00:20:28: 115 states generated, 63 distinct states found, 0 states left on queue.
+Checking 2 branches of temporal properties for the complete state space with 126 total distinct states at (2026-11-22 00:20:28)
 Error: Temporal properties were violated.
 
 Error: The following behavior constitutes a counter-example:
@@ -61,7 +60,7 @@ State 1: <Initial predicate>
 /\ top = {"iE"}
 /\ tokens = 0
 
-State 2: <Next line 571, col 12 to line 571, col 43 of module admission_waiting_set>
+State 2: <Next line 572, col 12 to line 572, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 0]
 /\ rev = {}
 /\ tick = 1
@@ -78,7 +77,41 @@ State 2: <Next line 571, col 12 to line 571, col 43 of module admission_waiting_
 /\ top = {"iE"}
 /\ tokens = 0
 
-State 3: <Next line 571, col 12 to line 571, col 43 of module admission_waiting_set>
+State 3: <Next line 572, col 12 to line 572, col 43 of module admission_waiting_set>
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [e1 |-> 0, w1 |-> 1]
+/\ blk = {}
+/\ window = 1
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {"iE"}
+/\ todo = <<>>
+/\ status = [e1 |-> "absent", w1 |-> "waiting"]
+/\ sent = [e1 |-> {}, w1 |-> {}]
+/\ ws = {"w1"}
+/\ top = {"iE"}
+/\ tokens = 0
+
+State 4: <Next line 572, col 12 to line 572, col 43 of module admission_waiting_set>
+/\ meter = [pA |-> 0]
+/\ rev = {}
+/\ tick = 1
+/\ arr = [e1 |-> 0, w1 |-> 1]
+/\ blk = {}
+/\ window = 1
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {"iE"}
+/\ todo = <<>>
+/\ status = [e1 |-> "absent", w1 |-> "done"]
+/\ sent = [e1 |-> {}, w1 |-> {}]
+/\ ws = {"w1"}
+/\ top = {"iE"}
+/\ tokens = 0
+
+State 5: <Next line 572, col 12 to line 572, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 0]
 /\ rev = {}
 /\ tick = 1
@@ -89,13 +122,13 @@ State 3: <Next line 571, col 12 to line 571, col 43 of module admission_waiting_
 /\ pblk = {}
 /\ eff = {"iE"}
 /\ todo = <<>>
-/\ status = [e1 |-> "waiting", w1 |-> "absent"]
+/\ status = [e1 |-> "waiting", w1 |-> "done"]
 /\ sent = [e1 |-> {}, w1 |-> {}]
 /\ ws = {"e1"}
 /\ top = {"iE"}
 /\ tokens = 0
 
-State 4: <Next line 571, col 12 to line 571, col 43 of module admission_waiting_set>
+State 6: <Next line 572, col 12 to line 572, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 0]
 /\ rev = {}
 /\ tick = 2
@@ -106,59 +139,25 @@ State 4: <Next line 571, col 12 to line 571, col 43 of module admission_waiting_
 /\ pblk = {}
 /\ eff = {"iE"}
 /\ todo = <<>>
-/\ status = [e1 |-> "waiting", w1 |-> "absent"]
+/\ status = [e1 |-> "waiting", w1 |-> "done"]
 /\ sent = [e1 |-> {}, w1 |-> {}]
 /\ ws = {"e1"}
 /\ top = {"iE"}
 /\ tokens = 0
 
-State 5: <Next line 571, col 12 to line 571, col 43 of module admission_waiting_set>
-/\ meter = [pA |-> 0]
-/\ rev = {}
-/\ tick = 2
-/\ arr = [e1 |-> 1, w1 |-> 2]
-/\ blk = {}
-/\ window = 1
-/\ pending = FALSE
-/\ pblk = {}
-/\ eff = {"iE"}
-/\ todo = <<>>
-/\ status = [e1 |-> "waiting", w1 |-> "waiting"]
-/\ sent = [e1 |-> {}, w1 |-> {}]
-/\ ws = {"e1", "w1"}
-/\ top = {"iE"}
-/\ tokens = 0
-
-State 6: <Next line 571, col 12 to line 571, col 43 of module admission_waiting_set>
-/\ meter = [pA |-> 0]
-/\ rev = {}
-/\ tick = 2
-/\ arr = [e1 |-> 1, w1 |-> 2]
-/\ blk = {}
-/\ window = 1
-/\ pending = TRUE
-/\ pblk = {}
-/\ eff = {"iE"}
-/\ todo = <<>>
-/\ status = [e1 |-> "waiting", w1 |-> "done"]
-/\ sent = [e1 |-> {}, w1 |-> {}]
-/\ ws = {"e1", "w1"}
-/\ top = {"iE"}
-/\ tokens = 0
-
 State 7: Stuttering
-Finished checking temporal properties in 00s at 2026-11-21 23:04:43
+Finished checking temporal properties in 00s at 2026-11-22 00:20:28
 115 states generated, 63 distinct states found, 0 states left on queue.
-Finished in 04s at (2026-11-21 23:04:43)
+Finished in 01s at (2026-11-22 00:20:28)
 tlc_test: TLC exited with status 13
 tlc_test: PASS: found the expected violation: Temporal properties were violated
 ================================================================================
 INFO: Found 1 test target...
 Target //formal:known_bug_admission_waiting_set_deadlocked_no_bypass_test up-to-date:
   bazel-bin/formal/known_bug_admission_waiting_set_deadlocked_no_bypass_test.sh
-INFO: Elapsed time: 6.403s, Critical Path: 5.39s
+INFO: Elapsed time: 2.961s, Critical Path: 2.39s
 INFO: 3 processes: 4 action cache hit, 2 internal, 2 linux-sandbox.
 INFO: Build completed successfully, 3 total actions
-//formal:known_bug_admission_waiting_set_deadlocked_no_bypass_test       PASSED in 5.2s
+//formal:known_bug_admission_waiting_set_deadlocked_no_bypass_test       PASSED in 2.3s
 
 Executed 1 out of 1 test: 1 test passes.

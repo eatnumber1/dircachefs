@@ -1,30 +1,30 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test //formal:known_bug_admission_waiting_set_launcher_class_test --test_output=all --ui_event_filters=+info --nocache_test_results
 cwd: /home/russ/Sources/dircachefs/lanes/lane-174
-code: 25f0695cb, tree e333c2128ea5 (formal/ clean: yes)
+code: 5f9728401, tree 74d99c404a05 (formal/ clean: yes)
 exit: 0
-date: 2026-11-21T22:57:06Z
+date: 2026-11-22T00:20:08Z
 ---
-INFO: Invocation ID: 0d0e4761-8ce3-4982-87e7-b30ecdc099ad
+INFO: Invocation ID: d5ad9724-c75c-4ff9-9cbb-87303c02362d
 Computing main repo mapping: 
 Loading: 
 Loading: 0 packages loaded
 Analyzing: target //formal:known_bug_admission_waiting_set_launcher_class_test (0 packages loaded, 0 targets configured)
 Analyzing: target //formal:known_bug_admission_waiting_set_launcher_class_test (0 packages loaded, 0 targets configured)
 
-INFO: Analyzed target //formal:known_bug_admission_waiting_set_launcher_class_test (0 packages loaded, 2 targets configured).
+INFO: Analyzed target //formal:known_bug_admission_waiting_set_launcher_class_test (0 packages loaded, 1 target configured).
 [6 / 7] Testing //formal:known_bug_admission_waiting_set_launcher_class_test; 1s linux-sandbox
 INFO: From Testing //formal:known_bug_admission_waiting_set_launcher_class_test:
 ==================== Test output for //formal:known_bug_admission_waiting_set_launcher_class_test:
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 70 and seed -3330834274033392165 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/33/execroot/_main/_tmp/8568245ac2afd122b4cea9ac598b0664/tlc/MC_admission_waiting_set.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/33/execroot/_main/_tmp/8568245ac2afd122b4cea9ac598b0664/tlc/admission_waiting_set.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/33/execroot/_main/_tmp/8568245ac2afd122b4cea9ac598b0664/tmp/Naturals.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/33/execroot/_main/_tmp/8568245ac2afd122b4cea9ac598b0664/tmp/FiniteSets.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/33/execroot/_main/_tmp/8568245ac2afd122b4cea9ac598b0664/tmp/Sequences.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/33/execroot/_main/_tmp/8568245ac2afd122b4cea9ac598b0664/tlc/admission_combined.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/33/execroot/_main/_tmp/8568245ac2afd122b4cea9ac598b0664/tlc/admission_reservation_release.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/33/execroot/_main/_tmp/8568245ac2afd122b4cea9ac598b0664/tmp/Integers.tla
+Running breadth-first search Model-Checking with fp 85 and seed 8283694500205986507 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/860/execroot/_main/_tmp/8568245ac2afd122b4cea9ac598b0664/tlc/MC_admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/860/execroot/_main/_tmp/8568245ac2afd122b4cea9ac598b0664/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/860/execroot/_main/_tmp/8568245ac2afd122b4cea9ac598b0664/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/860/execroot/_main/_tmp/8568245ac2afd122b4cea9ac598b0664/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/860/execroot/_main/_tmp/8568245ac2afd122b4cea9ac598b0664/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/860/execroot/_main/_tmp/8568245ac2afd122b4cea9ac598b0664/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/860/execroot/_main/_tmp/8568245ac2afd122b4cea9ac598b0664/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/860/execroot/_main/_tmp/8568245ac2afd122b4cea9ac598b0664/tmp/Integers.tla
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
@@ -33,9 +33,9 @@ Semantic processing of module Integers
 Semantic processing of module admission_combined
 Semantic processing of module admission_waiting_set
 Semantic processing of module MC_admission_waiting_set
-Starting... (2026-11-21 22:57:04)
+Starting... (2026-11-22 00:20:07)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-11-21 22:57:05.
+Finished computing initial states: 1 distinct state generated at 2026-11-22 00:20:08.
 Error: Invariant RankFromWork is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -55,7 +55,7 @@ State 1: <Initial predicate>
 /\ top = {"iT"}
 /\ tokens = 0
 
-State 2: <Next line 571, col 12 to line 571, col 43 of module admission_waiting_set>
+State 2: <Next line 572, col 12 to line 572, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 0, pB |-> 0]
 /\ rev = {"iL"}
 /\ tick = 0
@@ -74,16 +74,16 @@ State 2: <Next line 571, col 12 to line 571, col 43 of module admission_waiting_
 
 3 states generated, 3 distinct states found, 1 states left on queue.
 The depth of the complete state graph search is 2.
-Finished in 02s at (2026-11-21 22:57:05)
+Finished in 01s at (2026-11-22 00:20:08)
 tlc_test: TLC exited with status 12
 tlc_test: PASS: found the expected violation: Invariant RankFromWork is violated
 ================================================================================
 INFO: Found 1 test target...
 Target //formal:known_bug_admission_waiting_set_launcher_class_test up-to-date:
   bazel-bin/formal/known_bug_admission_waiting_set_launcher_class_test.sh
-INFO: Elapsed time: 2.990s, Critical Path: 2.74s
+INFO: Elapsed time: 2.708s, Critical Path: 2.27s
 INFO: 3 processes: 4 action cache hit, 2 internal, 2 linux-sandbox.
 INFO: Build completed successfully, 3 total actions
-//formal:known_bug_admission_waiting_set_launcher_class_test             PASSED in 2.6s
+//formal:known_bug_admission_waiting_set_launcher_class_test             PASSED in 2.2s
 
 Executed 1 out of 1 test: 1 test passes.

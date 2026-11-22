@@ -1,52 +1,31 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test //formal:known_bug_admission_waiting_set_token_no_rejudge_test --test_output=all --ui_event_filters=+info --nocache_test_results
 cwd: /home/russ/Sources/dircachefs/lanes/lane-174
-code: 25f0695cb, tree e333c2128ea5 (formal/ clean: yes)
+code: 5f9728401, tree 74d99c404a05 (formal/ clean: yes)
 exit: 0
-date: 2026-11-21T21:23:16Z
+date: 2026-11-22T00:15:09Z
 ---
-Starting local Bazel server (9.2.0) and connecting to it...
-INFO: Invocation ID: 55b8e0fa-c5e3-40f5-9124-4b8b16f13da2
+INFO: Invocation ID: 35bc3516-a286-4929-bcbd-2a9d690905d9
 Computing main repo mapping: 
-WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
 Loading: 
 Loading: 0 packages loaded
-Loading: 0 packages loaded
-    currently loading: formal
-Loading: 0 packages loaded
-    currently loading: formal
-Analyzing: target //formal:known_bug_admission_waiting_set_token_no_rejudge_test (1 packages loaded)
-Analyzing: target //formal:known_bug_admission_waiting_set_token_no_rejudge_test (5 packages loaded)
-Analyzing: target //formal:known_bug_admission_waiting_set_token_no_rejudge_test (5 packages loaded, 6 targets configured)
-Analyzing: target //formal:known_bug_admission_waiting_set_token_no_rejudge_test (5 packages loaded, 6 targets configured)
+Analyzing: target //formal:known_bug_admission_waiting_set_token_no_rejudge_test (0 packages loaded, 0 targets configured)
+Analyzing: target //formal:known_bug_admission_waiting_set_token_no_rejudge_test (0 packages loaded, 0 targets configured)
 
-Analyzing: target //formal:known_bug_admission_waiting_set_token_no_rejudge_test (5 packages loaded, 6 targets configured)
-
-Analyzing: target //formal:known_bug_admission_waiting_set_token_no_rejudge_test (20 packages loaded, 10 targets configured)
-
-Analyzing: target //formal:known_bug_admission_waiting_set_token_no_rejudge_test (59 packages loaded, 10 targets configured)
-
-Analyzing: target //formal:known_bug_admission_waiting_set_token_no_rejudge_test (98 packages loaded, 213 targets configured)
-
-Analyzing: target //formal:known_bug_admission_waiting_set_token_no_rejudge_test (112 packages loaded, 1562 targets configured)
-
-Analyzing: target //formal:known_bug_admission_waiting_set_token_no_rejudge_test (116 packages loaded, 3190 targets configured)
-
-INFO: Analyzed target //formal:known_bug_admission_waiting_set_token_no_rejudge_test (117 packages loaded, 3197 targets configured).
-[5 / 6] checking cached actions
-[6 / 7] Testing //formal:known_bug_admission_waiting_set_token_no_rejudge_test; 0s linux-sandbox
-[6 / 7] Testing //formal:known_bug_admission_waiting_set_token_no_rejudge_test; 5s linux-sandbox, disk-cache
+INFO: Analyzed target //formal:known_bug_admission_waiting_set_token_no_rejudge_test (0 packages loaded, 1 target configured).
+[6 / 7] Testing //formal:known_bug_admission_waiting_set_token_no_rejudge_test; 1s linux-sandbox
+[6 / 7] Testing //formal:known_bug_admission_waiting_set_token_no_rejudge_test; 4s linux-sandbox, disk-cache
 INFO: From Testing //formal:known_bug_admission_waiting_set_token_no_rejudge_test:
 ==================== Test output for //formal:known_bug_admission_waiting_set_token_no_rejudge_test:
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 73 and seed -478315156322246620 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1/execroot/_main/_tmp/067f31700bc71dbbf358f82c87664d3c/tlc/MC_admission_waiting_set_tokens.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1/execroot/_main/_tmp/067f31700bc71dbbf358f82c87664d3c/tlc/admission_waiting_set.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1/execroot/_main/_tmp/067f31700bc71dbbf358f82c87664d3c/tmp/Naturals.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1/execroot/_main/_tmp/067f31700bc71dbbf358f82c87664d3c/tmp/FiniteSets.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1/execroot/_main/_tmp/067f31700bc71dbbf358f82c87664d3c/tmp/Sequences.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1/execroot/_main/_tmp/067f31700bc71dbbf358f82c87664d3c/tlc/admission_combined.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1/execroot/_main/_tmp/067f31700bc71dbbf358f82c87664d3c/tlc/admission_reservation_release.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1/execroot/_main/_tmp/067f31700bc71dbbf358f82c87664d3c/tmp/Integers.tla
+Running breadth-first search Model-Checking with fp 82 and seed -8713560251761318478 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/828/execroot/_main/_tmp/067f31700bc71dbbf358f82c87664d3c/tlc/MC_admission_waiting_set_tokens.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/828/execroot/_main/_tmp/067f31700bc71dbbf358f82c87664d3c/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/828/execroot/_main/_tmp/067f31700bc71dbbf358f82c87664d3c/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/828/execroot/_main/_tmp/067f31700bc71dbbf358f82c87664d3c/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/828/execroot/_main/_tmp/067f31700bc71dbbf358f82c87664d3c/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/828/execroot/_main/_tmp/067f31700bc71dbbf358f82c87664d3c/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/828/execroot/_main/_tmp/067f31700bc71dbbf358f82c87664d3c/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/828/execroot/_main/_tmp/067f31700bc71dbbf358f82c87664d3c/tmp/Integers.tla
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
@@ -55,12 +34,12 @@ Semantic processing of module Integers
 Semantic processing of module admission_combined
 Semantic processing of module admission_waiting_set
 Semantic processing of module MC_admission_waiting_set_tokens
-Starting... (2026-11-21 21:23:11)
+Starting... (2026-11-22 00:15:06)
 Implied-temporal checking--satisfiability problem has 2 branches.
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-11-21 21:23:12.
-Progress(19) at 2026-11-21 21:23:15: 3,032 states generated, 1,076 distinct states found, 0 states left on queue.
-Checking 2 branches of temporal properties for the complete state space with 2152 total distinct states at (2026-11-21 21:23:15)
+Finished computing initial states: 1 distinct state generated at 2026-11-22 00:15:06.
+Progress(19) at 2026-11-22 00:15:08: 3,032 states generated, 1,076 distinct states found, 0 states left on queue.
+Checking 2 branches of temporal properties for the complete state space with 2152 total distinct states at (2026-11-22 00:15:08)
 Error: Temporal properties were violated.
 
 Error: The following behavior constitutes a counter-example:
@@ -82,7 +61,7 @@ State 1: <Initial predicate>
 /\ top = {}
 /\ tokens = 0
 
-State 2: <Next line 571, col 12 to line 571, col 43 of module admission_waiting_set>
+State 2: <Next line 572, col 12 to line 572, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 0, pB |-> 0]
 /\ rev = {}
 /\ tick = 1
@@ -99,7 +78,7 @@ State 2: <Next line 571, col 12 to line 571, col 43 of module admission_waiting_
 /\ top = {}
 /\ tokens = 0
 
-State 3: <Next line 571, col 12 to line 571, col 43 of module admission_waiting_set>
+State 3: <Next line 572, col 12 to line 572, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 0, pB |-> 0]
 /\ rev = {}
 /\ tick = 1
@@ -116,7 +95,7 @@ State 3: <Next line 571, col 12 to line 571, col 43 of module admission_waiting_
 /\ top = {}
 /\ tokens = 0
 
-State 4: <Next line 571, col 12 to line 571, col 43 of module admission_waiting_set>
+State 4: <Next line 572, col 12 to line 572, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 0, pB |-> 0]
 /\ rev = {}
 /\ tick = 1
@@ -133,14 +112,31 @@ State 4: <Next line 571, col 12 to line 571, col 43 of module admission_waiting_
 /\ top = {}
 /\ tokens = 0
 
-State 5: <Next line 571, col 12 to line 571, col 43 of module admission_waiting_set>
+State 5: <Next line 572, col 12 to line 572, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 0, pB |-> 0]
 /\ rev = {}
-/\ tick = 1
+/\ tick = 2
 /\ arr = [small |-> 1, large |-> 0]
 /\ blk = {}
 /\ window = 1
-/\ pending = FALSE
+/\ pending = TRUE
+/\ pblk = {}
+/\ eff = {}
+/\ todo = <<>>
+/\ status = [small |-> "reserved", large |-> "absent"]
+/\ sent = [small |-> {}, large |-> {}]
+/\ ws = {}
+/\ top = {}
+/\ tokens = 0
+
+State 6: <Next line 572, col 12 to line 572, col 43 of module admission_waiting_set>
+/\ meter = [pA |-> 0, pB |-> 0]
+/\ rev = {}
+/\ tick = 2
+/\ arr = [small |-> 1, large |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ pending = TRUE
 /\ pblk = {}
 /\ eff = {}
 /\ todo = <<>>
@@ -150,24 +146,7 @@ State 5: <Next line 571, col 12 to line 571, col 43 of module admission_waiting_
 /\ top = {}
 /\ tokens = 0
 
-State 6: <Next line 571, col 12 to line 571, col 43 of module admission_waiting_set>
-/\ meter = [pA |-> 0, pB |-> 0]
-/\ rev = {}
-/\ tick = 1
-/\ arr = [small |-> 1, large |-> 0]
-/\ blk = {}
-/\ window = 1
-/\ pending = TRUE
-/\ pblk = {}
-/\ eff = {}
-/\ todo = <<>>
-/\ status = [small |-> "ended", large |-> "absent"]
-/\ sent = [small |-> {}, large |-> {}]
-/\ ws = {}
-/\ top = {}
-/\ tokens = 0
-
-State 7: <Next line 571, col 12 to line 571, col 43 of module admission_waiting_set>
+State 7: <Next line 572, col 12 to line 572, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 0, pB |-> 0]
 /\ rev = {}
 /\ tick = 2
@@ -184,7 +163,7 @@ State 7: <Next line 571, col 12 to line 571, col 43 of module admission_waiting_
 /\ top = {}
 /\ tokens = 0
 
-State 8: <Next line 571, col 12 to line 571, col 43 of module admission_waiting_set>
+State 8: <Next line 572, col 12 to line 572, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 1, pB |-> 1]
 /\ rev = {}
 /\ tick = 2
@@ -201,7 +180,7 @@ State 8: <Next line 571, col 12 to line 571, col 43 of module admission_waiting_
 /\ top = {}
 /\ tokens = 0
 
-State 9: <Next line 571, col 12 to line 571, col 43 of module admission_waiting_set>
+State 9: <Next line 572, col 12 to line 572, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 1, pB |-> 1]
 /\ rev = {}
 /\ tick = 2
@@ -218,7 +197,7 @@ State 9: <Next line 571, col 12 to line 571, col 43 of module admission_waiting_
 /\ top = {}
 /\ tokens = 0
 
-State 10: <Next line 571, col 12 to line 571, col 43 of module admission_waiting_set>
+State 10: <Next line 572, col 12 to line 572, col 43 of module admission_waiting_set>
 /\ meter = [pA |-> 1, pB |-> 1]
 /\ rev = {}
 /\ tick = 2
@@ -235,7 +214,7 @@ State 10: <Next line 571, col 12 to line 571, col 43 of module admission_waiting
 /\ top = {}
 /\ tokens = 0
 
-State 11: <TokenReset line 488, col 5 to line 493, col 44 of module admission_waiting_set>
+State 11: <TokenReset line 489, col 5 to line 494, col 44 of module admission_waiting_set>
 /\ meter = [pA |-> 1, pB |-> 0]
 /\ rev = {}
 /\ tick = 2
@@ -252,7 +231,7 @@ State 11: <TokenReset line 488, col 5 to line 493, col 44 of module admission_wa
 /\ top = {}
 /\ tokens = 1
 
-State 12: <TokenReset line 488, col 5 to line 493, col 44 of module admission_waiting_set>
+State 12: <TokenReset line 489, col 5 to line 494, col 44 of module admission_waiting_set>
 /\ meter = [pA |-> 0, pB |-> 0]
 /\ rev = {}
 /\ tick = 2
@@ -270,18 +249,18 @@ State 12: <TokenReset line 488, col 5 to line 493, col 44 of module admission_wa
 /\ tokens = 2
 
 State 13: Stuttering
-Finished checking temporal properties in 00s at 2026-11-21 21:23:15
+Finished checking temporal properties in 00s at 2026-11-22 00:15:08
 3032 states generated, 1076 distinct states found, 0 states left on queue.
-Finished in 04s at (2026-11-21 21:23:15)
+Finished in 03s at (2026-11-22 00:15:08)
 tlc_test: TLC exited with status 13
 tlc_test: PASS: found the expected violation: Temporal properties were violated
 ================================================================================
 INFO: Found 1 test target...
 Target //formal:known_bug_admission_waiting_set_token_no_rejudge_test up-to-date:
   bazel-bin/formal/known_bug_admission_waiting_set_token_no_rejudge_test.sh
-INFO: Elapsed time: 30.540s, Critical Path: 6.20s
+INFO: Elapsed time: 5.257s, Critical Path: 4.14s
 INFO: 3 processes: 4 action cache hit, 2 internal, 2 linux-sandbox.
 INFO: Build completed successfully, 3 total actions
-//formal:known_bug_admission_waiting_set_token_no_rejudge_test           PASSED in 5.6s
+//formal:known_bug_admission_waiting_set_token_no_rejudge_test           PASSED in 4.1s
 
 Executed 1 out of 1 test: 1 test passes.
