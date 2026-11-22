@@ -1266,6 +1266,23 @@ class LandTest(LandFixture):
                   encoding="utf-8") as source:
             self.assertIn("//pkg:broken FAILED", source.read())
 
+    def test_cleaned_member_can_readmit_the_same_reviewed_commit(self):
+        other, member = self.enqueue_other()
+        path = os.path.join(other, "other-member")
+        with open(path, encoding="utf-8") as source:
+            original = source.read()
+        write(path, "temporarily dirty\n")
+        code, out, err = self.land()
+        self.assertEqual((code, err), (0, ""), out)
+        write(path, original)
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(land, "__file__", os.path.join(
+                land.gate_dir(other), "tools/agents/land.py")):
+            code = land.land(self.env, "4", "step-2", out, err,
+                             reexec=self.reexec)
+        self.assertEqual((code, err.getvalue()), (0, ""), out.getvalue())
+        self.assertTrue(land.queue_outcome(self.env, member)["ok"])
+
     def test_a_dirty_queued_member_is_evicted_and_clean_ones_still_land(self):
         other, member = self.enqueue_other()
         write(os.path.join(other, "other-member"), "edited after review\n")
