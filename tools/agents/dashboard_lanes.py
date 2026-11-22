@@ -31,8 +31,9 @@ configuration.
     dashboard_lanes.py clerk-queue drain        print the clerk brief, empty it
     dashboard_lanes.py f-number allocate TEXT...  take the next free F number
     dashboard_lanes.py f-number check F<n>  say issued or unissued
-    dashboard_lanes.py console-balance ARGS...  run console_balance.py's
-                                       `read` or `audit`; exits with its code
+    dashboard_lanes.py console-balance read|audit ARGS...
+                                       run console_balance.py's `read` or
+                                       `audit`; exits with its code, not 0
 
 State lives in $DCFS_DASHBOARD_DIR (default ~/.cache/dcfs-dashboard):
 running.json, finished.json, lanes.json, lane_states.json,
@@ -58,12 +59,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.request
 import uuid
 import zoneinfo
 
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import admission_reservations  # noqa: E402
+import console_balance  # noqa: E402
 import followups  # noqa: E402
 import main_inbox  # noqa: E402
 import priority_class  # noqa: E402
@@ -3145,8 +3148,10 @@ MANUAL = {"show": show, "quota": quota, "ci": read_ci, "plan": plan,
 # A table dispatch, not argparse: a hook must exit 0 with one line on
 # stderr whatever it is given, and argparse exits 2 on a bad command line.
 def main(argv, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
-         env=None):
+         env=None, console_opener=urllib.request.urlopen):
     """Runs one subcommand; returns 0, but for `console-balance`'s own code.
+    `console_opener` is the HTTP opener `console-balance` reads the Console
+    with (console_balance.fetch).
 
     A hook that exits nonzero or crashes can wedge the Claude Code session
     (a Stop hook that errors keeps the session from finishing), and the
@@ -3154,19 +3159,19 @@ def main(argv, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
     file of the wrong type or unreadable) is reported in one line on stderr
     and the hook succeeds silently.
     """
+    if argv[:1] == ["console-balance"]:
+        # An operator command, not a hook, so outside the blanket except
+        # below: the audit's own exit code (3 poisoned, 2 expired, 1 unread)
+        # is the answer and a crash must not read as clean. The freeze lets
+        # console_balance have no binary of its own (F1218).
+        return console_balance.main(
+            argv[1:], opener=console_opener, stdout=stdout, stderr=stderr)
     env = env or Env.from_environ(os.environ)
     env.stderr = stderr
     try:
         if argv[0] == ORCHESTRATOR_READER:
             # Not under the dashboard lock: it takes it for the ledger write.
             stdout.write(orchestrator_session(env, argv[1:]))
-        elif argv[0] == "console-balance":
-            # An operator command, not a hook: the Console audit's own exit
-            # code (3 poisoned, 2 expired, 1 unread) is the answer, and the
-            # freeze lets console_balance have no binary of its own (F1218).
-            import console_balance  # pylint: disable=import-outside-toplevel
-            return console_balance.main(
-                argv[1:], stdout=stdout, stderr=stderr)
         else:
             if argv[0] == "f-number":
                 # F998: numbers have their own lock, so an allocation (an

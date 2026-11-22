@@ -39,7 +39,8 @@ an audit that reads the Console and returns baseline or ok clears the count
 the last verdict, since a route nothing checks would run on faith. The usual
 cause is no pause since the last run: an audit or a baseline inside
 LAG_SETTLE_SECONDS of the ledger's newest row is busy (the Console may
-lag), so run `console_balance.py audit` by hand after a pause. A busy
+lag), so run `bazel run //tools/agents:dashboard_lanes -- console-balance
+audit` by hand after a pause. A busy
 verdict that never clears is an orphan reservation, a request whose proxy
 died: api_credit.py says how to settle it, and the hand-run audit that
 returns ok (or baseline) is the last step.
@@ -54,6 +55,10 @@ import tempfile
 import api_credit
 
 AUDIT_SUFFIX = ".audit"
+# The hand audit that clears the refusal (README.md, "console_balance"); a
+# Bazel command, since the freeze lets console_balance have no binary (F1218).
+HAND_AUDIT = ("bazel run //tools/agents:dashboard_lanes -- "
+              "console-balance audit")
 # One cent in micro-dollars, the Console's resolution.
 CENT_MICRO = api_credit.CENT_MICRO
 # Chosen: three runs without a Console reading in a row stop the route. A
@@ -263,10 +268,11 @@ def refusal(ledger):
         why = ("last audit: %s, %s" % (last["status"], last["text"])
                if last else "no audit has judged a run yet")
         return ("the last %d API runs were not audited against the Console "
-                "(%s): not starting; only `console_balance.py audit` run "
-                "by hand and returning ok or baseline clears it, after the "
+                "(%s): not starting; only `%s` run by hand and returning "
+                "ok or baseline clears it, after the "
                 "cause (a settled orphan reservation, a login, or a pause of "
                 "%d minutes with no run, after which the ledger is quiet) "
                 "is fixed"
-                % (unaudited, why, api_credit.LAG_SETTLE_SECONDS // 60))
+                % (unaudited, why, HAND_AUDIT,
+                   api_credit.LAG_SETTLE_SECONDS // 60))
     return None

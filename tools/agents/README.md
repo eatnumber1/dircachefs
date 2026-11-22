@@ -191,7 +191,8 @@ for a day defers every Claude coordinator. A refresh that fails skips the unit's
 `ExecStartPost`, so a failed refresh sweeps nothing and writes no notice
 (F750). A later reading clears it.
 
-Subcommands (all read the hook JSON from stdin, all exit 0):
+Subcommands (the hooks read JSON from stdin; every subcommand exits 0
+except `console-balance`, which exits with `console_balance.py`'s code):
 
 - `post-agent` (PostToolUse, matcher `Agent`): records a launched background
   agent (`status` `async_launched`) with its lane (the first

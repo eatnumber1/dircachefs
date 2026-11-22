@@ -117,8 +117,9 @@ window is dropped with the window's reading), and keeps the audit "busy"
 by appending a cost row to the ledger whose `settles` is the reservation's
 `id` and whose `cost_usd` is what the usage page shows for that request (the
 reserve if unknown, with `"bound": true`), one row on its own line. Then
-run `console_balance.py audit` by hand: the refusal stays until an audit
-returns ok, and the unread count until a reading the Console confirms.
+run `bazel run //tools/agents:dashboard_lanes -- console-balance audit` by
+hand: the refusal stays until an audit returns ok, and the unread count
+until a reading the Console confirms.
 """
 
 import argparse
