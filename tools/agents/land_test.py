@@ -1302,6 +1302,75 @@ class LandTest(LandFixture):
         with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as src:
             self.assertEqual(json.load(src)["waiting"], [])
 
+    def test_rebase_index_lock_is_infrastructure_not_an_author_refusal(self):
+        _, member = self.enqueue_other()
+        execute = land.run_git
+        statuses = []
+
+        def lock_rebase(repo, log, mode, *args, **kwargs):
+            if args[:2] != ("rebase", "--quiet"):
+                return execute(repo, log, mode, *args, **kwargs)
+            lock = git(repo, "rev-parse", "--git-path", "index.lock")
+            with open(lock, "x", encoding="utf-8"):
+                try:
+                    result = execute(repo, log, mode, *args, **kwargs)
+                    statuses.append(result.returncode)
+                    return result
+                finally:
+                    os.unlink(lock)
+
+        with mock.patch.object(land, "run_git", lock_rebase):
+            code, out, err = self.land(real_merge=True)
+        self.assertEqual(code, 1, out)
+        self.assertIn("index.lock", err)
+        self.assertNotIn("batch rebase conflicted", err)
+        self.assertEqual(statuses, [128])
+        self.assertIsNone(land.queue_outcome(self.env, member))
+        with land.queue_transaction(self.env, land.QUEUE_BATCH_SIZE) as state:
+            self.assertIn(member, state.waiting)
+            self.assertEqual(len(state.waiting), 2)
+
+    def test_construction_refusal_does_not_evict_a_replacement_admission(self):
+        self.enqueue_other(name="shared")
+        repo, refused = self.enqueue_other("5", "step-3", "shared",
+                                            "conflict\n")
+        integrate = land.integrate_queue_member
+        replacement = []
+
+        def replace_after_conflict(env, workspace, member, base, parent, log):
+            try:
+                return integrate(env, workspace, member, base, parent, log)
+            except land.MemberRefused:
+                self.assertEqual(member, refused)
+                self.assertEqual(replacement, [])
+                git(repo, "rm", "--quiet", "shared")
+                write(os.path.join(repo, "fixed-member"), "fixed\n")
+                git(repo, "add", "fixed-member")
+                git(repo, "commit", "--amend", "--quiet", "--no-edit")
+                for role in ("dcfs-reviewer", STYLE):
+                    code = review_verdict.main(
+                        ["record", "--repo", repo, "--commit", "HEAD",
+                         "--model", "claude-opus-5-5", "--role", role,
+                         "--verdict", "MERGE", "--round", "1"],
+                        environ={"DCFS_DASHBOARD_DIR": self.dashboard},
+                        stdout=io.StringIO(), stderr=io.StringIO())
+                    self.assertEqual(code, 0)
+                land.run_review(2, land.REVIEW, repo, log, "step-3",
+                                self.dashboard, io.StringIO())
+                fresh = dict(refused, tip=git(repo, "rev-parse", "HEAD"))
+                land.enqueue_reviewed_member(env, fresh, base)
+                replacement.append(fresh)
+                raise
+
+        with mock.patch.object(land, "integrate_queue_member",
+                               replace_after_conflict):
+            code, out, err = self.land(real_merge=True)
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(len(replacement), 1)
+        self.assertTrue(land.queue_outcome(self.env, replacement[0])["ok"])
+        self.assertNotEqual(replacement[0]["tip"], refused["tip"])
+        git(self.main, "cat-file", "-e", "HEAD:fixed-member")
+
     def test_failing_batch_bisects_and_returns_only_bad_member_with_target(
             self):
         good_repo, good = self.enqueue_other()
