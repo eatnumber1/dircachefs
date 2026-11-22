@@ -1,0 +1,99 @@
+command: bash -c set -x; python3 -I tools/agents/bazel_gate.py bazel run //tools:test_first_tool -- --workspace=/home/russ/Sources/dircachefs/lanes/lane-199 --first=42390d96e --last=HEAD; python3 -I tools/agents/bazel_gate.py bazel run //tools:weakens_tool -- --workspace=/home/russ/Sources/dircachefs/lanes/lane-199 --first=42390d96e --last=HEAD
+cwd: /home/russ/Sources/dircachefs/lanes/lane-199
+code: 5a48eb3fa
+exit: 0
+date: 2026-11-22T05:00:15Z
+---
++ python3 -I tools/agents/bazel_gate.py bazel run //tools:test_first_tool -- --workspace=/home/russ/Sources/dircachefs/lanes/lane-199 --first=42390d96e --last=HEAD
+INFO: Invocation ID: 05540450-d2be-406b-b6f9-385fbb430bf5
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools:test_first_tool (0 packages loaded, 0 targets configured)
+Analyzing: target //tools:test_first_tool (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools:test_first_tool (0 packages loaded, 179 targets configured).
+INFO: Found 1 target...
+Target //tools:test_first_tool up-to-date:
+  bazel-bin/tools/test_first_tool
+INFO: Elapsed time: 1.958s, Critical Path: 0.02s
+INFO: 1 process: 299 action cache hit, 1 internal.
+INFO: Build completed successfully, 1 total action
+test-first: ACCEPTED
+slice: 42390d96e668..5a48eb3fa5a0
+targets: //tools/agents:direct_invocation_test, //tools/agents:land_test, //tools/agents:premerge_set_test, //tools/agents:premerge_test, //tools/agents:review_verdict_test, //tools:gpl_link_test, //tools:style_checks_test
+at first (42390d96e668): tests failed
+  failing: __main__.OneBarTest.test_a_mechanical_carry_judges_its_source_on_the_given_tables
+  failing: __main__.OneBarTest.test_rebased_entries_judge_the_old_tree_on_the_given_tables
+  failing: __main__.MechanicalCarryTest.test_rebased_entries_carry_the_records_of_a_mechanically_carried_tree
+  failing: __main__.CoverageRunTest.test_an_uncovered_verdict_names_the_check_as_the_failing_target
+  failing: __main__.RunTest.test_only_a_build_or_test_failure_status_names_targets) (status=8
+  failing: __main__.RunTest.test_only_a_build_or_test_failure_status_names_targets) (status=36
+  failing: __main__.RunTest.test_only_a_build_or_test_failure_status_names_targets) (status=143
+  failing: __main__.LandTest.test_a_check_refusal_of_a_batch_splits_and_ejects_its_culprit
+  failing: __main__.LandTest.test_a_land_that_main_changed_during_review_hands_over_before_testing
+  failing: __main__.LandTest.test_a_main_that_moves_before_construction_blames_no_member
+  failing: __main__.LandTest.test_a_member_already_on_main_is_consumed_not_tested
+  failing: __main__.LandTest.test_a_renamed_branch_at_the_same_tip_is_readmitted
+  failing: __main__.LandTest.test_a_stale_entry_of_another_moved_lane_does_not_block_admission
+  failing: __main__.LandTest.test_a_stale_failure_receipt_of_a_commit_not_ejected_does_not_block_it
+  failing: __main__.LandTest.test_an_interrupted_bazel_status_never_ejects_a_singleton) (status=8
+  failing: __main__.LandTest.test_an_interrupted_bazel_status_never_ejects_a_singleton) (status=143
+  failing: __main__.LandTest.test_batches_drained_from_different_lanes_share_one_standalone_clone
+  failing: __main__.LandTest.test_recovery_after_fast_forward_prints_merged_without_history_walk
+  failing: __main__.LandTest.test_the_queue_file_is_untouched_until_main_s_land_runs
+  failing: //tools/agents:land_test
+  failing: //tools/agents:premerge_test
+  failing: //tools/agents:review_verdict_test
+  passed at first: //tools:style_checks_test
+  passed at first: //tools/agents:direct_invocation_test
+  passed at first: //tools/agents:premerge_set_test
+  passed at first: //tools:gpl_link_test
+  error: ERROR: test_a_mechanical_carry_judges_its_source_on_the_given_tables (__main__.OneBarTest.test_a_mechanical_carry_judges_its_source_on_the_given_tables)
+  error: ERROR: test_rebased_entries_judge_the_old_tree_on_the_given_tables (__main__.OneBarTest.test_rebased_entries_judge_the_old_tree_on_the_given_tables)
+  error: ERROR: test_an_uncovered_verdict_names_the_check_as_the_failing_target (__main__.CoverageRunTest.test_an_uncovered_verdict_names_the_check_as_the_failing_target)
+at last (5a48eb3fa5a0): passed
+  passed at last: //tools:style_checks_test
+  passed at last: //tools/agents:direct_invocation_test
+  passed at last: //tools/agents:land_test
+  passed at last: //tools/agents:premerge_set_test
+  passed at last: //tools/agents:premerge_test
+  passed at last: //tools/agents:review_verdict_test
+  passed at last: //tools:gpl_link_test
++ python3 -I tools/agents/bazel_gate.py bazel run //tools:weakens_tool -- --workspace=/home/russ/Sources/dircachefs/lanes/lane-199 --first=42390d96e --last=HEAD
+INFO: Invocation ID: 7318854b-2570-40e8-8abb-bd97a5651133
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools:weakens_tool (0 packages loaded, 0 targets configured)
+Analyzing: target //tools:weakens_tool (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools:weakens_tool (0 packages loaded, 0 targets configured).
+INFO: Found 1 target...
+Target //tools:weakens_tool up-to-date:
+  bazel-bin/tools/weakens_tool
+INFO: Elapsed time: 0.921s, Critical Path: 0.03s
+INFO: 1 process: 44 action cache hit, 1 internal.
+INFO: Build completed successfully, 1 total action
+weakens: ACCEPTED
+slice: 42390d96e668..5a48eb3fa5a0
+commit 027bc1b5f8a4:
+  changed expected value at tools/agents/land_test.py:2035
+    -         self.assertIn("land: step 4 (check) failed: exited with status 1", err)
+    +         self.assertIn("step 4 (check) failed: exited with status 3", err)
+  changed expected value at tools/agents/land_test.py:2335
+    -         self.assertIn("land: step 4 (check) failed: exited with status 1", err)
+    +         self.assertIn("step 4 (check) failed: exited with status 3", err)
+  changed expected value at tools/agents/land_test.py:2353
+    -         self.assertIn("land: step 4 (check) failed: exited with status 1",
+    +         self.assertIn("returned to author: batch rebase conflicted: step-3",
+  Weakens: three assertions change. Two of a step-4 check refusal no
+commit 54d8658fba5c:
+  changed expected value at tools/agents/land_test.py:1579
+    -         self.assertIn("red main refuses lane-4", refusal["why"])
+    +         self.assertIn("commit subjects refuse lane-4", refusal["why"])
+  Weakens: three assertions change. The two merge_lane ones expected exit
+commit 335d13c5f09b:
+  deleted test case: test_main_moving_during_the_presubmit_is_regated_once at tools/agents/land_test.py:2520
+    -     def test_main_moving_during_the_presubmit_is_regated_once(self):
+  Weakens: only a rename
