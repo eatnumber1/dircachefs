@@ -2,7 +2,7 @@
 id: rule-cite-relays-by-row
 kind: local
 mechanized: none
-audience: [author, orchestrator, rules, correctness, fact-check]
+audience: [orchestrator, rules, correctness, fact-check]
 strength: rule
 section: questions-and-rulings
 order: 20
