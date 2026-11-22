@@ -1,0 +1,49 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=all //formal:dcfs_modules_test //tools:repo_shape_test //tools:commit_subjects_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-198
+code: 2c89a519a
+exit: 0
+date: 2026-11-22T00:24:46Z
+---
+INFO: Invocation ID: 5ac0b7b6-8ddd-4b5a-b3c9-7aeabc75e76a
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 3 targets (1 packages loaded, 0 targets configured)
+Analyzing: 3 targets (1 packages loaded, 0 targets configured)
+
+INFO: Analyzed 3 targets (1 packages loaded, 1679 targets configured).
+[758 / 760] 1 / 3 tests; Testing //tools:repo_shape_test; 0s linux-sandbox ... (2 actions running)
+INFO: From Testing //formal:dcfs_modules_test:
+==================== Test output for //formal:dcfs_modules_test:
+.....................
+----------------------------------------------------------------------
+Ran 21 tests in 0.363s
+
+OK
+================================================================================
+[759 / 760] 2 / 3 tests; Testing //tools:repo_shape_test; 2s linux-sandbox
+[759 / 760] 2 / 3 tests; Testing //tools:repo_shape_test; 11s linux-sandbox
+[759 / 760] 2 / 3 tests; Testing //tools:repo_shape_test; 29s disk-cache, linux-sandbox
+INFO: From Testing //tools:repo_shape_test:
+==================== Test output for //tools:repo_shape_test:
+.
+----------------------------------------------------------------------
+Ran 1 test in 29.488s
+
+OK
+================================================================================
+INFO: Found 3 test targets...
+INFO: Elapsed time: 30.847s, Critical Path: 30.01s
+INFO: 5 processes: 559 action cache hit, 3 internal, 4 linux-sandbox.
+INFO: Build completed successfully, 5 total actions
+PASSED: //tools:commit_subjects_test (see /home/russ/.cache/bazel/_bazel_russ/f7c69b91f12adf2b0e746913bf4cecd9/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/commit_subjects_test/test.log)
+INFO: From Testing //tools:commit_subjects_test
+==================== Test output for //tools:commit_subjects_test:
+PASS
+================================================================================
+//tools:commit_subjects_test                                    (cached) PASSED in 0.9s
+//formal:dcfs_modules_test                                               PASSED in 0.6s
+//tools:repo_shape_test                                                  PASSED in 29.9s
+
+Executed 2 out of 3 tests: 3 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

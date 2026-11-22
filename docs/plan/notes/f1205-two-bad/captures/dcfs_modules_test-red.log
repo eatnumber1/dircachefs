@@ -1,0 +1,42 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=all //formal:dcfs_modules_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-198
+code: 998d19530
+exit: 3
+date: 2026-11-22T00:24:38Z
+---
+INFO: Invocation ID: 65023502-3354-4de0-b54e-93abe48ef4c5
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //formal:dcfs_modules_test (0 packages loaded, 0 targets configured)
+Analyzing: target //formal:dcfs_modules_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //formal:dcfs_modules_test (0 packages loaded, 0 targets configured).
+FAIL: //formal:dcfs_modules_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/f7c69b91f12adf2b0e746913bf4cecd9/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/dcfs_modules_test/test.log)
+INFO: From Testing //formal:dcfs_modules_test:
+==================== Test output for //formal:dcfs_modules_test:
+....F................
+======================================================================
+FAIL: test_the_merge_queue_two_bad_cell_is_measured (__main__.TlcTimeoutBudgetTest.test_the_merge_queue_two_bad_cell_is_measured)
+The merge queue's two-bad cell is in tlc_measured.tsv with its run.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/f7c69b91f12adf2b0e746913bf4cecd9/sandbox/linux-sandbox/2389/execroot/_main/bazel-out/k8-fastbuild/bin/formal/dcfs_modules_test.runfiles/_main/formal/dcfs_modules_test.py", line 1065, in test_the_merge_queue_two_bad_cell_is_measured
+    self.assertEqual(
+AssertionError: (501570, 344.2, 1) != None
+
+----------------------------------------------------------------------
+Ran 21 tests in 0.360s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 1 test target...
+Target //formal:dcfs_modules_test up-to-date:
+  bazel-bin/formal/dcfs_modules_test
+INFO: Elapsed time: 1.347s, Critical Path: 0.80s
+INFO: 2 processes: 142 action cache hit, 1 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 2 total actions
+//formal:dcfs_modules_test                                               FAILED in 0.6s
+  /home/russ/.cache/bazel/_bazel_russ/f7c69b91f12adf2b0e746913bf4cecd9/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/dcfs_modules_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

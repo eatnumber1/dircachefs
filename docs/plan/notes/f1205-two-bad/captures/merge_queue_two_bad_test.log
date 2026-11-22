@@ -1,0 +1,83 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_timeout=3000 --test_output=all --nocache_test_results //formal:merge_queue_two_bad_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-198
+code: 99dc15fb0
+exit: 0
+date: 2026-11-22T00:16:20Z
+---
+INFO: Invocation ID: 9a8d5121-f3f5-431e-922e-5c242cae797d
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //formal:merge_queue_two_bad_test (1 packages loaded, 0 targets configured)
+Analyzing: target //formal:merge_queue_two_bad_test (1 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //formal:merge_queue_two_bad_test (1 packages loaded, 12 targets configured).
+[6 / 7] Testing //formal:merge_queue_two_bad_test; 1s linux-sandbox
+[6 / 7] Testing //formal:merge_queue_two_bad_test; 11s linux-sandbox
+[6 / 7] Testing //formal:merge_queue_two_bad_test; 41s linux-sandbox
+[6 / 7] Testing //formal:merge_queue_two_bad_test; 101s linux-sandbox
+[6 / 7] Testing //formal:merge_queue_two_bad_test; 161s linux-sandbox
+[6 / 7] Testing //formal:merge_queue_two_bad_test; 222s linux-sandbox
+[6 / 7] Testing //formal:merge_queue_two_bad_test; 282s linux-sandbox
+[6 / 7] Testing //formal:merge_queue_two_bad_test; 342s linux-sandbox
+[6 / 7] Testing //formal:merge_queue_two_bad_test; 344s disk-cache, linux-sandbox
+INFO: From Testing //formal:merge_queue_two_bad_test:
+==================== Test output for //formal:merge_queue_two_bad_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 29 and seed -8780394849484846514 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/f7c69b91f12adf2b0e746913bf4cecd9/sandbox/linux-sandbox/2384/execroot/_main/_tmp/c86d619a438cb11cc0824f4f2f2ec282/tlc/MCmerge_queue.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/f7c69b91f12adf2b0e746913bf4cecd9/sandbox/linux-sandbox/2384/execroot/_main/_tmp/c86d619a438cb11cc0824f4f2f2ec282/tlc/merge_queue.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/f7c69b91f12adf2b0e746913bf4cecd9/sandbox/linux-sandbox/2384/execroot/_main/_tmp/c86d619a438cb11cc0824f4f2f2ec282/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/f7c69b91f12adf2b0e746913bf4cecd9/sandbox/linux-sandbox/2384/execroot/_main/_tmp/c86d619a438cb11cc0824f4f2f2ec282/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/f7c69b91f12adf2b0e746913bf4cecd9/sandbox/linux-sandbox/2384/execroot/_main/_tmp/c86d619a438cb11cc0824f4f2f2ec282/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/f7c69b91f12adf2b0e746913bf4cecd9/sandbox/linux-sandbox/2384/execroot/_main/_tmp/c86d619a438cb11cc0824f4f2f2ec282/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module merge_queue
+Semantic processing of module MCmerge_queue
+Starting... (2026-11-22 00:16:35)
+Implied-temporal checking--satisfiability problem has 4 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-22 00:16:36.
+Checking 4 branches of temporal properties for the current state space with 20441 total distinct states at (2026-11-22 00:16:39)
+Finished checking temporal properties in 00s at 2026-11-22 00:16:39
+Progress(8) at 2026-11-22 00:16:39: 8,603 states generated (8,603 s/min), 5,165 distinct states found (5,165 ds/min), 2,785 states left on queue.
+Checking 4 branches of temporal properties for the current state space with 515061 total distinct states at (2026-11-22 00:17:39)
+Finished checking temporal properties in 04s at 2026-11-22 00:17:43
+Progress(17) at 2026-11-22 00:17:43: 318,474 states generated (309,871 s/min), 135,832 distinct states found (130,667 ds/min), 26,670 states left on queue.
+Checking 4 branches of temporal properties for the current state space with 910264 total distinct states at (2026-11-22 00:18:43)
+Finished checking temporal properties in 09s at 2026-11-22 00:18:53
+Progress(20) at 2026-11-22 00:18:53: 591,317 states generated (272,843 s/min), 239,953 distinct states found (104,121 ds/min), 32,294 states left on queue.
+Checking 4 branches of temporal properties for the current state space with 1346162 total distinct states at (2026-11-22 00:19:53)
+Finished checking temporal properties in 15s at 2026-11-22 00:20:09
+Progress(24) at 2026-11-22 00:20:09: 901,464 states generated (310,147 s/min), 349,932 distinct states found (109,979 ds/min), 26,774 states left on queue.
+Checking 4 branches of temporal properties for the current state space with 1722285 total distinct states at (2026-11-22 00:21:09)
+Finished checking temporal properties in 16s at 2026-11-22 00:21:25
+Progress(28) at 2026-11-22 00:21:25: 1,162,670 states generated (261,206 s/min), 438,679 distinct states found (88,747 ds/min), 14,580 states left on queue.
+Progress(45) at 2026-11-22 00:22:01: 1,354,594 states generated, 501,570 distinct states found, 0 states left on queue.
+Checking 4 branches of temporal properties for the complete state space with 2006280 total distinct states at (2026-11-22 00:22:01)
+Finished checking temporal properties in 16s at 2026-11-22 00:22:18
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 2.3E-8
+  based on the actual fingerprints:  val = 2.2E-8
+1354594 states generated, 501570 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 45.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 6 and the 95th percentile is 2).
+Finished in 05min 43s at (2026-11-22 00:22:18)
+tlc_test: TLC exited with status 0
+tlc_test: PASS: no error found
+================================================================================
+INFO: Found 1 test target...
+Target //formal:merge_queue_two_bad_test up-to-date:
+  bazel-bin/formal/merge_queue_two_bad_test.sh
+INFO: Elapsed time: 345.178s, Critical Path: 344.26s
+INFO: 4 processes: 3 action cache hit, 3 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 4 total actions
+//formal:merge_queue_two_bad_test                                        PASSED in 344.2s
+
+Executed 1 out of 1 test: 1 test passes.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
