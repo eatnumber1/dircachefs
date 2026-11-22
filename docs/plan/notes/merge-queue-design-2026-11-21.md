@@ -16,7 +16,7 @@ is `formal/merge_queue.tla`, with its scope and controls described in
    the resulting immutable commit, lane and branch. `Enqueue` appends that
    identity once. A second invocation for that identity observes its receipt.
 2. One runner snapshots the FIFO head and main's exact commit. In a scratch
-   checkout at `/home/russ/Sources/dircachefs/lanes/lane-200`, the trusted
+   checkout at `lanes/lane-200` (`tools/agents/land.py:QUEUE_TREE`), the trusted
    numbered lane reserved for the queue (a standalone clone of origin with
    its own `.gate`, never a worktree of a draining lane), it integrates each
    captured member onto the preceding member, preserving linear history. The
@@ -66,20 +66,11 @@ of reusing a pass after rebasing violates `formal/merge_queue.tla:LandsTested`.
 
 ## Captured test-first evidence
 
-The sibling `merge-queue-design-2026-11-21/captures/` directory preserves
-the `.review/f1080-*.log` files cited by this branch's append-only history.
-Historical capture bodies are copied without changing their bytes; missing
-historical command/date headers have not been invented after the fact.
-The final verification captures include command, directory, completion date
-and exit status headers, retaining Bazel's executed/cached target lines.
-
-`captures/queue-fix-red.log` preserves the red run over `772573549` for the
-tests added before `0ebb7d60c`: dirty/detached admission invalidation,
-persistent batch workspace, completed receipts, review-table provenance,
-lane object visibility and failed build-target attribution. It records
-failures in all three touched agent targets, contradicting that later
-commit body's statement that no red run was shown. This note supplies the
-missing evidence without rewriting that commit or any tests-only commit.
+The sibling `merge-queue-design-2026-11-21/captures/` directory holds the
+red and green runs of the queue's tests: `f1080-third-red.log` runs the
+tests added by the commit that pins the queue defects, over the production
+files before their fixes, and `f1080-third-green.log` runs the touched
+targets at the tip. Each has a command, cwd, code, exit and date header.
 
 ## Model mapping
 

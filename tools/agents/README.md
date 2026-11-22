@@ -1107,7 +1107,7 @@ other error is not skipped and fails the tool. The tests are
 
 Admits a lane's reviewed step branch to the FIFO merge queue. One runner tests
 the head batch as one tree in the reserved trusted lane
-`/home/russ/Sources/dircachefs/lanes/lane-200`, then fast-forwards main to that
+`lanes/lane-200` (`land.QUEUE_TREE`), then fast-forwards main to that
 exact tested tip.
 Failing batches are bisected; only a failing singleton returns to its author
 with the failing target named (F1080):
@@ -1235,22 +1235,21 @@ tree. A subsequent invocation resumes the admitted commit from queue state.
 
 Before each presubmit, check and merge, land refreshes the tested checkout's
 adjacent gate with git only (the reserved `lane-200` is a standalone clone
-with its own `lane-200.gate` worktree; a singleton uses its own lane's gate).
-A changed base triggers batch
-integration and presubmit outside the land lock, not an under-lock regate.
-The refresh uses
-(`git checkout -q --force --detach origin/main` in it, `git worktree add`
-when it is missing) and never switches the working lane: a `git switch`
-there would invalidate its warm Bazel output base. It first checks that
-`<lane>.gate` is its own worktree: `git rev-parse --git-common-dir` equals
-the lane's and `--show-toplevel` is `<lane>.gate` itself, else the step
-fails naming the path (a directory with other content, or the checkout of
-another repository, is never overwritten). There are two movers of that
-directory, `foreman.py` `prepare_gate_checkout` (the foreman's) and land's
-`refresh_gate`; F448 and F108 unify them. Land runs no Bazel in the gate
-checkout (the foreman's history check does, for its test-first run): every
-Bazel command of land runs in the lane, on its warm output base, and the only
-build beside the presubmit is `//tools/agents:merge_lane`, for its runfiles.
+with its own `lane-200.gate` worktree; a singleton uses its own lane's
+gate). A changed base triggers batch integration and presubmit outside the
+land lock, not an under-lock regate. The refresh runs `git checkout -q
+--force --detach origin/main` in it (`git worktree add` when it is missing)
+and never switches the working lane: a `git switch` there would invalidate
+its warm Bazel output base. It first checks that `<lane>.gate` is its own
+worktree: `git rev-parse --git-common-dir` equals the lane's and
+`--show-toplevel` is `<lane>.gate` itself, else the step fails naming the
+path (a directory with other content, or the checkout of another repository,
+is never overwritten). There are two movers of that directory, `foreman.py`
+`prepare_gate_checkout` (the foreman's) and land's `refresh_gate`; F448 and
+F108 unify them. Land runs no Bazel in the gate checkout (the foreman's
+history check does, for its test-first run): every Bazel command of land
+runs in the lane, on its warm output base, and the only build beside the
+presubmit is `//tools/agents:merge_lane`, for its runfiles.
 
 ```
 python3 -I LANE.gate/tools/agents/merge_lane.py --check --lane N --branch BRANCH --test-graph G --test-list L --pinned-file P --batch-record R --batch-repo W
