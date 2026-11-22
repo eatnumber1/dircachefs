@@ -5,8 +5,10 @@
 Claude Code hooks call this tool with the hook's JSON on stdin; it records
 which subagents run on which lane, computes code size (SLOC) over the main
 checkout, and writes the dashboard files. Everything is event-driven except the
-hourly meter reading, an approved timer exception: no polling. See README.md in
-this directory for the hook configuration.
+meter reading, an approved timer exception (docs/rules/process/agent-timers.md):
+the Stop hook reads at most hourly and the dashboard refresh timer every 15
+minutes. Nothing else polls. See README.md in this directory for the hook
+configuration.
 
     dashboard_lanes.py post-agent      PostToolUse hook, matcher "Agent"
     dashboard_lanes.py post-message    PostToolUse hook, matcher "SendMessage"
@@ -3047,8 +3049,10 @@ def stop(env, event):
     regenerate_sloc(env)
     regenerate_plan(env)
 
-    # The hourly meter reading is an approved timer exception, since the
-    # meters cannot signal: "I approve this exception *because* I'm
+    # The Stop hook reads the meters at most hourly, beside the dashboard
+    # refresh timer's reading every 15 minutes. The meter reading is an
+    # approved timer exception (docs/rules/process/agent-timers.md), since
+    # the meters cannot signal: "I approve this exception *because* I'm
     # sometimes spending credits out-of-band" (russ, 2026-10-17).
     read_at_path = env.path("quota.read_at")
     should_read = True
