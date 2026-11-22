@@ -31,6 +31,8 @@ configuration.
     dashboard_lanes.py clerk-queue drain        print the clerk brief, empty it
     dashboard_lanes.py f-number allocate TEXT...  take the next free F number
     dashboard_lanes.py f-number check F<n>  say issued or unissued
+    dashboard_lanes.py console-balance ARGS...  run console_balance.py's
+                                       `read` or `audit`; exits with its code
 
 State lives in $DCFS_DASHBOARD_DIR (default ~/.cache/dcfs-dashboard):
 running.json, finished.json, lanes.json, lane_states.json,
@@ -3144,7 +3146,7 @@ MANUAL = {"show": show, "quota": quota, "ci": read_ci, "plan": plan,
 # stderr whatever it is given, and argparse exits 2 on a bad command line.
 def main(argv, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
          env=None):
-    """Runs one subcommand; always returns 0.
+    """Runs one subcommand; returns 0, but for `console-balance`'s own code.
 
     A hook that exits nonzero or crashes can wedge the Claude Code session
     (a Stop hook that errors keeps the session from finishing), and the
@@ -3158,6 +3160,13 @@ def main(argv, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
         if argv[0] == ORCHESTRATOR_READER:
             # Not under the dashboard lock: it takes it for the ledger write.
             stdout.write(orchestrator_session(env, argv[1:]))
+        elif argv[0] == "console-balance":
+            # An operator command, not a hook: the Console audit's own exit
+            # code (3 poisoned, 2 expired, 1 unread) is the answer, and the
+            # freeze lets console_balance have no binary of its own (F1218).
+            import console_balance  # pylint: disable=import-outside-toplevel
+            return console_balance.main(
+                argv[1:], stdout=stdout, stderr=stderr)
         else:
             if argv[0] == "f-number":
                 # F998: numbers have their own lock, so an allocation (an

@@ -120,9 +120,11 @@ py_library(
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     # sweep-deferred sweeps Main's inbox (F972), and reads admission's
-    # ledger for the starter's work (F1100).
+    # ledger for the starter's work (F1100); console-balance runs the
+    # Console audit (F1218).
     deps = [
         ":admission_reservations_lib",
+        ":console_balance_lib",
         ":followups_lib",
         ":priority_class_lib",
         ":tell_lib",
@@ -136,6 +138,7 @@ py_binary(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":admission_reservations_lib",
+        ":console_balance_lib",
         ":followups_lib",
         ":priority_class_lib",
         ":tell_lib",

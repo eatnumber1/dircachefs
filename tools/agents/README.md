@@ -312,6 +312,11 @@ Subcommands (all read the hook JSON from stdin, all exit 0):
   unreadable record excuses nothing, deletes no budget row, and is named
   on stderr, as is each unusable entry (by index); `meter-reset` refuses
   to add to it and leaves it for repair by hand. Main or russ runs it.
+- `console-balance read|audit ARGS...`: runs `console_balance.py` with ARGS
+  and exits with its code (every other subcommand exits 0), so the hand audit
+  the API credit's refusal asks for runs through Bazel without a binary of
+  its own (the Python freeze, F1218):
+  `bazel run //tools/agents:dashboard_lanes -- console-balance audit`.
 - `f-number allocate TEXT...`: takes the next free F number and prints it
   (`F<n>`). In use are the row ids of `docs/plan/followups/` on main (its
   file names, listed with `git ls-tree` in `DCFS_MAIN_REPO`), the `F<n>`
@@ -2756,10 +2761,10 @@ unreadable page, exit 1, only warn). After three unaudited runs
 `busy` is usually no pause since the last run (the ledger is quiet after
 `api_credit.LAG_SETTLE_SECONDS`; audit by hand then); one that never clears
 is an orphan reservation (a request whose proxy
-died): settle it as `api_credit.py`'s text says, then run
-`console_balance.py audit` by hand: the refusal stays until an audit returns
-`ok` or `baseline`. A reply charged at its reserve because its usage was not
-seen is
+died): settle it as `api_credit.py`'s text says, then run by hand
+`bazel run //tools/agents:dashboard_lanes -- console-balance audit`: the
+refusal stays until an audit returns `ok` or `baseline`. A reply charged at
+its reserve because its usage was not seen is
 marked `"bound": true` and counted at most, never at least. A run may
 reserve and spend at most `api_credit.RUN_MAX_MICRO` (the proxy refuses
 past it, "run limit"), and the ledger may hold at most
