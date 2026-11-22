@@ -272,8 +272,8 @@ def check_premerge(env, main, lane_dir, branch, old, tip, traced=False):
     if traced:
         premerge.trace(env.environ,
                        dict(event, ev="check_refuse", reason=why.reason))
-    kind = NoAnswer if why.reason in ("unparseable", "coverage_error") \
-        else Refusal
+    kind = (NoAnswer if why.reason in ("unparseable", "coverage_error")
+            else Refusal)
     raise kind(
         "%s has no passing pre-merge record for its tree %s (%s): %s.\n"
         "Commit the work, so that the tree is clean, and run in the lane:\n"

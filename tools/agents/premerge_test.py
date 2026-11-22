@@ -395,8 +395,7 @@ class RunTest(RepoCase):
     def test_only_a_build_or_test_failure_status_names_targets(self):
         # docs/rules/process/fail-no-answer.md: bazel exits 8 when interrupted
         # and 128+signal when killed; a BEP that shows a failed target before
-        # such an exit is the run's interruption, not that target's failure
-        # (fail-no-answer.md).
+        # such an exit is the run's interruption, not that target's failure.
         write(self.bep, bep_text(summary("//pkg:broken", "FAILED")))
         for status in (8, 36, 143):
             with self.subTest(status=status):

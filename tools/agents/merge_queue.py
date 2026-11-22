@@ -133,8 +133,11 @@ class QueueState:
         return action
 
     def forget(self, members):
-        """Land: drop `members` from the waiting list and reset the split
-        limit, with no test in flight; their ff already happened."""
+        """Drop landed `members` from the waiting list.
+
+        Resets the split limit. No test may be in flight; the members'
+        fast-forward already happened.
+        """
         if self.current is not None:
             raise ValueError("test already in flight")
         self.waiting = [m for m in self.waiting if m not in members]

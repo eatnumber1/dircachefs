@@ -33,6 +33,8 @@ import merge_queue
 import review_verdict
 
 STYLE = "dcfs-style-reviewer"
+# Where run_merge_lane takes its `check` flag among its positional arguments.
+CHECK_ARG = 6
 # The trailers of the two MERGEs each test records.
 TRAILERS = ("Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)\n"
             "Reviewed-By: claude-opus-5-5 (dcfs-style-reviewer, MERGE)")
@@ -1259,7 +1261,7 @@ class LandTest(LandFixture):
 
         def crash_after_merge(*args, **kwargs):
             value = merge(*args, **kwargs)
-            if not args[6]:
+            if not args[CHECK_ARG]:
                 raise RuntimeError("runner died after fast-forward")
             return value
 
@@ -1315,7 +1317,7 @@ class LandTest(LandFixture):
 
         def invalidate_after_merge(*args, **kwargs):
             value = merge(*args, **kwargs)
-            if not args[6]:
+            if not args[CHECK_ARG]:
                 with land.queue_transaction(
                         self.env, land.QUEUE_BATCH_SIZE) as state:
                     run = state.current
@@ -1362,7 +1364,7 @@ class LandTest(LandFixture):
         merge = land.run_merge_lane
 
         def crash_before_merge(*args, **kwargs):
-            if not args[6]:
+            if not args[CHECK_ARG]:
                 raise RuntimeError("runner died before fast-forward")
             return merge(*args, **kwargs)
 
@@ -1684,7 +1686,7 @@ class LandTest(LandFixture):
 
         def crash_after_merge(*args, **kwargs):
             value = merge(*args, **kwargs)
-            if not args[6]:
+            if not args[CHECK_ARG]:
                 raise RuntimeError("runner died after fast-forward")
             return value
 
@@ -2517,7 +2519,7 @@ class LandTest(LandFixture):
         self.assertNotIn("run land again\n", err.replace(
             land.REBASE_ADVICE + "\n", ""))
 
-    def test_main_moving_during_the_presubmit_is_regated_once(self):
+    def test_main_moving_before_admission_is_regated_once(self):
         base = git(self.lane, "rev-parse", "HEAD~1")
         batches = []
         execute = land.run_merge_lane

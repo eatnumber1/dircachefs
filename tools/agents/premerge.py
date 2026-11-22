@@ -519,6 +519,11 @@ def count_evidence(path):
             "skipped": len(tier & skips), "tests": counts}
 
 
+def valid_label(label):
+    """Whether `label` names a Bazel target, as //package:name."""
+    return isinstance(label, str) and "//" in label and ":" in label
+
+
 def failed_targets(path):
     """BEP TestSummary and failed TargetComplete labels, not text scraped
     from a Bazel console log: a target that does not build (or a build that
@@ -543,8 +548,7 @@ def failed_targets(path):
                     if ("completed" in event and "aborted" not in event
                             and not event["completed"].get("success", False)):
                         label = built.get("label")
-                        if (not isinstance(label, str) or "//" not in label
-                                or ":" not in label):
+                        if not valid_label(label):
                             return []
                         targets.add(label)
                     continue
@@ -554,8 +558,7 @@ def failed_targets(path):
                 status = event.get("testSummary", {}).get("overallStatus")
                 if status in ("FAILED", "TIMEOUT", "FAILED_TO_BUILD"):
                     label = ident.get("label")
-                    if (not isinstance(label, str) or "//" not in label
-                            or ":" not in label):
+                    if not valid_label(label):
                         return []
                     targets.add(label)
     except (OSError, ValueError, AttributeError, TypeError):

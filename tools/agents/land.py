@@ -189,7 +189,8 @@ def write_queue_outcome(path, outcome):
     for old in expired:
         os.unlink(old)
         try:
-            os.unlink(old[:-5] + ".log")
+            # The receipt's log sits beside it: NAME.json, NAME.log.
+            os.unlink(os.path.splitext(old)[0] + ".log")
         except FileNotFoundError:
             pass
 
