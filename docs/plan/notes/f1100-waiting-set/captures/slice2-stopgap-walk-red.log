@@ -1,0 +1,99 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //tools/agents:admission_test --test_output=errors --ui_event_filters=+info
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: 70dc01ad3, tree 1949414c866a
+exit: 3
+date: 2026-11-22T04:52:28Z
+---
+Starting local Bazel server (9.2.0) and connecting to it...
+INFO: Invocation ID: e06b68d9-6b12-48a6-862c-bfc9115d121c
+Computing main repo mapping: 
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+Loading: 
+Loading: 0 packages loaded
+Loading: 0 packages loaded
+    currently loading: tools/agents
+Loading: 1 packages loaded
+Analyzing: target //tools/agents:admission_test (1 packages loaded)
+Analyzing: target //tools/agents:admission_test (5 packages loaded, 6 targets configured)
+Analyzing: target //tools/agents:admission_test (5 packages loaded, 6 targets configured)
+
+Analyzing: target //tools/agents:admission_test (5 packages loaded, 7 targets configured)
+
+Analyzing: target //tools/agents:admission_test (25 packages loaded, 16 targets configured)
+
+Analyzing: target //tools/agents:admission_test (97 packages loaded, 121 targets configured)
+
+Analyzing: target //tools/agents:admission_test (113 packages loaded, 929 targets configured)
+
+Analyzing: target //tools/agents:admission_test (131 packages loaded, 1854 targets configured)
+
+Analyzing: target //tools/agents:admission_test (135 packages loaded, 4777 targets configured)
+
+Analyzing: target //tools/agents:admission_test (139 packages loaded, 5438 targets configured)
+
+INFO: Analyzed target //tools/agents:admission_test (139 packages loaded, 5438 targets configured).
+[5 / 10] Creating runfiles tree bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles; 0s local
+[6 / 10] checking cached actions
+[9 / 10] checking cached actions
+[10 / 11] Testing //tools/agents:admission_test; 1s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:admission_test; 10s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:admission_test; 13s disk-cache, linux-sandbox
+FAIL: //tools/agents:admission_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log)
+INFO: From Testing //tools/agents:admission_test:
+==================== Test output for //tools/agents:admission_test:
+...................................................................................................................................................................................................................................F....usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --join
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --no 2026-11-04T12:00:00+00:00
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --no x
+........usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --parent F158
+...........................................usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+........
+======================================================================
+FAIL: test_a_deciding_review_of_any_class_passes_a_week_pace_hold (__main__.WaitingSetTest.test_a_deciding_review_of_any_class_passes_a_week_pace_hold)
+formal/admission_waiting_set.tla:DutyAdmitted, by the stopgap.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 1503, in test_a_deciding_review_of_any_class_passes_a_week_pace_hold
+    self.assertEqual(reserved, ["review"])
+AssertionError: Lists differ: [] != ['review']
+
+Second list contains 1 additional elements.
+First extra element 0:
+'review'
+
+- []
++ ['review']
+
+----------------------------------------------------------------------
+Ran 291 tests in 12.796s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:admission_test up-to-date:
+  bazel-bin/tools/agents/admission_test
+INFO: Elapsed time: 41.197s, Critical Path: 15.27s
+INFO: 6 processes: 5 action cache hit, 5 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 6 total actions
+//tools/agents:admission_test                                            FAILED in 13.7s
+  /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
