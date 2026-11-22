@@ -1503,6 +1503,23 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual(reserved, ["review"])
         self.assertIn("blocked behind paced", reasons["turn"])
 
+    def test_ordinary_work_waits_behind_a_paced_hold_on_an_unchained_pool(
+            self):
+        """formal/admission_waiting_set.tla:WalkStep, Exempt by the entry.
+
+        A paced entry blocks every pool it draws, one that no chain draws
+        too: ordinary work there waits behind it, though that pool's own
+        pace line would leave the work alone.
+        """
+        self.pools.append(weekly("u", providers=["test"], chained=False))
+        self.history.append(reading("u", 0, 60))
+        self.join("paced", 10, pools=("one", "u"))
+        self.join("ordinary", 1, pools=("u",))
+        reserved, reasons = self.walk()
+        self.assertEqual(reserved, [])
+        self.assertIn("pace line", reasons["paced"])
+        self.assertEqual(reasons["ordinary"], "blocked behind paced")
+
     def test_the_credit_keeps_its_class_gate_for_a_pace_hold(self):
         """formal/admission_waiting_set.tla:DutyAdmitted, on the credit.
 
