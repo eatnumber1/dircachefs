@@ -1,30 +1,30 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test //formal:admission_waiting_set_emergency_test --test_output=all --ui_event_filters=+info --nocache_test_results
 cwd: /home/russ/Sources/dircachefs/lanes/lane-174
-code: 4e0fb04a1, tree 8b0a0931c0d8 (formal/ clean: yes)
+code: 8e01b63a7, tree 3ad32540bd4a (formal/ clean: yes)
 exit: 0
-date: 2026-11-22T03:24:15Z
+date: 2026-11-22T05:02:23Z
 ---
-INFO: Invocation ID: 89606eb7-1ee4-49af-bc8e-27c3ac9767c9
+INFO: Invocation ID: 2ff255f6-fe6f-4c7f-b10c-d27ef7d5fd70
 Computing main repo mapping: 
 Loading: 
 Loading: 0 packages loaded
 Analyzing: target //formal:admission_waiting_set_emergency_test (0 packages loaded, 0 targets configured)
 Analyzing: target //formal:admission_waiting_set_emergency_test (0 packages loaded, 0 targets configured)
 
-INFO: Analyzed target //formal:admission_waiting_set_emergency_test (0 packages loaded, 0 targets configured).
-[1 / 2] Testing //formal:admission_waiting_set_emergency_test; 1s linux-sandbox, disk-cache
+INFO: Analyzed target //formal:admission_waiting_set_emergency_test (0 packages loaded, 1 target configured).
+[6 / 7] Testing //formal:admission_waiting_set_emergency_test; 1s linux-sandbox
 INFO: From Testing //formal:admission_waiting_set_emergency_test:
 ==================== Test output for //formal:admission_waiting_set_emergency_test:
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 21 and seed 8160402304358969929 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1470/execroot/_main/_tmp/43dfa6ed173f6527c319ff2080cc824d/tlc/MC_admission_waiting_set_emergency.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1470/execroot/_main/_tmp/43dfa6ed173f6527c319ff2080cc824d/tlc/admission_waiting_set.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1470/execroot/_main/_tmp/43dfa6ed173f6527c319ff2080cc824d/tmp/Naturals.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1470/execroot/_main/_tmp/43dfa6ed173f6527c319ff2080cc824d/tmp/FiniteSets.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1470/execroot/_main/_tmp/43dfa6ed173f6527c319ff2080cc824d/tmp/Sequences.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1470/execroot/_main/_tmp/43dfa6ed173f6527c319ff2080cc824d/tlc/admission_combined.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1470/execroot/_main/_tmp/43dfa6ed173f6527c319ff2080cc824d/tlc/admission_reservation_release.tla
-Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1470/execroot/_main/_tmp/43dfa6ed173f6527c319ff2080cc824d/tmp/Integers.tla
+Running breadth-first search Model-Checking with fp 78 and seed -4031629761896768956 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1946/execroot/_main/_tmp/43dfa6ed173f6527c319ff2080cc824d/tlc/MC_admission_waiting_set_emergency.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1946/execroot/_main/_tmp/43dfa6ed173f6527c319ff2080cc824d/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1946/execroot/_main/_tmp/43dfa6ed173f6527c319ff2080cc824d/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1946/execroot/_main/_tmp/43dfa6ed173f6527c319ff2080cc824d/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1946/execroot/_main/_tmp/43dfa6ed173f6527c319ff2080cc824d/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1946/execroot/_main/_tmp/43dfa6ed173f6527c319ff2080cc824d/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1946/execroot/_main/_tmp/43dfa6ed173f6527c319ff2080cc824d/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/1946/execroot/_main/_tmp/43dfa6ed173f6527c319ff2080cc824d/tmp/Integers.tla
 Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
@@ -33,13 +33,13 @@ Semantic processing of module Integers
 Semantic processing of module admission_combined
 Semantic processing of module admission_waiting_set
 Semantic processing of module MC_admission_waiting_set_emergency
-Starting... (2026-11-22 03:24:13)
+Starting... (2026-11-22 05:02:21)
 Implied-temporal checking--satisfiability problem has 2 branches.
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-11-22 03:24:14.
-Progress(9) at 2026-11-22 03:24:14: 335 states generated, 151 distinct states found, 0 states left on queue.
-Checking 2 branches of temporal properties for the complete state space with 302 total distinct states at (2026-11-22 03:24:14)
-Finished checking temporal properties in 00s at 2026-11-22 03:24:14
+Finished computing initial states: 1 distinct state generated at 2026-11-22 05:02:22.
+Progress(9) at 2026-11-22 05:02:22: 335 states generated, 151 distinct states found, 0 states left on queue.
+Checking 2 branches of temporal properties for the complete state space with 302 total distinct states at (2026-11-22 05:02:22)
+Finished checking temporal properties in 00s at 2026-11-22 05:02:22
 Model checking completed. No error has been found.
   Estimates of the probability that TLC did not check all reachable states
   because two distinct states had the same fingerprint:
@@ -47,16 +47,16 @@ Model checking completed. No error has been found.
 335 states generated, 151 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 9.
 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 4 and the 95th percentile is 3).
-Finished in 01s at (2026-11-22 03:24:14)
+Finished in 01s at (2026-11-22 05:02:22)
 tlc_test: TLC exited with status 0
 tlc_test: PASS: no error found
 ================================================================================
 INFO: Found 1 test target...
 Target //formal:admission_waiting_set_emergency_test up-to-date:
   bazel-bin/formal/admission_waiting_set_emergency_test.sh
-INFO: Elapsed time: 2.135s, Critical Path: 1.86s
-INFO: 2 processes: 1 internal, 2 linux-sandbox.
-INFO: Build completed successfully, 2 total actions
-//formal:admission_waiting_set_emergency_test                            PASSED in 1.8s
+INFO: Elapsed time: 2.913s, Critical Path: 2.43s
+INFO: 3 processes: 4 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 3 total actions
+//formal:admission_waiting_set_emergency_test                            PASSED in 2.4s
 
 Executed 1 out of 1 test: 1 test passes.

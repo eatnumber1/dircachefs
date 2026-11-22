@@ -542,10 +542,10 @@ tlc_test(
 # Timeouts are hang guards sized from the captures in
 # docs/plan/notes/f1100-waiting-set/captures/ (the note's "The known
 # bugs", which states the margin); tlc_measured.tsv lists the six cells'
-# runs. "eternal": the design cell, 7 min 26 s, and the cell with nothing
-# exempt, 4 min 14 s; "long": hopelessBlocks, 3 min 6 s, the re-rank cell,
-# 2 min 38 s, and the turns cell, 1 min 18 s; "moderate": dropHopeless,
-# 1 min 5 s. Each capture is named after its target.
+# runs. "eternal": the design cell, 11 min 53 s, and the cell with nothing
+# exempt, 6 min 43 s; "long": hopelessBlocks, 4 min 53 s, the re-rank
+# cell, 2 min 37 s, and the turns cell, 1 min 30 s; "moderate":
+# dropHopeless, 1 min 7 s. Each capture is work_ and its target's name.
 tlc_test(
     name = "admission_waiting_set_test",
     resources = "small",
