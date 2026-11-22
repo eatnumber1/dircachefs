@@ -662,33 +662,66 @@ def process_queue_batch(env, owner, stdout, flock, journal, log, base, run,
                          "new snapshot outside the land lock\n")
             return  # Invalidate: do not apply a stale pass.
         if failed is not None:
-            with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
-                action = state.apply(run, base, False,
-                                     targets[0] if targets else None)
-            if action == "ejected":
-                return_failed_member(env, run["members"][0], targets[0],
-                                     log, stdout)
-            else:
-                stdout.write("land: split failing batch; "
-                             "test its head half next\n")
+            reject_batch(env, stdout, base, run, log,
+                         targets[0] if targets else None, failed)
             return  # Reject, followed by a new StartTest.
-        for number, name, check in ((4, CHECK, True), (5, MERGE, False)):
-            target_log = os.path.join(owner, STEP_LOG % name)
-            refresh_gate(number, name, workspace, target_log, "w")
-            if not check:
-                tested = git_out(5, MERGE, workspace, target_log,
-                                 "rev-parse", "HEAD").strip()
-                premerge.write_json(
-                    journal, {"tip": tested, "run": run})
-            step(number, name, run_merge_lane, stdout, workspace,
-                 target_log, run["members"][0]["lane"], branch,
-                 check, manifest)
-        merged = log_text(target_log)
+        merged = check_and_merge(env, owner, stdout, journal, log, base, run,
+                                 workspace, branch, manifest)
+        if merged is None:
+            return  # a refused check was a Reject or an Invalidate
         with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
             acknowledge_landed(state, run)  # Apply/Land, no rebase.
             for member in run["members"]:
                 queue_outcome(env, member, {"ok": True, "merged": merged})
         os.unlink(journal)
+
+
+def reject_batch(env, stdout, base, run, log, target, failure):
+    """Reject: halve the batch, or return a failing singleton to its author.
+
+    `failure` is the StepFailed that is the evidence: a presubmit failure
+    with its BEP target, or a merge_lane --check refusal, a gate defect of
+    this tree that names the check as its target.
+    """
+    with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+        action = state.apply(run, base, False, target)
+    if action == "ejected":
+        refusal = failure if isinstance(failure, GateRefused) else None
+        return_failed_member(env, run["members"][0], target, log, stdout,
+                             refusal=refusal)
+    elif action == "split":
+        stdout.write("land: split failing batch; "
+                     "test its head half next\n")
+
+
+def check_and_merge(env, owner, stdout, journal, log, base, run, workspace,
+                    branch, manifest):
+    """Steps 4 and 5 under the land lock: the merged line, or None when the
+    check refused and the queue answered it (Reject, or Invalidate when main
+    moved under it)."""
+    for number, name, check in ((4, CHECK, True), (5, MERGE, False)):
+        target_log = os.path.join(owner, STEP_LOG % name)
+        refresh_gate(number, name, workspace, target_log, "w")
+        if not check:
+            tested = git_out(5, MERGE, workspace, target_log,
+                             "rev-parse", "HEAD").strip()
+            premerge.write_json(journal, {"tip": tested, "run": run})
+        try:
+            step(number, name, run_merge_lane, stdout, workspace,
+                 target_log, run["members"][0]["lane"], branch,
+                 check, manifest)
+        except GateRefused as refusal:
+            if not check:
+                raise
+            moved = queue_base(owner, log)
+            if moved != base:
+                with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+                    state.invalidate(moved)
+                return None
+            reject_batch(env, stdout, base, run, target_log,
+                         MERGE_LANE_TARGET, refusal)
+            return None
+    return log_text(target_log)
 
 
 class StepFailed(Exception):
@@ -702,6 +735,10 @@ class StepFailed(Exception):
         self.name = name
         self.why = why
         self.log = log
+
+
+class GateRefused(StepFailed):
+    """merge_lane exited 1: it refused this tree (its Refusal)."""
 
 
 class MainMoved(StepFailed):
@@ -1209,6 +1246,8 @@ def run_merge_lane(number, name, lane_dir, log_path, lane, branch, check,
     if manifest is not None:
         command += ["--batch-record", manifest, "--batch-repo", lane_dir]
     result = run_step_command(gate_dir(lane_dir), log_path, "a", command)
+    if result.returncode == 1:
+        raise GateRefused(number, name, status_why(1), log_path)
     if result.returncode != 0:
         raise StepFailed(number, name, status_why(result.returncode),
                          log_path)
