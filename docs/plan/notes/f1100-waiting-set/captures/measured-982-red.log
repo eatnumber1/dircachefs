@@ -1,0 +1,152 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //formal:dcfs_modules_test --test_output=errors --ui_event_filters=+info
+cwd: /home/russ/Sources/dircachefs/lanes/lane-174
+code: 3cbe16363, tree b03c831d2a0c (formal/ clean: yes)
+exit: 3
+date: 2026-11-22T05:59:00Z
+---
+INFO: Invocation ID: 092cb128-8727-49d1-b7d4-96bb6e249b1c
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //formal:dcfs_modules_test (1 packages loaded, 0 targets configured)
+Analyzing: target //formal:dcfs_modules_test (1 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //formal:dcfs_modules_test (1 packages loaded, 2047 targets configured, 17 aspect applications).
+[1 / 1] no actions running
+[1,295 / 1,616] checking cached actions
+[1,898 / 1,899] Testing //formal:dcfs_modules_test; 0s disk-cache
+FAIL: //formal:dcfs_modules_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/dcfs_modules_test/test.log)
+INFO: From Testing //formal:dcfs_modules_test:
+==================== Test output for //formal:dcfs_modules_test:
+....FFFFFF..............
+======================================================================
+FAIL: test_the_waiting_set_design_cell_is_measured (__main__.TlcTimeoutBudgetTest.test_the_waiting_set_design_cell_is_measured)
+The waiting set's design cell is in tlc_measured.tsv with its run.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/2362/execroot/_main/bazel-out/k8-fastbuild/bin/formal/dcfs_modules_test.runfiles/_main/formal/dcfs_modules_test.py", line 1065, in test_the_waiting_set_design_cell_is_measured
+    self.assertEqual(
+AssertionError: Tuples differ: (78723, 713.0, 1) != (78723, 446.0, 1)
+
+First differing element 1:
+713.0
+446.0
+
+- (78723, 713.0, 1)
+?         ^^^
+
++ (78723, 446.0, 1)
+?         ^^^
+
+
+======================================================================
+FAIL: test_the_waiting_set_drop_hopeless_cell_is_measured (__main__.TlcTimeoutBudgetTest.test_the_waiting_set_drop_hopeless_cell_is_measured)
+dropHopeless is in tlc_measured.tsv with its run.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/2362/execroot/_main/bazel-out/k8-fastbuild/bin/formal/dcfs_modules_test.runfiles/_main/formal/dcfs_modules_test.py", line 1124, in test_the_waiting_set_drop_hopeless_cell_is_measured
+    self.assertEqual(
+AssertionError: Tuples differ: (31106, 67.0, 1) != (29705, 65.0, 1)
+
+First differing element 0:
+31106
+29705
+
+- (31106, 67.0, 1)
++ (29705, 65.0, 1)
+
+======================================================================
+FAIL: test_the_waiting_set_hopeless_blocks_cell_is_measured (__main__.TlcTimeoutBudgetTest.test_the_waiting_set_hopeless_blocks_cell_is_measured)
+hopelessBlocks is in tlc_measured.tsv with its run.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/2362/execroot/_main/bazel-out/k8-fastbuild/bin/formal/dcfs_modules_test.runfiles/_main/formal/dcfs_modules_test.py", line 1111, in test_the_waiting_set_hopeless_blocks_cell_is_measured
+    self.assertEqual(
+AssertionError: Tuples differ: (78439, 293.0, 1) != (78439, 186.0, 1)
+
+First differing element 1:
+293.0
+186.0
+
+- (78439, 293.0, 1)
+?         ^^^
+
++ (78439, 186.0, 1)
+?         ^^^
+
+
+======================================================================
+FAIL: test_the_waiting_set_turns_cell_is_measured (__main__.TlcTimeoutBudgetTest.test_the_waiting_set_turns_cell_is_measured)
+The held turn's cell is in tlc_measured.tsv with its run.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/2362/execroot/_main/bazel-out/k8-fastbuild/bin/formal/dcfs_modules_test.runfiles/_main/formal/dcfs_modules_test.py", line 1075, in test_the_waiting_set_turns_cell_is_measured
+    self.assertEqual(
+AssertionError: Tuples differ: (28032, 90.0, 1) != (28032, 78.0, 1)
+
+First differing element 1:
+90.0
+78.0
+
+- (28032, 90.0, 1)
+?         ^^
+
++ (28032, 78.0, 1)
+?         ^^
+
+
+======================================================================
+FAIL: test_the_waiting_set_turns_rerank_cell_is_measured (__main__.TlcTimeoutBudgetTest.test_the_waiting_set_turns_rerank_cell_is_measured)
+The re-rank cell is in tlc_measured.tsv with its run.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/2362/execroot/_main/bazel-out/k8-fastbuild/bin/formal/dcfs_modules_test.runfiles/_main/formal/dcfs_modules_test.py", line 1086, in test_the_waiting_set_turns_rerank_cell_is_measured
+    self.assertEqual(
+AssertionError: Tuples differ: (71088, 157.0, 1) != (71088, 158.0, 1)
+
+First differing element 1:
+157.0
+158.0
+
+- (71088, 157.0, 1)
+?           ^
+
++ (71088, 158.0, 1)
+?           ^
+
+
+======================================================================
+FAIL: test_the_waiting_set_unexempt_cell_is_measured (__main__.TlcTimeoutBudgetTest.test_the_waiting_set_unexempt_cell_is_measured)
+The cell with nothing exempt checks liveness too, so is measured.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/2362/execroot/_main/bazel-out/k8-fastbuild/bin/formal/dcfs_modules_test.runfiles/_main/formal/dcfs_modules_test.py", line 1098, in test_the_waiting_set_unexempt_cell_is_measured
+    self.assertEqual(
+AssertionError: Tuples differ: (42613, 403.0, 1) != (42613, 254.0, 1)
+
+First differing element 1:
+403.0
+254.0
+
+- (42613, 403.0, 1)
+?          --
+
++ (42613, 254.0, 1)
+?         ++
+
+
+----------------------------------------------------------------------
+Ran 24 tests in 0.492s
+
+FAILED (failures=6)
+================================================================================
+INFO: Found 1 test target...
+Target //formal:dcfs_modules_test up-to-date:
+  bazel-bin/formal/dcfs_modules_test
+INFO: Elapsed time: 5.277s, Critical Path: 1.10s
+INFO: 3 processes: 1896 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//formal:dcfs_modules_test                                               FAILED in 0.8s
+  /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/dcfs_modules_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

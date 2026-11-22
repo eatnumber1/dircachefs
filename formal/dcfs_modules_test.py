@@ -1113,23 +1113,31 @@ class TlcTimeoutBudgetTest(unittest.TestCase):
             self.measured().get("admission_waiting_set_unexempt_test"),
         )
 
-    def test_the_waiting_set_liveness_cells_are_measured(self):
-        """hopelessBlocks and dropHopeless are in tlc_measured.tsv.
+    def test_the_waiting_set_hopeless_blocks_cell_is_measured(self):
+        """hopelessBlocks is in tlc_measured.tsv with its run.
 
-        Their guards are sized from captured runs of 293 s and 67 s
+        Its guard is sized from its captured run of 293 s
         (docs/plan/notes/f1100-waiting-set.md, "The known bugs"), so the
-        table lists them and the budget check holds each timeout above its
+        table lists it and the budget check holds its timeout above its
         run and requires its `workers`.
         """
-        measured = self.measured()
-        target_format = "known_bug_admission_waiting_set_%s_test"
         self.assertEqual(
             (78439, 293.0, 1),
-            measured.get(target_format % "hopeless_blocks"),
+            self.measured().get(
+                "known_bug_admission_waiting_set_hopeless_blocks_test"),
         )
+
+    def test_the_waiting_set_drop_hopeless_cell_is_measured(self):
+        """dropHopeless is in tlc_measured.tsv with its run.
+
+        Its guard is sized from its captured run of 67 s, as
+        hopelessBlocks' is, in its own test so that its pin fails on its
+        own.
+        """
         self.assertEqual(
             (31106, 67.0, 1),
-            measured.get(target_format % "drop_hopeless"),
+            self.measured().get(
+                "known_bug_admission_waiting_set_drop_hopeless_test"),
         )
 
 
