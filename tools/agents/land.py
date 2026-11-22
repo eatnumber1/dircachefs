@@ -383,6 +383,18 @@ def queue_base(owner, log):
     return git_out(3, PRESUBMIT, owner, log, "rev-parse", "origin/main").strip()
 
 
+def current_base(owner, log):
+    """queue_base, then main's land: SELF_FILES that changed on main while
+    this process worked (step 2, or the wait on runner.lock) are a hand-over,
+    never a reason to run steps 3 to 5 on stale code
+    (docs/rules/process/fleet-services-run-from-main.md)."""
+    base = queue_base(owner, log)
+    moved = MainMoved(3, PRESUBMIT, MAIN_MOVED, log)
+    if not same_land_as_main(owner, moved):
+        raise moved
+    return base
+
+
 def queue_failure_targets(workspace, failed):
     """Reject uses main's commit-pinned BEP diagnostic, never log scraping."""
     try:
@@ -509,7 +521,7 @@ def restart_queue(env, owner, journal, log):
         pending = None
     if pending is not None:
         validate_landing_journal(pending)
-        base = queue_base(owner, log)
+        base = current_base(owner, log)
         if tip_is_landed(owner, pending["tip"], base, log):
             with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
                 acknowledge_landed(state, pending["run"])
@@ -559,7 +571,7 @@ def drain_queue(env, owner, stdout, flock):
         # Land/ejection consume admissions. Invalidate handles external moves,
         # not infrastructure retries: formal/merge_queue.tla:Invalidate.
         while True:
-            base = queue_base(owner, log)
+            base = current_base(owner, log)
             run = start_queue_batch(env, base, log)
             if run is None:
                 return
@@ -593,7 +605,7 @@ def process_queue_batch(env, owner, stdout, flock, journal, log, base, run,
             raise  # Infrastructure is no answer, never blame.
         failed = error
     with land_lock(env, stdout, flock):
-        current_base = queue_base(owner, log)
+        current = current_base(owner, log)
         refusals = {}
         tips = queued_tips(env, run["members"], log, refusals)
         with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
@@ -601,7 +613,7 @@ def process_queue_batch(env, owner, stdout, flock, journal, log, base, run,
                     if m in state.waiting}
             changed = [m for m in run["members"]
                        if m["lane"] in tips and tips[m["lane"]] != m["tip"]]
-            invalidated = state.invalidate(current_base, tips)
+            invalidated = state.invalidate(current, tips)
             invalid = invalidated or state.current != run
             for member in changed:
                 queue_outcome(env, member, {
@@ -609,9 +621,6 @@ def process_queue_batch(env, owner, stdout, flock, journal, log, base, run,
                         member["lane"],
                         "queued member changed; review again")})
         if invalid:
-            moved = MainMoved(4, CHECK, MAIN_MOVED, log)
-            if not same_land_as_main(owner, moved):
-                raise moved
             stdout.write("land: invalidated batch; integrate and test the "
                          "new snapshot outside the land lock\n")
             return  # Invalidate: do not apply a stale pass.
@@ -1397,6 +1406,11 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
                 tip = git_out(1, ANCESTOR, lane_dir, ancestor_log,
                               "rev-parse", "HEAD").strip()
                 member = {"lane": lane, "branch": branch, "tip": tip}
+                # Main's land first: this process's merge_queue.json writes
+                # are those of the land it started on (N1).
+                git_out(1, ANCESTOR, lane_dir, ancestor_log,
+                        "fetch", "--quiet", "origin")
+                hand_over(lane_dir, ancestor_log, argv, stdout, reexec)
                 with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
                     admitted = member in state.waiting
                 receipt = queue_outcome(env, member)
@@ -1409,9 +1423,6 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
                     # Restart must not rebase a frozen admitted tip before
                     # reconciling an ff that may already have happened.
                     queued_tips(env, [member], ancestor_log)
-                    git_out(1, ANCESTOR, lane_dir, ancestor_log,
-                            "fetch", "--quiet", "origin")
-                    hand_over(lane_dir, ancestor_log, argv, stdout, reexec)
                     if admitted:
                         drain_for(env, member, lane_dir, stdout, flock)
                     merged = queue_result(env, member)
