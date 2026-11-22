@@ -296,11 +296,12 @@ russ's yes (russ, 2026-11-20: "Off is mine", applied to the date in Main's
 reading, row F985; and, relayed in Main 826: "We can delete pacing if it's
 unnecessary by the deletion date"). The aim of these principles is that
 it is unnecessary by then. Until then, and deleted with it, one stopgap
-(Main 829) is built under row F1100 (`admission.week_pace_exempt`): the
-pace line exempts a deciding review of any class, as on a change's path
-to landing, which `--deciding` names until row F948 names work items; a
-coordinator's deciding turn keeps the exemption of class 1 or of no
-class, and the pacing rule above cites the messages that decided both.
+(Main 877, 878 and 898) is built in `admission.week_pace_exempt` (landed
+337b6cc35..5f69c47a1): the pace line exempts a deciding review of any
+class, as on a change's path to landing, which `--deciding` names until
+row F948 names work items; a coordinator's deciding turn keeps the
+exemption of class 1 or of no class, and the pacing rule above cites
+those messages' words.
 The work of an open outage row is outside the pace line and may pass the
 planning target up to `OUTAGE_CEILING` (row F998; `admission.admit`);
 that exemption is not part of the stopgap, and neither is an emergency
