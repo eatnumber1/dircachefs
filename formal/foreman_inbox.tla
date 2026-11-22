@@ -498,9 +498,19 @@ Wait(d) ==
 \* unless it holds a wakeup (the ScheduleWakeup loop of F534), which keeps it
 \* running. closeIdle: it ends stdin with a wakeup held; no message can be
 \* streamed after that, and the loop does not end.
-\* The code does not see the timer: it holds once a turn called a timer tool
-\* and never lets go, since no turn shows that the wakeup fired (a limit of
-\* this model, which clears it at Wake).
+\* `timer` is anything that keeps the CLI alive with its stdin ended and
+\* starts a turn later, of two kinds the code tells apart (F1078).
+\* A ScheduleWakeup: the code does not see it fire. It holds once a turn
+\* called a timer tool and never lets go, since no turn shows that the
+\* wakeup fired (a limit of this model, which clears it at Wake).
+\* A background task of the CLI (a bash command run in the background, a
+\* Monitor): the stream announces it and its end, so the code sees both. The
+\* system event background_tasks_changed lists the tasks running each time the
+\* set changes, and the feed holds while the list is not empty, so Schedule is
+\* the announcement and Wake the list that goes empty (LiveFeed.tasks). A
+\* child of the CLI that is no listed task (a stdio MCP server) holds nothing.
+\* Ending stdin over either is closeIdle: it stranded the queues of Church (12
+\* messages) and Fagan (1), 2026-11-18 (docs/plan/followups/F1078.tsv).
 CloseStdin(d) ==
     /\ live[d] /\ ~closed[d]
     /\ (dpc[d] = "wait" /\ inbox = {}) \/ dpc[d] = "echo"

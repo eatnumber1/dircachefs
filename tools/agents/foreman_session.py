@@ -613,13 +613,21 @@ class LiveFeed:
     user messages ... on stdout"; a real claude marks it isReplay, and it
     replays other messages too, a finished background task for one).
 
-    A result ends stdin, and the CLI exits, unless a wakeup is held (a turn
-    called a TIMER_TOOLS tool): then the CLI lives on in its wakeup loop
-    and stdin stays open for the messages that land (the closeIdle bug of
-    the model), until the CLI is ended. A result after an error, or
-    the second result of a batch the CLI never echoed, ends stdin too, if
-    no wakeup is held; the batch stays in the mark and the next turn reads
-    it again as one that may repeat.
+    A result ends stdin, and the CLI exits, unless something holds it: a
+    wakeup (a turn called a TIMER_TOOLS tool) or a background task the
+    stream announced and has not ended (F1078). Then the CLI lives on, in
+    its wakeup loop or to take a turn from the task's notification, and
+    stdin stays open for the messages that land (the closeIdle bug of the
+    model), until the CLI is ended. A result after an error, or the second
+    result of a batch the CLI never echoed, ends stdin too, if nothing is
+    held; the batch stays in the mark and the next turn reads it again as
+    one that may repeat.
+
+    The tasks are those a `system` event, background_tasks_changed, last
+    listed (`tasks_changed`): the stream announces each task and its end,
+    where a child process of the CLI is no sign of one (a stdio MCP server
+    is a child of the CLI for its whole life, and /proc's `children` file
+    exists only with CONFIG_PROC_CHILDREN, default n).
 
     `lock` guards the state, never a write to the pipe: a full pipe blocks
     the write until the CLI reads, and the CLI may be waiting for this
@@ -636,6 +644,8 @@ class LiveFeed:
         self.pending = None
         self.scheduled = False
         self.held = False
+        # The ids of the background tasks the stream last listed as running.
+        self.tasks = frozenset()
         self.waited = 0
         self.writing = threading.Event()
         self.writes = 0
@@ -776,17 +786,31 @@ class LiveFeed:
         with self.lock:
             self.scheduled = True
 
+    def tasks_changed(self, tasks):
+        """The stream listed the background tasks now running (a `system`
+        event, background_tasks_changed: a list of {"task_id": ...}, empty
+        once none is). The turn that a task's notification starts ends in a
+        result, which finds none left."""
+        ids = frozenset(task.get("task_id") for task in tasks
+                        if isinstance(task, dict))
+        with self.lock:
+            self.tasks = ids
+
     def result(self, failed):
-        """A turn ended. With nothing outstanding or waiting and no wakeup
-        held, end stdin, so that the CLI exits; so after an error, if no
-        wakeup is held.
+        """A turn ended. With nothing outstanding or waiting and nothing
+        held, end stdin, so that the CLI exits; so after an error, if
+        nothing is held.
 
         A wakeup is held from the first turn that calls a TIMER_TOOLS tool
         to the end of the CLI. No turn shows that the wakeup fired and left
         none: a turn that no message started may be a finished background
         task, a recurring timer fires again, and a second timer may still
-        be held. A drainer that ends stdin with a ScheduleWakeup held leaves
-        the CLI in its loop for ever (closeIdle of the model); one that
+        be held. A background task is held while the stream's last
+        background_tasks_changed lists it (F1078): the CLI takes a turn
+        from its notification, and the result of that turn is the one that
+        finds the list empty. A drainer that ends stdin with a
+        ScheduleWakeup or a task held leaves the CLI in its loop, or its
+        later messages unread, for ever (closeIdle of the model); one that
         never ends stdin loses no message, since streaming goes on."""
         with self.lock:
             if self.scheduled:
@@ -795,9 +819,10 @@ class LiveFeed:
             if self.stdin is None or self.writes:
                 return
             if failed:
-                if self.held:
-                    report("a turn failed while a wakeup is held: stdin "
-                           "stays open, the CLI is not ended")
+                if self.held or self.tasks:
+                    report("a turn failed while a wakeup is held or "
+                           "background tasks are running: stdin stays "
+                           "open, the CLI is not ended")
                 else:
                     self.close()
                 return
@@ -806,13 +831,13 @@ class LiveFeed:
                 # one; only a batch still not echoed after that turn is
                 # lost to the CLI.
                 self.waited += 1
-                if self.waited >= 2 and not self.held:
+                if self.waited >= 2 and not (self.held or self.tasks):
                     self.close()
                 return
         if self.deliver():
             return
         with self.lock:
-            if not self.held and self.pending is None:
+            if not (self.held or self.tasks) and self.pending is None:
                 self.close()
 
     def close(self):
@@ -1387,7 +1412,9 @@ class Turn:
         """An event of the stream, after the first batch's read: a replay
         of a user message with a text content (a tool result's is a list)
         may be the echo of a streamed message, a tool call that leaves a
-        timer keeps stdin open, and a result ends a turn of the stream."""
+        timer keeps stdin open, so does a background task that the list of
+        background_tasks_changed names, and a result ends a turn of the
+        stream."""
         content = foreman.message_content(event)
         for call, rule in foreman.comply_refusals(event).items():
             if call not in feed.comply:
@@ -1400,6 +1427,10 @@ class Turn:
                    if isinstance(block, dict)
                    and block.get("type") == "tool_use"):
                 feed.timer()
+        elif (event.get("type") == "system"
+              and event.get("subtype") == "background_tasks_changed"):
+            tasks = event.get("tasks")
+            feed.tasks_changed(tasks if isinstance(tasks, list) else [])
         elif event.get("type") == "result":
             # claude_turn_error counts a refused tool call as a failed turn,
             # except a comply refusal of bash_guard.
