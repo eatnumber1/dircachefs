@@ -1682,10 +1682,13 @@ def _judge_entry(ledger, key, context, now, blk, pblk, holder, detail):
 def _waiting_decision(ledger, key, context, now, pools, blk, pblk, holder):
     """Judge capacity and distinguish hard, paced and hopeless holds."""
     job = context["job"]
-    # Reuse the deciding-review exemption; _check_job resolves outages.
-    exempt = bool(job.get("outage") or pace_exempt({}, job))
-    bar = pblk | blk if not exempt else blk
-    blocker = next((bar[pool] for pool in pools if pool in bar), None)
+    blocker = None
+    for pool in context.get("pools", ()):
+        name = pool["name"]
+        blocker = blk.get(name) or (
+            None if _passes_pace_hold(pool, job) else pblk.get(name))
+        if blocker:
+            break
     decision = (Decision(False, "blocked behind " + blocker) if blocker
                 else _capacity_decision(ledger, key, context, now,
                                         holder=holder))
@@ -1696,6 +1699,17 @@ def _waiting_decision(ledger, key, context, now, pools, blk, pblk, holder):
                 copy.deepcopy(ledger.body)), key, context, now,
                 pacing=False, holder=holder).admitted)
     return decision, hard, _hopeless(ledger, key, context, now)
+
+
+def _passes_pace_hold(pool, job):
+    """Whether `job` passes another entry's paced hold on `pool`: as the
+    pool's own pace line leaves it alone, credit_pace_refusal's
+    pace_exempt on the API credit and pace_refusal's week_pace_exempt
+    elsewhere. An outage's work is never paced (admit)."""
+    if job.get("outage"):
+        return True
+    exempt = pace_exempt if funds_api(pool) else week_pace_exempt
+    return exempt(pool, job)
 
 
 def _no_answer(ledger, key, context, now, holder=None):
