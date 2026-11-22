@@ -556,29 +556,37 @@ def observe_queue(env, log, skip_lane=None):
     return snapshot, queued_tips(env, snapshot, log, refusals), refusals
 
 
-def invalidate_observed(env, state, base, observation):
+def invalidate_observed(env, state, base, observation, landed=()):
     """Invalidate the members whose source changed since the observation.
+
+    A member in `landed` is on main already (it landed outside the queue):
+    it is consumed with an ok receipt, not tested again.
 
     Admission can replace an identity while git runs: only members still
     waiting unchanged are judged, never a new identity by an old source.
     """
     snapshot, observed, refusals = observation
-    tips = {m["lane"]: observed[m["lane"]] for m in snapshot
-            if m in state.waiting}
+    tips = {m["lane"]: (None if m in landed else observed[m["lane"]])
+            for m in snapshot if m in state.waiting}
     removed = [m for m in snapshot if m in state.waiting
                if tips[m["lane"]] != m["tip"]]
     state.invalidate(base, tips)
     for member in removed:
+        if member in landed:
+            queue_outcome(env, member, landed_outcome(member))
+            continue
         why = refusals.get(member["lane"],
                            "queued member changed; review again")
         queue_outcome(env, member, {"ok": False, "why": why})
 
 
-def start_queue_batch(env, base, log):
+def start_queue_batch(env, owner, base, log):
     """Invalidate observed source changes, then StartTest the current prefix."""
     observation = observe_queue(env, log)
+    landed = [m for m in observation[0]
+              if tip_is_landed(owner, m["tip"], base, log)]
     with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
-        invalidate_observed(env, state, base, observation)
+        invalidate_observed(env, state, base, observation, landed)
         return state.start_test(base)
 
 
@@ -601,7 +609,7 @@ def drain_queue(env, owner, stdout, flock):
         # not infrastructure retries: formal/merge_queue.tla:Invalidate.
         while True:
             base = current_base(owner, log)
-            run = start_queue_batch(env, base, log)
+            run = start_queue_batch(env, owner, base, log)
             if run is None:
                 return
             try:
