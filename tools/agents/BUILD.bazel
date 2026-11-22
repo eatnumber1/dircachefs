@@ -154,6 +154,7 @@ py_test(
     data = glob(["testdata/*"]) + ["//:docs/plan/efforts/README.md"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":api_audit_lib",
         ":console_balance_lib",
         ":dashboard_lanes_lib",
         ":ollama_meter_lib",

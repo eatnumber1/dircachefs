@@ -50,11 +50,8 @@ import review_findings  # noqa: E402
 import review_verdict  # noqa: E402
 
 # The sources of main's land this process runs on (F474): land.py and every
-# module of the gate checkout's tools/agents that it loads (review_verdict
-# loads premerge and slice_score, which loads review_findings;
-# dashboard_lanes loads priority_class, which loads tell, and main_inbox,
-# which loads inbox and liveness_scan); SelfFilesTest in land_test.py walks
-# the imports and holds the list to them.
+# module of the gate checkout's tools/agents that it loads; SelfFilesTest in
+# land_test.py walks the imports and is the authority on the list.
 SELF_FILES = ("land.py", "review_verdict.py", "dashboard_lanes.py",
               "premerge.py", "followups.py", "priority_class.py", "tell.py",
               "slice_score.py", "review_findings.py", "main_inbox.py",

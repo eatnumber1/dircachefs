@@ -19,6 +19,7 @@ import unittest
 from unittest import mock
 import urllib.error
 
+import api_audit
 import console_balance
 import dashboard_lanes
 import ollama_meter
@@ -4611,7 +4612,8 @@ class ConsoleBalanceCommandTest(unittest.TestCase):
     def test_a_poisoned_ledger_exits_three(self):
         # A baseline of $200 left with nothing spent, then $175 left: the
         # Console shows $25 gone that the ledger never saw.
-        with open(self.ledger + ".audit", "w", encoding="utf-8") as f:
+        with open(self.ledger + api_audit.AUDIT_SUFFIX, "w",
+                  encoding="utf-8") as f:
             json.dump({"baseline": {
                 "left_micro": 200000000, "settled_micro": 0,
                 "bound_micro": 0, "read_at": "2026-11-08T00:00:00Z",
