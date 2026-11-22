@@ -1180,8 +1180,11 @@ a refusal main's land would give first.
    chain gate checks each source and integrated review, patch identity and
    red-main effects, then the common premerge, commit-subject and repo-shape
    gates check the combined tree. A refusal here is a gate defect of that
-   tree: `Reject` (split, or eject the singleton naming
-   `//tools/agents:merge_lane`), or an `Invalidate` when main moved.
+   tree. It answers by status: 1 is a defect of the tree, and land applies
+   `Reject` (split, or eject the singleton naming
+   `//tools/agents:merge_lane`); 3 is no answer, and land fails the step and
+   ejects nobody; 4 is a drifted member, and land applies `Invalidate`.
+   Main moving also applies `Invalidate`.
 5. **merge**: under the same land lock, main's merge_lane runs those gates
    again and uses `git merge --ff-only` to land exactly the tested tip. A
    pending-land journal precedes ff, so restart can acknowledge an already

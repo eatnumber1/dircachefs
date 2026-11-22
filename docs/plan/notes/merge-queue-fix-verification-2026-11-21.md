@@ -25,9 +25,9 @@ command, cwd, code, exit and date header.
 
 | Status | Meaning | land does | Test |
 |---|---|---|---|
-| 1 | a defect of the tree | Reject the member | `tools/agents/merge_lane_test.py:test_a_defect_of_the_tree_keeps_status_one` |
-| 3 | no answer: a dirty main checkout, an unreadable input, a gate source that is not main's | fails the step, blames nobody | `tools/agents/merge_lane_test.py:test_a_dirty_main_checkout_is_no_answer_not_a_defect`, `tools/agents/merge_lane_test.py:test_a_missing_or_unreadable_batch_record_is_no_answer`, `tools/agents/merge_lane_test.py:test_review_verdict_is_a_gate_source` |
-| 4 | a queued member drifted after its batch was built | Invalidate | `tools/agents/merge_lane_test.py:test_a_renamed_member_branch_is_drift_not_a_defect`, `tools/agents/merge_lane_test.py:test_a_missing_batch_branch_in_the_repo_is_drift`, `tools/agents/land_test.py:LandTest.test_member_drift_in_a_check_invalidates_never_rejects` |
+| 1 | a defect of the tree | Reject the member | `tools/agents/merge_lane_test.py:PinnedGuidesTest.test_a_defect_of_the_tree_keeps_status_one` |
+| 3 | no answer: a dirty main checkout, an unreadable input, a red main, untracked files in the way, a gate source that is not main's | fails the step, blames nobody | `tools/agents/merge_lane_test.py:PinnedGuidesTest.test_a_dirty_main_checkout_is_no_answer_not_a_defect`, `tools/agents/merge_lane_test.py:MainTest.test_a_missing_or_unreadable_batch_record_is_no_answer`, `tools/agents/merge_lane_test.py:ReviewGateTest.test_review_verdict_is_a_gate_source` |
+| 4 | a queued member drifted after its batch was built | Invalidate | `tools/agents/merge_lane_test.py:BatchGateTest.test_a_renamed_member_branch_is_drift_not_a_defect`, `tools/agents/merge_lane_test.py:BatchGateTest.test_a_missing_batch_branch_in_the_repo_is_drift`, `tools/agents/land_test.py:LandTest.test_member_drift_in_a_check_invalidates_never_rejects` |
 
 ## Runs
 

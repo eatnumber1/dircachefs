@@ -74,8 +74,9 @@ targets at the tip. Each has a command, cwd, code, exit and date header.
 
 ## Model mapping
 
-The source names the batch-test action `StartTest` and the split action
-`Reject`; these are the batch test and split described in the brief.
+`formal/merge_queue.tla` names the batch-test action `StartTest`. It has no
+action called Split: a split is a mode of `Reject`, which requeues the batch
+with a halved limit unless the batch is one member, which it ejects.
 
 | Model action | State primitive | Runner responsibility |
 |---|---|---|
@@ -83,7 +84,7 @@ The source names the batch-test action `StartTest` and the split action
 | `StartTest` | `tools/agents/merge_queue.py:QueueState.start_test` | Build one tree from captured commits |
 | `Finish` | A result supplied to `apply` | Capture actual Bazel completion and failing targets |
 | `Apply`, `Land` | `tools/agents/merge_queue.py:QueueState.apply`, passing result | Gates and exact fast-forward before recording removal |
-| `Apply`, `Reject` | `tools/agents/merge_queue.py:QueueState.apply`, failing result | Split, or return the named singleton failure |
+| `Apply`, `Reject` | `tools/agents/merge_queue.py:QueueState.apply`, failing result | Split (a mode of `Reject`), or return the named singleton failure |
 | `Invalidate` | `tools/agents/merge_queue.py:QueueState.invalidate` | Observe changed base/member and discard the result |
 | `Restart` | `tools/agents/merge_queue.py:QueueState.restart` | Exclusive runner ownership before forgetting abandoned work |
 
@@ -96,7 +97,8 @@ construction, one presubmit for multiple members, exact-tree fast-forward,
 split isolation and restarts on either side of the fast-forward.
 `tools/agents/merge_lane_test.py:BatchGateTest` uses real review and premerge
 records, including second-member refusals. No production queue trace is
-replayed through a Trace specification yet; the registry retains that gap.
+replayed through a Trace specification yet; `tools/repo_shape_models.txt`
+records that as "gap: merge_queue".
 
 ## State and recovery
 
