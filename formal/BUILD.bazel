@@ -481,6 +481,17 @@ tlc_test(
     expect_violation = "Invariant RunningKept is violated",
 )
 
+tlc_test(
+    name = "known_bug_admission_holder_release_exit_before_exec_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_holder_release_exit_before_exec.cfg",
+    spec = "admission_holder_release.tla",
+    expect_violation = "Invariant RunningKept is violated",
+)
+
 # Admission's waiting set, over the combined model's predicate.
 tlc_test(
     name = "admission_waiting_set_tokens_test",
