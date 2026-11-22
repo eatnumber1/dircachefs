@@ -134,8 +134,13 @@ after ff. Otherwise it discards the abandoned test and starts
 again. Commit-keyed receipts live in the dashboard's `merge_queue_results/`.
 An admitted author can resume without rebasing its frozen source first.
 
-`tools/agents/merge_queue.py:HISTORY_LIMIT` bounds the diagnostic window to
-128 completed identities, not the lifetime of the fleet. Ejections are
+The completion window derives from the maximum members in a completed
+`Apply`: `tools/agents/merge_queue.py:QueueState.start_test` caps that at
+`batch_size`, as `formal/merge_queue.tla:StartTest` does. Retain that window
+instead of choosing an independent history-size number. Production uses
+`tools/agents/land.py:QUEUE_BATCH_SIZE`, from `formal/MC_merge_queue.cfg`;
+the same bound covers the maximum identities in the pending-land journal.
+Ejections are
 trimmed on apply and reload; receipt writes prune old receipts and their
 paired dashboard logs under a separate results lock. No code holding that
 lock acquires the dashboard lock. Older invocations may need fresh admission
@@ -145,6 +150,10 @@ The bound and write exclusion are pinned by
 `tools/agents/land_test.py:QueuePersistenceTest.test_receipt_storage_is_bounded`
 and
 `tools/agents/land_test.py:QueuePersistenceTest.test_receipt_writes_and_pruning_exclude_other_writers`.
+The exact derivation is pinned by
+`tools/agents/land_test.py:QueueStateTest.test_ejection_retention_is_derived_from_the_configured_batch_size`
+and
+`tools/agents/land_test.py:QueuePersistenceTest.test_receipts_retain_the_maximum_completed_batch`.
 
 Singleton failure receipts name the branch, failing target and durable log
 in the author's `.review/land-queue-failure.log`; dashboard lane state becomes

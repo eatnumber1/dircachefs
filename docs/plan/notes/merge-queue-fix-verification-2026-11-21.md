@@ -80,8 +80,10 @@ Answers apply to this fix round, not inherited commits.
 4. **Yes.** No timer, sleep or infrastructure retry loop was added. Reject
    strictly shrinks its next tested prefix; the transition asserts it.
 5. **Yes.** Model actions and test symbols back the changed guarantees.
-6. **Yes.** The diagnostic window is explicitly 128 completed identities;
-   `merge_queue.HISTORY_LIMIT` owns it. Batch size remains the model's bound.
+6. **Corrected in the follow-on review.** The independent history-size
+   number had no supported source. Retention now derives from the maximum
+   completed batch, as described in the design note; batch size remains
+   the model's bound.
 7. **Yes.** New paths have explicit dirty, conflict, targetless, missing-log,
    unavailable-log or writer-contention inputs; obsolete mock tests and
    stale queue documentation are removed.

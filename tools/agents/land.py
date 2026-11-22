@@ -147,7 +147,8 @@ def queue_outcome(env, member, outcome=None):
 
     Admission invalidations and the runner serialize writes/pruning using a
     separate results lock, never acquiring the dashboard lock inside it.
-    Retain HISTORY_LIMIT recent identities and their evidence.
+    Retain one maximum completed batch, the journal's maximum member count:
+    QUEUE_BATCH_SIZE derives from formal/MC_merge_queue.cfg, not a new cap.
     """
     path = queue_outcome_path(env, member)
     if outcome is not None:
@@ -169,7 +170,7 @@ def write_queue_outcome(path, outcome):
                 for name in os.listdir(directory) if name.endswith(".json")]
     receipts.sort(key=lambda name: (os.stat(name).st_mtime_ns, name))
     expired = [name for name in receipts if name != path][
-        :max(0, len(receipts) - merge_queue.HISTORY_LIMIT)]
+        :max(0, len(receipts) - QUEUE_BATCH_SIZE)]
     for old in expired:
         os.unlink(old)
         try:

@@ -7,10 +7,6 @@ at Enqueue; changing a real branch therefore requires a fresh admission.
 
 import copy
 
-# Retain a finite diagnostic window of 128 completed identities, rather than
-# making admission cost proportional to the fleet's lifetime (F1080 F7).
-HISTORY_LIMIT = 128
-
 
 class QueueState:
     """FIFO membership and one current test, with no repository side effects."""
@@ -115,7 +111,10 @@ class QueueState:
             action = "split"
         else:
             self.ejected.append(dict(self.waiting.pop(0), target=target))
-            self.ejected = self.ejected[-HISTORY_LIMIT:]
+            # Apply completes at most batch_size identities. Retain that
+            # completion window, not an independently chosen history cap
+            # (formal/merge_queue.tla:StartTest and Land).
+            self.ejected = self.ejected[-self.batch_size:]
             self.limit = self.batch_size
             action = "ejected"
         self.current = None
@@ -167,5 +166,5 @@ class QueueState:
                         for value in entry.values())
                 for entry in ejected):
             raise ValueError("invalid merge queue ejections")
-        state.ejected = copy.deepcopy(ejected[-HISTORY_LIMIT:])
+        state.ejected = copy.deepcopy(ejected[-state.batch_size:])
         return state
