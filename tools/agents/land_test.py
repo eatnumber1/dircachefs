@@ -535,13 +535,24 @@ class LandFixture(lane_fixture.LaneFixture):
         git(self.lane, "worktree", "add", "-q", "--detach", self.gate,
             "origin/main")
         self.write_fakes()
+        self.make_queue_tree()
 
-    def write_fakes(self):
+    def make_queue_tree(self):
+        """The reserved lane-200 as production has it: a standalone clone of
+        main (its own repository), with the gate worktree it makes."""
+        tree = os.path.join(self.env.lanes_root, land.QUEUE_TREE)
+        git(self.home, "clone", "--quiet", self.main, tree)
+        git(tree, "worktree", "add", "--quiet", "--detach",
+            land.gate_dir(tree), "origin/main")
+        self.write_fakes(land.gate_dir(tree), patch_land=False)
+
+    def write_fakes(self, gate=None, patch_land=True):
         """The fakes land's commands name, untracked in the gate checkout so
         that moving it to origin/main leaves them."""
-        write(os.path.join(self.gate, "tools/agents/bazel_gate.py"),
+        gate = gate or self.gate
+        write(os.path.join(gate, "tools/agents/bazel_gate.py"),
               FAKE_GATE)
-        write(os.path.join(self.gate, "tools/agents/merge_lane.py"),
+        write(os.path.join(gate, "tools/agents/merge_lane.py"),
               FAKE_MERGE_LANE)
         # Main's land.py and review_verdict.py are the ones under test, and
         # land runs as the gate checkout's copy of them (F474): the hand-over
@@ -549,8 +560,10 @@ class LandFixture(lane_fixture.LaneFixture):
         tools = os.path.dirname(os.path.abspath(land.__file__))
         for name in land.SELF_FILES:
             with open(os.path.join(tools, name), "rb") as f:
-                write(os.path.join(self.gate, "tools/agents", name),
+                write(os.path.join(gate, "tools/agents", name),
                       f.read().decode("utf-8"))
+        if not patch_land:
+            return
         patch = mock.patch.object(land, "__file__", os.path.join(
             self.gate, "tools/agents/land.py"))
         patch.start()

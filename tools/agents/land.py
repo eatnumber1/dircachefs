@@ -303,13 +303,38 @@ def integrate_queue_member(env, workspace, member, base, parent, log):
     return dict(member, integrated=tip, parent=parent)
 
 
+def prepare_queue_tree(owner, workspace, base, log):
+    """Make the reserved lane-200 a clean standalone clone detached at `base`.
+
+    It is a clone of origin with its own `.gate` (refresh_gate makes that
+    worktree of its own repository), never a worktree of whichever lane
+    drained first: git here never touches another lane's repository, and
+    a later owner finds the same tree and gate (F3).
+    """
+    if os.path.isdir(workspace):
+        # The persistent tree keeps one warm output_base; make it clean.
+        run_git(workspace, log, "a", "rebase", "--abort")
+    else:
+        url = git_out(3, PRESUBMIT, owner, log, "config", "--get",
+                      "remote.origin.url").strip()
+        git_out(3, PRESUBMIT, owner, log, "clone", "--quiet", "--no-checkout",
+                url, workspace)
+    git_out(3, PRESUBMIT, workspace, log, "fetch", "--quiet", "origin")
+    git_out(3, PRESUBMIT, workspace, log, "checkout", "--quiet", "--force",
+            "--detach", base)
+    git_out(3, PRESUBMIT, workspace, log, "clean", "-fdq")
+    link = gate_dir(workspace)
+    if os.path.islink(link):  # an older land linked the owner's gate
+        os.unlink(link)
+
+
 @contextlib.contextmanager
 def queue_workspace(env, owner, run, log):
     """StartTest: linear integration of immutable reviewed tips, not authors.
 
     A singleton already on this exact main needs no integration and retains
     its warm lane. Otherwise git-rebase(1) --onto builds in an owned worktree.
-    The harness symlink selects the owner's main-only gate, never batch code.
+    Its own `.gate` is main's tip, never batch code.
     """
     members, base = run["members"], run["base"]
     first = members[0]
@@ -327,21 +352,7 @@ def queue_workspace(env, owner, run, log):
     branch = QUEUE_BRANCH
     manifest = os.path.join(owner, LOG_DIR, "merge_queue.batch.json")
     try:
-        if os.path.isdir(workspace):
-            # The persistent tree keeps one warm output_base; make it clean.
-            run_git(workspace, log, "a", "rebase", "--abort")
-            git_out(3, PRESUBMIT, workspace, log, "fetch", "--quiet",
-                    "origin")
-            git_out(3, PRESUBMIT, workspace, log, "checkout", "--quiet",
-                    "--force", "--detach", base)
-            git_out(3, PRESUBMIT, workspace, log, "clean", "-fdq")
-        else:
-            git_out(3, PRESUBMIT, owner, log, "worktree", "add", "--quiet",
-                    "--detach", workspace, base)
-        link = gate_dir(workspace)
-        if os.path.islink(link):
-            os.unlink(link)
-        os.symlink(gate_dir(owner), link)
+        prepare_queue_tree(owner, workspace, base, log)
         user_rc = os.path.join(owner, "user.bazelrc")
         if os.path.isfile(user_rc):  # .bazelrc try-imports it
             shutil.copyfile(user_rc, os.path.join(workspace, "user.bazelrc"))
