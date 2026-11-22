@@ -457,6 +457,30 @@ tlc_test(
     ]
 ]
 
+# The release of a reservation whose holder died (F1202): the holders
+# are read before the running jobs, so a starter that launches its job and
+# exits between the two reads cannot lose the running job's reservation.
+tlc_test(
+    name = "admission_holder_release_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "MC_admission_holder_release.cfg",
+    spec = "admission_holder_release.tla",
+)
+
+tlc_test(
+    name = "known_bug_admission_holder_release_scan_first_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_holder_release_scan_first.cfg",
+    spec = "admission_holder_release.tla",
+    expect_violation = "Invariant RunningKept is violated",
+)
+
 # Admission's waiting set, over the combined model's predicate.
 tlc_test(
     name = "admission_waiting_set_tokens_test",
