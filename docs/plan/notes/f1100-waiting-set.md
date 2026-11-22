@@ -2603,19 +2603,24 @@ Not modeled, and what each would add:
   `tools/agents/deferred_launch.py:update_reason`, the files under
   `~/.cache/dcfs/deferred-launches`): a refused launch is an entry of the
   set in the reservation ledger. From plan item 3 admission's refusal
-  is an entry of the set and leaves no record; foreman.py's own capacity
-  refusals still leave records, which go in plan item 5, after row F1217
+  is an entry of the set and leaves no record. Two writers still leave
+  records: `tools/agents/screen_driver.py:chain_launcher`, for a screen
+  held until a time and for one behind a deferred launch on its buckets,
+  until plan item 4 makes a screen an entry; and foreman.py's own
+  capacity refusals, whose records go in plan item 5, after row F1217
   moves those checks into admission.
-- The one start per bucket (`tools/agents/deferred_launch.py:_try`'s
-  `started`): the walk counts the reservations it has made, so it can
-  admit as many as fit.
-- `CLAIM_SECONDS`, `tried_at` and `tried_state`, and the rotation of
-  records refused with an unchanged view: an admitted entry is reserved
-  in the decision's transaction, so it cannot be started twice and is
-  never re-asked; a refused one is asked again only by an event.
-  The set's entries use none of these, from plan item 3; the records'
-  retry keeps the one start per bucket, `CLAIM_SECONDS`, `tried_at`,
-  `tried_state` and the rotation until plan item 5 removes it.
+- The records' retry, with these two parts. The set's entries use
+  neither, from plan item 3; the records' retry keeps both (the one
+  start per bucket, `CLAIM_SECONDS`, `tried_at`, `tried_state` and the
+  rotation) until plan item 5 removes it.
+  - The one start per bucket (`tools/agents/deferred_launch.py:_try`'s
+    `started`): the walk counts the reservations it has made, so it can
+    admit as many as fit.
+  - `CLAIM_SECONDS`, `tried_at` and `tried_state`, and the rotation of
+    records refused with an unchanged view: an admitted entry is
+    reserved in the decision's transaction, so it cannot be started
+    twice and is never re-asked; a refused one is asked again only by
+    an event.
 - `STATE.deferred` as a separate queue, in plan item 4: a drainer's
   refused turn is an entry of kind `turn`, and
   `tools/agents/dashboard_lanes.py:sweep_deferred`'s wake-up of every
@@ -2644,8 +2649,11 @@ Not modeled, and what each would add:
 - A screen's wait behind launches on its buckets
   (`tools/agents/screen_driver.py`, "behind the deferred launches"): from
   plan item 3 it counts the set's waiting launches on its buckets as
-  well as the records; in plan item 4 a screen is an entry, and the
-  walk's order replaces the check.
+  well as the records. From plan item 4 a screen is an entry, which the
+  walk's order puts behind the set's launches, and the check counts the
+  records only, which by then are foreman.py's capacity refusals': while
+  one is on a screen's buckets, the screen still waits behind it. Plan
+  item 5 removes the check with the records.
 - `launcher_class` and the notify command, as fields of the entry, from
   plan item 3.
 - The start of queued free-pool work ("A held turn and a free pool",
@@ -2656,7 +2664,9 @@ Not modeled, and what each would add:
 set as entry ID; it starts when a decision admits it, and you are told
 through the notify command": from plan item 3 for admission's refusal,
 and for foreman.py's own capacity refusals once row F1217 has moved them
-into admission (until then they leave a record, retried as above). The
+into admission (until then they leave a record, retried as above). A
+screen that `tools/agents/screen_driver.py:chain_launcher` defers
+without asking foreman also leaves a record until plan item 4. The
 launcher's handling is unchanged.
 Exit 2 stays a refusal for good (a check that gives no answer).
 
@@ -2676,7 +2686,8 @@ at all?" Plan item 3 is a step toward it, with its end fixed (Main):
   weekly and five-hour windows of the Go and Plus plans
   (`go_quota_refusal`, `plus_quota_refusal`). Ruling: in plan item 3
   the set takes only admission's refusal, and deferred records stay
-  for foreman's own checks. Those checks are pool readings, which are
+  for foreman's own checks (and for `chain_launcher`'s screens until
+  plan item 4). Those checks are pool readings, which are
   admission's to judge (Main's ruling of 2026-11-22), so row F1217
   moves them into admission as pools, model first. Plan item 5 then
   removes the deferred records and the starter's retry of them (the
@@ -2699,8 +2710,17 @@ at all?" Plan item 3 is a step toward it, with its end fixed (Main):
   reservation when one of foreman's later checks refuses the job after
   admission reserved it. The model has that release: `Fail` takes a
   reserved entry to done without a start, and the release is an event.
-  F1217 removes those later refusals, and this release path shrinks
-  with them.
+  F1217 removes the later capacity refusals, and this release path
+  shrinks with them; it stays for foreman.py's refusals that are not
+  capacity, which end with exit 2 after admission reserved the job
+  (`tools/agents/foreman.py:run_foreman`): the brief naming a path of
+  the main checkout (`brief_main_target`), a dirty main checkout
+  (`main_checkout_dirt`), the lane sandbox's refusals
+  (`inside_sandbox_refusal`, `lane_sandbox_flags`), a review backend
+  with no review model, a paid API model (`paid_api_refusal`), the API
+  route's refusal, a branch that already has commits
+  (`BranchHasCommitsError`), and a capacity check that gives no answer
+  (`is_no_answer`, or a meter that cannot be read).
 
 **Which events run Decide:**
 
@@ -2750,26 +2770,33 @@ One land each, model first:
    `tools/agents/admission.py`.
 3. `tools/agents/deferred_launch.py` reduced to the starter and its
    views; the deferred records stay for foreman.py's own capacity
-   refusals. `tools/agents/dashboard_lanes.py:sweep_deferred` makes one
-   call per meter reading, of the starter (`deferred_launch.py sweep`),
-   with or without records; the starter also retries the records while
-   any remain. `tools/agents/dashboard_lanes.py:sweep_deferred_launches`,
+   refusals and for the screens that
+   `tools/agents/screen_driver.py:chain_launcher` defers (held, or
+   behind a deferred launch).
+   `tools/agents/dashboard_lanes.py:sweep_deferred` makes one call per
+   meter reading, of the starter (`deferred_launch.py sweep`), with or
+   without records; the starter also retries the records while any
+   remain. `tools/agents/dashboard_lanes.py:sweep_deferred_launches`,
    which ran the sweep only when a record was there, is dropped. `list`,
    `cancel`, `idle_pools`, planning's `blocked_launches`, the chain
    funding's demand (`tools/agents/admission.py:_chain_demand`) and a
    screen's wait behind launches (`tools/agents/screen_driver.py`) read
    the set's launches, and the records while any remain.
 4. The drainer's turns and the screens moved into the set: the starter
-   starts them, a screen's wait behind launches gives way to the walk's
-   order, `STATE.deferred` and `sweep_deferred`'s wake-up of
-   deferred coordinators go, queued free-pool work is an entry, and
-   planning's `queued_turns` reads the set's turns.
+   starts them; `chain_launcher` writes no record (a held screen is an
+   entry with its `not_before`), so from here the records the readers
+   of plan item 3 read are foreman.py's capacity refusals' only; the
+   walk's order puts a screen behind the set's launches, and its wait
+   counts the records only; `STATE.deferred` and `sweep_deferred`'s
+   wake-up of deferred coordinators go; queued free-pool work is an
+   entry; and planning's `queued_turns` reads the set's turns.
 5. After row F1217 (foreman.py's capacity checks as admission's pools):
    the deferred records removed, with the starter's retry of them (the
    held-launch sweep, with its one start per bucket, `CLAIM_SECONDS`,
    `tried_at`, `tried_state` and the rotation, which plan item 3 folded
-   into `deferred_launch.py sweep`), and the views', planning's and the
-   chain funding's reading of the records. No deferred record is left,
+   into `deferred_launch.py sweep`), the views', planning's and the
+   chain funding's reading of the records, and a screen's wait behind
+   them. No deferred record is left,
    and no held launch is retried on the refresh unit. The rest stays: the
    refresh unit and its timer, which is the meter reading's;
    `tools/agents/dashboard_lanes.py:sweep_deferred` as its
