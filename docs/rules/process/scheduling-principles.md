@@ -296,13 +296,15 @@ russ's yes (russ, 2026-11-20: "Off is mine", applied to the date in Main's
 reading, row F985; and, relayed in Main 826: "We can delete pacing if it's
 unnecessary by the deletion date"). The aim of these principles is that
 it is unnecessary by then. Until then, and deleted with it, one stopgap
-is decided (Main 829) and not built yet; Erlang builds it under row
-F1100: the pace line is to exempt an item on a change's path to landing,
-beyond the deciding review of class 1 or of no class it exempts today.
-The work of an open outage row is already outside the pace line and may
-pass the planning target up to `OUTAGE_CEILING` (row F998;
-`admission.admit`); that exemption is not part of the stopgap, and
-neither is an emergency row's path (11).
+(Main 829) is built under row F1100 (`admission.week_pace_exempt`): the
+pace line exempts a deciding review of any class, as on a change's path
+to landing, which `--deciding` names until row F948 names work items; a
+coordinator's deciding turn keeps the exemption of class 1 or of no
+class, and the pacing rule above cites the messages that decided both.
+The work of an open outage row is outside the pace line and may pass the
+planning target up to `OUTAGE_CEILING` (row F998; `admission.admit`);
+that exemption is not part of the stopgap, and neither is an emergency
+row's path (11).
 
 Why (Main, 2026-11-20): one order for every resource replaces decisions
 made case by case: the split between deciding and second reviews in
