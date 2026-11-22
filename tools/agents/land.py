@@ -401,7 +401,7 @@ def current_base(owner, log):
     never a reason to run steps 3 to 5 on stale code
     (docs/rules/process/fleet-services-run-from-main.md)."""
     base = queue_base(owner, log)
-    moved = MainMoved(3, PRESUBMIT, MAIN_MOVED, log)
+    moved = SourceMoved(3, PRESUBMIT, MAIN_MOVED, log)
     if not same_land_as_main(owner, moved):
         raise moved
     return base
@@ -775,7 +775,11 @@ class MemberDrifted(StepFailed):
 
 
 class MainMoved(StepFailed):
-    """Pre-admission staleness, or a moved gate requiring source hand-over."""
+    """Pre-admission staleness: origin/main is not an ancestor of HEAD."""
+
+
+class SourceMoved(StepFailed):
+    """Main's land.py changed under this process: a source hand-over."""
 
 
 class MemberRefused(StepFailed):
@@ -1587,7 +1591,7 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
         drain_for(env, member, lane_dir, stdout, flock)
         merged = queue_result(env, member)
     except StepFailed as failed:
-        if isinstance(failed, MainMoved) and not dry_run:
+        if isinstance(failed, SourceMoved) and not dry_run:
             # drain_queue released both locks before this source hand-over.
             hand_over(lane_dir, failed.log, argv, stdout, reexec)
             stderr.write("land: main's land is the one this process started "
