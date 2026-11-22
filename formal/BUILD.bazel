@@ -459,7 +459,8 @@ tlc_test(
 
 # The release of a reservation whose holder died (F1202): the holders
 # are read before the running jobs, so a starter that launches its job and
-# exits between the two reads cannot lose the running job's reservation.
+# exits between the two reads cannot lose the running job's reservation,
+# provided it does not exit between its job's fork and exec.
 tlc_test(
     name = "admission_holder_release_test",
     resources = "small",
