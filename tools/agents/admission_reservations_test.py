@@ -60,6 +60,102 @@ class ReservationTest(unittest.TestCase):
                 admission_reservations.Ledger({
                     "version": 1, "reservations": {"a": bad}, "breaches": {}})
 
+    def test_a_null_holder_is_valid_only_on_a_set_reservation(self):
+        """A null holder is unclaimed set work; elsewhere it is refused.
+
+        A set reservation (one with slot_pools) may be no process's yet
+        (formal/admission_waiting_set.tla:Fail never applies to it); a
+        reservation without slot_pools always has a holder or none at all.
+        """
+        entry = {"owner": "o", "provider": "test",
+                 "created_at": NOW.isoformat(), "charges": {}}
+        admission_reservations.Ledger({
+            "version": 1, "breaches": {}, "reservations": {"a": dict(
+                entry, slot_pools=["one"], kind="launch", holder=None)}})
+        with self.assertRaisesRegex(ValueError, "invalid reservation holder"):
+            admission_reservations.Ledger({
+                "version": 1, "breaches": {},
+                "reservations": {"a": dict(entry, holder=None)}})
+
+    def set_ledger(self, holders):
+        """A ledger of set reservations, `holders` mapping key to holder."""
+        return admission_reservations.Ledger({
+            "version": 1, "breaches": {}, "reservations": {
+                key: {"owner": "o", "provider": "test",
+                      "created_at": NOW.isoformat(), "charges": {},
+                      "slot_pools": ["one"], "kind": "launch",
+                      "holder": holder}
+                for key, holder in holders.items()}})
+
+    def proc_stat(self, pid, start):
+        """Write `pid`'s /proc stat under the fixture with field 22 `start`."""
+        directory = os.path.join(self.root, "proc", str(pid))
+        os.makedirs(directory, exist_ok=True)
+        with open(os.path.join(directory, "stat"), "w",
+                  encoding="utf-8") as stream:
+            stream.write("%d (starter) S %s %s 0 0\n" % (
+                pid, " ".join(["0"] * 18), start))
+
+    def test_claim_stamps_open_unclaimed_work_oldest_first(self):
+        """claim orders by created_at, then key, and skips completed work."""
+        ledger = self.set_ledger({key: None for key in "bacd"})
+        reservations = ledger.body["reservations"]
+        reservations["c"]["created_at"] = (
+            NOW - datetime.timedelta(minutes=1)).isoformat()
+        reservations["d"]["completed_at"] = NOW.isoformat()
+        holder = {"pid": 7, "start_time": "100"}
+        self.assertEqual(ledger.claim(holder), ["c", "a", "b"])
+        for key in "abc":
+            self.assertEqual(reservations[key]["holder"], holder)
+        self.assertIsNone(reservations["d"]["holder"])
+
+    def test_unclaim_leaves_reserved_work_to_the_next_claim(self):
+        """unclaim nulls an open set reservation's holder, nothing else."""
+        holder = {"pid": 7, "start_time": "100"}
+        ledger = self.set_ledger({"a": holder, "done": holder})
+        ledger.body["reservations"]["done"]["completed_at"] = NOW.isoformat()
+        ledger.unclaim("a")
+        ledger.unclaim("done")
+        ledger.unclaim("gone")
+        self.assertIsNone(ledger.body["reservations"]["a"]["holder"])
+        self.assertEqual(ledger.body["reservations"]["done"]["holder"], holder)
+        self.assertEqual(ledger.claim(holder), ["a"])
+
+    def test_release_dead_fails_dead_holders_no_running_job_carries(self):
+        """formal/admission_holder_release.tla:Release, holders first.
+
+        A dead holder's reservation is failed unless the scan of running
+        jobs, made after the holders are read, names its key; unclaimed
+        work and a live holder's are kept.
+        """
+        self.proc_stat(7, "100")
+        ledger = self.set_ledger({
+            "live": {"pid": 7, "start_time": "100"},
+            "dead": {"pid": 7, "start_time": "99"},
+            "started": {"pid": 8, "start_time": "100"},
+            "unclaimed": None})
+        ledger.release_dead(os.path.join(self.root, "proc"),
+                            lambda: {"started"})
+        self.assertEqual(set(ledger.body["reservations"]),
+                         {"live", "started", "unclaimed"})
+
+    def test_release_dead_reads_holders_before_running_jobs(self):
+        """formal/admission_holder_release.tla:RunningKept.
+
+        The starter launches its job and exits between release_dead's two
+        reads: its holder was alive when read, so the reservation is kept,
+        though the scan, made after the launch, missed the job.
+        """
+        self.proc_stat(7, "100")
+
+        def launch_and_exit():
+            self.proc_stat(7, "101")
+            return set()
+
+        ledger = self.set_ledger({"head": {"pid": 7, "start_time": "100"}})
+        ledger.release_dead(os.path.join(self.root, "proc"), launch_and_exit)
+        self.assertIn("head", ledger.body["reservations"])
+
     def test_old_ledgers_have_an_empty_waiting_set(self):
         """formal/admission_waiting_set.tla:Init, existing ledger schema."""
         ledger = admission_reservations.Ledger({

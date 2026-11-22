@@ -859,10 +859,97 @@ class WaitingSetTest(unittest.TestCase):
             SESSION_POOL + 'providers = ["test"]\nconcurrency = 1\n',
             "test/m")
         self.holder_stat(os.getppid(), start="101")
-        self.assertEqual(self.command(
-            "decide", "--running-from-proc", str(self.proc))[:2], (0, ""))
+        self.assertEqual(
+            self.command("decide", "--running-from-proc", str(self.proc)),
+            (0, "", "admission: decide event reading\n"))
+        self.assertEqual(self.saved().body["reservations"]["head"]["holder"],
+                         {"pid": os.getppid(), "start_time": "100"})
+        self.assertIn("next", self.saved().waiting())
+
+    def test_a_dead_starter_whose_job_never_ran_loses_its_reservation(self):
+        """The counter-case: no foreman carries head's key, so it is failed.
+
+        formal/admission_holder_release.tla:DeadReleased: the starter that
+        reserved head exited and no running job carries head, so the next
+        decide fails head and reserves next in its slot.
+        """
+        self.started_head(
+            SESSION_POOL + 'providers = ["test"]\nconcurrency = 1\n',
+            "test/m")
+        shutil.rmtree(self.proc / "987653")
+        self.holder_stat(os.getppid(), start="101")
+        self.assertEqual(
+            self.command("decide", "--running-from-proc", str(self.proc)),
+            (0, "reserved: next\n", "admission: decide event reading\n"))
+        self.assertNotIn("head", self.saved().body["reservations"])
+
+    def test_a_launch_between_the_scan_and_the_holder_read_is_kept(self):
+        """formal/admission_holder_release.tla:RunningKept, holders first.
+
+        head's starter is alive when decide reads the holders; it launches
+        head's foreman and exits before the scan of running jobs would see
+        it. The scan here runs as it would just before that launch: the
+        launch and the exit happen as it returns. head is kept.
+        """
+        self.started_head(
+            SESSION_POOL + 'providers = ["test"]\nconcurrency = 1\n',
+            "test/m")
+        foreman = self.proc / "987653"
+        cmdline = (foreman / "cmdline").read_bytes()
+        shutil.rmtree(foreman)
+        scan = admission.started_keys
+
+        def launch_after_scan(proc_root):
+            before = scan(proc_root)
+            foreman.mkdir(exist_ok=True)
+            (foreman / "cmdline").write_bytes(cmdline)
+            self.holder_stat(os.getppid(), start="101")
+            return before
+
+        with mock.patch.object(admission, "started_keys",
+                               side_effect=launch_after_scan):
+            status = self.command(
+                "decide", "--running-from-proc", str(self.proc))[0]
+        self.assertEqual(status, 0)
         self.assertIn("head", self.saved().body["reservations"])
         self.assertIn("next", self.saved().waiting())
+
+    def test_a_join_keeps_a_started_job_whose_starter_is_gone(self):
+        """A join's own release keeps work a running foreman carries.
+
+        formal/admission_waiting_set.tla:Fail never applies to running
+        work: head's starter is gone and its foreman runs, so the join of
+        later keeps head, and later waits on the one slot.
+        """
+        self.started_head(
+            SESSION_POOL + 'providers = ["test"]\nconcurrency = 1\n',
+            "test/m")
+        self.ledger.remove("next")
+        self.publish()
+        self.holder_stat(os.getppid(), start="101")
+        status, out, err = self.join_cli("later")
+        self.assertEqual((status, out), (1, ""))
+        self.assertIn("concurrency", err)
+        self.assertIn("head", self.saved().body["reservations"])
+        self.assertIn("later", self.saved().waiting())
+
+    def test_a_join_that_waits_leaves_the_work_it_admitted_unclaimed(self):
+        """Work a waiting join reserves holds its slot until a decide.
+
+        formal/admission_waiting_set.tla:WalkStep: other arrived first and
+        fits, so the join of key reserves it and key waits for the one
+        slot. other is no process's yet: its holder is null until the next
+        decide's caller claims it.
+        """
+        self.free_pool()
+        self.join("other")
+        self.publish()
+        status, out, err = self.join_cli("key")
+        self.assertEqual((status, out), (1, ""))
+        self.assertIn("concurrency", err)
+        self.assertIsNone(
+            self.saved().body["reservations"]["other"]["holder"])
+        self.assertIn("key", self.saved().waiting())
 
     def test_an_entry_a_join_admits_outlives_the_joiner(self):
         """Work a join's walk reserves is not the joiner's to lose (F1202).
@@ -878,9 +965,9 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual(self.join_cli("key"), (
             0, "admitted: test/m\nreservation: key\n", ""))
         self.holder_stat(os.getppid(), start="101")
-        self.assertEqual(self.command(
-            "decide", "--running-from-proc", str(self.proc))[:2],
-                         (0, "reserved: other\n"))
+        self.assertEqual(
+            self.command("decide", "--running-from-proc", str(self.proc)),
+            (0, "reserved: other\n", "admission: decide event reading\n"))
         reservations = self.saved().body["reservations"]
         self.assertNotIn("key", reservations)
         self.assertEqual(reservations["other"]["holder"],
