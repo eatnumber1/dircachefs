@@ -452,6 +452,8 @@ class QueueStateTest(unittest.TestCase):
 
 
 class QueuePersistenceTest(lane_fixture.LaneFixture):
+    """Queue transactions use the dashboard lock, as red_main.json does."""
+
     def test_receipt_writes_and_pruning_exclude_other_writers(self):
         os.makedirs(self.dashboard, exist_ok=True)
         write_json = land.premerge.write_json
@@ -486,8 +488,6 @@ class QueuePersistenceTest(lane_fixture.LaneFixture):
         for number in range(count - land.QUEUE_BATCH_SIZE, count):
             self.assertTrue(land.queue_outcome(
                 self.env, {"tip": "%040x" % number})["ok"])
-
-    """Queue transactions use the dashboard lock, as red_main.json does."""
 
     def test_admissions_survive_transactions_without_reordering(self):
         with land.queue_transaction(self.env, batch_size=4) as state:
@@ -1471,7 +1471,8 @@ class LandTest(LandFixture):
         tip = git(self.lane, "rev-parse", "HEAD")
         member = {"lane": "3", "branch": "step-1", "tip": tip}
         with land.queue_transaction(self.env, land.QUEUE_BATCH_SIZE) as state:
-            state.waiting, state.current = [], None
+            state.restart()
+            state.forget(list(state.waiting))
         land.queue_outcome(self.env, member, {
             "ok": False, "why": "an old refusal", "target": "//pkg:old",
             "refused": False, "number": 3, "name": land.PRESUBMIT})
@@ -1630,7 +1631,7 @@ class LandTest(LandFixture):
         self.assertTrue(land.queue_outcome(self.env, good)["ok"])
         self.assertTrue(land.queue_outcome(self.env, late)["ok"])
         # Receipts are bounded to one batch, so the evicted member's has
-        # expired behind the four newer ones; its author was told.
+        # expired behind the three newer ones; its author was told.
         self.assertIn("returned to author: batch rebase conflicted: step-3",
                       out)
         submissions = [c for c in self.calls_of("bazel_gate")

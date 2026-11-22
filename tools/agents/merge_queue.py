@@ -132,7 +132,16 @@ class QueueState:
         self.current = None
         return action
 
+    def forget(self, members):
+        """Land: drop `members` from the waiting list and reset the split
+        limit, with no test in flight; their ff already happened."""
+        if self.current is not None:
+            raise ValueError("test already in flight")
+        self.waiting = [m for m in self.waiting if m not in members]
+        self.limit = self.batch_size
+
     def record(self):
+        """The persisted form of the state, a copy that from_record reads."""
         return copy.deepcopy({"version": 1, "batch_size": self.batch_size,
                               "limit": self.limit, "waiting": self.waiting,
                               "current": self.current, "ejected": self.ejected})

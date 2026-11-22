@@ -200,7 +200,7 @@ def queued_tips(env, members, log, refusals=None):
     With `refusals` (a dict), a member that is dirty, off its branch or
     without its branch ref gets the tip None and its reason in `refusals`:
     Invalidate evicts it and the clean members behind it still land
-    (formal/merge_queue.tla GoodLands). Without it, the first one raises.
+    (formal/merge_queue.tla:GoodLands). Without it, the first one raises.
     """
     tips = {}
     for member in members:
@@ -501,8 +501,7 @@ def acknowledge_landed(state, run):
     if state.current == run:
         state.apply(run, run["base"], True)
     elif state.current is None:
-        state.waiting = [m for m in state.waiting if m not in run["members"]]
-        state.limit = state.batch_size
+        state.forget(run["members"])
     else:
         raise ValueError("another current batch conflicts with landing journal")
 
@@ -629,10 +628,10 @@ def drain_queue(env, owner, stdout, flock):
                                         manifest)
             except MemberRefused as error:
                 # Construction has identified one source, not a failed tree.
-                # Invalidate only that identity; GoodLands retains its tail,
-                # and the members before it, already integrated cleanly,
-                # are the next run (formal/merge_queue.tla Split) so
-                # the ones after it never ride in their presubmit.
+                # Invalidate only that identity (formal/merge_queue.tla:
+                # Invalidate); QueueState.shrink makes the members before it,
+                # which integrated cleanly, the next run, so the ones after it
+                # never ride in their presubmit.
                 index = run["members"].index(error.member)
                 with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
                     still_waiting = error.member in state.waiting
@@ -664,12 +663,6 @@ def invalidate_changed(env, log, run, current):
                 "ok": False, "why": refusals.get(
                     member["lane"], "queued member changed; review again")})
         return invalidated or state.current != run
-
-
-def invalidate_drift(env, log, run, base):
-    """Invalidate a run whose member moved during step 4; False when none
-    did, so a status merge_lane gave in error is no answer, not a loop."""
-    return invalidate_changed(env, log, run, base)
 
 
 def process_queue_batch(env, owner, stdout, flock, journal, log, base, run,
@@ -754,7 +747,7 @@ def check_and_merge(env, owner, stdout, journal, log, base, run, workspace,
             if not check:
                 raise
             # Invalidate the member whose checkout moved, never Reject it.
-            if not invalidate_drift(env, log, run, base):
+            if not invalidate_changed(env, log, run, base):
                 raise
             return None
     return log_text(target_log)
