@@ -635,6 +635,61 @@ waiting with no event pending and breaks `EventuallyServed` when no
 later event comes. The guards and measured costs are in
 `formal/BUILD.bazel` and `formal/tlc_measured.tsv`.
 
+**A job of two models.** An orchestrator job asks admission about its
+worker's model and its review's (`tools/agents/foreman.py:admission_refusal`),
+and is one entry of the set, admitted all at once (Main's, 2026-11-22, row
+F1100, not russ's words). An entry draws a set of pools (`PoolsOf`) and is
+admitted only when every one allows it (`AllowedBy`), so a two-model job is
+one entry whose pools are both models' pools. Its cost is per pool: the code
+prices each pool by its own bound (`tools/agents/admission.py:_price_pool`),
+so a job of two models charges each pool its model's bound. The model's
+`CostOf` and `SpendOf` map an entry to a cost per pool; `P` charges each pool
+its own (`Cost <- Price(e, p)`, which is `CostOf[e][p]` in the design), and
+`NoOverAdmission` sums the true cost per pool (`SumOver(S, p)`). The spend's
+per-pool form is checked against the cost by the assumption that
+`SpendOf[e][p] <= CostOf[e][p]` on every pool.
+
+`CellCostByPool` in `formal/MC_admission_waiting_set_tokens.tla` costs the
+large entry 3 on pA and 1 on pB. The known bug `onePrice`
+(`formal/known_bugs/admission_waiting_set_one_price.cfg`) charges every pool
+the cost of the cheapest pool the entry draws (of its `PoolsOf`), as one
+cost per entry would. Both cells' cfgs came first, naming `CellCostByPool`
+before the model commit defined it, so their red is that missing symbol, a
+build failure (TLC's exit status 151), not a failed property. The red is
+at 4ec5f6337 (kept as `refs/keep/f1100-cost-by-pool-4ec5f6337`) and the
+green runs at fadda2f80 (kept as `refs/keep/f1100-cost-by-pool-fadda2f80`);
+each capture's `code:` line says so. The red:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/cost_by_pool_red.log
+Error: The configuration file substitutes for CostOf with the undefined identifier CellCostByPool.
+Finished in 01s at (2026-11-22 23:17:28)
+tlc_test: TLC exited with status 151
+```
+
+With a cost per pool the cell passes; its final count:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/cost_by_pool_green.log
+2859 states generated, 965 distinct states found, 0 states left on queue.
+```
+
+`onePrice` is caught, which shows that the cell pins per-pool pricing:
+with the small run's charge still held on pA, it lets the large launch in
+there at one point, where it costs three, past pA's cap of 3. The
+counterexample ends:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/cost_by_pool_green.log
+/\ status = [small |-> "ended", large |-> "reserved"]
+```
+
+At two points on pA the large launch would fit (1 + 2), and `onePrice`
+would go unseen; so the cell costs it three. The same command ran the 12
+waiting-set cells and their 24 known bugs, `onePrice` included (the
+targets are on the capture's `command:` line):
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/cost_by_pool_green.log
+Executed 36 out of 36 tests: 36 tests pass.
+```
+
 | Property | Says |
 |---|---|
 | `NoOverAdmission` | on every pool, what admission has let in (decided, reserved or running) never passes the slots, the screen rule or the pool's own limit, never below its target (`formal/admission_combined.tla:ExemptCeiling`), counting the reading and the held charges; also between a decision and its start; a free pool's slots only |

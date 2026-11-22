@@ -1,0 +1,79 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //formal:admission_waiting_set_tokens_cost_by_pool_test //formal:known_bug_admission_waiting_set_one_price_test --test_output=all --ui_event_filters=+info --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-174
+code: 4ec5f6337, tree 266f964eb6b6 (formal/ clean: yes)
+exit: 3
+date: 2026-11-22T23:17:28Z
+---
+INFO: Invocation ID: e8ea1c1a-e3c5-491b-a693-dc0f14f59ea5
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 2 targets (0 packages loaded, 0 targets configured).
+[1 / 3] Testing //formal:known_bug_admission_waiting_set_one_price_test; 1s linux-sandbox, disk-cache ... (2 actions running)
+FAIL: //formal:known_bug_admission_waiting_set_one_price_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/known_bug_admission_waiting_set_one_price_test/test.log)
+INFO: From Testing //formal:known_bug_admission_waiting_set_one_price_test:
+==================== Test output for //formal:known_bug_admission_waiting_set_one_price_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 30 and seed 7251939022966364018 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/367/execroot/_main/_tmp/37c83cac4acdff397c701b6351069228/tlc/MC_admission_waiting_set_tokens.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/367/execroot/_main/_tmp/37c83cac4acdff397c701b6351069228/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/367/execroot/_main/_tmp/37c83cac4acdff397c701b6351069228/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/367/execroot/_main/_tmp/37c83cac4acdff397c701b6351069228/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/367/execroot/_main/_tmp/37c83cac4acdff397c701b6351069228/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/367/execroot/_main/_tmp/37c83cac4acdff397c701b6351069228/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/367/execroot/_main/_tmp/37c83cac4acdff397c701b6351069228/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/367/execroot/_main/_tmp/37c83cac4acdff397c701b6351069228/tmp/Integers.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_combined
+Semantic processing of module admission_waiting_set
+Semantic processing of module MC_admission_waiting_set_tokens
+Starting... (2026-11-22 23:17:28)
+Error: The configuration file substitutes for CostOf with the undefined identifier CellCostByPool.
+Finished in 01s at (2026-11-22 23:17:28)
+tlc_test: TLC exited with status 151
+tlc_test: FAIL: expected TLC to report a violation (exit status 12 or 13), got 151
+================================================================================
+FAIL: //formal:admission_waiting_set_tokens_cost_by_pool_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_waiting_set_tokens_cost_by_pool_test/test.log)
+INFO: From Testing //formal:admission_waiting_set_tokens_cost_by_pool_test:
+==================== Test output for //formal:admission_waiting_set_tokens_cost_by_pool_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 111 and seed -2453129928235709475 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/368/execroot/_main/_tmp/005d729fd3d3f8ed45e1b929ccbb99b5/tlc/MC_admission_waiting_set_tokens.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/368/execroot/_main/_tmp/005d729fd3d3f8ed45e1b929ccbb99b5/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/368/execroot/_main/_tmp/005d729fd3d3f8ed45e1b929ccbb99b5/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/368/execroot/_main/_tmp/005d729fd3d3f8ed45e1b929ccbb99b5/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/368/execroot/_main/_tmp/005d729fd3d3f8ed45e1b929ccbb99b5/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/368/execroot/_main/_tmp/005d729fd3d3f8ed45e1b929ccbb99b5/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/368/execroot/_main/_tmp/005d729fd3d3f8ed45e1b929ccbb99b5/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/sandbox/linux-sandbox/368/execroot/_main/_tmp/005d729fd3d3f8ed45e1b929ccbb99b5/tmp/Integers.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_combined
+Semantic processing of module admission_waiting_set
+Semantic processing of module MC_admission_waiting_set_tokens
+Starting... (2026-11-22 23:17:28)
+Error: The configuration file substitutes for CostOf with the undefined identifier CellCostByPool.
+Finished in 01s at (2026-11-22 23:17:28)
+tlc_test: TLC exited with status 151
+tlc_test: FAIL: expected TLC to find no error
+================================================================================
+INFO: Found 2 test targets...
+INFO: Elapsed time: 2.050s, Critical Path: 1.75s
+INFO: 3 processes: 1 internal, 4 linux-sandbox.
+INFO: Build completed, 2 tests FAILED, 3 total actions
+//formal:admission_waiting_set_tokens_cost_by_pool_test                  FAILED in 1.7s
+  /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_waiting_set_tokens_cost_by_pool_test/test.log
+//formal:known_bug_admission_waiting_set_one_price_test                  FAILED in 1.5s
+  /home/russ/.cache/bazel/_bazel_russ/15f67fc41166b01c1419f5c67e3c91fe/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/known_bug_admission_waiting_set_one_price_test/test.log
+
+Executed 2 out of 2 tests: 2 fail locally.
