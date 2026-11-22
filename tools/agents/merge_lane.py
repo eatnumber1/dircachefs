@@ -1121,7 +1121,8 @@ def main(argv, env=None, stdout=sys.stdout, stderr=sys.stderr):
             check_gate_source(env)
             batch = None
             if (args.batch_record is None) != (args.batch_repo is None):
-                raise NoAnswer("a batch needs both its record and worktree")
+                raise NoAnswer(
+                    "a batch needs both --batch-record and --batch-repo")
             if args.batch_record is not None:
                 try:
                     with open(args.batch_record, encoding="utf-8") as source:

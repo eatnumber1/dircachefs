@@ -231,7 +231,7 @@ def queued_tips(env, members, log, refusals=None):
 
 @contextlib.contextmanager
 def lane_objects(*lane_dirs):
-    """Let git in the batch worktree read each member lane's objects.
+    """Let git in the batch clone read each member lane's objects.
 
     GIT_ALTERNATE_OBJECT_DIRECTORIES (git(1), "Git Environment Variables")
     names object directories git searches and never writes; a review
