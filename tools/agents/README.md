@@ -1462,13 +1462,21 @@ whose recorded holder is missing or has a different start time, before
 the walk in the same transaction (`formal/admission_waiting_set.tla:Fail`).
 Fail releases reserved work only: a reservation whose id a running
 foreman carries (`--reservation-id ID`) is kept after its holder exits.
+The holders are read before the running foremen, so a starter that
+launches its job and exits between the two reads cannot lose the job's
+reservation (`formal/admission_holder_release.tla:RunningKept`).
 A join does so before its judgement, and also records its pools'
 latest readings and expires the charges they end, as `check` does, so it
 may reuse the id of a dead holder's or an expired reservation.
 A join's walk records its caller as the holder of the join's own id
-only. Another entry it reserves has a null holder, which nothing
-releases, until the next `decide` claims it for its own caller and
-prints it among the `reserved:` lines, so that caller starts it (F1202).
+only. Another entry it reserves has a null holder, which no holder check
+releases (only `start-failed` naming it does), until the next `decide`
+claims it for its own caller and prints it among the `reserved:` lines,
+so that caller starts it (F1202). Until then it holds its slots and
+charges, so a join that waits can leave work reserved for a `decide` to
+start. The ledger format gained the null holder with this (F1202), on a
+set reservation only; a reader older than it refuses the whole ledger
+("invalid reservation holder").
 There is no start timeout: a live holder keeps its slot. Old reservations
 without a holder keep their existing behavior. `--running-from-proc ROOT`
 selects the process tree for holder checks as well as running-job counts;
