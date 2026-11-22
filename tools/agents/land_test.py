@@ -2824,6 +2824,16 @@ class LandTest(LandFixture):
         self.assertEqual(self.execs, [])
         self.assertFalse(self.lock_is_taken())
 
+    def test_a_hand_over_says_main_s_land_changed(self):
+        with mock.patch.object(land, "queue_base", return_value="base"), \
+                mock.patch.object(land, "same_land_as_main",
+                                  return_value=False):
+            with self.assertRaises(land.SourceMoved) as raised:
+                land.current_base(self.lane, None)
+
+        self.assertEqual(raised.exception.why, land.HAND_OVER)
+        self.assertIn("land.py changed", land.HAND_OVER)
+
     def test_the_review_step_truncates_its_log(self):
         log = os.path.join(self.lane, land.STEP_LOG % land.REVIEW)
         os.makedirs(os.path.dirname(log), exist_ok=True)

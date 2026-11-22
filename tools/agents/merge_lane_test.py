@@ -285,7 +285,7 @@ class PinnedGuidesTest(MergeFixture):
         self.assertEqual(merge_lane.NO_ANSWER_STATUS, reasons.status())
 
     def test_a_defect_of_the_tree_keeps_status_one(self):
-        refusal = merge_lane.Refusal("main is red")
+        refusal = merge_lane.Refusal("commit subjects refuse step-1")
         reasons = merge_lane.Reasons()
         reasons.add(refusal)
 
