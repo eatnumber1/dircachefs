@@ -32,6 +32,7 @@ FAILURE_FILE = os.path.join(".review", "premerge_failure.json")
 # statuses that blame a target. 8 is an interrupt and 128+N a signal: the
 # run's, not any target's (docs/rules/process/fail-no-answer.md).
 BLAMED_STATUSES = (1, 3)
+COVERAGE_TARGET = "//tools/diff_coverage:check"
 # The tests the presubmit tier runs: `test:presubmit --test_size_filters=` in
 # .bazelrc, which premerge_set_test checks against merge_lane.PRESUBMIT_SIZES
 # (the same tuple). A configured test of another size is not in the listing.
@@ -826,6 +827,10 @@ class Run:
             part.update(verdict="error", reason=str(error))
         part["marker"] = True
         self.write_part(part)
+        if part["verdict"] == "uncovered":
+            # bazel_gate exits 1 on this verdict although Bazel exited 0:
+            # name the check, or the queue can neither split nor eject.
+            self.write_failure(1, [COVERAGE_TARGET])
         return part, self.cover_message(part, findings)
 
     def cover_into(self, part, findings, bazel, affected):
