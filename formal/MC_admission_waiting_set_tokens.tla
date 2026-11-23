@@ -20,14 +20,14 @@ CellCost == [e \in CellEntries |->
 CellSpend == [e \in CellEntries |->
     [p \in CellPools |-> 1]]
 (* Each entry draws both pools, as a job of two models is one entry that  *)
-(* draws both models' pools (docs/plan/notes/f1100-waiting-set.md, "What  *)
-(* deferred_launch.py becomes"). Its cost differs by pool: the large      *)
-(* launch costs three points on pA and one on pB. While the small run's   *)
-(* charge is held on pA, the large launch does not fit there (1 + 3 is    *)
-(* past the cap of 3), so a model that charged every pool one cost, the   *)
-(* cheapest, would let it in. That is the known bug onePrice, and its     *)
-(* cell shows NoOverAdmission catching it. At two points on pA the large  *)
-(* launch would fit (1 + 2), and the bug would go unseen.                 *)
+(* draws both models' pools (docs/plan/notes/f1100-waiting-set.md, "The   *)
+(* model", paragraph "A job of two models"). Its cost differs by pool:    *)
+(* the large launch costs three points on pA and one on pB. While the     *)
+(* small run's charge is held on pA, the large launch does not fit there  *)
+(* (1 + 3 is past the cap of 3), so a model that charged every pool one   *)
+(* cost, the cheapest, would let it in. That is the known bug onePrice,   *)
+(* and its cell shows NoOverAdmission catching it. At two points on pA    *)
+(* the large launch would fit (1 + 2), and the bug would go unseen.       *)
 CellCostByPool == [e \in CellEntries |->
     [p \in CellPools |-> IF e = "large" /\ p = "pA" THEN 3 ELSE 1]]
 CellCap == [p \in CellPools |-> 3]
