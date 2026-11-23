@@ -1037,6 +1037,7 @@ and finds its counterexample, quoted below the table:
 | `tokenNoRejudge` | a recorded reset token frees the pools but wakes no walk; large costs 2 on pA and pB, whose targets are 2 | `EventuallyServed` |
 | `meterDrop` | a pool's reading falls within its window, with no reset and no token; tokens cell, no tokens | `HopelessUntilReset` |
 | `meterDrop` (`meter_drop_waiting.cfg`) | the same, for an entry that waits | `WaitingHopelessUntilReset` |
+| `onePrice` | admission charges every pool the cost of the cheapest pool the entry draws; tokens cell with `CellCostByPool` (large costs 3 on pA, 1 on pB); its counterexample is quoted under "The model", in the paragraph "A job of two models" | `NoOverAdmission` |
 
 These are the model's red: each failing run shows the property catching
 the mistake it names. The runs quoted here are at 8e01b63a7 (tree
