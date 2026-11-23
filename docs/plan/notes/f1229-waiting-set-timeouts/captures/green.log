@@ -1,0 +1,41 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //formal:dcfs_modules_test //formal:admission_waiting_set_exempt2_test //formal:known_bug_admission_waiting_set_queued_re_rank_test //formal:admission_waiting_set_turns_exempt_test //formal:admission_waiting_set_tokens_test //formal:known_bug_admission_waiting_set_token_no_rejudge_test //formal:admission_waiting_set_order_test --test_output=errors --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: c8f5594cf, tree 41af62163633 (formal/ clean: yes)
+exit: 0
+date: 2026-11-23T03:44:31Z
+---
+INFO: Invocation ID: f8721bfd-cf26-49cd-a47c-13fe2f085672
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 7 targets (1 packages loaded, 0 targets configured)
+Analyzing: 7 targets (1 packages loaded, 0 targets configured)
+
+INFO: Analyzed 7 targets (1 packages loaded, 2089 targets configured, 17 aspect applications).
+[21 / 25] Testing //formal:known_bug_admission_waiting_set_queued_re_rank_test; 1s linux-sandbox ... (4 actions, 2 running)
+[21 / 25] Testing //formal:known_bug_admission_waiting_set_queued_re_rank_test; 2s linux-sandbox ... (4 actions, 2 running)
+[21 / 25] Testing //formal:known_bug_admission_waiting_set_queued_re_rank_test; 9s linux-sandbox ... (4 actions, 3 running)
+[809 / 1,249] 2 / 7 tests; Testing //formal:admission_waiting_set_turns_exempt_test; 1s linux-sandbox ... (2 actions running)
+[1,921 / 1,934] 2 / 7 tests; Testing //formal:admission_waiting_set_turns_exempt_test; 7s linux-sandbox ... (3 actions, 2 running)
+[1,942 / 1,947] 2 / 7 tests; Testing //formal:admission_waiting_set_turns_exempt_test; 9s linux-sandbox ... (4 actions, 3 running)
+[1,943 / 1,947] 3 / 7 tests; Testing //formal:admission_waiting_set_turns_exempt_test; 10s linux-sandbox ... (4 actions, 2 running)
+[1,943 / 1,947] 3 / 7 tests; Testing //formal:admission_waiting_set_turns_exempt_test; 14s linux-sandbox ... (4 actions, 3 running)
+[1,944 / 1,947] 5 / 7 tests; Testing //formal:admission_waiting_set_turns_exempt_test; 15s linux-sandbox ... (3 actions running)
+[1,945 / 1,947] 5 / 7 tests; Testing //formal:admission_waiting_set_turns_exempt_test; 17s linux-sandbox ... (2 actions running)
+[1,945 / 1,947] 5 / 7 tests; Testing //formal:admission_waiting_set_turns_exempt_test; 24s linux-sandbox ... (2 actions running)
+[1,946 / 1,947] 6 / 7 tests; Testing //formal:admission_waiting_set_turns_exempt_test; 26s linux-sandbox
+[1,946 / 1,947] 6 / 7 tests; Testing //formal:admission_waiting_set_turns_exempt_test; 31s linux-sandbox, disk-cache
+INFO: Found 7 test targets...
+INFO: Elapsed time: 43.135s, Critical Path: 41.72s
+INFO: 10 processes: 1925 action cache hit, 3 internal, 14 linux-sandbox.
+INFO: Build completed successfully, 10 total actions
+//formal:admission_waiting_set_exempt2_test                              PASSED in 9.0s
+//formal:admission_waiting_set_order_test                                PASSED in 8.5s
+//formal:admission_waiting_set_tokens_test                               PASSED in 9.7s
+//formal:admission_waiting_set_turns_exempt_test                         PASSED in 31.9s
+//formal:dcfs_modules_test                                               PASSED in 0.9s
+//formal:known_bug_admission_waiting_set_queued_re_rank_test             PASSED in 10.5s
+//formal:known_bug_admission_waiting_set_token_no_rejudge_test           PASSED in 5.3s
+
+Executed 7 out of 7 tests: 7 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
