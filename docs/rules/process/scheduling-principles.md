@@ -316,15 +316,14 @@ message numbers left in older sentences name a message in one inbox only.
     (Lamport) is the launch side, a launch by role that the starter
     places; row F1177 (Knuth) is the hang guard. None of it is built yet.
     No check of 12 is planned. Until F1204's starter lands, a foreman (a
-    coordinating session), like every agent that delegates, launches
-    mechanical, clerk and survey chunks by their chain role, not by
-    naming a model, through the chain's `pick` as
-    [delegate down](/docs/rules/process/delegate-down.md) says, and stops
-    and reports when the chain is exhausted. Launches of other roles are
-    unchanged, and the change that lands F1204's starter ends this interim
-    (Main's interim, 2026-11-21, row F1203, not russ's words). The chain's
-    pick decides the model; delegate down decides what goes through
-    foreman.
+    coordinating session) launches mechanical, clerk and survey chunks by
+    their chain role, not by naming a model, through the chain's `pick`
+    as [delegate down](/docs/rules/process/delegate-down.md) says for
+    every agent that delegates; unlike a worker, it stops and reports
+    when the chain is exhausted. Launches of other roles are unchanged,
+    and the change that lands F1204's starter ends this interim (Main's
+    interim, 2026-11-21, row F1203, not russ's words). The chain's pick
+    decides the model; delegate down decides what goes through foreman.
 
 **Pacing gets no new knob beyond `pace_week_pools`** (russ, 2026-11-20,
 relayed in Main 826: "I don't need a knob like this"). [Pace week

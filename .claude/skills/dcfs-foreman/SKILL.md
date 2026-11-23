@@ -5,9 +5,9 @@ description: >-
   across trees, doc passes, test boilerplate, warning-fix batches) to the
   model its role chain picks, through tools/agents/foreman.py, instead of
   doing it yourself or calling agy directly. Use when you are an
-  orchestrator or a subagent and the work
-  needs labour rather than judgement. Claude subagents cannot spawn Claude
-  subagents, so this is how they delegate down.
+  orchestrator or a subagent and the work needs labour rather than
+  judgement. Claude subagents cannot spawn Claude subagents, so this is how
+  they delegate down.
 ---
 
 # Delegate down with foreman
@@ -30,8 +30,7 @@ labour a Gemini model does well. That choice is for a whole step; a
 bounded chunk runs on the model and backend its role chain picks (step 4,
 [delegate down](/docs/rules/process/delegate-down.md)). The claude backend
 needs claude CLI 2.1.259 or later and runs read-only jobs in plan mode and
-write jobs
-with `acceptEdits` and a fixed tool allowlist, never
+write jobs with `acceptEdits` and a fixed tool allowlist, never
 `--dangerously-skip-permissions`. A turn that ends without `JOB-COMPLETE`
 fails the run (foreman ends the session so the CLI exits), and calls the CLI
 refused are listed in `summary.md` and on stderr: read them, a job that
@@ -105,20 +104,19 @@ delegate and say so in your report.
    trusts (an outer deadline includes lock queue time); the OpenCode Go and
    Codex meters are read by `pick` and foreman themselves; a local entry,
    or a free opencode or nvidia one, has no meter. Size the job to the pool
-   left; with little
-   left, choose a small job that is safe to abandon. Foreman repeats the
-   check itself and refuses (exit 4, a deferred launch, or 2 with
-   `--no-defer`; nothing started, no ledger row) when
-   the model's metered weekly pool is under `--min-weekly-pct`, and
-   refuses with exit 2 when the meter is unreadable. The default is 1, so
-   only an empty pool refuses (a
-   429 mid-run hangs foreman); pass a threshold sized to the job ("don't
-   start work you can't finish"), for example `--min-weekly-pct 15` for a
-   large survey. An exit 2 is final: report it and do the work yourself or
-   leave it; never rerun in a loop. An exit 4 is not a no: the pool is full
-   and the launch waits as a deferred launch (`deferred_launch.py list`,
-   `cancel ID`; `tools/agents/README.md`, "deferred_launch.py"); do not
-   rerun it, the sweep starts it and your launcher is woken when it ends.
+   left; with little left, choose a small job that is safe to abandon.
+   Foreman repeats the check itself and refuses (exit 4, a deferred launch,
+   or 2 with `--no-defer`; nothing started, no ledger row) when the model's
+   metered weekly pool is under `--min-weekly-pct`, and refuses with exit 2
+   when the meter is unreadable. The default is 1, so only an empty pool
+   refuses (a 429 mid-run hangs foreman); pass a threshold sized to the
+   job ("don't start work you can't finish"), for example
+   `--min-weekly-pct 15` for a large survey. An exit 2 is final: report it
+   and do the work yourself or leave it; never rerun in a loop. An exit 4
+   is not a no: the pool is full and the launch waits as a deferred launch
+   (`deferred_launch.py list`, `cancel ID`; `tools/agents/README.md`,
+   "deferred_launch.py"); do not rerun it, the sweep starts it and your
+   launcher is woken when it ends.
 2. **Lane and branch.** Use the lane your brief names and a new branch
    name, such as `delegate-STEP-WHAT`. A `--read-only` survey needs no
    branch and changes nothing in the lane.
@@ -148,10 +146,10 @@ delegate and say so in your report.
    which in your `Delegated:` line (step 9); a coordinator, a foreman
    session, stops and reports instead, as
    [delegate down](/docs/rules/process/delegate-down.md) says. The first is
-   a write chunk; the second a survey (no
-   branch; `WORKDIR` is only the working directory). `OUT_DIR` is where the
-   results go: put it under your scratchpad. Omit `--single` for a whole
-   step with review rounds (`--review-backend claude` for Claude reviews).
+   a write chunk; the second a survey (no branch; `WORKDIR` is only the
+   working directory). `OUT_DIR` is where the results go: put it under your
+   scratchpad. Omit `--single` for a whole step with review rounds
+   (`--review-backend claude` for Claude reviews).
    **A foreman session (a coordinator that dispatches runs) starts every run
    with `--detach`** and does not wait: `foreman.py ... --detach` puts the run
    in its own session and returns, so your turn ending, a crash or a login
@@ -176,16 +174,16 @@ delegate and say so in your report.
    gets a throwaway branch; ignore it.
 8. **The ledger row is foreman's.** It adds one row for the run (step as you
    passed it, `agent=agy` (`claude-cli` for claude, `opencode` for
-   opencode; `foreman.LEDGER_AGENTS`), tokens, per-session
-   breakdown in `notes`). `STEP` is the plan step the chunk serves and names the
-   output directory; `PARENT_STEP` is your own step, normally equal to `STEP`
-   for a subagent delegating from its own step. Pass `--parent PARENT_STEP`
-   (your own plan step) on every delegation: foreman writes it into `notes` as
-   the token `parent=PARENT_STEP`, a stable contract that
-   `dashboard_lanes.py ledger by-parent [STEP]` reads to total a step's own
-   tokens against its delegated ones. Add a second row by hand only to record
-   something foreman cannot know, such as the quota delta (`ledger add`,
-   `notes=QUOTA_DELTA`).
+   opencode; `foreman.LEDGER_AGENTS`), tokens, per-session breakdown in
+   `notes`). `STEP` is the plan step the chunk serves and names the output
+   directory; `PARENT_STEP` is your own step, normally equal to `STEP` for
+   a subagent delegating from its own step. Pass `--parent PARENT_STEP`
+   (your own plan step) on every delegation: foreman writes it into
+   `notes` as the token `parent=PARENT_STEP`, a stable contract that
+   `dashboard_lanes.py ledger by-parent [STEP]` reads to total a step's
+   own tokens against its delegated ones. Add a second row by hand only to
+   record something foreman cannot know, such as the quota delta
+   (`ledger add`, `notes=QUOTA_DELTA`).
 9. **Report it.** Your step report gets a line
    `Delegated: WHAT, to MODEL, job output DIR, verified by HOW` (or
    `Delegated: none`; or, when `pick` exits 3,
