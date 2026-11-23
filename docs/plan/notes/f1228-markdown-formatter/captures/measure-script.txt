@@ -1,0 +1,55 @@
+command: bash -o pipefail -c 'cat /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228/measure.py'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-24
+code: ffa653063
+script: sha256 00209be8fda1fd54d5cce75d5e05565d75f44ca08aeed803d05a7701744a0724
+exit: 0
+date: 2026-11-22T20:25:32-08:00
+---
+"""measure.py TOOLDIR...: for each clone of base/ that a formatter ran in,
+print the files and lines it changed among files.txt, and split the changed
+files into wrap-only (the same words, only line breaks and spaces moved) and
+the rest (some other text changed: markers, escapes, tables, front matter)."""
+import collections
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FILES = [l.strip() for l in open(os.path.join(HERE, "files.txt")) if l.strip()]
+
+
+def words(text):
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def area(path):
+    if path.startswith("docs/rules/"):
+        return "docs/rules"
+    if path.startswith("docs/plan/"):
+        return "docs/plan"
+    return "other"
+
+
+for tool in sys.argv[1:]:
+    root = os.path.join(HERE, tool)
+    numstat = subprocess.run(
+        ["git", "-C", root, "diff", "--numstat", "--", *FILES],
+        capture_output=True, text=True, check=True).stdout
+    changed = {}
+    for line in numstat.splitlines():
+        added, deleted, path = line.split("\t")
+        changed[path] = (int(added), int(deleted))
+    wrap_only, other = [], []
+    for path in changed:
+        old = subprocess.run(["git", "-C", root, "show", "HEAD:" + path],
+                             capture_output=True, text=True, check=True).stdout
+        new = open(os.path.join(root, path), encoding="utf-8").read()
+        (wrap_only if words(old) == words(new) else other).append(path)
+    lines = sum(a + d for a, d in changed.values())
+    by_area = collections.Counter(area(p) for p in changed)
+    print("%s: files in scope %d, changed %d (%s), lines added+deleted %d"
+          % (tool, len(FILES), len(changed),
+             ", ".join("%s %d" % kv for kv in sorted(by_area.items())), lines))
+    print("  wrap-only files %d, files with other changes %d"
+          % (len(wrap_only), len(other)))

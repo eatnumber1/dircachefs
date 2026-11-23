@@ -1,0 +1,52 @@
+command: bash -o pipefail -c 'bash /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228/run.sh'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-24
+code: ffa653063
+script: sha256 e5a8e1316801fdd75b58a34d86cb4d148e4657ab56b558c47f5578984e92a9a7
+exit: 0
+date: 2026-11-22T20:25:32-08:00
+---
+Markdown files 1034, generated 23, in scope 1011
+versions: prettier 3.10.1, dprint 0.65.0 with @dprint/markdown 0.29.0, markdown-it-py 4.3.0, mdformat 1.0.0, mdformat_frontmatter 2.2.0, mdformat-gfm 1.0.0, 
+prettier: files in scope 1011, changed 818 (docs/plan 283, docs/rules 445, other 90), lines added+deleted 145572
+  wrap-only files 573, files with other changes 245
+prettier-keep: files in scope 1011, changed 321 (docs/plan 213, docs/rules 48, other 60), lines added+deleted 20919
+  wrap-only files 78, files with other changes 243
+mdformat: files in scope 1011, changed 976 (docs/plan 283, docs/rules 603, other 90), lines added+deleted 135640
+  wrap-only files 488, files with other changes 488
+mdformat-keep: files in scope 1011, changed 578 (docs/plan 218, docs/rules 296, other 64), lines added+deleted 12638
+  wrap-only files 96, files with other changes 482
+dprint: files in scope 1011, changed 736 (docs/plan 281, docs/rules 377, other 78), lines added+deleted 128755
+  wrap-only files 688, files with other changes 48
+dprint-keep: files in scope 1011, changed 174 (docs/plan 111, docs/rules 46, other 17), lines added+deleted 3294
+  wrap-only files 133, files with other changes 41
+own: files in scope 1011, changed 724 (docs/plan 276, docs/rules 370, other 78), lines added+deleted 126669
+  wrap-only files 715, files with other changes 9
+prettier: changed 818, front matter changed 0, rendered HTML differs 5
+  docs/plan/log.md
+  docs/plan/notes/formal-coverage-audit-2026-10-09.md
+  docs/plan/notes/routing-survey-2026-10-24.md
+  docs/plan/phases/12-formal-model-and-trace-validation.md
+  docs/plan/phases/25-style-convergence.md
+prettier-keep: changed 321, front matter changed 0, rendered HTML differs 5
+  docs/plan/log.md
+  docs/plan/notes/formal-coverage-audit-2026-10-09.md
+  docs/plan/notes/routing-survey-2026-10-24.md
+  docs/plan/phases/12-formal-model-and-trace-validation.md
+  docs/plan/phases/25-style-convergence.md
+mdformat: changed 976, front matter changed 0, rendered HTML differs 0
+mdformat-keep: changed 578, front matter changed 0, rendered HTML differs 0
+dprint: changed 736, front matter changed 0, rendered HTML differs 5
+  docs/plan/notes/12.26-s1-evidence-2026-11-06.md
+  docs/plan/notes/alpine-mirror-drops-2026-11-16.md
+  docs/plan/notes/routing-survey-2026-10-24.md
+  docs/plan/notes/sync-point-cost-2026-11-10.md
+  docs/rules/design/write-through-phases.md
+dprint-keep: changed 174, front matter changed 0, rendered HTML differs 5
+  docs/plan/notes/12.26-s1-evidence-2026-11-06.md
+  docs/plan/notes/alpine-mirror-drops-2026-11-16.md
+  docs/plan/notes/routing-survey-2026-10-24.md
+  docs/plan/notes/sync-point-cost-2026-11-10.md
+  docs/rules/design/write-through-phases.md
+own: changed 724, front matter changed 0, rendered HTML differs 0
+own, second run: files changed 0
+own, then rules_gen --write: 13 generated files, 17555 lines

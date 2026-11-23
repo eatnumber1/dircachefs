@@ -1,0 +1,55 @@
+command: bash -o pipefail -c 'cat /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228/render_check.py'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-24
+code: ffa653063
+script: sha256 bf0038e81ae5205408ea44c40856c70e34a3a847f255936f5d5619eb4216ae27
+exit: 0
+date: 2026-11-22T20:25:32-08:00
+---
+"""render_check.py TOOLDIR...: for each changed file in files.txt, render the
+base text and the formatted text to HTML with markdown-it-py (CommonMark plus
+tables and strikethrough, front matter cut off first), collapse whitespace,
+and count the files whose HTML differs, printing the first few."""
+import os
+import re
+import subprocess
+import sys
+
+from markdown_it import MarkdownIt
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FILES = [l.strip() for l in open(os.path.join(HERE, "files.txt")) if l.strip()]
+MD = MarkdownIt("commonmark").enable(["table", "strikethrough"])
+
+
+def body(text):
+    if text.startswith("---\n"):
+        end = text.find("\n---\n", 4)
+        if end != -1:
+            return text[:end + 5], text[end + 5:]
+    return "", text
+
+
+def html(text):
+    return re.sub(r"\s+", " ", MD.render(text)).replace("> <", "><").strip()
+
+
+for tool in sys.argv[1:]:
+    root = os.path.join(HERE, tool)
+    names = subprocess.run(
+        ["git", "-C", root, "diff", "--name-only", "--", *FILES],
+        capture_output=True, text=True, check=True).stdout.split()
+    differ, front = [], []
+    for path in names:
+        old = subprocess.run(["git", "-C", root, "show", "HEAD:" + path],
+                             capture_output=True, text=True, check=True).stdout
+        new = open(os.path.join(root, path), encoding="utf-8").read()
+        old_front, old_body = body(old)
+        new_front, new_body = body(new)
+        if old_front != new_front:
+            front.append(path)
+        if html(old_body) != html(new_body):
+            differ.append(path)
+    print("%s: changed %d, front matter changed %d, rendered HTML differs %d"
+          % (tool, len(names), len(front), len(differ)))
+    for path in differ[:5]:
+        print("  " + path)

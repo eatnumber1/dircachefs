@@ -1,0 +1,199 @@
+command: bash -o pipefail -c 'cat /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228/fill.py'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-24
+code: ffa653063
+script: sha256 8ecc3c80a298268e645eb0cd3a2b555126772289c9a7b5eec41330654a039d70
+exit: 0
+date: 2026-11-22T20:25:32-08:00
+---
+"""fill.py WIDTH FILE...: a prototype of a fill-only Markdown formatter, the
+algorithm a C++ tool of ours would run, used only to measure its first-run
+diff. It refills paragraph text greedily to WIDTH and changes nothing else:
+front matter, fenced code, tables, HTML, headings, link definitions,
+thematic breaks and indented code are copied as they are. A paragraph is a
+run of prose lines under one container prefix (list item or blockquote);
+code spans and links are single tokens, and no line may start with a token
+that would open a block (a list marker, a heading, a quote, a table pipe)."""
+import re
+import sys
+
+FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+LIST = re.compile(r"^(\s*)([-+*]|\d{1,9}[.)])(\s+)")
+QUOTE = re.compile(r"^(\s*>\s?)")
+OPENS_BLOCK = re.compile(r"^([-+*]|\d{1,9}[.)]|#{1,6}|>|\||=+|-+|<\S.*)$")
+STRUCTURAL = re.compile(
+    r"^\s*(#{1,6}(\s|$)|\||<|\[[^\]]+\]:\s|(\*\s*){3,}$|(-\s*){3,}$|(_\s*){3,}$"
+    r"|\$\$|=+\s*$|\[!\w+\]\s*$)")
+
+
+HTML_INTERRUPTS = re.compile(
+    r"^\s{0,3}(<(script|pre|style|textarea)[\s>]|<!--|<\?|<![A-Za-z]|<!\[CDATA\["
+    r"|</?(address|article|aside|blockquote|body|details|dialog|dd|div|dl|dt"
+    r"|fieldset|figcaption|figure|footer|form|h[1-6]|head|header|hr|html|li"
+    r"|main|nav|ol|p|section|summary|table|tbody|td|tfoot|th|thead|tr|ul)"
+    r"(\s|/?>|$))", re.IGNORECASE)
+
+
+def tokens(text):
+    """Words, with code spans and links kept whole."""
+    out, i, n = [], 0, len(text)
+    cur = ""
+    while i < n:
+        ch = text[i]
+        if ch == "`":
+            run = len(re.match(r"`+", text[i:]).group())
+            end = text.find("`" * run, i + run)
+            if end != -1:
+                cur += text[i:end + run]
+                i = end + run
+                continue
+        if ch == "[":
+            m = re.match(r"\[[^\]]*\]\([^)]*\)", text[i:])
+            if m:
+                cur += m.group()
+                i += len(m.group())
+                continue
+        if ch == " ":
+            if cur:
+                out.append(cur)
+            cur = ""
+        else:
+            cur += ch
+        i += 1
+    if cur:
+        out.append(cur)
+    return out
+
+
+def fill(words, first, rest, width):
+    """Greedy fill; a block opener never starts a line: it takes the word
+    before it down with it, or, when that word is the line's only one, stays
+    on the line past the width."""
+    lines, cur = [], []
+    prefix = first
+
+    def length(ws, pre):
+        return len(pre) + len(" ".join(ws))
+
+    for w in words:
+        if not cur or length(cur + [w], prefix) <= width:
+            cur.append(w)
+            continue
+        if OPENS_BLOCK.match(w):
+            if len(cur) > 1 and not OPENS_BLOCK.match(cur[-1]):
+                carried = cur.pop()
+                lines.append(prefix + " ".join(cur))
+                prefix, cur = rest, [carried, w]
+            else:
+                cur.append(w)
+            continue
+        lines.append(prefix + " ".join(cur))
+        prefix, cur = rest, [w]
+    lines.append(prefix + " ".join(cur))
+    return lines
+
+
+def hard_break(line):
+    return line.endswith("  ") or line.endswith("\\")
+
+
+def format_text(text, width):
+    lines = text.split("\n")
+    out = []
+    i = 0
+    if lines and lines[0] == "---":
+        end = next((k for k in range(1, len(lines)) if lines[k] == "---"), None)
+        if end is not None:
+            out.extend(lines[:end + 1])
+            i = end + 1
+    fence = None
+    while i < len(lines):
+        line = lines[i]
+        if fence:
+            out.append(line)
+            if re.match(r"^\s*" + re.escape(fence[0]) + r"{%d,}\s*$" % len(fence),
+                        line):
+                fence = None
+            i += 1
+            continue
+        m = FENCE.match(line)
+        if m:
+            fence = m.group(1)
+            out.append(line)
+            i += 1
+            continue
+        if not line.strip() or STRUCTURAL.match(line) or (
+                line.startswith("    ") and not LIST.match(line)
+                and not (out and out[-1].strip())):
+            out.append(line)
+            i += 1
+            continue
+        # A paragraph start: its container prefix and the continuation one.
+        q = QUOTE.match(line)
+        lm = LIST.match(line)
+        if q:
+            first = q.group(1)
+            rest = first
+            body = line[len(first):]
+        elif lm:
+            first = line[:lm.end()]
+            rest = " " * len(first)
+            body = line[lm.end():]
+        else:
+            first = re.match(r"^\s*", line).group()
+            rest = first
+            body = line[len(first):]
+        if (not body.strip() or STRUCTURAL.match(body) or FENCE.match(body)
+                or LIST.match(body) or QUOTE.match(body)):
+            out.append(line)
+            i += 1
+            continue
+        parts = [body]
+        j = i + 1
+        while not hard_break(lines[j - 1]) and j < len(lines):
+            nxt = lines[j]
+            if q:
+                if not nxt.startswith(rest.rstrip()) and not nxt.startswith(
+                        rest):
+                    break
+                cont = nxt[len(rest):] if nxt.startswith(rest) else nxt[
+                    len(rest.rstrip()):]
+            else:
+                if not nxt.strip() or not nxt.startswith(rest) or (
+                        rest == "" and nxt.startswith(" ")):
+                    break
+                cont = nxt[len(rest):]
+                if cont.startswith(" "):
+                    break
+            # CommonMark: only HTML blocks of types 1-6 interrupt a
+            # paragraph; any other line starting with `<` continues it.
+            structural = STRUCTURAL.match(cont) and (
+                not cont.lstrip().startswith("<")
+                or HTML_INTERRUPTS.match(cont))
+            if (not cont.strip() or structural or FENCE.match(cont)
+                    or LIST.match(cont) or QUOTE.match(cont)):
+                break
+            parts.append(cont)
+            j += 1
+        outside_spans = re.sub(r"`[^`]*`", "", " ".join(parts))
+        if hard_break(lines[j - 1]) or re.search(r"<\w", outside_spans):
+            out.extend(lines[i:j])
+            i = j
+            continue
+        words = tokens(" ".join(p.strip() for p in parts))
+        out.extend(fill(words, first, rest, width))
+        i = j
+    return "\n".join(out)
+
+
+def main():
+    width = int(sys.argv[1])
+    for path in sys.argv[2:]:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        new = format_text(text, width)
+        if new != text:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(new)
+
+
+main()
