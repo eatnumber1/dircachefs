@@ -4,8 +4,8 @@ description: >-
   Hand a bounded, menial chunk of work (kernel or source surveys, greps
   across trees, doc passes, test boilerplate, warning-fix batches) to the
   model its role chain picks, through tools/agents/foreman.py, instead of
-  doing it yourself or calling
-  agy directly. Use when you are an orchestrator or a subagent and the work
+  doing it yourself or calling agy directly. Use when you are an
+  orchestrator or a subagent and the work
   needs labour rather than judgement. Claude subagents cannot spawn Claude
   subagents, so this is how they delegate down.
 ---
@@ -29,8 +29,8 @@ reach (the CLI is the only way to spend it); pick agy (a Gemini model name) for
 labour a Gemini model does well. That choice is for a whole step; a
 bounded chunk runs on the model and backend its role chain picks (step 4,
 [delegate down](/docs/rules/process/delegate-down.md)). The claude backend
-needs claude CLI
-2.1.259 or later and runs read-only jobs in plan mode and write jobs
+needs claude CLI 2.1.259 or later and runs read-only jobs in plan mode and
+write jobs
 with `acceptEdits` and a fixed tool allowlist, never
 `--dangerously-skip-permissions`. A turn that ends without `JOB-COMPLETE`
 fails the run (foreman ends the session so the CLI exits), and calls the CLI
@@ -99,12 +99,13 @@ output files are in the foreman section of
 only into the delegation lane its brief names; with none named, do not
 delegate and say so in your report.
 
-1. **Quota first.** Read the meter of the picked entry's backend: for agy,
-   `agy -p '/usage'` in the background; for claude,
+1. **Quota first.** Read the meter of the picked entry's backend, where it
+   has one: for agy, `agy -p '/usage'` in the background; for claude,
    `python3 -I tools/agents/claude_usage.py`, with `--cwd` a checkout claude
    trusts (an outer deadline includes lock queue time); the OpenCode Go and
-   Codex meters are read by `pick` and foreman themselves; a local entry
-   has no meter. Size the job to the pool left; with little
+   Codex meters are read by `pick` and foreman themselves; a local entry,
+   or a free opencode or nvidia one, has no meter. Size the job to the pool
+   left; with little
    left, choose a small job that is safe to abandon. Foreman repeats the
    check itself and refuses (exit 4, a deferred launch, or 2 with
    `--no-defer`; nothing started, no ledger row) when
@@ -143,8 +144,11 @@ delegate and say so in your report.
    `bazel run //tools/agents:model_chain -- pick ROLE`, with ROLE `survey`,
    `clerk` or `dcfs-mechanical` as
    [delegate down](/docs/rules/process/delegate-down.md) says. When `pick`
-   exits 3, launch nothing: do the chunk yourself or leave it, and say so
-   in your report. The first is a write chunk; the second a survey (no
+   exits 3, launch nothing: do the chunk yourself or leave it, and say
+   which in your `Delegated:` line (step 9); a coordinator, a foreman
+   session, stops and reports instead, as
+   [delegate down](/docs/rules/process/delegate-down.md) says. The first is
+   a write chunk; the second a survey (no
    branch; `WORKDIR` is only the working directory). `OUT_DIR` is where the
    results go: put it under your scratchpad. Omit `--single` for a whole
    step with review rounds (`--review-backend claude` for Claude reviews).
@@ -184,4 +188,6 @@ delegate and say so in your report.
    `notes=QUOTA_DELTA`).
 9. **Report it.** Your step report gets a line
    `Delegated: WHAT, to MODEL, job output DIR, verified by HOW` (or
-   `Delegated: none`).
+   `Delegated: none`; or, when `pick` exits 3,
+   `Delegated: none, chain ROLE exhausted; WHAT done myself` (or
+   `; WHAT left`)).
