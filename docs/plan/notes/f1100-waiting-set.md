@@ -762,6 +762,66 @@ targets are on the capture's `command:` line):
 Executed 36 out of 36 tests: 36 tests pass.
 ```
 
+The code takes a job of two models as one entry since plan item 3's slice
+A1: `check --model` may be repeated (a model named twice is one), the job
+draws every pool any of its models draws, and a pool is charged its bound
+once per model that draws it (`tools/agents/admission.py:_price_pool`, by
+the job's `draws`); `--cost-bound-points` is the whole job's bound,
+charged once on every pool. Every model's no-answer refusals are judged
+before any model's mark, so a mark on one model never makes a job wait
+whose other model has no answer (Main's ruling, 2026-11-22, not russ's
+words); marks that cannot be read are one no-answer, said once. The
+reasons of a waiting entry whose models are all marked are joined into
+one line. The job's owner is its sorted models and its provider identity
+the sorted set of its models' providers, at the check and when its
+waiting entry is judged again.
+`tools/agents/admission_reservations_test.py:TwoModelJobTest` mirrors
+`CellCostByPool`, with pool pa's bound 3 and pb's 1, and charges pa for
+two models and pb for one in one reservation, which one price per job
+(`onePrice`) or a check per model does not. It also pins each rule
+above: a no-answer beside a mark, in either order, is no answer; marks
+that cannot be read are said once; a model named twice is charged once,
+at a check and at a join; a waiting entry's reason is one line; and the
+owner and provider are the same whatever the models' order, at the check
+and when the entry is judged again. Its red is at the tests commit
+6e7dc44b6 (kept as `refs/keep/f1100-a1-tests-6e7dc44b6`), where `check`
+took one model, the last:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/a1_red.log
+    self.assertEqual(self.charges(), {"pa": 4, "pb": 1})
+AssertionError: {'pb': 1} != {'pa': 4, 'pb': 1}
+```
+
+The tests on the fix with five of its branches reverted, at 3bba6b97c
+(kept as `refs/keep/f1100-a1-mutants-3bba6b97c`), fail on each: without
+the stop at the first marks that cannot be read the check crashes; one
+line per reason splits the waiting entry's reason; the stored check
+parsed again without the dedupe charges a model named twice twice; an
+owner in the models' order is another work's; and a judged-again entry
+whose provider is its first model's (the first model named) loses the
+job's identity:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/a1_mutant_red.log
+UnboundLocalError: cannot access local variable 'why' where it is not associated with a value
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/a1_mutant_red.log
+    self.assertEqual(self.charges(), {"pa": 3})
+AssertionError: {'pa': 6} != {'pa': 3}
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/a1_mutant_red.log
+    self.assertEqual(context["provider"], "pa,pb")
+AssertionError: 'pb' != 'pa,pb'
+```
+
+Its green is at 186321c68 (kept as `refs/keep/f1100-a1-fix-186321c68`),
+with `admission_test`, `foreman_test` and `deferred_launch_test`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/a1_green.log
+Executed 4 out of 4 tests: 4 tests pass.
+```
+
 | Property | Says |
 |---|---|
 | `NoOverAdmission` | on every pool, what admission has let in (decided, reserved or running) never passes the slots, the screen rule or the pool's own limit, never below its target (`formal/admission_combined.tla:ExemptCeiling`), counting the reading and the held charges; also between a decision and its start; a free pool's slots only |

@@ -1,0 +1,133 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --ui_event_filters=+info //tools/agents:admission_reservations_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: 3bba6b97c, tree 31c0d72a1956
+exit: 3
+date: 2026-11-23T06:44:02Z
+---
+INFO: Invocation ID: c838ef4c-1520-4757-8c8c-da5d1f90227a
+INFO: Analyzed target //tools/agents:admission_reservations_test (0 packages loaded, 22 targets configured).
+FAIL: //tools/agents:admission_reservations_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log)
+INFO: From Testing //tools/agents:admission_reservations_test:
+==================== Test output for //tools/agents:admission_reservations_test:
+..............................................................................................................F.F.F..F.FE
+======================================================================
+ERROR: test_unreadable_marks_are_no_answer_said_once (__main__.TwoModelJobTest.test_unreadable_marks_are_no_answer_said_once)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1863/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1546, in test_unreadable_marks_are_no_answer_said_once
+    status, out, err = self.check("pa/worker", "pb/review")
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1863/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1404, in check
+    status = admission.main(argv, out, err)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1863/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission.py", line 2240, in main
+    return _check(args, stdout, stderr, replay)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1863/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission.py", line 2550, in _check
+    status, selected, label, provider = _judged_pools(args, pools, now, stderr)
+                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1863/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission.py", line 2655, in _judged_pools
+    status = _model_refusals(args, pools, now, stderr)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1863/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission.py", line 2698, in _model_refusals
+    if why:
+       ^^^
+UnboundLocalError: cannot access local variable 'why' where it is not associated with a value
+
+======================================================================
+FAIL: test_a_job_whose_models_are_all_marked_waits_on_one_line (__main__.TwoModelJobTest.test_a_job_whose_models_are_all_marked_waits_on_one_line)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1863/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1502, in test_a_job_whose_models_are_all_marked_waits_on_one_line
+    self.assertEqual(err.splitlines(),
+AssertionError: Lists differ: ['adm[94 chars]ited)', 'admission: pa/worker is marked exhaus[40 chars]ed)'] != ['adm[94 chars]ited); pa/worker is marked exhausted: pa/worke[27 chars]ed)']
+
+First differing element 0:
+'admi[93 chars]ited)'
+'admi[93 chars]ited); pa/worker is marked exhausted: pa/worke[26 chars]ted)'
+
+First list contains 1 additional elements.
+First extra element 1:
+'admission: pa/worker is marked exhausted: pa/worker until cleared (rate limited)'
+
+  ['admission: waiting as entry job: pb/review is marked exhausted: pb/review '
++  'until cleared (rate limited); pa/worker is marked exhausted: pa/worker until '
+-  'until cleared (rate limited)',
+?   ------                       ^
+
++  'cleared (rate limited)']
+?                          ^
+
+-  'admission: pa/worker is marked exhausted: pa/worker until cleared (rate '
+-  'limited)']
+
+======================================================================
+FAIL: test_a_model_named_twice_is_one_model (__main__.TwoModelJobTest.test_a_model_named_twice_is_one_model) (extra=('--join-set',))
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1863/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1560, in test_a_model_named_twice_is_one_model
+    self.assertEqual(self.charges(), {"pa": 3})
+AssertionError: {'pa': 6} != {'pa': 3}
+- {'pa': 6}
+?        ^
+
++ {'pa': 3}
+?        ^
+
+
+======================================================================
+FAIL: test_a_pool_both_models_draw_is_charged_both_bounds (__main__.TwoModelJobTest.test_a_pool_both_models_draw_is_charged_both_bounds)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1863/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1435, in test_a_pool_both_models_draw_is_charged_both_bounds
+    self.assertEqual((reservation["owner"], reservation["provider"]),
+AssertionError: Tuples differ: ('pa/worker,pa/review,pb/x', 'pa,pb') != ('pa/review,pa/worker,pb/x', 'pa,pb')
+
+First differing element 0:
+'pa/worker,pa/review,pb/x'
+'pa/review,pa/worker,pb/x'
+
+- ('pa/worker,pa/review,pb/x', 'pa,pb')
++ ('pa/review,pa/worker,pb/x', 'pa,pb')
+
+======================================================================
+FAIL: test_a_retry_keeps_its_first_charged_total (__main__.TwoModelJobTest.test_a_retry_keeps_its_first_charged_total) (models=('pb/x', 'pa/review', 'pa/worker'))
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1863/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1479, in test_a_retry_keeps_its_first_charged_total
+    self.assertEqual((status, err), (0, ""))
+AssertionError: Tuples differ: (3, 'admission: reservation accounting gav[83 chars]d\n') != (0, '')
+
+First differing element 0:
+3
+0
+
++ (0, '')
+- (3,
+-  'admission: reservation accounting gave no answer (ValueError: reservation id '
+-  'reused with different work or cost): refused\n')
+
+======================================================================
+FAIL: test_a_waiting_entry_judged_again_keeps_the_jobs_identity (__main__.TwoModelJobTest.test_a_waiting_entry_judged_again_keeps_the_jobs_identity)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1863/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1524, in test_a_waiting_entry_judged_again_keeps_the_jobs_identity
+    self.assertEqual(context["provider"], "pa,pb")
+AssertionError: 'pb' != 'pa,pb'
+- pb
++ pa,pb
+
+
+----------------------------------------------------------------------
+Ran 121 tests in 2.388s
+
+FAILED (failures=5, errors=1)
+================================================================================
+INFO: Found 1 test target...
+INFO: Elapsed time: 3.880s, Critical Path: 3.14s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:admission_reservations_test                               FAILED in 3.0s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
