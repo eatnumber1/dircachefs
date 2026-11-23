@@ -222,7 +222,8 @@ Held(st, p) == {x \in Entries : st[x] \in {"reserved", "running", "ended"}
 (* that as given. The exemption is the claim map cm's (ClaimMap for the   *)
 (* walk, WorkClaimMap for the properties); Duty and OutageRow, constants  *)
 (* of the instance, feed only the combined model's Request, which this    *)
-(* instance never takes.                                                  *)
+(* instance never takes. The pace gate is the design's, PaceGate          *)
+(* "deciding", which passes every deciding claim.                         *)
 P(p, e, st, t, pacing, cm) == INSTANCE admission_combined WITH
     Coordinators <- Entries, Paused <- {}, MaxTurns <- 1,
     Cost <- Price(e, p), Spend <- 0, Ceiling <- CapOf[p] + TargetOf[p] + 1,
@@ -233,6 +234,8 @@ P(p, e, st, t, pacing, cm) == INSTANCE admission_combined WITH
     RampTarget <- TargetOf[p], Ticks <- WindowTicks, RampTicks <- 0,
     PacingOn <- pacing, Chained <- ChainedOf[p], Conc <- ConcOf[p],
     MaxHold <- 0, OutageOpen <- TRUE, Variant <- "f1030",
+    PaceGate <- "deciding", ClassOne <- {}, Classless <- {}, Launches <- {},
+    CreditPool <- FALSE,
     phase <- [x \in Entries |-> IF x \in Slot(st, p) THEN "running"
                                 ELSE "idle"],
     done <- [x \in Entries |-> 0], spent <- 0,

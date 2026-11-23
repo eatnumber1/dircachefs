@@ -12,7 +12,8 @@
 (* docs/plan/notes/f1030-quota-duty.md, "Main 596".                       *)
 EXTENDS admission_reservation_release, Integers
 CONSTANTS Duty, OutageRow, Cap, Target, PoolReserve, RampTarget, Ticks,
-          RampTicks, PacingOn, Chained, Conc, MaxHold, OutageOpen, Variant
+          RampTicks, PacingOn, Chained, Conc, MaxHold, OutageOpen, Variant,
+          ClassOne, Classless, Launches, CreditPool, PaceGate
 VARIABLES tick, claim, chainHold, planned, readSince
 cvars == <<tick, claim, chainHold, planned, readSince>>
 allVars == <<phase, done, spent, meter, held, ended, aged,
@@ -27,6 +28,10 @@ ASSUME /\ Duty \subseteq Coordinators /\ OutageRow \subseteq Coordinators
        /\ Variant \in {"f1030", "before", "outage100", "unheld",
                        "unlimited", "unscreened", "nolimit", "unpaced",
                        "deciding_unheld", "unplanned", "outage_leak"}
+       /\ ClassOne \subseteq Coordinators /\ Classless \subseteq Coordinators
+       /\ ClassOne \cap Classless = {} /\ Launches \subseteq Coordinators
+       /\ CreditPool \in BOOLEAN
+       /\ PaceGate \in {"deciding", "code", "week", "turnsPassed"}
        (* The base's Ceiling is above every path's, so that its Reserve   *)
        (* guard never decides and each path's own ceiling is checked.     *)
        /\ Ceiling > Max(Cap, Max(Target, RampTarget))
@@ -55,11 +60,29 @@ PoolTarget ==
 (* tools/agents/admission.py:pace_line, the target by the share of the    *)
 (* window gone.                                                           *)
 PaceLine == (Target * tick) \div Ticks
+(* F1213: the deciding claims the pace line exempts. A coordinator's jobs  *)
+(* are of class 1 (ClassOne), of no class, their checks naming no         *)
+(* coordinator (Classless), or of class 2 or worse (the rest); launches   *)
+(* (Launches) or turns. CreditPool says whether the pool is the API       *)
+(* credit. "deciding", the design's gate, passes every deciding claim.    *)
+(* "code" is the code's stopgap (Main 877): on the credit                 *)
+(* tools/agents/admission.py:claim_pace_exempt, class 1 or no class;      *)
+(* elsewhere tools/agents/admission.py:claim_week_pace_exempt, which also *)
+(* passes a launch of any class. Each other gate puts back one mistake:   *)
+(* "week" the other pools' gate on the credit, "turnsPassed" a turn       *)
+(* passed at any class off the credit.                                    *)
+PassesGate(c) ==
+    CASE PaceGate = "deciding" -> TRUE
+      [] PaceGate = "turnsPassed" /\ ~CreditPool -> TRUE
+      [] PaceGate \in {"code", "turnsPassed"} /\ CreditPool
+         -> c \in ClassOne \cup Classless
+      [] OTHER -> c \in ClassOne \cup Classless \cup Launches
 (* tools/agents/admission.py:pace_refusal paces only a chained pool,      *)
 (* outside the ramp, while                                                *)
 (* tools/agents/config/admission.toml:pace_week_pools is on, and not a    *)
-(* deciding turn (class 1).                                               *)
-Paced(k) == PacingOn /\ Chained /\ ~InRamp /\ k # "deciding"
+(* deciding claim the gate passes.                                        *)
+Paced(c, k) ==
+    PacingOn /\ Chained /\ ~InRamp /\ ~(k = "deciding" /\ PassesGate(c))
 Running == {c \in Coordinators : phase[c] = "running"}
 ConcOK(ex) == Cardinality(Running) < Conc \/ (ex /\ Variant = "unlimited")
 (* tools/agents/admission.py:screen_refusal: on a pool no chain draws     *)
@@ -83,20 +106,23 @@ Holds(k) == ~(k = "deciding" /\ Variant = "deciding_unheld")
 (* tools/agents/admission.py:budget_refusal,                              *)
 (* tools/agents/admission.py:pace_refusal,                                *)
 (* tools/agents/admission.py:priority_refusal and                         *)
-(* tools/agents/admission.py:_headroom_decision.                          *)
-OrdinaryOK(k) ==
+(* tools/agents/admission.py:_headroom_decision. UnpacedOK(k) is every     *)
+(* term but the pace line's; c's class and kind only pick the gate.       *)
+UnpacedOK(k) ==
     /\ ConcOK(FALSE) /\ ScreenOK(FALSE)
     /\ Counted + Cost <= PoolTarget
-    /\ ~Paced(k) \/ Variant = "unpaced" \/ Counted + Cost <= PaceLine
     /\ \/ ~Holds(k) \/ Variant = "unplanned"
        \/ Committed = 0 \/ Committed + Cost <= Room
     /\ ~Holds(k) \/ Counted + ChainHeld + Cost <= PoolTarget
+OrdinaryOK(c, k) ==
+    /\ UnpacedOK(k)
+    /\ ~Paced(c, k) \/ Variant = "unpaced" \/ Counted + Cost <= PaceLine
 (* The exempt path: the pool's own limit, never below its target.         *)
 ExemptCeiling == IF Variant = "outage100" THEN Cap ELSE Max(Cap, PoolTarget)
 ExemptOK ==
     /\ ConcOK(TRUE) /\ ScreenOK(TRUE)
     /\ Variant = "nolimit" \/ Counted + Cost <= ExemptCeiling
-Allowed(c) == IF Exempt(claim[c]) THEN ExemptOK ELSE OrdinaryOK(claim[c])
+Allowed(c) == IF Exempt(claim[c]) THEN ExemptOK ELSE OrdinaryOK(c, claim[c])
 
 CInit == /\ Init
          /\ tick = 0 /\ claim = [c \in Coordinators |-> "none"]
@@ -170,7 +196,8 @@ DutyAdmitted ==
 (* (1b) Monotone: no exemption refuses a turn the ordinary path admits,   *)
 (* under the same state, for either ordinary claim.                       *)
 ExemptMonotone ==
-    \A k \in {"none", "deciding"} : OrdinaryOK(k) => ExemptOK
+    \A c \in Coordinators, k \in {"none", "deciding"} :
+        OrdinaryOK(c, k) => ExemptOK
 (* (1c) The exemption's ceiling is never below the pool's target (Main    *)
 (* 596). True by its definition in the design; it fails only in           *)
 (* outage100, where the ceiling is the pool's 100 under a target above.   *)
@@ -213,14 +240,15 @@ OrdinaryUnderTargetAndPace ==
     \A c \in Coordinators :
         CanAdmit(c) /\ ~Exempt(claim[c])
         => /\ Counted + Cost <= PoolTarget
-           /\ Paced(claim[c]) => Counted + Cost <= PaceLine
+           /\ Paced(c, claim[c]) => Counted + Cost <= PaceLine
 (* (1f) A deciding claim lifts pacing and nothing else: where it would    *)
 (* be admitted, the target, the chain holds and the committed preferred   *)
 (* work are met.                                                          *)
 DecidingLiftsPacingOnly ==
-    OrdinaryOK("deciding")
-    => /\ Counted + Cost + chainHold <= PoolTarget
-       /\ Committed = 0 \/ Committed + Cost <= Room
+    \A c \in Coordinators :
+        OrdinaryOK(c, "deciding")
+        => /\ Counted + Cost + chainHold <= PoolTarget
+           /\ Committed = 0 \/ Committed + Cost <= Room
 (* (1g) F1001: an outage claim reaches only a turn launched for its row.  *)
 OutageOnlyForItsRow ==
     \A c \in Coordinators : claim[c] = "outage" => c \in OutageRow
@@ -248,4 +276,38 @@ HoldsNeverDoubleBooked ==
     \A c \in Coordinators :
         CanAdmit(c) /\ ~Exempt(claim[c])
         => Counted + Cost + chainHold + Committed <= PoolTarget
+(* (4) F1213, the code's class gate (PaceGate "code"). No turn here       *)
+(* carries a deciding claim (Claims), so each property judges the         *)
+(* predicate with one, for every coordinator. PaceDue is where the pace   *)
+(* line applies to a claim the gate does not pass.                        *)
+PaceDue == PacingOn /\ Chained /\ ~InRamp
+(* (4a) Off the credit, a deciding turn of class 2 or worse is held by    *)
+(* the pace line. Fails in "turnsPassed".                                 *)
+WeekGateHeld ==
+    ~CreditPool
+    => \A c \in Coordinators \ (ClassOne \cup Classless \cup Launches) :
+           PaceDue /\ OrdinaryOK(c, "deciding") => Counted + Cost <= PaceLine
+(* (4b) Off the credit, a deciding launch of any class, and a deciding    *)
+(* job of class 1 or of no class, passes it: every other term admits it.  *)
+WeekGatePasses ==
+    ~CreditPool
+    => \A c \in ClassOne \cup Classless \cup Launches :
+           UnpacedOK("deciding") => OrdinaryOK(c, "deciding")
+(* (4c) On the credit, a deciding job of class 2 or worse, a launch too,  *)
+(* is held by the pace line. Fails in "week".                             *)
+CreditGateHeld ==
+    CreditPool
+    => \A c \in Coordinators \ (ClassOne \cup Classless) :
+           PaceDue /\ OrdinaryOK(c, "deciding") => Counted + Cost <= PaceLine
+(* (4d) On the credit, a deciding job of class 1 or of no class passes    *)
+(* it.                                                                    *)
+CreditGatePasses ==
+    CreditPool
+    => \A c \in ClassOne \cup Classless :
+           UnpacedOK("deciding") => OrdinaryOK(c, "deciding")
+(* (4e) On every pool, a claim that does not decide is held by the pace   *)
+(* line whatever its class or kind: both gates pass only a deciding one.  *)
+UndecidedHeld ==
+    \A c \in Coordinators :
+        PaceDue /\ OrdinaryOK(c, "none") => Counted + Cost <= PaceLine
 =======================================================================
