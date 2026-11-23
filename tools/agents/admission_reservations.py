@@ -438,12 +438,12 @@ class Ledger:
         the running jobs carry, names it (F1202), and unclaimed work (a null
         holder) is kept. The holders are read before `started` is called
         (formal/admission_holder_release.tla:RunningKept): a holder read as
-        dead launches nothing after, so a job it launched is in the scan,
-        provided the holder did not exit between its job's fork and the
-        job's exec, after which the job is a foreman.py process whose argv
-        carries --reservation-id K, as admission.py:running_models reads it
-        (the model's obligation; subprocess.Popen returns only after the
-        exec).
+        dead launches nothing after, so a job it launched is in the scan
+        unless it has ended, provided the holder did not exit between its
+        job's fork and exec, after which the job is a foreman.py process
+        whose argv carries --reservation-id K, as
+        admission.py:running_models reads it (the model's obligation;
+        subprocess.Popen returns only after the exec).
         """
         dead = [key for key, entry in self.body["reservations"].items()
                 if entry.get("holder") is not None
