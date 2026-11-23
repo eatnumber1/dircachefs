@@ -1,0 +1,440 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //formal:admission_grant_pace_test //formal:admission_grant_pace_class_gate_test //formal:known_bug_admission_grant_pace_window_test //formal:known_bug_admission_grant_pace_unpaced_test //formal:known_bug_admission_grant_pace_week_gate_test //formal:known_bug_admission_grant_pace_class_one_only_test --test_output=all --ui_event_filters=+info --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: 73412737b, tree 13bcf59b3d27 (formal/ clean: yes)
+exit: 0
+date: 2026-11-23T04:04:27Z
+---
+INFO: Invocation ID: 3f2aec6e-81df-491f-b0af-173056c0e349
+INFO: Analyzed 6 targets (0 packages loaded, 6 targets configured).
+INFO: From Testing //formal:known_bug_admission_grant_pace_unpaced_test:
+==================== Test output for //formal:known_bug_admission_grant_pace_unpaced_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 65 and seed -5632599081714991290 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1291/execroot/_main/_tmp/fa65367b8fb6895ab6acb6de74ffc096/tlc/admission_grant_pace.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1291/execroot/_main/_tmp/fa65367b8fb6895ab6acb6de74ffc096/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1291/execroot/_main/_tmp/fa65367b8fb6895ab6acb6de74ffc096/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1291/execroot/_main/_tmp/fa65367b8fb6895ab6acb6de74ffc096/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1291/execroot/_main/_tmp/fa65367b8fb6895ab6acb6de74ffc096/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1291/execroot/_main/_tmp/fa65367b8fb6895ab6acb6de74ffc096/tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_grant_pace
+Starting... (2026-11-23 03:50:45)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-23 03:50:46.
+Error: Invariant GrantPaced is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ phase = (c1 :> "idle" @@ c2 :> "idle")
+/\ done = (c1 :> 0 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 0
+/\ aged = {}
+/\ held = {}
+/\ ended = {}
+
+State 2: <GRequest line 67, col 16 to line 67, col 44 of module admission_grant_pace>
+/\ phase = (c1 :> "idle" @@ c2 :> "waiting")
+/\ done = (c1 :> 0 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 0
+/\ aged = {}
+/\ held = {}
+/\ ended = {}
+
+5 states generated, 4 distinct states found, 2 states left on queue.
+The depth of the complete state graph search is 2.
+Finished in 01s at (2026-11-23 03:50:46)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant GrantPaced is violated
+================================================================================
+INFO: From Testing //formal:known_bug_admission_grant_pace_window_test:
+==================== Test output for //formal:known_bug_admission_grant_pace_window_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 32 and seed 8210473959023169099 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1292/execroot/_main/_tmp/b4e3628ec1b9a71bf8e1bc128f3c83d6/tlc/admission_grant_pace.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1292/execroot/_main/_tmp/b4e3628ec1b9a71bf8e1bc128f3c83d6/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1292/execroot/_main/_tmp/b4e3628ec1b9a71bf8e1bc128f3c83d6/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1292/execroot/_main/_tmp/b4e3628ec1b9a71bf8e1bc128f3c83d6/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1292/execroot/_main/_tmp/b4e3628ec1b9a71bf8e1bc128f3c83d6/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1292/execroot/_main/_tmp/b4e3628ec1b9a71bf8e1bc128f3c83d6/tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_grant_pace
+Starting... (2026-11-23 03:50:46)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-23 03:50:46.
+Error: Invariant NotHeldByWindowLine is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ phase = (c1 :> "idle" @@ c2 :> "idle")
+/\ done = (c1 :> 0 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 0
+/\ aged = {}
+/\ held = {}
+/\ ended = {}
+
+State 2: <GRequest line 67, col 16 to line 67, col 44 of module admission_grant_pace>
+/\ phase = (c1 :> "waiting" @@ c2 :> "idle")
+/\ done = (c1 :> 0 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 0
+/\ aged = {}
+/\ held = {}
+/\ ended = {}
+
+State 3: <Admit line 68, col 13 to line 68, col 55 of module admission_grant_pace>
+/\ phase = (c1 :> "running" @@ c2 :> "idle")
+/\ done = (c1 :> 1 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 2
+/\ aged = {}
+/\ held = {<<c1, 1>>}
+/\ ended = {}
+
+State 4: <GComplete line 82, col 17 to line 82, col 46 of module admission_grant_pace>
+/\ phase = (c1 :> "idle" @@ c2 :> "idle")
+/\ done = (c1 :> 1 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 2
+/\ aged = {}
+/\ held = {<<c1, 1>>}
+/\ ended = {<<c1, 1>>}
+
+State 5: <GRequest line 67, col 16 to line 67, col 44 of module admission_grant_pace>
+/\ phase = (c1 :> "waiting" @@ c2 :> "idle")
+/\ done = (c1 :> 1 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 2
+/\ aged = {}
+/\ held = {<<c1, 1>>}
+/\ ended = {<<c1, 1>>}
+
+State 6: <Admit line 68, col 13 to line 68, col 55 of module admission_grant_pace>
+/\ phase = (c1 :> "running" @@ c2 :> "idle")
+/\ done = (c1 :> 2 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 4
+/\ aged = {}
+/\ held = {<<c1, 1>>, <<c1, 2>>}
+/\ ended = {<<c1, 1>>}
+
+State 7: <GComplete line 82, col 17 to line 82, col 46 of module admission_grant_pace>
+/\ phase = (c1 :> "idle" @@ c2 :> "idle")
+/\ done = (c1 :> 2 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 4
+/\ aged = {}
+/\ held = {<<c1, 1>>, <<c1, 2>>}
+/\ ended = {<<c1, 1>>, <<c1, 2>>}
+
+State 8: <GRequest line 67, col 16 to line 67, col 44 of module admission_grant_pace>
+/\ phase = (c1 :> "idle" @@ c2 :> "waiting")
+/\ done = (c1 :> 2 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 4
+/\ aged = {}
+/\ held = {<<c1, 1>>, <<c1, 2>>}
+/\ ended = {<<c1, 1>>, <<c1, 2>>}
+
+State 9: <GAge line 83, col 12 to line 83, col 36 of module admission_grant_pace>
+/\ phase = (c1 :> "idle" @@ c2 :> "waiting")
+/\ done = (c1 :> 2 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 4
+/\ aged = {<<c1, 1>>}
+/\ held = {<<c1, 1>>, <<c1, 2>>}
+/\ ended = {<<c1, 1>>, <<c1, 2>>}
+
+State 10: <GAge line 83, col 12 to line 83, col 36 of module admission_grant_pace>
+/\ phase = (c1 :> "idle" @@ c2 :> "waiting")
+/\ done = (c1 :> 2 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 4
+/\ aged = {<<c1, 1>>, <<c1, 2>>}
+/\ held = {<<c1, 1>>, <<c1, 2>>}
+/\ ended = {<<c1, 1>>, <<c1, 2>>}
+
+State 11: <GRead line 73, col 5 to line 77, col 48 of module admission_grant_pace>
+/\ phase = (c1 :> "idle" @@ c2 :> "waiting")
+/\ done = (c1 :> 2 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 4
+/\ meter = 4
+/\ tick = 0
+/\ spent = 4
+/\ aged = {<<c1, 1>>, <<c1, 2>>}
+/\ held = {}
+/\ ended = {<<c1, 1>>, <<c1, 2>>}
+
+State 12: <Tick line 79, col 5 to line 81, col 43 of module admission_grant_pace>
+/\ phase = (c1 :> "idle" @@ c2 :> "waiting")
+/\ done = (c1 :> 2 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 4
+/\ meter = 4
+/\ tick = 1
+/\ spent = 4
+/\ aged = {<<c1, 1>>, <<c1, 2>>}
+/\ held = {}
+/\ ended = {<<c1, 1>>, <<c1, 2>>}
+
+State 13: <Tick line 79, col 5 to line 81, col 43 of module admission_grant_pace>
+/\ phase = (c1 :> "idle" @@ c2 :> "waiting")
+/\ done = (c1 :> 2 @@ c2 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 4
+/\ meter = 4
+/\ tick = 2
+/\ spent = 4
+/\ aged = {<<c1, 1>>, <<c1, 2>>}
+/\ held = {}
+/\ ended = {<<c1, 1>>, <<c1, 2>>}
+
+15144 states generated, 4197 distinct states found, 1313 states left on queue.
+The depth of the complete state graph search is 13.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 9 and the 95th percentile is 4).
+Finished in 02s at (2026-11-23 03:50:47)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant NotHeldByWindowLine is violated
+================================================================================
+INFO: From Testing //formal:known_bug_admission_grant_pace_week_gate_test:
+==================== Test output for //formal:known_bug_admission_grant_pace_week_gate_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 46 and seed 7640913342051344984 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1293/execroot/_main/_tmp/23f31abbb8b2ab32cc0ddd8fb7946c2b/tlc/admission_grant_pace.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1293/execroot/_main/_tmp/23f31abbb8b2ab32cc0ddd8fb7946c2b/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1293/execroot/_main/_tmp/23f31abbb8b2ab32cc0ddd8fb7946c2b/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1293/execroot/_main/_tmp/23f31abbb8b2ab32cc0ddd8fb7946c2b/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1293/execroot/_main/_tmp/23f31abbb8b2ab32cc0ddd8fb7946c2b/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1293/execroot/_main/_tmp/23f31abbb8b2ab32cc0ddd8fb7946c2b/tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_grant_pace
+Starting... (2026-11-23 03:50:48)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-23 03:50:48.
+Error: Invariant CreditClassHeld is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ phase = (c1 :> "idle" @@ c2 :> "idle" @@ c3 :> "idle")
+/\ done = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 0
+/\ aged = {}
+/\ held = {}
+/\ ended = {}
+
+State 2: <GRequest line 67, col 16 to line 67, col 44 of module admission_grant_pace>
+/\ phase = (c1 :> "waiting" @@ c2 :> "idle" @@ c3 :> "idle")
+/\ done = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 0
+/\ aged = {}
+/\ held = {}
+/\ ended = {}
+
+4 states generated, 3 distinct states found, 1 states left on queue.
+The depth of the complete state graph search is 2.
+Finished in 01s at (2026-11-23 03:50:48)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant CreditClassHeld is violated
+================================================================================
+INFO: From Testing //formal:known_bug_admission_grant_pace_class_one_only_test:
+==================== Test output for //formal:known_bug_admission_grant_pace_class_one_only_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 78 and seed -7069471856207814860 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1296/execroot/_main/_tmp/36ce85bafa6438386917c8a4db1d51b5/tlc/admission_grant_pace.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1296/execroot/_main/_tmp/36ce85bafa6438386917c8a4db1d51b5/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1296/execroot/_main/_tmp/36ce85bafa6438386917c8a4db1d51b5/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1296/execroot/_main/_tmp/36ce85bafa6438386917c8a4db1d51b5/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1296/execroot/_main/_tmp/36ce85bafa6438386917c8a4db1d51b5/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1296/execroot/_main/_tmp/36ce85bafa6438386917c8a4db1d51b5/tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_grant_pace
+Starting... (2026-11-23 03:50:50)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-23 03:50:51.
+Error: Invariant CreditClassPasses is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ phase = (c1 :> "idle" @@ c2 :> "idle" @@ c3 :> "idle")
+/\ done = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 0
+/\ aged = {}
+/\ held = {}
+/\ ended = {}
+
+State 2: <GRequest line 67, col 16 to line 67, col 44 of module admission_grant_pace>
+/\ phase = (c1 :> "idle" @@ c2 :> "waiting" @@ c3 :> "idle")
+/\ done = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0)
+/\ anchorTick = 0
+/\ anchorUsed = 0
+/\ meter = 0
+/\ tick = 0
+/\ spent = 0
+/\ aged = {}
+/\ held = {}
+/\ ended = {}
+
+5 states generated, 4 distinct states found, 2 states left on queue.
+The depth of the complete state graph search is 2.
+Finished in 02s at (2026-11-23 03:50:51)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant CreditClassPasses is violated
+================================================================================
+INFO: From Testing //formal:admission_grant_pace_test:
+==================== Test output for //formal:admission_grant_pace_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 71 and seed 1684962174897031510 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 27] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1298/execroot/_main/_tmp/dae31a743571ffdcaaf063518a9395cd/tlc/admission_grant_pace.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1298/execroot/_main/_tmp/dae31a743571ffdcaaf063518a9395cd/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1298/execroot/_main/_tmp/dae31a743571ffdcaaf063518a9395cd/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1298/execroot/_main/_tmp/dae31a743571ffdcaaf063518a9395cd/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1298/execroot/_main/_tmp/dae31a743571ffdcaaf063518a9395cd/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1298/execroot/_main/_tmp/dae31a743571ffdcaaf063518a9395cd/tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_grant_pace
+Starting... (2026-11-23 03:50:56)
+Implied-temporal checking--satisfiability problem has 2 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-23 03:50:57.
+Checking 2 branches of temporal properties for the current state space with 3078 total distinct states at (2026-11-23 03:51:00)
+Finished checking temporal properties in 00s at 2026-11-23 03:51:01
+Progress(11) at 2026-11-23 03:51:01: 4,602 states generated (4,602 s/min), 1,539 distinct states found (1,539 ds/min), 639 states left on queue.
+Progress(23) at 2026-11-23 03:51:21: 91,359 states generated, 17,884 distinct states found, 0 states left on queue.
+Checking 2 branches of temporal properties for the complete state space with 35768 total distinct states at (2026-11-23 03:51:21)
+Finished checking temporal properties in 05s at 2026-11-23 03:51:26
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 7.1E-11
+91359 states generated, 17884 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 23.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 12 and the 95th percentile is 3).
+Finished in 33s at (2026-11-23 03:51:26)
+tlc_test: TLC exited with status 0
+tlc_test: PASS: no error found
+================================================================================
+INFO: From Testing //formal:admission_grant_pace_class_gate_test:
+==================== Test output for //formal:admission_grant_pace_class_gate_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 60 and seed -6958521142768517286 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1294/execroot/_main/_tmp/0140477257215ee5924ea77cd4edf6a0/tlc/admission_grant_pace.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1294/execroot/_main/_tmp/0140477257215ee5924ea77cd4edf6a0/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1294/execroot/_main/_tmp/0140477257215ee5924ea77cd4edf6a0/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1294/execroot/_main/_tmp/0140477257215ee5924ea77cd4edf6a0/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1294/execroot/_main/_tmp/0140477257215ee5924ea77cd4edf6a0/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/1294/execroot/_main/_tmp/0140477257215ee5924ea77cd4edf6a0/tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_grant_pace
+Starting... (2026-11-23 03:50:48)
+Implied-temporal checking--satisfiability problem has 3 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-23 03:50:49.
+Checking 3 branches of temporal properties for the current state space with 4770 total distinct states at (2026-11-23 03:50:52)
+Finished checking temporal properties in 00s at 2026-11-23 03:50:53
+Progress(9) at 2026-11-23 03:50:53: 4,599 states generated (4,599 s/min), 1,590 distinct states found (1,590 ds/min), 848 states left on queue.
+Checking 3 branches of temporal properties for the current state space with 128868 total distinct states at (2026-11-23 03:51:53)
+Finished checking temporal properties in 17s at 2026-11-23 03:52:10
+Progress(15) at 2026-11-23 03:52:10: 184,966 states generated (180,367 s/min), 42,956 distinct states found (41,366 ds/min), 15,217 states left on queue.
+Progress(17) at 2026-11-23 03:53:10: 384,305 states generated (199,339 s/min), 81,990 distinct states found (39,034 ds/min), 24,955 states left on queue.
+Checking 3 branches of temporal properties for the current state space with 362181 total distinct states at (2026-11-23 03:54:10)
+Finished checking temporal properties in 01min 11s at 2026-11-23 03:55:21
+Progress(18) at 2026-11-23 03:55:21: 594,398 states generated (210,093 s/min), 120,727 distinct states found (38,737 ds/min), 33,095 states left on queue.
+Progress(19) at 2026-11-23 03:56:21: 799,257 states generated (204,859 s/min), 154,569 distinct states found (33,842 ds/min), 36,275 states left on queue.
+Progress(20) at 2026-11-23 03:57:22: 1,002,214 states generated (202,957 s/min), 185,451 distinct states found (30,882 ds/min), 35,891 states left on queue.
+Progress(21) at 2026-11-23 03:58:22: 1,225,381 states generated (223,167 s/min), 216,090 distinct states found (30,639 ds/min), 30,523 states left on queue.
+Checking 3 branches of temporal properties for the current state space with 748809 total distinct states at (2026-11-23 03:59:22)
+Finished checking temporal properties in 01min 52s at 2026-11-23 04:01:14
+Progress(24) at 2026-11-23 04:01:14: 1,522,995 states generated (297,614 s/min), 249,603 distinct states found (33,513 ds/min), 2,788 states left on queue.
+Progress(25) at 2026-11-23 04:01:15: 1,530,013 states generated, 250,038 distinct states found, 0 states left on queue.
+Checking 3 branches of temporal properties for the complete state space with 750114 total distinct states at (2026-11-23 04:01:15)
+Finished checking temporal properties in 03min 09s at 2026-11-23 04:04:25
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 1.7E-8
+  based on the actual fingerprints:  val = 3.4E-8
+1530013 states generated, 250038 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 25.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 13 and the 95th percentile is 3).
+Finished in 13min 38s at (2026-11-23 04:04:26)
+tlc_test: TLC exited with status 0
+tlc_test: PASS: no error found
+================================================================================
+INFO: Found 6 test targets...
+INFO: Elapsed time: 822.479s, Critical Path: 821.77s
+INFO: 13 processes: 24 action cache hit, 7 internal, 12 linux-sandbox.
+INFO: Build completed successfully, 13 total actions
+
+Executed 6 out of 6 tests: 6 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

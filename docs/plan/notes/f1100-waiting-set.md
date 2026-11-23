@@ -294,10 +294,10 @@ asks `claim_pace_exempt` (`credit_pace_refusal`, through
 (`pace_refusal`, through `week_pace_exempt`), and the walk does the
 same (`_passes_pace_hold`).
 
-No model checks the gate. `formal/admission_combined.tla:Paced`
-exempts every deciding claim, `formal/admission_grant_pace.tla:Paced`
-every claim in `Deciding`, and this model's `Exempt` the path at any
-rank, as it does an outage's work. This model has no credit pool
+Only the grant-pace model checks the gate, on the credit (below).
+`formal/admission_combined.tla:Paced` exempts every deciding claim, and
+this model's `Exempt` the path at any rank, as it does an outage's work.
+This model has no credit pool
 either: no constant in its `CONSTANTS` says which pool is the API
 credit, and `Exempt(e)` judges the entry alone, not the entry on a
 pool.
@@ -323,11 +323,11 @@ deciding launch of any class passes it; on a credit pool, a deciding
 entry of class 2 or worse is held while one of class 1 or of no class
 passes. Each arm has a known-bug cell with its own gate dropped: the
 other pools' gate on a credit pool breaks the second property, and a
-turn passed at any class breaks the first. The combined model's `Paced`
-gains the class, the turn and the credit pool, and the grant-pace
-model's the class, where neither has one, with the same properties; then
-`tools/agents/admission_test.py`'s tests of the gate name the cells they
-match.
+turn passed at any class breaks the first. The grant-pace arm is done
+(F1213, "The credit's arm" below): that model's `Paced` has the class,
+and `tools/agents/admission_test.py`'s `CreditPaceTest` names its cells.
+Only the combined model's `Paced` still lacks the class, the turn and
+the credit pool; it gains them with the same properties.
 
 The variant models the stopgap, not the goal (Main 1001): the code's
 gate converges to the design's `Exempt` or is deleted with pacing under
@@ -335,6 +335,78 @@ F985, and the variant goes with it. The design's cells keep exempting
 the path at any rank beside it, so the variant's cells show where the
 code departs from the design. If F985 removes the week pools' pacing
 first, the other pools' arm goes with it.
+
+**The credit's arm** (F1213). `formal/admission_grant_pace.tla`, the
+credit's pace line, gains the gate as `PaceGate`: `"deciding"`, the
+design's, passes every deciding claim, as its first cells keep;
+`"credit"`, the code's (`tools/agents/admission.py:claim_pace_exempt`),
+passes a deciding claim of class 1 (`ClassOne`) or of no class
+(`Classless`). The cell `formal/MC_admission_grant_pace_class_gate.cfg`
+has three deciding coordinators of two turns each: c1's launches of
+class 2, c2's launches of no class and c3's turns of class 1.
+`CreditClassHeld` says a claim of class 2 or worse is admitted only under
+the line from the last reading, and `CreditClassPasses` that a deciding
+claim of class 1 or of no class that fits under the target is admitted.
+The cell and its two known bugs came first, naming those properties
+before the model commit defined them, so their red is a build failure
+(TLC's exit status 151), not a failed property. The red is at 196a9a153
+(kept as `refs/keep/f1213-grant-196a9a153`) and the green runs at
+69c25169c (kept as `refs/keep/f1213-grant-69c25169c`), whose trees are the
+branch's tests and model commits'; each capture's `code:` line says so. The
+red:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_grant_pace_red.log
+Error: The invariant CreditClassPasses specified in the configuration file
+is not defined in the specification.
+Finished in 00s at (2026-11-23 04:14:30)
+tlc_test: TLC exited with status 151
+```
+
+The cell passes, at two turns each, 250,038 distinct states:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_grant_pace_green.log
+1530013 states generated, 250038 distinct states found, 0 states left on queue.
+```
+
+Another run took longer: at 73412737b (kept as
+`refs/keep/f1213-grant-73412737b`), the model commit on a tests commit whose
+cell had timeout `"long"`, in `captures/f1213_grant_pace_loaded.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_grant_pace_loaded.log
+Finished in 13min 38s at (2026-11-23 04:04:26)
+```
+
+So the cell's timeout is `"eternal"`, and `formal/tlc_measured.tsv` records
+that run. Its tier is `"large"` (`docs/rules/style/test-tiers.md`, the tier
+from the measured duration): presubmit does not run it, and CI's large and
+enormous job, which is paused (F392), would. Until CI resumes, its author runs
+the cell and its reviewers judge it from these captures; no gate runs it.
+
+`week_gate` (`formal/known_bugs/admission_grant_pace_week_gate.cfg`) puts
+the week pools' gate (`claim_week_pace_exempt`) on the credit: it passes
+c1's deciding launch of class 2 at tick 0, when the line is 0.
+`class_one_only` paces the no-class case and holds c2's deciding launch
+under the line. Each is caught:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_grant_pace_green.log
+tlc_test: PASS: found the expected violation: Invariant CreditClassHeld is violated
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_grant_pace_green.log
+tlc_test: PASS: found the expected violation: Invariant CreditClassPasses is violated
+```
+
+The same command ran the grant-pace model's first cell and its two known
+bugs, under the design's gate `"deciding"`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_grant_pace_green.log
+Executed 6 out of 6 tests: 6 tests pass.
+```
+
+`tools/agents/admission_test.py`'s `CreditPaceTest` checks the same gate
+in the code: `test_a_deciding_review_of_class_1_is_not_paced` matches the
+cell, and `test_the_week_pools_stopgap_leaves_the_credit_line`
+`week_gate`.
 
 The reservation is made before the start. An admitted job that has not
 started yet already holds its charge and its slot, so the next walk
