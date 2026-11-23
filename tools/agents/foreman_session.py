@@ -806,13 +806,15 @@ class LiveFeed:
 
     def task_ended(self):
         """A background task ended (a task_updated event with an end status,
-        a task_notification). A turn follows in 2,314 of the 2,408 ends
+        a task_notification). A turn follows in 2,317 of the 2,412 ends
         recorded while the CLI was idle (docs/plan/notes/f1078-stream/
         captures/idle_order.txt): the CLI's own from the notification in
-        2,240, one that a batch the drainer streamed started in 74. That
-        turn's result ends stdin. In 93 of the other 94 the CLI exited;
-        formal/README-foreman-inbox.md, "A CLI that is never ended", states
-        the limit that leaves."""
+        2,244, one that a batch the drainer streamed started in 73. That
+        turn's result ends stdin. In 94 of the other 95 the CLI exited,
+        with its stdin already ended by the old drainer, which does not show
+        what a CLI with open stdin does; the note README beside the capture
+        gives the run that did, and formal/README-foreman-inbox.md, "A CLI
+        that is never ended", states the limit."""
         with self.lock:
             self.ended = True
 
@@ -823,14 +825,14 @@ class LiveFeed:
 
         A list that goes empty while the CLI is idle and no task ended (no
         turn follows, so no result) ends stdin here, if nothing is held and
-        no message is outstanding (the model's IdleEnds). An announced end
-        with no turn after it, on a CLI that stays up, keeps stdin open: a
-        stated limit (formal/README-foreman-inbox.md, "A CLI that is never
-        ended"). One that follows an end waits for the turn a notification
-        or a streamed batch starts: the
-        stream names that end before or after the empty list, and ending
-        stdin first would cut the turn off its input (the model's
-        TurnNotCut)."""
+        no message is outstanding (the model's IdleEnds). The recorded
+        streams hold no such list: an end was announced before each of the
+        2,412 empty lists. An empty list that follows an end waits for the
+        turn that a notification or a streamed batch starts, since ending
+        stdin first would cut that turn off its input (the model's
+        TurnNotCut). An announced end with no turn after it, on a CLI that
+        stays up, keeps stdin open: a stated limit
+        (formal/README-foreman-inbox.md, "A CLI that is never ended")."""
         ids = frozenset(task["task_id"] for task in tasks
                         if isinstance(task, dict)
                         and isinstance(task.get("task_id"), str))
@@ -854,14 +856,14 @@ class LiveFeed:
         background_tasks_changed lists it (F1078): the CLI takes a turn
         from its notification, and the result of the turn that follows the
         end of the last running task is the one that finds the list empty
-        (in the recorded streams the end, the empty list and the turn's init
-        come in that order, docs/plan/notes/f1078-stream/captures/
-        idle_order.txt; `ended` and `turn` keep it). A drainer that ends
-        stdin with a ScheduleWakeup or a task held leaves the CLI running
-        in its loop and writes none of the messages that land after: they
-        stay in the inbox, unread, until the CLI is ended (closeIdle of the
-        model); one that never ends stdin loses no message, since streaming
-        goes on."""
+        (in the recorded streams an announced end comes before the empty
+        list and a turn's init after it, docs/plan/notes/f1078-stream/
+        captures/idle_order.txt; `ended` and `turn` keep it). A drainer
+        that ends stdin with a ScheduleWakeup or a task held leaves the
+        CLI running in its loop and writes none of the messages that land
+        after: they stay in the inbox, unread, until the CLI is ended
+        (closeIdle of the model); one that never ends stdin loses no
+        message, since streaming goes on."""
         with self.lock:
             self.turn = False
             self.ended = False

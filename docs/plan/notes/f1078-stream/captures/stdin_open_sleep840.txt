@@ -1,0 +1,32 @@
+# date: 2026-11-23T14:17:45-08:00
+# run: foreman_session.py (this branch's code, copied to /tmp/f1078-code, so that main's copy was not loaded), model claude-haiku-5-5, lane-100, the F1078 outage claim, DCFS_ADMISSION_CMD set to main's admission.py
+# prompt: run 'sleep 840' in the background, reply 'waiting', end the turn
+# the last column is the drainer's own time stamp, on its start and end lines only
+# the first turn is the session's opening READY turn
+# command:
+#   jq -R -r 'if startswith("Background tasks") then "CEILING MESSAGE " + .[0:80]
+#     else (fromjson? | select(.type == "result" or .type == "dcfs_turn"
+#         or .subtype == "init" or .subtype == "task_updated"
+#         or .subtype == "task_notification"
+#         or .subtype == "background_tasks_changed")
+#       | [.type, (.subtype // ""), (.event // ""), (.claude_code_version // ""),
+#          (.status // ""), (.patch.status // ""),
+#          ((.tasks // "") | tostring | .[0:70]),
+#          (if .timestamp then (.timestamp / 1000 | strftime("%H:%M:%S UTC"))
+#           else "" end)] | join(" | ")) end' \
+#     /tmp/f1078-exp/expb.turns.jsonl
+dcfs_turn |  | start |  |  |  |  | 08:23:37 UTC
+system | init |  | 2.1.325 |  |  |  | 
+result | success |  |  |  |  |  | 
+dcfs_turn |  | end |  |  |  |  | 08:23:40 UTC
+dcfs_turn |  | start |  |  |  |  | 08:23:40 UTC
+system | init |  | 2.1.325 |  |  |  | 
+system | background_tasks_changed |  |  |  |  | [{"task_id":"be839pe9x","run_id":"0mwt019r2-44e4d911","task_type":"loc | 
+result | success |  |  |  |  |  | 
+system | task_updated |  |  |  | completed |  | 
+system | task_notification |  |  | completed |  |  | 
+system | background_tasks_changed |  |  |  |  | [] | 
+system | init |  | 2.1.325 |  |  |  | 
+result | success |  |  |  |  |  | 
+dcfs_turn |  | end |  |  |  |  | 08:37:44 UTC
+# exit: 0

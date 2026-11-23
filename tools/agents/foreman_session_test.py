@@ -920,10 +920,11 @@ class InboxTest(unittest.TestCase):
     # A task that ends while the CLI is idle is followed by a turn: the
     # CLI's own, from the notification, or one a batch the drainer streamed
     # started. In the recorded streams (CLI 2.1.309 to 2.1.325,
-    # docs/plan/notes/f1078-stream/captures/idle_order.txt) the events run:
-    # result, task_updated (patch.status completed, killed or failed),
-    # task_notification and the empty list (in either order), then an init,
-    # the turn's start, and its result. Ending stdin at the empty list
+    # docs/plan/notes/f1078-stream/captures/idle_order.txt) an announced end
+    # (task_updated with patch.status completed, killed or failed, or a
+    # task_notification) comes before the empty list and an init, the
+    # turn's start, after it. The tests also run the notification after the
+    # list, which the capture does not count. Ending stdin at the empty list
     # would cut that turn's start off its input.
     @staticmethod
     def system_event(subtype, **fields):

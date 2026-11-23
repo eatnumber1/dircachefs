@@ -1,11 +1,12 @@
-# date: 2026-11-23T00:04:31-08:00
+# date: 2026-11-23T00:20:50-08:00
 # cwd: ~/.cache/dcfs (the command cds there)
-# input: foreman-*.session.json.turns.jsonl, 24 files
-# columns: count, statuses that ended the task | what followed the empty list
+# input: foreman-*.session.json.turns.jsonl, 24 files, recorded under the old drainer (stdin ended at a result unless a wakeup was held)
+# columns: count, end statuses seen since the result | what followed the empty list, within 7 events
 # command:
 #   cd ~/.cache/dcfs
 #   for f in foreman-*.session.json.turns.jsonl; do
-#     jq -R -r 'fromjson? | if .type == "result" then "R"
+#     jq -R -r 'if startswith("Background tasks still running") then "M"
+#       else (fromjson? | if .type == "result" then "R"
 #       elif .type == "user" then (if .isReplay then "U1" else "U0" end)
 #       elif .type == "assistant" then "A"
 #       elif .type == "dcfs_turn" then "D " + (.event // "")
@@ -17,17 +18,22 @@
 #       elif .subtype == "background_tasks_changed"
 #         then (if (.tasks | type) == "array" and (.tasks | length) > 0
 #               then "L1" else "L0" end)
-#       else empty end' "$f" |
+#       else empty end) end' "$f" |
 #     gawk '{ tok[NR] = $0 }
 #       END {
 #         for (i = 1; i <= NR; i++) {
 #           if (tok[i] == "R") { idle = 1; delete ends }
 #           else if (tok[i] == "I") idle = 0
 #           else if (idle && tok[i] ~ /^[EN] /) ends[substr(tok[i], 3)] = 1
-#           else if (idle && tok[i] == "L0" && length(ends) > 0) {
+#           else if (idle && tok[i] == "L0") {
 #             n = 0; delete later
-#             for (j = i + 1; j <= i + 7 && j <= NR; j++)
-#               if (tok[j] ~ /^(I|U|A|R|D)/) later[++n] = tok[j]
+#             late = ""; ceil = ""
+#             for (j = i + 1; j <= i + 7 && j <= NR; j++) {
+#               if (tok[j] == "M") ceil = ", ceiling message"
+#               else if (tok[j] ~ /^(I|U|A|R|D)/) later[++n] = tok[j]
+#               else if (tok[j] ~ /^[EN] / && length(ends) == 0 && n == 0)
+#                 late = "an end announced after the list; "
+#             }
 #             out = "no turn within 7 events"
 #             if (n > 0 && later[1] == "I") {
 #               out = "init, then the CLI own turn"
@@ -41,16 +47,21 @@
 #             else if (n > 0) out = "next event " later[1]
 #             m = asorti(ends, keys); s = ""
 #             for (q = 1; q <= m; q++) s = s (q > 1 ? "+" : "") keys[q]
-#             print s " | " out
+#             if (m == 0) s = "(no end announced before the list)"
+#             print s " | " late out ceil
+#             delete ends
 #           }
 #         }
 #       }'
 #   done | sort | uniq -c | sort -rn
-   2029 completed | init, then the CLI own turn
-    177 killed+stopped | init, then the CLI own turn
-     92 killed+stopped | the CLI exited (dcfs_turn end), no turn
-     74 killed+stopped | init, then a replayed message
+   2032 completed | init, then the CLI own turn
+    167 killed+stopped | init, then the CLI own turn
+     91 killed+stopped | the CLI exited (dcfs_turn end), no turn, ceiling message
+     70 killed+stopped | init, then a replayed message, ceiling message
      34 failed | init, then the CLI own turn
-      1 killed+stopped | next event D start
-      1 completed+killed+stopped | the CLI exited (dcfs_turn end), no turn
+     11 killed+stopped | init, then the CLI own turn, ceiling message
+      3 killed+stopped | init, then a replayed message
+      2 killed+stopped | the CLI exited (dcfs_turn end), no turn
+      1 killed+stopped | next event D start, ceiling message
+      1 completed+killed+stopped | the CLI exited (dcfs_turn end), no turn, ceiling message
 # exit: 0

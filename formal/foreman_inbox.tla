@@ -517,11 +517,12 @@ Wait(d) ==
 \* Ending stdin over either is closeIdle: it stranded the queues of Church (12
 \* messages) and Fagan (1), 2026-11-18 (docs/plan/followups/F1078.tsv).
 \* A task that ends while the CLI is idle is followed by a turn (WakeTurn:
-\* timer "due" until that turn's result, TurnResult): in 2,314 of the 2,408
-\* ends recorded, the CLI's own from the notification in 2,240 and one that
-\* a batch the drainer streamed started in 74
+\* timer "due" until that turn's result, TurnResult): in 2,317 of the 2,412
+\* ends recorded, the CLI's own from the notification in 2,244 and one that
+\* a batch the drainer streamed started in 73
 \* (docs/plan/notes/f1078-stream/captures/idle_order.txt). Or none follows
-\* (Wake: the list goes empty and the code is told of no end). stdin ends
+\* (Wake: the list goes empty and the code is told of no end; the recorded
+\* streams hold no such list, an end came before each of the 2,412). stdin ends
 \* at the result of a turn, or at the empty list when no turn follows; never
 \* before that turn (TurnNotCut). closeBeforeTurn: it ends at the empty list
 \* that follows an end, cutting that turn off its input. taskEndKeeps: it

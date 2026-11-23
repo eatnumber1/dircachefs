@@ -1,0 +1,28 @@
+# 2026-11-23: a background task that fails (exit 1) while the CLI is idle, drainer stdin open
+# code of branch f1078-live-children (/tmp copy), claude 2.1.325, haiku, claim scope coordinator
+# jq -R -r 'if startswith("Background tasks") then "CEILING MESSAGE " + .[0:80]
+#   else (fromjson? | select(.type == "result" or .type == "dcfs_turn"
+#       or .subtype == "init" or .subtype == "task_updated"
+#       or .subtype == "task_notification"
+#       or .subtype == "background_tasks_changed")
+#     | [.type, (.subtype // ""), (.event // ""), (.claude_code_version // ""),
+#        (.status // ""), (.patch.status // ""),
+#        ((.tasks // "") | tostring | .[0:70]),
+#        (if .timestamp then (.timestamp / 1000 | strftime("%H:%M:%S UTC"))
+#         else "" end)] | join(" | ")) end' \
+#   /home/russ/.cache/dcfs/f1078-exp/expe.turns.jsonl
+
+dcfs_turn |  | start |  |  |  |  | 22:23:25 UTC
+system | init |  | 2.1.325 |  |  |  | 
+result | success |  |  |  |  |  | 
+dcfs_turn |  | end |  |  |  |  | 22:23:28 UTC
+dcfs_turn |  | start |  |  |  |  | 22:23:28 UTC
+system | init |  | 2.1.325 |  |  |  | 
+system | background_tasks_changed |  |  |  |  | [{"task_id":"b3qb2yp3d","run_id":"0mwtu19an-1f24e6a2","task_type":"loc | 
+result | success |  |  |  |  |  | 
+system | task_updated |  |  |  | failed |  | 
+system | task_notification |  |  | failed |  |  | 
+system | background_tasks_changed |  |  |  |  | [] | 
+system | init |  | 2.1.325 |  |  |  | 
+result | success |  |  |  |  |  | 
+dcfs_turn |  | end |  |  |  |  | 22:23:52 UTC
