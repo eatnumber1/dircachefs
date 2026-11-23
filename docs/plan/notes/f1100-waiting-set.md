@@ -914,7 +914,12 @@ returns only once the child has exec'd or failed to (CPython v3.12.3,
 fail or succeed"). With it, a holder seen dead launches nothing after, so a
 job it launched is running at the scan or has ended. The design keeps a
 running job's reservation (`RunningKept`) and still releases one whose
-starter died with no job launched (`DeadReleased`):
+starter died with no job launched (`DeadReleased`).
+
+The runs below are at dacd4220d (kept as
+`refs/keep/f1100-slice3-dacd4220d`); the `exitBeforeExec` red is at
+b5e517c7a (kept as `refs/keep/f1100-slice3-b5e517c7a`); each capture's
+`code:` line says so. The design cell's final count:
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_fork_exec_model.log
 86 states generated, 48 distinct states found, 0 states left on queue.
