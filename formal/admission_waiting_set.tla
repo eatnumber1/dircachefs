@@ -132,6 +132,22 @@ WorkRank(e) == SetMin({RankIn(top, i) : i \in WorkDirectItems(e)
 (* ranks: ahead of better-ranked work, and by arrival among themselves.   *)
 NameClass(n) == IF n \in DOMAIN ClassTable THEN ClassTable[n]
                 ELSE DefaultClass
+(* What a configuration may override (`CreditPools <- CellCredit`); the   *)
+(* defaults are the design's. SetPaceGate is the gate the pace line keeps *)
+(* on a deciding claim, as formal/admission_combined.tla:PassesGate takes *)
+(* it: "deciding", the design's, passes every one; "code", the code's     *)
+(* stopgap (F1213), passes one of class 1 or of no class on the API       *)
+(* credit and also a launch of any class elsewhere; "turnsPassed" and     *)
+(* "week" each put one mistake back. CreditPools are the pools that are   *)
+(* the API credit. NoCoordinator are the entries whose check names no     *)
+(* coordinator, so they have no class; every other entry has its          *)
+(* launcher's (tools/agents/priority_class.py:class_of).                  *)
+SetPaceGate == "deciding"
+CreditPools == {}
+NoCoordinator == {}
+ASSUME /\ SetPaceGate \in {"deciding", "code", "week", "turnsPassed"}
+       /\ CreditPools \subseteq Pools /\ NoCoordinator \subseteq Entries
+GateClassOne == {x \in Entries \ NoCoordinator : NameClass(Owner[x]) = 1}
 ClassIn(W, e) ==
     CASE SetVariant = "launcherClass" -> NameClass(Owner[e])
       [] SetVariant = "exemptByArrival" /\ Served(e) \cap (eff \cup rev) # {}
@@ -222,8 +238,8 @@ Held(st, p) == {x \in Entries : st[x] \in {"reserved", "running", "ended"}
 (* that as given. The exemption is the claim map cm's (ClaimMap for the   *)
 (* walk, WorkClaimMap for the properties); Duty and OutageRow, constants  *)
 (* of the instance, feed only the combined model's Request, which this    *)
-(* instance never takes. The pace gate is the design's, PaceGate          *)
-(* "deciding", which passes every deciding claim.                         *)
+(* instance never takes. The pace gate is SetPaceGate, on the entry's     *)
+(* class and kind and on whether p is the API credit.                     *)
 P(p, e, st, t, pacing, cm) == INSTANCE admission_combined WITH
     Coordinators <- Entries, Paused <- {}, MaxTurns <- 1,
     Cost <- Price(e, p), Spend <- 0, Ceiling <- CapOf[p] + TargetOf[p] + 1,
@@ -234,8 +250,10 @@ P(p, e, st, t, pacing, cm) == INSTANCE admission_combined WITH
     RampTarget <- TargetOf[p], Ticks <- WindowTicks, RampTicks <- 0,
     PacingOn <- pacing, Chained <- ChainedOf[p], Conc <- ConcOf[p],
     MaxHold <- 0, OutageOpen <- TRUE, Variant <- "f1030",
-    PaceGate <- "deciding", ClassOne <- {}, Classless <- {}, Launches <- {},
-    CreditPool <- FALSE,
+    PaceGate <- SetPaceGate, ClassOne <- GateClassOne,
+    Classless <- NoCoordinator,
+    Launches <- {x \in Entries : Kind[x] # "turn"},
+    CreditPool <- p \in CreditPools,
     phase <- [x \in Entries |-> IF x \in Slot(st, p) THEN "running"
                                 ELSE "idle"],
     done <- [x \in Entries |-> 0], spent <- 0,
@@ -245,6 +263,14 @@ P(p, e, st, t, pacing, cm) == INSTANCE admission_combined WITH
     planned <- 0,
     readSince <- [x \in Entries |-> FALSE]
 FreeSlot(p, st) == Cardinality(Slot(st, p)) < ConcOf[p]
+(* Exempt on pool p: an outage's entry on every pool it draws, an entry   *)
+(* on a change's path to landing only where p's gate passes its deciding  *)
+(* claim (tools/agents/admission.py:_passes_pace_hold). With the design's *)
+(* gate it is Exempt.                                                     *)
+ExemptOn(e, p) ==
+    /\ Exempt(e)
+    /\ \/ ClaimFor(e) # "deciding"
+       \/ P(p, e, status, tick, TRUE, ClaimMap)!PassesGate(e)
 (* x ranges over Entries so that the instance's constant Cost is          *)
 (* substituted by a constant-level expression.                            *)
 AllowedBy(e, st, t, pacing, cm) ==
@@ -390,7 +416,8 @@ Decide ==
 (* It is held hard when a blocked pool or the predicate with pacing off   *)
 (* refuses it, and its pools go to blk; else the pace line alone holds    *)
 (* it, at first hand or behind such an entry, and they go to pblk, which  *)
-(* an exempt entry passes (ExemptAdmitted). paceBlocksExempt lets no      *)
+(* an exempt entry passes (ExemptAdmitted) on the pools it is exempt on   *)
+(* (ExemptOn; the Set*Gate* properties). paceBlocksExempt lets no         *)
 (* exempt entry pass pblk; oneExemptPerPool lets one pass only while no   *)
 (* other exempt entry holds a slot on its pools; dropHopeless refuses a   *)
 (* hopeless entry for good instead of keeping it.                         *)
@@ -400,8 +427,9 @@ WalkStep ==
            other == \E x \in Entries \ {e} :
                         /\ Exempt(x) /\ Share(x, e)
                         /\ status[x] \in {"admitted", "reserved", "running"}
-           bar == IF Exempt(e) /\ ~(SetVariant = "oneExemptPerPool" /\ other)
-                  THEN blk ELSE blk \cup pblk
+           bar == IF SetVariant = "oneExemptPerPool" /\ other
+                  THEN blk \cup pblk
+                  ELSE blk \cup {p \in pblk : ~ExemptOn(e, p)}
            ok == PoolsOf[e] \cap bar = {} /\ AllowedIn(e, status)
            hard == \/ PoolsOf[e] \cap blk # {}
                    \/ ~AllowedAt(e, status, tick, FALSE)
@@ -742,6 +770,36 @@ PacedBlocks ==
               /\ Tail(todo) # <<>>)
              => PoolsOf[e] \subseteq blk' \cup pblk'
       ]_vars
+(* F1213: the code's gate in the walk, stated from the code, not through  *)
+(* SetPaceGate or ExemptOn: tools/agents/admission.py:claim_pace_exempt   *)
+(* on the API credit passes a deciding claim of class 1 or of no class;   *)
+(* claim_week_pace_exempt elsewhere also passes a launch of any class.    *)
+(* A deciding entry the gate fails on a pool that a paced entry before it *)
+(* holds (pblk) waits; one the gate passes on every pool it draws is      *)
+(* admitted where nothing holds it hard and the predicate with pacing off *)
+(* admits it. Checked only in the gate's cells, with the code's gate.     *)
+CodePasses(e, p) ==
+    \/ e \in GateClassOne \cup NoCoordinator
+    \/ p \notin CreditPools /\ Kind[e] # "turn"
+GateHeldOn(e, S) ==
+    WorkClaimFor(e) = "deciding"
+    /\ \E p \in PoolsOf[e] \cap pblk \cap S : ~CodePasses(e, p)
+GatePassesIn(e, S) ==
+    /\ WorkClaimFor(e) = "deciding" /\ PoolsOf[e] \subseteq S
+    /\ \A p \in PoolsOf[e] : CodePasses(e, p)
+    /\ PoolsOf[e] \cap blk = {} /\ WorkAllowedAt(e, status, tick, FALSE)
+SetWeekGateHeld ==
+    [][Walking => (GateHeldOn(Head(todo), Pools \ CreditPools)
+                   => status'[Head(todo)] = "waiting")]_vars
+SetWeekGatePasses ==
+    [][Walking => (GatePassesIn(Head(todo), Pools \ CreditPools)
+                   => status'[Head(todo)] = Admits)]_vars
+SetCreditGateHeld ==
+    [][Walking => (GateHeldOn(Head(todo), CreditPools)
+                   => status'[Head(todo)] = "waiting")]_vars
+SetCreditGatePasses ==
+    [][Walking => (GatePassesIn(Head(todo), CreditPools)
+                   => status'[Head(todo)] = Admits)]_vars
 (* Why judging Hopeless on this window's reading is sound: an entry once  *)
 (* hopeless stays hopeless until a reset, so no release before that reset *)
 (* could serve it (the reading only grows until a reset, the window's or  *)
