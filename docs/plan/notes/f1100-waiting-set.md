@@ -467,8 +467,10 @@ combined and waiting-set cell and known bug passes, in
 Executed 59 out of 59 tests: 59 tests pass.
 ```
 
-Each branch of the gate has a mutant on ef1a3cec2 that a cell catches,
-each captured in `captures/f1213_combined_mutant_NAME.log`:
+Each branch of the code's gate has a mutant on ef1a3cec2 that a combined
+cell catches, each captured in `captures/f1213_combined_mutant_NAME.log`;
+the design's arm has one too, kept at fd46006a4 (its parent ef1a3cec2, as
+every mutant's), that only the waiting-set cells catch (last row):
 
 | NAME | Kept as | The mutant | Caught by |
 |---|---|---|---|
@@ -480,6 +482,7 @@ each captured in `captures/f1213_combined_mutant_NAME.log`:
 | `week_drops_class_one` | `refs/keep/f1213-combined-mutant-72cd9facc` | the other pools' gate paces a turn of class 1 | `WeekGatePasses` |
 | `week_drops_classless` | `refs/keep/f1213-combined-mutant-98a0a5a63` | the other pools' gate paces a turn of no class | `WeekGatePasses` |
 | `gate_any_kind` | `refs/keep/f1213-combined-mutant-0d7009945` | `Paced` asks the gate of a claim that does not decide | `UndecidedHeld`, in both cells |
+| `design_gate` | `refs/keep/f1213-combined-mutant-fd46006a4` | the design's gate `"deciding"` passes only class 1, no class and launches | `ExemptAdmitted`, in six waiting-set cells |
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_combined_mutant_turns_passed_gated.log
 tlc_test: FAIL: expected TLC to report a violation (exit status 12 or 13), got 0
@@ -511,6 +514,22 @@ Error: Invariant WeekGatePasses is violated by the initial state:
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_combined_mutant_gate_any_kind.log
 Error: Invariant UndecidedHeld is violated by the initial state:
+```
+
+`design_gate` ran over all 59 targets. No combined cell catches it: no
+turn of the combined model carries a deciding claim, and the gate's
+properties, which judge one as a predicate, are checked only with the
+code's gate or a known bug's, so no combined property states the
+design's arm. The waiting-set cells check it, through `ExemptAdmitted`:
+the waiting-set model's instance sets the class sets empty, so the
+mutant paces every deciding entry there:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_combined_mutant_design_gate.log
+Error: Action property ExemptAdmitted is violated.
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_combined_mutant_design_gate.log
+Executed 59 out of 59 tests: 53 tests pass and 6 fail locally.
 ```
 
 `OrdinaryUnderTargetAndPace` asks for the pace line only where `Paced`
@@ -723,7 +742,9 @@ reasons below:
   `Owner` (the launcher's name) is read only by the free-pool work a
   coordinator queued and by the `launcherClass` control.
 
-`formal/admission_combined.tla` is unchanged, so its targets are too.
+F1100 leaves `formal/admission_combined.tla` unchanged; F1213 later gives
+it `PaceGate` and its sets, which this model's instance sets to the
+design's gate ("The combined model's arm").
 
 The walk is one ledger transaction. The model takes it one entry per
 step (`WalkStep`) and lets no other action in until it ends, which is
