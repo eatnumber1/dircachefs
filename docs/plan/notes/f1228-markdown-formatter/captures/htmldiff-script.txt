@@ -1,9 +1,9 @@
 command: bash -o pipefail -c 'cat htmldiff.py'
 cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
-code: f5e3dbbe5, clean tree
+code: 322c5b224, clean tree
 script: sha256 3c14e9d71fcdc2986144711a4dea07e334aec2db9c7b96de7308943e93dc82c7
 exit: 0
-date: 2026-11-22T21:38:38-08:00
+date: 2026-11-22T21:59:50-08:00
 ---
 """htmldiff.py ROOT PATH [N]: the first N lines of the unified diff between
 the HTML of PATH at ROOT's HEAD and in ROOT's working tree, rendered as

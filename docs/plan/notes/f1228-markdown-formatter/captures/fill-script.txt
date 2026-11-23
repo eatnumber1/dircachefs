@@ -1,9 +1,9 @@
 command: bash -o pipefail -c 'cat fill.py'
 cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
-code: f5e3dbbe5, clean tree
-script: sha256 9c2b55a994fa04f51a34c72d505b2a5e9b96d570cb02e88107c79e5ce33f3f00
+code: 322c5b224, clean tree
+script: sha256 504e1e906f868d4ed8936c804036515d4b2931d16fa0ce02f6de7424494cbf4a
 exit: 0
-date: 2026-11-22T21:38:37-08:00
+date: 2026-11-22T21:59:50-08:00
 ---
 """fill.py WIDTH FILE...: a prototype of a fill-only Markdown formatter, the
 algorithm a C++ tool of ours would run, used only to measure its first-run
@@ -13,11 +13,13 @@ thematic breaks and indented code are copied as they are. A paragraph is a
 run of prose lines under one container prefix (list item or blockquote);
 code spans, links of every form and autolinks are single tokens, and no line
 may start with a token that would open a block (a list marker, a heading, a
-quote, a table pipe). Two kinds of paragraph are copied as written, not
-filled: one with a `<` followed by a letter outside its code spans and
-autolinks (inline HTML), and the lines of one up to and including a line that ends in a hard
-break. With FILL_STATS set in the environment it prints how many paragraphs
-it filled and how many of each kind it copied."""
+quote, a table pipe). Copied as written, not filled: a paragraph with a `<`
+followed by a letter outside its code spans and autolinks (inline HTML); the
+lines of one up to and including a line that ends in a hard break; and a run
+of lines indented 4 or more (or by a tab) after a blank line, blank lines
+within it included, whether an indented code block or a list item's indented
+content. With FILL_STATS set in the environment it prints how many
+paragraphs it filled and how many of each kind it copied."""
 import os
 import re
 import sys
@@ -31,6 +33,7 @@ STRUCTURAL = re.compile(
     r"|\$\$|=+\s*$|\[!\w+\]\s*$)")
 
 
+INDENTED = ("    ", "\t")
 AUTOLINK = re.compile(r"<[A-Za-z][A-Za-z0-9.+-]{1,31}:[^\s<>]*>"
                       r"|<[^\s<>@]+@[^\s<>@]+>")
 HTML_INTERRUPTS = re.compile(
@@ -182,9 +185,19 @@ def format_text(text, width):
             out.append(line)
             i += 1
             continue
-        if not line.strip() or STRUCTURAL.match(line) or (
-                line.startswith("    ") and not LIST.match(line)
-                and not (out and out[-1].strip())):
+        # A line indented 4 or more (or by a tab) after a blank line starts
+        # what may be an indented code block (or a list item's indented
+        # content, which only the container tracking a real parser has would
+        # tell apart): it and every following line that is blank or so
+        # indented are copied as they are.
+        if line.startswith(INDENTED) and not (out and out[-1].strip()):
+            STATS["indented"] += 1
+            while i < len(lines) and (not lines[i].strip()
+                                      or lines[i].startswith(INDENTED)):
+                out.append(lines[i])
+                i += 1
+            continue
+        if not line.strip() or STRUCTURAL.match(line):
             out.append(line)
             i += 1
             continue
@@ -250,7 +263,7 @@ def format_text(text, width):
     return "\n".join(out)
 
 
-STATS = {"filled": 0, "inline HTML": 0, "hard break": 0}
+STATS = {"filled": 0, "inline HTML": 0, "hard break": 0, "indented": 0}
 
 
 def main():
@@ -264,8 +277,10 @@ def main():
                 f.write(new)
     if os.environ.get("FILL_STATS"):
         print("paragraphs filled %d; copied as written: with inline HTML %d, "
-              "up to a hard break %d" % (STATS["filled"], STATS["inline HTML"],
-                                          STATS["hard break"]))
+              "up to a hard break %d; runs of lines indented 4 or more after "
+              "a blank line, copied %d"
+              % (STATS["filled"], STATS["inline HTML"], STATS["hard break"],
+                 STATS["indented"]))
 
 
 main()

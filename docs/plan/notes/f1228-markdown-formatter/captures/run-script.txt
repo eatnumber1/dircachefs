@@ -1,9 +1,9 @@
 command: bash -o pipefail -c 'cat run.sh'
 cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
-code: f5e3dbbe5, clean tree
+code: 322c5b224, clean tree
 script: sha256 ac9ada2b673d4f54e829ed4bdca107e6069902eb2865ce1bf6d7b3d08909733b
 exit: 0
-date: 2026-11-22T21:38:37-08:00
+date: 2026-11-22T21:59:50-08:00
 ---
 # run.sh: the F1228 first-run measurement. Archives main at b41ac30b0 into a
 # scratch repository, lists its Markdown files less the generated pages (the

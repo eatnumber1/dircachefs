@@ -1,17 +1,19 @@
 command: bash -o pipefail -c 'cat render_check.py'
 cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
-code: f5e3dbbe5, clean tree
-script: sha256 e523dab33a405e79a8d713c6e499de52f3de28b38c4a1e428b4c1706afa81815
+code: 322c5b224, clean tree
+script: sha256 a65ee90f44d78bb41e4feeb0b593bd89efecdefa99735cf7a331b47079257015
 exit: 0
-date: 2026-11-22T21:38:38-08:00
+date: 2026-11-22T21:59:50-08:00
 ---
-"""render_check.py TOOLDIR...: for each changed file in files.txt, render the
-base text and the formatted text to HTML with markdown-it-py (CommonMark plus
-tables and strikethrough, front matter cut off first), collapse whitespace,
-and count the files whose HTML differs, printing the first few."""
+"""render_check.py TOOLDIR...: for each file of files.txt that differs between
+base/ and TOOLDIR, render both texts to HTML with markdown-it-py (CommonMark
+plus tables and strikethrough, front matter cut off first) and count the
+files whose HTML differs, whitespace collapsed outside <pre> and kept byte for
+byte inside it; and, apart, the files whose code blocks (indented and fenced:
+the content and info string of each code_block and fence token, in order)
+differ byte for byte. It prints the first few of each."""
 import os
 import re
-import subprocess
 import sys
 
 from markdown_it import MarkdownIt
@@ -22,6 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LIST = os.environ.get("LIST", "files.txt")
 FILES = [l.strip() for l in open(os.path.join(HERE, LIST)) if l.strip()]
 MD = MarkdownIt("commonmark").enable(["table", "strikethrough"])
+PRE = re.compile(r"(<pre>.*?</pre>)", re.DOTALL)
 
 
 def body(text):
@@ -33,27 +36,39 @@ def body(text):
 
 
 def html(text):
-    return re.sub(r"\s+", " ", MD.render(text)).replace("> <", "><").strip()
+    parts = PRE.split(MD.render(text))
+    return "".join(part if PRE.fullmatch(part)
+                   else re.sub(r"\s+", " ", part).replace("> <", "><")
+                   for part in parts).strip()
+
+
+def code(text):
+    return [(tok.type, tok.info, tok.content) for tok in MD.parse(text)
+            if tok.type in ("code_block", "fence")]
 
 
 for tool in sys.argv[1:]:
     root = os.path.join(HERE, tool)
-    names = subprocess.run(
-        ["git", "-C", root, "diff", "--name-only", "--", *FILES],
-        capture_output=True, text=True, check=True).stdout.split()
-    differ, front = [], []
-    for path in names:
-        old = subprocess.run(["git", "-C", root, "show", "HEAD:" + path],
-                             capture_output=True, text=True, check=True).stdout
+    differ, front, codes, names = [], [], [], 0
+    for path in FILES:
+        old = open(os.path.join(HERE, "base", path), encoding="utf-8").read()
         new = open(os.path.join(root, path), encoding="utf-8").read()
+        if old == new:
+            continue
+        names += 1
         old_front, old_body = body(old)
         new_front, new_body = body(new)
         if old_front != new_front:
             front.append(path)
         if html(old_body) != html(new_body):
             differ.append(path)
-    print("%s: changed %d, front matter changed %d, rendered HTML differs %d"
+        if code(old_body) != code(new_body):
+            codes.append(path)
+    print("%s: changed %d, front matter changed %d, rendered HTML differs %d, "
+          "code blocks differ %d"
           % (tool if LIST == "files.txt" else "%s, %s" % (tool, LIST),
-             len(names), len(front), len(differ)))
+             names, len(front), len(differ), len(codes)))
     for path in differ[:5]:
-        print("  " + path)
+        print("  HTML: " + path)
+    for path in codes[:5]:
+        print("  code: " + path)

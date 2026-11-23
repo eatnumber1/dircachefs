@@ -1,10 +1,11 @@
-command: bash -o pipefail -c 'cd own && for at in docs/plan/notes/coverage-fork-artifacts-2026-10-09.md:46,50 docs/plan/notes/ir-embeddings-survey-2026-11-02.md:147,153 docs/plan/phases/25-style-convergence.md:766,776; do f=${at%:*}; r=${at#*:}; echo "== $f lines $r"; sed -n "${r}p" $f; done | iconv -f utf-8 -t ascii//TRANSLIT'
+command: bash -o pipefail -c 'cd own && for at in docs/plan/notes/coverage-fork-artifacts-2026-10-09.md:46,51 docs/plan/notes/ir-embeddings-survey-2026-11-02.md:147,153 docs/plan/phases/25-style-convergence.md:766,776; do f=${at%:*}; r=${at#*:}; echo "== $f lines $r"; sed -n "${r}p" $f; done | iconv -f utf-8 -t ascii//TRANSLIT'
 cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
-code: f5e3dbbe5, clean tree
+code: 322c5b224, clean tree
 exit: 0
-date: 2026-11-22T21:38:47-08:00
+date: 2026-11-22T21:57:48-08:00
 ---
-== docs/plan/notes/coverage-fork-artifacts-2026-10-09.md lines 46,50
+== docs/plan/notes/coverage-fork-artifacts-2026-10-09.md lines 46,51
+      Block counts: [0, 22, 22, 0, 0, 0, 44, 44, 0, 0, 22, 0, 0, 16, 0, 0, 6, 6, 0, 0]
 
 entered 22 times, and the blocks after the fork 44 times: one pass per process,
 on the same counters. llvm-cov's derived counts (`false = condition

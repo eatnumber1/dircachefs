@@ -1,12 +1,12 @@
 command: bash -o pipefail -c 'bash times.sh'
 cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
-code: f5e3dbbe5, clean tree
+code: 322c5b224, clean tree
 script: sha256 8cf9822e732441405e591b802f4cc25ead5834d91f1b1f2a943495abf0335bb0
 exit: 0
-date: 2026-11-22T21:38:30-08:00
+date: 2026-11-22T21:59:46-08:00
 ---
-own prototype (writes) 5.040261873 s
-dprint check 5.107666263 s
-prettier --check 73.609136418 s
-mdformat --check 106.032984579 s
+own prototype (writes) 2.986466075 s
+dprint check 2.579456744 s
+prettier --check 39.240088007 s
+mdformat --check 71.407142831 s
 cores 8

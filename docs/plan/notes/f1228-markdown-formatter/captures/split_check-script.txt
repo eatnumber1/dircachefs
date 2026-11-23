@@ -1,9 +1,9 @@
 command: bash -o pipefail -c 'cat split_check.py'
 cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
-code: f5e3dbbe5, clean tree
+code: 322c5b224, clean tree
 script: sha256 ca5581a4911698d03bbef40c0445b8ee408bd8884cc6eeb5c56ea85dd2cb2e5b
 exit: 0
-date: 2026-11-22T21:38:38-08:00
+date: 2026-11-22T21:59:50-08:00
 ---
 """split_check.py LANE TOOLDIR...: for each clone of base/ that a formatter
 ran in, count over files.txt the links and images whose text runs over a line
