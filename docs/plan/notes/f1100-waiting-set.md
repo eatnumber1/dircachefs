@@ -3531,6 +3531,97 @@ With the cleanup (2664d0576, `refs/keep/f1226-fix-2664d0576`), in
 Executed 4 out of 4 tests: 4 tests pass.
 ```
 
+**Admission's refusal as an entry (plan item 3, slice A3).** The row
+`admission_refusal`, admission's exit 1, now ends in an entry and no
+record. A run that is not a sweep's (no `--deferred-id`) joins the set
+once for the job, `tools/agents/foreman.py:admission_join`: one
+`check --join-set` of every model of the job, asked with the flags of
+the checks (`tools/agents/foreman.py:_check_command`), and `--launch`,
+the record's fields less its id, reason, entries, pools and times
+(`tools/agents/deferred_launch.py:launch_object`). The join's exit 1 is
+`foreman: waiting as entry ID` and exit 4, with no record; its exit 0,
+the decision admitting the job at once, hands the reservation to the
+run's `Unstarted` and the run goes on. A sweep's run of a record keeps
+the record path (`refuse_capacity`) until plan item 5. A run the starter
+started carries `--reservation-id`, asks admission nothing, and holds
+the reservation in its `Unstarted`, so every row after the call releases
+it as a failed start; main's rows before `run_foreman` exit 2 and leave
+the release to the starter, which sees the exit. A record such a row
+leaves has no `--reservation-id`
+(`tools/agents/foreman.py:launch_argv`), so its re-run asks admission
+again rather than run on the released reservation (Hamming's A3 review,
+relayed in Main's message 1099). The starter itself is slice B, and A3
+lands with it (Main's ruling of 2026-11-23, row F1100, not russ's
+words): without it nothing starts an admitted entry.
+
+**A join that gives no answer.** Its transaction may have committed: the
+entry may wait, or be reserved for the joiner, and the launcher must not
+be told "refused" of a job that will run (Hamming's A3 review, Main's
+message 1099). Releasing and then cancelling lets a decision reserve the
+entry between the two; cancelling and then releasing lets a starter
+reserve it before the cancel, which misses it, and start it after the
+release, which fails a reservation the starter holds.
+`formal/admission_join_withdraw.tla` has both as known bugs and the
+design, `Withdraw`, as one transaction (Main's message 1100, row F1100,
+not russ's words): `admission.py cancel ID` removes the entry when it
+waits or is reserved with no holder or with the caller as holder
+(`tools/agents/admission_reservations.py:Ledger.withdraw`), and exits 4,
+leaving it, when another process holds its reservation and so starts it.
+Foreman then exits 2, refused, or 4, waiting as the entry, and releases
+nothing; when the cancel gives no answer it exits 3, which claims
+neither, and says that `admission.py waiting` lists the entry while it
+waits (`docs/rules/process/fail-no-answer.md`). An exception in the join
+withdraws the entry before it goes on. In
+`captures/f1100_a3_withdraw_model.log`, at 1d53d5e61, the design holds:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_withdraw_model.log
+28 states generated, 18 distinct states found, 0 states left on queue.
+```
+
+and cancelling first fails `RefusedNeverServed` by that trace:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_withdraw_model.log
+State 5: <Cancel line 98, col 11 to line 103, col 39 of module admission_join_withdraw>
+/\ jpc = "cancelled"
+/\ spc = "done"
+/\ started = TRUE
+/\ told = "none"
+/\ k = "theirs"
+```
+
+The tests fail first, at 43b776446, in `captures/f1100_a3_red.log`: the
+model's three cells, which have no spec yet, the new tests and no other,
+as here, where admission's refusal still left a record and cancel
+removed only a waiting entry:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_red.log
+    self.assertEqual(records, [])
+AssertionError: Lists differ: [{'argv': ['foreman.py', '--model', 'm'], [486 chars]18'}] != []
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_red.log
+    self.assertEqual(self.command("cancel", key), (0, "", ""), key)
+AssertionError: Tuples differ: (1, '', '') != (0, '', '')
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_red.log
+Executed 2 out of 5 tests: 3 fail to build and 2 fail locally.
+```
+
+With the model and the code (481441562), the cells, foreman's and
+admission's tests and those of the readers of records and verdicts, in
+`captures/f1100_a3_green.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_green.log
+Executed 9 out of 9 tests: 9 tests pass.
+```
+
+The captures name 43b776446, 1d53d5e61 and 481441562, kept as
+`refs/keep/f1100-a3-fix-43b776446`, `refs/keep/f1100-a3-fix-1d53d5e61`
+and `refs/keep/f1100-a3-fix-481441562`: the branch's e62c873c5,
+cc49116c7 and 91f8edef1 have their trees, with messages that quote
+these captures.
+
 **Which events run Decide:**
 
 - the refresh unit's meter reading, which releases the charges whose
