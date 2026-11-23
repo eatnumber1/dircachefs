@@ -117,7 +117,10 @@ To reach a foreman that is not interactive, run
    job ("don't start work you can't finish"), for example
    `--min-weekly-pct 15` for a large survey. An exit 2 is final: report it
    and do the work yourself or leave it; never rerun in a loop. An exit 4
-   is not a no: the pool is full and the launch waits as a deferred launch
+   is not a no: the pool is full and the launch waits, as an entry of
+   admission's waiting set when admission refused it
+   (`foreman: waiting as entry ID`; `admission.py waiting`, `cancel ID`)
+   and as a deferred launch when one of foreman's own checks did
    (`deferred_launch.py list`, `cancel ID`; `tools/agents/README.md`,
    "deferred_launch.py"); do not rerun it, the sweep starts it and your
    launcher is woken when it ends.
