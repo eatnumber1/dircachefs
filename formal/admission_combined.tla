@@ -60,7 +60,7 @@ PoolTarget ==
 (* tools/agents/admission.py:pace_line, the target by the share of the    *)
 (* window gone.                                                           *)
 PaceLine == (Target * tick) \div Ticks
-(* F1213: the deciding claims the pace line exempts. A coordinator's jobs  *)
+(* F1213: the deciding claims the pace line exempts. A coordinator's jobs *)
 (* are of class 1 (ClassOne), of no class, their checks naming no         *)
 (* coordinator (Classless), or of class 2 or worse (the rest); launches   *)
 (* (Launches) or turns. CreditPool says whether the pool is the API       *)
@@ -106,7 +106,7 @@ Holds(k) == ~(k = "deciding" /\ Variant = "deciding_unheld")
 (* tools/agents/admission.py:budget_refusal,                              *)
 (* tools/agents/admission.py:pace_refusal,                                *)
 (* tools/agents/admission.py:priority_refusal and                         *)
-(* tools/agents/admission.py:_headroom_decision. UnpacedOK(k) is every     *)
+(* tools/agents/admission.py:_headroom_decision. UnpacedOK(k) is every    *)
 (* term but the pace line's; c's class and kind only pick the gate.       *)
 UnpacedOK(k) ==
     /\ ConcOK(FALSE) /\ ScreenOK(FALSE)
