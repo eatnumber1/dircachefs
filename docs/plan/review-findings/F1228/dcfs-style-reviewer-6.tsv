@@ -1,0 +1,4 @@
+2026-11-22	F1228	6	dcfs-style-reviewer/claude-sonnet-5-5/medium	blocker	docs	none	docs/plan/notes/f1228-markdown-formatter.md:181	shapes.py found definitions by a pattern that misses ones in containers or over several lines	could	fixed 801b104bf
+2026-11-22	F1228	6	dcfs-style-reviewer/claude-sonnet-5-5/medium	blocker	docs	none	docs/plan/notes/f1228-markdown-formatter.md:174	claims said to be in cmark.txt are not there (open states, #401, gfm.14, licences, pinning)	no	fixed 801b104bf
+2026-11-22	F1228	6	dcfs-style-reviewer/claude-sonnet-5-5/medium	blocker	docs	none	docs/plan/notes/f1228-markdown-formatter.md:203	the third-party-by-bazel link points to a file that does not exist	checked	fixed 801b104bf
+2026-11-22	F1228	6	dcfs-style-reviewer/claude-sonnet-5-5/medium	blocker	correctness	none	docs/plan/notes/f1228-markdown-formatter.md:154	reparsing a break alone ignores the container prefix, so a word opening a block only in its container is not moved	no	fixed 801b104bf

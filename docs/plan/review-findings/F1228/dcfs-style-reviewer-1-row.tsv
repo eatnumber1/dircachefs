@@ -1,0 +1,1 @@
+2026-11-22	F1228	1	dcfs-style-reviewer/claude-sonnet-5-5/medium	blocker	docs	none	docs/plan/followups/F1228.tsv:1	the row cited F1223 round 3 and F1222 round 13 records as recorded false, but only F1223 round 4 was on main and the round-3 wraps were folded, not refuted	no	fixed 6a157113d

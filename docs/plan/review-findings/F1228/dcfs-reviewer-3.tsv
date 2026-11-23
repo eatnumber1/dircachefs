@@ -1,0 +1,4 @@
+2026-11-22	F1228	3	dcfs-reviewer/claude-opus-5-5/medium	blocker	correctness	none	docs/plan/notes/f1228-markdown-formatter.md:37	the prototype refills lines 2 on of indented code blocks and collapses spaces, and the render check collapses whitespace in pre, so it could not see it	could	fixed 8b88be824
+2026-11-22	F1228	3	dcfs-reviewer/claude-opus-5-5/medium	blocker	docs	none	docs/plan/notes/f1228-markdown-formatter.md:128	the list of lines that end a paragraph is neither CommonMark's nor the prototype's	no	fixed 8b88be824
+2026-11-22	F1228	3	dcfs-reviewer/claude-opus-5-5/medium	blocker	docs	none	docs/plan/notes/f1228-markdown-formatter.md:53	survey words are said to be in fetched.txt but are in google-survey.txt	no	fixed 8b88be824
+2026-11-22	F1228	3	dcfs-reviewer/claude-opus-5-5/medium	blocker	docs	none	docs/plan/notes/f1228-markdown-formatter.md:192	no script reads the branch's files is false: split_check imports repo_shape from the lane	no	fixed 8b88be824

@@ -1,0 +1,3 @@
+2026-11-22	F1228	2	dcfs-style-reviewer/claude-sonnet-5-5/medium	blocker	docs	none	docs/plan/notes/f1228-markdown-formatter.md:64	an agent_guard refusal is stated with no capture	no	fixed f5e3dbbe5
+2026-11-22	F1228	2	dcfs-style-reviewer/claude-sonnet-5-5/medium	blocker	commit-hygiene	none	docs/plan/notes/f1228-markdown-formatter.md:1	the capture headers name 85ffa9b83 while the commit body says captured at the tip	no	fixed f5e3dbbe5
+2026-11-22	F1228	2	dcfs-style-reviewer/claude-sonnet-5-5/medium	blocker	style-other	none	docs/plan/notes/f1228-markdown-formatter.md:1	rollout step 1's paragraph breaks lines early	could	false: no rule sets a fill (Main's ruling, 2026-11-22)

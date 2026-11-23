@@ -1,0 +1,1 @@
+2026-11-22	F1228	4	dcfs-style-reviewer/claude-sonnet-5-5/medium	blocker	docs	none	docs/plan/notes/f1228-markdown-formatter.md:236	the own half of red.txt is not reproducible and mangle.sh's comment is wrong	no	fixed e89a2c9dc

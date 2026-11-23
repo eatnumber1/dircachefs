@@ -1,0 +1,7 @@
+2026-11-22	F1228	4	dcfs-reviewer/claude-opus-5-5/medium	blocker	correctness	none	docs/plan/notes/f1228-markdown-formatter.md:167	the carried-down words are fewer than the line starts that end a paragraph, so a second run could fill differently	could	fixed e89a2c9dc
+2026-11-22	F1228	4	dcfs-reviewer/claude-opus-5-5/medium	blocker	correctness	none	docs/plan/notes/f1228-markdown-formatter.md:155	a setext underline of one or two dashes is not in the spec	no	fixed e89a2c9dc
+2026-11-22	F1228	4	dcfs-reviewer/claude-opus-5-5/medium	blocker	correctness	none	docs/plan/notes/f1228-markdown-formatter.md:174	an indented code block is copied only after a blank line, not after a heading or a fence	no	fixed e89a2c9dc
+2026-11-22	F1228	4	dcfs-reviewer/claude-opus-5-5/medium	blocker	docs	none	docs/plan/notes/f1228-markdown-formatter.md:172	a < followed by a letter, but the prototype tests a word character	no	fixed e89a2c9dc
+2026-11-22	F1228	4	dcfs-reviewer/claude-opus-5-5/medium	blocker	docs	none	docs/plan/notes/f1228-markdown-formatter.md:236	the own half of red.txt is not reproducible and mangle.sh's comment is wrong	no	fixed e89a2c9dc
+2026-11-22	F1228	4	dcfs-reviewer/claude-opus-5-5/medium	blocker	correctness	none	docs/plan/notes/f1228-markdown-formatter.md:349	taking the branch's side on a rebase onto a later main drops other lands' edits	no	fixed e89a2c9dc
+2026-11-22	F1228	4	dcfs-reviewer/claude-opus-5-5/medium	blocker	docs	none	docs/plan/notes/f1228-markdown-formatter.md:139	cmark and pandoc not installed has no capture	no	fixed e89a2c9dc

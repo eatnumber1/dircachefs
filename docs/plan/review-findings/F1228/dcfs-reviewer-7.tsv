@@ -1,0 +1,1 @@
+2026-11-22	F1228	7	dcfs-reviewer/claude-opus-5-5/medium	blocker	style-other	markdown-style	docs/plan/notes/f1228-markdown-formatter.md:233	an 84-column prose line, excused by the long-token rule though the code span fits	could	fixed 392328a6d

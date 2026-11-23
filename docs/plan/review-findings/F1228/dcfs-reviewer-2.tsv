@@ -1,0 +1,6 @@
+2026-11-22	F1228	2	dcfs-reviewer/claude-opus-5-5/medium	blocker	docs	none	docs/plan/notes/f1228-markdown-formatter.md:151	splits none that was whole claims more than split_check's per-file counts show	no	fixed 322c5b224
+2026-11-22	F1228	2	dcfs-reviewer/claude-opus-5-5/medium	blocker	docs	none	docs/plan/notes/f1228-markdown-formatter.md:151	the split links and spans left are said to be in copied paragraphs with no capture of where	no	fixed 322c5b224
+2026-11-22	F1228	2	dcfs-reviewer/claude-opus-5-5/medium	blocker	docs	none	docs/plan/notes/f1228-markdown-formatter.md:94	prettier-html.txt shows three files, not two, and no split of the display block	no	fixed 322c5b224
+2026-11-22	F1228	2	dcfs-reviewer/claude-opus-5-5/medium	blocker	docs	none	docs/plan/notes/f1228-markdown-formatter.md:20	Main settling the tool is cited by date only and the row still says Google first	no	fixed 322c5b224
+2026-11-22	F1228	2	dcfs-reviewer/claude-opus-5-5/medium	blocker	docs	none	docs/plan/notes/f1228-markdown-formatter.md:27	the F1223 refutation is cited by a directory, not by Main's ruling	no	fixed 322c5b224
+2026-11-22	F1228	2	dcfs-reviewer/claude-opus-5-5/medium	blocker	test-gap	none	docs/plan/notes/f1228-markdown-formatter.md:261	the render check never covered the 13 regenerated pages	no	fixed 322c5b224

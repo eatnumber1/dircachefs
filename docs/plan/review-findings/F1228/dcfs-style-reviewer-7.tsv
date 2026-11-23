@@ -1,0 +1,3 @@
+2026-11-22	F1228	7	dcfs-style-reviewer/claude-sonnet-5-5/medium	blocker	style-other	markdown-style	docs/plan/notes/f1228-markdown-formatter.md:233	an 84-column prose line, excused by the long-token rule though the code span fits	could	fixed 392328a6d
+2026-11-22	F1228	7	dcfs-style-reviewer/claude-sonnet-5-5/medium	blocker	docs	none	docs/plan/notes/f1228-markdown-formatter.md:233	licenses_allowed.txt lists header SPDX ids, not licences for a pinned archive; cite third-party-by-bazel	no	fixed 392328a6d
+2026-11-22	F1228	7	dcfs-style-reviewer/claude-sonnet-5-5/medium	blocker	docs	none	docs/plan/notes/f1228-markdown-formatter.md:201	the start_line claims rest on a literal search and say more than it shows	no	fixed 392328a6d
