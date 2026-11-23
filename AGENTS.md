@@ -56,10 +56,10 @@ and point to it.
   build the pinned kernel with Bazel`, and end with a Co-Authored-By trailer
   naming the model that wrote the commit.
   ([style 7](/docs/rules/style/commit-subject.md))
-- **Delegate menial chunks to Gemini through foreman**, by the
-  `dcfs-foreman` skill (`.claude/skills/dcfs-foreman/SKILL.md`), never a bare
-  `agy -p`; a step report has a `Delegated:` line (reviewers: only if they
-  delegated).
+- **Delegate menial chunks through foreman**, by the `dcfs-foreman` skill
+  (`.claude/skills/dcfs-foreman/SKILL.md`), on the model the role chain's
+  `pick` gives, never a bare `agy -p`; a step report has a `Delegated:` line
+  (reviewers: only if they delegated).
   ([process](/docs/rules/process/delegate-down.md))
 - **Stop and report on a permission denial**; do not work around it.
   ([process](/docs/rules/process/stop-on-denial.md))

@@ -312,9 +312,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/agy-invocation.md),
   [process](/docs/rules/process/dont-start-unfinishable.md),
   [process](/docs/rules/process/agy-write-jobs.md)
-- Delegate menial chunks to Gemini through foreman, by the `dcfs-foreman` skill,
-  not a bare `agy -p` (russ, 2026-10-19: "Make use of foreman a skill and put it
-  in AGENTS.md."; "Use the foreman script instead of calling agy directly.").
+- Delegate menial chunks through foreman, by the `dcfs-foreman` skill, on the
+  model the role chain's `pick` gives, never a bare `agy -p` (russ, 2026-10-19:
+  "Make use of foreman a skill and put it in AGENTS.md."; "Use the foreman
+  script instead of calling agy directly.").
   [process](/docs/rules/process/delegate-down.md)
 - Quota: read the pools live, hold the Claude plan only for russ's reserve,
   dependencies and queued preferred work, move read-only jobs off it (russ,
