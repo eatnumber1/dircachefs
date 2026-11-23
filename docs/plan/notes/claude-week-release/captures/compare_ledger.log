@@ -1,0 +1,11 @@
+command: python3 -I /tmp/erlang_release2/compare.py /home/russ/.cache/dcfs/claude-week-release-2026-11-23/ledger_before.log /home/russ/.cache/dcfs/claude-week-release-2026-11-23/ledger_after.log ab89dec97b1a01d4822639223df6fd44 6e27716ff729e3257cc37d03e7c5f9c5
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: 31564cc2f, tree dd04c6d52d1b
+exit: 0
+date: 2026-11-23T08:00:54Z
+---
+breaches: 15254779a403bfc9 15254779a403bfc9 equal
+meters: aef0e863353c2718 aef0e863353c2718 equal
+reservations: 2d0b4a4522c0ba1a 2d0b4a4522c0ba1a equal
+version: 6b86b273ff34fce1 6b86b273ff34fce1 equal
+differences beyond the removed keys: 0

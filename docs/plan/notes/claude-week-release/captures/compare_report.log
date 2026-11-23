@@ -1,0 +1,18 @@
+command: python3 -I /tmp/erlang_release2/compare.py /home/russ/.cache/dcfs/claude-week-release-2026-11-23/report_before.log /home/russ/.cache/dcfs/claude-week-release-2026-11-23/report_after.log ab89dec97b1a01d4822639223df6fd44 6e27716ff729e3257cc37d03e7c5f9c5
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: 31564cc2f, tree dd04c6d52d1b
+exit: 0
+date: 2026-11-23T08:00:55Z
+---
+accounted_points: dfcd260c66df046a ee6f08980d337326 differs
+  before: {"Anthropic API credit": 71.8, "ChatGPT Plus five-hour": 0.0, "ChatGPT Plus week": 100.20401061129019, "Claude week": 94.4124661678887, "Cloudflare Workers AI daily": 0.0, "Gemini five-hour": 0.0, "Gemini week": 94.0, "MiniMax five-hour": 12.0, "MiniMax week": 62.0, "agy Claude/GPT five-hour": 0.0, "agy Claude/GPT week": 78.0}
+  after:  {"Anthropic API credit": 71.8, "ChatGPT Plus five-hour": 0.0, "ChatGPT Plus week": 100.20401061129019, "Claude week": 86.36379308068032, "Cloudflare Workers AI daily": 0.0, "Gemini five-hour": 0.0, "Gemini week": 94.0, "MiniMax five-hour": 12.0, "MiniMax week": 62.0, "agy Claude/GPT five-hour": 0.0, "agy Claude/GPT week": 78.0}
+breaches: 6f89d6ed7b95a931 f5854220aec8c84d differs
+  current_age_seconds differs on 8212 of 8212 breaches
+  seen differs on 5 of 8212 breaches
+  without them: equal
+meters: aef0e863353c2718 aef0e863353c2718 equal
+provider_coverage: 06f0ce347185bdee 06f0ce347185bdee equal
+reservations: 2d0b4a4522c0ba1a 2d0b4a4522c0ba1a equal
+version: 6b86b273ff34fce1 6b86b273ff34fce1 equal
+differences beyond the removed keys: 0

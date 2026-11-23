@@ -1,0 +1,20 @@
+command: python3 -I /tmp/erlang_release2/summary.py /home/russ/.cache/dcfs/claude-week-release-2026-11-23/ledger_before.log
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: 31564cc2f, tree dd04c6d52d1b
+exit: 0
+date: 2026-11-23T08:00:20Z
+---
+capture command: cat /home/russ/.cache/dcfs/admission_reservations.json
+capture cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+capture code: c818dea7d, tree c86e5ac9bd15
+capture exit: 0
+capture date: 2026-11-23T07:54:09Z
+body sha256: 7f3e54f44bda44222ec640b408e5556cd4d97c5829b88f2b494b13d99040f5d5
+breaches: 3778006 bytes of JSON
+meters: 1172 bytes of JSON
+reservations: 3042 bytes of JSON
+version: 1 bytes of JSON
+reservation 184fd87a922f22ca0a172fef1c01a4f7: {"charges": {"ChatGPT Plus week": {"points": 3.2040106112901845, "window_end": "2026-11-25T18:55:02Z"}}, "completed_at": "2026-11-18T18:58:15.562759+00:00", "cost_sources": {"ChatGPT Plus five-hour": {"job_kind": "turn/cold", "kind": "measured maximum", "observed_at": "2026-11-13T21:04:27.995000+00:00", "points": 20.507589984350545, "pool": "ChatGPT Plus five-hour", "read_at": "2026-11-18T18:55:38+00:00", "service_seconds": 990.4539999961853, "source": "foreman-23 turn at 2026-11-13T20:47:57.541000+00:00; 4.27915e-06 points a read over 4 intervals"}, "ChatGPT Plus week": {"job_kind": "turn/cold", "kind": "measured maximum", "observed_at": "2026-11-13T21:04:27.995000+00:00", "points": 3.2040106112901845, "pool": "ChatGPT Plus week", "read_at": "2026-11-18T18:55:38+00:00", "service_seconds": 990.4539999961853, "source": "foreman-23 turn at 2026-11-13T20:47:57.541000+00:00; 6.68554e-07 points a read over 8 intervals"}}, "created_at": "2026-11-18T18:55:47.757992+00:00", "owner": "kleinrock", "provider": "openai"}
+reservation 6e27716ff729e3257cc37d03e7c5f9c5: {"charges": {"Claude week": {"points": 4.024336543604188, "window_end": "2027-11-20T08:00:00Z"}}, "completed_at": "2026-11-20T08:15:04.279558+00:00", "cost_sources": {"Claude week": {"job_kind": "turn/cold", "kind": "measured maximum", "observed_at": "2026-11-15T07:01:40.656000+00:00", "points": 4.024336543604188, "pool": "Claude week", "read_at": "2026-11-20T08:14:14+00:00", "service_seconds": 34651.080000162125, "source": "foreman-20 turn at 2026-11-15T05:02:22.181000+00:00; 5.06456e-08 points a read over 952 intervals"}}, "created_at": "2026-11-20T08:14:40.061697+00:00", "owner": "hamming", "provider": "claude"}
+reservation ab89dec97b1a01d4822639223df6fd44: {"charges": {"Claude week": {"points": 4.024336543604188, "window_end": "2027-11-20T08:00:00Z"}}, "completed_at": "2026-11-20T08:31:20.582667+00:00", "cost_sources": {"Claude week": {"job_kind": "turn/cold", "kind": "measured maximum", "observed_at": "2026-11-15T07:01:40.656000+00:00", "points": 4.024336543604188, "pool": "Claude week", "read_at": "2026-11-20T08:07:36+00:00", "service_seconds": 34651.080000162125, "source": "foreman-20 turn at 2026-11-15T05:02:22.181000+00:00; 5.06456e-08 points a read over 952 intervals"}}, "created_at": "2026-11-20T08:07:56.843371+00:00", "owner": "hopper", "provider": "claude"}
+reservation f2dc5157b4d452c52548690b6a0f2b43: {"charges": {"Claude week": {"points": 4.363793080680318, "window_end": "2026-11-27T08:00:00Z"}}, "completed_at": "2026-11-23T07:40:58.645141+00:00", "cost_sources": {"Claude week": {"job_kind": "turn/cold", "kind": "measured maximum", "observed_at": "2026-11-16T14:06:40.563000+00:00", "points": 4.363793080680318, "pool": "Claude week", "read_at": "2026-11-23T07:39:14+00:00", "service_seconds": 34651.080000162125, "source": "foreman-14 turn at 2026-11-16T08:48:21.077000+00:00; 6.07069e-08 points a read over 1410 intervals"}}, "created_at": "2026-11-23T07:40:34.131124+00:00", "owner": "hamming", "provider": "claude"}

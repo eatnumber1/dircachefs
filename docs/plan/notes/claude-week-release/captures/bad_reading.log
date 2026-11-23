@@ -1,0 +1,10 @@
+command: python3 -I -c import json,os; rows=json.load(open(os.path.expanduser("~/.cache/dcfs-dashboard/pools_history.json"))); [print(json.dumps(r, sort_keys=True)) for r in rows if r.get("pool")=="Claude week" and "2026-11-20T07:56" <= r["when"] <= "2026-11-20T11:19"]
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: c818dea7d, tree c86e5ac9bd15
+exit: 0
+date: 2026-11-23T07:54:54Z
+---
+{"pool": "Claude week", "resets": "2026-11-20T08:00:00Z", "used_pct": 90, "when": "2026-11-20T07:56:21Z"}
+{"pool": "Claude week", "resets": "2026-11-20T08:00:00Z", "used_pct": 90, "when": "2026-11-20T07:56:58Z"}
+{"pool": "Claude week", "resets": "2027-11-20T08:00:00Z", "used_pct": 91, "when": "2026-11-20T08:01:01Z"}
+{"pool": "Claude week", "resets": "2026-11-27T08:00:00Z", "used_pct": 2, "when": "2026-11-20T11:18:41Z"}

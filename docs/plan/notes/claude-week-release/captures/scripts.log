@@ -1,0 +1,10 @@
+command: bash -c sha256sum /tmp/erlang_release/release.py /tmp/erlang_release2/summary.py /tmp/erlang_release2/compare.py && TZ=UTC stat -c "%y %n" /tmp/erlang_release/release.py
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: 31564cc2f, tree dd04c6d52d1b
+exit: 0
+date: 2026-11-23T08:00:54Z
+---
+d24aac33bf2a6fd95a3d8a9c2fc7934a53b73c20d04a30e47403148729e13208  /tmp/erlang_release/release.py
+b804081d397b2e38ecfc6b1e60d233718a3f70a978a78e13b78363f6f287a255  /tmp/erlang_release2/summary.py
+87293946f55d527b8bf82763ebedfd9bdf3b5e2ed0dfd9bd8afcb385cd1287d3  /tmp/erlang_release2/compare.py
+2026-11-23 07:54:02.078323285 +0000 /tmp/erlang_release/release.py

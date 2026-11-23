@@ -1,0 +1,9 @@
+command: python3 -I /tmp/erlang_release/release.py /home/russ/Sources/dircachefs/lanes/lane-180 /home/russ/.cache/dcfs/admission_reservations.json ab89dec97b1a01d4822639223df6fd44 6e27716ff729e3257cc37d03e7c5f9c5
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: c818dea7d, tree c86e5ac9bd15
+exit: 0
+date: 2026-11-23T07:54:11Z
+---
+removed ab89dec97b1a01d4822639223df6fd44 (Claude week, 4.024336543604188 points)
+removed 6e27716ff729e3257cc37d03e7c5f9c5 (Claude week, 4.024336543604188 points)
+left: ['184fd87a922f22ca0a172fef1c01a4f7', 'f2dc5157b4d452c52548690b6a0f2b43']
