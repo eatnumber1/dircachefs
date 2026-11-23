@@ -1630,6 +1630,213 @@ class TwoModelJobTest(unittest.TestCase):
         self.assertEqual(sorted(waiting["job"]["pools"]), ["pa", "pb"])
 
 
+LAUNCH = {"argv": ["python3", "-I", "tools/agents/foreman.py", "F1", "29",
+                   "branch", "prompt.md"],
+          "cwd": "/lanes/lane-29", "notify": ["tell", "Main"],
+          "env": {"DCFS_COORDINATOR": "Erlang",
+                  "DCFS_DISPATCHER": "0f8c2d4e-session",
+                  "DCFS_DISPATCHER_STATE": "/state/dispatcher.json",
+                  "DCFS_WORK_CLAIMS": '[{"owner": "F1", "priority": 1}]'},
+          "step": "F1", "parent": None, "sources": {"pa/worker": "chain"}}
+
+
+class LaunchTest(unittest.TestCase):
+    """A waiting launch carries what its starter needs to start it
+    (docs/plan/notes/f1100-waiting-set.md, "What deferred_launch.py
+    becomes"): the launch object, on its entry and on its reservation."""
+
+    setUp = TwoModelJobTest.setUp
+    write_pools = TwoModelJobTest.write_pools
+    meter = TwoModelJobTest.meter
+    check = TwoModelJobTest.check
+
+    @staticmethod
+    def empty():
+        return admission_reservations.Ledger({
+            "version": 1, "reservations": {}, "breaches": {}})
+
+    @staticmethod
+    def join(ledger, kind="launch", launch=None):
+        ledger.join("a", "owner", kind, ["one"],
+                    ["check", "--reservation-id", "a"], NOW, launch=launch)
+
+    @staticmethod
+    def reserve(ledger):
+        ledger.reserve("a", "owner", "test", {}, NOW,
+                       holder={"pid": 123, "start_time": "100"})
+
+    def test_a_joined_launch_is_kept_on_its_entry_and_its_reservation(self):
+        for launch in (LAUNCH, dict(LAUNCH, sources=None)):
+            with self.subTest(sources=launch["sources"]):
+                ledger = self.empty()
+                self.join(ledger, launch=launch)
+                self.assertEqual(ledger.waiting()["a"]["launch"], launch)
+                admission_reservations.write(self.ledger, ledger.body)
+                ledger = admission_reservations.read(self.ledger)
+                self.assertEqual(ledger.waiting()["a"]["launch"], launch)
+                self.reserve(ledger)
+                admission_reservations.write(self.ledger, ledger.body)
+                body = admission_reservations.read(self.ledger).body
+                self.assertEqual(body["reservations"]["a"]["launch"], launch)
+
+    def test_an_invalid_launch_is_refused(self):
+        env = LAUNCH["env"]
+        bad = {
+            "not an object": [],
+            "a field missing": {k: v for k, v in LAUNCH.items()
+                                if k != "cwd"},
+            "an unknown field": dict(LAUNCH, extra=1),
+            "an empty argv": dict(LAUNCH, argv=[]),
+            "an argv of a number": dict(LAUNCH, argv=["python3", 1]),
+            "a cwd of a number": dict(LAUNCH, cwd=1),
+            "a relative cwd": dict(LAUNCH, cwd="lanes/lane-29"),
+            "a notify of a string": dict(LAUNCH, notify="tell Main"),
+            "an env of a list": dict(LAUNCH, env=["DCFS_COORDINATOR"]),
+            "an env name outside the five": dict(
+                LAUNCH, env={"ANTHROPIC_API_KEY": "secret"}),
+            "an env value of a number": dict(
+                LAUNCH, env={"DCFS_COORDINATOR": 1}),
+            "a relative dispatcher state": dict(LAUNCH, env=dict(
+                env, DCFS_DISPATCHER_STATE="state/dispatcher.json")),
+            "an empty dispatcher state": dict(LAUNCH, env=dict(
+                env, DCFS_DISPATCHER_STATE="")),
+            "work claims that are not JSON": dict(LAUNCH, env=dict(
+                env, DCFS_WORK_CLAIMS="[{owner: F1}")),
+            "a step of a number": dict(LAUNCH, step=1),
+            "a parent of a list": dict(LAUNCH, parent=["F1"]),
+            "sources of a string": dict(LAUNCH, sources="chain"),
+            "an unknown source": dict(LAUNCH, sources={"pa/worker": "x"}),
+        }
+        for case, launch in bad.items():
+            with self.subTest(case=case):
+                with self.assertRaisesRegex(ValueError, "invalid launch"):
+                    self.join(self.empty(), launch=launch)
+                ledger = self.empty()
+                self.join(ledger)
+                ledger.body["waiting"]["a"]["launch"] = launch
+                with self.assertRaisesRegex(ValueError, "invalid launch"):
+                    admission_reservations.Ledger(ledger.body)
+        with self.assertRaisesRegex(ValueError, "invalid launch"):
+            self.join(self.empty(), kind="turn", launch=LAUNCH)
+        ledger = self.empty()
+        self.join(ledger, kind="turn")
+        ledger.body["waiting"]["a"]["launch"] = LAUNCH
+        with self.assertRaisesRegex(ValueError, "invalid launch"):
+            admission_reservations.Ledger(ledger.body)
+
+    def test_a_reservation_with_an_invalid_launch_is_refused(self):
+        def bad_env(entry):
+            entry["launch"] = dict(LAUNCH, env={"HOME": "/root"})
+
+        def turn(entry):
+            entry["kind"] = "turn"
+
+        def no_kind(entry):
+            for field in ("kind", "slot_pools", "holder"):
+                del entry[field]
+
+        for spoil in (bad_env, turn, no_kind):
+            with self.subTest(spoil=spoil.__name__):
+                ledger = self.empty()
+                self.join(ledger, launch=LAUNCH)
+                self.reserve(ledger)
+                spoil(ledger.body["reservations"]["a"])
+                with self.assertRaisesRegex(ValueError, "invalid launch"):
+                    admission_reservations.Ledger(ledger.body)
+
+    def test_a_rejoin_never_drops_a_launch(self):
+        # formal/admission_waiting_set.tla:Request joins only an absent
+        # entry, so the model has no rejoin of a launch; the code refuses
+        # one that would lose the launch object.
+        for kind in ("launch", "turn"):
+            with self.subTest(kind=kind):
+                ledger = self.empty()
+                self.join(ledger, launch=LAUNCH)
+                with self.assertRaisesRegex(ValueError, "drop the launch"):
+                    self.join(ledger, kind=kind)
+                self.assertEqual(ledger.waiting()["a"]["launch"], LAUNCH)
+        ledger = self.empty()
+        self.join(ledger, launch=LAUNCH)
+        later = dict(LAUNCH, notify=["tell", "Hamming"])
+        self.join(ledger, launch=later)
+        self.assertEqual(ledger.waiting()["a"]["launch"], later)
+
+    def test_the_launch_env_is_the_launchers_five_names_and_no_secret(self):
+        # A launch's env is kept in a plain file, so it holds only the
+        # five names a re-run needs to wake its launcher, and none of them
+        # may name a credential.
+        names = admission_reservations.LAUNCH_ENV
+        self.assertEqual(names, deferred_launch.LAUNCHER_ENV)
+        self.assertEqual(len(names), 5)
+        for name in names:
+            with self.subTest(name=name):
+                lower = name.lower()
+                self.assertFalse(
+                    lower.endswith(("_key", "_token")) or "cookie" in lower
+                    or "auth" in lower, name)
+
+    def test_a_check_joins_its_launch_and_does_not_store_it_in_argv(self):
+        for flags in (("--launch", json.dumps(LAUNCH)),
+                      ("--launch=" + json.dumps(LAUNCH),)):
+            with self.subTest(flags=flags[0][:9]):
+                if os.path.exists(self.ledger):
+                    os.remove(self.ledger)
+                self.meter(93)
+                status, _, err = self.check(
+                    "pa/worker", extra=("--join-set", *flags))
+                self.assertEqual(status, 1, err)
+                entry = admission_reservations.read(
+                    self.ledger).waiting()["job"]
+                self.assertEqual(entry["launch"], LAUNCH)
+                self.assertFalse(
+                    [arg for arg in entry["argv"]
+                     if arg.startswith("--launch")], entry["argv"])
+                # The decision that admits it hands the launch to its
+                # reservation.
+                self.meter(50)
+                status = admission.main(
+                    ["decide", "--reservations", self.ledger, "--now",
+                     NOW.isoformat()], io.StringIO(), io.StringIO())
+                self.assertEqual(status, 0)
+                body = admission_reservations.read(self.ledger).body
+                self.assertEqual(body["reservations"]["job"]["launch"],
+                                 LAUNCH)
+
+    def test_a_check_that_rejoins_without_its_launch_is_no_answer(self):
+        self.meter(93)
+        status, _, err = self.check(
+            "pa/worker", extra=("--join-set", "--launch", json.dumps(LAUNCH)))
+        self.assertEqual(status, 1, err)
+        status, out, err = self.check("pa/worker", extra=("--join-set",))
+        self.assertEqual((status, out), (admission.NOT_CAPACITY, ""))
+        self.assertIn("job", err)
+        self.assertIn("drop the launch", err)
+        entry = admission_reservations.read(self.ledger).waiting()["job"]
+        self.assertEqual(entry["launch"], LAUNCH)
+
+    def test_a_launch_that_is_not_a_launch_object_is_no_answer(self):
+        launches = {"not JSON": "{not json", "null": "null",
+                    "an invalid object": json.dumps(dict(LAUNCH, cwd="x"))}
+        for join in ((), ("--join-set",)):
+            for case, launch in launches.items():
+                with self.subTest(join=join, case=case):
+                    if os.path.exists(self.ledger):
+                        os.remove(self.ledger)
+                    status, out, err = self.check(
+                        "pa/worker", extra=(*join, "--launch", launch))
+                    self.assertEqual((status, out),
+                                     (admission.NOT_CAPACITY, ""))
+                    self.assertIn("--launch", err)
+                    self.assertFalse(os.path.exists(self.ledger))
+
+    def test_a_launch_needs_a_join(self):
+        status, out, err = self.check(
+            "pa/worker", extra=("--launch", json.dumps(LAUNCH)))
+        self.assertEqual((status, out), (admission.NOT_CAPACITY, ""))
+        self.assertIn("--launch needs --join-set", err)
+        self.assertFalse(os.path.exists(self.ledger))
+
+
 class LedgerRetentionTest(unittest.TestCase):
     """Hamming 402: the ledger is rewritten under its lock at every check,
     so its events cannot accumulate without bound."""
