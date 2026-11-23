@@ -147,14 +147,23 @@ render check stays the proof.
 - **What is not.** Everything else, byte for byte: front matter, headings,
   fenced and indented code, HTML blocks, tables, link reference definitions,
   thematic breaks, blank lines, and the container markers before a
-  paragraph's first word. Three kinds of paragraph are copied as written too:
-  one holding inline HTML (an `html_inline` node), one holding a hard break (a
-  `linebreak` node: a trailing backslash or two trailing spaces), and one the
-  next two points name.
-- **Where a line may break.** Only before a word where the paragraph, refilled
-  with that break, reparses alone as one paragraph with the same inline
-  content. A word that would open a block at a line's start (`12.`, `-`, `#`,
-  `>`, a run of `=`, a fence, `<div>`) therefore never starts one. Each line
+  paragraph's first word. A GitHub alert marker, `[!WORD]` alone on the
+  first line of a block quote's paragraph (`> [!NOTE]`), is copied as
+  written and never joined to the next line; the lines after it are refilled
+  as a paragraph of their own. Three kinds of paragraph are copied as written
+  too: one holding inline HTML (an `html_inline` node), one holding a hard
+  break (a `linebreak` node: a trailing backslash or two trailing spaces),
+  and one the next two points name.
+- **Where a line may break.** Only before a word where the paragraph,
+  refilled with that break and written as the file would then hold it (each
+  line with its container prefix, the first after the container markers it
+  has), reparses with the file's link reference definitions appended as one
+  paragraph in the same containers, with the same inline content as before.
+  The definitions are there so that a reference, collapsed or shortcut link
+  reads as the link it is; the prefixes, so that a word that opens a block
+  only inside its container (a `-` at a list item's content indent) is seen
+  to. A word that would open a block at a line's start (`12.`, `-`, `#`, `>`,
+  a run of `=`, a fence, `<div>`) therefore never starts one. Each line
   takes the most words that fit in 80 columns and end at an allowed break, so
   a word that cannot start a line moves down with the words before it, as
   many as it takes: a run of such words (`1. 2.`, `> >`, `- -`) moves
@@ -166,59 +175,89 @@ render check stays the proof.
   `long_lines` refuses.
 - **What guards the ranges.** Before using a range the tool checks it: start
   at or before end, line numbers inside the file, ranges in order and not
-  overlapping. After filling a file it reparses it, and the document must be
-  the same, node for node, each paragraph's text the same but for where its
-  lines break. A paragraph whose range fails its check, or whose refill alone
-  changes the reparsed document, is copied as written and named.
+  overlapping; and the range's lines, less their container prefixes, read
+  after a first line of the tool's own as that paragraph's continuation (with
+  the file's definitions appended), must give that paragraph's inline content
+  after the tool's line. A link reference definition cannot interrupt a
+  paragraph, so a range that starts on one reads it as text and fails, even
+  when nothing uses the definition and the document would reparse the same
+  without it. After filling a file the tool reparses it, and the document
+  must be the same, node for node, each paragraph's text the same but for
+  where its lines break. A paragraph whose range fails its checks, or whose
+  refill alone changes the reparsed document, is copied as written and named.
+- **What it refuses.** A generated page (one with rules_gen's marker) and a
+  file under a `captures/` directory, which are byte-exact by rule: `md_fill`
+  names it and exits non-zero without writing.
 
 The guards are there because cmark-gfm's positions are wrong in two shapes,
-both open issues (`captures/cmark.txt`, the pages as the survey fetched them):
-"a paragraph that directly follows a link reference definition (no blank line
-between them) gets a start position on the definition's line"
-(commonmark/cmark#660, which finds in cmark-gfm 0.29.0.gfm.13 "the same
-bug"), and "A header row that interrupts a paragraph", a table header directly
-under a paragraph line, leaves the paragraph above it without a position
-(github/cmark-gfm#400, its fix in pull request #401, in no release yet).
+each reported in an issue (`captures/cmark.txt`, the pages as the survey
+fetched them). In commonmark/cmark#660, "a paragraph that directly follows a
+link reference definition (no blank line between them) gets a start position
+on the definition's line"; it finds in cmark-gfm 0.29.0.gfm.13 "the same bug"
+and names its cause, `resolve_reference_link_definitions` in `src/blocks.c`,
+which drops the definitions from the paragraph's content and leaves its start
+as it was. At the pinned tag 0.29.0.gfm.14 that is still so
+(`captures/cmark-src.txt`, from `occurs.py`, `captures/occurs-script.txt`):
+the function ends in `cmark_strbuf_drop(node_content, ...)` and sets no
+position, `make_block` is the one place in `blocks.c` that sets a block's
+`start_line`, and `cmark_parse_inlines` numbers the inline lines from
+`parent->start_line`. In github/cmark-gfm#400, with "A header row that
+interrupts a paragraph", a table header directly under a paragraph line, the
+paragraph left above it "has no position".
 Neither shape occurs in the tree's Markdown (`captures/shapes.txt`, from
-`shapes.py`, `captures/shapes-script.txt`):
+`shapes.py`, `captures/shapes-script.txt`, which finds them by a parse:
+markdown-it-py puts each definition in its token stream with its lines, and
+the script first finds each shape in planted texts, a definition in a quote
+or list item and one over three lines among them):
 
 ```capture=docs/plan/notes/f1228-markdown-formatter/captures/shapes.txt
+link reference definitions parsed: 238, in 235 files
 paragraph directly after a link definition: 0
 table header directly after a paragraph: 0
 ```
 
-**The dependency.** `captures/cmark.txt` holds what the note says of
-cmark-gfm, each from the fetched page: the four position functions in
-`src/cmark-gfm.h`; `cmark_parser_attach_syntax_extension` and
-`cmark_gfm_core_extensions_ensure_registered`, which attach the table
-extension; the tag "Release cmark-gfm version 0.29.0.gfm.14", dated Nov 18,
-2026; its licence, "BSD2-licensed" in the README, with BSD-3-Clause parts
-(`houdini`, `buffer`, code "derived from utf8proc") in `COPYING`, all
-licences that `tools/licenses_allowed.txt` lists; its `scanners.c`,
-"pre-generated" and checked in; and the files its CMake build generates
-(`config.h` by `CONFIGURE_FILE`, the export header by
-`generate_export_header`). The Bazel Central Registry has no `cmark`,
-`cmark-gfm` or `commonmark` module (each lookup 404 in the capture). So it is
-pinned like `sqlite_src` and `tcl`, unmodified, by
-[third-party by Bazel](/docs/rules/licenses/third-party-by-bazel.md): an
-`http_archive` of the release tag's tarball with its sha256, a BUILD overlay,
-and a `third_party/cmark_gfm/README.md` with its pin; `docs/licenses.md` gets
-its row. Hopper does that part: the overlay, and the three headers CMake
-would generate (`config.h`, `cmark-gfm_export.h`, `cmark-gfm_version.h`),
-written as our own files beside it, before the tool's change. When a release
-carries #401, the pin moves to it, and the table test below then expects the
-paragraph filled.
+**The dependency.** From the fetched pages (`captures/cmark.txt`): the four
+position functions are declared in `src/cmark-gfm.h`;
+`cmark_parser_attach_syntax_extension` and
+`cmark_gfm_core_extensions_ensure_registered` attach the table extension; the
+tag reads "Release cmark-gfm version 0.29.0.gfm.14", dated Nov 18, 2026;
+`scanners.c` is "pre-generated" and checked in; and its CMake build generates
+`config.h` (by `CONFIGURE_FILE`) and an export header (by
+`generate_export_header`). The Bazel Central Registry lookups for `cmark`,
+`cmark-gfm` and `commonmark` each give 404. Its licence, from `COPYING` at the
+tag (`captures/cmark-src.txt`): the library and its tests under "Copyright
+(c) 2014, John MacFarlane", "Redistribution and use in source and binary
+forms" (BSD-2-Clause); four parts under "Permission is hereby granted" (MIT:
+houdini, buffer, utf8, and code of Karl Dubost's); and the spec text,
+`test/spec.txt`, under CC-BY-SA 4.0, which is not built.
+`tools/licenses_allowed.txt` lists BSD-2-Clause and MIT. It is pinned unmodified, by
+[third-party by Bazel](/docs/rules/style/third-party-by-bazel.md), as
+`MODULE.bazel` pins `sqlite_src` and `tcl`: an `http_archive` of the release
+tag's tarball with its sha256 and a BUILD overlay, with a
+`third_party/cmark_gfm/README.md` holding the pin; `docs/licenses.md` gets its
+row. Hopper does that part before the tool's change: the pin, the overlay,
+and the headers CMake would generate (`config.h`, the export header, and any
+other the tag's CMake files name), written as our own files beside the
+overlay. When a release fixes #400 (pull request #401 proposes a fix; the
+note captures neither its page nor its state), the pin moves to it, and the
+table test below then expects the paragraph filled.
 
 Its tests start from these cases, one test each before the code, and every
 test ends with a second run over its text that changes nothing:
 
 - each link form above kept whole, and a code span kept whole;
+- a paragraph holding a reference, a collapsed and a shortcut link, whose
+  definitions are elsewhere in the file, filled;
 - a word that would open a block at a line's start (`12.`, `-`, `+`, `*`,
   `#`, `>`, a run of `=` or of `-`, a fence, `<div>`), with the refilled text
   reparsing as the same paragraph; and the same where the word to move is the
   line's only word, where it is itself preceded by one (`see 1. 2.`, a long
   first word then `12.`), where two adjacent words both open a block (`1. 2.`,
   `> >`, `- -`), and where it is the paragraph's first word;
+- a word that opens a block only inside its container, moved down: a `-` that
+  would start a continuation line at a list item's content indent, and a `-`
+  that would start a line of a quote's paragraph (`> text` then `> - x`);
+- a `> [!NOTE]` marker, kept alone on its line, its text refilled under it;
 - a word longer than 80 columns, on a line of its own;
 - copied byte for byte: a fence and an indented block inside `>`, each with
   runs of spaces inside its lines; a `<pre>` block with spaced content; a
@@ -229,8 +268,10 @@ test ends with a second run over its text that changes nothing:
   and one by two trailing spaces; a paragraph with inline HTML;
 - cmark-gfm's two shapes, each paragraph named and copied as written and the
   rest of the file filled: a paragraph directly after a link reference
-  definition, and the paragraph above a table header that interrupts it;
-- a range that fails its check, named and copied.
+  definition that nothing uses, and the paragraph above a table header that
+  interrupts it;
+- a range that fails its check, named and copied;
+- a generated page and a file under `captures/`, each refused and unchanged.
 
 The figures in this note are the prototype's (`captures/fill-script.txt`),
 which finds paragraphs by line rules of its own rather than by a parser. On
@@ -283,8 +324,9 @@ files, runs each candidate in its own clone, and counts with `measure.py`,
 `render_check.py`, `split_check.py` and `indented.py` (each quoted beside it;
 every script-run capture's header names its script's sha256). Every capture
 was made with the lane at 322c5b224, but `red.txt`, `mangle-script.txt` and
-`tools.txt` at 8b88be824, and `cmark.txt`, `shapes.txt` and
-`shapes-script.txt` at e89a2c9dc; each header names its commit. The texts
+`tools.txt` at 8b88be824, `cmark.txt` at e89a2c9dc, and `cmark-src.txt`,
+`occurs-script.txt`, `shapes.txt` and `shapes-script.txt` at 89ef9b963; each
+header names its commit. The texts
 measured are not the branch's (`run.sh` reads main at b41ac30b0, `gate.sh` the
 two land ranges below); `split_check.py` imports `tools/repo_shape.py` from the
 lane, which this branch does not change. "Lines" is lines added plus lines
@@ -387,15 +429,19 @@ cores 8
    off, and the rule text in
    [Markdown style](/docs/rules/style/markdown-style.md): the formatter's
    output is the fill, never judged by eye; it refills only paragraphs, as
-   cmark-gfm finds them, and leaves as written a paragraph with inline HTML
-   or a hard break, and one it names because no line break fits.
+   cmark-gfm finds them, keeps an alert marker alone on its line, and leaves
+   as written a paragraph with inline HTML or a hard break, and one it names
+   because no line break fits.
 2. **The first run lands at a quiet moment**: Main picks a time with few open
    branches, and the run is one commit of its own, with the `style:` prefix
    ([reformat commits](/docs/rules/style/reformat-commit.md)), the 729 files
    filled and the 13 generated pages regenerated, reviewed by a render check
    that rendered HTML is unchanged in every file, sources and generated pages,
    and by a code check that every indented and fenced code block is unchanged
-   byte for byte, as `render_check.py` checked here. The next land, before
+   byte for byte, as `render_check.py` checked here, and by an alert check
+   that every block quote whose first line is an alert marker alone
+   (`> [!NOTE]`) still has it alone, which the render check, knowing no
+   alerts, cannot see. The next land, before
    any other, names that commit in `.git-blame-ignore-revs` (read by
    `git blame --ignore-revs-file`) and switches the gate on.
 3. **Every open branch reruns the tool on its side.** Main tells every
@@ -405,7 +451,8 @@ cores 8
    2. onto the style commit, taking the side of the commit being replayed
       (`--theirs` during a rebase) for each conflicting Markdown file, then
       running `bazel run //tools:md_fill` over the Markdown files the branch
-      changes, never over a generated page, then regenerating the generated
+      changes, never over a generated page or a file under `captures/`
+      (`md_fill` refuses both), then regenerating the generated
       pages with `bazel run //tools:rules_gen -- --write`, committed;
    3. onto current main, as any rebase.
 

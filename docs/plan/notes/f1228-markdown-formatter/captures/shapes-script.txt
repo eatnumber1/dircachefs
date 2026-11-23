@@ -1,37 +1,64 @@
 command: bash -o pipefail -c 'cat shapes.py'
 cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
-code: e89a2c9dc, clean tree
-script: sha256 d1b666c65d18c45a80d48c24917ef6ce80161d95dc856a935970f8d1165cb499
+code: 89ef9b963, clean tree
+script: sha256 81a1fa3949e1c5741acb4ce752f77f171f616b9653701c7bcad501298fa6ced0
 exit: 0
-date: 2026-11-22T22:23:27-08:00
+date: 2026-11-22T22:36:50-08:00
 ---
 """shapes.py: counts, in the files of files.txt under base/, the two shapes
-cmark-gfm 0.29.0.gfm.14 gives wrong paragraph positions for: a paragraph
-directly after a link reference definition (no blank line), and a table
-whose header row directly follows a paragraph line."""
+cmark-gfm gives a paragraph wrong positions for, found by a parse
+(markdown-it-py, CommonMark plus tables, with its inline_definitions option,
+which puts each link reference definition in the token stream with its line
+range) and not by a pattern: a paragraph that starts on the line after a
+definition ends, the two adjacent in the token stream (so in one container,
+no blank line between); and a table whose header row starts on the line
+after a paragraph ends. It first runs the same search on planted texts, each
+holding one shape (a definition at top level, in a quote with its
+destination and title on lines of their own, in a list item; a table under
+a paragraph) or none (a blank line between), and prints what it finds in
+each; then the tree's counts, with the number of definitions parsed."""
 import os
-import re
 from markdown_it import MarkdownIt
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MD = MarkdownIt("commonmark").enable(["table"])
-DEF = re.compile(r"^\s{0,3}\[[^\]]+\]:\s*\S")
-after_def, table_after = [], []
+MD = MarkdownIt("commonmark", {"inline_definitions": True}).enable(["table"])
+PLANTED = ["[a]: /u\nFoo\n", '> [a]:\n> /u\n> "t"\n> Foo\n',
+           "- [a]: /u\n  Foo\n", "Foo\n| a |\n|---|\n| b |\n",
+           "[a]: /u\n\nFoo\n", "Foo\n\n| a |\n|---|\n"]
+
+
+def shapes(text):
+    """(definitions, [paragraph lines after a definition],
+    [table lines after a paragraph]), lines counted from 1."""
+    toks = MD.parse(text, {})
+    after_def, table_after = [], []
+    for k in range(1, len(toks)):
+        t, prev = toks[k], toks[k - 1]
+        if (t.type == "paragraph_open" and prev.type == "definition"
+                and t.map[0] == prev.map[1]):
+            after_def.append(t.map[0] + 1)
+        if (t.type == "table_open" and prev.type == "paragraph_close"
+                and toks[k - 3].map[1] == t.map[0]):
+            table_after.append(t.map[0] + 1)
+    return (sum(1 for t in toks if t.type == "definition"), after_def,
+            table_after)
+
+
+for text in PLANTED:
+    _, after_def, table_after = shapes(text)
+    print("planted %r: after a definition %s, table after a paragraph %s"
+          % (text, after_def, table_after))
+after_def, table_after, defs, def_files = [], [], 0, 0
 for path in (l.strip() for l in open(os.path.join(HERE, "files.txt"))):
     if not path:
         continue
-    text = open(os.path.join(HERE, "base", path), encoding="utf-8").read()
-    lines = text.split("\n")
-    toks = MD.parse(text)
-    for k, t in enumerate(toks):
-        if t.type == "paragraph_open" and t.map:
-            s = t.map[0]
-            if s > 0 and DEF.match(lines[s - 1]):
-                after_def.append("%s:%d" % (path, s + 1))
-        if t.type == "table_open" and t.map and k and \
-                toks[k - 1].type == "paragraph_close" and \
-                toks[k - 1].map and toks[k - 1].map[1] == t.map[0]:
-            table_after.append("%s:%d" % (path, t.map[0] + 1))
+    with open(os.path.join(HERE, "base", path), encoding="utf-8") as f:
+        here, a, t = shapes(f.read())
+    defs += here
+    def_files += 1 if here else 0
+    after_def += ["%s:%d" % (path, n) for n in a]
+    table_after += ["%s:%d" % (path, n) for n in t]
+print("link reference definitions parsed: %d, in %d files" % (defs, def_files))
 print("paragraph directly after a link definition: %d" % len(after_def))
 for x in after_def[:10]:
     print("  " + x)

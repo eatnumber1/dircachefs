@@ -1,0 +1,39 @@
+command: bash -o pipefail -c 'cat occurs.py'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
+code: 89ef9b963, clean tree
+script: sha256 ed53b84f6d48e8824c3466d0fec2bc436377a78b671f224b8cb36c653ebc6d02
+exit: 0
+date: 2026-11-22T22:36:44-08:00
+---
+"""occurs.py JSONL QUOTE...: from a foreman OpenCode run's worker.jsonl,
+print each web tool call (tool, input, status) and, under it, how many
+times each QUOTE occurs in that call's output and every occurrence with up
+to 100 characters each side, newlines shown as a space. Like fetched.py,
+but every occurrence, so that a count ("set only there") is shown."""
+import json
+import sys
+
+quotes = sys.argv[2:]
+for line in open(sys.argv[1], encoding="utf-8"):
+    try:
+        event = json.loads(line)
+    except ValueError:
+        continue
+    part = event.get("part") or {}
+    if part.get("type") != "tool":
+        continue
+    state = part.get("state", {})
+    arg = state.get("input", {})
+    print("%s %s: %s" % (part.get("tool"), arg.get("url") or arg.get("query"),
+                         state.get("status")))
+    out = str(state.get("output", "")).replace("\n", " ")
+    for quote in quotes:
+        found = []
+        at = out.find(quote)
+        while at != -1:
+            found.append(out[max(0, at - 100):at + len(quote) + 100])
+            at = out.find(quote, at + 1)
+        if found:
+            print("  %r: %d" % (quote, len(found)))
+            for text in found:
+                print("    [%s]" % text)

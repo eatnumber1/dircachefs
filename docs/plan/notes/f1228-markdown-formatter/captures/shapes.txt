@@ -1,9 +1,16 @@
 command: bash -o pipefail -c 'py/venv/bin/python -I shapes.py'
 cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
-code: e89a2c9dc, clean tree
-script: sha256 d1b666c65d18c45a80d48c24917ef6ce80161d95dc856a935970f8d1165cb499
+code: 89ef9b963, clean tree
+script: sha256 81a1fa3949e1c5741acb4ce752f77f171f616b9653701c7bcad501298fa6ced0
 exit: 0
-date: 2026-11-22T22:23:27-08:00
+date: 2026-11-22T22:36:50-08:00
 ---
+planted '[a]: /u\nFoo\n': after a definition [2], table after a paragraph []
+planted '> [a]:\n> /u\n> "t"\n> Foo\n': after a definition [4], table after a paragraph []
+planted '- [a]: /u\n  Foo\n': after a definition [2], table after a paragraph []
+planted 'Foo\n| a |\n|---|\n| b |\n': after a definition [], table after a paragraph [2]
+planted '[a]: /u\n\nFoo\n': after a definition [], table after a paragraph []
+planted 'Foo\n\n| a |\n|---|\n': after a definition [], table after a paragraph []
+link reference definitions parsed: 238, in 235 files
 paragraph directly after a link definition: 0
 table header directly after a paragraph: 0

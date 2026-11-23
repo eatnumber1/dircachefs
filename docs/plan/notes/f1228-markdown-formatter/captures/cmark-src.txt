@@ -1,0 +1,45 @@
+command: bash -o pipefail -c 'python3 -I occurs.py foreman-cmark2/worker.jsonl "start_line =" "start_column =" "cmark_strbuf_drop(node_content" "subject_from_buf(parser->mem, parent->start_line" "Copyright (c) 2014, John MacFarlane" "Redistribution and use in source and binary forms" "Permission is hereby granted" "CC-BY-SA" "Neither the name" | iconv -f utf-8 -t ascii//TRANSLIT'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
+code: 89ef9b963, clean tree
+script: sha256 ed53b84f6d48e8824c3466d0fec2bc436377a78b671f224b8cb36c653ebc6d02
+exit: 0
+date: 2026-11-22T22:36:44-08:00
+---
+webfetch https://raw.githubusercontent.com/github/cmark-gfm/0.29.0.gfm.14/COPYING: completed
+  'Copyright (c) 2014, John MacFarlane': 2
+    [Copyright (c) 2014, John MacFarlane  All rights reserved.  Redistribution and use in source and binary forms, with or without modificat]
+    [0 license: <http://creativecommons.org/licenses/by-sa/4.0/>.  -----  The test software in test/ is  Copyright (c) 2014, John MacFarlane  All rights reserved.  Redistribution and use in source and binary forms, with or without modificat]
+  'Redistribution and use in source and binary forms': 2
+    [Copyright (c) 2014, John MacFarlane  All rights reserved.  Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:      *]
+    [.  -----  The test software in test/ is  Copyright (c) 2014, John MacFarlane  All rights reserved.  Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:      *]
+  'Permission is hereby granted': 4
+    [ive from https://github.com/vmg/houdini (with some modifications)  Copyright (C) 2012 Vicent Marti  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files]
+    [ IN THE SOFTWARE.  -----  buffer.h, buffer.c, chunk.h  are derived from code (C) 2012 Github, Inc.  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files]
+    [//www.public-software-group.org/utf8proc>), (C) 2009 Public Software Group e. V., Berlin, Germany.  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files]
+    [wntest project, Copyright 2013 Karl Dubost:  The MIT License (MIT)  Copyright (c) 2013 Karl Dubost  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files]
+  'CC-BY-SA': 1
+    [spec (test/spec.txt) is  Copyright (C) 2014-15 John MacFarlane  Released under the Creative Commons CC-BY-SA 4.0 license: <http://creativecommons.org/licenses/by-sa/4.0/>.  -----  The test software in test/ i]
+webfetch https://raw.githubusercontent.com/github/cmark-gfm/0.29.0.gfm.14/src/inlines.c: completed
+  'start_line =': 5
+    [   cmark_strbuf_init(subj->mem, &e->content, 0);   e->type = (uint16_t)t;   e->as.literal = s;   e->start_line = e->end_line = subj->line;   // columns are 1 based.   e->start_column = start_column + 1 + subj->co]
+    [clean_autolink(subj->mem, &url, is_email);   link->as.link.title = cmark_chunk_literal("");   link->start_line = link->end_line = subj->line;   link->start_column = start_column + 1;   link->end_column = end_colu]
+    [pend_child(emph, tmp);     tmp = tmpnext;   }   cmark_node_insert_after(opener_inl, emph);    emph->start_line = opener_inl->start_line;   emph->end_line = closer_inl->end_line;   emph->start_column = opener_inl-]
+    [ = CMARK_BUF_INIT(subj->mem);       cmark_node *current_node = opener->inl_text->next;       fnref->start_line = current_node->start_line;       fnref->start_column = current_node->start_column;       // Don't co]
+    [CMARK_NODE_IMAGE : CMARK_NODE_LINK);   inl->as.link.url = url;   inl->as.link.title = title;   inl->start_line = inl->end_line = subj->line;   inl->start_column = opener->inl_text->start_column;   inl->end_column]
+  'start_column =': 5
+    [)t;   e->as.literal = s;   e->start_line = e->end_line = subj->line;   // columns are 1 based.   e->start_column = start_column + 1 + subj->column_offset + subj->block_offset;   e->end_column = end_column + 1 + sub]
+    [>as.link.title = cmark_chunk_literal("");   link->start_line = link->end_line = subj->line;   link->start_column = start_column + 1;   link->end_column = end_column + 1;   append_child(link, make_str_with_entities(]
+    [ph);    emph->start_line = opener_inl->start_line;   emph->end_line = closer_inl->end_line;   emph->start_column = opener_inl->start_column;   emph->end_column = closer_inl->end_column;    // if opener has 0 charac]
+    [ent_node = opener->inl_text->next;       fnref->start_line = current_node->start_line;       fnref->start_column = current_node->start_column;       // Don't copy the first character, which is '^'.       cmark_strb]
+    [ink.url = url;   inl->as.link.title = title;   inl->start_line = inl->end_line = subj->line;   inl->start_column = opener->inl_text->start_column;   inl->end_column = subj->pos + subj->column_offset + subj->block_o]
+  'subject_from_buf(parser->mem, parent->start_line': 1
+    [ptions) {   subject subj;   cmark_chunk content = {parent->content.ptr, parent->content.size, 0};   subject_from_buf(parser->mem, parent->start_line, parent->start_column - 1 + parent->internal_offset, &subj, &content, refmap);   cmark_chunk_rtrim(]
+webfetch https://raw.githubusercontent.com/github/cmark-gfm/0.29.0.gfm.14/src/blocks.c: completed
+  'start_line =': 2
+    [k_strbuf_init(mem, &e->content, 32);   e->type = (uint16_t)tag;   e->flags = CMARK_NODE__OPEN;   e->start_line = start_line;   e->start_column = start_column;   e->end_line = start_line;    return e; }  // Create]
+    [nced) &&        !(ctype == CMARK_NODE_ITEM && container->first_child == NULL &&          container->start_line == parser->line_number));    S_set_last_line_blank(container, last_line_blank);    tmp = container;  ]
+  'start_column =': 1
+    [, 32);   e->type = (uint16_t)tag;   e->flags = CMARK_NODE__OPEN;   e->start_line = start_line;   e->start_column = start_column;   e->end_line = start_line;    return e; }  // Create a root document node. static cm]
+  'cmark_strbuf_drop(node_content': 2
+    [ser->mem, &chunk, 					     parser->refmap))) {      chunk.data += pos;     chunk.len -= pos;   }   cmark_strbuf_drop(node_content, (node_content->size - chunk.len));   return !is_blank(&b->content, 0); }  static cmark_node *final]
+    [r[pos] == '\r')         pos += 1;       if (node_content->ptr[pos] == '\n')         pos += 1;       cmark_strbuf_drop(node_content, pos);     }     b->as.code.literal = cmark_chunk_buf_detach(node_content);     break;    case CMAR]
