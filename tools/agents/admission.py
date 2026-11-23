@@ -18,6 +18,8 @@
     admission.py reservation-report [--reservations FILE] [--now WHEN]
     admission.py reservation-complete --reservation-id ID
         [--reservations FILE] [--now WHEN]
+    admission.py reservation-failed --reservation-id ID
+        [--reservation-id ID ...] [--reservations FILE] [--now WHEN]
     admission.py decide [--event reading|run-end|cancel|start-failed|
         reset-token|request] [--reservations FILE] [--now WHEN]
         [--reservation-id ID] [--running-from-proc ROOT]
@@ -2233,6 +2235,8 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
         return _join_check(args, argv, stdout, stderr, replay)
     if args.command == "reservation-complete":
         return _complete(args, stderr, replay)
+    if args.command == "reservation-failed":
+        return _fail(args, stderr)
     if args.command == "reservation-report":
         return reservation_report(
             expand(args.reservations), _now(replay), stdout, stderr)
@@ -2279,7 +2283,13 @@ def _parser():
     complete = sub.add_parser("reservation-complete")
     complete.add_argument("--reservation-id", required=True)
     complete.add_argument("--now", default=None)
-    for command in (check, sub.add_parser("reservation-report"), complete):
+    failed = sub.add_parser(
+        "reservation-failed", help="release the reservations of a job that "
+        "will not start")
+    failed.add_argument("--reservation-id", action="append", required=True)
+    failed.add_argument("--now", default=None)
+    for command in (check, sub.add_parser("reservation-report"), complete,
+                    failed):
         command.add_argument("--reservations", default=DEFAULT_RESERVATIONS,
                              help="one shared window reservation ledger")
     report = sub.choices["reservation-report"]
@@ -2394,6 +2404,30 @@ def _complete(args, stderr, replay):
     except (OSError, ValueError, KeyError, TypeError) as error:
         print("admission: completion not recorded (%s)" %
               type(error).__name__, file=stderr)
+        return NOT_CAPACITY
+    return 0
+
+
+def _fail(args, stderr):
+    """formal/admission_waiting_set.tla:Fail as an event (F1226): release
+    the reservations of a job that will not start, in one transaction. It
+    claims and walks nothing, so no process that is about to exit becomes
+    a holder. The freed room is claimed by the next Decide, on any of its
+    events (a reading, a run's end, a cancel, a request); the starter of
+    docs/plan/notes/f1100-waiting-set.md will send one on the release
+    itself. Its time is not read: --now is taken, as by the other
+    subcommands, and changes nothing.
+    """
+    try:
+        path = expand(args.reservations)
+        if path is None:
+            raise ValueError("no reservation ledger path")
+        with admission_reservations.transaction(path) as ledger:
+            for key in args.reservation_id:
+                ledger.fail(key)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print("admission: release not recorded (%s: %s)" % (
+            type(error).__name__, error), file=stderr)
         return NOT_CAPACITY
     return 0
 

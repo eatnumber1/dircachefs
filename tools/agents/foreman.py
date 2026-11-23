@@ -1855,7 +1855,7 @@ class CapacityRefusal(str):
 
 
 def admission_refusal(admission_cmd, entries, priority, proc_root, environ,
-                      deciding=False, step=None, parent=None):
+                      *, held, deciding=False, step=None, parent=None):
     """Why admission.py refuses the job, or None: `check --model` for each
     of the job's model_chain `entries` (route_entry; the worker's and the
     review's when it differs): the F430 ceilings and marks, the F494
@@ -1865,10 +1865,29 @@ def admission_refusal(admission_cmd, entries, priority, proc_root, environ,
     refuses. Under a coordinator's session (DCFS_DISPATCHER_STATE) the check
     is made as that coordinator: `--coordinator NAME`, `unknown` where the
     roster does not name it. The turn's work claims it carries are the
-    run's own (run_work_claims of `step` and `parent`)."""
+    run's own (run_work_claims of `step` and `parent`). Each check is given
+    its reservation's key, so the key is known whatever the answer. The
+    keys are held in an Unstarted until every check admits, when they pass
+    to `held`, the caller's Unstarted: a refusal, a check that gives no
+    answer or an exception releases them, so a later model's refusal frees
+    an earlier one's charge (F1226)."""
+    with Unstarted(admission_cmd, environ) as taken:
+        why = _admission_checks(admission_cmd, entries, priority, proc_root,
+                                environ, deciding, step, parent, taken)
+        if why is None:
+            taken.pass_to(held)
+    return why
+
+
+def _admission_checks(admission_cmd, entries, priority, proc_root, environ,
+                      deciding, step, parent, taken):
+    """admission_refusal's checks, the keys of their reservations in
+    `taken`."""
     claims = admission_policy.run_work_claims(
         step, parent, environ.get("DCFS_WORK_CLAIMS"))
-    for name in dict.fromkeys(e for e in entries if e):
+    job = "foreman-" + secrets.token_hex(8)
+    for index, name in enumerate(dict.fromkeys(e for e in entries if e)):
+        key = f"{job}-{index}"
         cmd = list(admission_cmd) + [
             "check", "--model", name, "--priority", str(priority),
             "--running-from-proc", proc_root,
@@ -1891,18 +1910,81 @@ def admission_refusal(admission_cmd, entries, priority, proc_root, environ,
             # seats the launcher's neighbouring session files hold now.
             cmd += ["--chain-from", os.path.dirname(state),
                     "--cost-measurements", COST_MEASUREMENTS]
+        cmd += ["--reservation-id", key]
+        # Taken before the check runs: one that reserves and then fails or
+        # does not answer in time is released as well.
+        taken.take([key])
         res, why = run_external(cmd, environ, "admission")
+        if not why and res.returncode == 1:
+            # admission's refusal, made before it reserves anything.
+            taken.forget(key)
+            why = CapacityRefusal(
+                res.stderr.strip() or "admission exited 1 without a reason")
+        elif not why and res.returncode != 0:
+            why = (res.stderr.strip() or
+                   f"admission exited {res.returncode} without a reason")
+        elif not why and f"admitted: {name}" not in res.stdout.splitlines():
+            why = (f"admission exited 0 without saying "
+                   f"'admitted: {name}', which is no answer")
         if why:
             return why
-        if res.returncode != 0:
-            reason = (res.stderr.strip() or
-                      f"admission exited {res.returncode} without a reason")
-            return (CapacityRefusal(reason) if res.returncode == 1
-                    else reason)
-        if f"admitted: {name}" not in res.stdout.splitlines():
-            return (f"admission exited 0 without saying 'admitted: {name}', "
-                    "which is no answer")
     return None
+
+
+class Unstarted:
+    """The keys of the reservations admission's checks took, or may have
+    taken, for a job that has not started (F1226). As a context manager it
+    is the cleanup of that state: every way out before `start` or
+    `pass_to`, a refusal, an exception or any return, fails them with
+    `admission.py reservation-failed`, under `admission_cmd` and
+    `environ`. That is formal/admission_waiting_set.tla:Fail as an event,
+    on any end of an admitted entry that did not start; it claims nothing,
+    and a key that holds no reservation is no error. A release that fails,
+    by its exit or by an exception, is said on stderr and not retried: the
+    charge is then held to its window's end, and an exception being
+    unwound goes on."""
+
+    def __init__(self, admission_cmd, environ):
+        self.admission_cmd = admission_cmd
+        self.environ = environ
+        self.keys = []
+
+    def take(self, keys):
+        self.keys += keys
+
+    def forget(self, key):
+        """A key whose check reserved nothing."""
+        self.keys.remove(key)
+
+    def pass_to(self, other):
+        """Hand the keys to `other`'s cleanup."""
+        other.take(self.keys)
+        self.keys = []
+
+    def start(self):
+        """The job starts: its reservations are its own from here."""
+        self.keys = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        keys, self.keys = self.keys, []
+        if not keys:
+            return
+        cmd = list(self.admission_cmd) + ["reservation-failed"]
+        for key in keys:
+            cmd += ["--reservation-id", key]
+        try:
+            res, why = run_external(cmd, self.environ, "admission's release")
+        except Exception as error:
+            # Raised here, it would replace the exception being unwound.
+            res, why = None, f"{type(error).__name__}: {error}"
+        if not why and res.returncode != 0:
+            why = res.stderr.strip() or f"exit {res.returncode}"
+        if why:
+            print(f"foreman: the job's reservations were not released: "
+                  f"{why}", file=sys.stderr)
 
 
 CLOUDFLARE_PROVIDER = "cloudflare-workers-ai"
@@ -4894,663 +4976,679 @@ def run_foreman(
     # model's pools, their concurrency and reservations, judged there so that
     # the C++ foreman asks the same thing. A deciding review has the first
     # priority, a job the third (new authoring).
-    if admission_cmd:
-        entries = [route_entry(route_name, model)]
-        if mode == "orchestrator":
-            entries.append(route_entry(review_backend, review_model))
-        why = admission_refusal(admission_cmd, entries,
-                                1 if deciding_review else 3, proc_root,
-                                environ, deciding=deciding_review,
-                                step=step, parent=parent)
-        if why:
-            print(f"foreman: {why}; not starting.", file=sys.stderr)
-            return refuse_capacity(why, entries,
-                                   isinstance(why, CapacityRefusal))
+    # The reservations of admission's checks are failed on every way out
+    # of this block before the job starts (held.start(); F1226).
+    with Unstarted(admission_cmd, environ) as held:
+        if admission_cmd:
+            entries = [route_entry(route_name, model)]
+            if mode == "orchestrator":
+                entries.append(route_entry(review_backend, review_model))
+            why = admission_refusal(admission_cmd, entries,
+                                    1 if deciding_review else 3, proc_root,
+                                    environ, deciding=deciding_review,
+                                    step=step, parent=parent, held=held)
+            if why:
+                print(f"foreman: {why}; not starting.", file=sys.stderr)
+                return refuse_capacity(why, entries,
+                                       isinstance(why, CapacityRefusal))
 
-    # Workers AI's daily neurons (F414), read from cloudflare_meter.py.
-    if cloudflare_cmd:
-        why = cloudflare_refusal(
-            cloudflare_cmd,
-            (model, review_model if mode == "orchestrator" else None),
-            environ)
-        if why:
+        # Workers AI's daily neurons (F414), read from cloudflare_meter.py.
+        if cloudflare_cmd:
+            why = cloudflare_refusal(
+                cloudflare_cmd,
+                (model, review_model if mode == "orchestrator" else None),
+                environ)
+            if why:
+                print(f"foreman: {why}; not starting.", file=sys.stderr)
+                return refuse_capacity(why, [route_entry(route_name, model)])
+
+        # The cap needs no meter, so it comes first.
+        running = running_go_jobs(proc_root, os.getpid()) if go_models else 0
+        if running >= GO_MAX_JOBS:
+            why = (f"{running} opencode-go foreman jobs are already "
+                   f"running; at most {GO_MAX_JOBS} may run at once")
             print(f"foreman: {why}; not starting.", file=sys.stderr)
+            for name in dict.fromkeys(m.strip() for m in go_models):
+                mark_unavailable(chain_cmd, name, GO_CAP_MARK_UNTIL, why,
+                                 environ=environ)
             return refuse_capacity(why, [route_entry(route_name, model)])
 
-    # The cap needs no meter, so it comes first.
-    running = running_go_jobs(proc_root, os.getpid()) if go_models else 0
-    if running >= GO_MAX_JOBS:
-        why = (f"{running} opencode-go foreman jobs are already running; at "
-               f"most {GO_MAX_JOBS} may run at once")
-        print(f"foreman: {why}; not starting.", file=sys.stderr)
-        for name in dict.fromkeys(m.strip() for m in go_models):
-            mark_unavailable(chain_cmd, name, GO_CAP_MARK_UNTIL, why,
-                             environ=environ)
-        return refuse_capacity(why, [route_entry(route_name, model)])
+        def read_go_meter():
+            """Returns (text, why not to start) for the Go plan's windows."""
+            if min_weekly_pct <= 0 or not go_models:
+                return "", None
+            read = go_meter or (lambda: opencode_go.read_status(
+                opencode_go.db_path(environ.get("HOME", "/"))))
+            try:
+                status = read()
+            except opencode_go.GoMeterError as e:
+                why = str(e)
+            except Exception as e:
+                # Only the type: the text of a standard-library error may quote
+                # the credential (model_chain.GoGate does the same).
+                why = type(e).__name__
+            else:
+                return (go_text(status),
+                        go_quota_refusal(status, min_weekly_pct))
+            return f"usage meter failed: {why}\n", (
+                f"cannot read the OpenCode Go meter ({why}); the plan is taken "
+                "to be too low for this job; not starting.")
 
-    def read_go_meter():
-        """Returns (text, why not to start) for the Go plan's windows."""
-        if min_weekly_pct <= 0 or not go_models:
-            return "", None
-        read = go_meter or (lambda: opencode_go.read_status(
-            opencode_go.db_path(environ.get("HOME", "/"))))
-        try:
-            status = read()
-        except opencode_go.GoMeterError as e:
-            why = str(e)
-        except Exception as e:
-            # Only the type: the text of a standard-library error may quote
-            # the credential (model_chain.GoGate does the same).
-            why = type(e).__name__
-        else:
-            return (go_text(status),
-                    go_quota_refusal(status, min_weekly_pct))
-        return f"usage meter failed: {why}\n", (
-            f"cannot read the OpenCode Go meter ({why}); the plan is taken "
-            "to be too low for this job; not starting.")
+        def read_plus_meter():
+            """Returns (text, why not to start, reason and reset to mark) for
+            the Plus plan's windows."""
+            if min_weekly_pct <= 0 or not plus_models:
+                return "", None, None
+            read = codex_meter or default_plus_reader(environ)
+            try:
+                status = read()
+            except plus_meter.CodexMeterError as e:
+                why = str(e)
+            except Exception as e:
+                # Only the type: the text of a standard-library error may quote
+                # the credential (model_chain.MeterGate does the same).
+                why = type(e).__name__
+            else:
+                reason, reset = plus_quota_refusal(status, min_weekly_pct)
+                if reason is None:
+                    return plus_text(status), None, None
+                return (plus_text(status), f"{reason}; not starting.",
+                        (reason, reset))
+            # No reset is known, so there is nothing to mark.
+            return f"usage meter failed: {why}\n", (
+                f"cannot read the ChatGPT Plus meter ({why}); the plan is "
+                "taken to be too low for this job; not starting."), None
 
-    def read_plus_meter():
-        """Returns (text, why not to start, reason and reset to mark) for
-        the Plus plan's windows."""
-        if min_weekly_pct <= 0 or not plus_models:
-            return "", None, None
-        read = codex_meter or default_plus_reader(environ)
-        try:
-            status = read()
-        except plus_meter.CodexMeterError as e:
-            why = str(e)
-        except Exception as e:
-            # Only the type: the text of a standard-library error may quote
-            # the credential (model_chain.MeterGate does the same).
-            why = type(e).__name__
-        else:
-            reason, reset = plus_quota_refusal(status, min_weekly_pct)
-            if reason is None:
-                return plus_text(status), None, None
-            return (plus_text(status), f"{reason}; not starting.",
-                    (reason, reset))
-        # No reset is known, so there is nothing to mark.
-        return f"usage meter failed: {why}\n", (
-            f"cannot read the ChatGPT Plus meter ({why}); the plan is taken "
-            "to be too low for this job; not starting."), None
-
-    def read_claude_meter():
-        if min_weekly_pct <= 0:
-            return ""
-        return read_claude_usage(
-            claude_usage_cmd or default_claude_usage_cmd(agents_dir),
-            default_main_repo(environ),
-            environ=environ,
-        )
-
-    def read_meters():
-        # Claude's panel first, then Gemini's, then the Go windows; each only
-        # if a session of that backend will run.
-        claude_text = read_claude_meter() if uses_claude else ""
-        agy_text = (
-            read_usage(agy_bin, lane, environ=environ) if uses_agy else "")
-        go_text_, go_refusal = read_go_meter()
-        plus_text_, plus_refusal, plus_mark = read_plus_meter()
-        return (claude_text, agy_text, go_text_, go_refusal, plus_text_,
-                plus_refusal, plus_mark)
-
-    (claude_text, agy_text, go_meter_text, go_refusal, plus_meter_text,
-     plus_refusal, plus_mark) = read_meters()
-    ub = claude_text + agy_text + go_meter_text + plus_meter_text
-    if router_before is not None:
-        ub += router.format_status(router_before)
-    refusals = []
-    if uses_claude:
-        refusals.append(claude_quota_refusal(claude_text, min_weekly_pct))
-    if uses_agy:
-        agy_models = ([model] if backend == "agy" else []) + (
-            [review_model] if agy_reviews else [])
-        for group in dict.fromkeys(
-                agy_pool_group(m) for m in agy_models):
-            refusals.append(quota_refusal(agy_text, min_weekly_pct, group))
-    refusals.append(go_refusal)
-    refusals.append(plus_refusal)
-    refusal = next((r for r in refusals if r), None)
-    if plus_mark is not None:
-        mark_unavailable(
-            chain_cmd, model_chain.CODEX_PROVIDER,
-            model_chain.format_time(plus_mark[1]), plus_mark[0],
-            environ=environ)
-    if refusal:
-        print(f"foreman: {refusal}", file=sys.stderr)
-        return refuse_capacity(refusal, [route_entry(route_name, model)])
-    if go_models and min_weekly_pct > 0:
-        reserve_cmd = reserve_cmd or [
-            sys.executable, "-I", os.path.join(agents_dir, "cost_model.py")]
-        reserve = go_reserve_refused(reserve_cmd, chain_cmd, deciding_review,
-                                     default_main_repo(environ), environ)
-        if reserve:
-            return refuse_capacity(
-                reserve if isinstance(reserve, str) else "the Go reserve",
-                [route_entry(route_name, model)])
-    if deferred_id and deferred_dir is not None:
-        # Every capacity check has passed: the launch is no longer deferred.
-        # A record already gone was cancelled while the checks ran.
-        if not deferred_launch.remove(deferred_dir, deferred_id):
-            why = f"the deferred launch {deferred_id} was cancelled"
-            print(f"foreman: {why}; not starting.", file=sys.stderr)
-            return end(2, f"refused: {why}")
-
-    base = None
-    if not read_only:
-        try:
-            base = setup_git_branch(
-                lane=lane,
-                branch=branch,
-                git_bin=git_bin,
+        def read_claude_meter():
+            if min_weekly_pct <= 0:
+                return ""
+            return read_claude_usage(
+                claude_usage_cmd or default_claude_usage_cmd(agents_dir),
+                default_main_repo(environ),
                 environ=environ,
-                continue_branch=continue_branch,
             )
-        except BranchHasCommitsError as e:
-            print(f"foreman: {e}", file=sys.stderr)
-            return end(2, f"refused: {e}")
 
-    os.makedirs(out_dir, exist_ok=True)
+        def read_meters():
+            # Claude's panel first, then Gemini's, then the Go windows; each
+            # only if a session of that backend will run.
+            claude_text = read_claude_meter() if uses_claude else ""
+            agy_text = (
+                read_usage(agy_bin, lane, environ=environ) if uses_agy else "")
+            go_text_, go_refusal = read_go_meter()
+            plus_text_, plus_refusal, plus_mark = read_plus_meter()
+            return (claude_text, agy_text, go_text_, go_refusal, plus_text_,
+                    plus_refusal, plus_mark)
 
-    with open(os.path.join(out_dir, "usage.before"), "w",
-              encoding="utf-8") as f:
-        f.write(ub)
-
-    sessions = []
-    context = []
-    # The history checks' verdicts, one line each, for summary.md; None when
-    # the run is not an orchestrated one.
-    history = None
-    if mode == "orchestrator":
-        history = [] if history_check else ["off (--no-history-check)"]
-    rounds = 0
-    # The claude worker session's running total_cost_usd so far: each
-    # turn's own cost is the difference.
-    cost_so_far = 0.0
-    claude_session = None
-    # The environment of the worker's CLI: the caller's, and for an API run
-    # (api_route.py) the forwarder's base URL on top and the host's Anthropic
-    # credentials out, set once it is listening. The token is handed over by
-    # the apiKeyHelper of claude_settings, in neither environment nor argv.
-    claude_environ = environ
-    claude_settings = None
-    # The opencode worker's session, and its totals after the last turn.
-    opencode_session = None
-    opencode_so_far = None
-
-    def finish(error=None):
-        if api:
-            # The forwarder first: it charges each request still in flight.
-            api.stop()
-            try:
-                api_cost = api.cost()
-            except api_credit.CreditError as e:
-                print(f"foreman: cannot read the API run's cost: {e}",
-                      file=sys.stderr)
-                api_cost = None
-            audit_code, audit_text = api.audit()
-            if audit_code == 3:
-                # Poisoned: the route is closed; the failed run is how
-                # Main hears of it.
-                error = f"{error}; {audit_text}" if error else audit_text
-            elif audit_code:
-                print(f"foreman: {audit_text}", file=sys.stderr)
-            api_sessions = [s for s in sessions if s["role"] != "review"]
-            for i, session in enumerate(api_sessions):
-                session["cost_usd"] = api_cost if i == 0 else 0.0
-                session["cost_source"] = api_route.SOURCE
-        meters = read_meters()
-        ua = "".join(meters[:3]) + meters[4]
-        router_sessions = [s for s in sessions
-                           if provider_of(s.get("requested_model", "")).lower()
-                           == "openrouter"]
+        (claude_text, agy_text, go_meter_text, go_refusal, plus_meter_text,
+         plus_refusal, plus_mark) = read_meters()
+        ub = claude_text + agy_text + go_meter_text + plus_meter_text
         if router_before is not None:
+            ub += router.format_status(router_before)
+        refusals = []
+        if uses_claude:
+            refusals.append(claude_quota_refusal(claude_text, min_weekly_pct))
+        if uses_agy:
+            agy_models = ([model] if backend == "agy" else []) + (
+                [review_model] if agy_reviews else [])
+            for group in dict.fromkeys(
+                    agy_pool_group(m) for m in agy_models):
+                refusals.append(quota_refusal(agy_text, min_weekly_pct, group))
+        refusals.append(go_refusal)
+        refusals.append(plus_refusal)
+        refusal = next((r for r in refusals if r), None)
+        if plus_mark is not None:
+            mark_unavailable(
+                chain_cmd, model_chain.CODEX_PROVIDER,
+                model_chain.format_time(plus_mark[1]), plus_mark[0],
+                environ=environ)
+        if refusal:
+            print(f"foreman: {refusal}", file=sys.stderr)
+            return refuse_capacity(refusal, [route_entry(route_name, model)])
+        if go_models and min_weekly_pct > 0:
+            reserve_cmd = reserve_cmd or [
+                sys.executable, "-I", os.path.join(agents_dir, "cost_model.py")]
+            reserve = go_reserve_refused(
+                reserve_cmd, chain_cmd, deciding_review,
+                default_main_repo(environ), environ)
+            if reserve:
+                return refuse_capacity(
+                    reserve if isinstance(reserve, str) else "the Go reserve",
+                    [route_entry(route_name, model)])
+        if deferred_id and deferred_dir is not None:
+            # Every capacity check has passed: the launch is no longer deferred.
+            # A record already gone was cancelled while the checks ran.
+            if not deferred_launch.remove(deferred_dir, deferred_id):
+                why = f"the deferred launch {deferred_id} was cancelled"
+                print(f"foreman: {why}; not starting.", file=sys.stderr)
+                return end(2, f"refused: {why}")
+
+        base = None
+        if not read_only:
             try:
-                after = router_read()
-                after_read_at = utc_iso(clock())
-                ua += router.format_status(after)
-                router_cost = router_before["balance"] - after["balance"]
-            except Exception as e:
-                # Never fall back to OpenCode's underestimated bill. Unknown
-                # cost still leaves a ledger row, even when the job failed.
-                why = (str(e) if isinstance(e, router.OpenrouterMeterError)
-                       else type(e).__name__)
-                ua += "OpenRouter final meter failed: %s\n" % why
-                print("foreman: " + ua.splitlines()[-1], file=sys.stderr)
-                router_cost = None
-                after = router_before
-                after_read_at = router_before_read_at
-            with open(os.path.join(out_dir, "openrouter.json"), "w",
-                      encoding="utf-8") as f:
-                json.dump(dict(after, read_at=after_read_at), f)
-                f.write("\n")
-            for i, session in enumerate(router_sessions):
-                # The measurement covers the whole job, not individual turns.
-                session["cost_usd"] = router_cost if i == 0 else 0.0
-                session["cost_source"] = "openrouter balance delta"
-        if deepseek_before is not None:
-            try:
-                after = deepseek_read()
-                after_read_at = utc_iso(clock())
-                ua += router.format_deepseek_status(after)
-                deepseek_cost = deepseek_before["balance"] - after["balance"]
-            except Exception as e:
-                # As for OpenRouter: never an estimate in its place.
-                why = (str(e) if isinstance(e, router.OpenrouterMeterError)
-                       else type(e).__name__)
-                ua += "DeepSeek final meter failed: %s\n" % why
-                print("foreman: " + ua.splitlines()[-1], file=sys.stderr)
-                deepseek_cost = None
-                after = deepseek_before
-                after_read_at = deepseek_before_read_at
-            with open(os.path.join(out_dir, "deepseek.json"), "w",
-                      encoding="utf-8") as f:
-                json.dump(dict(after, read_at=after_read_at), f)
-                f.write("\n")
-            deepseek_sessions = [
+                base = setup_git_branch(
+                    lane=lane,
+                    branch=branch,
+                    git_bin=git_bin,
+                    environ=environ,
+                    continue_branch=continue_branch,
+                )
+            except BranchHasCommitsError as e:
+                print(f"foreman: {e}", file=sys.stderr)
+                return end(2, f"refused: {e}")
+
+        os.makedirs(out_dir, exist_ok=True)
+
+        with open(os.path.join(out_dir, "usage.before"), "w",
+                  encoding="utf-8") as f:
+            f.write(ub)
+
+        sessions = []
+        context = []
+        # The history checks' verdicts, one line each, for summary.md; None when
+        # the run is not an orchestrated one.
+        history = None
+        if mode == "orchestrator":
+            history = [] if history_check else ["off (--no-history-check)"]
+        rounds = 0
+        # The claude worker session's running total_cost_usd so far: each
+        # turn's own cost is the difference.
+        cost_so_far = 0.0
+        claude_session = None
+        # The environment of the worker's CLI: the caller's, and for an API
+        # run (api_route.py) the forwarder's base URL on top and the host's
+        # Anthropic credentials out, set once it is listening. The token is
+        # handed over by the apiKeyHelper of claude_settings, in neither
+        # environment nor argv.
+        claude_environ = environ
+        claude_settings = None
+        # The opencode worker's session, and its totals after the last turn.
+        opencode_session = None
+        opencode_so_far = None
+
+        def finish(error=None):
+            if api:
+                # The forwarder first: it charges each request still in flight.
+                api.stop()
+                try:
+                    api_cost = api.cost()
+                except api_credit.CreditError as e:
+                    print(f"foreman: cannot read the API run's cost: {e}",
+                          file=sys.stderr)
+                    api_cost = None
+                audit_code, audit_text = api.audit()
+                if audit_code == 3:
+                    # Poisoned: the route is closed; the failed run is how
+                    # Main hears of it.
+                    error = f"{error}; {audit_text}" if error else audit_text
+                elif audit_code:
+                    print(f"foreman: {audit_text}", file=sys.stderr)
+                api_sessions = [s for s in sessions if s["role"] != "review"]
+                for i, session in enumerate(api_sessions):
+                    session["cost_usd"] = api_cost if i == 0 else 0.0
+                    session["cost_source"] = api_route.SOURCE
+            meters = read_meters()
+            ua = "".join(meters[:3]) + meters[4]
+            router_sessions = [
                 s for s in sessions
                 if provider_of(s.get("requested_model", "")).lower()
-                == "deepseek"]
-            for i, session in enumerate(deepseek_sessions):
-                session["cost_usd"] = deepseek_cost if i == 0 else 0.0
-                session["cost_source"] = "deepseek balance delta"
-        with open(os.path.join(out_dir, "usage.after"), "w",
-                  encoding="utf-8") as f:
-            f.write(ua)
-        tokens = build_tokens(sessions, context, run_coordinator(environ),
-                              origin=environ)
-        with open(
-            os.path.join(out_dir, "tokens.json"), "w", encoding="utf-8"
-        ) as f:
-            json.dump(tokens, f, indent=2)
-            f.write("\n")
-        generate_summary(
-            out_dir, step, lane, branch, base, git_bin=git_bin, error_msg=error,
-            tokens=tokens, single=single, read_only=read_only,
-            history=history,
-        )
-        # Group by requested model, not just backend: otherwise
-        # a Claude worker's model hides the CLI-reported review model.
-        groups = {}
-        for session in sessions:
-            requested = session.get("requested_model") or (
-                review_model if session["role"] == "review" else model)
-            key = (session_backend(session), requested)
-            groups.setdefault(key, []).append(session)
-        for index, (key, group) in enumerate(groups.items()):
-            row_backend, row_requested = key
-            row_model = group[0]["model"]
-            worker_side = any(s["role"] != "review" for s in group)
-            router_group = (row_backend == "opencode"
-                            and provider_of(row_requested).lower()
-                            == "openrouter")
-            deepseek_group = (row_backend == "opencode"
-                              and provider_of(row_requested).lower()
-                              == "deepseek")
-            record_ledger_row(
-                step, row_model, mode, build_tokens(group),
-                rounds if index == 0 else 0, error, environ, parent=parent,
-                backend=row_backend,
-                effort=effort if worker_side else None,
-                requested=row_requested,
-                deciding_review=deciding_review,
-                unwrapped=unwrapped_reason is not None,
-                cost_source=("openrouter balance delta; overlapping runs "
-                             "include shared spending"
-                             if router_group
-                             else "deepseek balance delta; overlapping runs "
-                             "include shared spending"
-                             if deepseek_group
-                             else api_route.SOURCE
-                             if api and row_backend == "claude"
-                             and worker_side
-                             else None),
+                == "openrouter"]
+            if router_before is not None:
+                try:
+                    after = router_read()
+                    after_read_at = utc_iso(clock())
+                    ua += router.format_status(after)
+                    router_cost = router_before["balance"] - after["balance"]
+                except Exception as e:
+                    # Never fall back to OpenCode's underestimated bill. Unknown
+                    # cost still leaves a ledger row, even when the job failed.
+                    why = (str(e) if isinstance(e, router.OpenrouterMeterError)
+                           else type(e).__name__)
+                    ua += "OpenRouter final meter failed: %s\n" % why
+                    print("foreman: " + ua.splitlines()[-1], file=sys.stderr)
+                    router_cost = None
+                    after = router_before
+                    after_read_at = router_before_read_at
+                with open(os.path.join(out_dir, "openrouter.json"), "w",
+                          encoding="utf-8") as f:
+                    json.dump(dict(after, read_at=after_read_at), f)
+                    f.write("\n")
+                for i, session in enumerate(router_sessions):
+                    # The measurement covers the whole job, not individual
+                    # turns.
+                    session["cost_usd"] = router_cost if i == 0 else 0.0
+                    session["cost_source"] = "openrouter balance delta"
+            if deepseek_before is not None:
+                try:
+                    after = deepseek_read()
+                    after_read_at = utc_iso(clock())
+                    ua += router.format_deepseek_status(after)
+                    deepseek_cost = (deepseek_before["balance"]
+                                     - after["balance"])
+                except Exception as e:
+                    # As for OpenRouter: never an estimate in its place.
+                    why = (str(e) if isinstance(e, router.OpenrouterMeterError)
+                           else type(e).__name__)
+                    ua += "DeepSeek final meter failed: %s\n" % why
+                    print("foreman: " + ua.splitlines()[-1], file=sys.stderr)
+                    deepseek_cost = None
+                    after = deepseek_before
+                    after_read_at = deepseek_before_read_at
+                with open(os.path.join(out_dir, "deepseek.json"), "w",
+                          encoding="utf-8") as f:
+                    json.dump(dict(after, read_at=after_read_at), f)
+                    f.write("\n")
+                deepseek_sessions = [
+                    s for s in sessions
+                    if provider_of(s.get("requested_model", "")).lower()
+                    == "deepseek"]
+                for i, session in enumerate(deepseek_sessions):
+                    session["cost_usd"] = deepseek_cost if i == 0 else 0.0
+                    session["cost_source"] = "deepseek balance delta"
+            with open(os.path.join(out_dir, "usage.after"), "w",
+                      encoding="utf-8") as f:
+                f.write(ua)
+            tokens = build_tokens(sessions, context, run_coordinator(environ),
+                                  origin=environ)
+            with open(
+                os.path.join(out_dir, "tokens.json"), "w", encoding="utf-8"
+            ) as f:
+                json.dump(tokens, f, indent=2)
+                f.write("\n")
+            generate_summary(
+                out_dir, step, lane, branch, base, git_bin=git_bin,
+                error_msg=error, tokens=tokens, single=single,
+                read_only=read_only,
+                history=history,
             )
-        return end(1, f"failed: {error}") if error else end(0, "done")
-
-    def run_session(role, name, prompt):
-        nonlocal cost_so_far, claude_session
-        # Only the brief decides about the evidence block, and only when
-        # this prompt carries it: a continued fix does not repeat the brief.
-        brief = worker_prompt if worker_prompt in prompt else ""
-        prompt = worker_path_preamble(lane, brief) + prompt
-        if not read_only:
-            prompt += CODER_CHECKLIST_INSTRUCTION
-        else:
-            prompt += "\n\n" + NON_INTERACTIVE_INSTRUCTION
-        if claude:
-            jsonl = os.path.join(out_dir, f"{name}.jsonl")
-            out_txt = os.path.join(out_dir, f"{name}.out")
-            if mode == "orchestrator":
-                if claude_session is None:
-                    claude_session = ClaudeSession(
-                        claude_bin, model, effort, lane,
-                        environ=claude_environ, settings=claude_settings)
-                ok, err = claude_session.turn(prompt, jsonl, out_txt)
-            else:
-                ok, err = run_claude_session(
-                    claude_bin=claude_bin,
-                    model=model,
-                    effort=effort,
-                    prompt=prompt,
-                    out_jsonl_path=jsonl,
-                    out_txt_path=out_txt,
-                    lane=lane,
-                    read_only=read_only,
-                    environ=claude_environ,
-                    auto_compact_tokens=auto_compact_tokens,
-                    settings=claude_settings,
+            # Group by requested model, not just backend: otherwise
+            # a Claude worker's model hides the CLI-reported review model.
+            groups = {}
+            for session in sessions:
+                requested = session.get("requested_model") or (
+                    review_model if session["role"] == "review" else model)
+                key = (session_backend(session), requested)
+                groups.setdefault(key, []).append(session)
+            for index, (key, group) in enumerate(groups.items()):
+                row_backend, row_requested = key
+                row_model = group[0]["model"]
+                worker_side = any(s["role"] != "review" for s in group)
+                router_group = (row_backend == "opencode"
+                                and provider_of(row_requested).lower()
+                                == "openrouter")
+                deepseek_group = (row_backend == "opencode"
+                                  and provider_of(row_requested).lower()
+                                  == "deepseek")
+                record_ledger_row(
+                    step, row_model, mode, build_tokens(group),
+                    rounds if index == 0 else 0, error, environ, parent=parent,
+                    backend=row_backend,
+                    effort=effort if worker_side else None,
+                    requested=row_requested,
+                    deciding_review=deciding_review,
+                    unwrapped=unwrapped_reason is not None,
+                    cost_source=("openrouter balance delta; overlapping "
+                                 "runs include shared spending"
+                                 if router_group
+                                 else "deepseek balance delta; overlapping "
+                                 "runs include shared spending"
+                                 if deepseek_group
+                                 else api_route.SOURCE
+                                 if api and row_backend == "claude"
+                                 and worker_side
+                                 else None),
                 )
-            usage = parse_claude_stream_usage(jsonl)
-            if usage.rate_limit:
-                # The events carry no time of their own; the turn has just
-                # ended, so now is when the last one was read.
-                usage.rate_limit["read_at"] = utc_iso(clock())
-            if usage.cost_usd is not None:
-                total_cost = usage.cost_usd
-                usage.cost_usd = total_cost - cost_so_far
-                cost_so_far = total_cost
+            return end(1, f"failed: {error}") if error else end(0, "done")
+
+        def run_session(role, name, prompt):
+            nonlocal cost_so_far, claude_session
+            # Only the brief decides about the evidence block, and only when
+            # this prompt carries it: a continued fix does not repeat the brief.
+            brief = worker_prompt if worker_prompt in prompt else ""
+            prompt = worker_path_preamble(lane, brief) + prompt
+            if not read_only:
+                prompt += CODER_CHECKLIST_INSTRUCTION
+            else:
+                prompt += "\n\n" + NON_INTERACTIVE_INSTRUCTION
+            if claude:
+                jsonl = os.path.join(out_dir, f"{name}.jsonl")
+                out_txt = os.path.join(out_dir, f"{name}.out")
+                if mode == "orchestrator":
+                    if claude_session is None:
+                        claude_session = ClaudeSession(
+                            claude_bin, model, effort, lane,
+                            environ=claude_environ, settings=claude_settings)
+                    ok, err = claude_session.turn(prompt, jsonl, out_txt)
+                else:
+                    ok, err = run_claude_session(
+                        claude_bin=claude_bin,
+                        model=model,
+                        effort=effort,
+                        prompt=prompt,
+                        out_jsonl_path=jsonl,
+                        out_txt_path=out_txt,
+                        lane=lane,
+                        read_only=read_only,
+                        environ=claude_environ,
+                        auto_compact_tokens=auto_compact_tokens,
+                        settings=claude_settings,
+                    )
+                usage = parse_claude_stream_usage(jsonl)
+                if usage.rate_limit:
+                    # The events carry no time of their own; the turn has just
+                    # ended, so now is when the last one was read.
+                    usage.rate_limit["read_at"] = utc_iso(clock())
+                if usage.cost_usd is not None:
+                    total_cost = usage.cost_usd
+                    usage.cost_usd = total_cost - cost_so_far
+                    cost_so_far = total_cost
+                add_session(sessions, role, name, model, usage)
+                for denial in usage.permission_denials:
+                    print(f"foreman: claude refused a call: {denial}",
+                          file=sys.stderr)
+                return ok, err
+            if opencode:
+                return run_opencode_session(role, name, prompt)
+            ok, err = run_stream_session(
+                agy_bin=agy_bin,
+                model=model,
+                prompt=prompt,
+                out_jsonl_path=os.path.join(out_dir, f"{name}.jsonl"),
+                out_txt_path=os.path.join(out_dir, f"{name}.out"),
+                lane=lane,
+                read_only=read_only,
+                clock=clock,
+                environ=environ,
+            )
+            add_session(
+                sessions, role, name, model,
+                parse_stream_usage(os.path.join(out_dir, f"{name}.jsonl")),
+            )
+            quota_text = agy_quota_text(err)
+            if quota_text:
+                # The run is over with no retry; the mark runs to the reset
+                # time agy names in its own words.
+                report_availability(
+                    chain_cmd, "agy/" + model, quota_text, None, environ)
+            return ok, err
+
+        def run_opencode_session(role, name, prompt):
+            """Runs a turn of the opencode worker; later turns continue it."""
+            nonlocal opencode_session, opencode_so_far
+            try:
+                turn = run_opencode(
+                    opencode_bin, model, prompt + COMPLETION_INSTRUCTION,
+                    os.path.join(out_dir, f"{name}.jsonl"),
+                    os.path.join(out_dir, f"{name}.out"), lane,
+                    read_only=read_only, session=opencode_session,
+                    model_chain_cmd=chain_cmd, environ=environ, worker=True)
+            except OSError as e:
+                # The CLI never started (a missing or non-executable binary):
+                # the run still ends in summary.md, tokens.json and a ledger
+                # row.
+                add_session(sessions, role, name, model,
+                            usage_from_opencode([], None, model))
+                return False, f"opencode failed to run: {e}"
+            # A turn that died before its first event names no session: its
+            # usage is unknown, and the session's earlier totals stand. Reading
+            # the earlier session's export would give a difference of zero.
+            export = None
+            export_errors = []
+            if turn.session:
+                opencode_session = turn.session
+                export = read_opencode_export(
+                    opencode_bin, opencode_session, lane, environ,
+                    errors=export_errors)
+            usage = usage_from_opencode(turn.events, export, model)
+            forbidden = forbidden_answer_error(export, model)
+            if turn.session:
+                # The export is the session so far; this turn is the difference.
+                totals = dataclasses.replace(usage)
+                usage = turn_after(usage, opencode_so_far)
+                opencode_so_far = totals
             add_session(sessions, role, name, model, usage)
             for denial in usage.permission_denials:
-                print(f"foreman: claude refused a call: {denial}",
+                print(f"foreman: opencode refused a call: {denial}",
                       file=sys.stderr)
-            return ok, err
-        if opencode:
-            return run_opencode_session(role, name, prompt)
-        ok, err = run_stream_session(
-            agy_bin=agy_bin,
-            model=model,
-            prompt=prompt,
-            out_jsonl_path=os.path.join(out_dir, f"{name}.jsonl"),
-            out_txt_path=os.path.join(out_dir, f"{name}.out"),
-            lane=lane,
-            read_only=read_only,
-            clock=clock,
-            environ=environ,
-        )
-        add_session(
-            sessions, role, name, model,
-            parse_stream_usage(os.path.join(out_dir, f"{name}.jsonl")),
-        )
-        quota_text = agy_quota_text(err)
-        if quota_text:
-            # The run is over with no retry; the mark runs to the reset
-            # time agy names in its own words.
-            report_availability(
-                chain_cmd, "agy/" + model, quota_text, None, environ)
-        return ok, err
+            if forbidden:
+                return False, forbidden
+            if turn.ok:
+                directory_error = opencode_directory_error(
+                    export, lane, export_errors)
+                if directory_error:
+                    return False, directory_error
+            return turn.ok, turn.error
 
-    def run_opencode_session(role, name, prompt):
-        """Runs a turn of the opencode worker; later turns continue it."""
-        nonlocal opencode_session, opencode_so_far
-        try:
-            turn = run_opencode(
-                opencode_bin, model, prompt + COMPLETION_INSTRUCTION,
-                os.path.join(out_dir, f"{name}.jsonl"),
-                os.path.join(out_dir, f"{name}.out"), lane,
-                read_only=read_only, session=opencode_session,
-                model_chain_cmd=chain_cmd, environ=environ, worker=True)
-        except OSError as e:
-            # The CLI never started (a missing or non-executable binary):
-            # the run still ends in summary.md, tokens.json and a ledger row.
-            add_session(sessions, role, name, model,
-                        usage_from_opencode([], None, model))
-            return False, f"opencode failed to run: {e}"
-        # A turn that died before its first event names no session: its
-        # usage is unknown, and the session's earlier totals stand. Reading
-        # the earlier session's export would give a difference of zero.
-        export = None
-        export_errors = []
-        if turn.session:
-            opencode_session = turn.session
-            export = read_opencode_export(
-                opencode_bin, opencode_session, lane, environ,
-                errors=export_errors)
-        usage = usage_from_opencode(turn.events, export, model)
-        forbidden = forbidden_answer_error(export, model)
-        if turn.session:
-            # The export is the session so far; this turn is the difference.
-            totals = dataclasses.replace(usage)
-            usage = turn_after(usage, opencode_so_far)
-            opencode_so_far = totals
-        add_session(sessions, role, name, model, usage)
-        for denial in usage.permission_denials:
-            print(f"foreman: opencode refused a call: {denial}",
-                  file=sys.stderr)
-        if forbidden:
-            return False, forbidden
-        if turn.ok:
-            directory_error = opencode_directory_error(
-                export, lane, export_errors)
-            if directory_error:
-                return False, directory_error
-        return turn.ok, turn.error
-
-    def run_one_review(r):
-        out_review = os.path.join(out_dir, f"review{r}.out")
-        if opencode_reviews:
-            return run_opencode_review(
-                opencode_bin=opencode_bin,
+        def run_one_review(r):
+            out_review = os.path.join(out_dir, f"review{r}.out")
+            if opencode_reviews:
+                return run_opencode_review(
+                    opencode_bin=opencode_bin,
+                    review_model=review_model,
+                    base=base,
+                    worker_prompt=worker_prompt,
+                    out_review_path=out_review,
+                    lane=lane,
+                    environ=environ,
+                    git_bin=git_bin,
+                    model_chain_cmd=chain_cmd,
+                )
+            if claude_reviews:
+                return run_claude_review(
+                    claude_bin=claude_bin,
+                    review_model=review_model,
+                    base=base,
+                    worker_prompt=worker_prompt,
+                    out_review_path=out_review,
+                    lane=lane,
+                    review_cwd=review_cwd,
+                    environ=environ,
+                    git_bin=git_bin,
+                )
+            review = run_review(
+                agy_bin=agy_bin,
                 review_model=review_model,
                 base=base,
                 worker_prompt=worker_prompt,
                 out_review_path=out_review,
                 lane=lane,
                 environ=environ,
-                git_bin=git_bin,
-                model_chain_cmd=chain_cmd,
             )
-        if claude_reviews:
-            return run_claude_review(
-                claude_bin=claude_bin,
-                review_model=review_model,
-                base=base,
-                worker_prompt=worker_prompt,
-                out_review_path=out_review,
-                lane=lane,
-                review_cwd=review_cwd,
-                environ=environ,
-                git_bin=git_bin,
-            )
-        review = run_review(
-            agy_bin=agy_bin,
-            review_model=review_model,
-            base=base,
-            worker_prompt=worker_prompt,
-            out_review_path=out_review,
-            lane=lane,
-            environ=environ,
-        )
-        quota_text = agy_quota_text(review[1])
-        if quota_text:
-            # An agy review whose JSON says the quota is spent: the model
-            # is marked to the reset time of the error text.
-            report_availability(
-                chain_cmd, "agy/" + review_model, quota_text, None, environ)
-        return review
+            quota_text = agy_quota_text(review[1])
+            if quota_text:
+                # An agy review whose JSON says the quota is spent: the model
+                # is marked to the reset time of the error text.
+                report_availability(
+                    chain_cmd, "agy/" + review_model, quota_text, None, environ)
+            return review
 
-    def check_context(at):
-        """Checks the claude session's context and compacts it when over.
+        def check_context(at):
+            """Checks the claude session's context and compacts it when over.
 
-        Returns an error message only when the CLI died; a /context or
-        /compact that fails is recorded and reported, and the run goes on.
-        """
-        pause_jsonl = os.path.join(out_dir, f"pause{len(context) + 1}.jsonl")
-        record = {"at": at}
-        events, err = claude_session.command("/context", pause_jsonl)
-        if err:
-            return err
-        answer = events[-1]
-        usage = None if answer.get("is_error") else parse_context_usage(
-            answer.get("result") or "")
-        if usage is None:
-            record["compacted"] = False
-            record["error"] = (
-                "/context unreadable: "
-                f"{(answer.get('result') or 'no text')[:80]!r}")
-            print(f"foreman: cannot read /context: {record['error']}",
-                  file=sys.stderr)
-            context.append(record)
-            return None
-        used, window = usage
-        record.update(used_tokens=used, window_tokens=window, compacted=False)
-        context.append(record)
-        if not exceeds_compaction_threshold(
-                used, window, pause_compact_above):
-            return None
-        events, err = claude_session.command("/compact", pause_jsonl)
-        if err:
-            return err
-        metadata = compact_metadata(events)
-        if events[-1].get("is_error") or metadata is None:
-            record["error"] = (
-                "/compact failed: "
-                f"{events[-1].get('result') or 'no compact_boundary event'}")
-            print(f"foreman: {record['error']}", file=sys.stderr)
-            return None
-        record.update(
-            compacted=True,
-            pre_tokens=metadata.get("pre_tokens"),
-            post_tokens=metadata.get("post_tokens"),
-        )
-        return None
-
-    def check_history(at):
-        """Runs the history checks; returns (failed checks, error)."""
-        if not history_check:
-            return [], None
-        results, skipped, err = run_history_checks(
-            lane, base, bash_bin, bazel_bin, git_bin=git_bin, environ=environ)
-        if err:
-            return [], err
-        if skipped:
-            history.append(f"{at}: not run, {skipped}")
-            return [], None
-        history.append(f"{at}: {describe_history(results)}")
-        with open(os.path.join(out_dir, f"history{len(history)}.out"), "w",
-                  encoding="utf-8") as f:
-            f.write(history_report(results))
-        return [r for r in results if not r["ok"]], None
-
-    def run_rounds():
-        nonlocal rounds
-        with journal.acting_as("worker"):
-            ok, err = run_session(
-                "worker" if mode == "orchestrator" else "single",
-                "worker", worker_prompt)
-        if ok and read_only:
-            save_report(out_dir)
-        if not ok or single:
-            return err
-        failed, err = check_history("after worker")
-        if err:
-            return err
-        if pause_compact_above:
-            err = check_context("after-worker")
+            Returns an error message only when the CLI died; a /context or
+            /compact that fails is recorded and reported, and the run goes on.
+            """
+            pause_jsonl = os.path.join(
+                out_dir, f"pause{len(context) + 1}.jsonl")
+            record = {"at": at}
+            events, err = claude_session.command("/context", pause_jsonl)
             if err:
                 return err
+            answer = events[-1]
+            usage = None if answer.get("is_error") else parse_context_usage(
+                answer.get("result") or "")
+            if usage is None:
+                record["compacted"] = False
+                record["error"] = (
+                    "/context unreadable: "
+                    f"{(answer.get('result') or 'no text')[:80]!r}")
+                print(f"foreman: cannot read /context: {record['error']}",
+                      file=sys.stderr)
+                context.append(record)
+                return None
+            used, window = usage
+            record.update(used_tokens=used, window_tokens=window,
+                          compacted=False)
+            context.append(record)
+            if not exceeds_compaction_threshold(
+                    used, window, pause_compact_above):
+                return None
+            events, err = claude_session.command("/compact", pause_jsonl)
+            if err:
+                return err
+            metadata = compact_metadata(events)
+            if events[-1].get("is_error") or metadata is None:
+                result = (events[-1].get("result")
+                          or "no compact_boundary event")
+                record["error"] = f"/compact failed: {result}"
+                print(f"foreman: {record['error']}", file=sys.stderr)
+                return None
+            record.update(
+                compacted=True,
+                pre_tokens=metadata.get("pre_tokens"),
+                post_tokens=metadata.get("post_tokens"),
+            )
+            return None
 
-        for r in (1, 2):
-            with journal.acting_as("reviewer"):
-                rev_ok, rev_err, rev_text, is_clean, rev_usage = (
-                    run_one_review(r))
-            rounds = r
-            add_session(
-                sessions, "review", f"review{r}", review_model, rev_usage)
-            if not rev_ok:
-                return rev_err
+        def check_history(at):
+            """Runs the history checks; returns (failed checks, error)."""
+            if not history_check:
+                return [], None
+            results, skipped, err = run_history_checks(
+                lane, base, bash_bin, bazel_bin, git_bin=git_bin,
+                environ=environ)
+            if err:
+                return [], err
+            if skipped:
+                history.append(f"{at}: not run, {skipped}")
+                return [], None
+            history.append(f"{at}: {describe_history(results)}")
+            with open(os.path.join(out_dir, f"history{len(history)}.out"), "w",
+                      encoding="utf-8") as f:
+                f.write(history_report(results))
+            return [r for r in results if not r["ok"]], None
 
-            if is_clean and not failed:
-                break
-
+        def run_rounds():
+            nonlocal rounds
+            with journal.acting_as("worker"):
+                ok, err = run_session(
+                    "worker" if mode == "orchestrator" else "single",
+                    "worker", worker_prompt)
+            if ok and read_only:
+                save_report(out_dir)
+            if not ok or single:
+                return err
+            failed, err = check_history("after worker")
+            if err:
+                return err
             if pause_compact_above:
-                err = check_context(f"before-fix{r}")
+                err = check_context("after-worker")
                 if err:
                     return err
-            with journal.acting_as("worker"):
-                fix_ok, fix_err = run_session(
-                    "fix", f"fix{r}",
-                    build_fix_prompt(
-                        branch, fix_findings(rev_text, is_clean, failed),
-                        worker_prompt, continued=claude or opencode))
-            if not fix_ok:
-                return fix_err
-            failed, err = check_history(f"after fix{r}")
-            if err:
-                return err
-        if failed:
-            names = ", ".join(
-                f"{f['name']} (exit {f['exit_code']})" for f in failed)
-            return f"history check failed after the last fix round: {names}"
-        return None
 
-    # The claude review's cwd is the main the sandbox binds (sandbox_main).
-    review_cwd = sandbox_main if lane_sandbox_launcher and not inside \
-        else default_main_repo(environ)
-    sandbox = None
-    if sandbox_flags is not None:
-        # The launcher refuses a lane without the host's gate slots, which
-        # the first gate of a boot makes (bazel_gate.py, acquire).
-        os.makedirs(bazel_gate.LOCK_DIRECTORY, exist_ok=True)
-        os.makedirs(dashboard_dir, exist_ok=True)
-        sandbox = LaneSandbox(
-            launcher=lane_sandbox_launcher, lane=os.path.abspath(lane),
-            flags=[f"--bwrap={lane_sandbox_bwrap(lane_sandbox_launcher)}"]
-            + sandbox_flags,
-            api_names=tuple(api_route.NAMES) if api else ())
-    global _journal, _lane_sandbox
-    journal = _journal = RunJournal(os.path.join(out_dir, JOURNAL_FILE))
-    _lane_sandbox = sandbox
-    try:
-        if api:
-            api.start()
-            claude_environ = {k: v for k, v in environ.items()
-                              if k not in api_route.HOST_CREDENTIALS}
-            claude_environ.update(api.env())
-            claude_settings = api.settings()
-        # The lane is set up (setup_git_branch) and the checks passed.
-        journal.record("admit")
+            for r in (1, 2):
+                with journal.acting_as("reviewer"):
+                    rev_ok, rev_err, rev_text, is_clean, rev_usage = (
+                        run_one_review(r))
+                rounds = r
+                add_session(
+                    sessions, "review", f"review{r}", review_model, rev_usage)
+                if not rev_ok:
+                    return rev_err
+
+                if is_clean and not failed:
+                    break
+
+                if pause_compact_above:
+                    err = check_context(f"before-fix{r}")
+                    if err:
+                        return err
+                with journal.acting_as("worker"):
+                    fix_ok, fix_err = run_session(
+                        "fix", f"fix{r}",
+                        build_fix_prompt(
+                            branch, fix_findings(rev_text, is_clean, failed),
+                            worker_prompt, continued=claude or opencode))
+                if not fix_ok:
+                    return fix_err
+                failed, err = check_history(f"after fix{r}")
+                if err:
+                    return err
+            if failed:
+                names = ", ".join(
+                    f"{f['name']} (exit {f['exit_code']})" for f in failed)
+                return f"history check failed after the last fix round: {names}"
+            return None
+
+        # The claude review's cwd is the main the sandbox binds (sandbox_main).
+        review_cwd = sandbox_main if lane_sandbox_launcher and not inside \
+            else default_main_repo(environ)
+        sandbox = None
+        if sandbox_flags is not None:
+            # The launcher refuses a lane without the host's gate slots, which
+            # the first gate of a boot makes (bazel_gate.py, acquire).
+            os.makedirs(bazel_gate.LOCK_DIRECTORY, exist_ok=True)
+            os.makedirs(dashboard_dir, exist_ok=True)
+            sandbox = LaneSandbox(
+                launcher=lane_sandbox_launcher, lane=os.path.abspath(lane),
+                flags=[f"--bwrap={lane_sandbox_bwrap(lane_sandbox_launcher)}"]
+                + sandbox_flags,
+                api_names=tuple(api_route.NAMES) if api else ())
+        global _journal, _lane_sandbox
+        journal = _journal = RunJournal(os.path.join(out_dir, JOURNAL_FILE))
+        _lane_sandbox = sandbox
         try:
-            error = run_rounds()
-            exit_code = claude_session.close() if claude_session else 0
-        except BaseException:
-            # An interrupt or a bug: the CLI may be mid-turn, so do not wait
-            # for it to finish.
-            if claude_session:
-                claude_session.kill()
-            # An aborted run writes no summary, so the main checkout's state
-            # goes to stderr, where the abort is reported.
-            aborted_dirt = main_checkout_dirt(main, git_bin) if main else None
-            if aborted_dirt:
-                print(f"foreman: {aborted_dirt} (checked after the run was "
-                      "aborted)", file=sys.stderr)
-            raise
-        if error is None and exit_code != 0:
-            error = f"claude exited with code {exit_code}"
-        # The second line behind the edit permissions, for every
-        # backend; a failure of the run already is kept, with this after it.
-        dirt = main_checkout_dirt(main, git_bin) if main else None
-        if dirt:
-            dirt += " (checked after the run)"
-            error = f"{error}; {dirt}" if error else dirt
-        # A failed run has no event, not even a release: the model has no
-        # failed end, and its Release needs a final status.
-        if error is None:
-            journal.complete()
-        else:
-            journal.reap()
-        code = finish(error)
-        if error is None:
-            journal.record("release")
-        return code
-    finally:
-        if api:
-            # Also on a stop signal (stop_running_children raises SystemExit)
-            # and on a crash: no forwarder outlives its run.
-            api.stop()
-        _journal = None
-        _lane_sandbox = None
-        journal.close()
+            if api:
+                api.start()
+                claude_environ = {k: v for k, v in environ.items()
+                                  if k not in api_route.HOST_CREDENTIALS}
+                claude_environ.update(api.env())
+                claude_settings = api.settings()
+            # The lane is set up (setup_git_branch) and the checks passed: the
+            # job starts, and its reservations are no longer released (F1226).
+            journal.record("admit")
+            held.start()
+            try:
+                error = run_rounds()
+                exit_code = claude_session.close() if claude_session else 0
+            except BaseException:
+                # An interrupt or a bug: the CLI may be mid-turn, so do not wait
+                # for it to finish.
+                if claude_session:
+                    claude_session.kill()
+                # An aborted run writes no summary, so the main checkout's state
+                # goes to stderr, where the abort is reported.
+                aborted_dirt = (main_checkout_dirt(main, git_bin) if main
+                                else None)
+                if aborted_dirt:
+                    print(f"foreman: {aborted_dirt} (checked after the run was "
+                          "aborted)", file=sys.stderr)
+                raise
+            if error is None and exit_code != 0:
+                error = f"claude exited with code {exit_code}"
+            # The second line behind the edit permissions, for every
+            # backend; a failure of the run already is kept, with this after it.
+            dirt = main_checkout_dirt(main, git_bin) if main else None
+            if dirt:
+                dirt += " (checked after the run)"
+                error = f"{error}; {dirt}" if error else dirt
+            # A failed run has no event, not even a release: the model has no
+            # failed end, and its Release needs a final status.
+            if error is None:
+                journal.complete()
+            else:
+                journal.reap()
+            code = finish(error)
+            if error is None:
+                journal.record("release")
+            return code
+        finally:
+            if api:
+                # Also on a stop signal (stop_running_children raises
+                # SystemExit) and on a crash: no forwarder outlives its run.
+                api.stop()
+            _journal = None
+            _lane_sandbox = None
+            journal.close()
 
 
 def whole_percent(text):

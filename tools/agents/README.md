@@ -1389,6 +1389,8 @@ python3 -I tools/agents/admission.py check (--pool NAME | --model MODEL ...) --p
 python3 -I tools/agents/admission.py reservation-report [--reservations FILE] [--now WHEN]
 python3 -I tools/agents/admission.py reservation-complete --reservation-id ID \
     [--reservations FILE] [--now WHEN]
+python3 -I tools/agents/admission.py reservation-failed --reservation-id ID \
+    [--reservation-id ID ...] [--reservations FILE] [--now WHEN]
 python3 -I tools/agents/admission.py decide \
     [--event reading|run-end|cancel|start-failed|reset-token|request] \
     [--reservation-id ID] [--running-from-proc ROOT] \
@@ -1420,7 +1422,17 @@ is full), does not answer within 90 s (F485), exits 0 without the line
 `admitted: ENTRY` or exits 3 (`NOT_CAPACITY`: a file it cannot read, a
 poisoned ledger, an `api/` model of no pool, an unknown pool): with exit 4 and
 a deferred launch (below) for the first, exit 2 for the rest and under
-`--no-defer`. A pools file named by `--pools` or `$DCFS_POOLS` must exist: a
+`--no-defer`. Foreman names each check's reservation (`--reservation-id`)
+before it asks. When a run ends before its job starts, by a refusal (a later
+model's check, the meters, the Go reserve, a cancelled deferred launch, a
+branch that holds commits), by a check that gave no answer or by an
+exception, foreman passes the keys of every check that did not refuse (exit
+1, which reserves nothing) to `reservation-failed`, which releases those
+reservations in one transaction and claims no waiting work (F1226;
+`foreman.py:Unstarted`, the cleanup of that state). It exits 0 once the
+release is recorded, and exits 3 when the ledger cannot be read or named,
+as `check` does: nothing is released then. A pools
+file named by `--pools` or `$DCFS_POOLS` must exist: a
 missing one is no answer, not "no pools". Only the default file may be
 missing; the seed pools then stand. Every time admission reads names its
 timezone, as `2026-11-04T12:00:00Z` does: a `--now` without one, or
