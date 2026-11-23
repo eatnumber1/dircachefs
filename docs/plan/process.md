@@ -2876,8 +2876,10 @@ reading. Not for writing code, nor for subtle protocol judgement.
    Every agent hands a bounded chunk that needs labour rather than judgement
    (surveys, greps across trees, doc passes, test boilerplate, warning-fix
    batches) down through `tools/agents/foreman.py`, by the `dcfs-foreman`
-   skill (`.claude/skills/dcfs-foreman/SKILL.md`); rule 9 (routing) decides
-   what may go. This rule decides what goes through foreman, and the role
+   skill (`.claude/skills/dcfs-foreman/SKILL.md`). Rule 9 (routing) decides
+   only whether a chunk may be delegated; for a delegated chunk, the chain
+   entry's model and variant replace rule 6's effort table and rule 9's "go
+   to Gemini". This rule decides what goes through foreman, and the role
    chains of `tools/agents/config/model_chains.toml` decide the model, not
    the delegating agent (Main, 2026-11-22, row F1223, not russ's words):
    the agent launches with the foreman flags that
@@ -2886,7 +2888,13 @@ reading. Not for writing code, nor for subtle protocol judgement.
    on its first line, with ROLE `survey` for a read-only survey, `clerk` for
    bookkeeping and `dcfs-mechanical` for any other chunk
    (`model_chain.ROLES`); when `pick` exits 3 the chain is exhausted, and
-   the agent stops and reports instead of naming a model. It reconciles
+   the agent names no model of its own choosing: it does the chunk itself
+   or leaves it, and says which in its `Delegated:` line (Main's ruling,
+   2026-11-22, row F1223, not russ's words; a coordinator, whose launch is
+   the work, stops and reports instead, by
+   [scheduling principles](/docs/rules/process/scheduling-principles.md)
+   12). No check enforces the pick yet: row F1227 (Hopper) has foreman
+   resolve it from a `--role` and refuse any other model. It reconciles
    rule 10: every agy job goes through foreman, not a bare `agy -p`. A
    Claude subagent cannot spawn another Claude subagent, so foreman is how
    it delegates down, and the chunk runs on the model the chain picks for
@@ -2899,16 +2907,16 @@ reading. Not for writing code, nor for subtle protocol judgement.
    (`~/.cache/dcfs-dashboard/dispatch_ledger.tsv`), never a file of the
    main checkout (russ, 2026-10-30: every foreman merges its own work with
    `merge_lane`, which needs a clean main checkout). The delegating agent
-   reads the pool first, reviews the result before using it, and records a
-   ledger row naming its parent step. The step report of an implementer,
+   reads the pool of the picked entry's backend first, where it has one,
+   reviews the result before using it, and records a ledger row naming its
+   parent step. The step report of an implementer,
    mechanical, investigator or protocol agent carries a `Delegated:` line
    (`none` if nothing was); a reviewer adds one only if it delegated. The
    delegating agent passes `--parent` its own step and a
    `--min-weekly-pct` sized to the job; where the model's backend has a
    metered pool, foreman refuses to start on an empty or unreadable one,
-   and
-   `dashboard_lanes.py ledger by-parent` totals a step's own tokens against
-   its delegated ones (25.49).
+   and `dashboard_lanes.py ledger by-parent` totals a step's own tokens
+   against its delegated ones (25.49).
 
 ## Scheduling principles
 
