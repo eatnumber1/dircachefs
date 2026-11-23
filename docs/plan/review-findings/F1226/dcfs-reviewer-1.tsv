@@ -1,0 +1,1 @@
+2026-11-22	F1226	1	dcfs-reviewer/claude-opus-5-5/default	blocker	test-gap	docs/rules/style/python-release-on-error.md	tools/agents/foreman_test.py:10125	only RuntimeError is injected after admission; a SystemExit or KeyboardInterrupt before the start is untested	no	fixed 234860a51

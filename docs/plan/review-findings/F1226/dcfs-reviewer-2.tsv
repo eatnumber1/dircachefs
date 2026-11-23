@@ -1,0 +1,1 @@
+2026-11-22	F1226	2	dcfs-reviewer/claude-opus-5-5/default	blocker	docs	-	tools/agents/admission.py:21	the usage gives reservation-failed one or two ids where it takes any number	no	fixed 35261c789
