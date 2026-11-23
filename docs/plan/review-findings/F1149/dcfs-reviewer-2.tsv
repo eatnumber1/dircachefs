@@ -1,0 +1,2 @@
+2026-11-23	F1149	2	dcfs-reviewer/claude-opus-5-5/default	blocker	contract-claim	-	docs/plan/notes/claude-week-release.md:44	"none without a holder" is false: no reservation has a holder; all four have completed_at	no	fixed 5ceaa774c
+2026-11-23	F1149	2	dcfs-reviewer/claude-opus-5-5/default	blocker	contract-claim	docs/rules/process/evidence-from-captures.md	docs/plan/notes/claude-week-release.md:193	"the three scripts as they ran" is shown only for release.py	no	fixed 5ceaa774c

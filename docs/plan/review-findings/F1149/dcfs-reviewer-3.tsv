@@ -1,0 +1,1 @@
+2026-11-23	F1149	3	dcfs-reviewer/claude-opus-5-5/default	blocker	contract-claim	-	docs/plan/notes/claude-week-release.md:269	the seen explanation is wrong: the removed reservations' events differ because the release took them out of held, not by the one second	no	fixed 5ceaa774c
