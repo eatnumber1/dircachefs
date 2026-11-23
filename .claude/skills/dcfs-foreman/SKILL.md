@@ -2,14 +2,15 @@
 name: dcfs-foreman
 description: >-
   Hand a bounded, menial chunk of work (kernel or source surveys, greps
-  across trees, doc passes, test boilerplate, warning-fix batches) to Gemini
-  through tools/agents/foreman.py instead of doing it yourself or calling
+  across trees, doc passes, test boilerplate, warning-fix batches) to the
+  model its role chain picks, through tools/agents/foreman.py, instead of
+  doing it yourself or calling
   agy directly. Use when you are an orchestrator or a subagent and the work
   needs labour rather than judgement. Claude subagents cannot spawn Claude
   subagents, so this is how they delegate down.
 ---
 
-# Delegate to Gemini with foreman
+# Delegate down with foreman
 
 Foreman has two modes. **Orchestrator mode** (today's default) runs a
 worker plus review/fix rounds and leaves a merge-ready branch: a whole step
@@ -25,7 +26,10 @@ review round; add `--read-only` for plan mode, no git and a saved
 the effort. Pick claude when the work needs a Claude model's judgement and
 the maintainer has a Claude subscription to spend that API access does not
 reach (the CLI is the only way to spend it); pick agy (a Gemini model name) for
-labour a Gemini model does well. The claude backend needs claude CLI
+labour a Gemini model does well. That choice is for a whole step; a
+bounded chunk runs on the model and backend its role chain picks (step 4,
+[delegate down](/docs/rules/process/delegate-down.md)). The claude backend
+needs claude CLI
 2.1.259 or later and runs read-only jobs in plan mode and write jobs
 with `acceptEdits` and a fixed tool allowlist, never
 `--dangerously-skip-permissions`. A turn that ends without `JOB-COMPLETE`
@@ -102,7 +106,7 @@ delegate and say so in your report.
    left, choose a small job that is safe to abandon. Foreman repeats the
    check itself and refuses (exit 4, a deferred launch, or 2 with
    `--no-defer`; nothing started, no ledger row) when
-   the Gemini (or Claude) weekly pool is under `--min-weekly-pct`, and
+   the model's metered weekly pool is under `--min-weekly-pct`, and
    refuses with exit 2 when the meter is unreadable. The default is 1, so
    only an empty pool refuses (a
    429 mid-run hangs foreman); pass a threshold sized to the job ("don't
@@ -124,15 +128,20 @@ delegate and say so in your report.
 
    ```bash
    cd YOUR_LANE && python3 -I tools/agents/foreman.py \
-       STEP LANE BRANCH PROMPT_FILE --single --model MODEL \
+       STEP LANE BRANCH PROMPT_FILE --single FLAGS \
        --parent PARENT_STEP --min-weekly-pct N --out OUT_DIR
    cd YOUR_LANE && python3 -I tools/agents/foreman.py \
        STEP WORKDIR PROMPT_FILE --single --read-only \
-       --model MODEL --parent PARENT_STEP --min-weekly-pct N --out OUT_DIR
+       FLAGS --parent PARENT_STEP --min-weekly-pct N --out OUT_DIR
    ```
 
-   `--model` is required (foreman has no default model; add `--backend` for a
-   non-agy model). The first is a write chunk; the second a survey (no
+   `FLAGS` are the model flags that
+   `bazel run //tools/agents:model_chain -- foreman-args ENTRY` prints for
+   the ENTRY on the first line of
+   `bazel run //tools/agents:model_chain -- pick ROLE`, with ROLE `survey`,
+   `clerk` or `dcfs-mechanical` as
+   [delegate down](/docs/rules/process/delegate-down.md) says; when `pick`
+   exits 3, stop and report. The first is a write chunk; the second a survey (no
    branch; `WORKDIR` is only the working directory). `OUT_DIR` is where the
    results go: put it under your scratchpad. Omit `--single` for a whole
    step with review rounds (`--review-backend claude` for Claude reviews).
@@ -170,5 +179,5 @@ delegate and say so in your report.
    something foreman cannot know, such as the quota delta (`ledger add`,
    `notes=QUOTA_DELTA`).
 9. **Report it.** Your step report gets a line
-   `Delegated: WHAT, to Gemini (or Claude), job output DIR, verified by HOW` (or
+   `Delegated: WHAT, to MODEL, job output DIR, verified by HOW` (or
    `Delegated: none`).

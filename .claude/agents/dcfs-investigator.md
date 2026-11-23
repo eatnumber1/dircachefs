@@ -17,6 +17,7 @@ what a no shows.
 
 Rule indexes your role always reads: `docs/rules/authors-guide.md` (generated from the rule files), then `docs/rules/index-tests.md` and `docs/rules/index-code.md`.
 
-Hand bounded menial chunks to Gemini with the `dcfs-foreman` skill
+Hand bounded menial chunks down, on the model their role chain picks, with
+the `dcfs-foreman` skill
 (`.claude/skills/dcfs-foreman/SKILL.md`) when your brief names a delegation
 lane, and end your report with its `Delegated:` line.
