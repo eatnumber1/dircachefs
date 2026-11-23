@@ -1,9 +1,9 @@
 command: bash -o pipefail -c 'cat split_check.py'
 cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
-code: 85ffa9b83, clean tree
-script: sha256 a06e90601663913edbfa2aaa67654085683d032458305289dfc12981d63ebfd8
+code: f5e3dbbe5, clean tree
+script: sha256 ca5581a4911698d03bbef40c0445b8ee408bd8884cc6eeb5c56ea85dd2cb2e5b
 exit: 0
-date: 2026-11-22T21:03:42-08:00
+date: 2026-11-22T21:38:38-08:00
 ---
 """split_check.py LANE TOOLDIR...: for each clone of base/ that a formatter
 ran in, count over files.txt the links and images whose text runs over a line
@@ -11,7 +11,9 @@ break (markdown-it-py's tokens: a softbreak inside link_open..link_close or
 an image's text; inline, reference, collapsed and shortcut links with a
 definition, and autolinks, alike) and the code spans that do (repo_shape's
 split_span_lines, imported from LANE), in base/ and in the clone, over the
-files that differ, and print the files where either count grew."""
+files that differ. It prints the totals, the files where either count grew,
+and, when at most five remain split after, where each one is (the first line
+of its paragraph for a link, of the span for a code span)."""
 import os
 import sys
 
@@ -26,7 +28,8 @@ MD = MarkdownIt("commonmark").enable(["table", "strikethrough"])
 
 
 def split_links(text):
-    count = 0
+    """The first line of the paragraph of each split link or image."""
+    found = []
     for block in MD.parse(text):
         if block.type != "inline":
             continue
@@ -37,34 +40,38 @@ def split_links(text):
                 broke = False
             elif tok.type == "link_close":
                 depth -= 1
-                count += broke
+                if broke:
+                    found.append(block.map[0] + 1)
             elif tok.type == "image":
-                count += any(c.type == "softbreak" for c in tok.children or [])
+                if any(c.type == "softbreak" for c in tok.children or []):
+                    found.append(block.map[0] + 1)
             elif depth and tok.type == "softbreak":
                 broke = True
-    return count
-
-
-def counts(text):
-    return split_links(text), len(repo_shape.split_span_lines(text))
+    return found
 
 
 for tool in sys.argv[2:]:
     root = os.path.join(HERE, tool)
-    before, after, grew = [0, 0], [0, 0], []
+    before, after, grew, left = [0, 0], [0, 0], [], []
     for path in FILES:
         old = open(os.path.join(HERE, "base", path), encoding="utf-8").read()
         new = open(os.path.join(root, path), encoding="utf-8").read()
         if old == new:
             continue
-        o, n = counts(old), counts(new)
-        before = [a + b for a, b in zip(before, o)]
-        after = [a + b for a, b in zip(after, n)]
-        if n[0] > o[0] or n[1] > o[1]:
+        o = (split_links(old), repo_shape.split_span_lines(old))
+        n = (split_links(new), repo_shape.split_span_lines(new))
+        before = [before[0] + len(o[0]), before[1] + len(o[1])]
+        after = [after[0] + len(n[0]), after[1] + len(n[1])]
+        if len(n[0]) > len(o[0]) or len(n[1]) > len(o[1]):
             grew.append("%s (links %d->%d, code spans %d->%d)"
-                        % (path, o[0], n[0], o[1], n[1]))
+                        % (path, len(o[0]), len(n[0]), len(o[1]), len(n[1])))
+        left += ["%s:%d (link)" % (path, line) for line in n[0]]
+        left += ["%s:%d (code span)" % (path, line) for line in n[1]]
     print("%s: split links %d->%d, split code spans %d->%d, files where "
           "either grew %d" % (tool, before[0], after[0], before[1], after[1],
                               len(grew)))
     for line in grew[:5]:
         print("  " + line)
+    if len(left) <= 5:
+        for line in left:
+            print("  still split: " + line)

@@ -1,9 +1,9 @@
 command: bash -o pipefail -c 'bash run.sh'
 cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
-code: 85ffa9b83, clean tree
-script: sha256 8f276aa04b40084a65b394fd71bf4d1554be4ab85394236f35da1058aa649bb5
+code: f5e3dbbe5, clean tree
+script: sha256 ac9ada2b673d4f54e829ed4bdca107e6069902eb2865ce1bf6d7b3d08909733b
 exit: 0
-date: 2026-11-22T20:59:59-08:00
+date: 2026-11-22T21:35:04-08:00
 ---
 Markdown files 1034, generated 23, in scope 1011
 versions: prettier 3.10.1, dprint 0.65.0 with @dprint/markdown 0.29.0, markdown-it-py 4.3.0, mdformat 1.0.0, mdformat_frontmatter 2.2.0, mdformat-gfm 1.0.0, 
@@ -51,6 +51,10 @@ dprint-keep: changed 174, front matter changed 0, rendered HTML differs 5
 own: changed 729, front matter changed 0, rendered HTML differs 0
 prettier: split links 153->4, split code spans 270->0, files where either grew 1
   docs/contributing.md (links 0->1, code spans 0->0)
+  still split: docs/contributing.md:85 (link)
+  still split: docs/rules/google/python-3-11-files-sockets-and-similar-stateful-resources.md:13 (link)
+  still split: docs/rules/google/python-3-16-4-guidelines-derived-from-guido-s-recommendations.md:13 (link)
+  still split: docs/rules/google/shell-constants-environment-variables-and-readonly-variables.md:13 (link)
 prettier-keep: split links 73->73, split code spans 244->245, files where either grew 1
   docs/plan/notes/coverage-fork-artifacts-2026-10-09.md (links 0->0, code spans 2->3)
 mdformat: split links 155->0, split code spans 270->0, files where either grew 0
@@ -59,7 +63,11 @@ dprint: split links 155->0, split code spans 270->0, files where either grew 0
 dprint-keep: split links 68->68, split code spans 169->168, files where either grew 1
   docs/plan/notes/coverage-fork-artifacts-2026-10-09.md (links 0->0, code spans 2->3)
 own: split links 155->1, split code spans 270->2, files where either grew 0
+  still split: docs/plan/notes/coverage-fork-artifacts-2026-10-09.md:48 (code span)
+  still split: docs/plan/notes/ir-embeddings-survey-2026-11-02.md:149 (link)
+  still split: docs/plan/phases/25-style-convergence.md:772 (code span)
 indented code blocks in base: 25 in 13 files
 mdformat-keep: indented code blocks left: 0 in 0 files, lines that are a bare fence, added: 44
 own, second run: files changed 0
 own, then rules_gen --write: 13 generated files, 17555 lines
+own, gen.txt: changed 13, front matter changed 0, rendered HTML differs 0

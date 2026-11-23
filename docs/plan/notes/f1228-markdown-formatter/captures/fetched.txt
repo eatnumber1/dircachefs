@@ -1,9 +1,9 @@
-command: bash -o pipefail -c 'python3 -I fetched.py foreman-google/worker.jsonl "residual convention of an 80-character line limit" "auto-formatter can keep the real numbers" "best_practices.md" "Markdown (prettier)" "language-agnostic formatter that sorts lines" "(Mintlify config" "docs validation check" "not yet officially supported by Google" "A bazel BUILD file formatter" "opinionated Markdown formatter" "strongly implies" | iconv -f utf-8 -t ascii//TRANSLIT'
+command: bash -o pipefail -c 'python3 -I fetched.py foreman-google/worker.jsonl "residual convention of an 80-character line limit" "auto-formatter can keep the real numbers" "best_practices.md" "Markdown (prettier)" "language-agnostic formatter that sorts lines" "(Mintlify config" "docs validation check" "not yet officially supported by Google" "A bazel BUILD file formatter" "opinionated Markdown formatter" | iconv -f utf-8 -t ascii//TRANSLIT'
 cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
-code: 85ffa9b83, clean tree
+code: f5e3dbbe5, clean tree
 script: sha256 f8b638c27f388e02e314d022e390b35feb270c5a628b2d1d2252e8210a1a0966
 exit: 0
-date: 2026-11-22T21:03:42-08:00
+date: 2026-11-22T21:38:37-08:00
 ---
 webfetch https://google.github.io/styleguide/docguide/style.html: completed
   [hey get to the end of the document.  []()  ## 80-character line limit  Markdown content follows the residual convention of an 80-character line limit. Why? Because it's what most of us do for code.  - **Tooling integration**: All our tooling is desi]

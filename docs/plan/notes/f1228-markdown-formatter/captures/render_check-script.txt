@@ -1,9 +1,9 @@
 command: bash -o pipefail -c 'cat render_check.py'
 cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
-code: 85ffa9b83, clean tree
-script: sha256 bf0038e81ae5205408ea44c40856c70e34a3a847f255936f5d5619eb4216ae27
+code: f5e3dbbe5, clean tree
+script: sha256 e523dab33a405e79a8d713c6e499de52f3de28b38c4a1e428b4c1706afa81815
 exit: 0
-date: 2026-11-22T21:03:42-08:00
+date: 2026-11-22T21:38:38-08:00
 ---
 """render_check.py TOOLDIR...: for each changed file in files.txt, render the
 base text and the formatted text to HTML with markdown-it-py (CommonMark plus
@@ -17,7 +17,10 @@ import sys
 from markdown_it import MarkdownIt
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FILES = [l.strip() for l in open(os.path.join(HERE, "files.txt")) if l.strip()]
+# LIST names another list of files than files.txt (gen.txt: the generated
+# pages), and its name then follows the tool's in the output.
+LIST = os.environ.get("LIST", "files.txt")
+FILES = [l.strip() for l in open(os.path.join(HERE, LIST)) if l.strip()]
 MD = MarkdownIt("commonmark").enable(["table", "strikethrough"])
 
 
@@ -50,6 +53,7 @@ for tool in sys.argv[1:]:
         if html(old_body) != html(new_body):
             differ.append(path)
     print("%s: changed %d, front matter changed %d, rendered HTML differs %d"
-          % (tool, len(names), len(front), len(differ)))
+          % (tool if LIST == "files.txt" else "%s, %s" % (tool, LIST),
+             len(names), len(front), len(differ)))
     for path in differ[:5]:
         print("  " + path)

@@ -1,9 +1,9 @@
 command: bash -o pipefail -c 'cat run.sh'
 cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
-code: 85ffa9b83, clean tree
-script: sha256 8f276aa04b40084a65b394fd71bf4d1554be4ab85394236f35da1058aa649bb5
+code: f5e3dbbe5, clean tree
+script: sha256 ac9ada2b673d4f54e829ed4bdca107e6069902eb2865ce1bf6d7b3d08909733b
 exit: 0
-date: 2026-11-22T21:03:42-08:00
+date: 2026-11-22T21:38:37-08:00
 ---
 # run.sh: the F1228 first-run measurement. Archives main at b41ac30b0 into a
 # scratch repository, lists its Markdown files less the generated pages (the
@@ -57,3 +57,4 @@ echo "mdformat-keep: indented code blocks left: $(cd mdformat-keep && ../py/venv
  echo "own, second run: files changed $(git status --short | wc -l)" &&
  python3 -I tools/rules_gen.py --write > /dev/null &&
  echo "own, then rules_gen --write: $(git diff --numstat | awk '{a+=$1+$2} END{print NR" generated files, "a" lines"}')")
+LIST=gen.txt py/venv/bin/python -I render_check.py own

@@ -1,9 +1,9 @@
 command: bash -o pipefail -c 'cat fill.py'
 cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
-code: 85ffa9b83, clean tree
+code: f5e3dbbe5, clean tree
 script: sha256 9c2b55a994fa04f51a34c72d505b2a5e9b96d570cb02e88107c79e5ce33f3f00
 exit: 0
-date: 2026-11-22T21:03:42-08:00
+date: 2026-11-22T21:38:37-08:00
 ---
 """fill.py WIDTH FILE...: a prototype of a fill-only Markdown formatter, the
 algorithm a C++ tool of ours would run, used only to measure its first-run

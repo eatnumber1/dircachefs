@@ -1,9 +1,9 @@
-command: bash -o pipefail -c 'for f in docs/plan/log.md docs/plan/notes/routing-survey-2026-10-24.md docs/plan/phases/25-style-convergence.md; do echo "== $f"; py/venv/bin/python -I htmldiff.py prettier-keep $f 6; done'
+command: bash -o pipefail -c 'for f in docs/plan/log.md docs/plan/notes/routing-survey-2026-10-24.md docs/plan/phases/25-style-convergence.md; do echo "== $f"; py/venv/bin/python -I htmldiff.py prettier-keep $f 14; done'
 cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
-code: 85ffa9b83, clean tree
+code: f5e3dbbe5, clean tree
 script: sha256 3c14e9d71fcdc2986144711a4dea07e334aec2db9c7b96de7308943e93dc82c7
 exit: 0
-date: 2026-11-22T21:03:41-08:00
+date: 2026-11-22T21:38:36-08:00
 ---
 == docs/plan/log.md
 --- 
@@ -18,6 +18,7 @@ date: 2026-11-22T21:03:41-08:00
 -<p>$$\text{Total Tokens} = \sum_{t=1}^{T} \left( P + \sum_{k=1}^{t} \Delta_k
 +<p>$$ \text{Total Tokens} = \sum_{t=1}^{T} \left( P + \sum_{k=1}^{t} \Delta_k
 @@ -1172,0 +1173 @@
++<p>$$</p>
 == docs/plan/phases/25-style-convergence.md
 --- 
 +++ 
@@ -25,3 +26,10 @@ date: 2026-11-22T21:03:41-08:00
 -does not credit for a macro (sys/mount.h MS_<em>, sys/xattr.h XATTR_</em>,
 +does not credit for a macro (sys/mount.h MS__, sys/xattr.h XATTR__,
 @@ -2368,2 +2368 @@
+-itself, as after SQLITE_FULL. Found by the CI investigation of run
+-39138000104.</p>
++itself, as after SQLITE_FULL. Found by the CI investigation of run 39138000104.</p>
+@@ -3475,2 +3474 @@
+-<li><code>fixed_arrays</code>: the FixedArray bullet in <code>docs/style.md</code> 1.2 (about line
+-503) gets <code>&lt;a id=&quot;rule-fixed-arrays&quot;&gt;&lt;/a&gt;</code>, with an index line in
++<li><code>fixed_arrays</code>: the FixedArray bullet in <code>docs/style.md</code> 1.2 (about line 503) gets <code>&lt;a id=&quot;rule-fixed-arrays&quot;&gt;&l

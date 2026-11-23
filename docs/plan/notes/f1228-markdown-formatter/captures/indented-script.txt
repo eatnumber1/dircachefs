@@ -1,9 +1,9 @@
 command: bash -o pipefail -c 'cat indented.py'
 cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
-code: 85ffa9b83, clean tree
+code: f5e3dbbe5, clean tree
 script: sha256 b66325e9213f617e296dfda94ac09486a84f1faf4513c9eeb983c2aa9fbfbcd3
 exit: 0
-date: 2026-11-22T21:03:42-08:00
+date: 2026-11-22T21:38:38-08:00
 ---
 """indented.py FILE...: the number of indented code blocks in FILEs, as
 markdown-it-py's CommonMark parser finds them (code_block tokens), front

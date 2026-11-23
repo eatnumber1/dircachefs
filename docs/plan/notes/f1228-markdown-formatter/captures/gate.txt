@@ -1,12 +1,12 @@
 command: bash -o pipefail -c 'bash gate.sh 5e6e0f9b..74be4dfa 74be4dfa..9b926294'
 cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
-code: 85ffa9b83, clean tree
+code: f5e3dbbe5, clean tree
 script: sha256 369cb38ad4031d4368fbcad25d47e08609c5fdbd5d40d2ae94c5bce98f92bac7
 exit: 0
-date: 2026-11-22T21:03:38-08:00
+date: 2026-11-22T21:38:33-08:00
 ---
-5e6e0f9b..74be4dfa, 8 files: own prototype .160254825 s
-5e6e0f9b..74be4dfa, 8 files: mdformat --check 1.185228002 s
-74be4dfa..9b926294, 1 files: own prototype .077183480 s
-74be4dfa..9b926294, 1 files: mdformat --check .730871577 s
+5e6e0f9b..74be4dfa, 8 files: own prototype .126909157 s
+5e6e0f9b..74be4dfa, 8 files: mdformat --check 1.026445159 s
+74be4dfa..9b926294, 1 files: own prototype .113664863 s
+74be4dfa..9b926294, 1 files: mdformat --check .765603611 s
 cores 8

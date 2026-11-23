@@ -18,16 +18,16 @@ russ; else the best compatible formatter that breaks no content, with our own
 C++ tool as the fallback. The formatter runs across all files once, at a quiet
 moment, every open branch rerunning it on its side, and from then on a
 `merge_lane` gate requires it on every land, its per-land cost measured. On
-this note's review Main settled the tool (2026-11-22, not russ's words): our
-own C++ tool, so the note specifies it and gives the evidence for rejecting the
-others.
+this note's review Main settled the tool (row F1228, Main, 2026-11-22, not
+russ's words): no public Google formatter was found, so our own C++ tool; the
+note specifies it and gives the evidence for rejecting the others.
 
 Today Markdown style sets an 80-column maximum and no fill. A fill rule says
 more: each paragraph's lines are as full as the maximum allows. Judged by eye,
-that cost row F1223's rounds 3 and 4 and row F1222's round 13 seat findings
-(Main's ruling, 2026-11-22, refuted them; the records are under
-`docs/plan/review-findings/`). A formatter makes the fill a property of the
-tool's output instead of a reviewer's count.
+that cost row F1223's rounds 3 and 4 and row F1222's round 13 seat findings,
+refuted (Main's ruling, 2026-11-22, on row F1223's round 4, not russ's words).
+A formatter makes the fill a property of the tool's output instead of a
+reviewer's count.
 
 ## The answer
 
@@ -90,12 +90,14 @@ The runs' options are in `captures/run-script.txt`; what each rejection rests
 on is captured:
 
 - **Prettier** 3.10.1 changes rendered HTML in 5 files, with filling off as
-  well (`captures/run.txt`). `captures/prettier-html.txt` shows two of them: it
-  writes `*` emphasis as `_`, so where two `*` were wildcards that CommonMark
-  read as emphasis (`MS_*, ... XATTR_*` in
-  `docs/plan/phases/25-style-convergence.md`) the source becomes
-  `MS__, ... XATTR__`, and it splits a `$$` display block of
-  `docs/plan/notes/routing-survey-2026-10-24.md`.
+  well (`captures/run.txt`). `captures/prettier-html.txt` shows three of them.
+  It writes `*` emphasis as `_`, so where two `*` were wildcards that
+  CommonMark read as emphasis the source loses them: `MS_*, ... XATTR_*` in
+  `docs/plan/phases/25-style-convergence.md` becomes `MS__, ... XATTR__`, and
+  `warning_flags_*, external_compile_*` in `docs/plan/log.md` becomes
+  `warning_flags__, external_compile__`. In
+  `docs/plan/notes/routing-survey-2026-10-24.md` a `$$` renders as a paragraph
+  of its own (`<p>$$</p>`) that the base does not have.
 - **dprint** 0.65.0 with `@dprint/markdown` 0.29.0 changes rendered HTML in 5
   files, with filling off as well. `captures/dprint-html.txt` shows three: a
   list item's paragraph in `docs/plan/notes/routing-survey-2026-10-24.md`
@@ -144,10 +146,11 @@ starting `<always|` that is not an HTML block and does not end the paragraph,
 an empty `>` line that ends a quote's paragraph, each kind of paragraph copied
 as written, and a second run that changes nothing.
 
-On the tree, the prototype changes 729 files and no rendered page; of the links
-and code spans that ran over a line break before, 155 and 270, it leaves 1 and
-2 (in paragraphs it copies as written), and it splits none that was whole
-(`captures/run.txt`, from `split_check.py`). A second run changes nothing.
+On the tree, the prototype changes 729 files and no rendered page, and of the
+links and code spans that ran over a line break before, 155 and 270, it leaves
+1 and 2; in no file did the count of split links or code spans grow
+(`captures/run.txt`, from `split_check.py`, which compares counts per file, not
+each link or span):
 
 ```capture=docs/plan/notes/f1228-markdown-formatter/captures/run.txt
 own: changed 729, front matter changed 0, rendered HTML differs 0
@@ -155,11 +158,27 @@ own: changed 729, front matter changed 0, rendered HTML differs 0
 
 ```capture=docs/plan/notes/f1228-markdown-formatter/captures/run.txt
 own: split links 155->1, split code spans 270->2, files where either grew 0
+  still split: docs/plan/notes/coverage-fork-artifacts-2026-10-09.md:48 (code span)
+  still split: docs/plan/notes/ir-embeddings-survey-2026-11-02.md:149 (link)
+  still split: docs/plan/phases/25-style-convergence.md:772 (code span)
 ```
+
+`captures/still-split.txt` shows the three in the filled text. The link and
+the code span of `ir-embeddings-survey-2026-11-02.md` and
+`25-style-convergence.md` are in paragraphs copied as written: each holds a
+`<` followed by a letter outside its code spans (`<path>` and `<time.h>`). The
+code span of `coverage-fork-artifacts-2026-10-09.md` is none to CommonMark:
+its second line starts `- true`, a list item that ends the paragraph before
+it, in the base as in the filled text; repo_shape's split-span check, which
+reads text and not blocks, counts it.
+
+A second run changes nothing, and the 13 generated pages that
+`rules_gen --write` then regenerates render as they did:
 
 ```capture=docs/plan/notes/f1228-markdown-formatter/captures/run.txt
 own, second run: files changed 0
 own, then rules_gen --write: 13 generated files, 17555 lines
+own, gen.txt: changed 13, front matter changed 0, rendered HTML differs 0
 ```
 
 ## The measurement
@@ -170,10 +189,10 @@ less the 23 generated pages (those with rules_gen's marker) and `captures/`
 files, runs each candidate in its own clone, and counts with `measure.py`,
 `render_check.py`, `split_check.py` and `indented.py` (each quoted beside it;
 every script-run capture's header names its script's sha256). Every capture
-was made with the lane at 85ffa9b83, which its header names; no script reads
+was made with the lane at f5e3dbbe5, which its header names; no script reads
 the branch's files (`run.sh` reads main at b41ac30b0, `gate.sh` the two land
-ranges below). "Lines" is lines
-added plus lines deleted, as `git diff --numstat` counts them. "Rendered HTML"
+ranges below). "Lines" is lines added plus lines deleted, as
+`git diff --numstat` counts them. "Rendered HTML"
 is markdown-it-py's CommonMark renderer with tables and strikethrough, front
 matter cut off, whitespace collapsed; `htmldiff.py` shows a file's differences.
 The `-keep` runs are the same tool with filling off:
@@ -229,10 +248,10 @@ under whatever load the machine had. It is reported and not deciding, by
 [deciding measures](/docs/rules/style/deciding-measures.md):
 
 ```capture=docs/plan/notes/f1228-markdown-formatter/captures/gate.txt
-5e6e0f9b..74be4dfa, 8 files: own prototype .160254825 s
-5e6e0f9b..74be4dfa, 8 files: mdformat --check 1.185228002 s
-74be4dfa..9b926294, 1 files: own prototype .077183480 s
-74be4dfa..9b926294, 1 files: mdformat --check .730871577 s
+5e6e0f9b..74be4dfa, 8 files: own prototype .126909157 s
+5e6e0f9b..74be4dfa, 8 files: mdformat --check 1.026445159 s
+74be4dfa..9b926294, 1 files: own prototype .113664863 s
+74be4dfa..9b926294, 1 files: mdformat --check .765603611 s
 cores 8
 ```
 
@@ -241,10 +260,10 @@ nor is Bazel's start if the gate needs a `bazel run`. Over the whole tree, for
 scale (`captures/times.txt`, from `times.sh`, `captures/times-script.txt`):
 
 ```capture=docs/plan/notes/f1228-markdown-formatter/captures/times.txt
-own prototype (writes) 4.847609448 s
-dprint check 4.342539952 s
-prettier --check 71.459217269 s
-mdformat --check 120.682541756 s
+own prototype (writes) 5.040261873 s
+dprint check 5.107666263 s
+prettier --check 73.609136418 s
+mdformat --check 106.032984579 s
 cores 8
 ```
 
@@ -259,10 +278,10 @@ cores 8
    branches, and the run is one commit of its own, with the `style:` prefix
    ([reformat commits](/docs/rules/style/reformat-commit.md)), the 729 files
    filled and the 13 generated pages regenerated, reviewed by a render check
-   that rendered HTML is unchanged in every file, as `render_check.py` checked
-   here. The next land, before any other, names that commit in
-   `.git-blame-ignore-revs` (read by `git blame --ignore-revs-file`) and
-   switches the gate on.
+   that rendered HTML is unchanged in every file, sources and generated pages,
+   as `render_check.py` checked here. The next land, before any other, names
+   that commit in `.git-blame-ignore-revs` (read by
+   `git blame --ignore-revs-file`) and switches the gate on.
 3. **Every open branch reruns the tool on its side.** Main tells every
    foreman, through its inbox, before the first run lands: on its next rebase
    a branch takes its own side of each conflicting Markdown file and runs

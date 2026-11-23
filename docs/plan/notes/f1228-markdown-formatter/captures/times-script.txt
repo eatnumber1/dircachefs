@@ -1,9 +1,9 @@
 command: bash -o pipefail -c 'cat times.sh'
 cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
-code: 85ffa9b83, clean tree
+code: f5e3dbbe5, clean tree
 script: sha256 8cf9822e732441405e591b802f4cc25ead5834d91f1b1f2a943495abf0335bb0
 exit: 0
-date: 2026-11-22T21:03:43-08:00
+date: 2026-11-22T21:38:38-08:00
 ---
 # times.sh: wall time of each candidate over the files of run.sh's files.txt,
 # in a fresh clone of base/ (run.sh first): the prototype writing its fill,

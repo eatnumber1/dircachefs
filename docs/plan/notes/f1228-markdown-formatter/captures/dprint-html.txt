@@ -1,9 +1,9 @@
 command: bash -o pipefail -c 'for f in docs/plan/notes/routing-survey-2026-10-24.md docs/rules/design/write-through-phases.md docs/plan/notes/alpine-mirror-drops-2026-11-16.md; do echo "== $f"; py/venv/bin/python -I htmldiff.py dprint-keep $f 14; done'
 cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
-code: 85ffa9b83, clean tree
+code: f5e3dbbe5, clean tree
 script: sha256 3c14e9d71fcdc2986144711a4dea07e334aec2db9c7b96de7308943e93dc82c7
 exit: 0
-date: 2026-11-22T21:03:53-08:00
+date: 2026-11-22T21:38:37-08:00
 ---
 == docs/plan/notes/routing-survey-2026-10-24.md
 --- 
