@@ -1,0 +1,51 @@
+command: bash -o pipefail -c 'python3 -I fetched.py foreman-cmark/worker.jsonl "CMARK_GFM_EXPORT int cmark_node_get_start_line" "CMARK_GFM_EXPORT int cmark_node_get_end_column" "int cmark_parser_attach_syntax_extension" "void cmark_gfm_core_extensions_ensure_registered" "BSD2-licensed" "derive from https://github.com/vmg/houdini" "derived from utf8proc" "Release cmark-gfm version 0.29.0.gfm.14" "pre-generated" "generate_export_header" "CONFIGURE_FILE" "A header row that interrupts a paragraph" "above the header has no position" "gets a start position on the definition" "gfm.13 has the same bug" | iconv -f utf-8 -t ascii//TRANSLIT'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
+code: e89a2c9dc, clean tree
+script: sha256 f8b638c27f388e02e314d022e390b35feb270c5a628b2d1d2252e8210a1a0966
+exit: 0
+date: 2026-11-22T22:25:10-08:00
+---
+webfetch https://raw.githubusercontent.com/github/cmark-gfm/master/README.md: completed
+  [format is supported. And it is easy to write new   renderers to support other formats.  - **Free.** BSD2-licensed.  It is easy to use `libcmark` in python, lua, ruby, and other dynamic languages: see the `wrappers]
+  [re2c] \(>= 0.14.2\), which is used to generate `scanners.c` from `scanners.re`.  We have included a pre-generated `scanners.c` in the repository to reduce build dependencies.  If you have GNU make, you can simply ]
+webfetch https://raw.githubusercontent.com/github/cmark-gfm/master/src/cmark-gfm.h: completed
+  [t_on_exit(cmark_node *node, const char *on_exit);  /** Returns the line on which 'node' begins.  */ CMARK_GFM_EXPORT int cmark_node_get_start_line(cmark_node *node);  /** Returns the column at which 'node' begins.  */ CMARK_GFM_EXPORT int cmark_n]
+  [RT int cmark_node_get_end_line(cmark_node *node);  /** Returns the column at which 'node' ends.  */ CMARK_GFM_EXPORT int cmark_node_get_end_column(cmark_node *node);  /**  * ## Tree Manipulation  */  /** Unlinks a 'node', removing it from the tre]
+webfetch https://raw.githubusercontent.com/github/cmark-gfm/master/CMakeLists.txt: completed
+webfetch https://raw.githubusercontent.com/github/cmark-gfm/master/COPYING: completed
+  [OSSIBILITY OF SUCH DAMAGE.  -----  houdini.h, houdini_href_e.c, houdini_html_e.c, houdini_html_u.c  derive from https://github.com/vmg/houdini (with some modifications)  Copyright (C) 2012 Vicent Marti  Permission is hereby granted, free of c]
+  [TION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.  -----  utf8.c and utf8.c  are derived from utf8proc (<http://www.public-software-group.org/utf8proc>), (C) 2009 Public Software Group e. V., Berlin, Ge]
+webfetch https://raw.githubusercontent.com/github/cmark-gfm/master/src/CMakeLists.txt: completed
+  [RAM and LIBRARY pdb files.   set_target_properties(${LIBRARY} PROPERTIES PDB_NAME cmark-gfm_dll)    generate_export_header(${LIBRARY}     BASE_NAME ${PROJECT_NAME})    list(APPEND CMARK_INSTALL ${LIBRARY}) endif()  if (CMA]
+  [URCE_COMPILES("   int f(void) __attribute__ (());   int main() { return 0; } " HAVE___ATTRIBUTE__)  CONFIGURE_FILE(   ${CMAKE_CURRENT_SOURCE_DIR}/config.h.in   ${CMAKE_CURRENT_BINARY_DIR}/config.h)  # Always compil]
+webfetch https://raw.githubusercontent.com/github/cmark-gfm/master/extensions/CMakeLists.txt: completed
+webfetch https://raw.githubusercontent.com/github/cmark-gfm/master/extensions/api.h: error, StatusCode: non 2xx status code (404 GET https://raw.githubusercontent.com/github/cmark-gfm/master/extensions/api.h)
+webfetch https://github.com/github/cmark-gfm/releases: completed
+webfetch https://raw.githubusercontent.com/github/cmark-gfm/master/extensions/cmark-gfm-extension_api.h: error, StatusCode: non 2xx status code (404 GET https://raw.githubusercontent.com/github/cmark-gfm/master/extensions/cmark-gfm-
+webfetch https://registry.bazel.build/module/cmark: error, StatusCode: non 2xx status code (404 GET https://registry.bazel.build/module/cmark)
+webfetch https://registry.bazel.build/module/cmark-gfm: error, StatusCode: non 2xx status code (404 GET https://registry.bazel.build/module/cmark-gfm)
+webfetch https://github.com/github/cmark-gfm/tags: completed
+  [.com/github/authenticating-to-github/displaying-verification-statuses-for-all-of-your-commits)  ``` Release cmark-gfm version 0.29.0.gfm.14  ```  - Nov 18, 2026  - [ 7fe8904](/github/cmark-gfm/commit/7fe8904ee31fa24b772ae565c4908b1394850de]
+webfetch https://registry.bazel.build/module/commonmark: error, StatusCode: non 2xx status code (404 GET https://registry.bazel.build/module/commonmark)
+webfetch https://raw.githubusercontent.com/github/cmark-gfm/master/src/cmark-gfm-extension_api.h: completed
+  [ns 'true' if the 'extension' was successfully attached,  *  'false' otherwise.  */ CMARK_GFM_EXPORT int cmark_parser_attach_syntax_extension(cmark_parser *parser, cmark_syntax_extension *extension);  /** Change the type of 'node'.  *  * Ret]
+webfetch https://github.com/github/cmark-gfm/issues?q=sourcepos: completed
+webfetch https://github.com/commonmark/cmark/issues?q=sourcepos: completed
+webfetch https://raw.githubusercontent.com/github/cmark-gfm/master/extensions/cmark-gfm-core-extensions.h: completed
+  [ion_api.h" #include "cmark-gfm_export.h" #include <stdbool.h> #include <stdint.h>  CMARK_GFM_EXPORT void cmark_gfm_core_extensions_ensure_registered(void);  CMARK_GFM_EXPORT uint16_t cmark_gfm_extensions_get_table_columns(cmark_node *node);  /** Se]
+webfetch https://github.com/github/cmark-gfm/issues/222: completed
+webfetch https://github.com/github/cmark-gfm/issues/400: completed
+  [er `> | ID | Req |`), the row, its cells and their inlines are reported at the wrong columns.  2. **A header row that interrupts a paragraph** (the header directly under text, no blank line) is given the paragraph's first line, with columns]
+  [ph's whole content; the table starts at the paragraph's start; and the paragraph left for the lines above the header has no position, so its inlines are counted from line 0\.  Rendering without `--sourcepos` is unaffected. Affected ]
+webfetch https://github.com/commonmark/cmark/issues/296: completed
+webfetch https://registry.bazel.build/search?q=cmark: error, StatusCode: non 2xx status code (404 GET https://registry.bazel.build/search?q=cmark)
+webfetch https://github.com/commonmark/cmark/issues/660: completed
+  [rcepos`, a paragraph that directly follows a link reference definition (no blank line between them) gets a start position on the definition's line, and every inline in it is placed one line too early for each line the definition took up.  ]
+  [part of the paragraph. commonmark.js 0\.31.2 gives the paragraph `[[2,1],[3,3]]`. cmark-gfm 0\.29.0.gfm.13 has the same bug.  The cause appears to be `resolve_reference_link_definitions` in `src/blocks.c`: it drops the defi]
+webfetch https://github.com/github/cmark-gfm/issues/398: completed
+webfetch https://github.com/commonmark/cmark/pull/298: completed
+webfetch https://api.github.com/repos/bazelbuild/bazel-central-registry/contents/modules/cmark: error, StatusCode: non 2xx status code (404 GET https://api.github.com/repos/bazelbuild/bazel-central-registry/contents/modules
+webfetch https://api.github.com/repos/bazelbuild/bazel-central-registry/contents/modules/commonmark: error, StatusCode: non 2xx status code (404 GET https://api.github.com/repos/bazelbuild/bazel-central-registry/contents/modules
+webfetch https://api.github.com/repos/bazelbuild/bazel-central-registry/contents/modules/cmark-gfm: error, StatusCode: non 2xx status code (404 GET https://api.github.com/repos/bazelbuild/bazel-central-registry/contents/modules
+webfetch https://github.com/commonmark/cmark/issues/656: completed
+webfetch https://github.com/commonmark/cmark/issues/659: completed

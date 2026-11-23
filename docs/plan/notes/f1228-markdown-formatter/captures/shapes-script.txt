@@ -1,0 +1,40 @@
+command: bash -o pipefail -c 'cat shapes.py'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
+code: e89a2c9dc, clean tree
+script: sha256 d1b666c65d18c45a80d48c24917ef6ce80161d95dc856a935970f8d1165cb499
+exit: 0
+date: 2026-11-22T22:23:27-08:00
+---
+"""shapes.py: counts, in the files of files.txt under base/, the two shapes
+cmark-gfm 0.29.0.gfm.14 gives wrong paragraph positions for: a paragraph
+directly after a link reference definition (no blank line), and a table
+whose header row directly follows a paragraph line."""
+import os
+import re
+from markdown_it import MarkdownIt
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MD = MarkdownIt("commonmark").enable(["table"])
+DEF = re.compile(r"^\s{0,3}\[[^\]]+\]:\s*\S")
+after_def, table_after = [], []
+for path in (l.strip() for l in open(os.path.join(HERE, "files.txt"))):
+    if not path:
+        continue
+    text = open(os.path.join(HERE, "base", path), encoding="utf-8").read()
+    lines = text.split("\n")
+    toks = MD.parse(text)
+    for k, t in enumerate(toks):
+        if t.type == "paragraph_open" and t.map:
+            s = t.map[0]
+            if s > 0 and DEF.match(lines[s - 1]):
+                after_def.append("%s:%d" % (path, s + 1))
+        if t.type == "table_open" and t.map and k and \
+                toks[k - 1].type == "paragraph_close" and \
+                toks[k - 1].map and toks[k - 1].map[1] == t.map[0]:
+            table_after.append("%s:%d" % (path, t.map[0] + 1))
+print("paragraph directly after a link definition: %d" % len(after_def))
+for x in after_def[:10]:
+    print("  " + x)
+print("table header directly after a paragraph: %d" % len(table_after))
+for x in table_after[:10]:
+    print("  " + x)

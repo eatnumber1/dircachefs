@@ -1,0 +1,9 @@
+command: bash -o pipefail -c 'py/venv/bin/python -I shapes.py'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
+code: e89a2c9dc, clean tree
+script: sha256 d1b666c65d18c45a80d48c24917ef6ce80161d95dc856a935970f8d1165cb499
+exit: 0
+date: 2026-11-22T22:23:27-08:00
+---
+paragraph directly after a link definition: 0
+table header directly after a paragraph: 0

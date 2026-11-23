@@ -43,7 +43,7 @@ to fail on a mangled code block (below, "The measurement").
 | Candidate | First-run diff (files, lines) | Rendered HTML changed | Breaks content | Conflicts with our rules | How it gets into the build |
 |---|---|---|---|---|---|
 | A Google formatter | none found | not measured | not measured | not checked | none found |
-| Our own fill-only tool, in C++ | 729, 126571 | 0 files | no | none found | a `cc_binary` |
+| Our own fill-only tool, in C++ | 729, 126571 | 0 files | no | none found | a `cc_binary` on cmark-gfm, pinned |
 | mdformat | 976, 135640 | 0 files | no | two, below | a new `py_binary` |
 | Prettier | 818, 145572 | 8 files | yes | not checked | Node.js and npm |
 | dprint with its Markdown plugin | 736, 128755 | 6 files | yes | not checked | a pinned binary and plugin |
@@ -128,68 +128,116 @@ cmark and pandoc were not measured: neither is installed here
 
 ## The tool
 
-It refills paragraph text greedily to 80 columns and copies everything else as
-it is: front matter, fenced and indented code, tables, HTML blocks, headings,
-link definitions, thematic breaks, GitHub alert markers (`> [!NOTE]`). A
-paragraph is a run of prose lines under one container (a list item's hanging
-indent or a quote's `>`). It does not parse blocks as CommonMark does. What
-follows is the C++ tool's specification; the measured prototype
-(`captures/fill-script.txt`) does it all except where a point says otherwise.
-Those differences are cases this tree does not exercise (the run changes no
-rendered page and no code block, below), so the prototype's figures hold for
-this tree, and each such case is one of the C++ tool's first tests.
+`md_fill` does not decide block structure itself. It parses each file with
+cmark-gfm, GitHub's fork of the CommonMark reference parser, in C, with its
+table extension attached, pinned at release 0.29.0.gfm.14. Of the parser's
+nodes it takes the paragraphs and their source ranges
+(`cmark_node_get_start_line`, `_start_column`, `_end_line`, `_end_column`).
+It rewrites only those ranges, refilling their text, and copies every other
+byte of the file as it is. So which lines are a paragraph is CommonMark's
+answer (with GitHub's tables) by construction, not a list of ours, and the
+render check stays the proof.
 
-- **What ends a paragraph.** A blank line; a line without the paragraph's
-  container prefix (for a quote, its `>`; otherwise its indent), or indented
-  more than the paragraph's lines; and a line whose text after the prefix
-  starts, after up to three spaces, with any of: an ATX heading (`#` to
-  `######` then a space or the end); a `|` (a table row); a table's delimiter
-  row (cells of `-` with optional `:`, split by `|`), the line above it being
-  the table's header and so not filled; a link reference definition
-  (`[label]: `); a thematic break (three or more `*`, `-` or `_`, spaces
-  allowed); a setext underline (a line of one or more `=`, or of one or more
-  `-`, trailing spaces allowed); `$$`; an alert marker (`[!WORD]` alone); the
-  start of an HTML block of types 1 to 6; a fence (three or more backticks or
-  tildes); a list marker of any number (`-`, `+`, `*`, or up to nine digits
-  and `.` or `)`, then a space); or a `>`. That is more than CommonMark lets
-  interrupt a paragraph (there, `12.` does not, and a link definition, `$$`
-  and an alert marker do not); ending a paragraph early leaves its two parts
-  filled apart, which changed no rendered page on the tree. The prototype
-  differs in two places: its setext `-` underline is three or more `-`, and it
-  does not know a table whose rows do not start with `|`.
-- **Carried down.** No filled line may start with any of the line starts
-  above: a word that would begin a line with one takes the word before it down
-  to the next line, so that a second run finds the same paragraph and changes
-  nothing. The prototype carries down only list markers, `#`, `>`, `|`, runs of
-  `=` or `-` and a `<`; not `$$`, `[label]:`, `[!WORD]`, `***`, `___` or a
-  fence.
-- **Kept whole.** A code span, a link of every form (inline `[t](u)`, reference
+- **What is refilled.** A paragraph node's inline text, its words filled
+  greedily to 80 columns. Each line after the first starts with the
+  paragraph's container prefix (a quote's `>`, a list item's content
+  indent). A code span, a link of every form (inline `[t](u)`, reference
   `[t][l]`, collapsed `[t][]`, shortcut `[t]`, an image, link text holding a
-  bracket) and an autolink are each one token, never split across lines.
-- **Copied as written, not filled.** A paragraph with a `<` followed by a
-  letter, digit or `_` outside its code spans and autolinks (inline HTML; the
-  prototype's test is `<\w`, though its docstring says a letter); the lines of
-  a paragraph up to and including one that ends in a hard break; and a line
-  indented four or more (or by a tab) that does not continue a paragraph, with
-  every following line that is blank or so indented, which is an indented code
-  block or a list item's indented content (the tool does not tell them apart,
-  and copies both). The prototype copies such lines only after a blank line,
-  not directly after a heading, a closing fence, a thematic break or a table.
-  On the tree that is 39 and 3 paragraphs of 18768, and 26 runs of indented
-  lines (`captures/run.txt`).
+  bracket) and an autolink are each one word, never split across lines.
+- **What is not.** Everything else, byte for byte: front matter, headings,
+  fenced and indented code, HTML blocks, tables, link reference definitions,
+  thematic breaks, blank lines, and the container markers before a
+  paragraph's first word. Three kinds of paragraph are copied as written too:
+  one holding inline HTML (an `html_inline` node), one holding a hard break (a
+  `linebreak` node: a trailing backslash or two trailing spaces), and one the
+  next two points name.
+- **Where a line may break.** Only before a word where the paragraph, refilled
+  with that break, reparses alone as one paragraph with the same inline
+  content. A word that would open a block at a line's start (`12.`, `-`, `#`,
+  `>`, a run of `=`, a fence, `<div>`) therefore never starts one. Each line
+  takes the most words that fit in 80 columns and end at an allowed break, so
+  a word that cannot start a line moves down with the words before it, as
+  many as it takes: a run of such words (`1. 2.`, `> >`, `- -`) moves
+  together, and a line is never left empty. A word longer than the line goes
+  on a line of its own, which `long_lines` excuses as one unbreakable token.
+  When no allowed break falls within 80 columns otherwise (the word to move
+  is the line's only word, or the paragraph's first), the paragraph is copied
+  as written and the tool names it; the tool never writes a line that
+  `long_lines` refuses.
+- **What guards the ranges.** Before using a range the tool checks it: start
+  at or before end, line numbers inside the file, ranges in order and not
+  overlapping. After filling a file it reparses it, and the document must be
+  the same, node for node, each paragraph's text the same but for where its
+  lines break. A paragraph whose range fails its check, or whose refill alone
+  changes the reparsed document, is copied as written and named.
 
-Its tests start from these cases, one test each before the code: each link
-form above kept whole, a code span kept whole; each line start that ends a
-paragraph, carried down with the word before it, and a second run that then
-changes nothing; `Title` over `-`, and over `--`, left a heading; a table
-without leading pipes not filled into the paragraph above; a `> [!NOTE]` marker
-not merged into its text; a line starting `<always|` that is not an HTML block
-and does not end the paragraph; a paragraph with `<1` and one with `<_`, copied
-as written; an empty `>` line that ends a quote's paragraph; an indented code
-block of three or more lines (spaces inside them, and a line starting with `+`
-or `#`) copied byte for byte, after a blank line, directly under a heading and
-directly after a closing fence; each kind of paragraph copied as written; and a
-second run over the whole of each test's text that changes nothing.
+The guards are there because cmark-gfm's positions are wrong in two shapes,
+both open issues (`captures/cmark.txt`, the pages as the survey fetched them):
+"a paragraph that directly follows a link reference definition (no blank line
+between them) gets a start position on the definition's line"
+(commonmark/cmark#660, which finds in cmark-gfm 0.29.0.gfm.13 "the same
+bug"), and "A header row that interrupts a paragraph", a table header directly
+under a paragraph line, leaves the paragraph above it without a position
+(github/cmark-gfm#400, its fix in pull request #401, in no release yet).
+Neither shape occurs in the tree's Markdown (`captures/shapes.txt`, from
+`shapes.py`, `captures/shapes-script.txt`):
+
+```capture=docs/plan/notes/f1228-markdown-formatter/captures/shapes.txt
+paragraph directly after a link definition: 0
+table header directly after a paragraph: 0
+```
+
+**The dependency.** `captures/cmark.txt` holds what the note says of
+cmark-gfm, each from the fetched page: the four position functions in
+`src/cmark-gfm.h`; `cmark_parser_attach_syntax_extension` and
+`cmark_gfm_core_extensions_ensure_registered`, which attach the table
+extension; the tag "Release cmark-gfm version 0.29.0.gfm.14", dated Nov 18,
+2026; its licence, "BSD2-licensed" in the README, with BSD-3-Clause parts
+(`houdini`, `buffer`, code "derived from utf8proc") in `COPYING`, all
+licences that `tools/licenses_allowed.txt` lists; its `scanners.c`,
+"pre-generated" and checked in; and the files its CMake build generates
+(`config.h` by `CONFIGURE_FILE`, the export header by
+`generate_export_header`). The Bazel Central Registry has no `cmark`,
+`cmark-gfm` or `commonmark` module (each lookup 404 in the capture). So it is
+pinned like `sqlite_src` and `tcl`, unmodified, by
+[third-party by Bazel](/docs/rules/licenses/third-party-by-bazel.md): an
+`http_archive` of the release tag's tarball with its sha256, a BUILD overlay,
+and a `third_party/cmark_gfm/README.md` with its pin; `docs/licenses.md` gets
+its row. Hopper does that part: the overlay, and the three headers CMake
+would generate (`config.h`, `cmark-gfm_export.h`, `cmark-gfm_version.h`),
+written as our own files beside it, before the tool's change. When a release
+carries #401, the pin moves to it, and the table test below then expects the
+paragraph filled.
+
+Its tests start from these cases, one test each before the code, and every
+test ends with a second run over its text that changes nothing:
+
+- each link form above kept whole, and a code span kept whole;
+- a word that would open a block at a line's start (`12.`, `-`, `+`, `*`,
+  `#`, `>`, a run of `=` or of `-`, a fence, `<div>`), with the refilled text
+  reparsing as the same paragraph; and the same where the word to move is the
+  line's only word, where it is itself preceded by one (`see 1. 2.`, a long
+  first word then `12.`), where two adjacent words both open a block (`1. 2.`,
+  `> >`, `- -`), and where it is the paragraph's first word;
+- a word longer than 80 columns, on a line of its own;
+- copied byte for byte: a fence and an indented block inside `>`, each with
+  runs of spaces inside its lines; a `<pre>` block with spaced content; a
+  `<div>` block with text lines; a table without leading pipes and with
+  several body rows; a setext heading of several lines, and one directly
+  after a paragraph;
+- copied as written: a paragraph with a hard break by a trailing backslash,
+  and one by two trailing spaces; a paragraph with inline HTML;
+- cmark-gfm's two shapes, each paragraph named and copied as written and the
+  rest of the file filled: a paragraph directly after a link reference
+  definition, and the paragraph above a table header that interrupts it;
+- a range that fails its check, named and copied.
+
+The figures in this note are the prototype's (`captures/fill-script.txt`),
+which finds paragraphs by line rules of its own rather than by a parser. On
+this tree its output renders as the base did and keeps every code block, so
+its diff is the size of the first run's to expect; the C++ tool's first run is
+held to the same render and code checks before it lands (below, "The
+rollout").
 
 On the tree, the prototype changes 729 files, no rendered page and no code
 block, and of the links and code spans that ran over a line break before, 155
@@ -235,7 +283,8 @@ files, runs each candidate in its own clone, and counts with `measure.py`,
 `render_check.py`, `split_check.py` and `indented.py` (each quoted beside it;
 every script-run capture's header names its script's sha256). Every capture
 was made with the lane at 322c5b224, but `red.txt`, `mangle-script.txt` and
-`tools.txt` at 8b88be824; each header names its commit. The texts
+`tools.txt` at 8b88be824, and `cmark.txt`, `shapes.txt` and
+`shapes-script.txt` at e89a2c9dc; each header names its commit. The texts
 measured are not the branch's (`run.sh` reads main at b41ac30b0, `gate.sh` the
 two land ranges below); `split_check.py` imports `tools/repo_shape.py` from the
 lane, which this branch does not change. "Lines" is lines added plus lines
@@ -300,7 +349,8 @@ Markdown file unformatted, the way it refuses a bad commit subject today
   Its tests start with a range that renames and edits a file left unformatted.
 - **What the author runs.** `bazel run //tools:md_fill -- FILE...` writes the
   filled text; a branch that the gate refuses runs it and commits.
-- **The build.** A `cc_binary` with no new dependency. How `merge_lane` gets
+- **The build.** A `cc_binary` whose one new dependency is cmark-gfm (above,
+  "The dependency"). How `merge_lane` gets
   the built binary (from the presubmit run that the premerge record already
   requires, or by its own `bazel run` from the main checkout) is Hopper's to
   settle before the tool's change.
@@ -336,10 +386,9 @@ cores 8
 1. **The tool lands first**, with its tests, the gate in `merge_lane` switched
    off, and the rule text in
    [Markdown style](/docs/rules/style/markdown-style.md): the formatter's
-   output is the fill, never judged by eye, and it leaves as written a
-   paragraph with inline HTML, the lines up to a hard break, and a line
-   indented four or more that does not continue a paragraph, with the blank
-   or so indented lines after it.
+   output is the fill, never judged by eye; it refills only paragraphs, as
+   cmark-gfm finds them, and leaves as written a paragraph with inline HTML
+   or a hard break, and one it names because no line break fits.
 2. **The first run lands at a quiet moment**: Main picks a time with few open
    branches, and the run is one commit of its own, with the `style:` prefix
    ([reformat commits](/docs/rules/style/reformat-commit.md)), the 729 files
@@ -353,15 +402,17 @@ cores 8
    foreman, through its inbox, before the first run lands, to rebase each
    open branch in three steps (or a script that does the same):
    1. onto the style commit's parent, as any rebase;
-   2. onto the style commit, taking the branch's side of each conflicting
-      Markdown file and then running `bazel run //tools:md_fill` over the
-      Markdown files the branch changes, committed;
+   2. onto the style commit, taking the side of the commit being replayed
+      (`--theirs` during a rebase) for each conflicting Markdown file, then
+      running `bazel run //tools:md_fill` over the Markdown files the branch
+      changes, never over a generated page, then regenerating the generated
+      pages with `bazel run //tools:rules_gen -- --write`, committed;
    3. onto current main, as any rebase.
 
-   Taking the branch's side is safe only in step 2, where the style commit is
-   the one change between the two sides; in a rebase straight onto a later
-   main it would drop other lands' edits to the same file. The gate refuses a
-   branch that skipped the rerun, so none lands unformatted.
+   Taking the replayed commit's side is safe only in step 2, where the style
+   commit is the one change between the two sides; in a rebase straight onto
+   a later main it would drop other lands' edits to the same file. The gate
+   refuses a branch that skipped the rerun, so none lands unformatted.
 
 ## What russ decides
 
