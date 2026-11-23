@@ -3502,7 +3502,8 @@ class CreditPaceTest(unittest.TestCase):
 
     def test_a_deciding_review_of_class_1_is_not_paced(self):
         # As pace_exempt: a deciding review of class 1 (or of no class)
-        # gates a landing.
+        # gates a landing. formal/MC_admission_grant_pace_class_gate.cfg:
+        # CreditClassPasses (no class) and CreditClassHeld (class 2).
         history = credit_history(moved_at="2026-11-20T11:50:48Z")
         for form in self.FORMS:
             with self.subTest(form=form):
@@ -3514,7 +3515,9 @@ class CreditPaceTest(unittest.TestCase):
 
     def test_the_week_pools_stopgap_leaves_the_credit_line(self):
         # The stopgap exempts deciding reviews of any class from the week
-        # pools' pace line only; the credit's own gate stays class 1.
+        # pools' pace line only; the credit's own gate stays class 1. The
+        # week pools' gate on the credit is the known bug
+        # formal/known_bugs/admission_grant_pace_week_gate.cfg.
         history = credit_history(moved_at="2026-11-20T11:50:48Z")
         for form in self.FORMS:
             for cls in (2, 3):
