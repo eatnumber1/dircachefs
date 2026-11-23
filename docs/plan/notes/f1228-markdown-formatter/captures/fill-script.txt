@@ -1,9 +1,9 @@
-command: bash -o pipefail -c 'cat /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228/fill.py'
-cwd: /home/russ/Sources/dircachefs/lanes/lane-24
-code: ffa653063
-script: sha256 8ecc3c80a298268e645eb0cd3a2b555126772289c9a7b5eec41330654a039d70
+command: bash -o pipefail -c 'cat fill.py'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
+code: 85ffa9b83, clean tree
+script: sha256 9c2b55a994fa04f51a34c72d505b2a5e9b96d570cb02e88107c79e5ce33f3f00
 exit: 0
-date: 2026-11-22T20:25:32-08:00
+date: 2026-11-22T21:03:42-08:00
 ---
 """fill.py WIDTH FILE...: a prototype of a fill-only Markdown formatter, the
 algorithm a C++ tool of ours would run, used only to measure its first-run
@@ -11,8 +11,14 @@ diff. It refills paragraph text greedily to WIDTH and changes nothing else:
 front matter, fenced code, tables, HTML, headings, link definitions,
 thematic breaks and indented code are copied as they are. A paragraph is a
 run of prose lines under one container prefix (list item or blockquote);
-code spans and links are single tokens, and no line may start with a token
-that would open a block (a list marker, a heading, a quote, a table pipe)."""
+code spans, links of every form and autolinks are single tokens, and no line
+may start with a token that would open a block (a list marker, a heading, a
+quote, a table pipe). Two kinds of paragraph are copied as written, not
+filled: one with a `<` followed by a letter outside its code spans and
+autolinks (inline HTML), and the lines of one up to and including a line that ends in a hard
+break. With FILL_STATS set in the environment it prints how many paragraphs
+it filled and how many of each kind it copied."""
+import os
 import re
 import sys
 
@@ -25,6 +31,8 @@ STRUCTURAL = re.compile(
     r"|\$\$|=+\s*$|\[!\w+\]\s*$)")
 
 
+AUTOLINK = re.compile(r"<[A-Za-z][A-Za-z0-9.+-]{1,31}:[^\s<>]*>"
+                      r"|<[^\s<>@]+@[^\s<>@]+>")
 HTML_INTERRUPTS = re.compile(
     r"^\s{0,3}(<(script|pre|style|textarea)[\s>]|<!--|<\?|<![A-Za-z]|<!\[CDATA\["
     r"|</?(address|article|aside|blockquote|body|details|dialog|dd|div|dl|dt"
@@ -33,12 +41,59 @@ HTML_INTERRUPTS = re.compile(
     r"(\s|/?>|$))", re.IGNORECASE)
 
 
+def closing(text, i, opener, closer):
+    """The index just past the closer matching text[i] (an opener), skipping
+    backslash escapes and code spans and counting nested pairs; -1 if none."""
+    depth, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == "`":
+            run = len(re.match(r"`+", text[i:]).group())
+            end = text.find("`" * run, i + run)
+            if end != -1:
+                i = end + run
+                continue
+        if ch == opener:
+            depth += 1
+        elif ch == closer:
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return -1
+
+
+def link(text, i):
+    """The index just past a link or image starting at text[i] (its `[`):
+    the bracketed text, then an inline destination `(...)` or a reference
+    label `[...]` (collapsed `[]` included), or neither (a shortcut); -1 if
+    the bracket never closes."""
+    end = closing(text, i, "[", "]")
+    if end == -1:
+        return -1
+    if end < len(text) and text[end] == "(":
+        dest = closing(text, end, "(", ")")
+        return dest if dest != -1 else end
+    if end < len(text) and text[end] == "[":
+        label = closing(text, end, "[", "]")
+        return label if label != -1 else end
+    return end
+
+
 def tokens(text):
-    """Words, with code spans and links kept whole."""
+    """Words, with code spans, links (inline, reference, collapsed, shortcut,
+    image) and autolinks kept whole."""
     out, i, n = [], 0, len(text)
     cur = ""
     while i < n:
         ch = text[i]
+        if ch == "\\" and i + 1 < n:
+            cur += text[i:i + 2]
+            i += 2
+            continue
         if ch == "`":
             run = len(re.match(r"`+", text[i:]).group())
             end = text.find("`" * run, i + run)
@@ -47,7 +102,13 @@ def tokens(text):
                 i = end + run
                 continue
         if ch == "[":
-            m = re.match(r"\[[^\]]*\]\([^)]*\)", text[i:])
+            end = link(text, i)
+            if end != -1:
+                cur += text[i:end]
+                i = end
+                continue
+        if ch == "<":
+            m = re.match(AUTOLINK, text[i:])
             if m:
                 cur += m.group()
                 i += len(m.group())
@@ -174,15 +235,22 @@ def format_text(text, width):
                 break
             parts.append(cont)
             j += 1
-        outside_spans = re.sub(r"`[^`]*`", "", " ".join(parts))
+        outside_spans = re.sub(AUTOLINK, "",
+                               re.sub(r"`[^`]*`", "", " ".join(parts)))
         if hard_break(lines[j - 1]) or re.search(r"<\w", outside_spans):
+            STATS["hard break" if hard_break(lines[j - 1])
+                  else "inline HTML"] += 1
             out.extend(lines[i:j])
             i = j
             continue
+        STATS["filled"] += 1
         words = tokens(" ".join(p.strip() for p in parts))
         out.extend(fill(words, first, rest, width))
         i = j
     return "\n".join(out)
+
+
+STATS = {"filled": 0, "inline HTML": 0, "hard break": 0}
 
 
 def main():
@@ -194,6 +262,10 @@ def main():
         if new != text:
             with open(path, "w", encoding="utf-8") as f:
                 f.write(new)
+    if os.environ.get("FILL_STATS"):
+        print("paragraphs filled %d; copied as written: with inline HTML %d, "
+              "up to a hard break %d" % (STATS["filled"], STATS["inline HTML"],
+                                          STATS["hard break"]))
 
 
 main()

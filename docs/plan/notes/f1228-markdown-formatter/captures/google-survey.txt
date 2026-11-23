@@ -1,8 +1,8 @@
 command: bash -o pipefail -c 'iconv -f utf-8 -t ascii//TRANSLIT foreman-google/report.md'
 cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
-code: 19a1f65c0, clean tree
+code: 85ffa9b83, clean tree
 exit: 0
-date: 2026-11-22T20:42:06-08:00
+date: 2026-11-22T21:03:42-08:00
 ---
 # Report: Does Google publish an open-source Markdown formatter?
 

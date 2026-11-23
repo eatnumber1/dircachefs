@@ -1,12 +1,13 @@
-command: bash -o pipefail -c 'bash /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228/run.sh'
-cwd: /home/russ/Sources/dircachefs/lanes/lane-24
-code: ffa653063
-script: sha256 e5a8e1316801fdd75b58a34d86cb4d148e4657ab56b558c47f5578984e92a9a7
+command: bash -o pipefail -c 'bash run.sh'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
+code: 85ffa9b83, clean tree
+script: sha256 8f276aa04b40084a65b394fd71bf4d1554be4ab85394236f35da1058aa649bb5
 exit: 0
-date: 2026-11-22T20:25:32-08:00
+date: 2026-11-22T20:59:59-08:00
 ---
 Markdown files 1034, generated 23, in scope 1011
 versions: prettier 3.10.1, dprint 0.65.0 with @dprint/markdown 0.29.0, markdown-it-py 4.3.0, mdformat 1.0.0, mdformat_frontmatter 2.2.0, mdformat-gfm 1.0.0, 
+own: paragraphs filled 18791; copied as written: with inline HTML 44, up to a hard break 3
 prettier: files in scope 1011, changed 818 (docs/plan 283, docs/rules 445, other 90), lines added+deleted 145572
   wrap-only files 573, files with other changes 245
 prettier-keep: files in scope 1011, changed 321 (docs/plan 213, docs/rules 48, other 60), lines added+deleted 20919
@@ -19,8 +20,8 @@ dprint: files in scope 1011, changed 736 (docs/plan 281, docs/rules 377, other 7
   wrap-only files 688, files with other changes 48
 dprint-keep: files in scope 1011, changed 174 (docs/plan 111, docs/rules 46, other 17), lines added+deleted 3294
   wrap-only files 133, files with other changes 41
-own: files in scope 1011, changed 724 (docs/plan 276, docs/rules 370, other 78), lines added+deleted 126669
-  wrap-only files 715, files with other changes 9
+own: files in scope 1011, changed 729 (docs/plan 276, docs/rules 375, other 78), lines added+deleted 126885
+  wrap-only files 720, files with other changes 9
 prettier: changed 818, front matter changed 0, rendered HTML differs 5
   docs/plan/log.md
   docs/plan/notes/formal-coverage-audit-2026-10-09.md
@@ -47,6 +48,18 @@ dprint-keep: changed 174, front matter changed 0, rendered HTML differs 5
   docs/plan/notes/routing-survey-2026-10-24.md
   docs/plan/notes/sync-point-cost-2026-11-10.md
   docs/rules/design/write-through-phases.md
-own: changed 724, front matter changed 0, rendered HTML differs 0
+own: changed 729, front matter changed 0, rendered HTML differs 0
+prettier: split links 153->4, split code spans 270->0, files where either grew 1
+  docs/contributing.md (links 0->1, code spans 0->0)
+prettier-keep: split links 73->73, split code spans 244->245, files where either grew 1
+  docs/plan/notes/coverage-fork-artifacts-2026-10-09.md (links 0->0, code spans 2->3)
+mdformat: split links 155->0, split code spans 270->0, files where either grew 0
+mdformat-keep: split links 103->103, split code spans 270->0, files where either grew 0
+dprint: split links 155->0, split code spans 270->0, files where either grew 0
+dprint-keep: split links 68->68, split code spans 169->168, files where either grew 1
+  docs/plan/notes/coverage-fork-artifacts-2026-10-09.md (links 0->0, code spans 2->3)
+own: split links 155->1, split code spans 270->2, files where either grew 0
+indented code blocks in base: 25 in 13 files
+mdformat-keep: indented code blocks left: 0 in 0 files, lines that are a bare fence, added: 44
 own, second run: files changed 0
 own, then rules_gen --write: 13 generated files, 17555 lines

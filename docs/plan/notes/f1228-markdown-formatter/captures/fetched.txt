@@ -1,0 +1,32 @@
+command: bash -o pipefail -c 'python3 -I fetched.py foreman-google/worker.jsonl "residual convention of an 80-character line limit" "auto-formatter can keep the real numbers" "best_practices.md" "Markdown (prettier)" "language-agnostic formatter that sorts lines" "(Mintlify config" "docs validation check" "not yet officially supported by Google" "A bazel BUILD file formatter" "opinionated Markdown formatter" "strongly implies" | iconv -f utf-8 -t ascii//TRANSLIT'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
+code: 85ffa9b83, clean tree
+script: sha256 f8b638c27f388e02e314d022e390b35feb270c5a628b2d1d2252e8210a1a0966
+exit: 0
+date: 2026-11-22T21:03:42-08:00
+---
+webfetch https://google.github.io/styleguide/docguide/style.html: completed
+  [hey get to the end of the document.  []()  ## 80-character line limit  Markdown content follows the residual convention of an 80-character line limit. Why? Because it's what most of us do for code.  - **Tooling integration**: All our tooling is desi]
+  [ering to reduce the burden of keeping numbers up to date. This is no longer applicable now that the auto-formatter can keep the real numbers up to date.  ``` 1.  Foo 1.  Bar 1.  Baz ```  []()  ### Nested list spacing  When nesting lists, us]
+webfetch https://google.github.io/styleguide/docguide/best_practices.html: completed
+  [ite is open source. [Improve this page](https://github.com/google/styleguide/edit/gh-pages/docguide/best_practices.md).]
+webfetch https://github.com/google/mdformat: error, StatusCode: non 2xx status code (404 GET https://github.com/google/mdformat)
+webfetch https://github.com/google/styleguide/tree/gh-pages/docguide: completed
+  [guide/READMEs.md "READMEs.md") |  |  [best\_practices.md](/google/styleguide/blob/gh-pages/docguide/best_practices.md "best_practices.md") | [best\_practices.md](/google/styleguide/blob/gh-pages/docguide/best_practice]
+webfetch https://github.com/google/markdown: error, StatusCode: non 2xx status code (404 GET https://github.com/google/markdown)
+webfetch https://github.com/bazelbuild/bazel/tree/master/site: error, StatusCode: non 2xx status code (404 GET https://github.com/bazelbuild/bazel/tree/master/site)
+webfetch https://bazel.build/contribute/docs: completed
+  [ontrib/bazel-docs`](https://github.com/bazel-contrib/bazel-docs) -- the hosting and navigation layer (Mintlify config, sidebar, PR previews).  Content changes always go to `bazelbuild/bazel`. Navigation changes go to ]
+webfetch https://github.com/hukkin/mdformat: completed
+  [mat/master/docs/_static/logo.svg)  [](#)  > CommonMark compliant Markdown formatter  Mdformat is an opinionated Markdown formatter that can be used to enforce a consistent style in Markdown files. Mdformat is a Unix-style command-]
+webfetch https://github.com/google/yamlfmt: completed
+  [or users to create a tool that meets specific needs  ## Maintainers  [](#maintainers)  This tool is not yet officially supported by Google. It is currently maintained solely by @braydonk, and unless something changes primarily in spare ti]
+webfetch https://github.com/bazelbuild/buildtools: completed
+  [-contrib%2Fbuildtools)  - [Star (1\.2k)](/login?return_to=%2Fbazel-contrib%2Fbuildtools)  ## About  A bazel BUILD file formatter and editor  ### Topics  [bazel](/topics/bazel)[build-tool](/topics/build-tool)[formatter](/topics/f]
+webfetch https://bazel.build/contribute/docs-contribution-workflow: completed
+  [icense Agreement](https://cla.developers.google.com/). You   only need to do this once. * CI runs a docs validation check. * A maintainer reviews your PR and might request edits. Response times vary. * Once approved, a ma]
+websearch site:github.com/google markdown formatter: completed
+  [* Jsonnet ( jsonnetfmt ) * Julia ( JuliaFormatter ) * Kotlin ( ktfmt ) * Lua ( FormatterFiveOne ) * Markdown (prettier) * Nix (nixpkgs-fmt) * OCaml ( ocamlformat ) * Protocol Buffers (clang-format) * Python (Autopep8, B]
+  [## [GitHub - google/keep-sorted: keep-sorted is a language-agnostic formatter that sorts lines between two markers in a larger file. . GitHub](https://github.com/google/keep-sorted)  google/keep]
+websearch google markdown formatter open source g3doc: completed
+  [ .gitattributes * .gitignore  ...  mdformat  CommonMark compliant Markdown formatter Mdformat is an opinionated Markdown formatter that can be used to enforce a consistent style in Markdown files. Mdformat is a Unix-style command-]

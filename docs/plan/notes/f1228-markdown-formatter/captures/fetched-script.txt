@@ -1,0 +1,35 @@
+command: bash -o pipefail -c 'cat fetched.py'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
+code: 85ffa9b83, clean tree
+script: sha256 f8b638c27f388e02e314d022e390b35feb270c5a628b2d1d2252e8210a1a0966
+exit: 0
+date: 2026-11-22T21:03:43-08:00
+---
+"""fetched.py JSONL QUOTE...: from a foreman OpenCode run's worker.jsonl,
+print each web tool call (tool, input, status, the error if any) and, under
+it, every QUOTE found in that call's output with up to 100 characters each
+side, newlines shown as a space. What the note quotes is then shown in the
+text the fetch returned, not in the worker's report."""
+import json
+import sys
+
+quotes = sys.argv[2:]
+for line in open(sys.argv[1], encoding="utf-8"):
+    try:
+        event = json.loads(line)
+    except ValueError:
+        continue
+    part = event.get("part") or {}
+    if part.get("type") != "tool":
+        continue
+    state = part.get("state", {})
+    arg = state.get("input", {})
+    print("%s %s: %s%s" % (part.get("tool"), arg.get("url") or arg.get("query"),
+                           state.get("status"),
+                           ", " + str(state.get("error"))[:120]
+                           if state.get("error") else ""))
+    out = str(state.get("output", "")).replace("\n", " ")
+    for quote in quotes:
+        at = out.find(quote)
+        if at != -1:
+            print("  [%s]" % out[max(0, at - 100):at + len(quote) + 100])

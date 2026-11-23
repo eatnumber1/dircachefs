@@ -1,0 +1,26 @@
+command: bash -o pipefail -c 'cat indented.py'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
+code: 85ffa9b83, clean tree
+script: sha256 b66325e9213f617e296dfda94ac09486a84f1faf4513c9eeb983c2aa9fbfbcd3
+exit: 0
+date: 2026-11-22T21:03:42-08:00
+---
+"""indented.py FILE...: the number of indented code blocks in FILEs, as
+markdown-it-py's CommonMark parser finds them (code_block tokens), front
+matter cut off, and the files that hold any."""
+import sys
+
+from markdown_it import MarkdownIt
+
+MD = MarkdownIt("commonmark").enable(["table", "strikethrough"])
+total, files = 0, 0
+for path in sys.argv[1:]:
+    text = open(path, encoding="utf-8").read()
+    if text.startswith("---\n"):
+        end = text.find("\n---\n", 4)
+        if end != -1:
+            text = text[end + 5:]
+    count = sum(tok.type == "code_block" for tok in MD.parse(text))
+    total += count
+    files += count > 0
+print("%d in %d files" % (total, files))

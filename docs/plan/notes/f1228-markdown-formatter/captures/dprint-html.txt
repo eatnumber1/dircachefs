@@ -1,0 +1,43 @@
+command: bash -o pipefail -c 'for f in docs/plan/notes/routing-survey-2026-10-24.md docs/rules/design/write-through-phases.md docs/plan/notes/alpine-mirror-drops-2026-11-16.md; do echo "== $f"; py/venv/bin/python -I htmldiff.py dprint-keep $f 14; done'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
+code: 85ffa9b83, clean tree
+script: sha256 3c14e9d71fcdc2986144711a4dea07e334aec2db9c7b96de7308943e93dc82c7
+exit: 0
+date: 2026-11-22T21:03:53-08:00
+---
+== docs/plan/notes/routing-survey-2026-10-24.md
+--- 
++++ 
+@@ -630,3 +630 @@
+-<p>0$, the effective supply rate $\frac{R_p(t)}{\Delta \tau_p(t)} \to
+-\infty$, driving the shadow price of that pool to zero
+-(&quot;use-it-or-lose-it&quot;).</p>
++<p>0$, the effective supply rate $\frac{R_p(t)}{\Delta \tau_p(t)} \to</p>
+@@ -636,0 +635,8 @@
++</ol>
++<blockquote>
++<pre><code>\infty$, driving the shadow price of that pool to zero
++</code></pre>
++</blockquote>
++<pre><code>&gt; (&quot;use-it-or-lose-it&quot;).
+== docs/rules/design/write-through-phases.md
+--- 
++++ 
+@@ -2,9 +2,9 @@
+-<pre><code> phase 1   one transaction, committed durably before the syscall:
+-           mark the records the mutation will change &quot;unknown&quot;,
+-           insert the affected inodes into `dirty`
+-               |
+- phase 2   the backing syscall(s), as the caller where it matters
+-               |
+- phase 3   short transactions recording the new state, then refreshes
+-           (attributes, side-effect xattrs) as ordinary guarded fills;
+-           then the reply
++<pre><code>phase 1   one transaction, committed durably before the syscall:
++          mark the records the mutation will change &quot;unknown&quot;,
+== docs/plan/notes/alpine-mirror-drops-2026-11-16.md
+--- 
++++ 
+@@ -50 +50 @@
+-<pre><code class="language-capture=docs/plan/notes/alpine-mirror-drops-2026-11-16/captures/fetch.txt">			&quot;version&quot;: &quot;2.54.1-r0&quot;
++<pre><code class="language-capture=docs/plan/notes/alpine-mirror-drops-2026-11-16/captures/fetch.txt">&quot;version&quot;: &quot;2.54.1-r0&quot;

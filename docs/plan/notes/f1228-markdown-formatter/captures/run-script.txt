@@ -1,9 +1,9 @@
-command: bash -o pipefail -c 'cat /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228/run.sh'
-cwd: /home/russ/Sources/dircachefs/lanes/lane-24
-code: ffa653063
-script: sha256 e5a8e1316801fdd75b58a34d86cb4d148e4657ab56b558c47f5578984e92a9a7
+command: bash -o pipefail -c 'cat run.sh'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
+code: 85ffa9b83, clean tree
+script: sha256 8f276aa04b40084a65b394fd71bf4d1554be4ab85394236f35da1058aa649bb5
 exit: 0
-date: 2026-11-22T20:25:32-08:00
+date: 2026-11-22T21:03:42-08:00
 ---
 # run.sh: the F1228 first-run measurement. Archives main at b41ac30b0 into a
 # scratch repository, lists its Markdown files less the generated pages (the
@@ -44,10 +44,14 @@ fresh mdformat;      (cd mdformat && ../py/venv/bin/mdformat --wrap 80 --number 
 fresh mdformat-keep; (cd mdformat-keep && ../py/venv/bin/mdformat --wrap keep --number --compact-tables $(cat ../files.txt) 2> /dev/null)
 fresh dprint;        (cd dprint && ../$D fmt --log-level=warn --config "$S/dprint-always.json" $(cat ../files.txt))
 fresh dprint-keep;   (cd dprint-keep && ../$D fmt --log-level=warn --config "$S/dprint-maintain.json" $(cat ../files.txt))
-fresh own;           (cd own && python3 -I ../fill.py 80 $(cat ../files.txt))
+fresh own;           (cd own && FILL_STATS=1 python3 -I ../fill.py 80 $(cat ../files.txt) | sed 's/^/own: /')
 TOOLS="prettier prettier-keep mdformat mdformat-keep dprint dprint-keep own"
 python3 -I measure.py $TOOLS
 py/venv/bin/python -I render_check.py $TOOLS
+py/venv/bin/python -I split_check.py "$LANE" $TOOLS
+echo "indented code blocks in base: $(cd base && ../py/venv/bin/python -I ../indented.py $(cat ../files.txt))"
+echo "mdformat-keep: indented code blocks left: $(cd mdformat-keep && ../py/venv/bin/python -I ../indented.py $(cat ../files.txt))," \
+  "lines that are a bare fence, added: $(git -C mdformat-keep diff -U0 | grep -c '^+```$')"
 (cd own && git add -A && git -c user.name=m -c user.email=m@m commit -q -m filled &&
  python3 -I ../fill.py 80 $(cat ../files.txt) &&
  echo "own, second run: files changed $(git status --short | wc -l)" &&

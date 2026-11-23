@@ -1,9 +1,9 @@
-command: bash -o pipefail -c 'cat /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228/render_check.py'
-cwd: /home/russ/Sources/dircachefs/lanes/lane-24
-code: ffa653063
+command: bash -o pipefail -c 'cat render_check.py'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
+code: 85ffa9b83, clean tree
 script: sha256 bf0038e81ae5205408ea44c40856c70e34a3a847f255936f5d5619eb4216ae27
 exit: 0
-date: 2026-11-22T20:25:32-08:00
+date: 2026-11-22T21:03:42-08:00
 ---
 """render_check.py TOOLDIR...: for each changed file in files.txt, render the
 base text and the formatted text to HTML with markdown-it-py (CommonMark plus
