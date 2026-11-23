@@ -1,0 +1,19 @@
+command: bash -o pipefail -c 'python3 -I /home/russ/Sources/dircachefs/lanes/lane-65/.review/f1222/count.py'
+cwd: /home/russ/Sources/dircachefs
+code: 50c348326, clean tree
+script: sha256 090d1803fe832c0c69388da9c20bb5f61ff4d529e14d935bf9f61daf15dbc078
+exit: 0
+date: 2026-11-22T17:49:12-08:00
+---
+sources 622 blocks naming a row 200
+blocks naming a terminal or deleted row 67 in 38 files; 44 rows
+of which name a deleted row 0 ; deleted files 9 {751: 'open', 753: 'open', 910: 'open', 913: 'open', 914: 'open', 915: 'open', 916: 'open', 917: 'open', 918: 'open'}
+unclassified {}
+blocks whose only terminal rows are F1-F6 3
+  ('docs/rules/style/_sections.md', [1])
+  ('docs/rules/style/_sections.md', [3])
+  ('docs/rules/style/_sections.md', [4])
+terminal rows named: F1 F3 F4 F12 F44 F105 F110 F133 F135 F140 F154 F155 F161 F190 F207 F214 F267 F277 F284 F297 F299 F338 F369 F449 F642 F713 F727 F741 F744 F752 F846 F851 F852 F903 F942 F976 F980 F998 F1000 F1023 F1025 F1108 F1155 F1156
+rows whose status word is deleted: 44
+overlap of the two sets: 5
+HEAD 50c348326

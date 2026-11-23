@@ -1,0 +1,7 @@
+command: bash -o pipefail -c 'git log -M --diff-filter=R --name-status --format= 50c348326 -- docs/plan/followups/ | awk "/^R/{n++} END{print n+0}"'
+cwd: /home/russ/Sources/dircachefs
+code: 50c348326, clean tree
+exit: 0
+date: 2026-11-22T17:49:13-08:00
+---
+0

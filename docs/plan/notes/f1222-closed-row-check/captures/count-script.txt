@@ -1,0 +1,79 @@
+command: bash -o pipefail -c 'cat /home/russ/Sources/dircachefs/lanes/lane-65/.review/f1222/count.py'
+cwd: /home/russ/Sources/dircachefs
+code: 50c348326, clean tree
+script: sha256 090d1803fe832c0c69388da9c20bb5f61ff4d529e14d935bf9f61daf15dbc078
+exit: 0
+date: 2026-11-22T17:49:13-08:00
+---
+import glob, re, subprocess, sys, collections
+sys.path.insert(0, "tools/agents")
+import followups
+TERMINAL = {"done","deleted","superseded","closed","obsolete","moot","void","merged","landed","duplicate","answered"}
+LIVE = {"open","","reopened","held","standing","shelved","plan","in"}
+status = {}
+for path in glob.glob("docs/plan/followups/F*.tsv"):
+    for line in open(path):
+        f = line.rstrip("\n").split("\t")
+        if len(f) >= 6 and f[0].startswith("F"):
+            status[int(f[0][1:])] = followups.status_word({"status": f[5]})
+# deleted row files: last status before deletion
+deleted = {}
+out = subprocess.run(["git","log","--no-renames","--diff-filter=D","--name-only","--format=C %H","HEAD","--","docs/plan/followups/"],capture_output=True,text=True).stdout
+c = None
+for l in out.splitlines():
+    if l.startswith("C "): c = l[2:]; continue
+    if not l.strip(): continue
+    n = int(re.search(r"F(\d+)\.tsv", l).group(1))
+    if n in status or n in deleted: continue
+    txt = subprocess.run(["git","show",f"{c}^:{l}"],capture_output=True,text=True).stdout.splitlines()
+    f = txt[-1].split("\t") if txt else []
+    deleted[n] = followups.status_word({"status": f[5]}) if len(f) >= 6 else "?"
+sources = sorted(set(x for x in glob.glob("docs/rules/*/*.md") if not (x.startswith("docs/rules/slices/") and not x.split("/")[-1].startswith("_"))) | set(glob.glob("docs/rules/_index-*.md")) | set(glob.glob("docs/rules/slices/_*.md")) | {f"docs/rules/checklist-{x}.md" for x in ("coder","orchestrator","reviewer","rules-reviewer")})
+def blocks(text):
+    lines = text.split("\n"); i = 0; cur = []
+    if lines and lines[0] == "---":
+        j = lines.index("---", 1)
+        for l in lines[1:j]: yield l
+        i = j + 1
+    for l in lines[i:]:
+        s = l.strip()
+        if not s or re.match(r"^(#|\||[-*] |\d+\. )", s):
+            if cur: yield " ".join(cur); cur = []
+            if s.startswith("#") or s.startswith("|"): yield s; continue
+            if s: cur = [s]
+            continue
+        cur.append(s)
+    if cur: yield " ".join(cur)
+LABEL = re.compile(r"\b(?:crash|tri-state|audit-tristate|audit-crash) F\d+(?:(?:, | and | or )F\d+)*")
+def rows_in(b):
+    b = LABEL.sub(" ", b)
+    ns = set(int(m) for m in re.findall(r"\bF(\d+)\b", b))
+    for a, z in re.findall(r"\bF(\d+)\s*(?:-|\u2013|to)\s*F(\d+)\b", b):
+        ns |= set(range(int(a), int(z) + 1))
+    return ns
+label_only = []; term_blocks = 0; term_rows = set(); files = set(); del_blocks = 0; unknown = collections.Counter(); total_blocks = 0
+for p in sources:
+    for b in blocks(open(p).read()):
+        ns = rows_in(b)
+        if not ns: continue
+        total_blocks += 1
+        t = [n for n in ns if n in status and status[n] in TERMINAL]
+        d = [n for n in ns if n not in status and n in deleted]
+        if t or d:
+            term_blocks += 1; files.add(p); term_rows |= set(t) | set(d)
+        if d: del_blocks += 1
+        if t and set(t) <= set(range(1, 7)) and not d: label_only.append((p, sorted(t)))
+        for n in ns:
+            if n in status and status[n] not in TERMINAL | LIVE: unknown[status[n]] += 1
+print("sources", len(sources), "blocks naming a row", total_blocks)
+print("blocks naming a terminal or deleted row", term_blocks, "in", len(files), "files;", len(term_rows), "rows")
+print("of which name a deleted row", del_blocks, "; deleted files", len(deleted), {k: v[:30] for k, v in deleted.items()})
+print("unclassified", dict(unknown))
+print("blocks whose only terminal rows are F1-F6", len(label_only)); [print(" ", x) for x in label_only]
+
+named = sorted(term_rows)
+print("terminal rows named:", " ".join("F%d" % n for n in named))
+deleted_word = sorted(n for n, w in status.items() if w == "deleted")
+print("rows whose status word is deleted:", len(deleted_word))
+print("overlap of the two sets:", len(set(named) & set(deleted_word)))
+print("HEAD", subprocess.run(["git","rev-parse","--short=9","HEAD"],capture_output=True,text=True).stdout.strip())
