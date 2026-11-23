@@ -1,0 +1,3 @@
+2026-11-22	F1100-A1	2	dcfs-reviewer/claude-opus-5-5/default	blocker	test-gap	docs/rules/style/test-first.md	tools/agents/admission.py:2047	the joined reason of _refusal_detail had no test	no	fixed f1a57350c
+2026-11-22	F1100-A1	2	dcfs-reviewer/claude-opus-5-5/default	blocker	test-gap	docs/rules/style/test-first.md	tools/agents/admission.py:1979	the dedupe when a stored check is judged again (_waiting_context) had no test	no	fixed f1a57350c
+2026-11-22	F1100-A1	2	dcfs-reviewer/claude-opus-5-5/default	blocker	comment-accuracy	docs/rules/style/comments-are-facts.md	docs/plan/notes/f1100-waiting-set.md:29	the note left out that the first fix keyed the owner, as well as the provider, on the models' order	no	fixed 1ec7e0d82

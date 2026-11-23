@@ -1,0 +1,2 @@
+2026-11-22	F1100-A1	4	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	comment-accuracy	docs/rules/style/comments-are-facts.md	docs/plan/notes/f1100-waiting-set.md:808	the note said the mutant's provider is its owner's first, which its capture contradicts	no	fixed 1ec7e0d82
+2026-11-22	F1100-A1	4	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	style-other	docs/rules/style/no-round-narration.md	docs/plan/notes/f1100-waiting-set.md:781	keep refs cited in the note and bodies carried a review-round number	could	fixed 1ec7e0d82

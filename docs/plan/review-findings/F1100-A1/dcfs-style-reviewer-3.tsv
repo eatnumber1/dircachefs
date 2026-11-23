@@ -1,0 +1,3 @@
+2026-11-22	F1100-A1	3	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	style-other	docs/rules/style/no-round-narration.md	docs/plan/notes/f1100-waiting-set.md:781	the note and a body narrated a review round and an intermediate fix's defects	could	fixed 1ec7e0d82
+2026-11-22	F1100-A1	3	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	test-gap	docs/rules/style/test-first.md	tools/agents/admission_reservations_test.py:1475	the provider of a waiting entry judged again was not asserted, so its revert could survive	no	fixed f1a57350c
+2026-11-22	F1100-A1	3	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	style-other	-	tools/agents/admission_reservations_test.py:1378	a shared helper sat between test methods, apart from the other helpers	could	fixed f1a57350c

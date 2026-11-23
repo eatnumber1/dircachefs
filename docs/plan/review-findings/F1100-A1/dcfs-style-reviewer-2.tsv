@@ -1,0 +1,3 @@
+2026-11-22	F1100-A1	2	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	test-gap	docs/rules/style/test-first.md	tools/agents/admission.py:2047	the joined reason of _refusal_detail had no test	no	fixed f1a57350c
+2026-11-22	F1100-A1	2	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	test-gap	docs/rules/style/test-first.md	tools/agents/admission.py:2541	the stop at unreadable marks was untested for a job of several models	no	fixed f1a57350c
+2026-11-22	F1100-A1	2	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	test-gap	docs/rules/style/test-first.md	tools/agents/admission_reservations_test.py:745	the no-answer test covered one order only, and its comment said argv order	no	fixed f1a57350c
