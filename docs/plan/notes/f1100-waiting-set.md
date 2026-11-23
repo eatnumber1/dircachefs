@@ -3052,6 +3052,51 @@ and the starter releases the reservation. F1217 moves the rows whose
 F1217 column reads "moves" into admission; the rows that end in "stays"
 keep that release.
 
+On a direct request F1226 is closed: `admission.py reservation-failed`
+fails the given reservations in one transaction and claims and walks
+nothing, `Fail` as an event (Main's ruling, 2026-11-22, not russ's words),
+and `foreman.py:Unstarted` is the cleanup of the admitted-but-not-started
+state: every way out of `run_foreman` before the journal's "admit", a
+refusal, a check that gave no answer, an exception, an exit or an
+interrupt, releases what the checks took or may have taken. Foreman names
+each check's reservation before it asks, so a check that reserved and then
+failed or timed out is released too. A release that fails, by its exit or
+by an exception, is said and does not replace an exception being unwound.
+The tests pin each of these: a refusal after an admitted check, an
+injected exception, exit and interrupt before the start, none after it, a
+later model's refusal, a check that crashed, hung or did not say
+`admitted:`, and a release refused, unrunnable or raising. They fail first,
+at a1467353c (`refs/keep/f1226-tests-a1467353c`), in
+`captures/f1226_red.log`; there foreman passed no `--reservation-id`, so
+the exception's test found no key to release:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1226_red.log
+    self.assertNotIn(None, ids)
+AssertionError: None unexpectedly found in [None]
+```
+
+The same tests on a cleanup whose release is not guarded, at 8c1192560
+(`refs/keep/f1226-mutants-8c1192560`), in `captures/f1226_mutant_red.log`,
+fail where the release's exception replaces the injected one:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1226_mutant_red.log
+RuntimeError: injected
+
+During handling of the above exception, another exception occurred:
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1226_mutant_red.log
+    raise ValueError("release broke")
+ValueError: release broke
+```
+
+With the cleanup (2664d0576, `refs/keep/f1226-fix-2664d0576`), in
+`captures/f1226_green.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1226_green.log
+Executed 4 out of 4 tests: 4 tests pass.
+```
+
 **Which events run Decide:**
 
 - the refresh unit's meter reading, which releases the charges whose
