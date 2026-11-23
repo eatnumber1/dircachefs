@@ -1,0 +1,1 @@
+2026-11-23	F1100-A2	2	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	style-other	docs/rules/style/python-style.md	tools/agents/admission.py:2288	a help string ran to 81 columns	could	fixed 2b8b32f5d
