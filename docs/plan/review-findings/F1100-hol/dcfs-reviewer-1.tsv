@@ -1,0 +1,1 @@
+2026-11-23	F1100-hol	1	dcfs-reviewer/claude-opus-5-5/default	blocker	contract-claim	-	docs/plan/notes/f1100-waiting-set.md:2877	the sweep also tries a record refused under an unchanged view when no other record took its bucket, ordered by class then checked	no	fixed 4df3e7e0c

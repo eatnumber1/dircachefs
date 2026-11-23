@@ -1,0 +1,1 @@
+2026-11-23	F1100-hol	3	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	contract-claim	-	docs/plan/notes/f1100-waiting-set.md:2878	a head holds back only the records that share a bucket with it, not every record behind it	no	fixed 4df3e7e0c

@@ -1,0 +1,2 @@
+2026-11-23	F1100-hol	2	dcfs-reviewer/claude-opus-5-5/default	blocker	contract-claim	-	docs/plan/notes/f1100-waiting-set.md:2878	the first-pass condition misses a record tried but never refused, which keeps tried_at	no	fixed 4df3e7e0c
+2026-11-23	F1100-hol	2	dcfs-reviewer/claude-opus-5-5/default	blocker	contract-claim	-	docs/plan/notes/f1100-waiting-set.md:2879	the fallback is ordered by class then checked, not by checked alone	no	fixed 4df3e7e0c
