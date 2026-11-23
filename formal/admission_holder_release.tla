@@ -2,8 +2,9 @@
 ------------------- MODULE admission_holder_release -------------------
 (* F1202: a reservation the waiting set reserved is the work of the      *)
 (* process that holds it (its holder, the starter). The starter launches *)
-(* the job (foreman.py --reservation-id K) and exits; its job runs on    *)
-(* with K. Admission's release of dead holders                           *)
+(* the job, a foreman.py process whose argv carries --reservation-id K,  *)
+(* as tools/agents/admission.py:running_models reads it, and exits; its  *)
+(* job runs on with K. Admission's release of dead holders               *)
 (* (tools/agents/admission_reservations.py:Ledger.release_dead) runs in  *)
 (* the ledger's lock, but the processes it reads are outside it: the     *)
 (* starter may launch, and exit, between two of its reads. It fails a    *)
@@ -41,7 +42,9 @@ ASSUME Variant \in {"holdersFirst", "scanFirst", "exitBeforeExec"}
 Init == /\ alive = TRUE /\ job = "none" /\ res = "held"
         /\ pc = "idle" /\ seenDead = FALSE /\ seenStarted = FALSE
 (* The starter launches the job it reserved in two steps: Fork, then the *)
-(* child's Exec of foreman.py --reservation-id K, the first step at      *)
+(* child's Exec, after which the child is a foreman.py process whose     *)
+(* argv carries --reservation-id K, as                                   *)
+(* tools/agents/admission.py:running_models reads it: the first step at  *)
 (* which the scan can see K. The starter does not read the ledger again  *)
 (* first: its reservation is its own.                                    *)
 Fork == /\ alive /\ job = "none" /\ job' = "forked"
@@ -84,7 +87,7 @@ TypeOK == /\ alive \in BOOLEAN
           /\ res \in {"held", "completed", "failed"}
           /\ pc \in {"idle", "read", "decide"}
           /\ seenDead \in BOOLEAN /\ seenStarted \in BOOLEAN
-(* A running job's reservation is never released: its slot and charge   *)
+(* A running job's reservation is never released: its slot and charge    *)
 (* stay counted until it completes.                                      *)
 RunningKept == job = "running" => res # "failed"
 (* The release still happens: the reservation of a holder that died      *)
