@@ -1339,6 +1339,238 @@ class ChainFundingTest(unittest.TestCase):
                          [("brooks", "max", 1)])
 
 
+class TwoModelJobTest(unittest.TestCase):
+    """A job of two models is one entry priced per pool
+    (docs/plan/notes/f1100-waiting-set.md, "A job of two models").
+
+    formal/MC_admission_waiting_set_tokens.tla:CellCostByPool costs the
+    large entry 3 on pA and 1 on pB; the known bug onePrice charges every
+    pool one cost. Here pool pa's bound is 3 and pb's is 1."""
+
+    def setUp(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.root = root.name
+        self.pools = os.path.join(self.root, "pools.toml")
+        self.history = os.path.join(self.root, "history.json")
+        self.ledger = os.path.join(self.root, "reservations.json")
+        self.marks = os.path.join(self.root, "marks.json")
+        self.measurements = os.path.join(self.root, "measurements.json")
+        self.write_pools({"pa": 3, "pb": 1})
+        self.meter(50)
+
+    def write_pools(self, bounds):
+        """Pools pa and pb, each its `bounds` entry's whole-job bound, or
+        none where it is None."""
+        with open(self.pools, "w", encoding="utf-8") as stream:
+            for name, bound in bounds.items():
+                stream.write(
+                    '[[pool]]\nname = "%s"\nkind = "weekly"\n'
+                    'providers = ["%s"]\ntarget = 95\n' % (name, name))
+                if bound is not None:
+                    stream.write("job_cost_bound_points = %d\n" % bound)
+
+    def measured(self, points):
+        """The measured maximum of a job on each pool, by pool name."""
+        with open(self.measurements, "w", encoding="utf-8") as stream:
+            json.dump({"version": 1, "samples": [
+                {"pool": pool, "job_kind": "job", "points": value,
+                 "source": "synthetic dashboard sample",
+                 "observed_at": NOW.isoformat(), "read_at": NOW.isoformat()}
+                for pool, value in points.items()]}, stream)
+
+    def mark(self, *models):
+        with open(self.marks, "w", encoding="utf-8") as stream:
+            json.dump({"marks": {model: {"until": None,
+                                         "reason": "rate limited"}
+                                 for model in models}}, stream)
+
+    def meter(self, pa_used):
+        with open(self.history, "w", encoding="utf-8") as stream:
+            json.dump([{"pool": name, "when": NOW.isoformat(),
+                        "resets": RESET.isoformat(), "used_pct": used}
+                       for name, used in (("pa", pa_used), ("pb", 50))],
+                      stream)
+
+    def check(self, *models, extra=()):
+        out, err = io.StringIO(), io.StringIO()
+        argv = ["check", "--priority", "1", "--pools", self.pools,
+                "--history", self.history, "--reservations", self.ledger,
+                "--availability", self.marks,
+                "--api-ledger", os.path.join(self.root, "api-ledger.json"),
+                "--reservation-id", "job", "--now", NOW.isoformat(), *extra]
+        for model in models:
+            argv += ["--model", model]
+        status = admission.main(argv, out, err)
+        return status, out.getvalue(), err.getvalue()
+
+    def charges(self):
+        body = admission_reservations.read(self.ledger).body
+        return {pool: charge["points"] for pool, charge in
+                body["reservations"]["job"]["charges"].items()}
+
+    def reservation(self):
+        return admission_reservations.read(self.ledger).body[
+            "reservations"]["job"]
+
+    def test_a_job_of_two_models_is_one_reservation_priced_per_pool(self):
+        status, out, err = self.check("pa/worker", "pb/review")
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(out.splitlines(), [
+            "admitted: pa/worker", "admitted: pb/review", "reservation: job"])
+        self.assertEqual(self.charges(), {"pa": 3, "pb": 1})
+
+    def test_a_pool_both_models_draw_is_charged_both_bounds(self):
+        # One reservation charges pa for two models and pb for one, which
+        # a check per model, or one price per job (onePrice), does not.
+        status, out, err = self.check("pa/worker", "pa/review", "pb/x")
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(out.splitlines(), [
+            "admitted: pa/worker", "admitted: pa/review", "admitted: pb/x",
+            "reservation: job"])
+        self.assertEqual(self.charges(), {"pa": 6, "pb": 1})
+        # The owner is the sorted models, the provider the sorted set of
+        # their providers, and a pool two models draw says so.
+        reservation = self.reservation()
+        self.assertEqual((reservation["owner"], reservation["provider"]),
+                         ("pa/review,pa/worker,pb/x", "pa,pb"))
+        sources = reservation["cost_sources"]
+        self.assertEqual((sources["pa"]["points"], sources["pa"]["models"]),
+                         (6, 2))
+        self.assertNotIn("models", sources["pb"])
+
+    def test_a_pool_both_models_draw_is_charged_twice_its_measurement(self):
+        self.write_pools({"pa": None, "pb": None})
+        self.measured({"pa": 2, "pb": 1})
+        status, _, err = self.check(
+            "pa/worker", "pa/review", "pb/x",
+            extra=("--cost-measurements", self.measurements))
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(self.charges(), {"pa": 4, "pb": 1})
+        sources = self.reservation()["cost_sources"]
+        self.assertEqual(
+            (sources["pa"]["kind"], sources["pa"]["points"],
+             sources["pa"]["models"]), ("measured maximum", 4, 2))
+        self.assertNotIn("models", sources["pb"])
+
+    def test_a_supplied_bound_is_the_whole_jobs_on_every_pool(self):
+        status, _, err = self.check("pa/worker", "pa/review", "pb/x",
+                                    extra=("--cost-bound-points", "2"))
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(self.charges(), {"pa": 2, "pb": 2})
+        self.assertNotIn("models", self.reservation()["cost_sources"]["pa"])
+
+    def test_a_retry_keeps_its_first_charged_total(self):
+        # A retry of the same work keeps its first cost after the
+        # measurement moves; the total is not scaled again (not pa 12),
+        # and its models' order is not part of the work's identity.
+        self.write_pools({"pa": None, "pb": None})
+        self.measured({"pa": 3, "pb": 1})
+        evidence = ("--cost-measurements", self.measurements)
+        self.assertEqual(self.check("pa/worker", "pa/review", "pb/x",
+                                    extra=evidence)[:2],
+                         (0, "admitted: pa/worker\nadmitted: pa/review\n"
+                             "admitted: pb/x\nreservation: job\n"))
+        self.measured({"pa": 5, "pb": 2})
+        for models in (("pa/worker", "pa/review", "pb/x"),
+                       ("pb/x", "pa/review", "pa/worker")):
+            with self.subTest(models=models):
+                status, _, err = self.check(*models, extra=evidence)
+                self.assertEqual((status, err), (0, ""))
+                self.assertEqual(self.charges(), {"pa": 6, "pb": 1})
+
+    def test_a_mark_on_any_model_refuses_the_job(self):
+        for marked in ("pa/worker", "pb/review"):
+            with self.subTest(marked=marked):
+                self.mark(marked)
+                status, out, err = self.check("pa/worker", "pb/review")
+                self.assertEqual((status, out), (1, ""))
+                self.assertIn(marked + " is marked exhausted", err)
+                self.assertFalse(os.path.exists(self.ledger))
+
+    def test_a_job_whose_models_are_all_marked_waits_on_one_line(self):
+        # Each model's mark is a reason; the entry's reason joins them
+        # into one line, so `waiting` lists the entry on one line and the
+        # join says it waits on one line.
+        models = ("pb/review", "pa/worker")
+        self.mark(*models)
+        reason = "; ".join(
+            admission.mark_refusal(model, self.marks, False, NOW)
+            for model in models)
+        status, out, err = self.check(*models, extra=("--join-set",))
+        self.assertEqual((status, out), (1, ""))
+        self.assertEqual(err.splitlines(),
+                         ["admission: waiting as entry job: " + reason])
+        waiting = admission_reservations.read(self.ledger).waiting()
+        self.assertEqual(sorted(waiting["job"]["pools"]), ["pa", "pb"])
+        out, err = io.StringIO(), io.StringIO()
+        status = admission.main(["waiting", "--reservations", self.ledger,
+                                 "--now", NOW.isoformat()], out, err)
+        self.assertEqual((status, err.getvalue()), (0, ""))
+        self.assertEqual(out.getvalue().splitlines(),
+                         ["waiting: job (launch): " + reason])
+
+    def test_a_waiting_entry_judged_again_keeps_the_jobs_identity(self):
+        # Judged again while its models are all marked, the entry carries
+        # the job's provider identity, the sorted set of its providers,
+        # and its owner, the sorted models, whatever their order.
+        self.mark("pb/review", "pa/worker")
+        status, _, _ = self.check("pb/review", "pa/worker",
+                                  extra=("--join-set",))
+        self.assertEqual(status, 1)
+        entry = admission_reservations.read(self.ledger).waiting()["job"]
+        context = admission._waiting_context("job", entry, NOW,
+                                             io.StringIO())
+        self.assertEqual(context["provider"], "pa,pb")
+        self.assertEqual(context["owner"], "pa/worker,pb/review")
+        self.assertEqual(entry["owner"], "pa/worker,pb/review")
+
+    def test_a_no_answer_is_not_hidden_by_a_mark(self):
+        # An api/ model of no pool is no answer; a mark on the job's other
+        # model, whatever the order, must not make the job wait.
+        self.mark("pa/worker")
+        for models in (("pa/worker", "api/x"), ("api/x", "pa/worker")):
+            with self.subTest(models=models):
+                status, _, err = self.check(*models)
+                self.assertEqual(status, admission.NOT_CAPACITY)
+                self.assertIn("api/x matches no pool", err)
+                self.assertIn("pa/worker is marked exhausted", err)
+                status, _, err = self.check(*models, extra=("--join-set",))
+                self.assertEqual(status, admission.NOT_CAPACITY, err)
+                self.assertEqual(
+                    admission_reservations.read(self.ledger).waiting(), {})
+
+    def test_unreadable_marks_are_no_answer_said_once(self):
+        with open(self.marks, "w", encoding="utf-8") as stream:
+            stream.write("{not json")
+        status, out, err = self.check("pa/worker", "pb/review")
+        self.assertEqual((status, out), (admission.NOT_CAPACITY, ""))
+        self.assertEqual(err.count("cannot read the marks"), 1, err)
+
+    def test_a_model_named_twice_is_one_model(self):
+        for extra in ((), ("--join-set",)):
+            with self.subTest(extra=extra):
+                if os.path.exists(self.ledger):
+                    os.remove(self.ledger)
+                status, out, err = self.check("pa/worker", "pa/worker",
+                                              extra=extra)
+                self.assertEqual((status, err), (0, ""))
+                self.assertEqual(out.splitlines(),
+                                 ["admitted: pa/worker", "reservation: job"])
+                self.assertEqual(self.charges(), {"pa": 3})
+
+    def test_a_refused_job_of_two_models_waits_as_one_entry(self):
+        # pa at 93 leaves no room for 3 under its target of 95.
+        self.meter(93)
+        status, _, err = self.check("pa/worker", "pb/review",
+                                    extra=("--join-set",))
+        self.assertEqual(status, 1)
+        self.assertIn("waiting as entry job", err)
+        waiting = admission_reservations.read(self.ledger).waiting()
+        self.assertEqual(list(waiting), ["job"])
+        self.assertEqual(sorted(waiting["job"]["pools"]), ["pa", "pb"])
+
+
 class LedgerRetentionTest(unittest.TestCase):
     """Hamming 402: the ledger is rewritten under its lock at every check,
     so its events cannot accumulate without bound."""
